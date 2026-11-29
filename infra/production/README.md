@@ -380,9 +380,9 @@ deployment work.
 `ProductionCosStorageUrlResolver` uses the existing official COS SDK signing,
 short lifetimes, timeout and error handling against an already-authorized
 database object key. It does not upload, consume a Pilot manifest, enforce a
-20-object ceiling, or make a bucket public. Pilot upload/manifest guards remain
-inside the Pilot module. Non-Pilot composition resolves only keys returned by
-the published database projection. Public API keeps only `PublicMedia.src`; no
+20-object ceiling, or make a bucket public. The Pilot module was removed on
+2026-11-29 (Issue #426). Composition resolves only keys returned by the
+published database projection. Public API keeps only `PublicMedia.src`; no
 independent bucket, region, objectKey, credential or signature fields are added,
 and clients cannot request arbitrary object keys. The browser reads the signed
 COS URL directly. No media proxy or new public HTTP Contract is introduced.

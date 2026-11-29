@@ -253,7 +253,8 @@ Current Content V1 fields are:
 - `scholarlyResearch`;
 - source-citation `appliesTo`.
 
-Backend、importer 与 React Detail 均已支持这些字段。P2-01 整体 CLOSED。
+Backend 与 React
+Detail 均已支持这些字段（importer 曾支持，已于 2026-11-29 退役）。P2-01 整体 CLOSED。
 
 ## Production gaps
 

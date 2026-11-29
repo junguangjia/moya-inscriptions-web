@@ -13,8 +13,9 @@
   [`2026-11-29 catalog-import retirement`](../governance/amendments/2026-11-29-catalog-import-retirement.md):
   the Catalog workbook or CSV import, the P5 commands and the Pilot. Their
   Behavior Matrix rows and the `catalog_bundle` and `pilot` modes of
-  `files_import` in section 11 are no longer in scope; the text is kept as the
-  earlier record. `files_import` remains for `cms:legacy`.
+  `files_import` in section 11 are no longer in scope, nor are their mentions in
+  sections 5, 17 and 18; the text is kept as the earlier record. `files_import`
+  remains for `cms:legacy`.
 
 # Behavior Matrix
 
@@ -923,11 +924,12 @@ Hand-authored, so pinned as literal lists in the test:
 `tests/unit/backend/admin-mcp-registry.test.ts` walks createCommunityEndpoints,
 editorialEndpoints, analyticsEndpoints, createResumableMediaEndpoints, ingest
 endpoints, payload.config collections and views, `workspaces[].pages`,
-catalog-master commands and invitation commands, plus scripts/analytics and the
-importer and pilot CLIs. Each must map to an op, a companion tool, or an
-exclusion with a reason (reserved, human-ui, dev-only, config, outside-parity).
-The capability matrix `docs/community/admin-mcp-capabilities.md` is generated
-from the registry, and a test fails if it is stale.
+catalog-master commands and invitation commands, plus scripts/analytics (the
+importer and pilot CLIs were walked until their retirement on 2026-11-29). Each
+must map to an op, a companion tool, or an exclusion with a reason (reserved,
+human-ui, dev-only, config, outside-parity). The capability matrix
+`docs/community/admin-mcp-capabilities.md` is generated from the registry, and a
+test fails if it is stale.
 
 ### Output by actor
 
