@@ -238,16 +238,23 @@ const crashed = (name: string, args: Json) =>
     code: -32603,
   });
 
-/** What the proxy does with one Backend call: pass it, lose its answer, or refuse it. */
+/**
+ * What the proxy does with one Backend call: pass it, lose its answer, refuse it, or
+ * answer it with a body of its own.
+ */
 type ProxyRule = (
   method: string,
   path: string,
-) => "pass" | "lose" | { readonly status: number; readonly code: string };
+) =>
+  | "pass"
+  | "lose"
+  | { readonly status: number; readonly code: string }
+  | { readonly reply: unknown };
 
 /**
  * The Admin's Backend calls go through a proxy, which passes each one, loses its
- * answer after the Backend ran it, or answers a refusal of its own in the Backend's
- * shape without forwarding it.
+ * answer after the Backend ran it, or answers without forwarding it: a refusal in the
+ * Backend's shape, or a body of its own.
  */
 const withBackendProxy = async <T>(
   rule: ProxyRule,
@@ -261,10 +268,12 @@ const withBackendProxy = async <T>(
       for await (const chunk of incoming) chunks.push(chunk as Buffer);
       const verdict = rule(method, path);
       if (typeof verdict === "object") {
-        outgoing.writeHead(verdict.status, {
-          "content-type": "application/json",
-        });
-        outgoing.end(JSON.stringify({ error: verdict }));
+        const [status, body] =
+          "reply" in verdict
+            ? [200, verdict.reply]
+            : [verdict.status, { error: verdict }];
+        outgoing.writeHead(status, { "content-type": "application/json" });
+        outgoing.end(JSON.stringify(body));
         return;
       }
       const headers = new Headers();
@@ -317,23 +326,28 @@ const withLostWrite = <T>(work: () => Promise<T>): Promise<T> => {
   }, work);
 };
 
-/** The first settlement read times out, as a busy Backend answers it; the rest pass. */
-const withSettlementTimedOut = <T>(work: () => Promise<T>): Promise<T> => {
+/** The first read under this path times out, as a busy Backend answers it; the rest pass. */
+const withReadTimedOut = <T>(
+  prefix: string,
+  work: () => Promise<T>,
+): Promise<T> => {
   let left = 1;
   return withBackendProxy((method, path) => {
-    if (
-      left === 0 ||
-      method !== "GET" ||
-      !path.startsWith("internal/community/ai/settlement")
-    )
+    if (left === 0 || method !== "GET" || !path.startsWith(prefix))
       return "pass";
     left -= 1;
     return { status: 503, code: "READ_TIMED_OUT" };
   }, work);
 };
 
-/** A work with one item whose withdrawal is still to run: what a hide waits on. */
-const workWaitingOnMedia = async () => {
+const withSettlementTimedOut = <T>(work: () => Promise<T>): Promise<T> =>
+  withReadTimedOut("internal/community/ai/settlement", work);
+
+/**
+ * A work with one item and a withdrawal of that item: still to run, what a hide waits
+ * on, or stopped, for a retry.
+ */
+const workWaitingOnMedia = async (jobState: "queued" | "failed" = "queued") => {
   const author = await seeds.newUser();
   const work = await seeds.newWork(author);
   const item = `media-item-${randomUUID().replaceAll("-", "")}`;
@@ -352,12 +366,11 @@ const workWaitingOnMedia = async () => {
     `INSERT INTO community.work_revision_items(revision_id,item_id,position,edit) VALUES($1,$2,1,'{"rotation":0,"crop":null}'::jsonb)`,
     [revision, item],
   );
-  // A withdrawal still to run on the work's one item: what the run waits on.
   await harness.setup.query(
-    "INSERT INTO community.publishing_jobs(id,kind,subject_id,state,run_after) VALUES($1,'withdraw_media',$2,'queued',CURRENT_TIMESTAMP)",
-    [job, item],
+    "INSERT INTO community.publishing_jobs(id,kind,subject_id,state,run_after) VALUES($1,'withdraw_media',$2,$3,CURRENT_TIMESTAMP)",
+    [job, item, jobState],
   );
-  return { work, job };
+  return { work, item, job };
 };
 
 /** A sealed reversible run hiding one work at the version it has now. */
@@ -1452,6 +1465,89 @@ describe("a queued target whose settlement can no longer be read", () => {
     expect(stored!.result).not.toHaveProperty("refs");
     await seeds.makeSelfOnly(work);
     await endsUnknown(made, waiting, work, "SELF_ONLY_OWNER_REVIEW");
+  });
+
+  // A retry asks self-only of its own job alone, and a job on a media item passes
+  // whatever that item's work is. So its replay answers from its receipt, and only
+  // the read of how far the item's withdrawal got is refused, for good.
+  const ITEM_CHANGES: readonly (readonly [
+    string,
+    string,
+    (seeded: Seeded) => Promise<unknown>,
+  ])[] = [
+    [
+      "turned self-only",
+      "SELF_ONLY_OWNER_REVIEW",
+      ({ work }) => seeds.makeSelfOnly(work),
+    ],
+    [
+      "deleted",
+      "NOT_FOUND",
+      async ({ item }) => {
+        await harness.setup.query(
+          "DELETE FROM community.work_revision_items WHERE item_id=$1",
+          [item],
+        );
+        await harness.setup.query(
+          "DELETE FROM community.media_items WHERE id=$1",
+          [item],
+        );
+      },
+    ],
+  ];
+
+  /** A sealed retry whose first settlement read timed out: it waits with no job refs. */
+  const retryWaitingUnread = async () => {
+    const seeded = await workWaitingOnMedia("failed");
+    const made = await preview({
+      op: "community.retry-publishing-job",
+      targets: [{ id: seeded.job }],
+    });
+    expect(made.next.tool).toBe("admin_execute");
+    const waiting = await withReadTimedOut(
+      "internal/community/publishing/jobs",
+      () => follow(made.next),
+    );
+    expect(waiting).toMatchObject({
+      ok: false,
+      code: "QUEUED",
+      state: "settling",
+      data: {
+        queued: [{ index: 0, id: seeded.job, state: "settlement_unread" }],
+      },
+      next: { tool: "admin_execute", args: { runId: made.runId } },
+    });
+    // No job refs to read: the next call replays the retry under its own key.
+    const [stored] = await harness.cms(sql`
+      SELECT result FROM mcp_run_targets WHERE run_id = ${made.runId}::uuid`);
+    expect(stored!.result).not.toHaveProperty("refs");
+    // The worker finishes the withdrawal, so its item's own read decides.
+    await harness.setup.query(
+      "UPDATE community.publishing_jobs SET state='succeeded',finished_at=CURRENT_TIMESTAMP WHERE id=$1",
+      [seeded.job],
+    );
+    return { seeded, made, waiting };
+  };
+
+  it.each(ITEM_CHANGES)(
+    "lands a replayed retry whose item's work was %s after its first settlement read failed",
+    async (_, code, change) => {
+      const { seeded, made, waiting } = await retryWaitingUnread();
+      await change(seeded);
+      await endsUnknown(made, waiting, seeded.job, code);
+    },
+  );
+
+  it("lands a replayed retry whose settlement answer breaks its contract as unknown, as the refs leg does", async () => {
+    const { seeded, made, waiting } = await retryWaitingUnread();
+    // The item's read answers a count that is not one.
+    await withBackendProxy(
+      (method, path) =>
+        method === "GET" && path.startsWith("internal/community/ai/settlement")
+          ? { reply: { open: "none", failed: 0, failedJobs: [] } }
+          : "pass",
+      () => endsUnknown(made, waiting, seeded.job, "BACKEND_CONTRACT_MISMATCH"),
+    );
   });
 });
 

@@ -10,6 +10,7 @@ import { BACKEND_CONTRACT_MISMATCH } from "../backend-answer";
 import { CMS_FAMILIES, heldLocksOf, rowIdOf } from "../records";
 import { targetFailureOf } from "../refusal";
 import type { TargetFailure } from "../refusal";
+import { SETTLEMENT_FINAL } from "../settlement";
 import { admitTarget } from "./define";
 import type { AdminOpContext, AdminOpEntry } from "./define";
 
@@ -55,6 +56,12 @@ export interface TargetOutcome {
   readonly jobs?: readonly string[];
   /** Asked to publish with a gate shut, so no job exists. */
   readonly mediaGate?: "off";
+  /**
+   * Its state committed and its settlement read was refused for good, under this code:
+   * no repeat can read how far its media got. admin_execute answers it as it always
+   * has; a run's settling lands it as unknown.
+   */
+  readonly settlementRefused?: string;
 }
 
 export const COMPLETE: ReadonlySet<TargetOutcome["state"]> = new Set([
@@ -94,27 +101,37 @@ const lockBlockOf = async (
   }
 };
 
+/** A settlement, and the code its read was refused under for good, if it was. */
+type Settled = AdminOpSettlement & { readonly refused?: string };
+
 const settlementOf = async (
   entry: AdminOpEntry,
   raw: unknown,
   result: unknown,
   context: AdminOpContext,
-): Promise<AdminOpSettlement | undefined> => {
+): Promise<Settled | undefined> => {
   if (entry.completion.kind !== "async") return undefined;
   if (entry.completion.settle === undefined)
     return { ok: false, code: "QUEUED" as const, state: "accepted" };
   try {
     return await entry.completion.settle(raw, result, context);
   } catch (error) {
+    const code =
+      error instanceof CommunityOperatorError ? error.code : undefined;
     // The state committed. An answer it cannot read reads the same on a repeat, so it
     // is refused by name, as admin_job files it; any other failed read shows nothing
-    // about the work left.
-    if (
-      error instanceof CommunityOperatorError &&
-      error.code === BACKEND_CONTRACT_MISMATCH
-    )
-      return { ok: false, code: BACKEND_CONTRACT_MISMATCH };
-    return { ok: false, code: "QUEUED" as const, state: "settlement_unread" };
+    // about the work left. One refused for good (the subject gone or withheld) still
+    // answers QUEUED here, and names its code for a run's settling to land on.
+    if (code === BACKEND_CONTRACT_MISMATCH)
+      return { ok: false, code, refused: code };
+    return {
+      ok: false,
+      code: "QUEUED" as const,
+      state: "settlement_unread",
+      ...(code !== undefined && SETTLEMENT_FINAL.has(code)
+        ? { refused: code }
+        : {}),
+    };
   }
 };
 
@@ -137,10 +154,15 @@ const settledOutcome = async (
       ? {}
       : { mediaGate: settlement.mediaGate };
   if (settlement.ok) return { ...row, ...gate, state: complete, code: "OK" };
+  const refused =
+    settlement.refused === undefined
+      ? {}
+      : { settlementRefused: settlement.refused };
   if (settlement.code === "QUEUED")
     return {
       ...row,
       ...gate,
+      ...refused,
       state: "queued",
       code: "QUEUED",
       ...(complete === "already_applied" ? { alreadyApplied: true } : {}),
@@ -155,6 +177,7 @@ const settledOutcome = async (
   return {
     ...row,
     ...gate,
+    ...refused,
     state: "failed",
     code: settlement.code,
     ...(settlement.jobs === undefined ? {} : { jobs: settlement.jobs }),

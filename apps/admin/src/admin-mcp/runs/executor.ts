@@ -513,6 +513,13 @@ const settleQueued = async (
           );
     // Its state committed and it is withheld now: how far it got is not known here.
     if (WITHHELD.has(outcome.code)) outcome = { ...outcome, state: "unknown" };
+    // Replayed, its settlement read was refused for good: it lands as on the refs leg.
+    if (outcome.settlementRefused !== undefined)
+      outcome = {
+        ...outcome,
+        state: "unknown",
+        code: outcome.settlementRefused,
+      };
     outcomes.push(outcome);
     if (outcome.state === "queued" || heldFor(outcome) !== undefined) continue;
     const landed = await recordOutcome(payload, {
