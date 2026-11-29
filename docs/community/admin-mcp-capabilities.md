@@ -97,11 +97,11 @@ fails past 7200 bytes, 80% of the cap.
 | `community.abandon-publishing-job`        | irreversible                                            | `admin_execute_irreversible` | sync       | receipt          | community  |        | no    |
 | `community.read-timeline`                 | read                                                    | `admin_read`                 | sync       | state_idempotent | community  |        | yes   |
 | `community.read-timeline-summary`         | read                                                    | `admin_read`                 | sync       | state_idempotent | community  |        | yes   |
-| `community.create-timeline-entry`         | reversible                                              | `admin_execute`              | sync       | receipt          | community  |        | yes   |
-| `community.update-timeline-entry`         | reversible                                              | `admin_execute`              | sync       | receipt          | community  |        | yes   |
-| `community.reorder-timeline`              | reversible                                              | `admin_execute`              | sync       | receipt          | community  |        | yes   |
+| `community.create-timeline-entry`         | reversible; plain admin_execute calls only              | `admin_execute`              | sync       | receipt          | community  |        | yes   |
+| `community.update-timeline-entry`         | reversible; plain admin_execute calls only              | `admin_execute`              | sync       | receipt          | community  |        | yes   |
+| `community.reorder-timeline`              | reversible; plain admin_execute calls only              | `admin_execute`              | sync       | receipt          | community  |        | yes   |
 | `community.read-timeline-posts`           | read                                                    | `admin_read`                 | sync       | state_idempotent | community  |        | yes   |
-| `community.set-timeline-post`             | reversible                                              | `admin_execute`              | sync       | receipt          | community  |        | yes   |
+| `community.set-timeline-post`             | reversible; plain admin_execute calls only              | `admin_execute`              | sync       | receipt          | community  |        | yes   |
 
 ### editorial (17)
 

@@ -27,7 +27,7 @@ import { safeRef } from "../ops/target";
 import { targetFailureOf } from "../refusal";
 import { adminOpMeta, isAdminOpName, lookupOp } from "../registry";
 import type { AdminOpContext, AdminOpEntry } from "../registry";
-import { unsafeInputOf } from "../tools/execute";
+import { EXECUTE_ONLY_HINT, unsafeInputOf } from "../tools/execute";
 import {
   opRefusalOf,
   retiredOpEnvelope,
@@ -380,6 +380,9 @@ const createOf = async (
   const entry: AdminOpEntry = adminOpMeta[name];
   // A read is never planned: class decides the tool, and a run holds writes.
   if (!RUNS_ON.has(entry.tool)) return wrongToolEnvelope(entry.tool);
+  // Nor is a write kept to plain admin_execute calls, so its key stays that call's.
+  if (entry.previewable === false)
+    return { ...wrongToolEnvelope(entry.tool), hint: EXECUTE_ONLY_HINT };
   const refusal = await opRefusalOf(entry, req);
   if (refusal !== undefined) return refusal;
   if (entry.tool === IRREVERSIBLE_TOOL && !tools.includes(IRREVERSIBLE_TOOL))

@@ -155,14 +155,23 @@ const outcomeOfTarget = (target: LedgerTarget): TargetOutcome => {
   };
 };
 
+/** The holds a target tried before can meet on its repeat: withheld from AI since. */
+const WITHHELD: ReadonlySet<string> = new Set([
+  SELF_ONLY_OWNER_REVIEW,
+  PERSONAL_INFO_OWNER_REVIEW,
+]);
+
 /**
  * What stays pending for the next call to repeat under the same key: a target whose
  * effect may have committed, or one a short wait can get past. A repeat runs nothing
- * twice. BACKEND_CONTRACT_MISMATCH reads the same answer on a repeat, so it lands.
+ * twice. BACKEND_CONTRACT_MISMATCH reads the same answer on a repeat, so it lands. So
+ * does a target tried before and withheld now: every repeat meets the same hold, so it
+ * lands as unknown, stays with the Owner, and the run goes on to the next target.
  */
 const heldFor = (outcome: TargetOutcome) => {
   if (outcome.code === BACKEND_CONTRACT_MISMATCH) return undefined;
-  if (outcome.state === "unknown") return { code: outcome.code };
+  if (outcome.state === "unknown")
+    return WITHHELD.has(outcome.code) ? undefined : { code: outcome.code };
   if (outcome.state !== "conflict" && outcome.state !== "failed")
     return undefined;
   if (outcome.lock !== undefined) {
@@ -385,11 +394,7 @@ const runTargets = async (
         allow,
       );
       // Tried before and withheld now: it may have committed then, so it is not known.
-      if (
-        tried &&
-        (outcome.code === SELF_ONLY_OWNER_REVIEW ||
-          outcome.code === PERSONAL_INFO_OWNER_REVIEW)
-      )
+      if (tried && WITHHELD.has(outcome.code))
         outcome = { ...outcome, state: "unknown" };
       const held = heldFor(outcome);
       if (held !== undefined) {

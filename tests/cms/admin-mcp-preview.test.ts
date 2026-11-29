@@ -23,6 +23,7 @@ import {
   vi,
 } from "vitest";
 
+import { adminOpMeta } from "admin/admin-mcp";
 import { saveDraft } from "admin/editorial";
 
 import { syntheticCatalogDraft } from "./admin-mcp-wire.js";
@@ -587,6 +588,87 @@ describe("an irreversible write", () => {
     ).toMatchObject({
       code: "NOT_AVAILABLE",
       data: { unavailable: "tool_not_listed" },
+    });
+  });
+});
+
+// A timeline write's receipt key is admin_execute's own, requestKeyFor(requestId, index,
+// connection id), which its signed amendment row traces; inside a run it would be the
+// run's. So it is never previewed, and admin_execute sends none of it here either.
+describe("a timeline write", () => {
+  const TIMELINE_WRITES = [
+    "community.create-timeline-entry",
+    "community.update-timeline-entry",
+    "community.reorder-timeline",
+    "community.set-timeline-post",
+  ] as const;
+  const EXECUTE_ONLY = "runs only as a plain admin_execute call";
+
+  it.each(TIMELINE_WRITES)(
+    "%s is refused with the tool it runs on, and no run is written",
+    async (op) => {
+      const requestId = randomUUID();
+      const answer = await preview({
+        requestId,
+        op,
+        targets: [adminOpMeta[op].example!],
+      });
+      expect(answer).toMatchObject({
+        ok: false,
+        code: "WRONG_TOOL",
+        data: { tool: "admin_execute" },
+      });
+      expect(answer.hint).toContain(EXECUTE_ONLY);
+      expect(answer.next).toBeUndefined();
+      expect(await runsOf(requestId, "full")).toEqual([]);
+      expect(await runsOf(requestId, "operate")).toEqual([]);
+    },
+  );
+
+  it("is refused past 100 targets or by selector on admin_execute, with no way on to admin_preview", async () => {
+    const execute = async (args: Json) =>
+      (
+        await callTool(harness.clients.full, "admin_execute", {
+          requestId: randomUUID(),
+          ...args,
+        })
+      ).envelope;
+    const many = await execute({
+      op: "community.update-timeline-entry",
+      input: { expectedVersion: 1, hidden: true },
+      targets: Array.from({ length: 101 }, (_, index) => ({
+        id: `synthetic-entry-${index}`,
+      })),
+    });
+    expect(many).toMatchObject({
+      ok: false,
+      code: "INPUT_INVALID",
+      issues: [{ path: ["targets"], code: "too_big" }],
+    });
+    expect(many.next).toBeUndefined();
+    expect(many.hint).toContain(EXECUTE_ONLY);
+    const selected = await execute({
+      op: "community.set-timeline-post",
+      input: { entryId: "synthetic-entry", expectedVersion: 0 },
+      selector: { listOp: "list.works" },
+    });
+    expect(selected).toMatchObject({
+      ok: false,
+      code: "INPUT_INVALID",
+      issues: [{ path: ["selector"], code: "not_for_this_op" }],
+    });
+    expect(selected.next).toBeUndefined();
+    // Another write past 100 still goes on through a preview.
+    expect(
+      await execute({
+        op: "community.moderate-comment",
+        input: hide,
+        targets: Array.from({ length: 101 }, () => ({ id: opaque("comment") })),
+      }),
+    ).toMatchObject({
+      ok: false,
+      code: "USE_PREVIEW",
+      next: { tool: "admin_preview" },
     });
   });
 });

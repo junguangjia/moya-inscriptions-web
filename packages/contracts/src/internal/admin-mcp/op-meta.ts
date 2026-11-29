@@ -175,6 +175,14 @@ export interface AdminOpMeta<Input, Output, Context> {
   ) => Promise<{ readonly type: string; readonly id?: number }>;
   /** What a preview shows and freezes; absent, it names no hazard and freezes no row. */
   readonly previewHooks?: AdminOpPreviewHooks<Input, Context>;
+  /**
+   * False where a write runs only as a plain admin_execute call, never through
+   * admin_preview or a run: each target keeps the key admin_execute derives from the
+   * call's requestId, the target's index and the connection, the key a signed amendment
+   * traces its write by. admin_preview refuses it, and so does admin_execute past what
+   * one call takes. Such an op is reversible for every input and has no preview hooks.
+   */
+  readonly previewable?: false;
   /** Absent until a slice builds the op; such an op reports not_available. */
   readonly run?: (input: Input, context: Context) => Promise<Output>;
 }

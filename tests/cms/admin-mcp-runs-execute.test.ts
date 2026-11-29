@@ -5,9 +5,12 @@
  * Backend on a disposable community database. The fault matrix of S8 plan 2.6: the
  * threshold read fresh, the Owner's wait, one lease, pause, budget, expiry, staleness,
  * a ledger that stops, an effect that committed before its outcome landed, a target
- * that moved since its preview, and the 24-hour figure counting each target once.
+ * that moved since its preview, a target tried before and withheld now, and the
+ * 24-hour figure counting each target once.
  */
 import { randomBytes, randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 
 import { sql } from "@payloadcms/db-postgres";
 import { createLocalReq, type PayloadRequest, type TypedUser } from "payload";
@@ -235,6 +238,57 @@ const crashed = (name: string, args: Json) =>
     code: -32603,
   });
 
+/**
+ * The Backend commits the first write and its answer is lost on the way back, as a
+ * dropped connection leaves it: that target answers OUTCOME_UNKNOWN and stays pending,
+ * tried, for the next call to repeat. Reads pass through untouched.
+ */
+const withLostWrite = async <T>(work: () => Promise<T>): Promise<T> => {
+  let losses = 1;
+  const proxy = createServer((incoming, outgoing) => {
+    void (async () => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of incoming) chunks.push(chunk as Buffer);
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(incoming.headers))
+        if (typeof value === "string" && name !== "host")
+          headers.set(name, value);
+      const upstream = await fetch(
+        new URL((incoming.url ?? "/").slice(1), harness.backendOrigin),
+        {
+          method: incoming.method ?? "GET",
+          headers,
+          ...(chunks.length === 0 ? {} : { body: Buffer.concat(chunks) }),
+        },
+      );
+      const text = await upstream.text();
+      if (incoming.method !== "GET" && losses > 0) {
+        losses -= 1;
+        outgoing.destroy();
+        return;
+      }
+      outgoing.writeHead(upstream.status, {
+        "content-type": "application/json",
+      });
+      outgoing.end(text);
+    })().catch(() => outgoing.destroy());
+  });
+  await new Promise<void>((resolve) =>
+    proxy.listen(0, "127.0.0.1", () => resolve()),
+  );
+  try {
+    vi.stubEnv(
+      "COMMUNITY_OPERATOR_BASE_URL",
+      `http://127.0.0.1:${(proxy.address() as AddressInfo).port}/`,
+    );
+    return await work();
+  } finally {
+    vi.stubEnv("COMMUNITY_OPERATOR_BASE_URL", harness.backendOrigin);
+    proxy.closeAllConnections();
+    await new Promise((resolve) => proxy.close(resolve));
+  }
+};
+
 /** The ledger refuses one run's per-target rows, and only those. */
 const withRunRowsRefused = async <T>(
   runId: string,
@@ -370,6 +424,84 @@ describe("the tools on the wire", () => {
     });
     expect(Object.keys(over.next.args).sort()).toEqual(["op", "requestId"]);
     expect(over.hint).toContain("send the same ones to admin_preview");
+  });
+
+  it("sends a single target given as input on as one target, and that next seals a run that runs", async () => {
+    const record = newRecord();
+    const requestId = randomUUID();
+    const required = await call("admin_execute", {
+      requestId,
+      op: "editorial.save-draft",
+      input: record.target,
+    });
+    expect(required).toMatchObject({
+      ok: false,
+      code: "PREVIEW_REQUIRED",
+      next: {
+        tool: "admin_preview",
+        args: { requestId, op: "editorial.save-draft", input: record.target },
+      },
+    });
+    // admin_preview takes targets or a selector, never input alone.
+    expect(required.next.args.targets).toEqual([{}]);
+    expect(Object.keys(required.next.args).sort()).toEqual([
+      "input",
+      "op",
+      "requestId",
+      "targets",
+    ]);
+    expect(required.hint).not.toContain("leaves out");
+    const sealed = await follow(required.next);
+    expect(sealed).toMatchObject({
+      ok: true,
+      state: "previewed",
+      data: {
+        op: "editorial.save-draft",
+        class: "irreversible",
+        count: 1,
+        sealed: true,
+      },
+    });
+    expect(await recordsNamed(record.catalogId)).toBe(0);
+    expect(
+      await call("admin_execute_irreversible", {
+        requestId: randomUUID(),
+        previewId: sealed.runId,
+      }),
+    ).toMatchObject({ ok: true, state: "succeeded", done: 1 });
+    expect(await recordsNamed(record.catalogId)).toBe(1);
+  });
+
+  it("names targets:[{}] when a single input is too long for next, and the call it describes seals", async () => {
+    const record = newRecord();
+    const input = {
+      content: { ...record.target.content, summary: "x".repeat(1_600) },
+    };
+    const required = await call("admin_execute", {
+      requestId: randomUUID(),
+      op: "editorial.save-draft",
+      input,
+    });
+    expect(required).toMatchObject({
+      ok: false,
+      code: "PREVIEW_REQUIRED",
+      next: { tool: "admin_preview", args: { op: "editorial.save-draft" } },
+    });
+    expect(Object.keys(required.next.args).sort()).toEqual(["op", "requestId"]);
+    expect(required.hint).toContain(
+      "send the same ones to admin_preview, with targets:[{}] if this call sent neither targets nor a selector",
+    );
+    expect(
+      await call("admin_preview", {
+        ...required.next.args,
+        input,
+        targets: [{}],
+      }),
+    ).toMatchObject({
+      ok: true,
+      data: { class: "irreversible", count: 1, sealed: true },
+    });
+    expect(await recordsNamed(record.catalogId)).toBe(0);
   });
 });
 
@@ -962,6 +1094,169 @@ describe("an effect that committed before its outcome landed", () => {
     const answer = await follow(made.next);
     expect(answer).toMatchObject({ ok: true, state: "succeeded" });
     expect(answer.data.already_applied).toEqual([approvalId]);
+  });
+});
+
+// A target's first try committed and its answer was lost, so it stayed pending, tried;
+// then its record was withheld from AI. Every repeat meets the same hold, so it lands
+// as unknown with its audit row, the run goes on to the next target, and it ends.
+describe("a target tried before and withheld now", () => {
+  const triedThenWithheld = async (
+    made: Json,
+    ids: readonly string[],
+    withhold: () => Promise<unknown>,
+    hold: "SELF_ONLY_OWNER_REVIEW" | "PERSONAL_INFO_OWNER_REVIEW",
+  ) => {
+    expect(made.next.tool).toBe("admin_execute");
+    const lost = await withLostWrite(() => follow(made.next));
+    expect(lost).toMatchObject({
+      ok: false,
+      code: "OUTCOME_UNKNOWN",
+      state: "running",
+      done: 0,
+      total: 2,
+      data: { unknown: [{ index: 0, id: ids[0], code: "OUTCOME_UNKNOWN" }] },
+      next: { tool: "admin_execute", args: { runId: made.runId } },
+    });
+    const tried = await targetRows(made.runId);
+    expect(tried.map(({ state }) => state)).toEqual(["pending", "pending"]);
+    expect(tried[0]!.attempted_at).not.toBeNull();
+    expect(tried[1]!.attempted_at).toBeNull();
+    await withhold();
+    const ended = await follow(lost.next);
+    expect(ended).toMatchObject({
+      ok: false,
+      code: "PARTIAL",
+      runId: made.runId,
+      state: "partial",
+      done: 2,
+      total: 2,
+      data: {
+        applied: [ids[1]],
+        unknown: [{ index: 0, id: ids[0], code: hold }],
+      },
+      meta: { partial: true },
+    });
+    expect(ended.next).toBeUndefined();
+    expect(ended.hint).toContain("It stays with the Owner");
+    expect(
+      (await targetRows(made.runId)).map(({ state, code }) => ({
+        state,
+        code,
+      })),
+    ).toEqual([
+      { state: "unknown", code: hold },
+      { state: "applied", code: "OK" },
+    ]);
+    expect(await runRow(made.runId)).toMatchObject({
+      state: "partial",
+      lease_owner: null,
+    });
+    // A finish row for each target, the withheld one with its hold.
+    const audit = async () =>
+      harness.cms(sql`
+        SELECT target_id, ok, code FROM mcp_audit_events
+        WHERE run_id = ${made.runId} AND tool IS NULL`);
+    expect(await audit()).toHaveLength(2);
+    expect(await audit()).toEqual(
+      expect.arrayContaining([
+        { target_id: ids[0], ok: false, code: hold },
+        { target_id: ids[1], ok: true, code: "OK" },
+      ]),
+    );
+    // Ended: the same call again answers the run as it ended, and runs nothing.
+    expect(await follow(lost.next)).toMatchObject({
+      ok: false,
+      code: "PARTIAL",
+      state: "partial",
+      data: { unknown: [{ index: 0, id: ids[0], code: hold }] },
+      meta: { replayed: true },
+    });
+    expect(await audit()).toHaveLength(2);
+  };
+
+  const versionOfWork = async (id: string) =>
+    Number(
+      (
+        await harness.setup.query(
+          "SELECT version FROM community.works WHERE id=$1",
+          [id],
+        )
+      ).rows[0].version,
+    );
+  const operatorStateOf = async (id: string) =>
+    String(
+      (
+        await harness.setup.query(
+          "SELECT operator_state FROM community.works WHERE id=$1",
+          [id],
+        )
+      ).rows[0].operator_state,
+    );
+
+  it("lands a work turned self-only as unknown, files it, and runs the next target", async () => {
+    const works = [
+      await seeds.newWork(await seeds.newUser()),
+      await seeds.newWork(await seeds.newUser()),
+    ];
+    const made = await preview({
+      op: "community.moderate-work",
+      input: { state: "hidden", reason: "Synthetic reason" },
+      targets: await Promise.all(
+        works.map(async (id) => ({
+          id,
+          expectedVersion: await versionOfWork(id),
+        })),
+      ),
+    });
+    await triedThenWithheld(
+      made,
+      works,
+      async () => {
+        // Its write committed: only the answer was lost.
+        expect(await operatorStateOf(works[0]!)).toBe("hidden");
+        await seeds.makeSelfOnly(works[0]!);
+      },
+      "SELF_ONLY_OWNER_REVIEW",
+    );
+    expect(await operatorStateOf(works[1]!)).toBe("hidden");
+  });
+
+  it("lands a case turned into a person's own request about their information the same way", async () => {
+    const cases: string[] = [];
+    for (let made = 0; made < 2; made += 1)
+      cases.push(
+        (
+          await harness.reporting.create(await seeds.newUser(), {
+            kind: "standard",
+            target: { type: "user", id: await seeds.newUser() },
+            reason: "privacy",
+            description: `Request ${harness.run}`,
+            requestId: randomUUID(),
+          })
+        ).id,
+      );
+    const made = await preview({
+      op: "community.set-report-metadata",
+      input: { status: "reviewing" },
+      targets: await Promise.all(
+        cases.map(async (id) => ({
+          id,
+          expectedVersion: await seeds.versionOfReport(id),
+        })),
+      ),
+    });
+    await triedThenWithheld(
+      made,
+      cases,
+      // Now it reads as filed by the person it names, about their own profile.
+      () =>
+        harness.setup.query(
+          "UPDATE community.report_cases SET target_id=reporter_id WHERE id=$1",
+          [cases[0]],
+        ),
+      "PERSONAL_INFO_OWNER_REVIEW",
+    );
   });
 });
 

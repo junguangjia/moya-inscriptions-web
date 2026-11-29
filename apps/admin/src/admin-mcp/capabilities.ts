@@ -158,9 +158,11 @@ const familyOf = (name: AdminOpName) => name.slice(0, name.indexOf("."));
 
 const opRow = (name: AdminOpName) => {
   const entry = adminOpMeta[name] as (typeof adminOpMeta)[AdminOpName];
-  const klass = entry.risesWhen
-    ? `${entry.klass}; irreversible when ${entry.risesWhen}`
-    : entry.klass;
+  const klass = [
+    entry.klass,
+    ...(entry.risesWhen ? [`irreversible when ${entry.risesWhen}`] : []),
+    ...(entry.previewable === false ? ["plain admin_execute calls only"] : []),
+  ].join("; ");
   return `| \`${name}\` | ${klass} | \`${entry.tool}\` | ${entry.completion.kind} | ${entry.recovery} | ${entry.credential} | ${entry.sensitive ?? ""} | ${entry.run ? "yes" : "no"} |`;
 };
 

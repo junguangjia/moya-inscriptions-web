@@ -213,9 +213,12 @@ const RETRY_AFTER_MS = 2_000;
 // `remaining`, the pointers of an op and the sentence on sending targets again.
 const CAP_MARGIN_BYTES = 300;
 
+/** Fixed English, for an op whose registry row says `previewable: false`. */
+export const EXECUTE_ONLY_HINT = `This op runs only as a plain admin_execute call of up to ${ADMIN_EXECUTE_MAX_TARGETS} targets, never through admin_preview or a run, so nothing ran here. Send it to admin_execute, split into calls of up to ${ADMIN_EXECUTE_MAX_TARGETS} targets.`;
+
 const RESEND = " next leaves out input and targets: send the same ones again.";
 const PREVIEW_RESEND =
-  " next leaves out input and targets: send the same ones to admin_preview.";
+  " next leaves out input and targets: send the same ones to admin_preview, with targets:[{}] if this call sent neither targets nor a selector.";
 
 const CONTINUED =
   "An earlier call of this batch left a target incomplete, and this answer covers only the targets from startAt on. Repeat the whole call with the same requestId and no startAt to see every target.";
@@ -273,12 +276,17 @@ const PREVIEW_TOOL = "admin_preview";
 /**
  * Where a call that needs a preview goes: the same op and requestId on admin_preview,
  * with what it sent while that fits. A run's requestId lives in its own ledger, so the
- * one this call used is free there.
+ * one this call used is free there. admin_preview always takes targets or a selector,
+ * so a single target sent as input goes as one empty target over that input.
  */
 const previewNext = (call: AdminExecuteInput): AdminMcpNext => {
   const body = {
     ...(call.input === undefined ? {} : { input: call.input }),
-    ...(call.targets === undefined ? {} : { targets: call.targets }),
+    ...(call.targets !== undefined
+      ? { targets: call.targets }
+      : call.selector === undefined
+        ? { targets: [{}] }
+        : {}),
     ...(call.selector === undefined ? {} : { selector: call.selector }),
   };
   return {
@@ -541,6 +549,16 @@ const runOp = async (
   if (refusal !== undefined) return refusal;
   const total = call.targets?.length ?? 1;
   if (call.selector !== undefined || total > ADMIN_EXECUTE_MAX_TARGETS) {
+    // Never through a preview: past what one call takes, the caller splits it.
+    if (entry.previewable === false)
+      return {
+        ...inputInvalidEnvelope([
+          call.selector === undefined
+            ? { path: ["targets"], code: "too_big" }
+            : { path: ["selector"], code: "not_for_this_op" },
+        ]),
+        hint: EXECUTE_ONLY_HINT,
+      };
     const answer = failedEnvelope("USE_PREVIEW", { next: previewNext(call) });
     return "input" in answer.next!.args ||
       "targets" in answer.next!.args ||

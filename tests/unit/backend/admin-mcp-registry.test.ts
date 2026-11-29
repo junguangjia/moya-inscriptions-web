@@ -948,6 +948,8 @@ describe("op rows", () => {
     for (const [name, entry] of rows()) {
       if (entry.credential !== "community" || entry.run === undefined) continue;
       if (entry.klass === "read") continue;
+      // Never previewed, so nothing of it is frozen: pinned below.
+      if (entry.previewable === false) continue;
       const type = entry.target?.(entry.example ?? {})?.type;
       const source = type === undefined ? undefined : STAMPED_BY[type];
       if (source === undefined) continue;
@@ -963,6 +965,33 @@ describe("op rows", () => {
         "community.decide-report",
       ]),
     );
+  });
+
+  // A timeline write's receipt key is requestKeyFor(requestId, index, connection id),
+  // which its signed amendment row has the Admin audit row recompute; inside a run the
+  // key would be the run's. So it runs only as a plain admin_execute call.
+  it("pins the ops kept out of previews and runs by hand, each reversible for every input", () => {
+    expect(
+      names(ADMIN_OP_NAMES.filter((op) => entryOf(op).previewable === false)),
+    ).toEqual(
+      names([
+        "community.create-timeline-entry",
+        "community.update-timeline-entry",
+        "community.reorder-timeline",
+        "community.set-timeline-post",
+      ]),
+    );
+    for (const op of ADMIN_OP_NAMES) {
+      const entry = entryOf(op);
+      if (entry.previewable !== false) continue;
+      // It can never reach a preview, so no input may raise it to need one.
+      expect(entry.tool, op).toBe("admin_execute");
+      expect(entry.klass, op).toBe("reversible");
+      expect(entry.classify, op).toBeUndefined();
+      expect(entry.risesWhen, op).toBeUndefined();
+      // Nothing would ever read what a preview of it freezes.
+      expect(entry.previewHooks, op).toBeUndefined();
+    }
   });
 
   it("says why an op cannot run now, in the order a call meets it", () => {

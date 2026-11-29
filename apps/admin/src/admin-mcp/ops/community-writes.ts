@@ -323,6 +323,14 @@ const timelineEcho: Echo = (entry) => ({
 const onTimelineEntry = onField("timeline_entry", "id");
 
 /**
+ * A timeline write runs only as a plain admin_execute call. Its receipt key is
+ * `requestKeyFor(requestId, index, connection id)`, which the Admin audit row recomputes
+ * (amendment 2026-11-06-home-timeline-admin-mcp, row "Admin answer for a timeline
+ * write"); inside a run the key would be the run's, so it never enters one.
+ */
+const EXECUTE_ONLY = { previewable: false } as const;
+
+/**
  * timeline-posts-v1: the post's work by its id, which is of a fixed shape. The row it
  * sits on is the Owner's own text, so the echo leaves the entry out.
  */
@@ -647,27 +655,36 @@ export const COMMUNITY_WRITE_FACTS: Readonly<
     ...previewOf("jobs"),
     completion: onJob,
   },
-  "create-timeline-entry": write(
-    "create-timeline-entry",
-    onTimelineEntry,
-    written("create-timeline-entry", timelineEcho),
-    TITLE,
-  ),
-  "update-timeline-entry": write(
-    "update-timeline-entry",
-    onTimelineEntry,
-    written("update-timeline-entry", timelineEcho),
-    TITLE,
-  ),
+  "create-timeline-entry": {
+    ...write(
+      "create-timeline-entry",
+      onTimelineEntry,
+      written("create-timeline-entry", timelineEcho),
+      TITLE,
+    ),
+    ...EXECUTE_ONLY,
+  },
+  "update-timeline-entry": {
+    ...write(
+      "update-timeline-entry",
+      onTimelineEntry,
+      written("update-timeline-entry", timelineEcho),
+      TITLE,
+    ),
+    ...EXECUTE_ONLY,
+  },
   // One target, many rows: a year's order moves all at once or not at all.
-  "reorder-timeline": write(
-    "reorder-timeline",
-    () => ({ type: "timeline_year" }),
-    written("reorder-timeline", ({ startYear, count }) => ({
-      startYear,
-      count,
-    })),
-  ),
+  "reorder-timeline": {
+    ...write(
+      "reorder-timeline",
+      () => ({ type: "timeline_year" }),
+      written("reorder-timeline", ({ startYear, count }) => ({
+        startYear,
+        count,
+      })),
+    ),
+    ...EXECUTE_ONLY,
+  },
   "set-timeline-post": {
     ...write(
       "set-timeline-post",
@@ -675,9 +692,10 @@ export const COMMUNITY_WRITE_FACTS: Readonly<
       written("set-timeline-post", timelinePostEcho),
       TITLE,
     ),
-    // It names a work, so a preview freezes that work's state; an operator withhold
-    // does not notify the author (home-timeline-v1.md).
-    ...previewOf("works"),
+    // The same receipted command as the rows' writes, so it is never previewed either
+    // and no preview freezes its work. An operator withhold does not notify the author
+    // (home-timeline-v1.md).
+    ...EXECUTE_ONLY,
   },
   // Irreversible: preview, then admin_execute_irreversible, with the run engine. Their
   // routes have no AI row until then.
