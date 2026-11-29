@@ -270,13 +270,15 @@ export interface StartWithTimeline extends StartCommon {
  */
 export type StartOptions = StartWithTopic | StartWithTimeline;
 
-/** The chosen entry as the 时间轴 tile names it (`StartTimelineOption`, resolved). */
-export interface StartTimelineEntry {
-  /** One line under 时间轴: the entry's title, or what is known of it. */
-  readonly caption: string;
-  /** The entry can no longer be chosen: no chosen look, and a warning caption. */
-  readonly unavailable: boolean;
-}
+/**
+ * The chosen entry as the 时间轴 tile names it (`StartTimelineOption`,
+ * resolved): by its title, or what is known of it, on the line under
+ * 时间轴; or, once it can no longer be chosen, as gone (no chosen look, and
+ * the tile's own warning, 「词条已不可用」).
+ */
+export type StartTimelineEntry =
+  | { readonly unavailable: false; readonly caption: string }
+  | { readonly unavailable: true };
 
 /** What the start screen hands its 时间轴 tile (`StartTimelineOption`, resolved). */
 export interface StartTimelineTile {
@@ -286,10 +288,12 @@ export interface StartTimelineTile {
   readonly onOpen: () => void;
 }
 
-/** Said before the chosen entry's caption, not drawn: the tile says 时间轴. */
+/** Said before the chosen entry's title, not drawn: the tile says 时间轴. */
 const TIMELINE_ENTRY_LEAD = "关联词条 · ";
-/** Said after an unavailable entry's caption, not drawn: the tile is the remedy. */
-const TIMELINE_ENTRY_REMEDY = "，请重新选择";
+/** Drawn under 时间轴 for an entry that can no longer be chosen. */
+const TIMELINE_ENTRY_GONE = "词条已不可用";
+/** Said for it: what went, and that the tile is the remedy. */
+const TIMELINE_ENTRY_GONE_SAID = `${TIMELINE_ENTRY_LEAD}已不可用，请重新选择`;
 
 export interface EmptySelectionProps extends AddControlProps {
   /** 先写标题和正文; absent while files are still being read. */
@@ -315,10 +319,13 @@ export interface EmptySelectionProps extends AddControlProps {
  * 时间轴 waits only while photos are read: photos held for 撤销 stay held
  * while an entry is chosen.
  *
- * A chosen entry (#390 r2 D2, R15) turns 时间轴 to the chosen look and names
- * the entry inside the tile, on one line at its foot and out of the flow, so
- * neither the row nor the tile's own words move when it appears. The tile
- * keeps its name, 时间轴; its description says 「关联词条 · 题名」.
+ * A chosen entry (#390 r2 D2, R15) turns 时间轴 to the chosen look and draws
+ * the entry's title on the caption line every start tile keeps at its foot
+ * (`.pickBtn::after`, which the line replaces), so neither the row nor the
+ * tile's own words move when it appears, and the tile grows with large text
+ * instead of overlapping. The tile keeps its name, 时间轴; its description,
+ * `[data-start-timeline-entry]`, says 「关联词条 · 题名」, or
+ * 「关联词条 · 已不可用，请重新选择」 under a drawn 「词条已不可用」.
  */
 export const EmptySelection = ({
   disabled,
@@ -430,6 +437,7 @@ export const EmptySelection = ({
                 ? ""
                 : undefined
             }
+            data-start-entry={timelineEntry === null ? undefined : ""}
             data-start-option="timeline"
             onClick={() => {
               if (!reading) timelineTile.onOpen();
@@ -443,24 +451,29 @@ export const EmptySelection = ({
             />
             <span id={timelineLabelId}>时间轴</span>
             {timelineEntry === null ? null : (
-              <span
-                className={styles.pickEntry}
-                data-entry-unavailable={
-                  timelineEntry.unavailable ? "" : undefined
-                }
-                data-start-timeline-entry=""
-                id={timelineEntryId}
-              >
-                <span className={editorStyles.visuallyHidden}>
-                  {TIMELINE_ENTRY_LEAD}
+              <>
+                {/* Drawn on the caption line; the description says it. */}
+                <span
+                  aria-hidden="true"
+                  className={styles.pickEntry}
+                  data-entry-unavailable={
+                    timelineEntry.unavailable ? "" : undefined
+                  }
+                >
+                  {timelineEntry.unavailable
+                    ? TIMELINE_ENTRY_GONE
+                    : timelineEntry.caption}
                 </span>
-                {timelineEntry.caption}
-                {timelineEntry.unavailable ? (
-                  <span className={editorStyles.visuallyHidden}>
-                    {TIMELINE_ENTRY_REMEDY}
-                  </span>
-                ) : null}
-              </span>
+                <span
+                  className={editorStyles.visuallyHidden}
+                  data-start-timeline-entry=""
+                  id={timelineEntryId}
+                >
+                  {timelineEntry.unavailable
+                    ? TIMELINE_ENTRY_GONE_SAID
+                    : `${TIMELINE_ENTRY_LEAD}${timelineEntry.caption}`}
+                </span>
+              </>
             )}
           </button>
         )}

@@ -231,8 +231,8 @@ export const SelectScreen = ({
   const held = heldRemoval !== null;
   const topicBusy = start?.topic?.busy === true;
   // 时间轴 (#390 r2 D2): the chosen entry is named inside the tile, by its
-  // title or what is known of it; one that can no longer be chosen says so
-  // in a word, the tile being the remedy. With none chosen, nothing.
+  // title or what is known of it; one that can no longer be chosen the tile
+  // marks 「词条已不可用」, being the remedy. With none chosen, nothing.
   const timeline = start?.timeline ?? null;
   const chosenEntry = timeline?.entryId ?? null;
   const { name: entryName } = useTimelineEntryName(chosenEntry);
@@ -240,7 +240,7 @@ export const SelectScreen = ({
     chosenEntry === null
       ? null
       : entryName.state === "missing"
-        ? { caption: "已不可用", unavailable: true }
+        ? { unavailable: true }
         : { caption: timelineEntryText(entryName), unavailable: false };
   const [entryPickerOpen, setEntryPickerOpen] = useState(false);
   const entrySheetShown = entryPickerOpen && timeline !== null;

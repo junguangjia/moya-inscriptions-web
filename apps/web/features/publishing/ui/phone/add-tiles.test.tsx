@@ -184,24 +184,17 @@ describe("the start screen's 时间轴 tile (#390 r2 D2)", () => {
     container.querySelector<HTMLButtonElement>(
       '[data-start-option="timeline"]',
     )!;
+  /** What the tile's description says of the entry (`aria-describedby`). */
   const entryLine = () =>
     container.querySelector<HTMLElement>("[data-start-timeline-entry]");
+  /** What a sighted author sees of it: the caption line at the tile's foot. */
+  const caption = () =>
+    container.querySelector<HTMLElement>('[class*="pickEntry"]');
   const said = (element: Element, attribute: string) =>
     element
       .getAttribute(attribute)!
       .split(" ")
       .map((id) => document.getElementById(id)!.textContent);
-  /** What a sighted author sees of an element: its words minus the hidden ones. */
-  const drawn = (element: Element): string =>
-    [...element.childNodes]
-      .map((node) =>
-        node.nodeType === Node.TEXT_NODE
-          ? (node.textContent ?? "")
-          : /visuallyHidden/u.test((node as Element).className)
-            ? ""
-            : drawn(node as Element),
-      )
-      .join("");
   const renderTile = async (
     entry: StartTimelineEntry | null,
     onOpen = vi.fn(),
@@ -226,7 +219,10 @@ describe("the start screen's 时间轴 tile (#390 r2 D2)", () => {
     const onOpen = await renderTile(null);
     expect(tile().textContent).toBe("时间轴");
     expect(tile().hasAttribute("data-start-chosen")).toBe(false);
+    // The tile's own caption line stays empty and reserved (`::after`).
+    expect(tile().hasAttribute("data-start-entry")).toBe(false);
     expect(entryLine()).toBe(null);
+    expect(caption()).toBe(null);
     expect(said(tile(), "aria-labelledby")).toEqual(["时间轴"]);
     expect(said(tile(), "aria-describedby")).toEqual([
       "选择这件作品的词条，发布后会出现在这个词条下",
@@ -236,7 +232,7 @@ describe("the start screen's 时间轴 tile (#390 r2 D2)", () => {
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
-  it("turns chosen with the entry's title on one line inside the tile, the column around the row unchanged", async () => {
+  it("turns chosen with the entry's title on the tile's caption line, the column around the row unchanged", async () => {
     await renderTile(null);
     const picker = container.querySelector("[data-media-picker]")!;
     const before = [...picker.children];
@@ -244,16 +240,24 @@ describe("the start screen's 时间轴 tile (#390 r2 D2)", () => {
     await renderTile({ caption: "北魏虚构永平碑", unavailable: false });
     // The same tile; the line is inside it, nothing new beside the row.
     expect(tile()).toBe(button);
-    const line = entryLine()!;
+    const line = caption()!;
     expect(button.contains(line)).toBe(true);
     const after = [...picker.children];
     expect(after).toHaveLength(before.length);
     after.forEach((child, index) => expect(child).toBe(before[index]));
     expect(button.hasAttribute("data-start-chosen")).toBe(true);
+    // The line takes the reserved caption line's place.
+    expect(button.hasAttribute("data-start-entry")).toBe(true);
     expect(line.hasAttribute("data-entry-unavailable")).toBe(false);
-    // Drawn: the title; read: 关联词条 · and the title.
-    expect(drawn(line)).toBe("北魏虚构永平碑");
-    expect(line.textContent).toBe("关联词条 · 北魏虚构永平碑");
+    // Drawn: the title alone, the last thing in the tile's flow; said:
+    // 关联词条 · and the title, hidden inside the tile.
+    expect(line.textContent).toBe("北魏虚构永平碑");
+    expect(line.getAttribute("aria-hidden")).toBe("true");
+    expect(line.previousElementSibling!.textContent).toBe("时间轴");
+    const description = entryLine()!;
+    expect(button.contains(description)).toBe(true);
+    expect(description.className).toMatch(/visuallyHidden/u);
+    expect(description.textContent).toBe("关联词条 · 北魏虚构永平碑");
     // Still named 时间轴, a dialog popup; the description names the entry.
     expect(said(button, "aria-labelledby")).toEqual(["时间轴"]);
     expect(said(button, "aria-describedby")).toEqual([
@@ -263,15 +267,18 @@ describe("the start screen's 时间轴 tile (#390 r2 D2)", () => {
     expect(button.getAttribute("aria-haspopup")).toBe("dialog");
   });
 
-  it("warns in a word for an entry that can no longer be chosen, without the chosen look", async () => {
-    await renderTile({ caption: "已不可用", unavailable: true });
-    const line = entryLine()!;
+  it("draws 词条已不可用 for an entry that can no longer be chosen, without the chosen look, and says the remedy", async () => {
+    await renderTile({ unavailable: true });
+    const line = caption()!;
     expect(tile().hasAttribute("data-start-chosen")).toBe(false);
+    expect(tile().hasAttribute("data-start-entry")).toBe(true);
     expect(line.hasAttribute("data-entry-unavailable")).toBe(true);
-    expect(drawn(line)).toBe("已不可用");
-    expect(said(tile(), "aria-describedby")[1]).toBe(
+    expect(line.textContent).toBe("词条已不可用");
+    expect(entryLine()!.textContent).toBe("关联词条 · 已不可用，请重新选择");
+    expect(said(tile(), "aria-describedby")).toEqual([
+      "选择这件作品的词条，发布后会出现在这个词条下",
       "关联词条 · 已不可用，请重新选择",
-    );
+    ]);
   });
 
   it("waits while photos are read, chosen or not", async () => {
@@ -284,6 +291,16 @@ describe("the start screen's 时间轴 tile (#390 r2 D2)", () => {
     expect(tile().disabled).toBe(false);
     await act(async () => tile().click());
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("gives the photo tiles no entry line: their caption line stays reserved and empty", async () => {
+    coarsePointer();
+    await renderTile({ caption: "北魏虚构永平碑", unavailable: false });
+    for (const name of ["photos", "camera"]) {
+      const other = container.querySelector(`[data-start-option="${name}"]`)!;
+      expect(other.hasAttribute("data-start-entry")).toBe(false);
+      expect(other.querySelector('[class*="pickEntry"]')).toBe(null);
+    }
   });
 });
 

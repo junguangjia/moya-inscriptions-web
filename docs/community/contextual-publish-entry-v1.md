@@ -90,9 +90,15 @@ Production behave the same.
   - Phone: the start screen's third tile reads 时间轴 (the timeline icon). It
     opens the 关联词条 sheet over the start screen (local search, every word
     must match, at most 50 results). A choice sets the work's 关联词条, closes
-    the sheet, returns the focus to the tile and
-    shows 「关联词条 · 题名」; 不关联词条 clears it and 取消 changes nothing.
-    The author then goes on with 选择照片, 拍照 or 先写标题和正文,
+    the sheet and returns the focus to the tile, which turns to the chosen look
+    and shows the entry's title on its caption line; screen readers
+    hear 「关联词条 · 题名」 as the tile's description, its name
+    staying 时间轴. 不关联词条 clears it and 取消 changes nothing. An entry that
+    can no longer be chosen drops the chosen look and shows 「词条已不可用」;
+    screen readers hear 「关联词条 · 已不可用，请重新选择」. Every start tile
+    keeps that caption line at its foot, sized with the text, so the row does
+    not move when an entry is chosen and large text grows the tiles instead of
+    overlapping. The author then goes on with 选择照片, 拍照 or 先写标题和正文,
     and 发布 shows the entry with 清除. The tile waits while photos are read.
   - Desktop: 发布内容 offers 作品 · 时间轴 · 草稿箱. 时间轴 closes the dialog
     and opens the entry picker in the timeline's sheet; a choice opens the
@@ -102,9 +108,9 @@ Production behave the same.
     feed is 时间轴 (`?feed=timeline`). An entry alone is not content: ‹ leaves
     without asking and no draft is made.
 - **A new work that already carries an entry** (the deck's 上传新帖子,
-  the 词条卡) shows 时间轴 as chosen on every tab, never 专题.
-  When 不关联词条 clears it on a tab that offers 专题, the tile turns back
-  into 专题 and keeps the focus.
+  the 词条卡) shows 时间轴 as chosen, with the entry's title on its caption
+  line, on every tab, never 专题. When 不关联词条 clears it on a tab that
+  offers 专题, the tile turns back into 专题 and keeps the focus.
 - **讨论.** The **+** morphs into the bubble glyph and is named 发起讨论 on all
   three sub-feeds (近闻, 话题, 专题).
   - Phone: a floating two-item menu above the
@@ -351,6 +357,12 @@ The same list as section 5 of the amendment:
   package; the enforced equivalent is `apps/web/lib/public-api`, fenced by
   `tests/unit/architecture/dependency-boundaries.test.ts`.
 - The motion exception of R12.
+- Issue #390 r2's Behavior Matrix first said the start-screen 时间轴 tile
+  "shows 「关联词条 · 题名」". After the visual review the tile draws the
+  entry's title alone on its caption line, its name staying 时间轴, and screen
+  readers hear 「关联词条 · 题名」 as its description; a gone entry
+  draws 「词条已不可用」. The Owner is asked to confirm this wording with the
+  matrix.
 - Only the Thread OpenAPI block's stale "Development only" text is corrected;
   other stale strings in `services/public-api/src/author-community-openapi.ts`,
   `apps/web/features/threads/threads-feed.tsx` and the header of the Content,

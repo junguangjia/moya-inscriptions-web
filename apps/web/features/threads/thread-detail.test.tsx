@@ -372,12 +372,161 @@ describe("ThreadDetail description", () => {
     );
   });
 
-  it("offers 展开 when the lines outnumber the collapsed three, however short", async () => {
+  it("without layout, falls back to the text: more than three lines or past 95 characters", async () => {
     await showing("一\n二\n三");
     expect(expand()).toBeUndefined();
     await showing("一\n二\n三\n四");
     expect(expand()?.getAttribute("aria-expanded")).toBe("false");
     await showing("字".repeat(96));
     expect(expand()).toBeDefined();
+  });
+});
+
+/*
+ * Review 3: the clamp counts wrapped lines too, so 展开 is decided from the
+ * rendered paragraph (scrollHeight against its clamped clientHeight), not the
+ * text. jsdom lays nothing out: `lay` stands in for the paragraph's box.
+ */
+describe("ThreadDetail description measured", () => {
+  const layout = { scroll: 0, client: 0 };
+  const lay = (scroll: number, client: number) => {
+    layout.scroll = scroll;
+    layout.client = client;
+  };
+  const properties = ["scrollHeight", "clientHeight"] as const;
+  const originals = properties.map((name) =>
+    Object.getOwnPropertyDescriptor(HTMLElement.prototype, name),
+  );
+  const observers = new Set<TestResizeObserver>();
+  class TestResizeObserver implements ResizeObserver {
+    readonly targets: Element[] = [];
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe(target: Element) {
+      this.targets.push(target);
+      observers.add(this);
+    }
+    unobserve() {}
+    disconnect() {
+      observers.delete(this);
+    }
+    fire() {
+      this.callback([], this);
+    }
+  }
+  /** The paragraph's box changes size (the column narrows or widens). */
+  const resize = async (scroll: number, client: number) => {
+    lay(scroll, client);
+    await act(async () => {
+      for (const observer of [...observers]) observer.fire();
+    });
+  };
+  const description = () =>
+    node.querySelector<HTMLElement>("[data-thread-description]");
+  const toggle = () =>
+    [...node.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.classList.contains(sharedStyles.expandDescription!),
+    );
+  const showing = async (text: string) => {
+    fixture.thread = {
+      ...populated,
+      thread: { ...populated.thread, description: text },
+    };
+    await act(async () => root!.render(element()));
+  };
+  /** Two typed paragraphs of 30: 61 characters, which wrap to four lines at 393 px. */
+  const paragraphs = `${"甲".repeat(30)}\n${"乙".repeat(30)}`;
+
+  beforeEach(() => {
+    lay(0, 0);
+    properties.forEach((name) =>
+      Object.defineProperty(HTMLElement.prototype, name, {
+        configurable: true,
+        get(this: HTMLElement) {
+          if (!this.hasAttribute("data-thread-description")) return 0;
+          return name === "scrollHeight" ? layout.scroll : layout.client;
+        },
+      }),
+    );
+    vi.stubGlobal("ResizeObserver", TestResizeObserver);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    observers.clear();
+    properties.forEach((name, index) => {
+      const original = originals[index];
+      if (original)
+        Object.defineProperty(HTMLElement.prototype, name, original);
+      else Reflect.deleteProperty(HTMLElement.prototype, name);
+    });
+  });
+
+  it("offers 展开 when the rendered 说明 is clipped, though short", async () => {
+    expect(paragraphs.length).toBeLessThanOrEqual(95);
+    lay(84, 63); // four 21 px lines in the three-line box
+    await showing(paragraphs);
+    expect(description()?.dataset.expanded).toBe("false");
+    expect(toggle()?.textContent).toBe("展开");
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => toggle()!.click());
+    expect(description()?.dataset.expanded).toBe("true");
+    expect(toggle()?.textContent).toBe("收起");
+  });
+
+  it("offers no 展开 when the rendered 说明 fits, however long", async () => {
+    lay(63, 63);
+    await showing(paragraphs);
+    expect(toggle()).toBeUndefined();
+    lay(64, 63); // within the 1 px tolerance
+    await showing("字".repeat(96)); // a wide column fits it in three lines
+    expect(toggle()).toBeUndefined();
+  });
+
+  it("measures again when the paragraph is resized or its text changes", async () => {
+    lay(63, 63);
+    await showing(paragraphs);
+    expect(toggle()).toBeUndefined();
+    expect([...observers].flatMap((observer) => observer.targets)).toEqual([
+      description(),
+    ]);
+    await resize(84, 63); // a narrower column wraps the second paragraph
+    expect(toggle()?.textContent).toBe("展开");
+    await resize(63, 63); // wider again: nothing is hidden
+    expect(toggle()).toBeUndefined();
+    lay(84, 63);
+    await showing(`${paragraphs}\n丙`);
+    expect(toggle()?.textContent).toBe("展开");
+  });
+
+  it("keeps the button once expanded, measuring only while collapsed", async () => {
+    lay(84, 63);
+    await showing(paragraphs);
+    await act(async () => toggle()!.click());
+    expect(toggle()?.textContent).toBe("收起");
+    // Unclamped, the box holds the whole text; nothing measures it then.
+    expect(observers.size).toBe(0);
+    lay(84, 84);
+    await showing(`${paragraphs}。`);
+    expect(toggle()?.textContent).toBe("收起");
+    // Collapsed again in a column where it now fits: the button stays.
+    lay(63, 63);
+    await act(async () => toggle()!.click());
+    expect(description()?.dataset.expanded).toBe("false");
+    expect(observers.size).toBe(1);
+    expect(toggle()?.textContent).toBe("展开");
+  });
+
+  it("measures again when the Thread comes back from a post", async () => {
+    lay(63, 63);
+    await showing(paragraphs);
+    expect(toggle()).toBeUndefined();
+    await openPost();
+    expect(observers.size).toBe(0);
+    lay(84, 63);
+    await act(async () => {
+      back().click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(heading()).toBe("话题");
+    expect(toggle()?.textContent).toBe("展开");
   });
 });

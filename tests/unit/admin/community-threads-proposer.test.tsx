@@ -8,6 +8,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminViewServerProps } from "payload";
@@ -463,6 +464,88 @@ describe("Admin 话题管理 and proposed Threads", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("keeps a 发起人 whose read failed out of the reload after a write", async () => {
+    let outage = true;
+    runtime.call.mockImplementation(
+      async (name: string, input: { page: number; proposerId?: string }) => {
+        if (name === "update-thread") {
+          // The outage is over by the time the Owner acts on a row.
+          outage = false;
+          return thread("1", "Operator thread on page 1");
+        }
+        if (name !== "read-threads")
+          throw new Error(`Unexpected test operation ${name}`);
+        if (input.proposerId !== undefined) {
+          if (outage) throw new Error("Synthetic outage");
+          return pageOf([
+            thread("2", "Only the proposer's thread", proposer(live, "active")),
+          ]);
+        }
+        return pageOf(
+          [
+            thread("1", `Operator thread on page ${input.page}`),
+            thread(
+              "2",
+              `Proposal on page ${input.page}`,
+              proposer(live, "active"),
+            ),
+          ],
+          120,
+          input.page,
+        );
+      },
+    );
+    const { container } = render(createElement(ThreadsView, props));
+    await screen.findByText("Operator thread on page 1");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Synthetic proposer（@live-proposer）",
+      }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "未能读取所选的话题列表，下方仍是之前的结果。",
+    );
+    expect(readInputs().at(-1)).toHaveProperty("proposerId", live);
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-threads-proposer-filter]"),
+      ).toBeNull(),
+    );
+    const operatorRow = container.querySelector<HTMLElement>(
+      `[data-thread-row="thread-${"1".repeat(32)}"]`,
+    )!;
+    fireEvent.click(within(operatorRow).getByRole("button", { name: "隐藏" }));
+    await screen.findByText("隐藏话题已完成。");
+    await waitFor(() => expect(readInputs()).toHaveLength(3));
+    // The reload repeats the list on screen, not the proposer that failed.
+    expect(readInputs()[2]).toEqual({
+      page: 1,
+      pageSize: 50,
+      includeHidden: true,
+    });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(
+      container.querySelector("[data-threads-proposer-filter]"),
+    ).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "全部话题（120）" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Operator thread on page 1")).toBeTruthy();
+    expect(screen.queryByText("Only the proposer's thread")).toBeNull();
+    // 下一页 still steps through the whole list.
+    const next = () =>
+      screen.getByRole("button", { name: "下一页" }) as HTMLButtonElement;
+    await waitFor(() => expect(next().disabled).toBe(false));
+    fireEvent.click(next());
+    await screen.findByText("Operator thread on page 2");
+    expect(readInputs().at(-1)).toEqual({
+      page: 2,
+      pageSize: 50,
+      includeHidden: true,
+    });
+  });
+
   it("keeps the controls when the reload after a write fails", async () => {
     let outage = false;
     runtime.call.mockImplementation(
@@ -652,5 +735,53 @@ describe("Admin 话题管理 and proposed Threads", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: "筛选结果（1）" }),
     ).toBeTruthy();
+  });
+
+  it("never lets a slow earlier read that fails put 来源 back or raise an alert", async () => {
+    const pending = new Map<
+      string,
+      {
+        readonly resolve: (page: OperatorThreadPage) => void;
+        readonly reject: (failure: Error) => void;
+      }
+    >();
+    runtime.call.mockImplementation(
+      async (name: string, input: { origin?: string }) => {
+        if (name !== "read-threads")
+          throw new Error(`Unexpected test operation ${name}`);
+        if (input.origin === undefined)
+          return pageOf([thread("1", "Every thread")], 120);
+        return new Promise<OperatorThreadPage>((resolve, reject) => {
+          pending.set(input.origin!, { resolve, reject });
+        });
+      },
+    );
+    const { container } = render(createElement(ThreadsView, props));
+    await screen.findByText("Every thread");
+    const origin = screen.getByLabelText("来源") as HTMLSelectElement;
+    fireEvent.change(origin, { target: { value: "user" } });
+    await waitFor(() => expect(pending.has("user")).toBe(true));
+    fireEvent.change(origin, { target: { value: "operator" } });
+    await waitFor(() => expect(pending.has("operator")).toBe(true));
+    // 用户发起 fails after 运营创建 was asked; nothing waits for its answer.
+    await act(async () => {
+      pending.get("user")!.reject(new Error("Synthetic outage"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(origin.value).toBe("operator");
+    expect(screen.queryByRole("alert")).toBeNull();
+    // The 运营创建 read is still the one in flight.
+    expect(
+      container.querySelector("[data-threads-list]")?.getAttribute("aria-busy"),
+    ).toBe("true");
+    pending.get("operator")!.resolve(pageOf([thread("3", "Operator thread")]));
+    await screen.findByText("Operator thread");
+    // The select, the heading and the rows all describe 运营创建.
+    expect(origin.value).toBe("operator");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "筛选结果（1）" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Every thread")).toBeNull();
   });
 });

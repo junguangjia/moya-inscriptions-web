@@ -670,26 +670,25 @@ describe("SelectScreen (the start screen)", () => {
       expect(tile.getAttribute("aria-haspopup")).toBe("dialog");
     });
 
-    it("names the chosen entry by its title inside the tile, or says it is no longer available", async () => {
+    it("names the chosen entry by its title inside the tile, or draws 词条已不可用", async () => {
       await render({ start: timelineOptions("row-yongping") });
       const tile = option("timeline")!;
-      const line = entryLine()!;
+      const caption = () =>
+        tile.querySelector<HTMLElement>('[class*="pickEntry"]');
+      const line = caption()!;
+      const description = entryLine()!;
       expect(tile.contains(line)).toBe(true);
+      expect(tile.contains(description)).toBe(true);
       expect(names(line)).toEqual(["pickEntry"]);
+      expect(names(description)).toEqual(["visuallyHidden"]);
       expect(line.hasAttribute("data-entry-unavailable")).toBe(false);
-      // Read whole; only the title is drawn, 关联词条 · said but hidden.
-      expect(line.textContent).toBe("关联词条 · 北魏虚构永平碑");
-      expect(
-        [...line.childNodes]
-          .filter(
-            (node) =>
-              node.nodeType === Node.TEXT_NODE ||
-              !names(node as Element).includes("visuallyHidden"),
-          )
-          .map((node) => node.textContent)
-          .join(""),
-      ).toBe("北魏虚构永平碑");
+      // Drawn: only the title, on the tile's caption line; said, hidden:
+      // 关联词条 · and the title.
+      expect(line.textContent).toBe("北魏虚构永平碑");
+      expect(line.getAttribute("aria-hidden")).toBe("true");
+      expect(description.textContent).toBe("关联词条 · 北魏虚构永平碑");
       expect(tile.hasAttribute("data-start-chosen")).toBe(true);
+      expect(tile.hasAttribute("data-start-entry")).toBe(true);
       expect(
         tile
           .getAttribute("aria-describedby")!
@@ -701,13 +700,14 @@ describe("SelectScreen (the start screen)", () => {
       ]);
 
       await render({ start: timelineOptions("row-hidden-since") });
-      const gone = entryLine()!;
-      expect(gone.textContent).toBe("关联词条 · 已不可用，请重新选择");
+      const gone = caption()!;
+      expect(gone.textContent).toBe("词条已不可用");
       expect(gone.hasAttribute("data-entry-unavailable")).toBe(true);
+      expect(entryLine()!.textContent).toBe("关联词条 · 已不可用，请重新选择");
       // Not a usable choice: no chosen look, the tile is the remedy.
       expect(option("timeline")!.hasAttribute("data-start-chosen")).toBe(false);
       expect(option("timeline")!.getAttribute("aria-describedby")).toContain(
-        gone.id,
+        entryLine()!.id,
       );
     });
 
@@ -1303,7 +1303,7 @@ describe("select-screen.module.css", () => {
     );
     for (const value of values)
       expect(value).toMatch(
-        /^(T|S|V|0|1|60|1\.4|1\.45|1\.7|-2px|2px|3px|4px|5px|16px|28px|36px|44px|52px|132px|50%|100%|400|600|650|none|auto|grid|flex|block|inline-flex|column|relative|absolute|fixed|center|left|transparent|inherit|pointer|not-allowed|nowrap|hidden|ellipsis|underline|border-box|tabular-nums|contain|cover|"",?|content|0 T|T T|T 0|T T T|0 T T|T T 0|T T T T|T T 0 0|1 1 auto|1 0 auto|0 0 auto|translate\(-50%, -50%\)|translateY\(4px\)|minmax\(0, 1fr\)|calc\(100% - E - T\)|calc\(S \+ 2 \* T \+ 44px \+ T\)|T 0 calc\(S \+ T\)|T max\(T, E\) T max\(T, E\)|0 max\(T, E\)|0 max\(T, E\) T max\(T, E\)|0 max\(T, E\) 0 max\(T, E\)|T max\(T, E\) 0 max\(T, E\)|0 auto T|2px solid T|1px solid T|opacity T T|(rise|fade) T T)$/,
+        /^(T|S|V|0|1|60|1\.4|1\.4em|1\.45|1\.7|-2px|2px|3px|4px|5px|16px|28px|36px|44px|52px|132px|50%|100%|400|600|650|none|auto|grid|flex|block|inline-flex|column|relative|absolute|fixed|center|left|stretch|transparent|inherit|pointer|not-allowed|nowrap|hidden|ellipsis|underline|border-box|tabular-nums|contain|cover|"",?|content|0 T|T T|T 0|T T T|0 T T|T T 0|T T T T|T T 0 0|1 1 auto|1 0 auto|0 0 auto|translate\(-50%, -50%\)|translateY\(4px\)|minmax\(0, 1fr\)|calc\(100% - E - T\)|calc\(S \+ 2 \* T \+ 44px \+ T\)|T 0 calc\(S \+ T\)|T max\(T, E\) T max\(T, E\)|0 max\(T, E\)|0 max\(T, E\) T max\(T, E\)|0 max\(T, E\) 0 max\(T, E\)|T max\(T, E\) 0 max\(T, E\)|0 auto T|2px solid T|1px solid T|opacity T T|(rise|fade) T T)$/,
       );
   });
 
@@ -1331,17 +1331,41 @@ describe("select-screen.module.css", () => {
     expect(rule(".pickBtn")).toMatch(/border:\s*0/);
   });
 
-  it("draws a chosen 时间轴 in the chosen look, its entry on one line out of the flow (#390 r2 D2)", () => {
+  it("draws a chosen 时间轴 in the chosen look, its entry in the flow on the caption line every tile keeps (#390 r2 D2)", () => {
     expect(rule(".pickBtn[data-start-chosen]")).toMatch(
       /background:\s*var\(--yoyi-color-seal-red-muted\);/,
     );
     expect(rule(".pickBtn[data-start-chosen] .pickIcon")).toMatch(
       /color:\s*var\(--yoyi-color-seal-red\);/,
     );
-    // Placed inside the tile, which positions it, so the row never moves.
+    // The hidden description stays inside the tile that holds it.
     expect(rule(".pickBtn")).toMatch(/position:\s*relative;/);
+    expect(rule(".pickBtn")).toMatch(/flex-direction:\s*column;/);
+    // Every start tile reserves the caption line at its foot, and its twin
+    // at its head: one line of caption text, in the caption's own em, so it
+    // grows with the text and the tile with it.
+    const reserved = rule(".pickBtn::before,\n.pickBtn::after")!;
+    expect(reserved).toMatch(/content:\s*"";/);
+    expect(reserved).toMatch(/flex:\s*none;/);
+    // The entry's line is in the flow and takes the foot line's place.
+    expect(rule(".pickBtn[data-start-entry]::after")).toMatch(
+      /content:\s*none;/,
+    );
     const entry = rule(".pickEntry")!;
-    expect(entry).toMatch(/position:\s*absolute;/);
+    expect(entry).not.toMatch(/position:/);
+    expect(entry).toMatch(/flex:\s*none;/);
+    // So the row never moves when an entry is chosen: the line has the
+    // reserved line's exact box, one caption line high in em.
+    const box = (css: string) => ({
+      height: /(?:^|;)\s*height:\s*([^;]+);/.exec(css)?.[1],
+      fontSize: /font-size:\s*([^;]+);/.exec(css)?.[1],
+    });
+    expect(box(reserved)).toEqual({
+      height: "1.4em",
+      fontSize: "var(--yoyi-type-caption-size)",
+    });
+    expect(box(entry)).toEqual(box(reserved));
+    expect(entry).toMatch(/line-height:\s*1\.4;/);
     expect(entry).toMatch(/white-space:\s*nowrap;/);
     expect(entry).toMatch(/overflow:\s*hidden;/);
     expect(entry).toMatch(/text-overflow:\s*ellipsis;/);

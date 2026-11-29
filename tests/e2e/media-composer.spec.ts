@@ -2837,6 +2837,13 @@ test("phone Home 时间轴: the start screen offers 时间轴 in 专题's place,
   await expect(entrySheet).toHaveCount(0);
   await expect(tile).toBeFocused();
   await expect(entryLine).toHaveText(`关联词条 · ${TIMELINE_ENTRY_NAME}`);
+  // That description is heard; the tile draws the title alone on its
+  // caption line.
+  const drawnEntry = tile.locator('[aria-hidden="true"]', {
+    hasText: TIMELINE_ENTRY_NAME,
+  });
+  await expect(drawnEntry).toBeVisible();
+  await expect(drawnEntry).toHaveText(TIMELINE_ENTRY_NAME);
   // No picker opens by itself (R14): the start screen waits for 选择照片.
   await expect(start).toBeVisible();
 
