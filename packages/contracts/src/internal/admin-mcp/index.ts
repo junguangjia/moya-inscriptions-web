@@ -368,13 +368,11 @@ export type {
   AdminSelectorTarget,
 } from "./op-meta.js";
 export {
-  ADMIN_MCP_COMPANION_TOOLS,
   ADMIN_MCP_NATIVE_TOOLS,
   ADMIN_OP_ALIASES,
   ADMIN_OP_NAMES,
 } from "./op-names.js";
 export type {
-  AdminMcpCompanionTool,
   AdminMcpNativeTool,
   AdminOpAlias,
   AdminOpName,

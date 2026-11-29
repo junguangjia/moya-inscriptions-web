@@ -118,14 +118,11 @@ describe("F1: what the repository configuration actually says", () => {
     );
   });
 
-  it("records that the editorial tools are a separate policy domain without a NODE_ENV gate", () => {
-    // Not a defect assertion: the Owner's decision is that authorized legacy
-    // editorial behaviour is preserved and NOT blanket-disabled. This pins the
-    // current truth so a future change to it is deliberate and reviewed,
-    // rather than silently acquired.
-    const mcp = read("apps/admin/src/mcp.ts");
-    expect(mcp).toContain("editorial_query");
-    expect(mcp).not.toMatch(/editorial_query[\s\S]{0,4000}?NODE_ENV/u);
+  it("records that the plugin's editorial tools are gone", () => {
+    // The 2026-11-29 Admin MCP consolidation amendment withdrew them: editorial
+    // work on MCP is the native admin_* surface, and batches keep the REST key.
+    // This pins that so bringing them back is deliberate and reviewed.
+    expect(read("apps/admin/src/mcp.ts")).not.toMatch(/editorial_[a-z]/u);
   });
 });
 

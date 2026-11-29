@@ -258,11 +258,7 @@ describe("a connection token, with the surface composed", () => {
       bearer(connect("reader", "read-only")),
     );
     try {
-      for (const name of [
-        "admin_whoami",
-        "editorial_query",
-        "artvenn_operations_execute",
-      ])
+      for (const name of ["admin_whoami", "artvenn_operations_execute"])
         await expect(
           client.callTool({ name, arguments: {} }),
           name,
@@ -383,7 +379,7 @@ describe("a connection token, with the surface composed", () => {
 
   it("never retries a connection token as an API key", async () => {
     const secret = await makeKey(automation, {
-      "payload-mcp-tool": { editorialQuery: true },
+      "payload-mcp-tool": { artvennUsersFind: true },
     });
     const refused = await post(`artvenn_ct_${secret}`, "tools/list");
     expect(refused.status).toBe(401);
@@ -436,9 +432,12 @@ describe("a connection token, with the surface composed", () => {
 describe("an API key, with the surface composed", () => {
   it("still passes through the key door to its own ticks", async () => {
     const secret = await makeKey(automation, {
-      "payload-mcp-tool": { editorialQuery: true },
+      "payload-mcp-tool": { artvennUsersFind: true },
     });
-    expect(await listed(secret)).toEqual(["admin_whoami", "editorial_query"]);
+    expect(await listed(secret)).toEqual([
+      "admin_whoami",
+      "artvenn_users_find",
+    ]);
     expect(door.verified).not.toContain(secret);
   });
 

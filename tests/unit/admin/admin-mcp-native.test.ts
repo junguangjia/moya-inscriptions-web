@@ -275,7 +275,7 @@ describe("tool table", () => {
     );
     expect(toolFor("read", "admin_whoami")?.name).toBe("admin_whoami");
     expect(toolFor("read", "admin_execute")).toBeUndefined();
-    expect(toolFor("read", "editorial_query")).toBeUndefined();
+    expect(toolFor("read", "artvenn_users_find")).toBeUndefined();
   });
 
   describe("with a table holding a write tool", () => {
@@ -398,7 +398,7 @@ describe("plugin path serialization", () => {
   const reply = { content: [{ type: "text" as const, text: "done" }] };
   const tool = (
     handler: () => Promise<typeof reply>,
-    name = "editorial_save_draft",
+    name = "synthetic_write",
   ) => withGuard({ name, description: "", parameters: {}, handler }).handler;
 
   it("runs calls sharing a req one at a time, in order", async () => {
@@ -505,6 +505,9 @@ describe("the guard", () => {
     name: string,
     handler: () => Promise<ReturnType<typeof reply>>,
   ) => withGuard({ name, description: "", parameters: {}, handler }).handler;
+  // admin_whoami is a read on every path; a name the guard does not know is a write.
+  const READ = "admin_whoami";
+  const WRITE = "synthetic_write";
   const failingCreate = (failOn: (data: Record<string, unknown>) => boolean) =>
     vi.fn((args: { data: Record<string, unknown> }) =>
       failOn(args.data) ? Promise.reject(new Error("db")) : Promise.resolve({}),
@@ -512,7 +515,7 @@ describe("the guard", () => {
 
   it("records only a finish for a read, with the outcome and no arguments", async () => {
     const { req, create } = request();
-    const answer = await pluginTool("editorial_read", () =>
+    const answer = await pluginTool(READ, () =>
       Promise.resolve(reply(JSON.stringify({ id: 1 }))),
     )(
       { id: 41, field: SECRET_ARGUMENT, idempotencyKey: SECRET_ARGUMENT },
@@ -525,11 +528,9 @@ describe("the guard", () => {
     expect(rows[0]).toMatchObject({
       phase: "finish",
       class: "read",
-      tool: "editorial_read",
+      tool: READ,
       ok: true,
       code: "OK",
-      targetType: "catalogs",
-      targetId: "41",
       requestId: SECRET_ARGUMENT,
       userId: "3",
     });
@@ -537,41 +538,17 @@ describe("the guard", () => {
     expect(rows[0]?.responseBytes).toBe(8);
   });
 
-  it("records a created id from the reply on the finish, when the call named none", async () => {
+  // The plugin's editorial tools were the ones whose rows named a Catalog; none is left
+  // (amendment 2026-11-29), so no row takes an id from arguments or from a reply.
+  it("names no record from a call's arguments or its reply", async () => {
     const { req, create } = request();
-    await pluginTool("editorial_save_draft", () =>
-      Promise.resolve(reply(JSON.stringify({ id: 58, revision: 1 }))),
-    )({ idempotencyKey: "free text, not an id" }, req, undefined);
-    const [start, finish] = rowsOf(create);
-    expect(start).not.toHaveProperty("targetId");
-    expect(finish).toMatchObject({
-      phase: "finish",
-      targetType: "catalogs",
-      targetId: "58",
-    });
-  });
-
-  it("keeps the id a call named, and takes none from a refusal or from another family", async () => {
-    const named = request();
-    await pluginTool("editorial_save_draft", () =>
+    await pluginTool(WRITE, () =>
       Promise.resolve(reply(JSON.stringify({ id: 58 }))),
-    )({ id: 41 }, named.req, undefined);
-    expect(rowsOf(named.create).map((row) => row.targetId)).toEqual([
-      "41",
-      "41",
-    ]);
-    const refused = request();
-    await pluginTool("editorial_save_draft", () =>
-      Promise.resolve(
-        reply(JSON.stringify({ ok: false, code: "REFUSED", id: 58 })),
-      ),
-    )({}, refused.req, undefined);
-    expect(rowsOf(refused.create)[1]).not.toHaveProperty("targetId");
-    const other = request();
-    await pluginTool("artvenn_comments_read", () =>
-      Promise.resolve(reply(JSON.stringify({ id: 58 }))),
-    )({}, other.req, undefined);
-    expect(rowsOf(other.create)[0]).not.toHaveProperty("targetId");
+    )({ id: 41 }, req, undefined);
+    for (const row of rowsOf(create)) {
+      expect(row).not.toHaveProperty("targetType");
+      expect(row).not.toHaveProperty("targetId");
+    }
   });
 
   it("records a failure with no usable code as unknown, never as a rejection", async () => {
@@ -580,9 +557,11 @@ describe("the guard", () => {
       JSON.stringify({ ok: false, code: "not a code" }),
     ]) {
       const { req, create } = request();
-      await pluginTool("editorial_save_draft", () =>
-        Promise.resolve(reply(text)),
-      )({}, req, undefined);
+      await pluginTool(WRITE, () => Promise.resolve(reply(text)))(
+        {},
+        req,
+        undefined,
+      );
       expect(rowsOf(create)[1]).toMatchObject({
         ok: false,
         code: "OUTCOME_UNKNOWN",
@@ -592,16 +571,18 @@ describe("the guard", () => {
 
   it("leaves a caller's dedupe key out of the row unless it reads as an id", async () => {
     const { req, create } = request();
-    await pluginTool("editorial_save_draft", () =>
-      Promise.resolve(reply("{}")),
-    )({ idempotencyKey: "free text, not an id" }, req, undefined);
+    await pluginTool(WRITE, () => Promise.resolve(reply("{}")))(
+      { idempotencyKey: "free text, not an id" },
+      req,
+      undefined,
+    );
     expect(JSON.stringify(rowsOf(create))).not.toContain("free text");
   });
 
   it("records a start before a write runs and a finish with the same callId after", async () => {
     const { req, create } = request();
     const seenBeforeRun: number[] = [];
-    await pluginTool("editorial_save_draft", () => {
+    await pluginTool(WRITE, () => {
       seenBeforeRun.push(create.mock.calls.length);
       return Promise.resolve(
         reply(JSON.stringify({ ok: false, code: "REVISION_CONFLICT" })),
@@ -633,11 +614,7 @@ describe("the guard", () => {
   it("refuses a write whose start cannot be recorded, and never runs it", async () => {
     const { req } = request({ create: failingCreate(() => true) });
     const handler = vi.fn(() => Promise.resolve(reply("{}")));
-    const answer = await pluginTool("editorial_save_draft", handler)(
-      {},
-      req,
-      undefined,
-    );
+    const answer = await pluginTool(WRITE, handler)({}, req, undefined);
     expect(handler).not.toHaveBeenCalled();
     expect(JSON.parse(answer.content[0]!.text)).toMatchObject({
       ok: false,
@@ -651,7 +628,7 @@ describe("the guard", () => {
 
   it("delivers nothing from a read it could not record", async () => {
     const { req } = request({ create: failingCreate(() => true) });
-    const answer = await pluginTool("editorial_read", () =>
+    const answer = await pluginTool(READ, () =>
       Promise.resolve(reply(SECRET_ARGUMENT)),
     )({}, req, undefined);
     expect(answer.content[0]?.text).not.toContain(SECRET_ARGUMENT);
@@ -664,11 +641,7 @@ describe("the guard", () => {
     });
     const committed = reply(JSON.stringify({ id: 9 }));
     await expect(
-      pluginTool("editorial_save_draft", () => Promise.resolve(committed))(
-        {},
-        req,
-        undefined,
-      ),
+      pluginTool(WRITE, () => Promise.resolve(committed))({}, req, undefined),
     ).resolves.toEqual(committed);
     expect(req.payload.logger.error).toHaveBeenCalledWith({
       category: "ADMIN_MCP_AUDIT_WRITE_FAILED",
@@ -676,7 +649,7 @@ describe("the guard", () => {
   });
 
   it("refuses everything but admin_whoami while paused, and records the refusal", async () => {
-    for (const name of ["editorial_query", "editorial_save_draft"]) {
+    for (const name of ["artvenn_users_find", WRITE]) {
       const { req, create } = request({ paused: true });
       const handler = vi.fn(() => Promise.resolve(reply("{}")));
       const answer = await pluginTool(name, handler)({}, req, undefined);
@@ -705,9 +678,11 @@ describe("the guard", () => {
   it("records a tool that throws, and lets the throw through", async () => {
     const { req, create } = request();
     await expect(
-      pluginTool("editorial_save_draft", () =>
-        Promise.reject(new Error(SECRET_ARGUMENT)),
-      )({}, req, undefined),
+      pluginTool(WRITE, () => Promise.reject(new Error(SECRET_ARGUMENT)))(
+        {},
+        req,
+        undefined,
+      ),
     ).rejects.toThrow(SECRET_ARGUMENT);
     expect(rowsOf(create).at(-1)).toMatchObject({
       phase: "finish",
@@ -721,9 +696,7 @@ describe("the guard", () => {
     const { req, create } = request();
     markRequestStart(req);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    const run = pluginTool("editorial_read", () =>
-      Promise.resolve(reply("{}")),
-    );
+    const run = pluginTool(READ, () => Promise.resolve(reply("{}")));
     await run({}, req, undefined);
     await run({}, req, undefined);
     const [first, second] = rowsOf(create);
@@ -771,7 +744,7 @@ describe("the door", () => {
       id: 7,
       expiresAt: future(),
       toolProfile: "operate",
-      "payload-mcp-tool": { editorialQuery: true },
+      "payload-mcp-tool": { artvennCommentsQuery: true },
       user: { id: 3, role },
       ...fields,
     }) as never;
@@ -964,7 +937,7 @@ describe("the key door around the connection door", () => {
   const stored = {
     id: 7,
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    "payload-mcp-tool": { editorialQuery: true, artvennUsersFind: false },
+    "payload-mcp-tool": { artvennCommentsQuery: true, artvennUsersFind: false },
     user: { id: 3, role: "automation" },
   };
 
@@ -994,7 +967,7 @@ describe("the key door around the connection door", () => {
       Promise.resolve(stored as never),
     );
     expect(settings["payload-mcp-tool"]).toEqual({
-      editorialQuery: true,
+      artvennCommentsQuery: true,
       artvennUsersFind: false,
       adminWhoami: true,
     });
@@ -1181,10 +1154,9 @@ describe("dispatch", () => {
 
 describe("admin_whoami on the plugin path", () => {
   const handler = whoamiPluginTool([
-    "editorial_query",
-    "editorial_read",
     "artvenn_users_find",
     "artvenn_comments_query",
+    "artvenn_comments_read",
   ]).handler;
   const whoami = async (nodeEnv: string) => {
     const req = {
@@ -1204,7 +1176,6 @@ describe("admin_whoami on the plugin path", () => {
         id: 700 + nodeEnv.length,
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
         "payload-mcp-tool": {
-          editorialQuery: true,
           artvennUsersFind: true,
           artvennCommentsQuery: true,
         },
@@ -1225,16 +1196,12 @@ describe("admin_whoami on the plugin path", () => {
   it.each(["production", "test"])(
     "leaves artvenn_* out under NODE_ENV=%s, where they answer NOT_FOUND",
     async (nodeEnv) => {
-      expect(await whoami(nodeEnv)).toEqual([
-        "editorial_query",
-        "admin_whoami",
-      ]);
+      expect(await whoami(nodeEnv)).toEqual(["admin_whoami"]);
     },
   );
 
   it("names artvenn_* under NODE_ENV=development, for a key with the tick", async () => {
     expect(await whoami("development")).toEqual([
-      "editorial_query",
       "artvenn_users_find",
       "artvenn_comments_query",
       "admin_whoami",

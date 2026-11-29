@@ -234,9 +234,10 @@ What a client should expect:
 - **`resource` must equal the address.** The Admin's page offers
   `CMS_PUBLIC_URL` plus `/api/mcp`, and discovery names
   `AGENT_AUTHORIZATION_RESOURCE`, so a release keeps the two equal.
-- **A connection has no local process.** Uploads, downloads and rendered
-  previews stay with the companion and its key. `admin_whoami` names them under
-  `byteChannel`, so a client can say why it cannot do that work.
+- **No file travels through MCP.** Uploads, downloads and rendered previews go
+  through the local organization and its upload command (Issue #429) or the
+  Admin; no local companion exists (amendment 2026-11-29). `admin_whoami` names
+  that work under `byteChannel`, so a client can say why it cannot do it.
 
 The consent request itself needs nothing extra from a client. The browser that
 started it has to be the browser that clicks allow: the issuer finishes only

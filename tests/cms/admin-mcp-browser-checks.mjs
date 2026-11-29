@@ -403,7 +403,7 @@ export const verifyAdminMcpSurfaces = async ({
 
   const aiKey = await makeKey(aiOperator, { toolProfile: "read" });
   const automationKey = await makeKey(automation, {
-    "payload-mcp-tool": { editorialQuery: true, artvennUsersFind: true },
+    "payload-mcp-tool": { artvennUsersFind: true },
   });
 
   setStage("admin-mcp-official-client");
@@ -450,14 +450,14 @@ export const verifyAdminMcpSurfaces = async ({
   try {
     assert.deepEqual(
       (await plugin.listTools()).tools.map(({ name }) => name).sort(),
-      ["admin_whoami", "artvenn_users_find", "editorial_query"],
+      ["admin_whoami", "artvenn_users_find"],
     );
     const pluginWhoami = replyOf(
       await plugin.callTool({ name: "admin_whoami", arguments: {} }),
     ).data;
     assert.equal(pluginWhoami.path, "plugin");
     // Listed by the plugin, but this answer says what the key can call.
-    assert.deepEqual(pluginWhoami.tools, ["editorial_query", "admin_whoami"]);
+    assert.deepEqual(pluginWhoami.tools, ["admin_whoami"]);
     assert.deepEqual(
       replyOf(
         await plugin.callTool({
@@ -466,15 +466,6 @@ export const verifyAdminMcpSurfaces = async ({
         }),
       ),
       { ok: false, code: "NOT_FOUND" },
-    );
-    assert.deepEqual(
-      replyOf(
-        await plugin.callTool({
-          name: "editorial_query",
-          arguments: { page: 1 },
-        }),
-      ).docs,
-      [],
     );
   } finally {
     await plugin.close();
@@ -757,93 +748,56 @@ export const verifyAdminMcpSurfaces = async ({
   });
   assert.equal(createdStatus, 200);
   const { id: documentId, revision } = created.result;
-  const editorKey = await makeKey(automation, {
-    "payload-mcp-tool": {
-      editorialRead: true,
-      editorialSaveDraft: true,
-      editorialPublishApproved: true,
-    },
+  // REST only: the plugin's editorial_* tools are gone (amendment 2026-11-29).
+  const edit = {
+    id: documentId,
+    expectedRevision: revision,
+    idempotencyKey: `${run}:edit`,
+    content: { ...content, title: "Edited after the lock" },
+  };
+  const { doc: lock } = await asOwner("POST", "payload-locked-documents", {
+    document: { relationTo: "catalogs", value: documentId },
+    user: { relationTo: "users", value: access.ownerId },
   });
-  const editor = await clientFor(editorKey.secret);
-  try {
-    const tool = async (name, args) =>
-      replyOf(await editor.callTool({ name, arguments: args }));
-    const edit = {
-      id: documentId,
-      expectedRevision: revision,
-      idempotencyKey: `${run}:edit`,
-      content: { ...content, title: "Edited after the lock" },
-    };
-    const { doc: lock } = await asOwner("POST", "payload-locked-documents", {
-      document: { relationTo: "catalogs", value: documentId },
-      user: { relationTo: "users", value: access.ownerId },
-    });
-    assert.deepEqual(
-      await editorial("save-draft", edit),
-      refusedWith(423, "DOCUMENT_LOCKED"),
-    );
-    assert.deepEqual(await tool("editorial_save_draft", edit), {
+  assert.deepEqual(
+    await editorial("save-draft", edit),
+    refusedWith(423, "DOCUMENT_LOCKED"),
+  );
+  await asOwner("DELETE", `payload-locked-documents/${lock.id}`);
+  // The same key: the refusal above left no receipt behind.
+  const [editedStatus, edited] = await editorial("save-draft", edit);
+  assert.equal(editedStatus, 200);
+  assert.equal(edited.result.revision, revision + 1);
+  const nothing = 2_000_000_000;
+  assert.deepEqual(
+    await editorial("read-draft", { id: nothing }),
+    refusedWith(404, "RECORD_UNAVAILABLE"),
+  );
+  // Above the integer column: the database refuses it, and that is still a miss.
+  const impossible = 3_000_000_000;
+  assert.deepEqual(
+    await editorial("read-draft", { id: impossible }),
+    refusedWith(404, "RECORD_UNAVAILABLE"),
+  );
+  // A new key creating what exists is not a field refusal, and it stands.
+  const existing = {
+    idempotencyKey: `${run}:existing`,
+    content,
+  };
+  assert.deepEqual(await editorial("save-draft", existing), [
+    409,
+    {
       ok: false,
-      code: "DOCUMENT_LOCKED",
-    });
-    await asOwner("DELETE", `payload-locked-documents/${lock.id}`);
-    // The same key: neither refusal above left a receipt behind.
-    assert.equal(
-      (await tool("editorial_save_draft", edit)).revision,
-      revision + 1,
-    );
-    const nothing = 2_000_000_000;
-    assert.deepEqual(
-      await editorial("read-draft", { id: nothing }),
-      refusedWith(404, "RECORD_UNAVAILABLE"),
-    );
-    assert.deepEqual(await tool("editorial_read", { id: nothing }), {
-      ok: false,
-      code: "RECORD_UNAVAILABLE",
-    });
-    assert.deepEqual(
-      await tool("editorial_publish_approved", {
-        approvalId: nothing,
-        id: documentId,
-        idempotencyKey: `${run}:no-approval`,
-      }),
-      { ok: false, code: "RECORD_UNAVAILABLE" },
-    );
-    // Above the integer column: the database refuses it, and that is still a miss.
-    const impossible = 3_000_000_000;
-    assert.deepEqual(
-      await editorial("read-draft", { id: impossible }),
-      refusedWith(404, "RECORD_UNAVAILABLE"),
-    );
-    assert.deepEqual(await tool("editorial_read", { id: impossible }), {
-      ok: false,
-      code: "RECORD_UNAVAILABLE",
-    });
-    assert.deepEqual(
-      await tool("editorial_publish_approved", {
-        approvalId: impossible,
-        id: documentId,
-        idempotencyKey: `${run}:impossible-approval`,
-      }),
-      { ok: false, code: "RECORD_UNAVAILABLE" },
-    );
-    // A new key creating what exists is not a field refusal, and it stands.
-    const existing = {
-      idempotencyKey: `${run}:existing`,
-      content,
-    };
-    assert.deepEqual(await tool("editorial_save_draft", existing), {
-      ok: false,
-      code: "IDENTITY_ALREADY_BOUND",
-    });
-    assert.deepEqual(await tool("editorial_save_draft", existing), {
-      ok: false,
-      code: "IDENTITY_ALREADY_BOUND",
-      replayed: true,
-    });
-  } finally {
-    await editor.close();
-  }
+      error: {
+        code: "IDENTITY_ALREADY_BOUND",
+        fields: ["catalogId", "sourceId"],
+      },
+    },
+  ]);
+  const [replayStatus, replay] = await editorial("save-draft", existing);
+  assert.equal(replayStatus, 409);
+  assert.equal(replay.error.code, "IDENTITY_ALREADY_BOUND");
+  assert.equal(replay.error.replayed, true);
   const { result: approved } = await asOwner(
     "POST",
     "editorial/approve-batch",
@@ -898,8 +852,8 @@ export const verifyAdminMcpSurfaces = async ({
       assert.equal(
         (
           await stopped.callTool({
-            name: "editorial_query",
-            arguments: { page: 1 },
+            name: "artvenn_users_find",
+            arguments: { page: 1, pageSize: 20 },
           })
         ).isError,
         true,
@@ -924,7 +878,6 @@ export const verifyAdminMcpSurfaces = async ({
   assert.deepEqual(await listed(automationKey.secret), [
     "admin_whoami",
     "artvenn_users_find",
-    "editorial_query",
   ]);
 
   setStage("admin-mcp-run-confirm");

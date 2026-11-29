@@ -568,8 +568,14 @@ The Admin's MCP key path is `/api/mcp`
 answering 429, and a 4 MiB body limit. These are starting values to confirm in
 the isolated environment. A key bound to `ai_operator` reaches the native
 handler, POST only and stateless JSON; a present `Origin` must equal the origin
-of `CMS_PUBLIC_URL`. Automation keys reach the MCP plugin as before. The key
-door adds no server setting; the login door's are in
+of `CMS_PUBLIC_URL`. Automation keys still reach the MCP plugin, which no longer
+has the five `editorial_*` tools
+([amendment 2026-11-29](../../docs/governance/amendments/2026-11-29-admin-mcp-consolidation.md),
+awaiting the Owner's signature), so on MCP such a key has only `admin_whoami`;
+editorial batches use the automation REST key and `batch.mjs`. Those tools'
+permission columns stay in `payload_mcp_api_keys`, unused, until a later release
+drops them, because a release migration runs while the earlier Admin still reads
+them. The key door adds no server setting; the login door's are in
 [Admin MCP login door](#admin-mcp-login-door) below.
 
 The key migration gives every existing key an expiry 30 days after it runs, so
@@ -770,8 +776,8 @@ turn the switches on, one at a time, each as a separately approved operation:
 
 An Admin built with the Catalog delivery guard (from #320 on) refuses to publish
 a record whose `editorial/` image has no complete, current-recipe and published
-rendition set: the Publish button, publish-approved and the MCP
-`editorial_publish_approved` tool all answer 409
+rendition set: the Publish button, publish-approved and the MCP op
+`editorial.publish-approved` all answer 409
 `CATALOG_DELIVERY_PREPARATION_REQUIRED`, and only the prepare/release flow can
 publish such a record. The Admin has no prepare or release controls yet.
 

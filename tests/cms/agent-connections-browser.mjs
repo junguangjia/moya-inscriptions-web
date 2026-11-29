@@ -416,14 +416,13 @@ try {
   completed.push(stage);
 
   stage = "mcp-forbidden-tool-denied";
-  // The real management tools of the OTHER preset, plus an editorial tool
-  // from the separate policy domain. A read-only connection must reach none
-  // of them, however its token is shaped.
+  // The real management tools of the OTHER preset. A read-only connection
+  // must reach none of them, however its token is shaped. (The plugin's
+  // editorial tools are gone: amendment 2026-11-29.)
   for (const name of [
     "artvenn_operations_execute",
     "artvenn_comments_prepare",
     "artvenn_featured_prepare",
-    "editorial_query",
   ]) {
     const forbidden = await mcp(
       firstToken,

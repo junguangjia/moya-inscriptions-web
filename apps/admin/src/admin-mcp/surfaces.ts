@@ -1,5 +1,4 @@
 import type {
-  AdminMcpCompanionTool,
   AdminMcpNativeTool,
   AdminOpName,
 } from "@moya/contracts/internal/admin-mcp";
@@ -19,10 +18,6 @@ export type AdminSurfaceExclusion =
 export type AdminSurface =
   | { readonly op: readonly AdminOpName[]; readonly note?: string }
   | { readonly tool: readonly AdminMcpNativeTool[]; readonly note?: string }
-  | {
-      readonly companion: readonly AdminMcpCompanionTool[];
-      readonly note?: string;
-    }
   | { readonly excluded: AdminSurfaceExclusion; readonly why: string };
 
 const humanUi = (why: string): AdminSurface => ({ excluded: "human-ui", why });
@@ -33,16 +28,25 @@ const op = (...names: readonly AdminOpName[]): AdminSurface => ({ op: names });
 const tool = (...names: readonly AdminMcpNativeTool[]): AdminSurface => ({
   tool: names,
 });
-const companion = (
-  ...names: readonly AdminMcpCompanionTool[]
-): AdminSurface => ({
-  companion: names,
+const outsideParity = (why: string): AdminSurface => ({
+  excluded: "outside-parity",
+  why,
 });
+
+/**
+ * Bytes and passwords never travel in a tool result, and no local companion carries
+ * them (amendment 2026-11-29): files go through the local organization and its upload
+ * command, and the rest stays with the existing CLIs.
+ */
+const UPLOAD = outsideParity(
+  "bytes go through the local organization and its upload command (Issue #429)",
+);
+const LOCAL_CLI = outsideParity("local files: the existing CLI");
 
 const media = { tool: ["admin_view_media"] } as const;
 const mediaAndFile: AdminSurface = {
   tool: ["admin_view_media"],
-  note: "video derivatives through files_download",
+  note: "images; a video file never travels through MCP",
 };
 
 export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
@@ -60,10 +64,8 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
   "endpoint GET /community-moderation/work-submission-media/:revisionId/:itemId/:variant/:editKey":
     mediaAndFile,
   "endpoint GET /community-moderation/article-submission-media/:id": media,
-  "endpoint GET /community-moderation/report-evidence/:id/:evidenceId": {
-    companion: ["files_download"],
-    note: "behind the evidence switch",
-  },
+  "endpoint GET /community-moderation/report-evidence/:id/:evidenceId":
+    outsideParity("an evidence file never travels through MCP: the Admin"),
   "endpoint GET /community-moderation/feedback-media/:feedbackId/:itemId/:variant":
     media,
   "endpoint GET /community-moderation/comment-media/:commentId/:itemId/:variant":
@@ -73,17 +75,15 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
   "endpoint POST /analytics/exclude-device": humanUi(
     "marks one browser, not an account",
   ),
-  "endpoint POST /editorial/media-upload/start": companion("files_upload"),
-  "endpoint POST /editorial/media-upload/status": companion("files_upload"),
-  "endpoint POST /editorial/media-upload/chunk/:uploadId/:index":
-    companion("files_upload"),
-  "endpoint POST /editorial/media-upload/stream/:uploadId/:offset":
-    companion("files_upload"),
-  "endpoint POST /editorial/media-upload/complete": companion("files_upload"),
-  "endpoint POST /editorial/media-ingest/start": companion("files_upload"),
-  "endpoint POST /editorial/media-ingest/complete": companion("files_upload"),
-  "endpoint POST /editorial/media-ingest/abandon": companion("files_upload"),
-  "endpoint POST /editorial/media-ingest/verify": companion("files_upload"),
+  "endpoint POST /editorial/media-upload/start": UPLOAD,
+  "endpoint POST /editorial/media-upload/status": UPLOAD,
+  "endpoint POST /editorial/media-upload/chunk/:uploadId/:index": UPLOAD,
+  "endpoint POST /editorial/media-upload/stream/:uploadId/:offset": UPLOAD,
+  "endpoint POST /editorial/media-upload/complete": UPLOAD,
+  "endpoint POST /editorial/media-ingest/start": UPLOAD,
+  "endpoint POST /editorial/media-ingest/complete": UPLOAD,
+  "endpoint POST /editorial/media-ingest/abandon": UPLOAD,
+  "endpoint POST /editorial/media-ingest/verify": UPLOAD,
   "endpoint PUT /editorial/media-ingest/dev-put/:ingestId": devOnly(
     "the Development store's stand-in for a signed PUT",
   ),
@@ -93,7 +93,7 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
   ),
   "endpoint GET /editorial/preview/:id": {
     tool: ["admin_get"],
-    note: "the rendered page through files_render_preview",
+    note: "the record; a rendered page never travels through MCP",
   },
   "endpoint POST /mcp": config("the transport these tools arrive on"),
   "endpoint GET /mcp": config("the transport these tools arrive on"),
@@ -231,12 +231,12 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
 
   // catalog-master commands.
   "command catalog-master candidates": op("ops.master.candidates"),
-  "command catalog-master manifest": companion("files_master_plan"),
+  "command catalog-master manifest": LOCAL_CLI,
   "command catalog-master attach": {
-    op: ["ops.master.attach", "ops.master.attach_existing"],
-    note: "new bytes through files_master_attach",
+    op: ["ops.master.attach_existing"],
+    note: "new bytes are uploaded first by the local upload command (Issue #429)",
   },
-  "command catalog-master attach-batch": companion("files_master_attach"),
+  "command catalog-master attach-batch": LOCAL_CLI,
   "command catalog-master status": op("ops.master.status"),
   "command catalog-master requeue": op("ops.master.requeue"),
   "command catalog-master set-limit": op("ops.master.set_limit"),
@@ -252,14 +252,15 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
   "command invitations restore-access": op("ops.access.restore"),
 
   // Other operator scripts and CLIs.
-  "script scripts/provision-password-account.mjs": {
-    op: ["ops.account.provision"],
-    note: "through files_account_provision",
-  },
+  "script scripts/provision-password-account.mjs": outsideParity(
+    "a password never travels through MCP: the existing CLI",
+  ),
   "script scripts/analytics/bootstrap-umami.mjs": config("deployment"),
   "script scripts/analytics/build-umami-image.mjs": config("deployment"),
   "script scripts/analytics/common.mjs": config("a library of these scripts"),
-  "script scripts/analytics/export-canonical.mjs": companion("files_download"),
+  "script scripts/analytics/export-canonical.mjs": outsideParity(
+    "a file to disk: the existing CLI",
+  ),
   "script scripts/analytics/export-umami-runtime.mjs": config("deployment"),
   "script scripts/analytics/generate-admin-shell-assets.mjs": config("build"),
   "script scripts/analytics/prune-umami.mjs": op("analytics.prune.run"),
@@ -271,18 +272,17 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
   "script scripts/analytics/seed-synthetic-umami.mjs":
     devOnly("synthetic data"),
   "script scripts/analytics/summarize-traffic.mjs": tool("admin_analytics"),
-  "cli catalog-importer catalog-import:validate-xlsx":
-    companion("files_import"),
-  "cli catalog-importer p5:api-audit": companion("files_import"),
-  "cli catalog-importer p5:apply-validation": companion("files_import"),
-  "cli catalog-importer p5:validate": companion("files_import"),
-  "cli pilot prepare": companion("files_import"),
-  "cli pilot apply": companion("files_import"),
-  "cli pilot media": companion("files_import"),
+  "cli catalog-importer catalog-import:validate-xlsx": LOCAL_CLI,
+  "cli catalog-importer p5:api-audit": LOCAL_CLI,
+  "cli catalog-importer p5:apply-validation": LOCAL_CLI,
+  "cli catalog-importer p5:validate": LOCAL_CLI,
+  "cli pilot prepare": LOCAL_CLI,
+  "cli pilot apply": LOCAL_CLI,
+  "cli pilot media": LOCAL_CLI,
   "cli admin cms:migrate": config("migrations"),
   "cli admin cms:migrate:create": config("migrations"),
   "cli admin cms:types": config("build"),
   "cli admin cms:importmap": config("build"),
-  "cli admin cms:legacy": companion("files_import"),
+  "cli admin cms:legacy": LOCAL_CLI,
   "cli admin cms:upload-gc": op("ops.upload_gc.plan", "ops.upload_gc.run"),
 };

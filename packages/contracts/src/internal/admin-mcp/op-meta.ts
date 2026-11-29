@@ -181,8 +181,8 @@ export interface AdminOpMeta<Input, Output, Context> {
    * call's requestId, the target's index and the connection, the key the 2026-11-06
    * amendment traces a timeline write by. admin_preview refuses it, and for it
    * ADMIN_EXECUTE_MAX_TARGETS is a limit, not routing: the caller splits a longer list.
-   * Such an op is reversible for every input and has no preview hooks. This exception
-   * is to be confirmed by the Owner in the task-B amendment (pending).
+   * Such an op is reversible for every input and has no preview hooks. The exception
+   * is item 4 of the 2026-11-29 Admin MCP consolidation amendment (awaiting signature).
    */
   readonly previewable?: false;
   /** Absent until a slice builds the op; such an op reports not_available. */

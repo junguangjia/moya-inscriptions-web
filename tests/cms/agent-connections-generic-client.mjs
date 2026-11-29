@@ -286,7 +286,6 @@ try {
   for (const name of [
     "artvenn_operations_execute",
     "artvenn_comments_prepare",
-    "editorial_query",
   ]) {
     let denied = false;
     try {

@@ -303,8 +303,13 @@ beforeAll(async () => {
   ownerToken = ((await login.json()) as { token: string }).token;
 
   await makeKey("ai", aiOperator, { toolProfile: "full" });
+  // The plugin's editorial tools are gone (amendment 2026-11-29); artvenn_* are the
+  // plugin tools left, a read and a write, which answer NOT_FOUND outside Development.
   await makeKey("automation", automation, {
-    "payload-mcp-tool": { editorialQuery: true, editorialSaveDraft: true },
+    "payload-mcp-tool": {
+      artvennUsersFind: true,
+      artvennOperationsCancel: true,
+    },
   });
 
   server = await serveRoutes(config);
@@ -328,8 +333,8 @@ describe("the pause", () => {
   it("leaves only admin_whoami for every key from the next request, and comes back", async () => {
     expect(await listed("automation")).toEqual([
       "admin_whoami",
-      "editorial_query",
-      "editorial_save_draft",
+      "artvenn_operations_cancel",
+      "artvenn_users_find",
     ]);
     expect((await saveControl({ pause: true })).status).toBe(200);
 
@@ -352,8 +357,8 @@ describe("the pause", () => {
     expect((await saveControl({ pause: false })).status).toBe(200);
     expect(await listed("automation")).toEqual([
       "admin_whoami",
-      "editorial_query",
-      "editorial_save_draft",
+      "artvenn_operations_cancel",
+      "artvenn_users_find",
     ]);
     expect(replyOf(await callTool("ai", "admin_whoami"))).toMatchObject({
       data: { paused: false },
@@ -384,18 +389,20 @@ describe("the pause", () => {
     }
   });
 
-  it("refuses editorial_* over the wire while paused, and it runs again after", async () => {
+  it("refuses a plugin tool over the wire while paused, and it reaches its handler again after", async () => {
+    const find = { page: 1, pageSize: 20 };
     await saveControl({ pause: true });
-    const refused = await callTool("automation", "editorial_query", {});
+    const refused = await callTool("automation", "artvenn_users_find", find);
     expect(
       refused.error !== undefined || refused.result?.isError === true,
     ).toBe(true);
-    expect(JSON.stringify(refused)).not.toContain("docs");
+    expect(JSON.stringify(refused)).not.toContain("NOT_FOUND");
 
     await saveControl({ pause: false });
-    const answer = await callTool("automation", "editorial_query", {});
+    const answer = await callTool("automation", "artvenn_users_find", find);
     expect(answer.result?.isError).toBeFalsy();
-    expect(replyOf(answer)).toHaveProperty("docs");
+    // The handler's own answer outside Development, not the guard's.
+    expect(replyOf(answer)).toEqual({ ok: false, code: "NOT_FOUND" });
   });
 
   it("refuses a tool at the guard for a request no door has read control for", async () => {
@@ -404,7 +411,7 @@ describe("the pause", () => {
     // Nothing read control on this request, so the guard's read is the first one.
     await saveControl({ pause: true });
     const answer = await withGuard({
-      name: "editorial_save_draft",
+      name: "synthetic_write",
       description: "",
       parameters: {},
       handler: () => {
@@ -429,7 +436,7 @@ describe("the pause", () => {
     await saveControl({ pause: true });
     expect((await readMcpControl(payload)).pause).toBe(true);
     const answer = await withGuard({
-      name: "editorial_save_draft",
+      name: "synthetic_write",
       description: "",
       parameters: {},
       handler: () => {
@@ -887,30 +894,32 @@ describe("the audit ledger", () => {
     expect(JSON.stringify(row)).not.toContain("synthetic-canary-value");
   });
 
-  it("records a plugin save with no id as a start and a finish with one callId, the created target on the finish and no content", async () => {
+  it("records a plugin write as a start and a finish with one callId, its outcome, and no argument", async () => {
     const before = (await auditRowsForKey("automation")).length;
-    const content = catalogDraft("write");
-    const answer = await callTool("automation", "editorial_save_draft", {
-      idempotencyKey: `control-${randomUUID()}`,
-      content,
+    const requestId = randomUUID();
+    const operationId = randomUUID();
+    const answer = await callTool("automation", "artvenn_operations_cancel", {
+      requestId,
+      operationId,
     });
-    const created = replyOf(answer).id;
-    expect(created).toBeDefined();
+    expect(replyOf(answer)).toEqual({ ok: false, code: "NOT_FOUND" });
     const rows = (await auditRowsForKey("automation")).slice(before);
     expect(rows.map(({ phase }) => phase)).toEqual(["start", "finish"]);
     expect(rows[1]?.call_id).toBe(rows[0]?.call_id);
     expect(rows[0]).toMatchObject({
       class: "write",
+      tool: "artvenn_operations_cancel",
       ok: null,
+      request_id: requestId,
       target_id: null,
     });
     expect(rows[1]).toMatchObject({
-      ok: true,
-      code: "OK",
-      target_type: "catalogs",
-      target_id: String(created),
+      ok: false,
+      code: "NOT_FOUND",
+      target_type: null,
+      target_id: null,
     });
-    expect(JSON.stringify(rows)).not.toContain(content.catalogId);
+    expect(JSON.stringify(rows)).not.toContain(operationId);
   });
 
   it("keeps the start row when the business transaction rolls back", async () => {
@@ -920,7 +929,7 @@ describe("the audit ledger", () => {
     if (tx === null || tx === undefined) throw new Error("NO_TRANSACTION");
     req.transactionID = tx;
     const answer = await withGuard({
-      name: "editorial_save_draft",
+      name: "synthetic_write",
       description: "",
       parameters: {},
       handler: () => ({
@@ -953,21 +962,13 @@ describe("the audit ledger", () => {
         });
         expect(JSON.stringify(read)).not.toContain("expiresAt");
 
-        const content = catalogDraft("refused");
         const write = replyOf(
-          await callTool("automation", "editorial_save_draft", {
-            idempotencyKey: `control-${randomUUID()}`,
-            content,
+          await callTool("automation", "artvenn_operations_cancel", {
+            requestId: randomUUID(),
+            operationId: randomUUID(),
           }),
         );
         expect(write).toMatchObject({ ok: false, code: "AUDIT_UNAVAILABLE" });
-        const { totalDocs } = await payload.find({
-          collection: "catalogs",
-          overrideAccess: true,
-          draft: true,
-          where: { catalogId: { equals: content.catalogId } },
-        });
-        expect(totalDocs).toBe(0);
       },
     );
     expect(replyOf(await callTool("ai", "admin_whoami")).ok).toBe(true);

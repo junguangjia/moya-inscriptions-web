@@ -25,7 +25,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { findKey, toolListingFor } from "admin/admin-mcp";
-import { isAiOperator, saveDraft } from "admin/editorial";
+import { isAiOperator } from "admin/editorial";
 
 import {
   connectClient,
@@ -201,7 +201,7 @@ beforeAll(async () => {
   await makeKey("ai-operate", aiOperator, { toolProfile: "operate" });
   await makeKey("ai-full", aiOperator, { toolProfile: "full" });
   await makeKey("automation", automation, {
-    "payload-mcp-tool": { editorialQuery: true, editorialRead: true },
+    "payload-mcp-tool": { artvennUsersFind: true, artvennCommentsQuery: true },
   });
   await makeKey("ai-expired", aiOperator, {
     expiresAt: new Date(Date.now() - 1000).toISOString(),
@@ -509,10 +509,10 @@ describe("ai_operator keys on the native path", () => {
     expect(served.status).toBe(200);
   });
 
-  it("ignores ticks stored on an AI key: it never reaches an editorial tool", async () => {
+  it("ignores ticks stored on an AI key: it never reaches a plugin tool", async () => {
     await makeKey("ai-ticked", aiOperator, {
       toolProfile: "full",
-      "payload-mcp-tool": { editorialQuery: true, artvennUsersFind: true },
+      "payload-mcp-tool": { artvennUsersFind: true },
     });
     const client = await clientFor("ai-ticked");
     try {
@@ -520,7 +520,7 @@ describe("ai_operator keys on the native path", () => {
         namesFor("ai-full"),
       );
       await expect(
-        client.callTool({ name: "editorial_query", arguments: { page: 1 } }),
+        client.callTool({ name: "artvenn_users_find", arguments: { page: 1 } }),
       ).rejects.toMatchObject({ code: -32602 });
     } finally {
       await client.close();
@@ -528,11 +528,7 @@ describe("ai_operator keys on the native path", () => {
   });
 
   it("refuses a tool outside the key's profile as not found", async () => {
-    for (const tool of [
-      "admin_execute",
-      "editorial_query",
-      "artvenn_users_find",
-    ]) {
+    for (const tool of ["admin_execute", "artvenn_users_find"]) {
       const refused = await post(
         rpc("tools/call", { name: tool, arguments: {} }),
         bearer("ai-read"),
@@ -1090,8 +1086,10 @@ describe("key lifecycle fields", () => {
       ({ slug }) => slug === "payload-mcp-api-keys",
     );
     const names = JSON.stringify(keys?.fields);
-    expect(names).toContain("editorialQuery");
+    expect(names).toContain("artvennUsersFind");
     expect(names).not.toContain("adminWhoami");
+    // Nor for the plugin's editorial tools, withdrawn by the 2026-11-29 amendment.
+    expect(names).not.toMatch(/"name":"editorial[A-Z]/u);
   });
 });
 
@@ -1301,11 +1299,12 @@ describe("the plugin path stays the plugin path", () => {
       },
     });
     await makeKey("scoped", account, {
-      "payload-mcp-tool": { editorialQuery: true, editorialSaveDraft: true },
+      "payload-mcp-tool": {
+        artvennUsersFind: true,
+        artvennOperationsCancel: true,
+      },
     });
   };
-  const draftOf = (suffix: string) =>
-    syntheticCatalogDraft(`native-${run}-${suffix}`, `source-${run}-${suffix}`);
 
   it("lists the stored ticks plus admin_whoami for an automation key", async () => {
     const client = await clientFor("automation");
@@ -1313,8 +1312,8 @@ describe("the plugin path stays the plugin path", () => {
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([
         "admin_whoami",
-        "editorial_query",
-        "editorial_read",
+        "artvenn_comments_query",
+        "artvenn_users_find",
       ]);
       // The plugin's SDK server requires an arguments object on every call.
       const result = await client.callTool({
@@ -1330,7 +1329,8 @@ describe("the plugin path stays the plugin path", () => {
           path: "plugin",
           user: { id: automation.id, role: "automation" },
           key: { id: keyIds.automation },
-          tools: ["editorial_query", "editorial_read", "admin_whoami"],
+          // artvenn_* answer NOT_FOUND outside Development, so they are left out.
+          tools: ["admin_whoami"],
         },
       });
       expect(
@@ -1349,48 +1349,24 @@ describe("the plugin path stays the plugin path", () => {
     expect(got.headers.get("allow")).not.toBe("POST");
   });
 
-  it("keeps an automation key to its Catalog scope and its stored ticks", async () => {
+  // The Catalog scope was the plugin's editorial tools' to keep; they are gone
+  // (amendment 2026-11-29), and the REST key's scope is pinned in editorial-hardening.
+  it("keeps an automation key to its stored ticks", async () => {
     await scoped();
-    const req = await createLocalReq({ user: owner }, payload);
-    const outside = draftOf("owner-only");
-    await saveDraft(req, {
-      idempotencyKey: `${run}:owner-only`,
-      content: outside,
-    });
     const client = await clientFor("scoped");
     try {
-      const saved = replyOf(
-        await client.callTool({
-          name: "editorial_save_draft",
-          arguments: {
-            idempotencyKey: `${run}:in`,
-            content: draftOf("in"),
-          },
-        }),
-      );
-      expect(saved).toHaveProperty("id");
       expect(
-        replyOf(
-          await client.callTool({
-            name: "editorial_save_draft",
-            arguments: { idempotencyKey: `${run}:out`, content: outside },
-          }),
-        ),
-      ).toEqual({ ok: false, code: "CATALOG_OUT_OF_SCOPE" });
-      const { docs } = replyOf(
-        await client.callTool({
-          name: "editorial_query",
-          arguments: { page: 1 },
-        }),
-      ) as { docs: { catalogId: string }[] };
-      expect(docs.map(({ catalogId }) => catalogId)).toEqual([
-        `native-${run}-in`,
+        (await client.listTools()).tools.map(({ name }) => name).sort(),
+      ).toEqual([
+        "admin_whoami",
+        "artvenn_operations_cancel",
+        "artvenn_users_find",
       ]);
       // A tool the key has no tick for stays absent, and refused on call.
       await expect(
         client.callTool({
-          name: "editorial_read",
-          arguments: { id: saved.id as number },
+          name: "artvenn_comments_query",
+          arguments: { page: 1 },
         }),
       ).resolves.toMatchObject({ isError: true });
     } finally {
@@ -1455,13 +1431,13 @@ describe("the plugin path stays the plugin path", () => {
   it("gives an automation key no profile: a stored one grants it nothing", async () => {
     await makeKey("automation-full", automation, {
       toolProfile: "full",
-      "payload-mcp-tool": { editorialQuery: true },
+      "payload-mcp-tool": { artvennUsersFind: true },
     });
     const client = await clientFor("automation-full");
     try {
       expect(
         (await client.listTools()).tools.map(({ name }) => name).sort(),
-      ).toEqual(["admin_whoami", "editorial_query"]);
+      ).toEqual(["admin_whoami", "artvenn_users_find"]);
     } finally {
       await client.close();
     }
@@ -1482,25 +1458,21 @@ describe("the plugin path stays the plugin path", () => {
 
   it("serializes an array of writes on one req, with no start between another call's start and finish", async () => {
     await scoped();
-    const call = (id: number, suffix: string) =>
+    // artvenn_operations_cancel is the write left on this path; outside Development
+    // it answers NOT_FOUND, after the guard has recorded its start.
+    const call = (id: number) =>
       rpc(
         "tools/call",
         {
-          name: "editorial_save_draft",
-          arguments: {
-            idempotencyKey: `${run}:${suffix}`,
-            content: draftOf(suffix),
-          },
+          name: "artvenn_operations_cancel",
+          arguments: { requestId: randomUUID(), operationId: randomUUID() },
         },
         id,
       );
-    const batch = await post(
-      [call(1, "first"), call(2, "second")],
-      bearer("scoped"),
-    );
+    const batch = await post([call(1), call(2)], bearer("scoped"));
     expect(batch.status).toBe(200);
     const answers = await batch.text();
-    expect(answers).not.toContain('\\"ok\\":false');
+    expect(answers.match(/NOT_FOUND/gu)).toHaveLength(2);
     const { rows } = await db().execute(sql`
       SELECT phase, call_id FROM mcp_audit_events
       WHERE key_id = ${keyIds.scoped} ORDER BY id`);
@@ -1513,28 +1485,13 @@ describe("the plugin path stays the plugin path", () => {
     expect(rows[0]?.call_id).toBe(rows[1]?.call_id);
     expect(rows[2]?.call_id).toBe(rows[3]?.call_id);
     expect(rows[0]?.call_id).not.toBe(rows[2]?.call_id);
-    expect(
-      await payload.count({
-        collection: "catalogs",
-        overrideAccess: true,
-        where: {
-          catalogId: {
-            in: [`native-${run}-first`, `native-${run}-second`],
-          },
-        },
-      }),
-    ).toEqual({ totalDocs: 2 });
   });
 
   it("still runs an array on the plugin path, one call at a time", async () => {
     const batch = await post(
       [
         rpc("tools/call", { name: "admin_whoami", arguments: {} }, 1),
-        rpc(
-          "tools/call",
-          { name: "editorial_query", arguments: { page: 1 } },
-          2,
-        ),
+        rpc("tools/call", { name: "admin_whoami", arguments: {} }, 2),
       ],
       bearer("automation"),
     );
