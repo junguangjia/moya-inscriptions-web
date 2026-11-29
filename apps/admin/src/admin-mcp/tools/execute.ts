@@ -545,6 +545,11 @@ const runOp = async (
     return failedEnvelope("USE_EXECUTE_IRREVERSIBLE");
   // Class decides the tool: a read named here is not a write of any kind.
   if (entry.tool !== EXECUTE_TOOL_NAME) return wrongToolEnvelope(entry.tool);
+  // A selector names the targets itself, so admin_preview never takes both.
+  if (call.selector !== undefined && call.targets !== undefined)
+    return inputInvalidEnvelope([
+      { path: ["selector"], code: "not_with_targets" },
+    ]);
   const refusal = await opRefusalOf(entry, req);
   if (refusal !== undefined) return refusal;
   const total = call.targets?.length ?? 1;

@@ -37,7 +37,7 @@ import type { TargetOutcome } from "../ops/target";
 import { envelopeCodeOf } from "../refusal";
 import { adminOpMeta, isAdminOpName } from "../registry";
 import type { AdminOpContext, AdminOpEntry } from "../registry";
-import { JOB_TOOL_NAME, readSettlement } from "../settlement";
+import { JOB_TOOL_NAME, SETTLEMENT_FINAL, readSettlement } from "../settlement";
 import { opRefusalOf, wrongToolEnvelope } from "../tools/read";
 import { dataOf } from "./answer";
 import { runCredentialOf, runTargetKey } from "./keys";
@@ -99,6 +99,8 @@ const HINTS = {
     "Another call holds this run, so this one stopped where it was. Retry shortly with next; no target runs twice.",
   withheld:
     "A target that had already been tried is now withheld from this credential, so whether its effect committed is not known here. It stays with the Owner.",
+  unsettled:
+    "A queued target's state had committed, but how far its media work got can no longer be read here: its record is gone or now withheld from this credential, or the answer cannot be read. It stays with the Owner.",
   replayed:
     "A replayed target did not run again: what results shows of it can be what its command answered when it committed, not a fresh read. Read the record to see what holds now.",
 } as const;
@@ -163,15 +165,18 @@ const WITHHELD: ReadonlySet<string> = new Set([
 
 /**
  * What stays pending for the next call to repeat under the same key: a target whose
- * effect may have committed, or one a short wait can get past. A repeat runs nothing
- * twice. BACKEND_CONTRACT_MISMATCH reads the same answer on a repeat, so it lands. So
- * does a target tried before and withheld now: every repeat meets the same hold, so it
- * lands as unknown, stays with the Owner, and the run goes on to the next target.
+ * answer was lost, so its effect may have committed, or one a short wait can get past.
+ * A repeat runs nothing twice. Any other unknown lands, because every repeat reads the
+ * same: an answer that cannot be read, a target tried before and withheld now, or a
+ * queued one whose settlement can no longer be read. It stays with the Owner, and the
+ * run goes on to the next target.
  */
 const heldFor = (outcome: TargetOutcome) => {
   if (outcome.code === BACKEND_CONTRACT_MISMATCH) return undefined;
   if (outcome.state === "unknown")
-    return WITHHELD.has(outcome.code) ? undefined : { code: outcome.code };
+    return outcome.code === "OUTCOME_UNKNOWN"
+      ? { code: outcome.code }
+      : undefined;
   if (outcome.state !== "conflict" && outcome.state !== "failed")
     return undefined;
   if (outcome.lock !== undefined) {
@@ -264,6 +269,8 @@ interface Drive {
   readonly run: LedgerRun;
   readonly outcomes: readonly TargetOutcome[];
   readonly stop?: Stop;
+  /** Its outcomes are queued targets read again: each one's state had committed. */
+  readonly settling?: true;
 }
 
 /** Each target's command: the common input under its own frozen one. */
@@ -413,7 +420,11 @@ const runTargets = async (
   }
 };
 
-/** A queued target's jobs, read again: still open, stopped, or done. */
+/**
+ * A queued target's jobs, read again: still open, stopped, or done. A read refused for
+ * good lands it as unknown under that code, since no repeat can read it; any other
+ * failed read leaves it queued for the next call.
+ */
 const settledAgain = async (
   target: LedgerTarget,
   refs: readonly AdminJobRef[],
@@ -440,7 +451,12 @@ const settledAgain = async (
       state: base.alreadyApplied ? "already_applied" : "applied",
       code: "OK",
     };
-  } catch {
+  } catch (error) {
+    if (
+      error instanceof CommunityOperatorError &&
+      SETTLEMENT_FINAL.has(error.code)
+    )
+      return { ...base, state: "unknown", code: error.code };
     return { ...base, state: "queued", settledState: "settlement_unread" };
   }
 };
@@ -448,7 +464,7 @@ const settledAgain = async (
 /**
  * Once every target has run, the queued ones are read again, up to 50 a call: by the
  * job refs they kept, or by replaying the target under its own key, which runs nothing
- * twice. Each lands when it settles.
+ * twice. Each lands when it settles, or when no repeat can read it any more.
  */
 const settleQueued = async (
   run: LedgerRun,
@@ -463,18 +479,24 @@ const settleQueued = async (
   const outcomes: TargetOutcome[] = [];
   const allow = run.klass === "irreversible" ? "irreversible" : "reversible";
   let current = run;
+  const drive = (stop?: Stop): Drive => ({
+    run: current,
+    outcomes,
+    settling: true,
+    ...(stop === undefined ? {} : { stop }),
+  });
   for (const target of await readQueuedTargets(
     payload,
     run.runId,
     SETTLE_MAX,
   )) {
     if (performance.now() - started >= EXECUTE_BUDGET_MS)
-      return { run: current, outcomes, stop: { kind: "budget" } };
+      return drive({ kind: "budget" });
     if (!(await renewLease(payload, { runId: run.runId, owner })))
-      return { run: current, outcomes, stop: { kind: "lease" } };
+      return drive({ kind: "lease" });
     const command = commandOf(run, target);
     const refs = ((target.result ?? {}) as Stored).refs;
-    const outcome =
+    let outcome =
       refs !== undefined && refs.length > 0
         ? await settledAgain(target, refs, req)
         : await runTarget(
@@ -489,6 +511,8 @@ const settleQueued = async (
             },
             allow,
           );
+    // Its state committed and it is withheld now: how far it got is not known here.
+    if (WITHHELD.has(outcome.code)) outcome = { ...outcome, state: "unknown" };
     outcomes.push(outcome);
     if (outcome.state === "queued" || heldFor(outcome) !== undefined) continue;
     const landed = await recordOutcome(payload, {
@@ -499,13 +523,12 @@ const settleQueued = async (
       code: outcome.code,
       result: storedOf(outcome),
     });
-    if (landed === undefined)
-      return { run: current, outcomes, stop: { kind: "lease" } };
+    if (landed === undefined) return drive({ kind: "lease" });
     current = landed;
     if (!(await auditTarget(context, run, requestId, entry, command, outcome)))
-      return { run: current, outcomes, stop: { kind: "ledger" } };
+      return drive({ kind: "ledger" });
   }
-  return { run: current, outcomes };
+  return drive();
 };
 
 const STOP_CODE: Readonly<
@@ -561,7 +584,7 @@ const withResults = (
  * target that did not complete, those frozen as conflicts at preview included.
  */
 const answerOf = async (
-  { run, outcomes, stop }: Drive,
+  { run, outcomes, stop, settling }: Drive,
   entry: AdminOpEntry,
   tool: RunTool,
   requestId: string,
@@ -632,7 +655,18 @@ const answerOf = async (
       ...failedEnvelope("PARTIAL", fields),
       meta: { partial: true as const },
     };
+  // A queued target read again had committed: only how far its media got is unknown.
   if (
+    settling === true &&
+    outcomes.some(
+      ({ code, state }) => state === "unknown" && code !== "OUTCOME_UNKNOWN",
+    )
+  )
+    answer = {
+      ...answer,
+      hint: `${answer.hint ?? ""} ${HINTS.unsettled}`.trim(),
+    };
+  else if (
     outcomes.some(
       ({ code, state }) =>
         state === "unknown" &&

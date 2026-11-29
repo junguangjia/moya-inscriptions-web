@@ -1,3 +1,4 @@
+import { SELF_ONLY_OWNER_REVIEW } from "@moya/contracts/internal/admin-mcp";
 import type {
   AdminJobRef,
   AdminMcpNext,
@@ -6,6 +7,7 @@ import type {
 import type { PayloadRequest } from "payload";
 
 import { CommunityOperatorError } from "../community/backend";
+import { BACKEND_CONTRACT_MISMATCH } from "./backend-answer";
 import { askCommunity, askSettlement } from "./ops/community-reads";
 import type { AdminOpEntry } from "./ops/define";
 
@@ -19,6 +21,18 @@ export const JOB_TOOL_NAME = "admin_job";
 
 /** A job takes seconds at the least, so asking sooner cannot change the answer. */
 const SETTLEMENT_POLL_MS = 2_000;
+
+/**
+ * A settlement read refused for good: its subject is gone or withheld from AI, its
+ * route is not AI's, or its answer cannot be read. No repeat changes these, so a run
+ * lands its target on one; any other failed read may pass later, and waits.
+ */
+export const SETTLEMENT_FINAL: ReadonlySet<string> = new Set([
+  "NOT_FOUND",
+  SELF_ONLY_OWNER_REVIEW,
+  "AI_ROUTE_FORBIDDEN",
+  BACKEND_CONTRACT_MISMATCH,
+]);
 
 /** Reads these again without repeating the op. */
 export const settlementNext = (refs: readonly AdminJobRef[]): AdminMcpNext => ({

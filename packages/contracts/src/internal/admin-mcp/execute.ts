@@ -5,6 +5,10 @@ import { adminLockSchema } from "./locate.js";
 /**
  * Past this a reversible op goes through a preview and a resumable run, which has no
  * quantity cap, so this is routing and not a limit (admin-mcp-completion-v1 section 7).
+ * The exception is an op whose registry row says `previewable: false`, the four
+ * timeline writes: never previewed, for them this is the most one call takes, and a
+ * longer list is split. This exception is to be confirmed by the Owner in the task-B
+ * amendment (pending).
  */
 export const ADMIN_EXECUTE_MAX_TARGETS = 100;
 

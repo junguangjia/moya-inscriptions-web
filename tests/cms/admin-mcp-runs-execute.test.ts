@@ -238,32 +238,46 @@ const crashed = (name: string, args: Json) =>
     code: -32603,
   });
 
+/** What the proxy does with one Backend call: pass it, lose its answer, or refuse it. */
+type ProxyRule = (
+  method: string,
+  path: string,
+) => "pass" | "lose" | { readonly status: number; readonly code: string };
+
 /**
- * The Backend commits the first write and its answer is lost on the way back, as a
- * dropped connection leaves it: that target answers OUTCOME_UNKNOWN and stays pending,
- * tried, for the next call to repeat. Reads pass through untouched.
+ * The Admin's Backend calls go through a proxy, which passes each one, loses its
+ * answer after the Backend ran it, or answers a refusal of its own in the Backend's
+ * shape without forwarding it.
  */
-const withLostWrite = async <T>(work: () => Promise<T>): Promise<T> => {
-  let losses = 1;
+const withBackendProxy = async <T>(
+  rule: ProxyRule,
+  work: () => Promise<T>,
+): Promise<T> => {
   const proxy = createServer((incoming, outgoing) => {
     void (async () => {
+      const method = incoming.method ?? "GET";
+      const path = (incoming.url ?? "/").slice(1);
       const chunks: Buffer[] = [];
       for await (const chunk of incoming) chunks.push(chunk as Buffer);
+      const verdict = rule(method, path);
+      if (typeof verdict === "object") {
+        outgoing.writeHead(verdict.status, {
+          "content-type": "application/json",
+        });
+        outgoing.end(JSON.stringify({ error: verdict }));
+        return;
+      }
       const headers = new Headers();
       for (const [name, value] of Object.entries(incoming.headers))
         if (typeof value === "string" && name !== "host")
           headers.set(name, value);
-      const upstream = await fetch(
-        new URL((incoming.url ?? "/").slice(1), harness.backendOrigin),
-        {
-          method: incoming.method ?? "GET",
-          headers,
-          ...(chunks.length === 0 ? {} : { body: Buffer.concat(chunks) }),
-        },
-      );
+      const upstream = await fetch(new URL(path, harness.backendOrigin), {
+        method,
+        headers,
+        ...(chunks.length === 0 ? {} : { body: Buffer.concat(chunks) }),
+      });
       const text = await upstream.text();
-      if (incoming.method !== "GET" && losses > 0) {
-        losses -= 1;
+      if (verdict === "lose") {
         outgoing.destroy();
         return;
       }
@@ -287,6 +301,82 @@ const withLostWrite = async <T>(work: () => Promise<T>): Promise<T> => {
     proxy.closeAllConnections();
     await new Promise((resolve) => proxy.close(resolve));
   }
+};
+
+/**
+ * The Backend commits the first write and its answer is lost on the way back, as a
+ * dropped connection leaves it: that target answers OUTCOME_UNKNOWN and stays pending,
+ * tried, for the next call to repeat. Reads pass through untouched.
+ */
+const withLostWrite = <T>(work: () => Promise<T>): Promise<T> => {
+  let losses = 1;
+  return withBackendProxy((method) => {
+    if (method === "GET" || losses === 0) return "pass";
+    losses -= 1;
+    return "lose";
+  }, work);
+};
+
+/** The first settlement read times out, as a busy Backend answers it; the rest pass. */
+const withSettlementTimedOut = <T>(work: () => Promise<T>): Promise<T> => {
+  let left = 1;
+  return withBackendProxy((method, path) => {
+    if (
+      left === 0 ||
+      method !== "GET" ||
+      !path.startsWith("internal/community/ai/settlement")
+    )
+      return "pass";
+    left -= 1;
+    return { status: 503, code: "READ_TIMED_OUT" };
+  }, work);
+};
+
+/** A work with one item whose withdrawal is still to run: what a hide waits on. */
+const workWaitingOnMedia = async () => {
+  const author = await seeds.newUser();
+  const work = await seeds.newWork(author);
+  const item = `media-item-${randomUUID().replaceAll("-", "")}`;
+  const revision = `work-revision-${randomUUID().replaceAll("-", "")}`;
+  const job = `publishing-job-${randomUUID().replaceAll("-", "")}`;
+  await harness.setup.query(
+    "INSERT INTO community.media_items(id,owner_id,kind,quality_mode,source,state,declared_total_bytes) VALUES($1,$2,'static','standard','upload','awaiting_upload',1000)",
+    [item, author],
+  );
+  await harness.setup.query(
+    `INSERT INTO community.work_revisions(id,work_id,author_id,sequence,origin,title,body,authorship_kind,requested_visibility,content_sha256,disposition,submitted_at)
+     VALUES($1,$2,$3,50,'submission','Revision','Body','original','public',$4,'approved',CURRENT_TIMESTAMP)`,
+    [revision, work, author, "a".repeat(64)],
+  );
+  await harness.setup.query(
+    `INSERT INTO community.work_revision_items(revision_id,item_id,position,edit) VALUES($1,$2,1,'{"rotation":0,"crop":null}'::jsonb)`,
+    [revision, item],
+  );
+  // A withdrawal still to run on the work's one item: what the run waits on.
+  await harness.setup.query(
+    "INSERT INTO community.publishing_jobs(id,kind,subject_id,state,run_after) VALUES($1,'withdraw_media',$2,'queued',CURRENT_TIMESTAMP)",
+    [job, item],
+  );
+  return { work, job };
+};
+
+/** A sealed reversible run hiding one work at the version it has now. */
+const previewHiding = async (work: string) => {
+  const { rows } = await harness.setup.query(
+    "SELECT version FROM community.works WHERE id=$1",
+    [work],
+  );
+  return preview({
+    op: "community.moderate-work",
+    targets: [
+      {
+        id: work,
+        state: "hidden",
+        expectedVersion: Number(rows[0].version),
+        reason: "Synthetic reason",
+      },
+    ],
+  });
 };
 
 /** The ledger refuses one run's per-target rows, and only those. */
@@ -717,44 +807,8 @@ describe("a reversible run", () => {
   });
 
   it("settles a target that waits on its media jobs on a later call, and only then ends", async () => {
-    const author = await seeds.newUser();
-    const work = await seeds.newWork(author);
-    const item = `media-item-${randomUUID().replaceAll("-", "")}`;
-    const revision = `work-revision-${randomUUID().replaceAll("-", "")}`;
-    const job = `publishing-job-${randomUUID().replaceAll("-", "")}`;
-    await harness.setup.query(
-      "INSERT INTO community.media_items(id,owner_id,kind,quality_mode,source,state,declared_total_bytes) VALUES($1,$2,'static','standard','upload','awaiting_upload',1000)",
-      [item, author],
-    );
-    await harness.setup.query(
-      `INSERT INTO community.work_revisions(id,work_id,author_id,sequence,origin,title,body,authorship_kind,requested_visibility,content_sha256,disposition,submitted_at)
-       VALUES($1,$2,$3,50,'submission','Revision','Body','original','public',$4,'approved',CURRENT_TIMESTAMP)`,
-      [revision, work, author, "a".repeat(64)],
-    );
-    await harness.setup.query(
-      `INSERT INTO community.work_revision_items(revision_id,item_id,position,edit) VALUES($1,$2,1,'{"rotation":0,"crop":null}'::jsonb)`,
-      [revision, item],
-    );
-    // A withdrawal still to run on the work's one item: what the run waits on.
-    await harness.setup.query(
-      "INSERT INTO community.publishing_jobs(id,kind,subject_id,state,run_after) VALUES($1,'withdraw_media',$2,'queued',CURRENT_TIMESTAMP)",
-      [job, item],
-    );
-    const { rows } = await harness.setup.query(
-      "SELECT version FROM community.works WHERE id=$1",
-      [work],
-    );
-    const made = await preview({
-      op: "community.moderate-work",
-      targets: [
-        {
-          id: work,
-          state: "hidden",
-          expectedVersion: Number(rows[0].version),
-          reason: "Synthetic reason",
-        },
-      ],
-    });
+    const { work, job } = await workWaitingOnMedia();
+    const made = await previewHiding(work);
     const waiting = await follow(made.next);
     expect(waiting).toMatchObject({
       ok: false,
@@ -1257,6 +1311,147 @@ describe("a target tried before and withheld now", () => {
         ),
       "PERSONAL_INFO_OWNER_REVIEW",
     );
+  });
+});
+
+// A queued target's state committed, and each later call reads its settlement again.
+// Once no repeat can read it (its work withheld from AI, or gone), it lands as unknown
+// under that code with its audit row, and the run ends instead of waiting for good.
+describe("a queued target whose settlement can no longer be read", () => {
+  type Seeded = Awaited<ReturnType<typeof workWaitingOnMedia>>;
+  const auditCodes = async (runId: string) =>
+    (
+      await harness.cms(sql`
+        SELECT code FROM mcp_audit_events WHERE run_id = ${runId} AND tool IS NULL`)
+    )
+      .map(({ code }) => String(code))
+      .sort();
+  const endsUnknown = async (
+    made: Json,
+    waiting: Json,
+    work: string,
+    code: string,
+  ) => {
+    const ended = await follow(waiting.next);
+    expect(ended).toMatchObject({
+      ok: false,
+      code: "PARTIAL",
+      runId: made.runId,
+      state: "failed",
+      done: 1,
+      total: 1,
+      data: { unknown: [{ index: 0, id: work, code }] },
+      meta: { partial: true },
+    });
+    expect(ended.data.queued).toBeUndefined();
+    expect(ended.data.failed).toBeUndefined();
+    expect(ended.next).toBeUndefined();
+    expect(ended.hint).toContain("can no longer be read here");
+    expect(
+      (await targetRows(made.runId)).map(({ state, code: stored }) => ({
+        state,
+        code: stored,
+      })),
+    ).toEqual([{ state: "unknown", code }]);
+    expect(await runRow(made.runId)).toMatchObject({
+      state: "failed",
+      lease_owner: null,
+    });
+    // The queued row of the first call, then this one; a replay adds none.
+    const filed = [code, "QUEUED"].sort();
+    expect(await auditCodes(made.runId)).toEqual(filed);
+    expect(await follow(waiting.next)).toMatchObject({
+      ok: false,
+      code: "PARTIAL",
+      state: "failed",
+      data: { unknown: [{ index: 0, id: work, code }] },
+      meta: { replayed: true },
+    });
+    expect(await auditCodes(made.runId)).toEqual(filed);
+  };
+
+  const CHANGES: readonly (readonly [
+    string,
+    string,
+    (seeded: Seeded) => Promise<unknown>,
+  ])[] = [
+    [
+      "turned self-only",
+      "SELF_ONLY_OWNER_REVIEW",
+      ({ work }) => seeds.makeSelfOnly(work),
+    ],
+    [
+      "deleted",
+      "NOT_FOUND",
+      async ({ work }) => {
+        // Gone with its revisions, as a hard delete leaves it.
+        await harness.setup.query(
+          "UPDATE community.works SET public_revision_id=NULL,author_revision_id=NULL WHERE id=$1",
+          [work],
+        );
+        await harness.setup.query(
+          "DELETE FROM community.work_revision_items WHERE revision_id IN (SELECT id FROM community.work_revisions WHERE work_id=$1)",
+          [work],
+        );
+        await harness.setup.query(
+          "DELETE FROM community.work_revisions WHERE work_id=$1",
+          [work],
+        );
+        await harness.setup.query("DELETE FROM community.works WHERE id=$1", [
+          work,
+        ]);
+      },
+    ],
+  ];
+
+  it.each(CHANGES)(
+    "lands a target whose work was %s while its media jobs ran",
+    async (_, code, change) => {
+      const seeded = await workWaitingOnMedia();
+      const made = await previewHiding(seeded.work);
+      const waiting = await follow(made.next);
+      expect(waiting).toMatchObject({
+        ok: false,
+        code: "QUEUED",
+        state: "settling",
+        data: {
+          queued: [{ index: 0, id: seeded.work, state: "media_jobs_open" }],
+        },
+        next: { tool: "admin_execute", args: { runId: made.runId } },
+      });
+      // A read that timed out may pass later, so it waits and lands nothing.
+      expect(
+        await withSettlementTimedOut(() => follow(waiting.next)),
+      ).toMatchObject({
+        code: "QUEUED",
+        state: "settling",
+        data: {
+          queued: [{ index: 0, id: seeded.work, state: "settlement_unread" }],
+        },
+        next: { tool: "admin_execute" },
+      });
+      await change(seeded);
+      await endsUnknown(made, waiting, seeded.work, code);
+    },
+  );
+
+  it("lands a replayed target whose work turned self-only after its settlement went unread", async () => {
+    const work = await seeds.newWork(await seeds.newUser());
+    const made = await previewHiding(work);
+    const waiting = await withSettlementTimedOut(() => follow(made.next));
+    expect(waiting).toMatchObject({
+      ok: false,
+      code: "QUEUED",
+      state: "settling",
+      data: { queued: [{ index: 0, id: work, state: "settlement_unread" }] },
+      next: { tool: "admin_execute", args: { runId: made.runId } },
+    });
+    // No job refs to read: the next call replays the write under its own key.
+    const [stored] = await harness.cms(sql`
+      SELECT result FROM mcp_run_targets WHERE run_id = ${made.runId}::uuid`);
+    expect(stored!.result).not.toHaveProperty("refs");
+    await seeds.makeSelfOnly(work);
+    await endsUnknown(made, waiting, work, "SELF_ONLY_OWNER_REVIEW");
   });
 });
 

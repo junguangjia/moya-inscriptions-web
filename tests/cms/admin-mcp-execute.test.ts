@@ -420,6 +420,31 @@ describe("the tool on the wire", () => {
     ).toMatchObject({ ok: false, code: "USE_PREVIEW" });
     expect((await draftOf(draft.id)).revision).toBe(before);
   });
+
+  it("refuses targets and a selector together, before any way on to a preview", async () => {
+    const draft = await seedDraft();
+    const before = (await draftOf(draft.id)).revision;
+    // admin_preview takes exactly one of the two, so no next could ever be followed.
+    for (const count of [1, 101]) {
+      const answer = await call({
+        requestId: requestId(),
+        op: "editorial.save-draft",
+        targets: Array.from({ length: count }, () => ({
+          id: draft.id,
+          expectedRevision: before,
+          content: { ...draft.identity, title: "Never" },
+        })),
+        selector: { listOp: "list.catalogs" },
+      });
+      expect(answer).toMatchObject({
+        ok: false,
+        code: "INPUT_INVALID",
+        issues: [{ path: ["selector"], code: "not_with_targets" }],
+      });
+      expect(answer.next).toBeUndefined();
+    }
+    expect((await draftOf(draft.id)).revision).toBe(before);
+  });
 });
 
 describe("a bad input is named, never echoed, and never an internal error", () => {

@@ -178,9 +178,11 @@ export interface AdminOpMeta<Input, Output, Context> {
   /**
    * False where a write runs only as a plain admin_execute call, never through
    * admin_preview or a run: each target keeps the key admin_execute derives from the
-   * call's requestId, the target's index and the connection, the key a signed amendment
-   * traces its write by. admin_preview refuses it, and so does admin_execute past what
-   * one call takes. Such an op is reversible for every input and has no preview hooks.
+   * call's requestId, the target's index and the connection, the key the 2026-11-06
+   * amendment traces a timeline write by. admin_preview refuses it, and for it
+   * ADMIN_EXECUTE_MAX_TARGETS is a limit, not routing: the caller splits a longer list.
+   * Such an op is reversible for every input and has no preview hooks. This exception
+   * is to be confirmed by the Owner in the task-B amendment (pending).
    */
   readonly previewable?: false;
   /** Absent until a slice builds the op; such an op reports not_available. */
