@@ -296,6 +296,58 @@ export type {
   OperatorThreadPage,
   UpdateThreadCommand,
 } from "./content-schemas.js";
+// home-timeline-v1 (Issue #384 r3): operator-managed timeline rows.
+export {
+  TIMELINE_REORDER_MAXIMUM,
+  adminUpdateTimelineEntryRequestSchema,
+  createTimelineEntryCommandSchema,
+  operatorTimelineEntrySchema,
+  operatorTimelineListEntrySchema,
+  operatorTimelinePageSchema,
+  operatorTimelineQuerySchema,
+  operatorTimelineSummarySchema,
+  reorderTimelineCommandSchema,
+  timelineActorSchema,
+  timelineImportFieldsOf,
+  timelineLinkStateSchema,
+  timelineRefusalCodeSchema,
+  timelineReorderResultSchema,
+  updateTimelineEntryCommandSchema,
+} from "./timeline-schemas.js";
+export type {
+  CreateTimelineEntryCommand,
+  OperatorTimelineEntry,
+  OperatorTimelineListEntry,
+  OperatorTimelinePage,
+  OperatorTimelineQuery,
+  OperatorTimelineSummary,
+  ReorderTimelineCommand,
+  TimelineActor,
+  TimelineLinkState,
+  TimelineRefusalCode,
+  TimelineReorderResult,
+  UpdateTimelineEntryCommand,
+} from "./timeline-schemas.js";
+// timeline-posts-v1: the operator side of posts on timeline rows.
+export {
+  adminSetTimelinePostRequestSchema,
+  operatorTimelinePostPageSchema,
+  operatorTimelinePostQuerySchema,
+  operatorTimelinePostSchema,
+  setTimelinePostCommandSchema,
+  timelinePostActorSchema,
+  timelinePostRefusalCodeSchema,
+  timelinePostStateSchema,
+} from "./timeline-post-schemas.js";
+export type {
+  OperatorTimelinePost,
+  OperatorTimelinePostPage,
+  OperatorTimelinePostQuery,
+  SetTimelinePostCommand,
+  TimelinePostActor,
+  TimelinePostRefusalCode,
+  TimelinePostState,
+} from "./timeline-post-schemas.js";
 // content-community-completion-v1: narrow DM moderation shapes.
 export {
   adminRemoveDmMessageRequestSchema,

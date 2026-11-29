@@ -421,4 +421,16 @@ export const requiredCommunityMigrations: readonly RequiredCommunityMigration[] 
       checksum:
         "79feb364bad349cabb158ee8d6de365d902b4df0605c56b62ce457206b20e233",
     }),
+    Object.freeze({
+      migrationId: "20261105235900",
+      filename: "20261105235900_timeline_entries.sql",
+      checksum:
+        "88707774c7ab2920de79a1a15dffbd2d2ad3512d4b873f3c0cb4b0b663c8a258",
+    }),
+    Object.freeze({
+      migrationId: "20261107010000",
+      filename: "20261107010000_timeline_entry_posts.sql",
+      checksum:
+        "bc5130d75e357fabc76d3271f3528ec17bb813d9bf838674d3412338d13a5a0f",
+    }),
   ]);

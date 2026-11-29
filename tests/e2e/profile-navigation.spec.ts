@@ -26,7 +26,16 @@ const profile = {
   nextAvatarChangeAt: null,
 };
 const coverId = `user-media-${"9".repeat(32)}`;
-async function fixture(page: Page, delayed = false, cover = false) {
+async function fixture(
+  page: Page,
+  delayed = false,
+  cover = false,
+  layout: "single" | "double" = "double",
+) {
+  await page.addInitScript((mode) => {
+    localStorage.setItem("yoyi.home-feed-layout.v2", mode);
+    localStorage.setItem("yoyi.desktop-feed-layout.v1", mode);
+  }, layout);
   let resolveProfile = () => {};
   const ready = new Promise<void>((resolve) => {
     resolveProfile = resolve;
@@ -399,104 +408,108 @@ async function difference(first: Buffer, second: Buffer) {
   return changed / pixels;
 }
 
-test("A photo profile rests on the photo or on the collections", async ({
-  page,
-}) => {
-  await fixture(page, false, true);
-  // The photo, then the compact cover with its frost and glass card.
-  await expect(
-    page.locator('[data-author-profile] [aria-label="主页背景"] img'),
-  ).toHaveCount(1);
-  await expect(
-    page.locator('[data-author-profile] [aria-label="主页背景"] + div > span'),
-  ).toHaveCount(2);
-  await expect.poll(async () => (await stage(page)).rest).toBeGreaterThan(60);
-  const { rest, second } = await stage(page);
-  expect(second).toBeGreaterThan(rest);
-  // The scroller snaps natively between the two resting places (#237).
-  expect(await stage(page)).toMatchObject({
-    stage: "cover",
-    theme: "dark",
-    glass: "0",
-    snap: "y mandatory",
+for (const layout of ["double"] as const) {
+  test(`A photo profile rests on the photo or on the collections in ${layout}`, async ({
+    page,
+  }) => {
+    await fixture(page, false, true, layout);
+    // The photo, then the compact cover with its frost and glass card.
+    await expect(
+      page.locator('[data-author-profile] [aria-label="主页背景"] img'),
+    ).toHaveCount(1);
+    await expect(
+      page.locator(
+        '[data-author-profile] [aria-label="主页背景"] + div > span',
+      ),
+    ).toHaveCount(2);
+    await expect.poll(async () => (await stage(page)).rest).toBeGreaterThan(60);
+    const { rest, second } = await stage(page);
+    expect(second).toBeGreaterThan(rest);
+    // The scroller snaps natively between the two resting places (#237).
+    expect(await stage(page)).toMatchObject({
+      stage: "cover",
+      theme: "dark",
+      glass: "0",
+      snap: "y mandatory",
+    });
+    const hint = page.getByRole("button", { name: "向下查看作品" });
+    await expect(hint).toHaveCSS("opacity", "1");
+    await expect(hint).not.toHaveAttribute("inert");
+    // Left short of half way, the page settles back on the whole photo…
+    await scrollTo(page, Math.round(second * 0.4));
+    await expect.poll(async () => (await geometry(page)).top).toBe(0);
+    // …and past it, on the collections: never in between.
+    await scrollTo(page, Math.round(second * 0.6));
+    await expect
+      .poll(async () => Math.abs((await geometry(page)).top - second))
+      .toBeLessThanOrEqual(1);
+    const rested = await stage(page);
+    expect(rested).toMatchObject({
+      stage: "content",
+      theme: "dark",
+      glass: "1",
+      belowTabs: "collections",
+      aboveTabs: "cover",
+    });
+    expect(rested.frosted).toMatch(/blur/u);
+    // The tabs pin right under the identity's actions.
+    expect(Math.abs(rested.tabsTop - rested.rowBottom)).toBeLessThanOrEqual(24);
+    // The identity rests just under the top bar, on a glass card that ends
+    // just above the tabs.
+    expect(rested.avatarTop - rested.barBottom).toBeGreaterThanOrEqual(8);
+    expect(rested.avatarTop - rested.barBottom).toBeLessThanOrEqual(16);
+    expect(rested.avatarTop - rested.cardTop).toBeCloseTo(10, 0);
+    expect(rested.tabsTop - rested.cardBottom).toBeGreaterThan(2);
+    expect(rested.tabsTop - rested.cardBottom).toBeLessThanOrEqual(10);
+    // The compact cover stays at the top and ends where the pinned tabs begin.
+    expect(Math.abs(rested.photoTop)).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(rested.photoTop + rested.photoHeight - rested.tabsTop),
+    ).toBeLessThanOrEqual(2);
+    await expect(hint).toHaveAttribute("inert", "");
+    await expect(hint).toHaveCSS("opacity", "0");
+    // Further down only the collections move, under the compact cover: it
+    // looks exactly as it did, and its taps never reach a hidden work (#237).
+    const viewport = page.viewportSize()!;
+    const cover = {
+      x: 0,
+      y: 0,
+      width: viewport.width - 24,
+      height: Math.floor(rested.tabsTop) - 3,
+    };
+    // Let the stage's colour transitions and the card's tint sampling settle.
+    await page.waitForTimeout(600);
+    const before = await page.screenshot({ clip: cover });
+    // To the collections' real end: a scroll past it is a distance, not a place.
+    const { max } = await geometry(page);
+    expect(max).toBeGreaterThan(second + 40);
+    await scrollTo(page, max);
+    await expect
+      .poll(async () => Math.abs((await geometry(page)).top - max))
+      .toBeLessThanOrEqual(1);
+    await page.waitForTimeout(300);
+    const deep = await stage(page);
+    expect(Math.abs(deep.nameTop - rested.nameTop)).toBeLessThan(1);
+    expect(deep.aboveTabs).toBe("cover");
+    // Text may re-rasterise; collections passing over it would change most of
+    // it.
+    expect(
+      await difference(before, await page.screenshot({ clip: cover })),
+    ).toBeLessThan(0.01);
+    // Back to the collections' top, then into the gap: short of half way from
+    // the collections it settles back on them, past it the whole photo returns
+    // with the hint.
+    await scrollTo(page, Math.round(second * 0.7));
+    await expect
+      .poll(async () => Math.abs((await geometry(page)).top - second))
+      .toBeLessThanOrEqual(1);
+    await scrollTo(page, Math.round(second * 0.3));
+    await expect.poll(async () => (await geometry(page)).top).toBe(0);
+    expect(await stage(page)).toMatchObject({ stage: "cover", theme: "dark" });
+    await expect(hint).toHaveCSS("opacity", "1");
+    await expect(hint).not.toHaveAttribute("inert");
   });
-  const hint = page.getByRole("button", { name: "向下查看作品" });
-  await expect(hint).toHaveCSS("opacity", "1");
-  await expect(hint).not.toHaveAttribute("inert");
-  // Left short of half way, the page settles back on the whole photo…
-  await scrollTo(page, Math.round(second * 0.4));
-  await expect.poll(async () => (await geometry(page)).top).toBe(0);
-  // …and past it, on the collections: never in between.
-  await scrollTo(page, Math.round(second * 0.6));
-  await expect
-    .poll(async () => Math.abs((await geometry(page)).top - second))
-    .toBeLessThanOrEqual(1);
-  const rested = await stage(page);
-  expect(rested).toMatchObject({
-    stage: "content",
-    theme: "dark",
-    glass: "1",
-    belowTabs: "collections",
-    aboveTabs: "cover",
-  });
-  expect(rested.frosted).toMatch(/blur/u);
-  // The tabs pin right under the identity's actions.
-  expect(Math.abs(rested.tabsTop - rested.rowBottom)).toBeLessThanOrEqual(24);
-  // The identity rests just under the top bar, on a glass card that ends
-  // just above the tabs.
-  expect(rested.avatarTop - rested.barBottom).toBeGreaterThanOrEqual(8);
-  expect(rested.avatarTop - rested.barBottom).toBeLessThanOrEqual(16);
-  expect(rested.avatarTop - rested.cardTop).toBeCloseTo(10, 0);
-  expect(rested.tabsTop - rested.cardBottom).toBeGreaterThan(2);
-  expect(rested.tabsTop - rested.cardBottom).toBeLessThanOrEqual(10);
-  // The compact cover stays at the top and ends where the pinned tabs begin.
-  expect(Math.abs(rested.photoTop)).toBeLessThanOrEqual(1);
-  expect(
-    Math.abs(rested.photoTop + rested.photoHeight - rested.tabsTop),
-  ).toBeLessThanOrEqual(2);
-  await expect(hint).toHaveAttribute("inert", "");
-  await expect(hint).toHaveCSS("opacity", "0");
-  // Further down only the collections move, under the compact cover: it
-  // looks exactly as it did, and its taps never reach a hidden work (#237).
-  const viewport = page.viewportSize()!;
-  const cover = {
-    x: 0,
-    y: 0,
-    width: viewport.width - 24,
-    height: Math.floor(rested.tabsTop) - 3,
-  };
-  // Let the stage's colour transitions and the card's tint sampling settle.
-  await page.waitForTimeout(600);
-  const before = await page.screenshot({ clip: cover });
-  // To the collections' real end: a scroll past it is a distance, not a place.
-  const { max } = await geometry(page);
-  expect(max).toBeGreaterThan(second + 40);
-  await scrollTo(page, max);
-  await expect
-    .poll(async () => Math.abs((await geometry(page)).top - max))
-    .toBeLessThanOrEqual(1);
-  await page.waitForTimeout(300);
-  const deep = await stage(page);
-  expect(Math.abs(deep.nameTop - rested.nameTop)).toBeLessThan(1);
-  expect(deep.aboveTabs).toBe("cover");
-  // Text may re-rasterise; collections passing over it would change most of
-  // it.
-  expect(
-    await difference(before, await page.screenshot({ clip: cover })),
-  ).toBeLessThan(0.01);
-  // Back to the collections' top, then into the gap: short of half way from
-  // the collections it settles back on them, past it the whole photo returns
-  // with the hint.
-  await scrollTo(page, Math.round(second * 0.7));
-  await expect
-    .poll(async () => Math.abs((await geometry(page)).top - second))
-    .toBeLessThanOrEqual(1);
-  await scrollTo(page, Math.round(second * 0.3));
-  await expect.poll(async () => (await geometry(page)).top).toBe(0);
-  expect(await stage(page)).toMatchObject({ stage: "cover", theme: "dark" });
-  await expect(hint).toHaveCSS("opacity", "1");
-  await expect(hint).not.toHaveAttribute("inert");
-});
+}
 
 /** The photo layer's top edge on screen (the page's own sticky layer). */
 async function photoTop(page: Page) {
@@ -667,8 +680,8 @@ for (const surface of ["home", "discussion"] as const) {
         await discussion.click();
       }
       const home = page.locator(`[data-${surface}-surface]`);
-      const incomingKey = surface === "home" ? "nearby" : "threads";
-      const incomingLabel = surface === "home" ? "附近" : "话题";
+      const incomingKey = surface === "home" ? "timeline" : "threads";
+      const incomingLabel = surface === "home" ? "时间轴" : "话题";
       const pager = home.locator("[data-horizontal-pager-scroll-owner]");
       await expect(pager).toHaveAttribute(
         "data-category-pager-engine",
@@ -813,12 +826,12 @@ for (const width of [320, 390]) {
     await page.goto("/");
     await expect(page.locator("[data-product-boot]")).toHaveCount(0);
     const home = page.locator("[data-home-surface]");
-    await home.getByRole("tab", { name: "附近", exact: true }).click();
-    await expect(home).toHaveAttribute("data-active-home-feed", "nearby");
+    await home.getByRole("tab", { name: "时间轴", exact: true }).click();
+    await expect(home).toHaveAttribute("data-active-home-feed", "timeline");
     await expect
       .poll(async () =>
         home
-          .locator('[data-tab-key="nearby"] [aria-hidden="true"]')
+          .locator('[data-tab-key="timeline"] [aria-hidden="true"]')
           .first()
           .evaluate((node) => Number(getComputedStyle(node).opacity)),
       )
@@ -826,7 +839,7 @@ for (const width of [320, 390]) {
     for (const [key, label, index] of [
       ["inscriptions", "碑刻", 2],
       ["calligraphy", "书帖", 3],
-      ["nearby", "附近", 1],
+      ["timeline", "时间轴", 1],
     ] as const) {
       const capture = home.evaluate(async (element, target) => {
         const button = element.querySelector<HTMLElement>(
@@ -835,6 +848,7 @@ for (const width of [320, 390]) {
         const slot = button.querySelector<HTMLElement>('[aria-hidden="true"]')!;
         const glyph = button.querySelector<HTMLElement>("[data-icon]")!;
         const samples: {
+          at: number;
           opacity: number;
           activation: number;
           sameNode: boolean;
@@ -848,46 +862,90 @@ for (const width of [320, 390]) {
         const pager = element.querySelector<HTMLElement>(
           "[data-horizontal-pager]",
         )!;
+        const publications: {
+          at: number;
+          previous: number;
+          progress: number;
+        }[] = [];
+        let overflow = false;
+        const record = (records: MutationRecord[]) => {
+          const at = performance.now();
+          for (const [index, entry] of records.entries()) {
+            if (publications.length >= 4096) {
+              overflow = true;
+              return;
+            }
+            publications.push({
+              at,
+              previous: Number(entry.oldValue),
+              progress: Number(
+                records[index + 1]?.oldValue ??
+                  pager.dataset.horizontalPagerProgress,
+              ),
+            });
+          }
+        };
+        const observer = new MutationObserver(record);
+        observer.observe(pager, {
+          attributes: true,
+          attributeFilter: ["data-horizontal-pager-progress"],
+          attributeOldValue: true,
+        });
         let previousProgress = Number(pager.dataset.horizontalPagerProgress);
         // A fixed frame count can stop before the click and spring settle.
         // Capture through actual completion under a bounded wall-clock deadline.
         const deadline = performance.now() + 5000;
-        while (performance.now() < deadline) {
-          await new Promise<void>((resolve) =>
-            requestAnimationFrame(() => resolve()),
-          );
-          samples.push({
-            opacity: Number(getComputedStyle(slot).opacity),
-            activation: Number(
-              button.style.getPropertyValue("--top-tab-activation"),
-            ),
-            sameNode: button.querySelector("[data-icon]") === glyph,
-            labelGap:
-              button.lastElementChild!.getBoundingClientRect().left -
-              glyph.getBoundingClientRect().right,
-            mask: getComputedStyle(glyph).maskImage,
-            scale: new DOMMatrixReadOnly(
-              getComputedStyle(slot.firstElementChild!).transform,
-            ).a,
-            progress: Number(
-              element.querySelector<HTMLElement>("[data-horizontal-pager]")!
-                .dataset.horizontalPagerProgress,
-            ),
-            previousProgress,
-            transitions: getComputedStyle(slot).transitionDuration,
-          });
-          previousProgress = Number(pager.dataset.horizontalPagerProgress);
-          if (
-            button.getAttribute("aria-selected") === "true" &&
-            pager.dataset.horizontalPagerScrolling === "false" &&
-            Math.abs(samples.at(-1)!.opacity - 1) < 0.000005
-          )
-            break;
+        try {
+          while (performance.now() < deadline) {
+            await new Promise<void>((resolve) =>
+              requestAnimationFrame(() => resolve()),
+            );
+            samples.push({
+              at: performance.now(),
+              opacity: Number(getComputedStyle(slot).opacity),
+              activation: Number(
+                button.style.getPropertyValue("--top-tab-activation"),
+              ),
+              sameNode: button.querySelector("[data-icon]") === glyph,
+              labelGap:
+                button.lastElementChild!.getBoundingClientRect().left -
+                glyph.getBoundingClientRect().right,
+              mask: getComputedStyle(glyph).maskImage,
+              scale: new DOMMatrixReadOnly(
+                getComputedStyle(slot.firstElementChild!).transform,
+              ).a,
+              progress: Number(
+                element.querySelector<HTMLElement>("[data-horizontal-pager]")!
+                  .dataset.horizontalPagerProgress,
+              ),
+              previousProgress,
+              transitions: getComputedStyle(slot).transitionDuration,
+            });
+            previousProgress = Number(pager.dataset.horizontalPagerProgress);
+            if (
+              button.getAttribute("aria-selected") === "true" &&
+              pager.dataset.horizontalPagerScrolling === "false" &&
+              Math.abs(samples.at(-1)!.opacity - 1) < 0.000005
+            )
+              break;
+          }
+        } finally {
+          record(observer.takeRecords());
+          observer.disconnect();
         }
-        return samples;
+        return { samples, publications, overflow };
       }, key);
       await home.getByRole("tab", { name: label, exact: true }).click();
-      const samples = await capture;
+      const diagnostic = await capture;
+      const { samples } = diagnostic;
+      await test.info().attach(`home-motion-${width}-${key}`, {
+        body: JSON.stringify({ key, index, ...diagnostic }),
+        contentType: "application/json",
+      });
+      expect(
+        diagnostic.overflow,
+        "motion publication diagnostic exceeded its bound",
+      ).toBe(false);
       expect(samples.at(-1)?.opacity).toBeCloseTo(1, 5);
       expect(
         samples.some(
@@ -912,17 +970,24 @@ for (const width of [320, 390]) {
       expect(
         await glyph.evaluate((node) => node instanceof SVGSVGElement),
       ).toBe(true);
-      const outline = glyph.locator('path[stroke="currentColor"]');
-      await expect(outline).toHaveCount(1);
-      await expect(outline).toHaveAttribute("fill", "none");
-      // The canonical Calligraphy artwork also includes a filled ink shape.
-      // Check both paint roles without assuming every glyph has one path.
-      await expect(glyph.locator('path[fill="currentColor"]')).toHaveCount(
-        key === "calligraphy" ? 1 : 0,
-      );
-      await expect(glyph.locator("path")).toHaveCount(
-        key === "calligraphy" ? 2 : 1,
-      );
+      if (key === "timeline") {
+        // The timeline glyph builds in seven parts that share the svg's stroke.
+        await expect(glyph).toHaveAttribute("stroke", "currentColor");
+        await expect(glyph).toHaveAttribute("fill", "none");
+        await expect(glyph.locator("[data-timeline-part]")).toHaveCount(7);
+      } else {
+        const outline = glyph.locator('path[stroke="currentColor"]');
+        await expect(outline).toHaveCount(1);
+        await expect(outline).toHaveAttribute("fill", "none");
+        // The canonical Calligraphy artwork also includes a filled ink shape.
+        // Check both paint roles without assuming every glyph has one path.
+        await expect(glyph.locator('path[fill="currentColor"]')).toHaveCount(
+          key === "calligraphy" ? 1 : 0,
+        );
+        await expect(glyph.locator("path")).toHaveCount(
+          key === "calligraphy" ? 2 : 1,
+        );
+      }
       // DOM/CSS consistency alone missed the phone symptom. Also exercise
       // the actual vector paint in both themes; device acceptance stays separate.
       for (const theme of ["light", "dark"] as const) {
@@ -952,7 +1017,7 @@ for (const width of [320, 390]) {
       await page.locator("html").evaluate((node) => {
         delete node.dataset.theme;
       });
-      for (const sample of samples) {
+      for (const [frame, sample] of samples.entries()) {
         const expected = [sample.progress, sample.previousProgress].map(
           (progress) => Math.max(0, 1 - Math.abs(index - progress)),
         );
@@ -962,6 +1027,13 @@ for (const width of [320, 390]) {
               Math.abs(sample.activation - activation),
             ),
           ),
+          JSON.stringify({
+            key,
+            index,
+            frame,
+            sample,
+            preceding: samples.slice(Math.max(0, frame - 3), frame),
+          }),
         ).toBeLessThan(0.00005);
         expect(sample.opacity).toBeCloseTo(sample.activation, 4);
         expect(sample.scale).toBeCloseTo(sample.activation, 4);

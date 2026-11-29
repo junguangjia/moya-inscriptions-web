@@ -36,6 +36,7 @@ import {
   EditorialContentReadService,
   PublishingOperatorService,
   ThreadService,
+  TimelineOperatorService,
   FeedbackService,
   PublishingTransferRegistry,
   WorkPublishingService,
@@ -61,6 +62,8 @@ import type {
   DirectMessagePort,
   EditorialContentReadPort,
   ThreadPort,
+  TimelineOperatorPort,
+  TimelinePostsPort,
   FeedbackPort,
   PublishingMediaProcessorPort,
   PublishingMediaStorePort,
@@ -173,6 +176,18 @@ export interface BackendApplicationOptions {
   readonly editorialContentPort?: EditorialContentReadPort;
   /** Threads over Works. */
   readonly threadPort?: ThreadPort;
+  /**
+   * The operator side of the Home timeline (home-timeline-v1); the public read
+   * stays on the discovery port. Absent leaves the timeline operator routes
+   * unrouted.
+   */
+  readonly timelineOperatorPort?: TimelineOperatorPort;
+  /**
+   * Public reads of posts attached to timeline rows (timeline-posts-v1).
+   * Absent leaves those routes not found; the author's attach command lives
+   * on the work publishing port.
+   */
+  readonly timelinePostsPort?: TimelinePostsPort;
   /** Private settings feedback. */
   readonly feedbackPort?: FeedbackPort;
   /** Direct messages. */
@@ -458,10 +473,18 @@ const resolveCommunity = (
                 ),
             threadService,
             directMessageService,
+            options.timelinePostsPort,
           ),
         }
       : {}),
     ...(threadService === undefined ? {} : { threadService }),
+    ...(options.timelineOperatorPort === undefined
+      ? {}
+      : {
+          timelineService: new TimelineOperatorService(
+            options.timelineOperatorPort,
+          ),
+        }),
     ...(feedbackService === undefined ? {} : { feedbackService }),
     ...(directMessageService === undefined ? {} : { directMessageService }),
     // Publishing reuses the existing services and their access checks.

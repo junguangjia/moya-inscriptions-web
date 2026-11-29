@@ -1,4 +1,6 @@
+import { isCatalogQueryUnavailableError } from "../../../catalog/application/errors/catalog-query-unavailable-error.js";
 import { CommunityNotFoundError } from "../errors/community-request-errors.js";
+import { isCommunityStoreUnavailableError } from "../errors/community-store-unavailable-error.js";
 import {
   catalogMediaDelivery,
   catalogMediaRenditionKeys,
@@ -18,6 +20,7 @@ import type {
 import type { StorageUrlResolver } from "../../../catalog/application/ports/storage-url-resolver.js";
 import type { EditorialContentReadService } from "../../../editorial/application/services/editorial-content-read-service.js";
 import type { ThreadService } from "./thread-service.js";
+import type { TimelinePostsPort } from "../ports/timeline-posts-port.js";
 import type { DirectMessageService } from "./direct-message-service.js";
 import type {
   AuthorListQuery,
@@ -26,12 +29,27 @@ import type {
   CatalogId,
   ContentIdentity,
   ContentRelationUpdate,
+  ContentTimelineEntry,
   DiscussionTarget,
+  Timeline,
+  TimelinePostCounts,
 } from "@moya/contracts";
+import { mapTimeline } from "../mappers/timeline-contract-mapper.js";
+import {
+  mapContentTimelineEntry,
+  mapTimelinePostCounts,
+} from "../mappers/timeline-posts-contract-mapper.js";
 
 const noRenditionUrls: CatalogRenditionUrls = new Map();
 
 /** Public application boundary; the adapter enforces transactional ownership. */
+const TIMELINE_OUTAGE_FAILED_RECORDS = 3;
+const TIMELINE_ISOLATION_READS = 32;
+
+const isCardAvailabilityFailure = (error: unknown) =>
+  isCatalogQueryUnavailableError(error) ||
+  isCommunityStoreUnavailableError(error);
+
 export class AuthorCommunityService {
   constructor(
     readonly port: AuthorCommunityPort,
@@ -45,6 +63,8 @@ export class AuthorCommunityService {
     readonly threads?: ThreadService,
     /** content-community-completion-v1: direct messages, Development only. */
     readonly messages?: DirectMessageService,
+    /** timeline-posts-v1: posts attached to timeline rows. */
+    readonly timelinePostsPort?: TimelinePostsPort,
   ) {}
   private async cards(
     items: readonly DiscoveryCardRecord[],
@@ -189,6 +209,121 @@ export class AuthorCommunityService {
       await this.discovery.card(target, viewer),
     ]);
     return item!;
+  }
+  /**
+   * Linked rows take their image through the card path, so its delivery rules
+   * hold here too; a row without an eligible link reaches none of it.
+   */
+  async timeline(): Promise<Timeline> {
+    if (!this.discovery) throw new CommunityNotFoundError();
+    const { entries, cards } = await this.discovery.timeline();
+    return mapTimeline(entries, await this.timelineCards(cards));
+  }
+  /**
+   * One record's unresolvable image leaves that row text-only instead of
+   * failing every other row. An availability failure fails the read at once.
+   */
+  private async timelineCards(
+    cards: readonly DiscoveryCardRecord[],
+  ): Promise<ContentCard[]> {
+    if (cards.length === 0) return [];
+    try {
+      return await this.cards(cards);
+    } catch (batchError) {
+      if (isCardAvailabilityFailure(batchError)) throw batchError;
+      const resolved = await this.isolateCards(cards, batchError, {
+        reads: 0,
+        failedRecords: 0,
+        imageResolved: false,
+      });
+      console.warn("[timeline] linked_image_fallback");
+      return resolved;
+    }
+  }
+  /**
+   * Halves a failed batch, so one bad record costs a few reads, not one a row.
+   * Several records failing with no image resolved is an outage that arrived as
+   * a plain error, such as expired storage credentials, so it stops the walk.
+   */
+  private async isolateCards(
+    cards: readonly DiscoveryCardRecord[],
+    failure: unknown,
+    walk: { reads: number; failedRecords: number; imageResolved: boolean },
+  ): Promise<ContentCard[]> {
+    if (cards.length === 1) {
+      walk.failedRecords += 1;
+      if (
+        walk.failedRecords >= TIMELINE_OUTAGE_FAILED_RECORDS &&
+        !walk.imageResolved
+      )
+        throw failure;
+      return [];
+    }
+    const middle = cards.length >> 1;
+    const resolved: ContentCard[] = [];
+    const failed: { part: readonly DiscoveryCardRecord[]; error: unknown }[] =
+      [];
+    // Both halves first: a good half is cheap to keep, and it decides outage.
+    for (const part of [cards.slice(0, middle), cards.slice(middle)]) {
+      if (walk.reads >= TIMELINE_ISOLATION_READS) {
+        // Past the budget the remaining rows stay text-only for this read.
+        console.warn("[timeline] linked_image_budget");
+        break;
+      }
+      walk.reads += 1;
+      try {
+        const read = await this.cards(part);
+        walk.imageResolved ||= read.some(({ media }) => media !== null);
+        resolved.push(...read);
+      } catch (error) {
+        if (isCardAvailabilityFailure(error)) throw error;
+        failed.push({ part, error });
+      }
+    }
+    for (const { part, error } of failed)
+      resolved.push(...(await this.isolateCards(part, error, walk)));
+    return resolved;
+  }
+  /**
+   * timeline-posts-v1: a visible entry's posts for this viewer. Each post is
+   * the viewer's Work read, so a page holds what the author's Works page
+   * would show of it.
+   */
+  async timelineEntryPosts(
+    entryId: string,
+    viewer: string | null,
+    query: AuthorListQuery,
+  ) {
+    if (!this.timelinePostsPort) throw new CommunityNotFoundError();
+    return this.timelinePostsPort.listTimelinePosts(entryId, viewer, query);
+  }
+  /** timeline-posts-v1: the per-row counts of those same lists for this viewer. */
+  async timelinePostCounts(viewer: string | null): Promise<TimelinePostCounts> {
+    if (!this.timelinePostsPort) throw new CommunityNotFoundError();
+    return mapTimelinePostCounts(
+      await this.timelinePostsPort.timelinePostCounts(viewer),
+    );
+  }
+  /**
+   * timeline-posts-v1: the timeline row of a work or a Catalog record. A
+   * target the viewer may not see is not found, as its card and state are.
+   * A work follows the posts list's own rule (workVisibleTo): its author
+   * reads the row of an own work that list shows them, one an operator hid
+   * or removed included, so they can take it off; a third party only while
+   * the work is public, as its card.
+   */
+  async contentTimelineEntry(
+    target: ContentIdentity,
+    viewer: string | null,
+  ): Promise<ContentTimelineEntry> {
+    if (!this.timelinePostsPort) throw new CommunityNotFoundError();
+    if (target.type === "work") {
+      const work = await this.port.readWork(target.id, viewer);
+      if (!work.available && !work.canEdit) throw new CommunityNotFoundError();
+    } else await this.assertTarget(target, viewer);
+    return mapContentTimelineEntry(
+      await this.timelinePostsPort.timelineEntryOf(target, viewer),
+    );
   }
   /** The adapter computes every total in one snapshot with the lists' own rules. */
   async profile(id: string, viewer: string | null) {

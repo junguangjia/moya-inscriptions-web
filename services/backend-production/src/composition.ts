@@ -56,6 +56,8 @@ import {
   PostgresCommunityAuthAdapter,
   PostgresCommunityIdentityAdapter,
   PostgresThreadAdapter,
+  PostgresTimelineOperatorAdapter,
+  PostgresTimelinePostsAdapter,
   PostgresFeedbackAdapter,
   PostgresDirectMessageAdapter,
   PostgresPublishingOperatorAdapter,
@@ -990,6 +992,19 @@ export const prepareProductionBackend = async (
           threadPort: withPublishedReads(
             new PostgresThreadAdapter(communityPool),
             ["listThreadPosts"],
+            deliveryOptions,
+          ),
+          // Rows on the App connection; link state on the published Catalog
+          // read connection, as the public timeline read takes it.
+          timelineOperatorPort: new PostgresTimelineOperatorAdapter(
+            communityPool,
+            { catalogPool: pool },
+          ),
+          // timeline-posts-v1: an entry's posts are Works, so their media
+          // maps to published delivery as the Works page's does.
+          timelinePostsPort: withPublishedReads(
+            new PostgresTimelinePostsAdapter(communityPool),
+            ["listTimelinePosts"],
             deliveryOptions,
           ),
           directMessagePort: new PostgresDirectMessageAdapter(communityPool),

@@ -6,6 +6,7 @@ import type { AuthorProfile, UserWork } from "@moya/contracts";
 import type { Root } from "react-dom/client";
 const {
   profileRead,
+  backgroundEditorProps,
   command,
   directEntry,
   comments,
@@ -36,9 +37,10 @@ const {
   navigatePrimary: vi.fn(),
   openTopic: vi.fn(),
   profileRead: vi.fn(),
+  backgroundEditorProps: vi.fn(),
   onViewChange: vi.fn(),
   shell: {
-    platform: "phone" as "phone" | "pc",
+    platform: "phone" as "phone" | "tablet" | "pc",
     activeDestination: "user" as "home" | "user",
     feedLayout: "double",
   },
@@ -120,6 +122,36 @@ vi.mock("./avatar-editor", () => ({
   ),
 }));
 vi.mock("./profile-list", () => ({ ProfileList: () => null }));
+vi.mock("./author-dialog", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./author-dialog")>();
+  return {
+    ...actual,
+    AuthorDialog: (props: Parameters<typeof actual.AuthorDialog>[0]) =>
+      props.title === "个人资料" ? (
+        <div role="dialog" aria-label={props.title}>
+          <button aria-label="返回" onClick={props.onClose}>
+            返回
+          </button>
+          {props.children}
+        </div>
+      ) : (
+        <actual.AuthorDialog {...props} />
+      ),
+  };
+});
+vi.mock("../publishing/ui/drafts/drafts-card", () => ({
+  DraftsCard: ({
+    accountId,
+    presentation,
+  }: {
+    accountId: string;
+    presentation?: string;
+  }) => (
+    <button data-drafts-tool={presentation === "tool" ? accountId : undefined}>
+      草稿
+    </button>
+  ),
+}));
 vi.mock("./people-list", () => ({
   PeopleList: ({
     list,
@@ -143,7 +175,12 @@ vi.mock("./profile-editor", () => ({
   ),
 }));
 vi.mock("./profile-background-editor", () => ({
-  ProfileBackgroundEditor: () => <div data-background-editor="" />,
+  ProfileBackgroundEditor: (props: {
+    header?: import("react").RefObject<HTMLElement | null>;
+  }) => {
+    backgroundEditorProps(props);
+    return <div data-background-editor="" />;
+  },
 }));
 vi.mock("./profile-settings", () => ({
   ProfileSettings: ({
@@ -249,10 +286,12 @@ const button = (node: HTMLElement, text: string) =>
   );
 beforeEach(() => {
   beforeCommit.mockReset();
+  backgroundEditorProps.mockReset();
   settingsDeparture.deferClose = false;
   settingsDeparture.pendingClose = null;
   settingsDeparture.completions = 0;
   shell.platform = "phone";
+  shell.feedLayout = "double";
   shell.activeDestination = "user";
   author.cache.clear();
   author.viewer = { id: OWNER };
@@ -273,6 +312,91 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 describe("Owner profile controls", () => {
+  it.each(["phone", "pc"] as const)(
+    "preserves the canonical cover and editor reference when switching layouts on %s",
+    async (platform) => {
+      shell.platform = platform;
+      const mediaId = `user-media-${"a".repeat(32)}`;
+      profileRead.mockResolvedValue({
+        ...profile(true),
+        bio: "真实简介",
+        background: {
+          id: mediaId,
+          src: `/api/community/media/${mediaId}`,
+          width: 1600,
+          height: 1200,
+        },
+      });
+      const node = await render();
+      const page = node.querySelector<HTMLElement>("[data-author-profile]")!;
+      const image = page.querySelector('[aria-label="主页背景"] img');
+      const cover = node.querySelector<HTMLElement>(
+        "[data-profile-background-slot]",
+      )!;
+      const edit = button(node, "编辑主页背景")!;
+      await act(async () => {
+        page.scrollTop = 400;
+        page.dispatchEvent(new Event("scroll"));
+      });
+      for (const layout of ["single", "double", "single"]) {
+        shell.feedLayout = layout;
+        await act(async () => root!.render(overlay()));
+        expect(page.hasAttribute("data-profile-reading")).toBe(false);
+        expect(page.querySelector('[aria-label="主页背景"] img')).toBe(image);
+        expect(button(node, "编辑主页背景")).toBe(edit);
+        expect(edit.closest('[aria-label="用户资料"]')).toBe(cover);
+        expect(node.querySelectorAll('[role="tab"]')).toHaveLength(4);
+        expect(node.textContent).toContain("真实简介");
+        expect(page.scrollTop).toBe(400);
+      }
+      await act(async () => {
+        page.scrollTop = 0;
+        page.dispatchEvent(new Event("scroll"));
+        edit.click();
+      });
+      expect(backgroundEditorProps.mock.calls.at(-1)![0].header.current).toBe(
+        cover,
+      );
+    },
+  );
+
+  it("keeps drafts inside the Works collection and exposes canonical History in reading mode", async () => {
+    shell.feedLayout = "single";
+    const node = await render(
+      <AuthorProfilePage entryId="reading-tabs" onBack={vi.fn()} />,
+    );
+    expect(
+      node
+        .querySelector("[data-drafts-tool]")
+        ?.getAttribute("data-drafts-tool"),
+    ).toBe(OWNER);
+    expect(
+      node.querySelector('[role="tablist"] [data-drafts-tool]'),
+    ).toBeNull();
+    expect(button(node, "总览")).toBeUndefined();
+    expect(button(node, "展读")).toBeUndefined();
+    expect(button(node, "个人资料")).toBeUndefined();
+    await act(async () => button(node, "历史")!.click());
+    expect(
+      node
+        .querySelector("[data-profile-pager]")
+        ?.getAttribute("data-profile-pager"),
+    ).toBe("history");
+    expect(node.querySelector("[data-drafts-tool]")).toBeNull();
+    await act(async () => button(node, "作品")!.click());
+    expect(node.querySelector("[data-drafts-tool]")).not.toBeNull();
+  });
+
+  it("never gives the other reader the author's draft/history tools", async () => {
+    shell.feedLayout = "single";
+    author.viewer = { id: VISITOR };
+    profileRead.mockResolvedValue(profile(false));
+    const node = await render();
+    expect(node.querySelector("[data-drafts-tool]")).toBeNull();
+    expect(button(node, "历史")).toBeUndefined();
+    expect(button(node, "编辑主页背景")).toBeUndefined();
+    expect(node.querySelectorAll('[role="tab"]')).toHaveLength(3);
+  });
   it("keeps edit info in Settings and exposes only an icon button for the cover", async () => {
     const node = await render();
     expect(node.querySelector('[aria-label="主页背景"]')).not.toBeNull();
@@ -622,7 +746,10 @@ const coverScene = async (
   return { node, owner, bar, panel, names, scrollTo, scrollBy, measure };
 };
 
-describe("Cover stages", () => {
+describe.each(["double", "single"])("Cover stages in %s", (layout) => {
+  beforeEach(() => {
+    shell.feedLayout = layout;
+  });
   let restore: (() => void) | null = null;
   afterEach(() => {
     restore?.();
@@ -648,13 +775,13 @@ describe("Cover stages", () => {
     expect(hint(scene.node)!.hasAttribute("inert")).toBe(false);
     // Past halfway the collections stage: the compact cover keeps the
     // photo, frosted, behind the identity, so it stays dark; the hint leaves.
-    await act(async () => scene.scrollBy(300));
+    await act(async () => scene.scrollBy(layout === "single" ? 400 : 300));
     expect(scene.owner.getAttribute("data-profile-stage")).toBe("content");
     expect(scene.names.getAttribute("data-theme")).toBe("dark");
     expect(scene.bar.getAttribute("data-theme")).toBe("dark");
     expect(hint(scene.node)!.hasAttribute("inert")).toBe(true);
     expect(hint(scene.node)!.hasAttribute("data-theme")).toBe(false);
-    await act(async () => scene.scrollBy(532));
+    await act(async () => scene.scrollBy(layout === "single" ? 648 : 532));
     expect(scene.owner.style.getPropertyValue("--cover-progress")).toBe(
       "1.000",
     );
@@ -664,12 +791,16 @@ describe("Cover stages", () => {
     expect(hint(scene.node)!.hasAttribute("inert")).toBe(false);
   });
 
-  it("pins the compact cover, identity and tabs, sharing the resting place across tabs", async () => {
+  it("pins the reading bar or normal identity and shares the collection resting place", async () => {
     const scene = await coverScene();
     restore = () => scene.measure.mockRestore();
-    expect(scene.owner.hasAttribute("data-cover-free")).toBe(false);
+    expect(scene.owner.hasAttribute("data-cover-free")).toBe(
+      layout === "single",
+    );
     expect(scene.owner.style.getPropertyValue("--cover-rest")).toBe("532px");
-    expect(scene.owner.style.getPropertyValue("--cover-pinned")).toBe("168px");
+    expect(scene.owner.style.getPropertyValue("--cover-pinned")).toBe(
+      layout === "single" ? "52px" : "168px",
+    );
     expect(scene.owner.style.getPropertyValue("--cover-height")).toBe("700px");
     // The glass card waits where the identity rests: 10 px around it, from
     // under the top bar to just above the tabs.
@@ -715,7 +846,10 @@ describe("Cover stages", () => {
     expect(scene.owner.style.getPropertyValue("--cover-rest")).toBe("532px");
     onViewChange.mockClear();
     await act(async () => button(scene.node, "收藏")!.click());
-    expect(onViewChange).toHaveBeenLastCalledWith("favorites", 532);
+    expect(onViewChange).toHaveBeenLastCalledWith(
+      "favorites",
+      layout === "single" ? 648 : 532,
+    );
   });
 
   it("takes the status-bar tint and the shade from the photo itself", async () => {
@@ -850,7 +984,7 @@ describe("Cover stages", () => {
     expect(button.getAttribute("aria-label")).toBe("向下查看作品");
     await act(async () => button.click());
     expect(scene.scrollTo).toHaveBeenCalledWith(
-      expect.objectContaining({ top: 532 }),
+      expect.objectContaining({ top: layout === "single" ? 648 : 532 }),
     );
     expect(document.activeElement?.getAttribute("role")).toBe("tab");
   });
@@ -869,7 +1003,10 @@ describe("Cover stages", () => {
   });
 });
 
-describe("Cover snapping", () => {
+describe.each(["double", "single"])("Cover snapping in %s", (layout) => {
+  beforeEach(() => {
+    shell.feedLayout = layout;
+  });
   let restore: (() => void) | null = null;
   const wheel = (deltaY = 40) =>
     new WheelEvent("wheel", { deltaY, bubbles: true });
@@ -957,11 +1094,98 @@ describe("Cover snapping", () => {
     // solid in the reader's own theme.
     // A free cover does not snap.
     expect(scene.owner.hasAttribute("data-cover-snap")).toBe(false);
-    await act(async () => scene.scrollBy(700));
+    await act(async () => scene.scrollBy(layout === "single" ? 1200 : 700));
     expect(scene.bar.hasAttribute("data-cover-passed")).toBe(true);
     expect(scene.bar.hasAttribute("data-theme")).toBe(false);
     await act(async () => scene.scrollBy(0));
     expect(scene.bar.getAttribute("data-theme")).toBe("dark");
+  });
+});
+
+describe("Reading author summary", () => {
+  let restore: (() => void) | null = null;
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+  it.each([true, false])(
+    "keeps the complete photo=%s identity unchanged and restores reading after viewing info",
+    async (photo) => {
+      shell.feedLayout = "single";
+      const scene = await coverScene({ photo });
+      restore = () => scene.measure.mockRestore();
+      const full = scene.node.querySelector<HTMLElement>(
+        "[data-profile-background-slot]",
+      )!;
+      const originalHeight = full.getBoundingClientRect().height;
+      const summary = scene.node.querySelector<HTMLButtonElement>(
+        "[data-profile-summary]",
+      )!;
+      expect(summary.hasAttribute("inert")).toBe(true);
+      await act(async () => scene.scrollBy(400));
+      expect(scene.owner.hasAttribute("data-profile-condensed")).toBe(false);
+      await act(async () => scene.scrollBy(900));
+      expect(scene.owner.hasAttribute("data-profile-condensed")).toBe(true);
+      expect(full.getBoundingClientRect().height).toBe(originalHeight);
+      expect(full.hasAttribute("inert")).toBe(true);
+      expect(summary.getAttribute("aria-hidden")).toBe("false");
+      summary.focus();
+      await act(async () => summary.click());
+      expect(scene.owner.scrollTop).toBe(0);
+      expect(full.hasAttribute("inert")).toBe(false);
+      expect(document.activeElement).toBe(full.querySelector("h1"));
+      expect(summary.hasAttribute("inert")).toBe(false);
+      expect(summary.getAttribute("aria-label")).toBe("返回作品展读");
+      summary.focus();
+      await act(async () => scene.scrollBy(20));
+      expect(document.activeElement).toBe(summary);
+      await act(async () => window.dispatchEvent(new Event("resize")));
+      expect(document.activeElement).toBe(summary);
+      await act(async () => summary.click());
+      expect(scene.scrollTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ top: 900 }),
+      );
+    },
+  );
+  it("keeps the accessible author name current after a profile refresh and later scroll", async () => {
+    shell.feedLayout = "single";
+    const scene = await coverScene();
+    restore = () => scene.measure.mockRestore();
+    profileRead.mockResolvedValue({
+      ...profile(false),
+      displayName: "改名后的作者",
+      background: {
+        id: `user-media-${"a".repeat(32)}`,
+        src: coverPhoto,
+        width: 1600,
+        height: 1200,
+      },
+    });
+    author.revision++;
+    await act(async () => root!.render(overlay()));
+    await act(async () => scene.scrollBy(900));
+    const summary = scene.node.querySelector("[data-profile-summary]")!;
+    expect(summary.querySelector("strong")?.textContent).toBe("改名后的作者");
+    expect(summary.getAttribute("aria-label")).toBe(
+      "查看改名后的作者的完整资料",
+    );
+  });
+  it("rebases the current body offset when switching modes without changing full-cover geometry", async () => {
+    const scene = await coverScene();
+    restore = () => scene.measure.mockRestore();
+    Object.defineProperty(scene.owner, "scrollHeight", {
+      configurable: true,
+      value: 4000,
+    });
+    await act(async () => scene.scrollBy(800));
+    shell.feedLayout = "single";
+    await act(async () => root!.render(overlay()));
+    expect(scene.owner.scrollTop).toBe(916);
+    expect(scene.owner.style.getPropertyValue("--cover-pinned")).toBe("52px");
+    shell.feedLayout = "double";
+    await act(async () => root!.render(overlay()));
+    expect(scene.owner.scrollTop).toBe(800);
+    expect(scene.owner.hasAttribute("data-profile-condensed")).toBe(false);
   });
 });
 

@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { Icon } from "@moya/ui";
 
 import { useAuthors } from "../../../authors/author-context";
 import { authorClient } from "../../../../lib/public-api/author-community-client";
@@ -58,6 +59,7 @@ export const DraftsCard = ({
   accountId,
   active,
   onSettled,
+  presentation = "card",
 }: {
   /** The confirmed viewer who owns this profile. */
   readonly accountId: string;
@@ -65,6 +67,8 @@ export const DraftsCard = ({
   readonly active: boolean;
   /** Lets the masonry measure again after the card's content changed. */
   readonly onSettled?: () => void;
+  /** The calligraphy profile keeps private drafts out of the work grid. */
+  readonly presentation?: "card" | "tool";
 }) => {
   const author = useAuthors();
   const entry = usePublishingEntry();
@@ -237,58 +241,98 @@ export const DraftsCard = ({
   const text = countText(state);
   const label = articleEnabled ? "草稿箱" : "草稿";
   const detail = articleEnabled ? "作品与专题草稿，长按卡片可多选管理" : text;
+  // The count comes from Work drafts only. A zero never means that the
+  // unified box is empty: it can still contain Article drafts.
+  const toolDetail = articleEnabled
+    ? state.status === "ready"
+      ? state.total > 0
+        ? `${state.total} 份作品草稿 · 专题草稿`
+        : "作品与专题草稿"
+      : state.status === "loading"
+        ? "正在读取作品草稿…"
+        : "暂时无法读取作品草稿"
+    : text;
 
   return (
     <div
-      className={styles.stack}
-      data-drafts-card-stack=""
+      className={presentation === "tool" ? styles.toolHost : styles.stack}
+      data-drafts-card-stack={presentation === "card" ? "" : undefined}
       data-desktop-drafts={desktopSlot ? "" : undefined}
     >
-      <span
-        aria-hidden="true"
-        className={styles.stackLayer}
-        data-layer="back"
-      />
-      <span
-        aria-hidden="true"
-        className={styles.stackLayer}
-        data-layer="middle"
-      />
-      <article
-        className={`${homeStyles.card} ${homeStyles.feedCard}`}
-        data-drafts-card=""
-        data-drafts-count={state.status === "ready" ? state.total : undefined}
-        role="listitem"
-      >
-        {state.status !== "ready" ? (
-          <div aria-hidden="true" className={styles.cardCover} />
-        ) : (
-          <CoverThumb
-            className={styles.cardCover}
-            maximum={120}
-            onSettled={onSettled}
-            src={newest?.coverSrc ?? null}
-            text={newest === null ? "" : newest.excerpt || newest.title}
-            textClassName={styles.coverText}
-          />
-        )}
-        <div className={homeStyles.cardBody}>
-          <h3 className={homeStyles.cardTitle}>{label}</h3>
-          <p className={`${homeStyles.cardMetadata} ${styles.cardMeta}`}>
-            {detail}
-          </p>
-        </div>
+      {presentation === "tool" ? (
         <button
           ref={openerRef}
-          aria-haspopup="dialog"
-          aria-label={`${label}，${detail}`}
-          className={homeStyles.cardAction}
-          onClick={() => {
-            setPicker(true);
-          }}
           type="button"
-        />
-      </article>
+          className={styles.tool}
+          data-drafts-tool=""
+          data-drafts-count={state.status === "ready" ? state.total : undefined}
+          aria-haspopup="dialog"
+          aria-label={`草稿箱，${toolDetail}`}
+          onClick={() => setPicker(true)}
+        >
+          <span className={styles.toolIcon} aria-hidden="true">
+            <Icon name="edit" />
+          </span>
+          <span className={styles.toolCopy}>
+            <span className={styles.toolTitle}>草稿箱</span>
+            <span className={styles.toolDetail}>{toolDetail}</span>
+          </span>
+          <span className={styles.toolAction} aria-hidden="true">
+            继续编辑
+            <Icon name="next" />
+          </span>
+        </button>
+      ) : (
+        <>
+          <span
+            aria-hidden="true"
+            className={styles.stackLayer}
+            data-layer="back"
+          />
+          <span
+            aria-hidden="true"
+            className={styles.stackLayer}
+            data-layer="middle"
+          />
+          <article
+            className={`${homeStyles.card} ${homeStyles.feedCard}`}
+            data-drafts-card=""
+            data-drafts-count={
+              state.status === "ready" ? state.total : undefined
+            }
+            role="listitem"
+          >
+            {state.status !== "ready" ? (
+              <div aria-hidden="true" className={styles.cardCover} />
+            ) : (
+              <CoverThumb
+                className={styles.cardCover}
+                maximum={120}
+                onSettled={onSettled}
+                src={newest?.coverSrc ?? null}
+                text={newest === null ? "" : newest.excerpt || newest.title}
+                textClassName={styles.coverText}
+              />
+            )}
+            <div className={homeStyles.cardBody}>
+              <h3 className={homeStyles.cardTitle}>{label}</h3>
+              <p className={`${homeStyles.cardMetadata} ${styles.cardMeta}`}>
+                {detail}
+              </p>
+            </div>
+            <button
+              ref={openerRef}
+              aria-haspopup="dialog"
+              aria-label={`${label}，${detail}`}
+              className={homeStyles.cardAction}
+              onClick={() => {
+                setPicker(true);
+              }}
+              type="button"
+            />
+          </article>
+        </>
+      )}
       {picker
         ? // Outside the tab pager's DOM, so its swipe engine never sees the
           // picker's gestures; wheel events stop here for the same reason.
@@ -305,7 +349,32 @@ export const DraftsCard = ({
                 onChanged={(total, first) =>
                   show({ status: "ready", total, newest: first })
                 }
-                onClose={() => setPicker(false)}
+                onClose={() => {
+                  setPicker(false);
+                  if (presentation !== "tool") return;
+                  // Let the native modal finish closing before restoring the
+                  // reading entrance. Never steal focus after an account or
+                  // visible-panel change, or while handing off to an editor.
+                  window.requestAnimationFrame(() => {
+                    window.requestAnimationFrame(() => {
+                      const opener = openerRef.current;
+                      const focused = document.activeElement;
+                      if (
+                        opener?.isConnected &&
+                        !latest.current.checking &&
+                        latest.current.ownerId === accountId &&
+                        (focused === opener ||
+                          focused === document.body ||
+                          focused === document.documentElement ||
+                          !focused?.isConnected) &&
+                        opener.closest(
+                          '[inert], [hidden], [aria-hidden="true"]',
+                        ) === null
+                      )
+                        opener.focus({ preventScroll: true });
+                    });
+                  });
+                }}
                 onOpenDraft={(draftId) => {
                   pendingTarget.current = { type: "draft", id: draftId };
                   setPicker(false);
