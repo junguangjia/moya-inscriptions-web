@@ -10,7 +10,7 @@ import { expect } from "@playwright/test";
  * only place a Next production compile, its minified error classes and its folded
  * Development branches can be seen: "Reserved surface by any key or Authorization
  * header", "Admin control page and audit list", the door's named refusals, both
- * MCP paths, "Pause on" and "artvenn_*", the code half of "Document open by the Owner"
+ * MCP paths, "Pause on", the code half of "Document open by the Owner"
  * and "Approval duplicate", and "Take over a document lock", whose modal and form state
  * have no other test. tests/cms/admin-mcp-*.test.ts and
  * editorial-hardening.test.ts hold the same rows in depth; this holds them where
@@ -402,9 +402,8 @@ export const verifyAdminMcpSurfaces = async ({
   assert(ownerJwt);
 
   const aiKey = await makeKey(aiOperator, { toolProfile: "read" });
-  const automationKey = await makeKey(automation, {
-    "payload-mcp-tool": { artvennUsersFind: true },
-  });
+  // The plugin path keeps only admin_whoami (amendment 2026-11-29).
+  const automationKey = await makeKey(automation);
 
   setStage("admin-mcp-official-client");
   const clientFor = async (value) => {
@@ -450,23 +449,13 @@ export const verifyAdminMcpSurfaces = async ({
   try {
     assert.deepEqual(
       (await plugin.listTools()).tools.map(({ name }) => name).sort(),
-      ["admin_whoami", "artvenn_users_find"],
+      ["admin_whoami"],
     );
     const pluginWhoami = replyOf(
       await plugin.callTool({ name: "admin_whoami", arguments: {} }),
     ).data;
     assert.equal(pluginWhoami.path, "plugin");
-    // Listed by the plugin, but this answer says what the key can call.
     assert.deepEqual(pluginWhoami.tools, ["admin_whoami"]);
-    assert.deepEqual(
-      replyOf(
-        await plugin.callTool({
-          name: "artvenn_users_find",
-          arguments: { page: 1, pageSize: 20 },
-        }),
-      ),
-      { ok: false, code: "NOT_FOUND" },
-    );
   } finally {
     await plugin.close();
   }
@@ -849,15 +838,6 @@ export const verifyAdminMcpSurfaces = async ({
           .data.paused,
         true,
       );
-      assert.equal(
-        (
-          await stopped.callTool({
-            name: "artvenn_users_find",
-            arguments: { page: 1, pageSize: 20 },
-          })
-        ).isError,
-        true,
-      );
     } finally {
       await stopped.close();
     }
@@ -875,10 +855,7 @@ export const verifyAdminMcpSurfaces = async ({
   } finally {
     await asOwner("POST", "globals/mcp-control", { pause: false });
   }
-  assert.deepEqual(await listed(automationKey.secret), [
-    "admin_whoami",
-    "artvenn_users_find",
-  ]);
+  assert.deepEqual(await listed(automationKey.secret), ["admin_whoami"]);
 
   setStage("admin-mcp-run-confirm");
   // "Irreversible op above threshold": the Owner confirms once, in the real Owner tab,
