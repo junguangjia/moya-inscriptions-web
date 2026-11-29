@@ -17,20 +17,34 @@ import {
 import type { ReactElement } from "react";
 
 import type { T02pProductPreviewProps } from "../product-preview/t02p-product-preview";
+import type { HomeFeed } from "../home/home-feed";
 
-const { previewMock, providersMock } = vi.hoisted(() => ({
-  previewMock: vi.fn(),
-  providersMock: vi.fn(),
-}));
+const { previewMock, providersMock, feedMock, homeFeedReport } = vi.hoisted(
+  () => ({
+    previewMock: vi.fn(),
+    providersMock: vi.fn(),
+    /** The Home feed a reader inside the preview sees (#390 r2 D2). */
+    feedMock: vi.fn(),
+    /** A feed the double reports through `onHomeFeedChange` before reading. */
+    homeFeedReport: { current: null as HomeFeed | null },
+  }),
+);
 
 vi.mock("../product-preview/t02p-product-preview", async () => {
   const { useUploadSession } =
     await import("../publishing/publishing-provider");
   const { useEditorSessionRegistry } =
     await import("../publishing/ui/editor/editor-session-provider");
+  const { useActiveHomeFeed } = await import("../home/active-home-feed");
   return {
-    T02pProductPreview: (props: unknown) => {
+    T02pProductPreview: (props: T02pProductPreviewProps) => {
       previewMock(props);
+      // HomeScreen reports its feed on mount; a static render runs no effect,
+      // so the double reports before it reads, as a reader inside would.
+      if (homeFeedReport.current !== null) {
+        props.onHomeFeedChange?.(homeFeedReport.current);
+      }
+      feedMock(useActiveHomeFeed());
       // Whether the shell (and so the editor overlay) renders inside the
       // publishing runtime and the editor session registry.
       let inside = true;
@@ -55,6 +69,8 @@ const lastPreviewProps = () =>
 beforeEach(() => {
   previewMock.mockReset();
   providersMock.mockReset();
+  feedMock.mockReset();
+  homeFeedReport.current = null;
 });
 
 describe("ProductApplication", () => {
@@ -219,6 +235,88 @@ describe("ProductApplication", () => {
     expect(lastPreviewProps()).not.toHaveProperty("headerStart");
     expect(lastPreviewProps()).not.toHaveProperty("liveThreads");
     expect(providersMock).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe("ProductApplication active Home feed (#390 r2 D2)", () => {
+  it("gives the author composition a feed store that HomeScreen's report changes", () => {
+    renderToStaticMarkup(
+      <ProductApplication
+        comments={{ signInHref: "/dev/community" }}
+        authorCommunity
+        articleAuthoring
+        initialHomeFeed="timeline"
+        initialPlatform="phone"
+        states={states}
+      />,
+    );
+    expect(lastPreviewProps().onHomeFeedChange).toBeTypeOf("function");
+    expect(lastPreviewProps().initialHomeFeed).toBe("timeline");
+    expect(feedMock).toHaveBeenLastCalledWith("timeline");
+
+    // The store the provider exposes is the one `onHomeFeedChange` writes.
+    homeFeedReport.current = "inscriptions";
+    renderToStaticMarkup(
+      <ProductApplication
+        comments={{ signInHref: "/dev/community" }}
+        authorCommunity
+        articleAuthoring
+        initialHomeFeed="timeline"
+        initialPlatform="phone"
+        states={states}
+      />,
+    );
+    expect(feedMock).toHaveBeenLastCalledWith("inscriptions");
+  });
+
+  it("starts the store on the preview's default feed and keeps it with articles off", () => {
+    renderToStaticMarkup(
+      <ProductApplication
+        comments={{ signInHref: "/dev/community" }}
+        authorCommunity
+        initialPlatform="pc"
+        states={states}
+      />,
+    );
+    expect(lastPreviewProps()).not.toHaveProperty("initialHomeFeed");
+    expect(lastPreviewProps().onHomeFeedChange).toBeTypeOf("function");
+    expect(feedMock).toHaveBeenLastCalledWith("discover");
+
+    homeFeedReport.current = "timeline";
+    renderToStaticMarkup(
+      <ProductApplication
+        comments={{ signInHref: "/dev/community" }}
+        authorCommunity
+        initialPlatform="pc"
+        states={states}
+      />,
+    );
+    expect(feedMock).toHaveBeenLastCalledWith("timeline");
+  });
+
+  it("gives the clean preview and the comments-only composition no store", () => {
+    homeFeedReport.current = "timeline";
+    renderToStaticMarkup(
+      <ProductApplication
+        comments={null}
+        initialHomeFeed="timeline"
+        initialPlatform="phone"
+        states={states}
+      />,
+    );
+    expect(lastPreviewProps()).not.toHaveProperty("onHomeFeedChange");
+    expect(feedMock).toHaveBeenLastCalledWith(null);
+
+    renderToStaticMarkup(
+      <ProductApplication
+        comments={{ signInHref: "/login" }}
+        initialHomeFeed="timeline"
+        initialPlatform="phone"
+        states={states}
+      />,
+    );
+    expect(lastPreviewProps()).not.toHaveProperty("onHomeFeedChange");
+    expect(feedMock).toHaveBeenLastCalledWith(null);
   });
 });
 

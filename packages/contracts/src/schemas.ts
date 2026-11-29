@@ -98,6 +98,8 @@ import {
   WORK_EXCERPT_MAXIMUM,
   WORK_ITEMS_HARD_MAXIMUM,
   codePointLength,
+  hasInvalidPublishingCharacters,
+  normalizePublishingLineBreaks,
 } from "./work-publishing-text.ts";
 
 // Explicit re-exports: bundlers resolving the `.js` specifiers to these
@@ -2228,6 +2230,123 @@ export const threadReadResultSchema = z.strictObject({
   observedActivityAt: z.iso.datetime({ offset: true }).nullable(),
 });
 export type ThreadReadResult = z.infer<typeof threadReadResultSchema>;
+
+// ---------------------------------------------------------------------------
+// contextual-publish-entry-v1 (Issue #390 r2, amendment 2026-11-29): a
+// signed-in member proposes a Thread. The proposer is always the Session
+// account, never a body field. A proposed Thread is public at once; an
+// operator withdraws it by hiding it. r2 sets no frequency limit.
+// ---------------------------------------------------------------------------
+/** Thread title bound in UTF-16 code units, the unit `threadSummarySchema` reads. */
+export const THREAD_TITLE_MAXIMUM = 120;
+/** Thread description bound in UTF-16 code units, the unit `threadSummarySchema` reads. */
+export const THREAD_DESCRIPTION_MAXIMUM = 2000;
+/** Refusal codes carried in INVALID_INPUT messages of a Thread proposal. */
+export const threadProposalFailureCodeSchema = z.enum([
+  "thread_text_invalid",
+  "thread_proposal_restricted",
+]);
+export type ThreadProposalFailureCode = z.infer<
+  typeof threadProposalFailureCodeSchema
+>;
+/** Raw input may exceed the bound by this factor before normalization. */
+const THREAD_TEXT_RAW_FACTOR = 4;
+/* eslint-disable no-control-regex -- refuse C0 and C1 controls except LF */
+const threadControlCharacter = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/u;
+/* eslint-enable no-control-regex */
+/**
+ * Invisible format characters that garble the public list or let a title look
+ * empty (`trim()` keeps most of them): the zero width space, the direction
+ * marks, the bidi embeddings, overrides and isolates, and the line and
+ * paragraph separators.
+ */
+const threadFormatCharacter =
+  /[\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069\u2028\u2029]/u;
+/**
+ * The zero width non-joiner and joiner stay allowed for emoji sequences and
+ * the scripts that need them, but a title of nothing else is empty.
+ */
+const threadJoiners = /[\u200C\u200D]/gu;
+export type ProposedThreadTextIssue =
+  "invalid_characters" | "too_long" | "line_break" | "empty";
+export interface ProposedThreadTextRule {
+  /** UTF-16 code units of the normalized value. */
+  readonly maximum: number;
+  readonly singleLine: boolean;
+  /** At least one character besides joiners after normalization. */
+  readonly required: boolean;
+}
+export const proposedThreadTitleRule: ProposedThreadTextRule = {
+  maximum: THREAD_TITLE_MAXIMUM,
+  singleLine: true,
+  required: true,
+};
+export const proposedThreadDescriptionRule: ProposedThreadTextRule = {
+  maximum: THREAD_DESCRIPTION_MAXIMUM,
+  singleLine: false,
+  required: false,
+};
+export interface ProposedThreadTextCheck {
+  /** CRLF and lone CR become LF, outer whitespace is trimmed: the stored form. */
+  readonly value: string;
+  /** UTF-16 code units of `value`. */
+  readonly length: number;
+  readonly issue: ProposedThreadTextIssue | null;
+}
+/**
+ * The Thread proposal text rule, free of Zod so the Web composer can apply the
+ * same check before it sends. NUL and lone surrogates are refused anywhere in
+ * the raw input; C0/C1 controls (LF aside) and the format characters above are
+ * refused in the normalized value. Length counts UTF-16 code units on purpose,
+ * unlike the code-point rule of work publishing: `threadSummarySchema` and the
+ * operator Thread schemas bound the text with `.max()`, so a code-point bound
+ * could store a title that every later read fails to parse.
+ */
+export const checkProposedThreadText = (
+  raw: string,
+  rule: ProposedThreadTextRule,
+): ProposedThreadTextCheck => {
+  const value = normalizePublishingLineBreaks(raw).trim();
+  const issue: ProposedThreadTextIssue | null =
+    hasInvalidPublishingCharacters(raw) ||
+    threadControlCharacter.test(value) ||
+    threadFormatCharacter.test(value)
+      ? "invalid_characters"
+      : value.length > rule.maximum ||
+          raw.length > rule.maximum * THREAD_TEXT_RAW_FACTOR
+        ? "too_long"
+        : rule.singleLine && value.includes("\n")
+          ? "line_break"
+          : rule.required && value.replace(threadJoiners, "").length === 0
+            ? "empty"
+            : null;
+  return { value, length: value.length, issue };
+};
+const threadTextInvalid =
+  threadProposalFailureCodeSchema.enum.thread_text_invalid;
+const proposedThreadText = (rule: ProposedThreadTextRule) =>
+  z
+    .string(threadTextInvalid)
+    .max(rule.maximum * THREAD_TEXT_RAW_FACTOR, threadTextInvalid)
+    .refine(
+      (raw) => checkProposedThreadText(raw, rule).issue === null,
+      threadTextInvalid,
+    );
+/**
+ * A member's Thread proposal (`POST /v1/community/threads`). The Backend
+ * stores the normalized text (CRLF→LF, trimmed), so whitespace variants of one
+ * request replay instead of conflicting. Operator fields (tags, position,
+ * status, hidden) are refused; a proposed Thread opens with no tags at
+ * position 0. Every title or description failure carries the message
+ * `thread_text_invalid`; other failures (requestId, unknown keys) do not.
+ */
+export const proposeThreadCommandSchema = z.strictObject({
+  requestId: requestIdentitySchema.shape.requestId,
+  title: proposedThreadText(proposedThreadTitleRule),
+  /** Absent means an empty description. */
+  description: proposedThreadText(proposedThreadDescriptionRule).optional(),
+});
+export type ProposeThreadCommand = z.infer<typeof proposeThreadCommandSchema>;
 
 // ---------------------------------------------------------------------------
 // content-community-completion-v1: one-to-one plain-text direct messages.

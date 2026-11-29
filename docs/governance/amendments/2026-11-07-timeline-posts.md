@@ -16,6 +16,8 @@
   Scope and the frozen Behavior Matrix are in the `timeline-posts-v1` Issue.
 - Changed by the Owner on 2026-11-08: Catalog Detail shows no upload at any
   entry point (section 8).
+- Changed by the Owner on 2026-11-29: on Home's 时间轴 tab the ＋ also starts a
+  post for an entry (section 9).
 
 ## 1. Owner decisions
 
@@ -247,3 +249,51 @@ So, from the merge of the `timeline-deck-v1` PR:
   unchanged.
 - Nothing else in this amendment changes: routes, the migration, grants, the
   operator ops and the counts stay as signed.
+
+## 9. Owner change of 2026-11-29: the ＋ on Home's 时间轴 tab
+
+Recorded as Issue #390 (`contextual-publish-entry-v1`), r2. Asked what
+the 时间轴 choice in Home's ＋ does, with the recommended
+option 「先选词条，再选照片」 (the start screen's 时间轴 opens the entry picker,
+the photos follow as usual, and the post is attached to that entry through the
+existing 关联词条), the Owner answered on 2026-11-29:
+
+> 同上，但只在时间轴 tab 生效
+
+The option chosen
+read 「只有当前停在时间轴 tab 时才把专题换成时间轴，发现、碑刻、书帖 tab 仍显示专题。」
+
+So, from the merge of the `contextual-publish-entry-v1` PR, besides the
+deck's 「上传」 and the 词条卡 of section 8:
+
+- While the Home destination shows its 时间轴 tab, the ＋ is also a start point
+  for a post for an entry:
+  - Phone editor layout: the start screen's third tile reads 时间轴 (the
+    timeline icon) in place of 专题. It opens the 关联词条 picker of section 3
+    over the start screen; the choice becomes the new work's 关联词条 as an
+    author edit, and the start screen names it 「关联词条 · 题名」. No photo
+    picker opens by itself: the author goes on
+    with 选择照片, 拍照 or 先写标题和正文, and 发布 shows the entry with 清除 as
+    section 3 says. A reload into the start screen offers 时间轴 only when the
+    restored Home feed is 时间轴.
+  - Desktop editor layout: the 发布内容 dialog
+    offers 作品 · 时间轴 · 草稿箱. 时间轴 opens the picker in the timeline's
+    sheet; a choice opens a new-work editor on that entry exactly as the
+    deck's 上传新帖子 does (an unfinished new-work session takes it; the tap is
+    spent once applied); 取消 opens nothing.
+- A new work that already carries an entry (the deck's 上传新帖子, the 词条卡)
+  shows 时间轴 as chosen on its start screen, on every tab, so the entry is
+  never dropped unseen. When 不关联词条 clears it on a tab that offers 专题, the
+  tile turns back into 专题 and keeps the focus. This is an implementer decision
+  reported to the Owner (R15), confirmed by the signature of this change.
+- An untouched new work with only an entry stays untouched: ‹ leaves without
+  asking and no draft is created until there is real content.
+- 发现, 碑刻, 书帖 and 用户 keep their choices; 讨论 changes under Issue #390
+  r2.
+- Nothing else in this amendment changes: the rules of section 3, routes, the
+  migration, grants, the operator ops, the counts, and section 8's rule that
+  Catalog Detail shows no upload stay as signed.
+- Documents corrected with this work: `docs/development/home-timeline-v1.md` (a
+  new Home ＋ bullet, the Catalog Detail and Publishing bullets and the Behavior
+  Matrix note); `docs/community/media-composer-v1.md`, the start screen and the
+  Behavior Matrix rows "Phone dock +, new work" and "专题 and article cover".

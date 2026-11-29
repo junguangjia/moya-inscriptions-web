@@ -258,6 +258,7 @@ export const RECORDS: Readonly<
     state: ({ moderation }) => String(moderation),
     title: ({ contentTitle }) => contentTitle,
   },
+  // contextual-publish-entry-v1 (Issue #390 r2): a member's Thread names its proposer.
   thread: {
     fields: [
       ...facts(
@@ -271,10 +272,30 @@ export const RECORDS: Readonly<
         "createdBy",
         "createdAt",
         "updatedAt",
+        "proposerId",
+        "proposerHandle",
+        "proposerName",
+        "proposerStatus",
       ),
       ...texts("description"),
     ],
-    read: firstOfPage("read-threads", (id) => ({ id })),
+    read: async (id, req) => {
+      const thread = await firstOfPage("read-threads", (one) => ({ id: one }))(
+        id,
+        req,
+      );
+      if (thread === undefined) return undefined;
+      const { proposer, ...rest } = thread;
+      if (proposer === undefined) return rest;
+      const named = proposer as CommunityItem;
+      return {
+        ...rest,
+        proposerId: named.id,
+        proposerHandle: named.handle,
+        proposerName: named.displayName,
+        proposerStatus: named.status,
+      };
+    },
     state: ({ hidden, status }) =>
       hidden === true ? "hidden" : String(status),
     title: ({ title }) => title,

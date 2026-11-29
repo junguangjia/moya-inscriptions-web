@@ -433,4 +433,10 @@ export const requiredCommunityMigrations: readonly RequiredCommunityMigration[] 
       checksum:
         "bc5130d75e357fabc76d3271f3528ec17bb813d9bf838674d3412338d13a5a0f",
     }),
+    Object.freeze({
+      migrationId: "20261129010000",
+      filename: "20261129010000_user_proposed_threads.sql",
+      checksum:
+        "f102ea4fd6f86816d700ca5e0bfdad98d1d4abfe249141cc0ff3513f3278783d",
+    }),
   ]);

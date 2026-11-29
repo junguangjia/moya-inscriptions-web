@@ -7,7 +7,8 @@ import { useEffect, useRef } from "react";
 import { useSubmission } from "../publishing/publishing-provider";
 
 /**
- * 话题: operator-managed Threads ranked by the server heat at one anchor.
+ * 话题: Threads proposed by members or created by operators, ranked by the
+ * server heat at one anchor.
  * A signed-in reader's opened Threads turn gray from the server-observed
  * marker; a guest keeps a session-local memory only.
  */

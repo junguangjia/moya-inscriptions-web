@@ -13,6 +13,8 @@ const { author, shell, client, versions, articles } = vi.hoisted(() => ({
   shell: {
     platform: "phone" as "phone" | "tablet" | "pc",
     orientation: "portrait" as "portrait" | "landscape",
+    /** Where the editor was opened from (#390 r2 D2: Home's 时间轴 tab). */
+    activeDestination: "home" as "home" | "discussion" | "user",
   },
   client: {} as Record<string, unknown>,
   /** What the drafts panels (C3) hand back when the author chooses. */
@@ -89,6 +91,69 @@ vi.mock(
 vi.mock("../../../product-shell/product-shell", () => ({
   useProductShell: () => shell,
 }));
+/*
+ * 关联词条 names entries from the session's timeline (timeline-posts-v1, and
+ * the start screen's 时间轴, #390 r2 D2): a stand-in list keeps the reads out
+ * of these cases, and the names a page learned (`rememberTimelineEntryName`)
+ * still name their entries.
+ */
+const timeline = vi.hoisted(() => ({
+  entries: [
+    {
+      id: "row-yongping",
+      title: "永平碑",
+      fullTitle: "北魏虚构永平碑",
+      startYear: 511,
+      endYear: 511,
+      precision: "year",
+      dateLabel: "永平四年",
+      onAxis: true,
+      chapter: "南北朝",
+      polity: "北魏",
+      disputed: false,
+      groupId: null,
+      groupTitle: null,
+      province: "虚构东州",
+      holder: null,
+      catalogId: null,
+      media: null,
+    },
+  ],
+  names: new Map<string, string>(),
+}));
+vi.mock("../../../home/timeline/timeline-session", async (importOriginal) => {
+  const original =
+    await importOriginal<
+      typeof import("../../../home/timeline/timeline-session")
+    >();
+  return {
+    ...original,
+    rememberTimelineEntryName: (id: string, fullTitle: string) => {
+      timeline.names.set(id, fullTitle);
+      original.rememberTimelineEntryName(id, fullTitle);
+    },
+    useTimelineEntries: () => ({
+      entries: { state: "ready", entries: timeline.entries },
+      retry: () => undefined,
+    }),
+    useTimelineEntryName: (id: string | null) => {
+      const name =
+        id === null
+          ? undefined
+          : (timeline.names.get(id) ??
+            timeline.entries.find((entry) => entry.id === id)?.fullTitle);
+      return {
+        name:
+          id === null
+            ? { state: "none" }
+            : name === undefined
+              ? { state: "missing" }
+              : { state: "named", name },
+        retry: () => undefined,
+      };
+    },
+  };
+});
 vi.mock("../../publishing-data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../publishing-data")>()),
   publishingClient: client,
@@ -183,6 +248,10 @@ vi.mock("../drafts/conflict-chooser", () => ({
 
 import { ArticleAvailability } from "../../../editorial-content/article-authoring/article-availability";
 import { ARTICLE_DRAFT_ORPHAN_NOTICE } from "../../../editorial-content/article-authoring/use-article-draft-creation";
+import {
+  ActiveHomeFeedProvider,
+  createActiveHomeFeed,
+} from "../../../home/active-home-feed";
 import { rememberTimelineEntryName } from "../../../home/timeline/timeline-session";
 import { identifyFiles } from "../../import-grouping";
 import { fileOf, jpeg } from "../../parsers/synthetic-media.test-support";
@@ -217,6 +286,7 @@ import type {
   ProductShellEditorOverlayControls,
 } from "../../../product-shell/product-shell";
 import type { EditorTarget } from "../../../product-shell/product-history";
+import type { HomeFeed } from "../../../home/home-feed";
 import type { LocalRecoveryStore } from "../../local-recovery";
 import type {
   EditableWork,
@@ -404,6 +474,11 @@ const renderEditor = async (
     readonly recovery?: LocalRecoveryStore;
     /** 专题文章 on (production): the start screen offers 专题 and 草稿箱. */
     readonly articles?: boolean;
+    /**
+     * The Home feed the author composition reports (#390 r2 D2); absent,
+     * no author composition (no store), as in the clean preview.
+     */
+    readonly homeFeed?: HomeFeed;
   } = {},
 ): Promise<Harness> => {
   const { services, transfer, timers, uploads } = makeServices(
@@ -429,8 +504,12 @@ const renderEditor = async (
   root = createRoot(container);
   let current = target;
   let shown = true;
-  const draw = () =>
-    root!.render(
+  const homeFeed =
+    options.homeFeed === undefined
+      ? null
+      : createActiveHomeFeed(options.homeFeed);
+  const draw = () => {
+    const editor = (
       <ArticleAvailability enabled={options.articles ?? false}>
         <PublishingProvider services={services}>
           <EditorSessionProvider>
@@ -440,8 +519,18 @@ const renderEditor = async (
             ) : null}
           </EditorSessionProvider>
         </PublishingProvider>
-      </ArticleAvailability>,
+      </ArticleAvailability>
     );
+    root!.render(
+      homeFeed === null ? (
+        editor
+      ) : (
+        <ActiveHomeFeedProvider value={homeFeed}>
+          {editor}
+        </ActiveHomeFeedProvider>
+      ),
+    );
+  };
   await act(async () => draw());
   await flush();
   return {
@@ -657,6 +746,7 @@ const submitBlocked = () =>
 beforeEach(() => {
   shell.platform = "phone";
   shell.orientation = "portrait";
+  shell.activeDestination = "home";
   author.viewer = { id: ACCOUNT, displayName: "测试作者" };
   author.notify = vi.fn();
   articles.epoch = 1;
@@ -3406,6 +3496,310 @@ describe("Publishing editor", () => {
       // The work counts as untouched (the held photo aside), but waits.
       expect(topic()?.getAttribute("aria-disabled")).toBe("true");
       expect(drafts()?.getAttribute("aria-disabled")).toBe("true");
+    });
+  });
+
+  describe("时间轴 on the start screen (#390 r2 D2)", () => {
+    const tiles = () =>
+      Array.from(
+        document.querySelectorAll(
+          "[data-editor-screen] [data-media-picker] [data-start-option]",
+        ),
+        (tile) => tile.getAttribute("data-start-option"),
+      );
+    const timelineTile = () =>
+      query<HTMLButtonElement>('[data-start-option="timeline"]');
+    const topic = () => query<HTMLButtonElement>('[data-start-option="topic"]');
+    const drafts = () => query<HTMLButtonElement>("[data-start-drafts]");
+    const entryLine = () => query("[data-start-timeline-entry]");
+    const entrySheet = () => phoneSheet("timeline-entry");
+    /** A fresh editor for the next case (the shell mounts one at a time). */
+    const unmount = async () => {
+      await act(async () => root?.unmount());
+      container?.remove();
+    };
+    /** Opens the tile's sheet from the tile, as a tap focuses it. */
+    const openSheet = async () => {
+      await act(async () => timelineTile()!.focus());
+      await click(timelineTile());
+      expect(entrySheet()?.open).toBe(true);
+    };
+    const chooseYongping = async () => {
+      await type(
+        entrySheet()!.querySelector<HTMLInputElement>('input[type="search"]'),
+        "永平",
+      );
+      await click(
+        entrySheet()!.querySelector<HTMLButtonElement>(
+          '[data-timeline-entry-option="row-yongping"]',
+        ),
+      );
+    };
+    const clearEntry = () =>
+      click(
+        entrySheet()!.querySelector<HTMLButtonElement>(
+          "[data-timeline-entry-clear]",
+        ),
+      );
+
+    it("offers 时间轴 in 专题's place on Home's 时间轴 tab, with 草稿箱", async () => {
+      await renderEditor({ type: "new" }, undefined, {
+        articles: true,
+        homeFeed: "timeline",
+      });
+      expect(screen()).toBe("select");
+      // A fine pointer: no 拍照.
+      expect(tiles()).toEqual(["photos", "timeline"]);
+      expect(timelineTile()?.textContent).toBe("时间轴");
+      expect(timelineTile()?.getAttribute("aria-haspopup")).toBe("dialog");
+      expect(topic()).toBeNull();
+      expect(drafts()?.textContent).toBe("草稿箱");
+      expect(entryLine()).toBeNull();
+      expect(query("[data-media-skip]")?.textContent).toBe("先写标题和正文");
+    });
+
+    it("offers 时间轴 without 草稿箱 when 专题文章 is off (W9)", async () => {
+      await renderEditor({ type: "new" }, undefined, { homeFeed: "timeline" });
+      expect(tiles()).toEqual(["photos", "timeline"]);
+      expect(drafts()).toBeNull();
+    });
+
+    it("keeps 专题 on 发现, 碑刻 and 书帖, and on 用户 and 讨论 even with the 时间轴 feed", async () => {
+      for (const homeFeed of [
+        "discover",
+        "inscriptions",
+        "calligraphy",
+      ] as const) {
+        await renderEditor({ type: "new" }, undefined, {
+          articles: true,
+          homeFeed,
+        });
+        expect(tiles()).toEqual(["photos", "topic"]);
+        expect(drafts()).not.toBeNull();
+        await unmount();
+      }
+      for (const destination of ["user", "discussion"] as const) {
+        shell.activeDestination = destination;
+        await renderEditor({ type: "new" }, undefined, {
+          articles: true,
+          homeFeed: "timeline",
+        });
+        expect(tiles()).toEqual(["photos", "topic"]);
+        await unmount();
+      }
+    });
+
+    it("sets 关联词条 before any photo: focus back on 时间轴, the entry named, and 发布 shows it; no picker opens by itself (R14)", async () => {
+      await renderEditor({ type: "new" }, undefined, {
+        articles: true,
+        homeFeed: "timeline",
+      });
+      const opened = vi
+        .spyOn(HTMLInputElement.prototype, "click")
+        .mockImplementation(() => undefined);
+      await openSheet();
+      expect(document.activeElement).toBe(
+        entrySheet()!.querySelector('input[type="search"]'),
+      );
+      await chooseYongping();
+      const session = editorRegistry.current(ACCOUNT)!;
+      expect(session.get().timelineEntryId).toBe("row-yongping");
+      expect(entrySheet()).toBeNull();
+      expect(screen()).toBe("select");
+      expect(document.activeElement).toBe(timelineTile());
+      expect(entryLine()?.textContent).toBe("关联词条 · 北魏虚构永平碑");
+      expect(opened).not.toHaveBeenCalled();
+      // The work is still untouched: the start screen keeps its offer.
+      expect(tiles()).toEqual(["photos", "timeline"]);
+      await goToPublish();
+      expect(query("[data-publish-timeline-entry]")?.textContent).toContain(
+        "北魏虚构永平碑",
+      );
+    });
+
+    it("lets an entry-only work leave from ‹ without asking, keeping and saving nothing", async () => {
+      const harness = await renderEditor({ type: "new" }, undefined, {
+        articles: true,
+        homeFeed: "timeline",
+      });
+      const firstKey =
+        query("[data-phone-flow]")?.getAttribute("data-phone-flow");
+      await openSheet();
+      await chooseYongping();
+      // Nothing to keep: no guard holds a browser Back.
+      expect(harness.guard()).toBeNull();
+      await click(phoneBack());
+      expect(harness.controls.close).toHaveBeenCalledOnce();
+      await flush();
+      expect(query('[data-editor-dialog="leave"]')).toBeNull();
+      expect(fn("createDraft")).not.toHaveBeenCalled();
+      // Nothing was kept: the next opening is a fresh work without an entry.
+      await leaveOverlay(harness);
+      await harness.show(true);
+      expect(
+        query("[data-phone-flow]")?.getAttribute("data-phone-flow"),
+      ).not.toBe(firstKey);
+      expect(editorRegistry.current(ACCOUNT)?.get().timelineEntryId).toBe(null);
+    });
+
+    it("closes the sheet first on a browser Back, even on an untouched work", async () => {
+      const harness = await renderEditor({ type: "new" }, undefined, {
+        articles: true,
+        homeFeed: "timeline",
+      });
+      expect(harness.guard()).toBeNull();
+      await openSheet();
+      expect(harness.guard()?.("history")).toBe("blocked");
+      await flush();
+      expect(entrySheet()).toBeNull();
+      expect(screen()).toBe("select");
+      expect(harness.controls.close).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(timelineTile());
+      // Closed: a browser Back leaves again.
+      expect(harness.guard()).toBeNull();
+    });
+
+    it("shows 时间轴 as chosen on every tab for a work opened on an entry, never 专题 (R15)", async () => {
+      rememberTimelineEntryName("tp-first-row", "合成甲碑");
+      const cases = [
+        ["home", "discover"],
+        ["user", "timeline"],
+        ["discussion", "timeline"],
+        ["home", undefined],
+      ] as const;
+      for (const [destination, homeFeed] of cases) {
+        shell.activeDestination = destination;
+        await renderEditor(
+          { type: "new", timelineEntryId: "tp-first-row" },
+          undefined,
+          { articles: true, ...(homeFeed === undefined ? {} : { homeFeed }) },
+        );
+        expect(tiles()).toEqual(["photos", "timeline"]);
+        expect(topic()).toBeNull();
+        expect(entryLine()?.textContent).toBe("关联词条 · 合成甲碑");
+        expect(drafts()).not.toBeNull();
+        await unmount();
+      }
+    });
+
+    it("turns 时间轴 back into 专题 when 不关联词条 clears the entry off Home's 时间轴 tab, focus staying on the tile (R15)", async () => {
+      rememberTimelineEntryName("tp-first-row", "合成甲碑");
+      await renderEditor(
+        { type: "new", timelineEntryId: "tp-first-row" },
+        undefined,
+        { articles: true, homeFeed: "discover" },
+      );
+      const tile = timelineTile()!;
+      await openSheet();
+      await clearEntry();
+      expect(editorRegistry.current(ACCOUNT)!.get().timelineEntryId).toBe(null);
+      expect(entrySheet()).toBeNull();
+      expect(tiles()).toEqual(["photos", "topic"]);
+      expect(topic()).toBe(tile);
+      expect(document.activeElement).toBe(tile);
+      expect(entryLine()).toBeNull();
+    });
+
+    it("keeps 时间轴 on Home's 时间轴 tab after 不关联词条, without the entry line", async () => {
+      await renderEditor({ type: "new" }, undefined, {
+        articles: true,
+        homeFeed: "timeline",
+      });
+      await openSheet();
+      await chooseYongping();
+      await openSheet();
+      await clearEntry();
+      expect(editorRegistry.current(ACCOUNT)!.get().timelineEntryId).toBe(null);
+      expect(tiles()).toEqual(["photos", "timeline"]);
+      expect(entryLine()).toBeNull();
+      expect(document.activeElement).toBe(timelineTile());
+    });
+
+    it("moves focus to 选择照片 when 不关联词条 takes the tile away (专题文章 off)", async () => {
+      rememberTimelineEntryName("tp-first-row", "合成甲碑");
+      await renderEditor(
+        { type: "new", timelineEntryId: "tp-first-row" },
+        undefined,
+        { homeFeed: "discover" },
+      );
+      expect(tiles()).toEqual(["photos", "timeline"]);
+      expect(drafts()).toBeNull();
+      await openSheet();
+      await clearEntry();
+      expect(tiles()).toEqual(["photos"]);
+      expect(document.activeElement).toBe(
+        query('[data-start-option="photos"]'),
+      );
+    });
+
+    it("never offers 时间轴 on 参与话题, a draft or a work", async () => {
+      await renderEditor(
+        { type: "new", threadId: `thread-${"3".repeat(32)}` },
+        undefined,
+        { articles: true, homeFeed: "timeline" },
+      );
+      expect(screen()).toBe("select");
+      expect(tiles()).toEqual(["photos"]);
+      await unmount();
+
+      await renderEditor(
+        { type: "draft", id: DRAFT_ID },
+        () =>
+          fn("draft").mockResolvedValue(
+            draftOf(emptyContent({ timelineEntryId: "row-yongping" })),
+          ),
+        { articles: true, homeFeed: "timeline" },
+      );
+      expect(screen()).toBe("select");
+      expect(tiles()).toEqual(["photos"]);
+      await unmount();
+
+      await renderEditor(
+        { type: "work", id: WORK_ID },
+        () => {
+          fn("editableWork").mockResolvedValue({
+            workId: WORK_ID,
+            revisionId: REVISION_ID,
+            content: emptyContent({ title: "旧作" }),
+            mediaItems: [],
+            visibility: "public",
+            firstPublishedAt: T,
+            editedAt: null,
+            draftId: null,
+            version: 1,
+          } satisfies EditableWork);
+          fn("openWorkEditDraft").mockResolvedValue(
+            openedDraft(
+              draftOf(emptyContent({ title: "旧作" }), {
+                id: EDIT_DRAFT_ID,
+                kind: "edit",
+                workId: WORK_ID,
+                baseRevisionId: REVISION_ID,
+              }),
+            ),
+          );
+        },
+        { articles: true, homeFeed: "timeline" },
+      );
+      await goToPublish();
+      await click(phoneBack());
+      expect(screen()).toBe("select");
+      expect(tiles()).toEqual(["photos"]);
+    });
+
+    it("lets 时间轴 wait while photos are read", async () => {
+      await renderEditor({ type: "new" }, undefined, {
+        articles: true,
+        homeFeed: "timeline",
+      });
+      await act(async () => {
+        await staged.current!.stageFiles([fileOf(jpeg({}))], "picker");
+      });
+      await flush();
+      expect(screen()).toBe("select");
+      expect(timelineTile()?.getAttribute("aria-disabled")).toBe("true");
+      await click(timelineTile());
+      expect(entrySheet()).toBeNull();
     });
   });
 
