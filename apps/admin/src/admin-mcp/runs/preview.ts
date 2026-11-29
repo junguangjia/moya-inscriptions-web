@@ -98,8 +98,22 @@ const refusalEnvelope = ({ code, issues }: LedgerRefusal): AdminMcpEnvelope =>
         },
   );
 
-/** By code point, as the preview's schema counts it. */
-const shortened = (value: string) => Array.from(value).slice(0, 500).join("");
+const IDENTITY_SHOWN_UNITS = 500;
+
+/**
+ * At most 500 UTF-16 units, as the preview's schema counts a string, and never half
+ * of a surrogate pair: a cut that would split one ends before it.
+ */
+const shortened = (value: string) => {
+  if (value.length <= IDENTITY_SHOWN_UNITS) return value;
+  const last = value.charCodeAt(IDENTITY_SHOWN_UNITS - 1);
+  return value.slice(
+    0,
+    last >= 0xd800 && last <= 0xdbff
+      ? IDENTITY_SHOWN_UNITS - 1
+      : IDENTITY_SHOWN_UNITS,
+  );
+};
 
 const IDENTITY_VALUES = "/data/newIdentities/first/*/value";
 

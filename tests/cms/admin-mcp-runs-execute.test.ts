@@ -1092,6 +1092,40 @@ describe("a save that binds a new identity", () => {
     );
   const irreversible = (previewId: string) =>
     call("admin_execute_irreversible", { requestId: randomUUID(), previewId });
+  const collectionsTitled = (title: string) =>
+    harness.payload.find({
+      collection: "article-collections",
+      draft: true,
+      overrideAccess: true,
+      depth: 0,
+      where: { title: { equals: title } },
+    });
+  /** Bytes already stored, named under a media id no row holds yet. */
+  const registrationOf = (unique = randomUUID()) => ({
+    mediaId: `runs-media-${unique}`,
+    catalogId: `runs-media-catalog-${harness.run}`,
+    objectKey: `approved existing/runs-${unique}/original-${unique}.webp`,
+    sha256: "a".repeat(64),
+    mimeType: "image/webp",
+    filesize: 10,
+    width: 3,
+    height: 2,
+    alt: "Synthetic original",
+    orderConfidence: "LOW",
+  });
+  const mediaRowsOf = (mediaId: string) =>
+    harness.payload.find({
+      collection: "media",
+      overrideAccess: true,
+      depth: 0,
+      where: { mediaId: { equals: mediaId } },
+    });
+  const runRows = async (runId: string) =>
+    (
+      await harness.cms(sql`
+        SELECT count(*)::int AS n FROM mcp_audit_events
+        WHERE run_id = ${runId} AND tool IS NULL`)
+    )[0]!.n;
 
   it("sends a new provenance sourceId to a preview that lists it, and binds it once run", async () => {
     const draft = await seedDraft();
@@ -1214,14 +1248,7 @@ describe("a save that binds a new identity", () => {
         },
       },
     });
-    const collections = () =>
-      harness.payload.find({
-        collection: "article-collections",
-        draft: true,
-        overrideAccess: true,
-        depth: 0,
-        where: { title: { equals: title } },
-      });
+    const collections = () => collectionsTitled(title);
     expect((await collections()).totalDocs).toBe(0);
     const args = { requestId: randomUUID(), previewId: sealed.runId };
     const created = await call("admin_execute_irreversible", args);
@@ -1246,26 +1273,8 @@ describe("a save that binds a new identity", () => {
   });
 
   it("registers a new media id through a preview, and the same registration then goes straight through", async () => {
-    const unique = randomUUID();
-    const registration = {
-      mediaId: `runs-media-${unique}`,
-      catalogId: `runs-media-catalog-${harness.run}`,
-      objectKey: `approved existing/runs-${unique}/original-${unique}.webp`,
-      sha256: "a".repeat(64),
-      mimeType: "image/webp",
-      filesize: 10,
-      width: 3,
-      height: 2,
-      alt: "Synthetic original",
-      orderConfidence: "LOW",
-    };
-    const rows = () =>
-      harness.payload.find({
-        collection: "media",
-        overrideAccess: true,
-        depth: 0,
-        where: { mediaId: { equals: registration.mediaId } },
-      });
+    const registration = registrationOf();
+    const rows = () => mediaRowsOf(registration.mediaId);
     const required = await call("admin_execute", {
       requestId: randomUUID(),
       op: "media.register_existing",
@@ -1311,6 +1320,189 @@ describe("a save that binds a new identity", () => {
       }),
     ).toMatchObject({ ok: true, data: { already_applied: [docs[0]!.id] } });
     expect((await rows()).totalDocs).toBe(1);
+  });
+
+  it("cuts a long identity at 500 UTF-16 units, never inside a pair, and a replay answers the same", async () => {
+    const unique = randomUUID();
+    // 61 units, then pairs: unit 499 is the first half of one, so a cut at 500 splits it.
+    const objectKey = `approved existing/runs-${unique}/x${"𠮷".repeat(300)}.webp`;
+    const half = objectKey.charCodeAt(499);
+    expect(half >= 0xd800 && half <= 0xdbff).toBe(true);
+    const args = {
+      requestId: randomUUID(),
+      op: "media.register_existing",
+      targets: [{ ...registrationOf(unique), objectKey }],
+    };
+    const first = await call("admin_preview", args);
+    expect(first).toMatchObject({ ok: true, data: { sealed: true } });
+    const listed = first.data.newIdentities.first[1];
+    expect(listed).toEqual({
+      index: 0,
+      field: "objectKey",
+      value: objectKey.slice(0, 499),
+    });
+    expect(await call("admin_preview", args)).toMatchObject({
+      ok: true,
+      runId: first.runId,
+      data: { newIdentities: first.data.newIdentities },
+      meta: { replayed: true },
+    });
+  });
+
+  it("refuses a new collection that expects a revision on both paths, and writes no run", async () => {
+    const input = {
+      content: { title: `runs-collection-${randomUUID()}` },
+      expected: { revision: 1 },
+    };
+    const direct = await call("admin_execute", {
+      requestId: randomUUID(),
+      op: "collection.save",
+      input,
+    });
+    expect(direct).toMatchObject({
+      ok: false,
+      code: "INPUT_INVALID",
+      issues: [{ path: ["input", "expected"] }],
+    });
+    expect(direct.next).toBeUndefined();
+    const requestId = randomUUID();
+    expect(
+      await call("admin_preview", {
+        requestId,
+        op: "collection.save",
+        targets: [input],
+      }),
+    ).toMatchObject({
+      ok: false,
+      code: "INPUT_INVALID",
+      issues: [{ path: ["targets", "0", "expected"] }],
+    });
+    expect(
+      await harness.cms(
+        sql`SELECT run_id FROM mcp_runs WHERE request_id = ${requestId}`,
+      ),
+    ).toEqual([]);
+    expect((await collectionsTitled(input.content.title)).totalDocs).toBe(0);
+  });
+
+  it("lets a second registration of one new id wait on its lock, then replay the first's row", async () => {
+    const registration = registrationOf();
+    const first = await preview({
+      op: "media.register_existing",
+      targets: [registration],
+    });
+    const second = await preview({
+      op: "media.register_existing",
+      targets: [registration],
+    });
+    // A session waits on an advisory lock: the second, behind the first's.
+    const lockWaited = async () => {
+      for (let tries = 0; tries < 160; tries += 1) {
+        const [row] = await harness.cms(sql`
+          SELECT count(*)::int AS n FROM pg_locks
+          WHERE locktype = 'advisory' AND NOT granted`);
+        if (Number(row!.n) > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      throw new Error("The second registration never waited on the lock");
+    };
+    const create = harness.payload.create.bind(harness.payload);
+    let racing: Promise<Json> | undefined;
+    // The first holds the id's lock when it creates the row: the second starts then,
+    // passes its own read, and waits on that lock until the first commits.
+    const spy = vi
+      .spyOn(harness.payload, "create")
+      .mockImplementation((async (args: {
+        collection: string;
+        data?: { mediaId?: unknown };
+      }) => {
+        if (
+          racing === undefined &&
+          args.collection === "media" &&
+          args.data?.mediaId === registration.mediaId
+        ) {
+          racing = irreversible(second.runId);
+          await lockWaited();
+        }
+        return create(args as never);
+      }) as never);
+    let won: Json;
+    try {
+      won = await irreversible(first.runId);
+    } finally {
+      spy.mockRestore();
+    }
+    const replayed = await racing!;
+    const { docs } = await mediaRowsOf(registration.mediaId);
+    expect(docs).toHaveLength(1);
+    expect(won).toMatchObject({
+      ok: true,
+      state: "succeeded",
+      data: { applied: [docs[0]!.id] },
+    });
+    expect(replayed).toMatchObject({
+      ok: true,
+      state: "succeeded",
+      data: { already_applied: [docs[0]!.id] },
+    });
+  });
+
+  describe("an effect that committed before its outcome landed", () => {
+    it("replays a collection create under its own key: one record, already applied", async () => {
+      const title = `runs-collection-${randomUUID()}`;
+      const sealed = await preview({
+        op: "collection.save",
+        targets: [{ content: { title } }],
+      });
+      const args = { requestId: randomUUID(), previewId: sealed.runId };
+      await withOutcomesRefused(() =>
+        crashed("admin_execute_irreversible", args),
+      );
+      const tried = await targetRows(sealed.runId);
+      expect(tried[0]).toMatchObject({ state: "pending" });
+      expect(tried[0]!.attempted_at).not.toBeNull();
+      expect((await collectionsTitled(title)).totalDocs).toBe(1);
+      const answer = await call("admin_execute_irreversible", args);
+      const { docs } = await collectionsTitled(title);
+      expect(docs).toHaveLength(1);
+      expect(answer).toMatchObject({
+        ok: true,
+        state: "succeeded",
+        data: { already_applied: [docs[0]!.id] },
+      });
+      expect(
+        (await targetRows(sealed.runId)).map(({ state }) => state),
+      ).toEqual(["already_applied"]);
+      expect(await runRows(sealed.runId)).toBe(1);
+    });
+
+    it("replays a new media registration under its own key: one row, already applied", async () => {
+      const registration = registrationOf();
+      const sealed = await preview({
+        op: "media.register_existing",
+        targets: [registration],
+      });
+      const args = { requestId: randomUUID(), previewId: sealed.runId };
+      await withOutcomesRefused(() =>
+        crashed("admin_execute_irreversible", args),
+      );
+      const tried = await targetRows(sealed.runId);
+      expect(tried[0]).toMatchObject({ state: "pending" });
+      expect(tried[0]!.attempted_at).not.toBeNull();
+      expect((await mediaRowsOf(registration.mediaId)).totalDocs).toBe(1);
+      const answer = await call("admin_execute_irreversible", args);
+      const { docs } = await mediaRowsOf(registration.mediaId);
+      expect(docs).toHaveLength(1);
+      expect(answer).toMatchObject({
+        ok: true,
+        state: "succeeded",
+        data: { already_applied: [docs[0]!.id] },
+      });
+      expect(
+        (await targetRows(sealed.runId)).map(({ state }) => state),
+      ).toEqual(["already_applied"]);
+      expect(await runRows(sealed.runId)).toBe(1);
+    });
   });
 });
 
