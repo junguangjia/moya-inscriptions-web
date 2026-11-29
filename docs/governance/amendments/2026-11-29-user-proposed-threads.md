@@ -12,11 +12,12 @@
   Production deployment, migration and configuration change, the publication of
   the policy text, the registration agreement version and the notice to users
   stay separate Owner approvals under the 2026-08-24 amendment.
-- Record: `docs/community/contextual-publish-entry-v1.md`. Scope and the frozen
-  Behavior Matrix are in Issue #390 r2. The Web-only parts of #390 r2 (the
-  contextual ＋, its 讨论 glyph, the 讨论 and desktop choices) need no
-  amendment; the Home 时间轴 start point is section 9 of the 2026-11-07
-  amendment.
+- Record: `docs/community/contextual-publish-entry-v1.md`. Scope and the
+  Behavior Matrix, frozen by the writer from the decisions of section 1, are in
+  Issue #390 r2; the Owner is asked to confirm that matrix at device acceptance
+  (pending). The Web-only parts of #390 r2 (the contextual ＋, its 讨论 glyph,
+  the 讨论 and desktop choices) need no amendment; the Home 时间轴 start point
+  is section 9 of the 2026-11-07 amendment.
 
 ## 1. Owner decisions
 
@@ -155,7 +156,10 @@ says "Development only".
 ## 3. Behavior Matrix rows
 
 These rows join the frozen Behavior Matrix of Issue #390 r2, which wins over
-tests and code.
+tests and code. The writer froze that matrix from the decisions of section 1
+before any code was written; the Owner was not asked to approve it before
+implementation began (Constitution section 7). The Owner is asked to confirm it
+at device acceptance, before signing (pending).
 
 | Scenario                        | Development                                                                                                                                                                                                                                                                | Production                                   | Must Preserve                                                     |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
@@ -213,9 +217,11 @@ new additive migration where it needs one.
 ## 6. Delivery
 
 Independent review of the exact HEAD, required CI green, Owner device acceptance
-of what no design drew, the Owner's confirmation of the policy wording in the
-PR, then a pinned merge with this signature. PostgreSQL 16. No dependency is
-added or upgraded.
+of what no design drew together with the Owner's confirmation of the frozen
+Behavior Matrix, then, at the merge, this signature, the Owner's approval of
+section 9 of the 2026-11-07 amendment and confirmation of the policy wording in
+the PR, then a pinned merge. Each of these Owner steps is pending.
+PostgreSQL 16. No dependency is added or upgraded.
 
 The release carries the Backend, the Admin and the Web together; the media
 worker, the issuer and Payload/CMS are unchanged. Order: the private boolean
@@ -252,8 +258,11 @@ and Publishing bullets and the Behavior Matrix note);
 description in `services/public-api/src/author-community-openapi.ts`; the Thread
 comments in `grant-runtime.sql`, in the migration and in
 `services/community-postgres/src/publishing/account-purge.ts`; root `AGENTS.md`
-active list with its cap in `scripts/agent-workflow.test.mjs`. With the Owner's
-confirmed wording only: `apps/web/app/policies/content.ts` (the AI list
+active list with its cap in `scripts/agent-workflow.test.mjs`. In the agent's
+draft wording until the Owner confirms it in the PR:
+`apps/web/app/policies/content.ts` (the AI list
 in 服务提供方 and 「注销后的数据」), the effects list of
 `apps/web/features/auth/account-deletion.tsx`, and the policy-text pin in
-`tests/unit/contracts/admin-mcp.test.ts`.
+`tests/unit/contracts/admin-mcp.test.ts`. That test changes only its sha256 pin
+of `content.ts`, which the policy edit requires; Issue #390 r2 added it to the
+allowed paths after review, and the pin moves again if the wording changes.

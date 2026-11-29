@@ -16,8 +16,9 @@
   Scope and the frozen Behavior Matrix are in the `timeline-posts-v1` Issue.
 - Changed by the Owner on 2026-11-08: Catalog Detail shows no upload at any
   entry point (section 8).
-- Changed by the Owner on 2026-11-29: on Home's 时间轴 tab the ＋ also starts a
-  post for an entry (section 9).
+- Proposed change of 2026-11-29, from the Owner's decision of that day: on
+  Home's 时间轴 tab the ＋ also starts a post for an entry (section 9; Owner
+  approval requested at the merge of the `contextual-publish-entry-v1` PR).
 
 ## 1. Owner decisions
 
@@ -250,7 +251,13 @@ So, from the merge of the `timeline-deck-v1` PR:
 - Nothing else in this amendment changes: routes, the migration, grants, the
   operator ops and the counts stay as signed.
 
-## 9. Owner change of 2026-11-29: the ＋ on Home's 时间轴 tab
+## 9. Proposed change of 2026-11-29: the ＋ on Home's 时间轴 tab
+
+- Status: Proposed — Owner approval requested at the merge of the
+  `contextual-publish-entry-v1` PR (Issue #390 r2, delivery stop 4). Until then
+  this section authorizes nothing, and the sections above stand as signed.
+- Owner approval: pending. When given, the Owner's words and the date replace
+  this line, as the Status line at the top records the 2026-11-07 signature.
 
 Recorded as Issue #390 (`contextual-publish-entry-v1`), r2. Asked what
 the 时间轴 choice in Home's ＋ does, with the recommended
@@ -263,8 +270,9 @@ existing 关联词条), the Owner answered on 2026-11-29:
 The option chosen
 read 「只有当前停在时间轴 tab 时才把专题换成时间轴，发现、碑刻、书帖 tab 仍显示专题。」
 
-So, from the merge of the `contextual-publish-entry-v1` PR, besides the
-deck's 「上传」 and the 词条卡 of section 8:
+So, once the Owner approves this section, from the merge of the
+`contextual-publish-entry-v1` PR, besides the deck's 「上传」 and the 词条卡 of
+section 8:
 
 - While the Home destination shows its 时间轴 tab, the ＋ is also a start point
   for a post for an entry:
@@ -285,7 +293,8 @@ deck's 「上传」 and the 词条卡 of section 8:
   shows 时间轴 as chosen on its start screen, on every tab, so the entry is
   never dropped unseen. When 不关联词条 clears it on a tab that offers 专题, the
   tile turns back into 专题 and keeps the focus. This is an implementer decision
-  reported to the Owner (R15), confirmed by the signature of this change.
+  reported to the Owner (R15); the Owner's approval of this section would
+  confirm it (pending).
 - An untouched new work with only an entry stays untouched: ‹ leaves without
   asking and no draft is created until there is real content.
 - 发现, 碑刻, 书帖 and 用户 keep their choices; 讨论 changes under Issue #390

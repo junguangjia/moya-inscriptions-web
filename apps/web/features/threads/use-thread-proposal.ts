@@ -28,9 +28,11 @@ import type {
  * 提出话题 (contextual-publish-entry-v1, Issue #390 r2 D1): a signed-in member
  * proposes a Thread with a 标题 and an optional 说明.
  *
- * The dock entry (article-create-entry.tsx) owns this hook and passes it to
- * `ThreadProposalComposer`, as it owns `useArticleDraftCreation`. A proposal
- * whose outcome is unknown therefore outlives the composer: reopening it shows
+ * In the application `ThreadProposalProvider` (thread-proposal-provider.tsx)
+ * holds this hook above the dock entry, which reads it and passes it to
+ * `ThreadProposalComposer`; the entry falls back to its own instance only
+ * where no provider exists. A proposal whose outcome is unknown therefore
+ * outlives the composer and a remount of the dock entry: reopening it shows
  * the same locked text and 重试确认发布, and the retry re-sends the same
  * `requestId`, so a Thread that was in fact committed is confirmed instead of
  * published twice. A known refusal drops the command and keeps the text; the

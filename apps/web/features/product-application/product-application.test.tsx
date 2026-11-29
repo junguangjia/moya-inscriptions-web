@@ -6,6 +6,7 @@ import { DiscoveryFeed, FilteredInscriptions } from "../authors/discovery-feed";
 import { MessageTrigger } from "../authors/message-center";
 import { DiscussionSection } from "../authors/discussion-section";
 import { loadWorkDetail, peekWorkDetail } from "../authors/work-detail";
+import { ArticleCreateEntry } from "../editorial-content/article-authoring/article-create-entry";
 import { CreateWorkAction } from "../publishing/create-action";
 import { ProductSettingsHost } from "../settings/product-settings-host";
 import { renderEditorOverlay } from "../publishing/ui/editor/editor-overlay";
@@ -19,16 +20,17 @@ import type { ReactElement } from "react";
 import type { T02pProductPreviewProps } from "../product-preview/t02p-product-preview";
 import type { HomeFeed } from "../home/home-feed";
 
-const { previewMock, providersMock, feedMock, homeFeedReport } = vi.hoisted(
-  () => ({
+const { previewMock, providersMock, feedMock, proposalMock, homeFeedReport } =
+  vi.hoisted(() => ({
     previewMock: vi.fn(),
     providersMock: vi.fn(),
     /** The Home feed a reader inside the preview sees (#390 r2 D2). */
     feedMock: vi.fn(),
+    /** The Thread proposal a reader inside the preview sees (#390 r2 M-3). */
+    proposalMock: vi.fn(),
     /** A feed the double reports through `onHomeFeedChange` before reading. */
     homeFeedReport: { current: null as HomeFeed | null },
-  }),
-);
+  }));
 
 vi.mock("../product-preview/t02p-product-preview", async () => {
   const { useUploadSession } =
@@ -36,6 +38,8 @@ vi.mock("../product-preview/t02p-product-preview", async () => {
   const { useEditorSessionRegistry } =
     await import("../publishing/ui/editor/editor-session-provider");
   const { useActiveHomeFeed } = await import("../home/active-home-feed");
+  const { useThreadProposalState } =
+    await import("../threads/thread-proposal-provider");
   return {
     T02pProductPreview: (props: T02pProductPreviewProps) => {
       previewMock(props);
@@ -45,6 +49,7 @@ vi.mock("../product-preview/t02p-product-preview", async () => {
         props.onHomeFeedChange?.(homeFeedReport.current);
       }
       feedMock(useActiveHomeFeed());
+      proposalMock(useThreadProposalState());
       // Whether the shell (and so the editor overlay) renders inside the
       // publishing runtime and the editor session registry.
       let inside = true;
@@ -70,6 +75,7 @@ beforeEach(() => {
   previewMock.mockReset();
   providersMock.mockReset();
   feedMock.mockReset();
+  proposalMock.mockReset();
   homeFeedReport.current = null;
 });
 
@@ -317,6 +323,54 @@ describe("ProductApplication active Home feed (#390 r2 D2)", () => {
     );
     expect(lastPreviewProps()).not.toHaveProperty("onHomeFeedChange");
     expect(feedMock).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe("ProductApplication Thread proposal (#390 r2 M-3)", () => {
+  it("holds one proposal above the dock entry in the author composition", () => {
+    for (const articleAuthoring of [true, false]) {
+      renderToStaticMarkup(
+        <ProductApplication
+          comments={{ signInHref: "/dev/community" }}
+          authorCommunity
+          articleAuthoring={articleAuthoring}
+          initialPlatform="pc"
+          states={states}
+        />,
+      );
+      // The navigation remounts the entry across the wide layout; the
+      // proposal lives above it, around the whole preview.
+      expect((lastPreviewProps().navigationAction as ReactElement).type).toBe(
+        articleAuthoring ? ArticleCreateEntry : CreateWorkAction,
+      );
+      expect(proposalMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          retrying: false,
+          submitting: false,
+          dirty: false,
+          notice: null,
+        }),
+      );
+    }
+  });
+
+  it("gives the clean preview and the comments-only composition none", () => {
+    renderToStaticMarkup(
+      <ProductApplication
+        comments={null}
+        initialPlatform="phone"
+        states={states}
+      />,
+    );
+    expect(proposalMock).toHaveBeenLastCalledWith(null);
+    renderToStaticMarkup(
+      <ProductApplication
+        comments={{ signInHref: "/login" }}
+        initialPlatform="phone"
+        states={states}
+      />,
+    );
+    expect(proposalMock).toHaveBeenLastCalledWith(null);
   });
 });
 

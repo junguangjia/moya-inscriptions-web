@@ -124,6 +124,7 @@ vi.mock("../../threads/thread-proposal-composer", async (importOriginal) => {
 
 import { ArticleRequestError } from "../../../lib/public-api/article-authoring-client";
 import { PublishingEntryProvider } from "../../publishing/publishing-entry";
+import { ThreadProposalProvider } from "../../threads/thread-proposal-provider";
 import { THREAD_PROPOSAL_ORPHAN_NOTICE } from "../../threads/use-thread-proposal";
 import { ArticleAvailability } from "./article-availability";
 import {
@@ -287,26 +288,57 @@ const frames = (() => {
 })();
 
 const roots: Root[] = [];
-const render = ({ articles = true }: { articles?: boolean } = {}) => {
+const render = ({
+  articles = true,
+  provider = false,
+}: {
+  articles?: boolean;
+  /** The application's ThreadProposalProvider above the entry. */
+  provider?: boolean;
+} = {}) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
+  let mount = 0;
   // A fresh element each time, so a render after a double changed is not
   // skipped as unchanged.
-  const tree = () => (
-    <PublishingEntryProvider>
-      <ArticleAvailability enabled={articles}>
-        <ArticleCreateEntry />
-      </ArticleAvailability>
-    </PublishingEntryProvider>
-  );
+  const tree = () => {
+    const entry = (
+      <PublishingEntryProvider>
+        <ArticleAvailability enabled={articles}>
+          <ArticleCreateEntry key={mount} />
+        </ArticleAvailability>
+      </PublishingEntryProvider>
+    );
+    return provider ? (
+      <ThreadProposalProvider>{entry}</ThreadProposalProvider>
+    ) : (
+      entry
+    );
+  };
+  const action = () => {
+    const found = container.querySelector<HTMLButtonElement>(
+      "[data-create-work-action]",
+    );
+    if (found === null) throw new Error("Missing create action");
+    return found;
+  };
   act(() => root.render(tree()));
-  const plus = container.querySelector<HTMLButtonElement>(
-    "[data-create-work-action]",
-  );
-  if (plus === null) throw new Error("Missing create action");
-  return { container, plus, rerender: () => act(() => root.render(tree())) };
+  return {
+    container,
+    plus: action(),
+    rerender: () => act(() => root.render(tree())),
+    /**
+     * The navigation remounts the entry (the PC rail and the phone dock are
+     * different trees); the result is the new action.
+     */
+    remount: () => {
+      mount += 1;
+      act(() => root.render(tree()));
+      return action();
+    },
+  };
 };
 
 const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
@@ -627,6 +659,57 @@ describe("the 讨论 menu on the phone layout", () => {
     }
   });
 
+  it("adds no history entry, so a system Back moves the shell and closes it", async () => {
+    // The shell's own entries: Home under 讨论.
+    window.history.replaceState({ screen: "home" }, "", "/");
+    window.history.pushState({ screen: "discussion" }, "", "/");
+    // The shell answers a history step by moving to that entry's destination.
+    const moves: PrimaryDestination[] = [];
+    const follow = (event: PopStateEvent) => {
+      const screen = (event.state as { screen?: PrimaryDestination } | null)
+        ?.screen;
+      if (screen === undefined) return;
+      moves.push(screen);
+      shell.activeDestination = screen;
+    };
+    window.addEventListener("popstate", follow);
+    try {
+      const { plus, rerender } = render();
+      const length = window.history.length;
+      act(() => plus.click());
+      expect(menu()).not.toBeNull();
+      expect(window.history.length).toBe(length);
+      expect(window.history.state).toEqual({ screen: "discussion" });
+
+      act(() => window.history.back());
+      await settleHistory();
+      rerender();
+      // The Back belonged to the shell, not to the menu (#390 r2 m-5).
+      expect(moves).toEqual(["home"]);
+      expect(window.history.state).toEqual({ screen: "home" });
+      expect(menu()).toBeNull();
+      expect(plus.getAttribute("aria-label")).toBe("发布内容");
+    } finally {
+      window.removeEventListener("popstate", follow);
+    }
+  });
+
+  it("is the same menu on 近闻, 话题 and 专题: the sub-feed is not a destination", () => {
+    // The sub-feed is the 讨论 screen's own state; a switch re-renders the
+    // entry under the same 讨论 destination.
+    const { plus, rerender } = render();
+    for (const feed of ["近闻", "话题", "专题"]) {
+      rerender();
+      expect(plus.getAttribute("aria-label"), feed).toBe("发起讨论");
+      expect(plus.getAttribute("aria-haspopup"), feed).toBe("menu");
+      act(() => plus.click());
+      expect(menu()?.getAttribute("aria-label"), feed).toBe("发起讨论");
+      expect(menuItems(), feed).toEqual(["提出话题", "写专题"]);
+      act(() => plus.click());
+      expect(menu(), feed).toBeNull();
+    }
+  });
+
   it("写专题 opens the new draft's editor over 讨论 with no profile step", async () => {
     const { plus } = openMenu();
     client.create.mockResolvedValueOnce(created());
@@ -693,8 +776,8 @@ describe("the 讨论 menu on the phone layout", () => {
     expect(second).not.toBe(first);
   });
 
-  it("points to the draft box when the shell refuses the editor", async () => {
-    openMenu();
+  it("points to the draft box when the shell refuses the editor, and gives the focus back to the action", async () => {
+    const { plus } = openMenu();
     client.create.mockResolvedValueOnce(created());
     shell.openEditor.mockReturnValueOnce(false);
     act(() => menuItem("写专题").click());
@@ -703,6 +786,56 @@ describe("the 讨论 menu on the phone layout", () => {
       ARTICLE_DRAFT_EDITOR_REFUSED_NOTICE,
     );
     expect(menu()).toBeNull();
+    frames.run();
+    expect(document.activeElement).toBe(plus);
+
+    // Not into a hidden dock.
+    act(() => plus.blur());
+    act(() => plus.click());
+    client.create.mockResolvedValueOnce(created());
+    shell.openEditor.mockReturnValueOnce(false);
+    act(() => menuItem("写专题").click());
+    await flushAnswer();
+    plus.parentElement!.setAttribute("aria-hidden", "true");
+    frames.run();
+    expect(document.activeElement).not.toBe(plus);
+  });
+
+  it("opens no editor when a Back moved the shell before the draft was created", async () => {
+    const { plus, rerender } = openMenu();
+    const pending = deferred<ArticleDraft>();
+    client.create.mockReturnValueOnce(pending.promise);
+    act(() => menuItem("写专题").click());
+    // A system Back moves the shell to Home while the item shows 正在创建….
+    shell.activeDestination = "home";
+    rerender();
+    expect(menu()).toBeNull();
+    pending.resolve(created());
+    await flushAnswer();
+    expect(shell.openEditor).not.toHaveBeenCalled();
+    expect(shell.openProfile).not.toHaveBeenCalled();
+    expect(author.notify).toHaveBeenCalledExactlyOnceWith(
+      ARTICLE_DRAFT_ORPHAN_NOTICE,
+    );
+
+    // Back on 讨论 by the time the answer comes: the editor opens over 讨论.
+    shell.activeDestination = "discussion";
+    rerender();
+    act(() => plus.click());
+    const again = deferred<ArticleDraft>();
+    client.create.mockReturnValueOnce(again.promise);
+    act(() => menuItem("写专题").click());
+    shell.activeDestination = "home";
+    rerender();
+    shell.activeDestination = "discussion";
+    rerender();
+    again.resolve(created());
+    await flushAnswer();
+    expect(shell.openEditor).toHaveBeenCalledExactlyOnceWith(
+      { type: "article-draft", id: ARTICLE_ID },
+      plus,
+    );
+    expect(author.notify).toHaveBeenCalledOnce();
   });
 
   it("says where the draft is when the dock left before the answer", async () => {
@@ -901,6 +1034,68 @@ describe("提出话题 from the dock", () => {
       )!.value,
     ).toBe("");
   });
+
+  it("keeps an unconfirmed proposal and its request through a remount of the entry under the provider", async () => {
+    composer.real = true;
+    // A desktop window on the PC rail.
+    shell.platform = "pc";
+    const entry = render({ provider: true });
+    act(() => entry.plus.click());
+    act(() => choice("提出话题").click());
+    const composerDialog = () =>
+      document.querySelector<HTMLDialogElement>(
+        'dialog[aria-label="提出话题"]',
+      );
+    const title = () =>
+      composerDialog()!.querySelector<HTMLInputElement>(
+        '[data-thread-proposal-input="title"]',
+      )!;
+    const submit = () =>
+      composerDialog()!.querySelector<HTMLButtonElement>(
+        "[data-thread-proposal-submit]",
+      )!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(title(), "临帖");
+      title().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    client.propose.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await act(async () => {
+      submit().click();
+    });
+    expect(submit().textContent).toBe("重试确认发布");
+
+    // The window narrows below the wide layout: the rail becomes the phone
+    // dock, which remounts the entry, and the composer goes with it.
+    shell.platform = "tablet";
+    vi.stubGlobal("innerWidth", 850);
+    const plus = entry.remount();
+    await settleHistory();
+    expect(composerDialog()).toBeNull();
+    expect(plus.getAttribute("aria-haspopup")).toBe("menu");
+
+    act(() => plus.click());
+    act(() => menuItem("提出话题").click());
+    expect(title().value).toBe("临帖");
+    expect(title().readOnly).toBe(true);
+    expect(submit().textContent).toBe("重试确认发布");
+
+    client.propose.mockResolvedValueOnce(thread("临帖"));
+    await act(async () => {
+      submit().click();
+    });
+    await settleHistory();
+    const [first, second] = client.propose.mock.calls.map(
+      ([command]) => command.requestId,
+    );
+    expect(second).toBe(first);
+    expect(composerDialog()).toBeNull();
+    frames.run();
+    expect(shell.openTopic).toHaveBeenCalledExactlyOnceWith(THREAD_ID, plus, 0);
+    expect(author.notify).not.toHaveBeenCalled();
+  });
 });
 
 describe("the desktop 发起讨论 dialog", () => {
@@ -956,6 +1151,24 @@ describe("the desktop 发起讨论 dialog", () => {
     expect(shell.openProfile).not.toHaveBeenCalled();
     expect(author.cache.set).not.toHaveBeenCalled();
     expect(document.querySelector("dialog")).toBeNull();
+  });
+
+  it("opens no editor when the browser Back moved the shell while 写专题 was creating", async () => {
+    const { plus, rerender } = render();
+    act(() => plus.click());
+    const pending = deferred<ArticleDraft>();
+    client.create.mockReturnValueOnce(pending.promise);
+    act(() => choice("写专题").click());
+    shell.activeDestination = "home";
+    rerender();
+    expect(document.querySelector("dialog")).toBeNull();
+    pending.resolve(created());
+    await flushAnswer();
+    expect(shell.openEditor).not.toHaveBeenCalled();
+    expect(shell.openProfile).not.toHaveBeenCalled();
+    expect(author.notify).toHaveBeenCalledExactlyOnceWith(
+      ARTICLE_DRAFT_ORPHAN_NOTICE,
+    );
   });
 
   it("keeps Home's 发布内容 dialog with 专题文章 through the profile", async () => {

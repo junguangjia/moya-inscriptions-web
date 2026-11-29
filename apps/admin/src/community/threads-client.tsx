@@ -42,9 +42,11 @@ const proposerName = (proposer: OperatorThreadProposer) =>
  */
 const ProposerLine = ({
   proposer,
+  disabled,
   onFilter,
 }: {
   readonly proposer: OperatorThreadProposer;
+  readonly disabled: boolean;
   readonly onFilter: (proposer: OperatorThreadProposer) => void;
 }) => (
   <p className={styles.mono} data-thread-proposer={proposer.id}>
@@ -53,6 +55,7 @@ const ProposerLine = ({
       type="button"
       className={styles.rowLink}
       title="只看此账号发起的话题"
+      disabled={disabled}
       onClick={() => onFilter(proposer)}
     >
       {proposerName(proposer)}
@@ -69,6 +72,12 @@ interface ThreadsQuery {
   /** The proposer this list is narrowed to, with the name shown on its chip. */
   readonly proposer: { readonly id: string; readonly name: string } | null;
 }
+
+/** A fresh page lists every Thread from the first page. */
+const initialQuery: ThreadsQuery = { page: 1, origin: "all", proposer: null };
+
+const isNarrowed = (query: ThreadsQuery) =>
+  query.origin !== "all" || query.proposer !== null;
 
 const splitTags = (value: string): string[] =>
   [
@@ -92,7 +101,12 @@ const splitTags = (value: string): string[] =>
  * proposed Thread withdraws it.
  */
 export const ThreadsClient = () => {
-  const [page, setPage] = useState<OperatorThreadPage | null>(null);
+  // The answer on screen and the query it answers. The heading, the empty
+  // text and the pager describe it, never a read in flight or one that failed.
+  const [shown, setShown] = useState<{
+    readonly query: ThreadsQuery;
+    readonly page: OperatorThreadPage;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -100,27 +114,30 @@ export const ThreadsClient = () => {
   const [draft, setDraft] = useState({ title: "", description: "", tags: "" });
   const [editing, setEditing] = useState<OperatorThread | null>(null);
   const [edit, setEdit] = useState({ title: "", description: "", tags: "" });
-  const [query, setQuery] = useState<ThreadsQuery>({
-    page: 1,
-    origin: "all",
-    proposer: null,
-  });
+  // The filters and page the operator chose, as the controls show them.
+  const [query, setQuery] = useState<ThreadsQuery>(initialQuery);
+  // The same query for reads. The reload after a write reads it here, so it
+  // repeats the query chosen last, never the one of the render it began in.
+  const latest = useRef<ThreadsQuery>(initialQuery);
   // Only the latest read may answer, so a slow earlier page never replaces it.
   const sequence = useRef(0);
+  // Where focus goes when the control that held it leaves with its filter.
+  const originSelect = useRef<HTMLSelectElement>(null);
 
   const load = useCallback(async () => {
+    const asked = latest.current;
     const current = (sequence.current += 1);
     setLoading(true);
     try {
       const result = await call<OperatorThreadPage>("read-threads", {
-        page: query.page,
+        page: asked.page,
         pageSize: PAGE_SIZE,
         includeHidden: true,
-        ...(query.origin === "all" ? {} : { origin: query.origin }),
-        ...(query.proposer === null ? {} : { proposerId: query.proposer.id }),
+        ...(asked.origin === "all" ? {} : { origin: asked.origin }),
+        ...(asked.proposer === null ? {} : { proposerId: asked.proposer.id }),
       });
       if (current !== sequence.current) return;
-      setPage(result);
+      setShown({ query: asked, page: result });
       setError(null);
     } catch (failure) {
       if (current !== sequence.current) return;
@@ -128,10 +145,18 @@ export const ThreadsClient = () => {
     } finally {
       if (current === sequence.current) setLoading(false);
     }
-  }, [query]);
+  }, []);
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [query, load]);
+
+  /** Every filter and page change goes through here, so reads see it. */
+  const choose = (next: ThreadsQuery) => {
+    latest.current = next;
+    setQuery(next);
+  };
+  const page = shown?.page ?? null;
+  const listed = shown?.query ?? query;
 
   const run = async (label: string, action: () => Promise<unknown>) => {
     if (busy) return;
@@ -256,19 +281,19 @@ export const ThreadsClient = () => {
         aria-labelledby="threads-list-heading"
       >
         <h2 id="threads-list-heading" className={styles.sectionTitle}>
-          {query.origin === "all" && query.proposer === null
-            ? "全部话题"
-            : "筛选结果"}
+          {isNarrowed(listed) ? "筛选结果" : "全部话题"}
           {page ? `（${page.total}）` : ""}
         </h2>
         <div className={styles.filters} data-threads-filters="">
           <label>
             来源
             <select
+              ref={originSelect}
               value={query.origin}
               data-threads-origin=""
+              disabled={busy}
               onChange={(event) =>
-                setQuery({
+                choose({
                   ...query,
                   origin: event.currentTarget.value as Origin,
                   page: 1,
@@ -291,7 +316,12 @@ export const ThreadsClient = () => {
               <span className={styles.mono}>{query.proposer.name}</span>{" "}
               <button
                 className={styles.rowLink}
-                onClick={() => setQuery({ ...query, proposer: null, page: 1 })}
+                disabled={busy}
+                onClick={() => {
+                  choose({ ...query, proposer: null, page: 1 });
+                  // This button leaves with the chip; keep focus in the filters.
+                  originSelect.current?.focus();
+                }}
                 type="button"
               >
                 清除
@@ -305,11 +335,7 @@ export const ThreadsClient = () => {
           </p>
         )}
         {page && page.items.length === 0 && (
-          <p>
-            {query.origin === "all" && query.proposer === null
-              ? "尚无话题。"
-              : "没有符合条件的话题。"}
-          </p>
+          <p>{isNarrowed(listed) ? "没有符合条件的话题。" : "尚无话题。"}</p>
         )}
         <ul className={styles.links} data-threads-list="" aria-busy={loading}>
           {page?.items.map((thread) => (
@@ -396,8 +422,9 @@ export const ThreadsClient = () => {
                   {thread.proposer && (
                     <ProposerLine
                       proposer={thread.proposer}
+                      disabled={busy}
                       onFilter={(proposer) =>
-                        setQuery({
+                        choose({
                           ...query,
                           proposer: {
                             id: proposer.id,
@@ -478,26 +505,38 @@ export const ThreadsClient = () => {
             </li>
           ))}
         </ul>
-        {page === null ? null : (
+        {shown === null ? null : (
           <div className={styles.pager} data-threads-pager="">
-            <span>
-              共 {page.total} 项 · 第 {page.total === 0 ? 0 : page.page} /{" "}
-              {Math.ceil(page.total / page.pageSize)} 页
+            {/* Announces the new count after a filter or page change. */}
+            <span aria-live="polite">
+              共 {shown.page.total} 项 · 第{" "}
+              {shown.page.total === 0 ? 0 : shown.page.page} /{" "}
+              {Math.ceil(shown.page.total / shown.page.pageSize)} 页
             </span>
+            {/* Both steps start from the list on screen, its filters and
+                page, so a failed read never makes the next tap skip a page. */}
             <div className={styles.actions}>
               <button
                 type="button"
                 className={styles.actionButton}
-                disabled={loading || page.page <= 1}
-                onClick={() => setQuery({ ...query, page: query.page - 1 })}
+                disabled={busy || loading || shown.page.page <= 1}
+                onClick={() =>
+                  choose({ ...shown.query, page: shown.page.page - 1 })
+                }
               >
                 上一页
               </button>
               <button
                 type="button"
                 className={styles.actionButton}
-                disabled={loading || page.page * page.pageSize >= page.total}
-                onClick={() => setQuery({ ...query, page: query.page + 1 })}
+                disabled={
+                  busy ||
+                  loading ||
+                  shown.page.page * shown.page.pageSize >= shown.page.total
+                }
+                onClick={() =>
+                  choose({ ...shown.query, page: shown.page.page + 1 })
+                }
               >
                 下一页
               </button>

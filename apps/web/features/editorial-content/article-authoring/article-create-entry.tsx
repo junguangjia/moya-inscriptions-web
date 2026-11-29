@@ -11,6 +11,7 @@ import { usePublishingEntry } from "../../publishing/publishing-entry";
 import { EditorDialog } from "../../publishing/ui/editor/editor-dialog";
 import { useEditorLayout } from "../../publishing/ui/editor/editor-layout";
 import { ThreadProposalComposer } from "../../threads/thread-proposal-composer";
+import { useThreadProposalState } from "../../threads/thread-proposal-provider";
 import {
   THREAD_PROPOSAL_ORPHAN_NOTICE,
   useThreadProposal,
@@ -23,6 +24,7 @@ import {
 } from "./use-article-draft-creation";
 
 import type { CreateActionMenuItem } from "../../publishing/create-action-menu";
+import type { ThreadProposal } from "../../threads/use-thread-proposal";
 
 /** The dock action's name on 讨论, and its menu's and dialog's. */
 export const DISCUSSION_CREATE_LABEL = "发起讨论";
@@ -64,23 +66,49 @@ const canTakeFocus = (element: HTMLElement | null): element is HTMLElement =>
  *   layout a floating menu offers 提出话题 · 写专题; on the desktop layout the
  *   发起讨论 dialog offers the same. 写专题 creates an empty 专题文章 draft and
  *   opens its editor over 讨论 with no profile step, so Back returns to 讨论.
- *   提出话题 opens the composer, and a published Thread opens on 讨论.
+ *   提出话题 opens the composer, and a published Thread opens on 讨论. If the
+ *   shell left 讨论 while the draft was created (a system or browser Back),
+ *   no editor opens and a notice says the draft is in the draft box.
  *
- * This component owns the Thread proposal, as it owns the article draft
- * creation, and passes it to the composer: a proposal whose outcome is
- * unknown outlives the composer, and reopening it shows the locked text and
- * 重试确认发布 (#390 r2 M-3). With articles off it is the plain 发布作品 ＋.
+ * The Thread proposal is passed to the composer, so a proposal whose outcome
+ * is unknown outlives the composer, and reopening it shows the locked text and
+ * 重试确认发布 (#390 r2 M-3). It comes from `ThreadProposalProvider` when the
+ * application has one, so it also outlives this entry, which the navigation
+ * remounts when a desktop window crosses the wide-layout width; elsewhere the
+ * entry owns it, as it owns the article draft creation. With articles off it
+ * is the plain 发布作品 ＋.
  */
 export const ArticleCreateEntry = () => {
+  const shared = useThreadProposalState();
+  return shared === null ? (
+    <LocalProposalEntry />
+  ) : (
+    <DockCreateEntry proposal={shared} />
+  );
+};
+
+/** No provider above (other compositions, tests): the entry owns it. */
+const LocalProposalEntry = () => {
+  const proposal = useThreadProposal();
+  return <DockCreateEntry proposal={proposal} />;
+};
+
+const DockCreateEntry = ({
+  proposal,
+}: {
+  readonly proposal: ThreadProposal;
+}) => {
   const author = useAuthors();
   const shell = useProductShell();
   const work = usePublishingEntry();
   const articleEnabled = useArticleAvailability();
   const layout = useEditorLayout();
   const article = useArticleDraftCreation();
-  const proposal = useThreadProposal();
   const homeTimeline = useHomeTimelineActive();
   const opener = useRef<HTMLElement | null>(null);
+  // The live destination, for an answer that outlives the render that asked.
+  const destination = useRef(shell.activeDestination);
+  destination.current = shell.activeDestination;
   const [choice, setChoice] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
@@ -151,12 +179,23 @@ export const ArticleCreateEntry = () => {
     setMenuOpen(false);
     setChoice(false);
     const button = opener.current;
-    if (button === null || !button.isConnected) {
+    // The editor opens only over 讨论: a Back that moved the shell while the
+    // draft was created leaves it in the draft box, as a dock that left does.
+    if (
+      button === null ||
+      !button.isConnected ||
+      destination.current !== "discussion"
+    ) {
       author.notify(ARTICLE_DRAFT_ORPHAN_NOTICE);
       return;
     }
-    if (!shell.openEditor({ type: "article-draft", id }, button))
+    if (!shell.openEditor({ type: "article-draft", id }, button)) {
       author.notify(ARTICLE_DRAFT_EDITOR_REFUSED_NOTICE);
+      // The item that held the focus left with the menu: back to the action.
+      nextFrame(() => {
+        if (canTakeFocus(button)) button.focus({ preventScroll: true });
+      });
+    }
   };
 
   const openComposer = () => {

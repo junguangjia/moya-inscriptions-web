@@ -19,7 +19,10 @@ import {
   PostgresWorkPublishingAdapter,
   runCommunityMigrations,
 } from "@moya/community-postgres";
-import { operatorThreadPageSchema } from "@moya/contracts/internal/community-operator";
+import {
+  operatorThreadPageSchema,
+  operatorThreadSchema,
+} from "@moya/contracts/internal/community-operator";
 import {
   threadSummarySchema,
   workPageSchema,
@@ -33,6 +36,7 @@ import {
 } from "./synthetic-test-database.js";
 
 import type { ProposeThreadCommand, ThreadId } from "@moya/contracts";
+import type { UpdateThreadCommand } from "@moya/contracts/internal/community-operator";
 
 /*
  * contextual-publish-entry-v1 (Issue #390 r2, amendment 2026-11-29): Threads a
@@ -41,8 +45,9 @@ import type { ProposeThreadCommand, ThreadId } from "@moya/contracts";
  * runtime grants and no other suite meets its rows: the proposal command with
  * its receipt, audit row and refusals, the database guard and label check,
  * public reads, a post joining the Thread, operator withdrawal and its limit
- * under a report decision, the proposer's account deletion, the operator
- * origin and proposer filters, and the grants. Each case creates the users and
+ * under a report decision, the proposer's account deletion and suspension,
+ * operator edits and closing, the operator origin and proposer filters, and
+ * the grants. Each case creates the users and
  * Threads it reads, so it passes alone; the database is created empty and
  * dropped afterwards. Content is synthetic.
  */
@@ -216,12 +221,19 @@ const operatorRow = async (id: string) =>
   operatorThreadPageSchema.parse(
     await threads().operatorListThreads({ ...operatorAll, id }),
   ).items[0];
-const hide = async (id: string, hidden: boolean) =>
+/** An operator `update-thread` at the Thread's current version. */
+const edit = async (
+  id: string,
+  change: Omit<UpdateThreadCommand, "requestId" | "expectedVersion">,
+) =>
   threads().operatorUpdateThread("owner", id, {
     requestId: randomUUID(),
     expectedVersion: (await stored(id))!.version,
-    hidden,
+    ...change,
   });
+const hide = (id: string, hidden: boolean) => edit(id, { hidden });
+const publicIds = async () =>
+  (await threads().listThreads(null, everything)).items.map(({ id }) => id);
 
 /** A ready legacy still owned by `owner`, so a submission needs no processing. */
 const readyItem = async (owner: string) => {
@@ -516,6 +528,107 @@ describe("withdrawing a member's Thread", () => {
       proposer: { id: proposer, displayName: "已注销用户", status: "deleted" },
     });
     expect((await stored(thread.id))!.proposer_id).toBe(proposer);
+  });
+
+  it("keeps the Thread and others' posts public while the proposer is suspended", async () => {
+    // The comment rule of 2026-09-11 section 5: a suspension hides nothing
+    // the account already started.
+    const proposer = await user();
+    const poster = await user("合成作者");
+    const thread = await propose(proposer);
+    const work = await post(poster, thread.id);
+    await setStatus(proposer, "suspended");
+    expect(await threads().readThread(thread.id, null)).toMatchObject({
+      id: thread.id,
+      title: thread.title,
+      description: thread.description,
+      status: "open",
+      postCount: 1,
+    });
+    expect(await publicIds()).toContain(thread.id);
+    expect(
+      (await threads().listThreadPosts(thread.id, null, postsQuery)).items.map(
+        ({ id }) => id,
+      ),
+    ).toEqual([work]);
+    expect(await operatorRow(thread.id)).toMatchObject({
+      hidden: false,
+      proposer: { id: proposer, status: "suspended" },
+    });
+  });
+});
+
+describe("an operator editing a member's Thread", () => {
+  it("applies title, description, tags and position as on an operator Thread, and public reads follow", async () => {
+    const proposer = await user();
+    const untouched = await propose(proposer);
+    const thread = await propose(proposer);
+    const change = {
+      title: "运营改定的话题",
+      description: "合成说明：运营方补充的范围。",
+      tags: ["访碑", "拓片"],
+      position: -1,
+    };
+    expect(operatorThreadSchema.parse(await edit(thread.id, change))).toEqual(
+      expect.objectContaining({
+        ...change,
+        id: thread.id,
+        status: "open",
+        hidden: false,
+        createdBy: "user",
+        proposer: expect.objectContaining({ id: proposer, status: "active" }),
+      }),
+    );
+    expect(await stored(thread.id)).toMatchObject({
+      ...change,
+      created_by: "user",
+      proposer_id: proposer,
+    });
+    expect(await threads().readThread(thread.id, null)).toMatchObject({
+      id: thread.id,
+      title: change.title,
+      description: change.description,
+      tags: change.tags,
+      status: "open",
+    });
+    // Position orders Threads of equal heat and activity; neither has a post.
+    const ids = await publicIds();
+    expect(ids).toContain(untouched.id);
+    expect(ids.indexOf(thread.id)).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf(thread.id)).toBeLessThan(ids.indexOf(untouched.id));
+  });
+
+  it("keeps a closed member's Thread and its posts readable and refuses a new post", async () => {
+    const proposer = await user();
+    const poster = await user("合成作者");
+    const thread = await propose(proposer);
+    const work = await post(poster, thread.id);
+    expect(
+      operatorThreadSchema.parse(await edit(thread.id, { status: "closed" })),
+    ).toMatchObject({
+      status: "closed",
+      hidden: false,
+      proposer: { id: proposer },
+    });
+    expect(await threads().readThread(thread.id, null)).toMatchObject({
+      id: thread.id,
+      status: "closed",
+      postCount: 1,
+    });
+    expect(await publicIds()).toContain(thread.id);
+    // The submission's commit-time Thread check refuses it; no Work is made.
+    expect(await outcome(post(poster, thread.id))).toBe("thread_unavailable");
+    expect(
+      await countOf(
+        "SELECT count(*) AS total FROM community.works WHERE author_id=$1",
+        [poster],
+      ),
+    ).toBe(1);
+    expect(
+      (await threads().listThreadPosts(thread.id, null, postsQuery)).items.map(
+        ({ id }) => id,
+      ),
+    ).toEqual([work]);
   });
 });
 

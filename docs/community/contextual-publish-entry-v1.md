@@ -5,22 +5,23 @@ Task: `contextual-publish-entry-v1`, Issue
 `origin/main` `18a28f8a`. The dock **+** follows the page: on Home's 时间轴 tab
 it starts a post for a timeline entry, and on 讨论 it becomes a speech bubble
 that offers 提出话题 (a signed-in user proposes a Thread) and 写专题. Delivery
-stops at an independently reviewed Draft PR, Owner device acceptance, the
-Owner's signature of the
+stops at an independently reviewed Draft PR; Owner device acceptance, where the
+Owner is asked to confirm the frozen Behavior Matrix; the Owner's signature of
+the
 [2026-11-29 amendment](../governance/amendments/2026-11-29-user-proposed-threads.md),
 approval of section 9 of the
 [2026-11-07 amendment](../governance/amendments/2026-11-07-timeline-posts.md)
-and the Owner's confirmation of the policy wording, then a pinned merge. The
-Production release is a separate Owner gate.
+and confirmation of the policy wording; then a pinned merge. Each of these Owner
+steps is pending. The Production release is a separate Owner gate.
 
-The frozen Behavior Matrix is in Issue #390 r2 and wins over tests and code.
-This record states the decisions, what a user sees, the interface, the operator
-side and the release.
+The Behavior Matrix frozen in Issue #390 r2 wins over tests and code; the
+Owner's confirmation of it is pending (see Decisions). This record states the
+decisions, what a user sees, the interface, the operator side and the release.
 
 ## Decisions
 
-The Owner's decisions of 2026-11-29 (quoted verbatim in section 1 of the
-2026-11-29 amendment):
+The Owner's decisions of 2026-11-29, given in two rounds of questions (quoted
+verbatim in section 1 of the 2026-11-29 amendment):
 
 - **D1 提出话题.** 「新建话题，立即显示可撤回」: a signed-in user creates a real
   Thread, visible at once with no review; operators withdraw it in Admin or
@@ -36,14 +37,26 @@ The Owner's decisions of 2026-11-29 (quoted verbatim in section 1 of the
 - **R7 policy.** 「保留话题，两处都加一句」: a proposer's Threads stay after
   account deletion; the policy's 「注销后的数据」 and the deletion screen each
   gain a sentence, and the policy's list of what AI tools read
-  gains 「话题的标题和说明」. The Owner confirms the wording in the PR. The
-  registration agreement version rises and users are notified at the release.
+  gains 「话题的标题和说明」. The branch carries the agent's draft wording; the
+  Owner's confirmation of it in the PR is pending. The registration agreement
+  version rises and users are notified at the release.
 - **R1 frequency.** 「暂不设上限」: no frequency limit in r2; the Owner may add
   one later.
-- **R0.** Issue #390 r2 froze the Behavior Matrix and these decisions before any
-  code was written.
 
-Implementer decisions, reported to the Owner and not asked:
+Issue #390 r2 froze the scope and the Behavior Matrix from these decisions
+before any code was written. The writer froze them; the Owner was not asked to
+approve the frozen Behavior Matrix before implementation began, as Constitution
+section 7 requires (see Recorded deviations). What the Owner is asked for, all
+pending:
+
+- at device acceptance, confirmation of the whole frozen Behavior Matrix,
+  together with the implementer decisions below (Issue #390 r2, change note 7);
+- at the merge of this task's PR, the signature of the 2026-11-29 amendment,
+  approval of section 9 of the 2026-11-07 amendment and confirmation of the
+  policy wording (Issue #390 r2, delivery stop 4).
+
+Implementer decisions, reported to the Owner and not asked; the Owner confirms
+them with the Behavior Matrix:
 
 | ID  | Decision                                                                                                                                                                                         |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -124,8 +137,10 @@ layouts: 标题 (required, at most 120) and 说明 (optional, at most 2,000),
 counters from 80 %, the
 hint 「发布后立即公开，不显示发起人；暂不能自行修改或撤回。」 and 发布. Back,
 Escape or 返回 with typed text asks before discarding. It cannot be closed while
-publishing, and it saves no draft. The proposal belongs to the dock entry, not
-the dialog, so an unknown outcome survives closing it: the text stays read-only
+publishing, and it saves no draft. The proposal is held above the dock entry
+(`ThreadProposalProvider` in the author composition), not by the dialog, so an
+unknown outcome survives both closing it and the dock entry's remount when a
+desktop window crosses the wide-layout width: the text stays read-only
 with 重试确认发布, and only an explicit 放弃, after a confirm saying the topic
 may already be published, drops it. On success the composer closes, the new
 Thread opens on 讨论 and the 话题 list re-reads its first page.
@@ -317,6 +332,21 @@ The same list as section 5 of the amendment:
 
 ## Recorded deviations
 
+- The writer froze the Behavior Matrix in Issue #390 r2 from the Owner's
+  decisions above, and implementation began without the Owner's approval of that
+  matrix (Constitution section 7). The Owner is asked to confirm it, with the
+  implementer decisions R2–R15, at device acceptance and before signing; until
+  then the matrix stands as the writer's freeze.
+- `tests/unit/contracts/admin-mcp.test.ts` was outside the Approved module scope
+  of Issue #390 r2 as first frozen. It changes only its sha256 pin of
+  `apps/web/app/policies/content.ts`, with a comment naming the reason; the
+  policy edit the Owner decided (R7) requires it. After review the Issue added
+  it to the allowed paths (r2 change note 7). If the Owner changes the policy
+  wording, the pin moves with it.
+- `apps/web/features/home/home-screen.integration.test.tsx` tests the
+  out-of-scope `home-screen.tsx`; it is in scope only through the Issue's clause
+  for unit tests in the same directory as a listed file
+  (`active-home-feed.tsx`).
 - The task text's "public pages use `packages/data-access`" names no existing
   package; the enforced equivalent is `apps/web/lib/public-api`, fenced by
   `tests/unit/architecture/dependency-boundaries.test.ts`.

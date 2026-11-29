@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { AuthorDialog } from "../authors/author-dialog";
 import styles from "./thread-proposal.module.css";
 
 import type { ThreadSummary } from "@moya/contracts";
+import type { RefObject } from "react";
 import type {
   ThreadProposal,
   ThreadProposalField,
@@ -27,15 +28,22 @@ const COUNTER_FROM = 0.8;
  * both layouts, the 编辑资料 idiom, with its own history step, a discard guard
  * for typed text and no saved draft.
  *
- * The proposal is the caller's (`useThreadProposal`, owned by the dock entry),
- * so a proposal whose outcome is unknown survives this dialog: while it is
- * retrying the text is read-only, Back, Escape and 返回 do nothing, and only an
+ * The proposal is the caller's (`useThreadProposal`, held by
+ * `ThreadProposalProvider` and passed in by the dock entry), so a proposal
+ * whose outcome is unknown survives this dialog: while it is retrying the text
+ * is read-only, Back, Escape and 返回 do nothing, and only an
  * explicit 放弃 (after a confirm that says the Thread may already be public)
  * drops it. While a proposal is in flight nothing closes the dialog.
  *
  * `onCreated` runs after the dialog's own history step is gone, so the caller
  * can open the new Thread on the page underneath; `onClose` runs for every
  * other close.
+ *
+ * 标题 takes the initial focus. `autoFocus` cannot do it here: React focuses
+ * an autoFocus field while the dialog is still closed, and `showModal()` then
+ * moves focus to the first focusable control, 返回. The composer's own effect
+ * runs after its child dialog's `showModal()` effect, so it focuses 标题
+ * last.
  */
 export const ThreadProposalComposer = ({
   proposal,
@@ -48,8 +56,12 @@ export const ThreadProposalComposer = ({
 }) => {
   const [created, setCreated] = useState<ThreadSummary | null>(null);
   const [abandoned, setAbandoned] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
   const { attach } = proposal;
   useEffect(() => attach(), [attach]);
+  useEffect(() => {
+    titleRef.current?.focus({ preventScroll: true });
+  }, []);
   const closing = created !== null || abandoned;
   const locked = proposal.submitting || proposal.retrying;
   const sendable =
@@ -90,6 +102,7 @@ export const ThreadProposalComposer = ({
           name="title"
           label="标题"
           field={proposal.title}
+          inputRef={titleRef}
           readOnly={locked}
           onChange={proposal.setTitle}
         />
@@ -147,6 +160,7 @@ const ProposalField = ({
   label,
   optional = false,
   field,
+  inputRef,
   readOnly,
   onChange,
 }: {
@@ -154,9 +168,13 @@ const ProposalField = ({
   readonly label: string;
   readonly optional?: boolean;
   readonly field: ThreadProposalField;
+  /** The 标题 input; 说明 takes none. */
+  readonly inputRef?: RefObject<HTMLInputElement | null>;
   readonly readOnly: boolean;
   readonly onChange: (value: string) => void;
 }) => {
+  /** Set by compositionend until the end of that task (see the 标题 Enter). */
+  const compositionJustEnded = useRef(false);
   const id = useId();
   const counterId = useId();
   const messageId = useId();
@@ -202,17 +220,32 @@ const ProposalField = ({
       ) : (
         <input
           {...common}
+          ref={inputRef}
           type="text"
           autoComplete="off"
-          autoFocus
           enterKeyHint="next"
           aria-required="true"
           onChange={(event) => onChange(event.currentTarget.value)}
+          onCompositionEnd={() => {
+            compositionJustEnded.current = true;
+            setTimeout(() => {
+              compositionJustEnded.current = false;
+            }, 0);
+          }}
           onKeyDown={(event) => {
-            // 下一项, never an implicit 发布: Enter moves on to 说明. An IME
-            // composition keeps its own Enter.
-            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            // 下一项, never an implicit 发布: Enter moves on to 说明.
+            if (event.key !== "Enter") return;
+            // An IME keeps the Enter that commits its text. Chrome and Firefox
+            // send it while composing, and it is left alone. WebKit sends it
+            // just after compositionend (keyCode 229, isComposing false): it
+            // is cancelled so it never submits, and focus stays in 标题.
+            if (event.nativeEvent.isComposing) return;
             event.preventDefault();
+            if (
+              event.nativeEvent.keyCode === 229 ||
+              compositionJustEnded.current
+            )
+              return;
             event.currentTarget.form
               ?.querySelector<HTMLElement>(
                 '[data-thread-proposal-input="description"]',

@@ -144,11 +144,27 @@ const settleHistory = async () => {
     });
 };
 
+/** A key press on 标题; true when nothing cancelled it. */
+const pressEnter = (init: KeyboardEventInit = {}) =>
+  field("title").dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    }),
+  );
+
 beforeEach(() => {
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
     configurable: true,
+    // As a browser's dialog focusing steps do with no autofocus attribute:
+    // the first focusable control, here the header's 返回, takes the focus.
     value: vi.fn(function (this: HTMLDialogElement) {
       this.open = true;
+      this.querySelector<HTMLElement>(
+        "button:not(:disabled), input, textarea",
+      )?.focus();
     }),
   });
   Object.defineProperty(HTMLDialogElement.prototype, "close", {
@@ -389,6 +405,67 @@ describe("ThreadProposalComposer", () => {
     type("description", "说明\t缩进");
     expect(field("description").getAttribute("aria-invalid")).toBe("true");
     expect(submit().disabled).toBe(true);
+  });
+
+  it("puts the first focus on 标题, not on the dialog's 返回", () => {
+    render();
+    expect(HTMLDialogElement.prototype.showModal).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(field("title"));
+    expect(field("title").hasAttribute("autofocus")).toBe(false);
+  });
+
+  it("puts the first focus on the locked 标题 when it reopens to retry", async () => {
+    render();
+    type("title", "临帖打卡");
+    propose.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await click(submit());
+    setOpen(false);
+    await settleHistory();
+    setOpen(true);
+    expect(field("title").readOnly).toBe(true);
+    expect(document.activeElement).toBe(field("title"));
+  });
+
+  it("leaves the Enter that commits an IME composition in 标题", async () => {
+    render();
+    type("title", "临帖PDF");
+    act(() => field("title").focus());
+    // Chrome and Firefox: the Enter arrives while the composition is open.
+    let uncancelled = true;
+    await act(async () => {
+      uncancelled = pressEnter({ isComposing: true, keyCode: 229 });
+    });
+    expect(uncancelled).toBe(true);
+    expect(document.activeElement).toBe(field("title"));
+    // WebKit: the Enter arrives after compositionend, no longer composing.
+    await act(async () => {
+      uncancelled = pressEnter({ keyCode: 229 });
+    });
+    expect(uncancelled).toBe(false);
+    expect(document.activeElement).toBe(field("title"));
+    // The same, from a WebKit that does not report keyCode 229.
+    await act(async () => {
+      field("title").dispatchEvent(
+        new CompositionEvent("compositionstart", { bubbles: true }),
+      );
+      field("title").dispatchEvent(
+        new CompositionEvent("compositionend", { bubbles: true, data: "PDF" }),
+      );
+      uncancelled = pressEnter({ keyCode: 13 });
+    });
+    expect(uncancelled).toBe(false);
+    expect(document.activeElement).toBe(field("title"));
+    expect(propose).not.toHaveBeenCalled();
+    // The guard lasts only the task of that compositionend.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      uncancelled = pressEnter({ keyCode: 13 });
+    });
+    expect(uncancelled).toBe(false);
+    expect(document.activeElement).toBe(field("description"));
+    expect(propose).not.toHaveBeenCalled();
   });
 
   it("moves from 标题 to 说明 on Enter instead of publishing", async () => {

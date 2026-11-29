@@ -2,6 +2,7 @@
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -273,5 +274,223 @@ describe("Admin 话题管理 and proposed Threads", () => {
       (screen.getByRole("button", { name: "下一页" }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
+  });
+
+  it("steps from the page on screen after a page read fails", async () => {
+    let outage = true;
+    runtime.call.mockImplementation(
+      async (name: string, input: { page: number }) => {
+        if (name !== "read-threads")
+          throw new Error(`Unexpected test operation ${name}`);
+        if (input.page === 2 && outage) {
+          outage = false;
+          throw new Error("Synthetic outage");
+        }
+        return pageOf(
+          [thread(String(input.page), `Thread on page ${input.page}`)],
+          120,
+          input.page,
+        );
+      },
+    );
+    const { container } = render(createElement(ThreadsView, props));
+    await screen.findByText("Thread on page 1");
+    const next = () =>
+      screen.getByRole("button", { name: "下一页" }) as HTMLButtonElement;
+    fireEvent.click(next());
+    await screen.findByRole("alert");
+    // The rows, the heading and the pager still describe page 1.
+    expect(screen.getByText("Thread on page 1")).toBeTruthy();
+    expect(
+      container.querySelector("[data-threads-pager]")?.textContent,
+    ).toContain("第 1 / 3 页");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "全部话题（120）" }),
+    ).toBeTruthy();
+    await waitFor(() => expect(next().disabled).toBe(false));
+    fireEvent.click(next());
+    await screen.findByText("Thread on page 2");
+    // The retry asks for page 2 again; page 3 would skip page 2.
+    expect(readInputs().map((input) => input.page)).toEqual([1, 2, 2]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the heading on the list shown when a filtered read fails", async () => {
+    runtime.call.mockImplementation(
+      async (name: string, input: { origin?: string }) => {
+        if (name !== "read-threads")
+          throw new Error(`Unexpected test operation ${name}`);
+        if (input.origin === "user") throw new Error("Synthetic outage");
+        return pageOf([thread("1", "Some thread")], 120);
+      },
+    );
+    render(createElement(ThreadsView, props));
+    await screen.findByText("Some thread");
+    fireEvent.change(screen.getByLabelText("来源"), {
+      target: { value: "user" },
+    });
+    await screen.findByRole("alert");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "全部话题（120）" }),
+    ).toBeTruthy();
+  });
+
+  it("goes back to page 1 when 来源, a 发起人 or 清除 changes the filter on page 2", async () => {
+    runtime.call.mockImplementation(
+      async (name: string, input: { page: number }) => {
+        if (name !== "read-threads")
+          throw new Error(`Unexpected test operation ${name}`);
+        return pageOf(
+          [
+            thread(
+              String(input.page),
+              `Proposal on page ${input.page}`,
+              proposer(live, "active"),
+            ),
+          ],
+          120,
+          input.page,
+        );
+      },
+    );
+    render(createElement(ThreadsView, props));
+    await screen.findByText("Proposal on page 1");
+    const toPageTwo = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+      await screen.findByText("Proposal on page 2");
+      expect(readInputs().at(-1)?.page).toBe(2);
+    };
+    const origin = screen.getByLabelText("来源") as HTMLSelectElement;
+
+    await toPageTwo();
+    fireEvent.change(origin, { target: { value: "user" } });
+    await screen.findByText("Proposal on page 1");
+    expect(readInputs().at(-1)).toEqual({
+      page: 1,
+      pageSize: 50,
+      includeHidden: true,
+      origin: "user",
+    });
+
+    await toPageTwo();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Synthetic proposer（@live-proposer）",
+      }),
+    );
+    await screen.findByText("Proposal on page 1");
+    expect(readInputs().at(-1)).toEqual({
+      page: 1,
+      pageSize: 50,
+      includeHidden: true,
+      origin: "user",
+      proposerId: live,
+    });
+
+    await toPageTwo();
+    const clear = screen.getByRole("button", { name: "清除" });
+    clear.focus();
+    fireEvent.click(clear);
+    // The chip leaves with its 清除 button; focus stays in the filters.
+    expect(document.activeElement).toBe(origin);
+    await screen.findByText("Proposal on page 1");
+    expect(readInputs().at(-1)).toEqual({
+      page: 1,
+      pageSize: 50,
+      includeHidden: true,
+      origin: "user",
+    });
+    expect(document.activeElement).toBe(origin);
+  });
+
+  it("holds the filters and pager during a write, then reloads the page on screen", async () => {
+    let finishWrite: (thread: OperatorThread) => void = () => undefined;
+    runtime.call.mockImplementation(
+      async (name: string, input: { page: number }) => {
+        if (name === "update-thread")
+          return new Promise<OperatorThread>((resolve) => {
+            finishWrite = resolve;
+          });
+        if (name !== "read-threads")
+          throw new Error(`Unexpected test operation ${name}`);
+        return pageOf(
+          [
+            thread(
+              String(input.page),
+              `Proposal on page ${input.page}`,
+              proposer(live, "active"),
+            ),
+          ],
+          120,
+          input.page,
+        );
+      },
+    );
+    render(createElement(ThreadsView, props));
+    await screen.findByText("Proposal on page 1");
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await screen.findByText("Proposal on page 2");
+    fireEvent.click(screen.getByRole("button", { name: "隐藏" }));
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText("来源") as HTMLSelectElement).disabled,
+      ).toBe(true),
+    );
+    for (const name of [
+      "上一页",
+      "下一页",
+      "Synthetic proposer（@live-proposer）",
+    ])
+      expect(
+        (screen.getByRole("button", { name }) as HTMLButtonElement).disabled,
+      ).toBe(true);
+    finishWrite(thread("2", "Proposal on page 2", proposer(live, "active")));
+    await screen.findByText("隐藏话题已完成。");
+    await waitFor(() => expect(readInputs()).toHaveLength(3));
+    expect(readInputs()[2]).toEqual({
+      page: 2,
+      pageSize: 50,
+      includeHidden: true,
+    });
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText("来源") as HTMLSelectElement).disabled,
+      ).toBe(false),
+    );
+  });
+
+  it("never lets a slow earlier read replace a newer filter's answer", async () => {
+    const pending = new Map<string, (page: OperatorThreadPage) => void>();
+    runtime.call.mockImplementation(
+      async (name: string, input: { origin?: string }) => {
+        if (name !== "read-threads")
+          throw new Error(`Unexpected test operation ${name}`);
+        if (input.origin === undefined)
+          return pageOf([thread("1", "Every thread")]);
+        return new Promise<OperatorThreadPage>((resolve) => {
+          pending.set(input.origin!, resolve);
+        });
+      },
+    );
+    render(createElement(ThreadsView, props));
+    await screen.findByText("Every thread");
+    const origin = screen.getByLabelText("来源");
+    fireEvent.change(origin, { target: { value: "user" } });
+    await waitFor(() => expect(pending.has("user")).toBe(true));
+    fireEvent.change(origin, { target: { value: "operator" } });
+    await waitFor(() => expect(pending.has("operator")).toBe(true));
+    pending.get("operator")!(pageOf([thread("3", "Operator thread")]));
+    await screen.findByText("Operator thread");
+    await act(async () => {
+      pending.get("user")!(
+        pageOf([thread("2", "User thread", proposer(live, "active"))]),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByText("User thread")).toBeNull();
+    expect(screen.getByText("Operator thread")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "筛选结果（1）" }),
+    ).toBeTruthy();
   });
 });
