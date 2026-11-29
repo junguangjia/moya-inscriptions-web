@@ -1,6 +1,8 @@
 # ADR 0006：长期数据治理与 Runtime Source of Truth
 
-- 状态：Accepted
+- 状态：Accepted；XLSX/CSV 工作格式与导入部分已被取代（superseded）：P2-04 修正案（2026-09-07）退役了日常 XLSX/CSV 编辑，
+  [catalog-import 退役修正案](../governance/amendments/2026-11-29-catalog-import-retirement.md)
+  （2026-11-29）移除了导入协议与 importer。下文涉及 XLSX/CSV 的段落仅为历史记录。
 - Implementation status：Governance frozen；T05.3 HTTP enforcement implemented
 - 日期：2026-08-11
 - 范围：Catalog 长期数据治理、未来写入边界与 Public Read HTTP runtime

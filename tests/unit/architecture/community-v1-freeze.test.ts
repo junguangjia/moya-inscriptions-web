@@ -45,10 +45,9 @@ const walkFiles = async (
 };
 
 describe("Community V1 freeze (amendment 2026-09-11, section 9)", () => {
-  it("1. keeps the internal contracts subpaths at admin-mcp (amendment 2026-11-03), catalog-import, community-operator and editorial (2B)", async () => {
+  it("1. keeps the internal contracts subpaths at admin-mcp (amendment 2026-11-03), community-operator and editorial (2B); catalog-import retired (amendment 2026-11-29)", async () => {
     expect(await visibleEntries("packages/contracts/src/internal")).toEqual([
       "admin-mcp",
-      "catalog-import",
       "community-operator",
       "editorial",
     ]);

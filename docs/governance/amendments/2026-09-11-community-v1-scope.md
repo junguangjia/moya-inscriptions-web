@@ -38,8 +38,8 @@ real-device layout changes.
   `infra/production/nginx/yoyi.conf.template` proxies `/api/` to Payload and
   only `/api/catalog`, `/api/catalog/` and `/api/catalog-search` to Web.
 - `packages/contracts` exports `.`, `./types`, `./schemas`, `./json-schema`,
-  `./internal/catalog-import` and `./internal/editorial`; `ApiErrorCode` is
-  exactly
+  `./internal/catalog-import` (removed by the 2026-11-29 catalog-import
+  retirement amendment) and `./internal/editorial`; `ApiErrorCode` is exactly
   `INVALID_QUERY | ITEM_NOT_FOUND | SERVICE_UNAVAILABLE | INTERNAL_ERROR`.
   Migrations are append-only and `scripts/migrate.mjs` accepts exactly
   `MOYA_CONTENT_SOURCE=legacy | payload`.
@@ -439,14 +439,14 @@ changes a row updates those existing tests in the same PR. The guard pins
 nothing else: what each mission may add or change is bounded by sections 4 and
 8, and no mission changes a pinned value except the mission named in its row.
 
-| #   | Fact pinned today                                                                                                                                                                                      | Changed by                                                                                      |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| 1   | `packages/contracts/src/internal` holds exactly `admin-mcp`, `catalog-import`, `community-operator`, `editorial`                                                                                       | 2B (operator-boundary shapes, decision 4); 2026-11-03 Admin MCP amendment (`admin-mcp`)         |
-| 2   | `apiErrorCodeSchema` lists exactly the four existing codes                                                                                                                                             | 2A (`UNAUTHENTICATED`), 2B (`INVALID_INPUT`)                                                    |
-| 3   | The Backend router matches exactly `/health`, `/v1/catalog`, `/v1/catalog-search` and one `/v1/catalog/{catalogId}` regex; no comment/community/me/session token                                       | 2A (`/v1/me`, Development session lifecycle), 2B (comment, reply-pagination and operator paths) |
-| 4   | `services/api/src/modules` is exactly `catalog`                                                                                                                                                        | 2A (`community`)                                                                                |
-| 5   | `scripts/migrate.mjs` accepts only `legacy` / `payload` and contains no `community` or `APP_DATABASE_URL` token; `APP_DATABASE_URL` appears in no file under `apps`, `services`, `packages`, `scripts` | 2A                                                                                              |
-| 6   | Payload `users` role values are exactly `owner`, `automation`, `ai_operator`                                                                                                                           | 2026-11-03 Admin MCP amendment (`ai_operator`)                                                  |
+| #   | Fact pinned today                                                                                                                                                                                      | Changed by                                                                                                                                               |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `packages/contracts/src/internal` holds exactly `admin-mcp`, `community-operator`, `editorial`                                                                                                         | 2B (operator-boundary shapes, decision 4); 2026-11-03 Admin MCP amendment (`admin-mcp`); 2026-11-29 catalog-import retirement (`catalog-import` removed) |
+| 2   | `apiErrorCodeSchema` lists exactly the four existing codes                                                                                                                                             | 2A (`UNAUTHENTICATED`), 2B (`INVALID_INPUT`)                                                                                                             |
+| 3   | The Backend router matches exactly `/health`, `/v1/catalog`, `/v1/catalog-search` and one `/v1/catalog/{catalogId}` regex; no comment/community/me/session token                                       | 2A (`/v1/me`, Development session lifecycle), 2B (comment, reply-pagination and operator paths)                                                          |
+| 4   | `services/api/src/modules` is exactly `catalog`                                                                                                                                                        | 2A (`community`)                                                                                                                                         |
+| 5   | `scripts/migrate.mjs` accepts only `legacy` / `payload` and contains no `community` or `APP_DATABASE_URL` token; `APP_DATABASE_URL` appears in no file under `apps`, `services`, `packages`, `scripts` | 2A                                                                                                                                                       |
+| 6   | Payload `users` role values are exactly `owner`, `automation`, `ai_operator`                                                                                                                           | 2026-11-03 Admin MCP amendment (`ai_operator`)                                                                                                           |
 
 ## 10. Explicit non-goals
 

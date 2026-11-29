@@ -158,8 +158,8 @@ work needs.
   control and audit surfaces.
 - The transfer door `/api/mcp-transfer/*` and the local companion
   `artvenn-files`, in both directions, including local rendering of a draft
-  preview and local runs of the P5 and pilot CLIs against disposable or pilot
-  databases.
+  preview. (Local runs of the P5 and pilot CLIs were withdrawn by the 2026-11-29
+  catalog-import retirement amendment.)
 - One oneshot systemd timer that writes hourly aggregate traffic snapshots,
   installed only under an approved deployment. No always-on process.
 - Moving #343's seven delivery tools into this task.
@@ -268,17 +268,15 @@ text is readable by AI.
 
 Every item on the earlier not-wrapped list is delivered: password account
 provisioning, without the password passing through a model; new-byte deep zoom
-attach, attach-batch and manifest; Catalog import and validation; the P5 and
-pilot CLIs; search rebuild without a database credential; `cms:legacy`;
-canonical export; analytics definition edits; manual prune; traffic summary;
-report CSV; rendered draft preview; document lock takeover; Catalog duplicate
-with a new identity.
+attach, attach-batch and manifest; search rebuild without a database credential;
+`cms:legacy`; canonical export; analytics definition edits; manual prune;
+traffic summary; report CSV; rendered draft preview; document lock takeover;
+Catalog duplicate with a new identity.
 
-Two limits are part of that delivery. `p5:apply-validation` and the pilot
-commands never run on Production: they run as local companion modes against
-disposable or pilot databases, with their own guards intact, and no URL,
-credential or SQL in any tool argument. A rendered draft is produced on the
-client machine by the companion, so the server gains no browser.
+Catalog import and validation, the P5 CLIs and the pilot CLIs were withdrawn
+from this list by the 2026-11-29 catalog-import retirement amendment, which
+removed them. A rendered draft is produced on the client machine by the
+companion, so the server gains no browser.
 
 ## 9. Bulk ledger
 

@@ -18,8 +18,7 @@ the images alongside their context and citations.
 - **Examine images** — swipe through image sets and use the full-screen viewer
   to zoom, pan, and inspect details.
 - **Edit and publish** — manage catalog records in Payload CMS with drafts,
-  version history, and approval of exact revisions. Controlled CSV/XLSX imports
-  support dry runs before changes are applied.
+  version history, and approval of exact revisions.
 
 The catalog currently covers inscriptions and calligraphy. Community features
 and deployment milestones are tracked in

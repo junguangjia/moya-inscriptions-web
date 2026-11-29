@@ -3,9 +3,10 @@
 This directory prepares code and deployment templates for a future partner-owned
 Tencent Cloud CVM, TencentDB PostgreSQL and private COS. **It does not execute a
 deployment.** Current cloud resources and production content have not migrated;
-Stage B, production release, content cutover and XLSX write-entry retirement
-have not happened. Partner-account resources, TencentDB and formal COS are not
-yet created. Existing Owner-account testing remains separate evidence.
+Stage B, production release and content cutover have not happened. The XLSX/CSV
+import entry was retired on 2026-11-29 (Issue #426). Partner-account resources,
+TencentDB and formal COS are not yet created. Existing Owner-account testing
+remains separate evidence.
 
 The architecture remains `apps/web` Public Web, `apps/admin` Payload Catalog
 Admin, and `services/backend-production` as the only public Backend composition.

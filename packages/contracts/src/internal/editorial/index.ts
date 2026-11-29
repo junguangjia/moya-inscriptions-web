@@ -132,5 +132,20 @@ export type {
   EditorialMediaIngestVerifyResult,
 } from "./ingest.js";
 
+export {
+  CATALOG_CITATION_SCOPE_ORDER,
+  aliasTypeSchema,
+  editorialAliasSchema,
+  editorialDescriptionFieldSchema,
+  editorialFactualFieldSchema,
+  editorialFieldStateSchema,
+  editorialHistoricalContextFieldSchema,
+  editorialProvenanceSchema,
+  editorialScholarlyResearchFieldSchema,
+  editorialScriptStyleFieldSchema,
+  editorialTranscriptionFieldSchema,
+  sourceIdSchema,
+} from "./fields.js";
+
 export { catalogThumbnailRequestSchema } from "./catalog-delivery.js";
 export type { CatalogThumbnailRequest } from "./catalog-delivery.js";

@@ -79,7 +79,6 @@ export const contractCommands = () => [
     "run",
     "build",
     "--filter=@moya/backend-production...",
-    "--filter=@moya/catalog-importer...",
     "--no-daemon",
     "--cache-dir=.turbo/library-cache",
   ],

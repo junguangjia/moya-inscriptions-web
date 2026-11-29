@@ -9,6 +9,12 @@
   signed under the Owner's delegation of 2026-11-05, quoted in its section 1.
 - Delivery: each slice is independently reviewed and merged. Production
   deployment is a separate Owner approval. Live acceptance is read-only.
+- Withdrawn on 2026-11-29 by
+  [`2026-11-29 catalog-import retirement`](../governance/amendments/2026-11-29-catalog-import-retirement.md):
+  the Catalog workbook or CSV import, the P5 commands and the Pilot. Their
+  Behavior Matrix rows and the `catalog_bundle` and `pilot` modes of
+  `files_import` in section 11 are no longer in scope; the text is kept as the
+  earlier record. `files_import` remains for `cms:legacy`.
 
 # Behavior Matrix
 
@@ -110,9 +116,9 @@ with O2 and O3, and one about the issuer host with O4.
 | New deep zoom master                                                                                   | files_master_plan then files_master_attach; existing checks in order; QUEUED until blocks finish                                                                | Same; needs ingest signer and UGC store                                                                                                                                                      | 128 MiB and 120 MP limits; sha256 binding                                                                                                                          |
 | Create an invitation                                                                                   | Plain code returned once; audit stores the id only                                                                                                              | Same; needs the community token                                                                                                                                                              | The one stated exception to no credentials in results; App role has no direct table write                                                                          |
 | Provision a password account                                                                           | Preview shows handle and name; body sent by the companion; schema refuses a password field                                                                      | Same; refused unless AUTH_PROFILE is password-only                                                                                                                                           | Password never in model context, result or audit; App role has no direct table write                                                                               |
-| Catalog workbook or CSV import                                                                         | Parse locally; admin_preview is the dry run; saves follow the identity rule                                                                                     | Same                                                                                                                                                                                         | No database credential on the client for real records                                                                                                              |
-| p5:validate and p5:apply-validation on a disposable database                                           | files_import modes spawn the built CLIs with env from a local 0600 file, after the disposable marker probe                                                      | Never on Production                                                                                                                                                                          | P5_VALIDATION_RUNTIME guard stays; no URL, credential or SQL in tool arguments                                                                                     |
-| Pilot prepare, apply, media                                                                            | files_import kind=pilot spawns the built CLI with env from a local 0600 file; approval and scope guards run first                                               | Never on Production                                                                                                                                                                          | assertPilotApproval and the database identity check stay; no URL, credential or SQL in tool arguments                                                              |
+| Catalog workbook or CSV import (withdrawn 2026-11-29)                                                  | Parse locally; admin_preview is the dry run; saves follow the identity rule                                                                                     | Same                                                                                                                                                                                         | No database credential on the client for real records                                                                                                              |
+| p5:validate and p5:apply-validation on a disposable database (withdrawn 2026-11-29)                    | files_import modes spawn the built CLIs with env from a local 0600 file, after the disposable marker probe                                                      | Never on Production                                                                                                                                                                          | P5_VALIDATION_RUNTIME guard stays; no URL, credential or SQL in tool arguments                                                                                     |
+| Pilot prepare, apply, media (withdrawn 2026-11-29)                                                     | files_import kind=pilot spawns the built CLI with env from a local 0600 file; approval and scope guards run first                                               | Never on Production                                                                                                                                                                          | assertPilotApproval and the database identity check stay; no URL, credential or SQL in tool arguments                                                              |
 | cms:legacy                                                                                             | Dry run through the companion and legacy-plan; apply through the run engine with the MCP key                                                                    | Same                                                                                                                                                                                         | Protected file check stays; CLI unchanged                                                                                                                          |
 | Catalog search rebuild                                                                                 | Per-record short transactions, removal of unpublished rows, resumable; status op                                                                                | Same                                                                                                                                                                                         | No SHARE lock, no full delete, no database credential; CLI unchanged                                                                                               |
 | Over the path rate limit                                                                               | Not applied by Nginx in local runs; template test only                                                                                                          | 429; the issuer host is limited per address and as a whole, also 429                                                                                                                         | Per-path total only on /api/mcp; transfer has its own zone                                                                                                         |
@@ -1264,11 +1270,11 @@ Catalog missing-field search:
 builds a Payload where with `draft:true`: `<field>.state in (UNSUPPLIED, CLEAR)`
 for stateful fields (apps/admin/src/fields/editorial-fields.ts:165;
 apps/admin/src/payload-types.ts:271,333;
-packages/contracts/src/internal/catalog-import/schemas.ts:89-90), `exists:false`
-for plain optional fields. It does not route through owner-drafts, whose
-`missingFields` comes from publish validity and cannot see UNSUPPLIED, has no
-filter (packages/contracts/src/internal/editorial/automation.ts:66-69) and reads
-one extra row per record (editorial/owner.ts:53).
+packages/contracts/src/internal/editorial/fields.ts), `exists:false` for plain
+optional fields. It does not route through owner-drafts, whose `missingFields`
+comes from publish validity and cannot see UNSUPPLIED, has no filter
+(packages/contracts/src/internal/editorial/automation.ts:66-69) and reads one
+extra row per record (editorial/owner.ts:53).
 
 Reading and counting. `admin_read` args:
 `{op, input?, cursor?, pageSize?, view?: compact|full|count, fields?, groupBy?}`.
@@ -2488,7 +2494,7 @@ is never Production.
   preview and continues by `next` under the 10 s budget. It is not one snapshot;
   a publish during the walk runs the same function on its own row, so the row
   stays correct. The CLI is unchanged.
-- Catalog importer:
+- Catalog importer (withdrawn 2026-11-29; kept as the earlier record):
   `files_import {kind:'catalog_bundle', path, mode: validate|preview|audit}`.
   The companion parses XLSX or CSV with the existing parsers
   (`parseCatalogImportXlsxFile`, `parseCatalogImportCsvBundle`,
@@ -2515,7 +2521,7 @@ is never Production.
   disposable marker probe (`disposableTestTargetProbeSql`,
   `assertDisposableTestTarget`, scripts/disposable-test-target.mjs:31,77) and
   refuses a target without the marker. The approval file stays Owner-supplied.
-- Pilot:
+- Pilot (withdrawn 2026-11-29; kept as the earlier record):
   `files_import {kind:'pilot', step: prepare|apply|media, evidenceDir, path?, approvalPath?, preparePath?, photosDir?}`.
   The companion spawns the built `services/backend-production/dist/pilot-cli.js`
   with env loaded from a local 0600 file named by `ARTVENN_PILOT_ENV_FILE`,

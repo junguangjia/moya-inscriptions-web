@@ -10,16 +10,16 @@ import {
   publicSourceCitationSchema,
 } from "../../schemas.js";
 import {
-  aliasImportRowSchema,
-  canonicalDescriptionImportFieldSchema,
-  canonicalFactualImportFieldSchema,
-  canonicalHistoricalContextImportFieldSchema,
-  canonicalScholarlyResearchImportFieldSchema,
-  canonicalScriptStyleImportFieldSchema,
-  canonicalTranscriptionImportFieldSchema,
-  provenanceImportRowSchema,
+  editorialAliasSchema,
+  editorialDescriptionFieldSchema,
+  editorialFactualFieldSchema,
+  editorialHistoricalContextFieldSchema,
+  editorialProvenanceSchema,
+  editorialScholarlyResearchFieldSchema,
+  editorialScriptStyleFieldSchema,
+  editorialTranscriptionFieldSchema,
   sourceIdSchema,
-} from "../catalog-import/schemas.js";
+} from "./fields.js";
 
 /** These are complete versioned values, not independent mutable relations. */
 export const EDITORIAL_STATEFUL_FIELDS = [
@@ -58,26 +58,19 @@ export const editorialMediaSchema = z.strictObject({
   orderConfidence: z.enum(["HIGH", "LOW"]).optional(),
 });
 
-const editorialAliasSchema = aliasImportRowSchema.omit({
-  catalogImportId: true,
-});
-const editorialProvenanceSchema = provenanceImportRowSchema.omit({
-  catalogImportId: true,
-});
-
 const statefulShape = {
-  dynasty: canonicalFactualImportFieldSchema,
-  dateText: canonicalFactualImportFieldSchema,
-  province: canonicalFactualImportFieldSchema,
-  prefecture: canonicalFactualImportFieldSchema,
-  county: canonicalFactualImportFieldSchema,
-  currentLocation: canonicalFactualImportFieldSchema,
-  currentCustodian: canonicalFactualImportFieldSchema,
-  description: canonicalDescriptionImportFieldSchema,
-  scriptStyle: canonicalScriptStyleImportFieldSchema,
-  transcription: canonicalTranscriptionImportFieldSchema,
-  historicalContext: canonicalHistoricalContextImportFieldSchema,
-  scholarlyResearch: canonicalScholarlyResearchImportFieldSchema,
+  dynasty: editorialFactualFieldSchema,
+  dateText: editorialFactualFieldSchema,
+  province: editorialFactualFieldSchema,
+  prefecture: editorialFactualFieldSchema,
+  county: editorialFactualFieldSchema,
+  currentLocation: editorialFactualFieldSchema,
+  currentCustodian: editorialFactualFieldSchema,
+  description: editorialDescriptionFieldSchema,
+  scriptStyle: editorialScriptStyleFieldSchema,
+  transcription: editorialTranscriptionFieldSchema,
+  historicalContext: editorialHistoricalContextFieldSchema,
+  scholarlyResearch: editorialScholarlyResearchFieldSchema,
 };
 
 export const FILTER_DIMENSIONS = [

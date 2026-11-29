@@ -452,16 +452,9 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
         (JSON.parse(await read(file)) as { scripts: Record<string, string> })
           .scripts,
       );
-    const importer = (await scriptsOf("services/catalog-importer/package.json"))
-      .filter((name) => /^(?:catalog-import|p5):/u.test(name))
-      .map((name) => `cli catalog-importer ${name}`);
     const admin = (await scriptsOf("apps/admin/package.json"))
       .filter((name) => name.startsWith("cms:"))
       .map((name) => `cli admin ${name}`);
-    const pilot = /\[("prepare", "apply", "media")\]/u.exec(
-      await read("services/backend-production/src/pilot-cli.ts"),
-    );
-    if (pilot === null) throw new Error("no pilot command list");
     surfaces = [
       ...config.endpoints.map(endpointOf),
       ...agentConnectionEndpoints({
@@ -480,11 +473,7 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
       ...invitations,
       ...analyticsScripts,
       "script scripts/provision-password-account.mjs",
-      ...importer,
       ...admin,
-      ...[...pilot[1]!.matchAll(/"([a-z]+)"/gu)].map(
-        ([, step]) => `cli pilot ${step}`,
-      ),
     ];
   }, 60_000);
   afterAll(() => {
@@ -507,8 +496,6 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
       "command catalog-master attach-batch",
       "command invitations revoke-access",
       "script scripts/analytics/prune-umami.mjs",
-      "cli catalog-importer p5:validate",
-      "cli pilot apply",
       "cli admin cms:legacy",
     ])
       expect(surfaces, surface).toContain(surface);
