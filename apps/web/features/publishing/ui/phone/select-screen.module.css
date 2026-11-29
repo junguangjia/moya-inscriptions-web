@@ -135,6 +135,7 @@
 }
 
 .pickBtn {
+  position: relative;
   display: flex;
   min-height: 132px;
   flex-direction: column;
@@ -163,11 +164,45 @@
   background: var(--yoyi-color-background-muted);
 }
 
+/*
+ * 时间轴 with its entry chosen (#390 r2 D2): the product's chosen look (the
+ * rail's current destination), with the entry's title on one line at the
+ * tile's foot. Out of the flow, so the row and the tile's words stay put.
+ */
+.pickBtn[data-start-chosen] {
+  background: var(--yoyi-color-seal-red-muted);
+}
+
+.pickBtn[data-start-chosen] .pickIcon {
+  color: var(--yoyi-color-seal-red);
+}
+
+.pickEntry {
+  position: absolute;
+  right: var(--yoyi-space-3);
+  bottom: var(--yoyi-space-4);
+  left: var(--yoyi-space-3);
+  overflow: hidden;
+  color: var(--yoyi-color-text-secondary);
+  font-size: var(--yoyi-type-caption-size);
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An entry that can no longer be chosen: the word warns, the tile is the remedy. */
+.pickEntry[data-entry-unavailable] {
+  color: var(--yoyi-color-error);
+}
+
 /* Off for good (`disabled`), or waiting with focus kept (`aria-disabled`). */
 .pickBtn:disabled,
 .pickBtn:disabled .pickIcon,
 .pickBtn[aria-disabled="true"],
-.pickBtn[aria-disabled="true"] .pickIcon {
+.pickBtn[aria-disabled="true"] .pickIcon,
+.pickBtn[aria-disabled="true"] .pickEntry {
   color: var(--yoyi-color-text-disabled);
   cursor: not-allowed;
 }

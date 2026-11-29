@@ -159,14 +159,17 @@ const useGlyphMotionReady = (): boolean => {
  *
  * The glyph follows the destination (#390 r2 D3, R12): ＋ on Home and 用户,
  * a speech bubble with a plus inside on 讨论. Both are always drawn, stacked
- * in one cell, and the stylesheet shows one: the bubble's stroke draws in
- * (stroke-dashoffset), the ＋ shrinks into it (scale) and the inner plus
- * fades in; leaving reverses it. The scale and the stroke draw both go beyond
- * motion-and-accessibility.md's small opacity and 1–4px moves: they are the
- * Owner-directed D3 motion exception, run only on token durations and easings
- * and never under reduced motion (create-action.module.css). The ring and
- * the count are drawn over whichever glyph shows. The ＋ stays the first
- * `svg[data-create-work-icon]` with its exact path.
+ * in one cell, and the stylesheet shows one: the ＋ shrinks (scale) at its
+ * own stroke weight onto the inner plus's place and becomes it, then the
+ * bubble's stroke draws in around it (stroke-dashoffset); leaving erases the
+ * bubble before the ＋ grows back. Under reduced motion the glyphs swap at
+ * once and the static inner plus stands in. The scale and the stroke draw
+ * both go beyond motion-and-accessibility.md's small opacity and 1–4px
+ * moves: they are the Owner-directed D3 motion exception, run only on token
+ * durations and easings and never under reduced motion
+ * (create-action.module.css). The ring and the count are drawn over
+ * whichever glyph shows. The ＋ stays the first `svg[data-create-work-icon]`
+ * with its exact path.
  *
  * `popup` names what a new-content tap opens (`aria-haspopup`); with "menu"
  * the caller owns the menu and reports it through `expanded`. A kept session
@@ -251,7 +254,11 @@ export const CreateWorkAction = ({
             data-create-work-glyph-part="plus"
           />
         </svg>
-        {/* 讨论's glyph: the bubble's path is one unit long so it can draw in. */}
+        {/*
+          讨论's glyph: the bubble's path is one unit long so it can draw in.
+          The inner plus shows under reduced motion only; with motion the
+          shrunk ＋ above is the inner plus.
+        */}
         <svg
           aria-hidden="true"
           className={styles.icon}

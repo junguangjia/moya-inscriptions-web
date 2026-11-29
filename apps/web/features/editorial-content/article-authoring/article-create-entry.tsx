@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useAuthors } from "../../authors/author-context";
 import { useHomeTimelineActive } from "../../home/active-home-feed";
 import { TimelineEntryPickerSheet } from "../../home/timeline/timeline-detail";
@@ -357,19 +358,28 @@ const DockCreateEntry = ({
           )}
         </EditorDialog>
       ) : null}
-      {entryPicking ? (
-        <TimelineEntryPickerSheet
-          selectedId={null}
-          onClose={() => setEntryPicking(false)}
-          onChoose={(entry) => {
-            // The sheet calls this after its own close; 不关联词条 opens nothing.
-            const button = opener.current;
-            if (entry === null || button === null || !button.isConnected)
-              return;
-            work.openEditor({ type: "new", timelineEntryId: entry.id }, button);
-          }}
-        />
-      ) : null}
+      {entryPicking
+        ? // In the body, not the dock: the rail styles the buttons inside it
+          // (a hover fill), which would paint the sheet's full-screen scrim
+          // over Home. The picker stays in this tree for its context.
+          createPortal(
+            <TimelineEntryPickerSheet
+              selectedId={null}
+              onClose={() => setEntryPicking(false)}
+              onChoose={(entry) => {
+                // The sheet calls this after its own close; 不关联词条 opens nothing.
+                const button = opener.current;
+                if (entry === null || button === null || !button.isConnected)
+                  return;
+                work.openEditor(
+                  { type: "new", timelineEntryId: entry.id },
+                  button,
+                );
+              }}
+            />,
+            document.body,
+          )
+        : null}
       {composerOpen ? (
         <ThreadProposalComposer
           proposal={proposal}

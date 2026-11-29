@@ -3608,6 +3608,9 @@ describe("Publishing editor", () => {
       expect(screen()).toBe("select");
       expect(document.activeElement).toBe(timelineTile());
       expect(entryLine()?.textContent).toBe("关联词条 · 北魏虚构永平碑");
+      // The tile itself turns chosen and holds the entry's line.
+      expect(timelineTile()?.hasAttribute("data-start-chosen")).toBe(true);
+      expect(timelineTile()?.contains(entryLine())).toBe(true);
       expect(opened).not.toHaveBeenCalled();
       // The work is still untouched: the start screen keeps its offer.
       expect(tiles()).toEqual(["photos", "timeline"]);
@@ -3677,6 +3680,8 @@ describe("Publishing editor", () => {
         expect(tiles()).toEqual(["photos", "timeline"]);
         expect(topic()).toBeNull();
         expect(entryLine()?.textContent).toBe("关联词条 · 合成甲碑");
+        expect(timelineTile()?.hasAttribute("data-start-chosen")).toBe(true);
+        expect(timelineTile()?.contains(entryLine())).toBe(true);
         expect(drafts()).not.toBeNull();
         await unmount();
       }
@@ -3698,6 +3703,7 @@ describe("Publishing editor", () => {
       expect(topic()).toBe(tile);
       expect(document.activeElement).toBe(tile);
       expect(entryLine()).toBeNull();
+      expect(tile.hasAttribute("data-start-chosen")).toBe(false);
     });
 
     it("keeps 时间轴 on Home's 时间轴 tab after 不关联词条, without the entry line", async () => {
@@ -3712,6 +3718,7 @@ describe("Publishing editor", () => {
       expect(editorRegistry.current(ACCOUNT)!.get().timelineEntryId).toBe(null);
       expect(tiles()).toEqual(["photos", "timeline"]);
       expect(entryLine()).toBeNull();
+      expect(timelineTile()?.hasAttribute("data-start-chosen")).toBe(false);
       expect(document.activeElement).toBe(timelineTile());
     });
 

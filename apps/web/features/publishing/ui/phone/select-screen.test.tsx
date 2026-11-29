@@ -593,6 +593,12 @@ describe("SelectScreen (the start screen)", () => {
       expect(tile.querySelector('[data-icon="timeline"]')).not.toBe(null);
       expect(tile.getAttribute("aria-haspopup")).toBe("dialog");
       expect(tile.hasAttribute("aria-disabled")).toBe(false);
+      // Named by its word alone; nothing chosen yet, so no chosen look.
+      expect(
+        document.getElementById(tile.getAttribute("aria-labelledby")!)!
+          .textContent,
+      ).toBe("时间轴");
+      expect(tile.hasAttribute("data-start-chosen")).toBe(false);
       expect(
         tile
           .getAttribute("aria-describedby")!
@@ -633,17 +639,76 @@ describe("SelectScreen (the start screen)", () => {
       expect(calls).toEqual([]);
     });
 
-    it("names the chosen entry under the tiles, or says it is no longer available", async () => {
-      await render({ start: timelineOptions("row-yongping") });
-      const line = entryLine()!;
-      expect(line.textContent).toBe("关联词条 · 北魏虚构永平碑");
-      expect(names(line)).toEqual(["pickHint"]);
-      expect(option("timeline")!.getAttribute("aria-describedby")).toContain(
-        line.id,
+    it("turns the tile chosen once an entry is set, naming it inside the tile so the row stays put", async () => {
+      await render({ start: timelineOptions() });
+      const picker = container.querySelector("[data-media-picker]")!;
+      const row = [...picker.children];
+      const tile = option("timeline")!;
+      await act(async () => tile.focus());
+      await click(tile);
+      await search("永平");
+      await click(
+        entrySheet()!.querySelector(
+          '[data-timeline-entry-option="row-yongping"]',
+        ),
       );
+      await render({ start: timelineOptions(store.get().timelineEntryId) });
+      // The same tile, focused, now in the chosen look with the entry's line
+      // inside it: nothing was added to the column around the row.
+      expect(option("timeline")).toBe(tile);
+      expect(document.activeElement).toBe(tile);
+      expect(tile.hasAttribute("data-start-chosen")).toBe(true);
+      expect(tile.contains(entryLine())).toBe(true);
+      const after = [...picker.children];
+      expect(after).toHaveLength(row.length);
+      after.forEach((child, index) => expect(child).toBe(row[index]));
+      // Its name stays 时间轴; the description names the entry.
+      expect(
+        document.getElementById(tile.getAttribute("aria-labelledby")!)!
+          .textContent,
+      ).toBe("时间轴");
+      expect(tile.getAttribute("aria-haspopup")).toBe("dialog");
+    });
+
+    it("names the chosen entry by its title inside the tile, or says it is no longer available", async () => {
+      await render({ start: timelineOptions("row-yongping") });
+      const tile = option("timeline")!;
+      const line = entryLine()!;
+      expect(tile.contains(line)).toBe(true);
+      expect(names(line)).toEqual(["pickEntry"]);
+      expect(line.hasAttribute("data-entry-unavailable")).toBe(false);
+      // Read whole; only the title is drawn, 关联词条 · said but hidden.
+      expect(line.textContent).toBe("关联词条 · 北魏虚构永平碑");
+      expect(
+        [...line.childNodes]
+          .filter(
+            (node) =>
+              node.nodeType === Node.TEXT_NODE ||
+              !names(node as Element).includes("visuallyHidden"),
+          )
+          .map((node) => node.textContent)
+          .join(""),
+      ).toBe("北魏虚构永平碑");
+      expect(tile.hasAttribute("data-start-chosen")).toBe(true);
+      expect(
+        tile
+          .getAttribute("aria-describedby")!
+          .split(" ")
+          .map((id) => document.getElementById(id)!.textContent),
+      ).toEqual([
+        "选择这件作品的词条，发布后会出现在这个词条下",
+        "关联词条 · 北魏虚构永平碑",
+      ]);
 
       await render({ start: timelineOptions("row-hidden-since") });
-      expect(entryLine()!.textContent).toBe("这个词条已不可用，请重新选择");
+      const gone = entryLine()!;
+      expect(gone.textContent).toBe("关联词条 · 已不可用，请重新选择");
+      expect(gone.hasAttribute("data-entry-unavailable")).toBe(true);
+      // Not a usable choice: no chosen look, the tile is the remedy.
+      expect(option("timeline")!.hasAttribute("data-start-chosen")).toBe(false);
+      expect(option("timeline")!.getAttribute("aria-describedby")).toContain(
+        gone.id,
+      );
     });
 
     it("changes nothing on 取消, and takes the entry back on 不关联词条", async () => {
@@ -660,9 +725,12 @@ describe("SelectScreen (the start screen)", () => {
       expect(entrySheet()).toBe(null);
       expect(store.get().timelineEntryId).toBe(null);
       expect(document.activeElement).toBe(option("timeline"));
-      // On Home's 时间轴 tab the tile stays, now without a line.
+      // On Home's 时间轴 tab the tile stays, now without a line or the
+      // chosen look.
       await render({ start: timelineOptions(null) });
       expect(entryLine()).toBe(null);
+      expect(option("timeline")!.hasAttribute("data-start-chosen")).toBe(false);
+      expect(option("timeline")!.textContent).toBe("时间轴");
       expect(document.activeElement).toBe(option("timeline"));
     });
 
@@ -680,6 +748,8 @@ describe("SelectScreen (the start screen)", () => {
       expect(document.activeElement).toBe(tile);
       expect(tile.textContent).toBe("专题");
       expect(tile.hasAttribute("aria-haspopup")).toBe(false);
+      expect(tile.hasAttribute("aria-labelledby")).toBe(false);
+      expect(tile.hasAttribute("data-start-chosen")).toBe(false);
     });
 
     it("moves focus to 选择照片 when 不关联词条 takes the tile away with the entry (专题文章 off)", async () => {
@@ -1233,7 +1303,7 @@ describe("select-screen.module.css", () => {
     );
     for (const value of values)
       expect(value).toMatch(
-        /^(T|S|V|0|1|60|1\.4|1\.45|1\.7|-2px|2px|3px|4px|5px|16px|28px|36px|44px|52px|132px|50%|100%|600|650|none|auto|grid|flex|block|inline-flex|column|relative|absolute|fixed|center|left|transparent|inherit|pointer|not-allowed|nowrap|hidden|ellipsis|underline|border-box|tabular-nums|contain|cover|"",?|content|0 T|T T|T 0|T T T|0 T T|T T 0|T T T T|T T 0 0|1 1 auto|1 0 auto|0 0 auto|translate\(-50%, -50%\)|translateY\(4px\)|minmax\(0, 1fr\)|calc\(100% - E - T\)|calc\(S \+ 2 \* T \+ 44px \+ T\)|T 0 calc\(S \+ T\)|T max\(T, E\) T max\(T, E\)|0 max\(T, E\)|0 max\(T, E\) T max\(T, E\)|0 max\(T, E\) 0 max\(T, E\)|T max\(T, E\) 0 max\(T, E\)|0 auto T|2px solid T|1px solid T|opacity T T|(rise|fade) T T)$/,
+        /^(T|S|V|0|1|60|1\.4|1\.45|1\.7|-2px|2px|3px|4px|5px|16px|28px|36px|44px|52px|132px|50%|100%|400|600|650|none|auto|grid|flex|block|inline-flex|column|relative|absolute|fixed|center|left|transparent|inherit|pointer|not-allowed|nowrap|hidden|ellipsis|underline|border-box|tabular-nums|contain|cover|"",?|content|0 T|T T|T 0|T T T|0 T T|T T 0|T T T T|T T 0 0|1 1 auto|1 0 auto|0 0 auto|translate\(-50%, -50%\)|translateY\(4px\)|minmax\(0, 1fr\)|calc\(100% - E - T\)|calc\(S \+ 2 \* T \+ 44px \+ T\)|T 0 calc\(S \+ T\)|T max\(T, E\) T max\(T, E\)|0 max\(T, E\)|0 max\(T, E\) T max\(T, E\)|0 max\(T, E\) 0 max\(T, E\)|T max\(T, E\) 0 max\(T, E\)|0 auto T|2px solid T|1px solid T|opacity T T|(rise|fade) T T)$/,
       );
   });
 
@@ -1259,6 +1329,25 @@ describe("select-screen.module.css", () => {
   it("draws no boxed, dashed controls", () => {
     expect(css).not.toMatch(/dashed/);
     expect(rule(".pickBtn")).toMatch(/border:\s*0/);
+  });
+
+  it("draws a chosen 时间轴 in the chosen look, its entry on one line out of the flow (#390 r2 D2)", () => {
+    expect(rule(".pickBtn[data-start-chosen]")).toMatch(
+      /background:\s*var\(--yoyi-color-seal-red-muted\);/,
+    );
+    expect(rule(".pickBtn[data-start-chosen] .pickIcon")).toMatch(
+      /color:\s*var\(--yoyi-color-seal-red\);/,
+    );
+    // Placed inside the tile, which positions it, so the row never moves.
+    expect(rule(".pickBtn")).toMatch(/position:\s*relative;/);
+    const entry = rule(".pickEntry")!;
+    expect(entry).toMatch(/position:\s*absolute;/);
+    expect(entry).toMatch(/white-space:\s*nowrap;/);
+    expect(entry).toMatch(/overflow:\s*hidden;/);
+    expect(entry).toMatch(/text-overflow:\s*ellipsis;/);
+    expect(rule(".pickEntry[data-entry-unavailable]")).toMatch(
+      /color:\s*var\(--yoyi-color-error\);/,
+    );
   });
 
   it("keeps every chip over photos opaque, and the remedy in ink", () => {

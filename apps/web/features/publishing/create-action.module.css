@@ -43,10 +43,16 @@ button.action:disabled {
 
 /*
  * The 讨论 glyph (#390 r2 D3, R12): a speech bubble with a plus inside. On
- * 讨论 the bubble's stroke draws in (its path is one unit long, so the dash
- * offset runs 1 → 0), the ＋ shrinks into the bubble (5/14 of its size, its
- * centre moved to the bubble's centre at y 10.5) and the inner plus fades in;
- * leaving 讨论 reverses it.
+ * 讨论 the ＋ shrinks to 5/14 of its size with its centre moved to the
+ * bubble's centre at y 10.5, so it lands exactly on the inner plus (centre
+ * 12,10.5, arms 5 long) and becomes it; then the bubble's stroke draws in
+ * around it (its path is one unit long, so the dash offset runs 1 → 0).
+ * Leaving 讨论 erases the bubble first, and the plus grows only once the
+ * bubble is nearly gone, so a full ＋ never sits inside a whole bubble.
+ *
+ * The ＋'s stroke does not scale with it: `non-scaling-stroke` keeps the
+ * icon's own weight (1.8 view-box units at 27px for 24 units, set in px), so
+ * one plus of one weight runs from ＋ to the inner plus.
  *
  * Owner-directed D3 motion exception to motion-and-accessibility.md, which
  * allows only small opacity, colour and 1–4px moves: both the scale of the ＋
@@ -54,11 +60,13 @@ button.action:disabled {
  * only. They use the motion tokens alone, run only after the boot is ready
  * (`data-create-work-morph`, armed by the component two frames after
  * `html[data-yoyi-boot="ready"]`), and reduced motion swaps the glyphs at
- * once without any transform.
+ * once without any transform: the ＋ hides and the static inner plus shows.
  */
 .plusStroke {
+  stroke-width: calc(1.8px * 27 / 24);
   transform-box: view-box;
   transform-origin: 12px 12px;
+  vector-effect: non-scaling-stroke;
 }
 
 .bubble {
@@ -67,12 +75,12 @@ button.action:disabled {
   opacity: 0;
 }
 
+/* The static inner plus, shown under reduced motion only. */
 .innerPlus {
   opacity: 0;
 }
 
 button.action[data-create-work-glyph="discussion"] .plusStroke {
-  opacity: 0;
   transform: translateY(-1.5px) scale(0.3571);
 }
 
@@ -81,56 +89,45 @@ button.action[data-create-work-glyph="discussion"] .bubble {
   stroke-dashoffset: 0;
 }
 
-button.action[data-create-work-glyph="discussion"] .innerPlus {
-  opacity: 1;
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  /* Back to ＋: the stroke withdraws, the inner plus goes first. */
+  /* Back to ＋: the bubble erases at once; the plus grows an instant later. */
   button.action[data-create-work-morph="ready"] .plusStroke {
-    transition:
-      transform var(--yoyi-duration-normal) var(--yoyi-easing-emphasized),
-      opacity var(--yoyi-duration-fast) var(--yoyi-easing-standard);
+    transition: transform var(--yoyi-duration-normal)
+      var(--yoyi-easing-emphasized) var(--yoyi-duration-instant);
   }
 
   button.action[data-create-work-morph="ready"] .bubble {
     transition:
-      stroke-dashoffset var(--yoyi-duration-normal) var(--yoyi-easing-exit),
-      opacity var(--yoyi-duration-fast) var(--yoyi-easing-exit)
-        var(--yoyi-duration-instant);
+      stroke-dashoffset var(--yoyi-duration-fast) var(--yoyi-easing-standard),
+      opacity var(--yoyi-duration-fast) var(--yoyi-easing-standard);
   }
 
-  button.action[data-create-work-morph="ready"] .innerPlus {
-    transition: opacity var(--yoyi-duration-instant) var(--yoyi-easing-exit);
-  }
-
-  /* Into 讨论: the stroke draws, the ＋ shrinks into it, the inner plus follows. */
+  /* Into 讨论: the ＋ shrinks into the inner plus, then the bubble draws around it. */
   button.action[data-create-work-morph="ready"][data-create-work-glyph="discussion"]
     .plusStroke {
-    transition:
-      transform var(--yoyi-duration-normal) var(--yoyi-easing-emphasized),
-      opacity var(--yoyi-duration-fast) var(--yoyi-easing-standard)
-        var(--yoyi-duration-instant);
+    transition: transform var(--yoyi-duration-normal)
+      var(--yoyi-easing-emphasized);
   }
 
   button.action[data-create-work-morph="ready"][data-create-work-glyph="discussion"]
     .bubble {
     transition:
-      stroke-dashoffset var(--yoyi-duration-slow) var(--yoyi-easing-standard),
-      opacity var(--yoyi-duration-instant) var(--yoyi-easing-standard);
-  }
-
-  button.action[data-create-work-morph="ready"][data-create-work-glyph="discussion"]
-    .innerPlus {
-    transition: opacity var(--yoyi-duration-fast) var(--yoyi-easing-standard)
-      var(--yoyi-duration-fast);
+      stroke-dashoffset var(--yoyi-duration-normal) var(--yoyi-easing-standard)
+        var(--yoyi-duration-instant),
+      opacity var(--yoyi-duration-instant) var(--yoyi-easing-standard)
+        var(--yoyi-duration-instant);
   }
 }
 
-/* Reduced motion: an instant swap, and the hidden ＋ is never transformed. */
+/* Reduced motion: an instant swap; the hidden ＋ is never transformed. */
 @media (prefers-reduced-motion: reduce) {
   button.action[data-create-work-glyph="discussion"] .plusStroke {
+    opacity: 0;
     transform: none;
+  }
+
+  button.action[data-create-work-glyph="discussion"] .innerPlus {
+    opacity: 1;
   }
 }
 

@@ -46,9 +46,12 @@ import type {
  * overrides and isolates, and the line and paragraph separators). The Backend
  * checks it again.
  *
- * A Thread confirmed while no composer is attached (it was closed from
- * outside, or the dock itself unmounted) is announced with
- * `THREAD_PROPOSAL_ORPHAN_NOTICE` instead of being opened.
+ * A confirmed Thread goes back only to the composer that sent it, and only
+ * while that composer is still attached. Otherwise (it was closed from
+ * outside, the dock itself unmounted, or the dock entry remounted and another
+ * composer was opened while the proposal was in flight) it is announced with
+ * `THREAD_PROPOSAL_ORPHAN_NOTICE` instead of being opened, so it is always
+ * either opened or announced, never neither.
  */
 
 /** A Thread was confirmed but no composer is left to open it from. */
@@ -138,8 +141,9 @@ export interface ThreadProposal {
   readonly setTitle: (value: string) => void;
   readonly setDescription: (value: string) => void;
   /**
-   * The confirmed Thread when a composer is attached to open it; else null,
-   * and `notice` or the field messages say why.
+   * The confirmed Thread when the composer that sent it is still attached to
+   * open it; else null, and `notice`, the field messages or the orphan notice
+   * say why.
    */
   readonly submit: () => Promise<ThreadSummary | null>;
   /**
@@ -147,7 +151,12 @@ export interface ThreadProposal {
    * or 放弃 after an unknown outcome. Ignored while a proposal is in flight.
    */
   readonly discard: () => void;
-  /** A mounted composer registers itself; the result releases it. */
+  /**
+   * A mounted composer registers itself; the result releases it. The latest
+   * registration holds the proposal: a submit belongs to the composer holding
+   * it when it is sent, and its Thread is returned only while that same
+   * registration still holds it.
+   */
   readonly attach: () => () => void;
 }
 
@@ -201,7 +210,9 @@ export const useThreadProposal = (): ThreadProposal => {
   const inFlight = useRef(false);
   const generation = useRef(0);
   const alive = useRef(true);
-  const attached = useRef(0);
+  /** The registration of the composer attached now, else null. */
+  const holder = useRef<number | null>(null);
+  const registrations = useRef(0);
   const viewerId = author.viewer?.id;
 
   // An account change (only): the text, a pending command and any answer
@@ -238,12 +249,11 @@ export const useThreadProposal = (): ThreadProposal => {
   }, []);
 
   const attach = useCallback(() => {
-    attached.current++;
-    let released = false;
+    const registration = ++registrations.current;
+    holder.current = registration;
     return () => {
-      if (released) return;
-      released = true;
-      attached.current--;
+      // A later registration is not released by an earlier one.
+      if (holder.current === registration) holder.current = null;
     };
   }, []);
 
@@ -292,6 +302,9 @@ export const useThreadProposal = (): ThreadProposal => {
         content: { requestId: requestIdentity(), ...content },
       };
     const sent = command.current!.content;
+    // The composer this submit belongs to, the only one that may open its
+    // Thread.
+    const sender = holder.current;
     const epoch = authorClient.accountEpoch();
     const run = ++generation.current;
     const fenced = () =>
@@ -318,7 +331,10 @@ export const useThreadProposal = (): ThreadProposal => {
         setAttempted(false);
         setRetrying(false);
       }
-      if (!alive.current || attached.current === 0) {
+      // Not to a composer that was opened after the sender left (a remount of
+      // the dock entry while the proposal was in flight): it did not send it
+      // and would drop it.
+      if (!alive.current || sender === null || holder.current !== sender) {
         author.notify(THREAD_PROPOSAL_ORPHAN_NOTICE);
         return null;
       }

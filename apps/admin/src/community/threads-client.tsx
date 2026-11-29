@@ -114,11 +114,14 @@ export const ThreadsClient = () => {
   const [draft, setDraft] = useState({ title: "", description: "", tags: "" });
   const [editing, setEditing] = useState<OperatorThread | null>(null);
   const [edit, setEdit] = useState({ title: "", description: "", tags: "" });
-  // The filters and page the operator chose, as the controls show them.
+  // The filters and page the operator chose, as the controls show them. A
+  // read that fails puts them back on the list on screen.
   const [query, setQuery] = useState<ThreadsQuery>(initialQuery);
   // The same query for reads. The reload after a write reads it here, so it
   // repeats the query chosen last, never the one of the render it began in.
   const latest = useRef<ThreadsQuery>(initialQuery);
+  // The query of the answer on screen, for reads; null before the first one.
+  const shownQuery = useRef<ThreadsQuery | null>(null);
   // Only the latest read may answer, so a slow earlier page never replaces it.
   const sequence = useRef(0);
   // Where focus goes when the control that held it leaves with its filter.
@@ -137,23 +140,42 @@ export const ThreadsClient = () => {
         ...(asked.proposer === null ? {} : { proposerId: asked.proposer.id }),
       });
       if (current !== sequence.current) return;
+      shownQuery.current = asked;
       setShown({ query: asked, page: result });
       setError(null);
     } catch (failure) {
       if (current !== sequence.current) return;
-      setError(describeFailure(failure).text);
+      const { text } = describeFailure(failure);
+      const onScreen = shownQuery.current ?? initialQuery;
+      if (asked === onScreen) {
+        setError(text);
+        return;
+      }
+      // The chosen filters or page never loaded. Every control goes back on
+      // the list still on screen, so no chip or select claims a narrowing
+      // the rows lack, and the next page step keeps what the controls show.
+      // Nothing re-reads here: the alert stays until the Owner chooses again.
+      latest.current = onScreen;
+      setQuery(onScreen);
+      setError(
+        shownQuery.current === null
+          ? text
+          : `未能读取所选的话题列表，下方仍是之前的结果。${text}`,
+      );
     } finally {
       if (current === sequence.current) setLoading(false);
     }
   }, []);
+  // The first read; every later one starts from choose() or a write.
   useEffect(() => {
     void load();
-  }, [query, load]);
+  }, [load]);
 
-  /** Every filter and page change goes through here, so reads see it. */
+  /** Every filter and page change goes through here, and reads it. */
   const choose = (next: ThreadsQuery) => {
     latest.current = next;
     setQuery(next);
+    void load();
   };
   const page = shown?.page ?? null;
   const listed = shown?.query ?? query;
@@ -507,14 +529,16 @@ export const ThreadsClient = () => {
         </ul>
         {shown === null ? null : (
           <div className={styles.pager} data-threads-pager="">
-            {/* Announces the new count after a filter or page change. */}
-            <span aria-live="polite">
-              共 {shown.page.total} 项 · 第{" "}
-              {shown.page.total === 0 ? 0 : shown.page.page} /{" "}
-              {Math.ceil(shown.page.total / shown.page.pageSize)} 页
+            {/* Announces the whole count after a filter or page change: one
+                text node, read as a unit, never just the number that moved. */}
+            <span aria-live="polite" aria-atomic="true">
+              {`共 ${shown.page.total} 项 · 第 ${
+                shown.page.total === 0 ? 0 : shown.page.page
+              } / ${Math.ceil(shown.page.total / shown.page.pageSize)} 页`}
             </span>
             {/* Both steps start from the list on screen, its filters and
-                page, so a failed read never makes the next tap skip a page. */}
+                page. A failed read has put the controls back on it, so the
+                next tap neither skips a page nor drops a filter they show. */}
             <div className={styles.actions}>
               <button
                 type="button"

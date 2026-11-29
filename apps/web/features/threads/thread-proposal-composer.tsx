@@ -16,7 +16,7 @@ import type {
 export const THREAD_PROPOSAL_TITLE = "提出话题";
 /** What publishing a Thread means, under the fields. */
 export const THREAD_PROPOSAL_HINT =
-  "发布后立即公开，不显示发起人；暂不能自行修改或撤回。";
+  "发布后立即公开，不显示发起人，暂不能修改或撤回。";
 /** Asked before 放弃 drops a proposal whose outcome is unknown. */
 export const THREAD_PROPOSAL_ABANDON_CONFIRM =
   "上一次发布的结果还未确认，话题可能已经发布。确定放弃吗？";
@@ -173,8 +173,11 @@ const ProposalField = ({
   readonly readOnly: boolean;
   readonly onChange: (value: string) => void;
 }) => {
-  /** Set by compositionend until the end of that task (see the 标题 Enter). */
-  const compositionJustEnded = useRef(false);
+  /**
+   * The `timeStamp` of the last compositionend, until the next key event (see
+   * the 标题 Enter).
+   */
+  const compositionEndedAt = useRef<number | null>(null);
   const id = useId();
   const counterId = useId();
   const messageId = useId();
@@ -186,6 +189,7 @@ const ProposalField = ({
     "aria-describedby":
       field.message === null ? counterId : `${counterId} ${messageId}`,
     "aria-invalid": field.message === null ? undefined : true,
+    className: styles.control,
     "data-thread-proposal-input": name,
   } as const;
   return (
@@ -226,24 +230,35 @@ const ProposalField = ({
           enterKeyHint="next"
           aria-required="true"
           onChange={(event) => onChange(event.currentTarget.value)}
-          onCompositionEnd={() => {
-            compositionJustEnded.current = true;
-            setTimeout(() => {
-              compositionJustEnded.current = false;
-            }, 0);
+          onCompositionEnd={(event) => {
+            compositionEndedAt.current = event.nativeEvent.timeStamp;
+          }}
+          onKeyUp={() => {
+            // The committing key's own release (Chrome, Firefox) or WebKit's
+            // keyup after its keydown: whatever comes next is a separate key.
+            compositionEndedAt.current = null;
           }}
           onKeyDown={(event) => {
+            // Only the first key event after a compositionend can be the key
+            // that ended it.
+            const endedAt = compositionEndedAt.current;
+            compositionEndedAt.current = null;
             // 下一项, never an implicit 发布: Enter moves on to 说明.
             if (event.key !== "Enter") return;
             // An IME keeps the Enter that commits its text. Chrome and Firefox
             // send it while composing, and it is left alone. WebKit sends it
-            // just after compositionend (keyCode 229, isComposing false): it
-            // is cancelled so it never submits, and focus stays in 标题.
+            // just after compositionend, no longer composing: it is cancelled
+            // so it never submits, and focus stays in 标题. WebKit marks it
+            // with keyCode 229; failing that, it is the key pressed no later
+            // than the compositionend it caused (a key event carries the time
+            // of the press, however late it is dispatched). A separate Enter
+            // pressed after the commit is later, so it always moves on, even
+            // when a busy page dispatches it late.
             if (event.nativeEvent.isComposing) return;
             event.preventDefault();
             if (
               event.nativeEvent.keyCode === 229 ||
-              compositionJustEnded.current
+              (endedAt !== null && event.nativeEvent.timeStamp <= endedAt)
             )
               return;
             event.currentTarget.form

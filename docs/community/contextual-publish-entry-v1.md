@@ -135,8 +135,8 @@ Production behave the same.
 **Composer.** A full-screen `AuthorDialog` titled 提出话题 on both
 layouts: 标题 (required, at most 120) and 说明 (optional, at most 2,000),
 counters from 80 %, the
-hint 「发布后立即公开，不显示发起人；暂不能自行修改或撤回。」 and 发布. Back,
-Escape or 返回 with typed text asks before discarding. It cannot be closed while
+hint 「发布后立即公开，不显示发起人，暂不能修改或撤回。」 and 发布. Back, Escape
+or 返回 with typed text asks before discarding. It cannot be closed while
 publishing, and it saves no draft. The proposal is held above the dock entry
 (`ThreadProposalProvider` in the author composition), not by the dialog, so an
 unknown outcome survives both closing it and the dock entry's remount when a

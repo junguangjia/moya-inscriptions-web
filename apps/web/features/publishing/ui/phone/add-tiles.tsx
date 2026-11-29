@@ -270,13 +270,26 @@ export interface StartWithTimeline extends StartCommon {
  */
 export type StartOptions = StartWithTopic | StartWithTimeline;
 
+/** The chosen entry as the 时间轴 tile names it (`StartTimelineOption`, resolved). */
+export interface StartTimelineEntry {
+  /** One line under 时间轴: the entry's title, or what is known of it. */
+  readonly caption: string;
+  /** The entry can no longer be chosen: no chosen look, and a warning caption. */
+  readonly unavailable: boolean;
+}
+
 /** What the start screen hands its 时间轴 tile (`StartTimelineOption`, resolved). */
 export interface StartTimelineTile {
-  /** 「关联词条 · 题名」 for the chosen entry; null while none is chosen. */
-  readonly line: string | null;
+  /** The chosen entry; null while none is chosen. */
+  readonly entry: StartTimelineEntry | null;
   /** Opens the 关联词条 sheet over the start screen. */
   readonly onOpen: () => void;
 }
+
+/** Said before the chosen entry's caption, not drawn: the tile says 时间轴. */
+const TIMELINE_ENTRY_LEAD = "关联词条 · ";
+/** Said after an unavailable entry's caption, not drawn: the tile is the remedy. */
+const TIMELINE_ENTRY_REMEDY = "，请重新选择";
 
 export interface EmptySelectionProps extends AddControlProps {
   /** 先写标题和正文; absent while files are still being read. */
@@ -294,13 +307,18 @@ export interface EmptySelectionProps extends AddControlProps {
 /**
  * The start screen's choices (B `.empty`, r4 §3.1): 选择照片, on a phone
  * 拍照, and a third tile, 专题 or 时间轴 (#390 r2 D2), as large tiles in
- * one row that never reflows, the picker's hint, 专题's own notice or the
- * chosen 关联词条, then the media step's skip. `data-media-picker` is where
- * focus lands when the last photo is removed; 选择照片 is what the editor
- * focuses first when it opens. Neither 专题 nor 时间轴 follows the photo
- * session (`disabled`): 专题 creates an article and 时间轴 names the work's
- * entry, not a photo. 时间轴 waits only while photos are read: photos held
- * for 撤销 stay held while an entry is chosen.
+ * one row that never reflows, the picker's hint or 专题's own notice, then
+ * the media step's skip. `data-media-picker` is where focus lands when the
+ * last photo is removed; 选择照片 is what the editor focuses first when it
+ * opens. Neither 专题 nor 时间轴 follows the photo session (`disabled`):
+ * 专题 creates an article and 时间轴 names the work's entry, not a photo.
+ * 时间轴 waits only while photos are read: photos held for 撤销 stay held
+ * while an entry is chosen.
+ *
+ * A chosen entry (#390 r2 D2, R15) turns 时间轴 to the chosen look and names
+ * the entry inside the tile, on one line at its foot and out of the flow, so
+ * neither the row nor the tile's own words move when it appears. The tile
+ * keeps its name, 时间轴; its description says 「关联词条 · 题名」.
  */
 export const EmptySelection = ({
   disabled,
@@ -317,11 +335,12 @@ export const EmptySelection = ({
   const hintId = useId();
   const topicHintId = useId();
   const timelineHintId = useId();
-  const timelineLineId = useId();
+  const timelineLabelId = useId();
+  const timelineEntryId = useId();
   const topic = start?.topic ?? null;
   // One third tile: 专题 wins should both ever be given.
   const timelineTile = topic === null ? timeline : null;
-  const timelineLine = timelineTile?.line ?? null;
+  const timelineEntry = timelineTile?.entry ?? null;
   const topicBusy = topic?.busy === true;
   // A tile that waits (a pick being read, 专题 creating, photos held) says
   // `aria-disabled` and ignores a tap, so it keeps focus as it turns busy;
@@ -398,13 +417,19 @@ export const EmptySelection = ({
         ) : timelineTile === null ? null : (
           <button
             aria-describedby={
-              timelineLine === null
+              timelineEntry === null
                 ? timelineHintId
-                : `${timelineHintId} ${timelineLineId}`
+                : `${timelineHintId} ${timelineEntryId}`
             }
             aria-disabled={reading ? "true" : undefined}
             aria-haspopup="dialog"
+            aria-labelledby={timelineLabelId}
             className={styles.pickBtn}
+            data-start-chosen={
+              timelineEntry !== null && !timelineEntry.unavailable
+                ? ""
+                : undefined
+            }
             data-start-option="timeline"
             onClick={() => {
               if (!reading) timelineTile.onOpen();
@@ -416,7 +441,27 @@ export const EmptySelection = ({
               className={styles.pickIcon}
               name="timeline"
             />
-            时间轴
+            <span id={timelineLabelId}>时间轴</span>
+            {timelineEntry === null ? null : (
+              <span
+                className={styles.pickEntry}
+                data-entry-unavailable={
+                  timelineEntry.unavailable ? "" : undefined
+                }
+                data-start-timeline-entry=""
+                id={timelineEntryId}
+              >
+                <span className={editorStyles.visuallyHidden}>
+                  {TIMELINE_ENTRY_LEAD}
+                </span>
+                {timelineEntry.caption}
+                {timelineEntry.unavailable ? (
+                  <span className={editorStyles.visuallyHidden}>
+                    {TIMELINE_ENTRY_REMEDY}
+                  </span>
+                ) : null}
+              </span>
+            )}
           </button>
         )}
       </div>
@@ -438,15 +483,6 @@ export const EmptySelection = ({
       {topic === null || topic.notice === null ? null : (
         <p className={styles.pickHint} data-start-topic-notice="" role="alert">
           {topic.notice}
-        </p>
-      )}
-      {timelineLine === null ? null : (
-        <p
-          className={styles.pickHint}
-          data-start-timeline-entry=""
-          id={timelineLineId}
-        >
-          {timelineLine}
         </p>
       )}
       {onSkip === null ? null : (

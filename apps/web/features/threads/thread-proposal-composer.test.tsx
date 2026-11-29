@@ -34,9 +34,14 @@ vi.mock("./thread-data", async (importOriginal) => ({
 import { AuthorRequestError } from "./thread-data";
 import {
   THREAD_PROPOSAL_ABANDON_CONFIRM,
+  THREAD_PROPOSAL_HINT,
   ThreadProposalComposer,
 } from "./thread-proposal-composer";
+// @ts-expect-error -- Vite serves the stylesheet's own text for a ?raw import.
+import proposalCss from "./thread-proposal.module.css?raw";
+import proposalStyles from "./thread-proposal.module.css";
 import {
+  THREAD_PROPOSAL_ORPHAN_NOTICE,
   THREAD_PROPOSAL_UNKNOWN_NOTICE,
   useThreadProposal,
 } from "./use-thread-proposal";
@@ -144,15 +149,40 @@ const settleHistory = async () => {
     });
 };
 
+/**
+ * An event as the platform stamped it: `at` is its `timeStamp`. A key event
+ * carries the time of the press, a compositionend the time it was made.
+ */
+const stamped = <Type extends Event>(event: Type, at?: number): Type => {
+  if (at !== undefined)
+    Object.defineProperty(event, "timeStamp", { value: at });
+  return event;
+};
 /** A key press on 标题; true when nothing cancelled it. */
-const pressEnter = (init: KeyboardEventInit = {}) =>
+const pressEnter = (init: KeyboardEventInit = {}, at?: number) =>
   field("title").dispatchEvent(
-    new KeyboardEvent("keydown", {
-      key: "Enter",
-      bubbles: true,
-      cancelable: true,
-      ...init,
-    }),
+    stamped(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      }),
+      at,
+    ),
+  );
+/** A key released on 标题. */
+const releaseKey = (at: number) =>
+  field("title").dispatchEvent(
+    stamped(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }), at),
+  );
+/** The IME commits its text in 标题. */
+const compositionEnd = (at: number) =>
+  field("title").dispatchEvent(
+    stamped(
+      new CompositionEvent("compositionend", { bubbles: true, data: "PDF" }),
+      at,
+    ),
   );
 
 beforeEach(() => {
@@ -369,6 +399,43 @@ describe("ThreadProposalComposer", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("announces a Thread confirmed after the composer that sent it was closed and another opened", async () => {
+    render();
+    type("title", "临帖打卡");
+    const answer = deferred<ThreadSummary>();
+    propose.mockReturnValueOnce(answer.promise);
+    await click(submit());
+    // The dock closes the composer while it publishes and opens it again.
+    setOpen(false);
+    await settleHistory();
+    setOpen(true);
+    expect(submit().textContent).toBe("正在发布…");
+    expect(field("title").readOnly).toBe(true);
+    await act(async () => answer.resolve(thread("临帖打卡")));
+    await settleHistory();
+    // Not opened by a composer that did not send it, but never silent.
+    expect(state.notify).toHaveBeenCalledExactlyOnceWith(
+      THREAD_PROPOSAL_ORPHAN_NOTICE,
+    );
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(field("title").value).toBe("");
+    expect(submit().textContent).toBe("发布");
+    expect(submit().disabled).toBe(true);
+    expect(propose).toHaveBeenCalledOnce();
+  });
+
+  it("says in one short line what publishing means", () => {
+    render();
+    expect(THREAD_PROPOSAL_HINT).toBe(
+      "发布后立即公开，不显示发起人，暂不能修改或撤回。",
+    );
+    expect(
+      [...dialog()!.querySelectorAll("p")].some(
+        (line) => line.textContent === THREAD_PROPOSAL_HINT,
+      ),
+    ).toBe(true);
+  });
+
   it("shows the counter from 80% and marks a field over its maximum invalid", () => {
     render();
     const counter = (name: "title" | "description") => {
@@ -388,6 +455,13 @@ describe("ThreadProposalComposer", () => {
     expect(counter("title").visible.hidden).toBe(false);
     expect(counter("title").visible.textContent).toBe("96/120");
     expect(field("title").getAttribute("aria-invalid")).toBeNull();
+    // Both fields take the composer's focus ring and invalid border.
+    expect(field("title").classList.contains(proposalStyles.control!)).toBe(
+      true,
+    );
+    expect(
+      field("description").classList.contains(proposalStyles.control!),
+    ).toBe(true);
     type("title", "字".repeat(121));
     expect(counter("title").element.dataset.over).toBe("true");
     expect(field("title").getAttribute("aria-invalid")).toBe("true");
@@ -426,42 +500,69 @@ describe("ThreadProposalComposer", () => {
     expect(document.activeElement).toBe(field("title"));
   });
 
-  it("leaves the Enter that commits an IME composition in 标题", async () => {
+  it("leaves the Enter that commits an IME composition in 标题, in each browser's order", async () => {
     render();
     type("title", "临帖PDF");
     act(() => field("title").focus());
-    // Chrome and Firefox: the Enter arrives while the composition is open.
     let uncancelled = true;
+    // Chrome and Firefox: the committing Enter arrives while the composition
+    // is open, then compositionend, then its keyup.
     await act(async () => {
-      uncancelled = pressEnter({ isComposing: true, keyCode: 229 });
+      uncancelled = pressEnter({ isComposing: true, keyCode: 229 }, 100);
+      compositionEnd(101);
+      releaseKey(110);
     });
     expect(uncancelled).toBe(true);
     expect(document.activeElement).toBe(field("title"));
-    // WebKit: the Enter arrives after compositionend, no longer composing.
-    await act(async () => {
-      uncancelled = pressEnter({ keyCode: 229 });
-    });
-    expect(uncancelled).toBe(false);
-    expect(document.activeElement).toBe(field("title"));
-    // The same, from a WebKit that does not report keyCode 229.
+    // WebKit: compositionend first, then the committing Enter, no longer
+    // composing, marked with keyCode 229.
     await act(async () => {
       field("title").dispatchEvent(
         new CompositionEvent("compositionstart", { bubbles: true }),
       );
-      field("title").dispatchEvent(
-        new CompositionEvent("compositionend", { bubbles: true, data: "PDF" }),
-      );
-      uncancelled = pressEnter({ keyCode: 13 });
+      compositionEnd(201);
+      uncancelled = pressEnter({ keyCode: 229 }, 200);
+      releaseKey(210);
+    });
+    expect(uncancelled).toBe(false);
+    expect(document.activeElement).toBe(field("title"));
+    // The same from a WebKit that reports keyCode 13: it was pressed no later
+    // than the compositionend it caused.
+    await act(async () => {
+      compositionEnd(301);
+      uncancelled = pressEnter({ keyCode: 13 }, 300);
+      releaseKey(310);
     });
     expect(uncancelled).toBe(false);
     expect(document.activeElement).toBe(field("title"));
     expect(propose).not.toHaveBeenCalled();
-    // The guard lasts only the task of that compositionend.
+  });
+
+  it("moves on with a separate Enter after a commit, however late it is dispatched", async () => {
+    render();
+    type("title", "临帖PDF");
+    act(() => field("title").focus());
+    let uncancelled = true;
+    // A candidate picked by touch (no key), then a long task: the Enter the
+    // member pressed after the commit is dispatched in the same task, before
+    // any timer could run, and still moves on.
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      compositionEnd(1000);
+      uncancelled = pressEnter({ keyCode: 13 }, 1100);
     });
+    expect(uncancelled).toBe(false);
+    expect(document.activeElement).toBe(field("description"));
+
+    // Chrome with a busy commit: the member pressed and released Enter, then
+    // pressed it again while the page was still working, so compositionend is
+    // made after both presses. The committing key's keyup ends the guard
+    // first, and the second Enter moves on.
+    act(() => field("title").focus());
     await act(async () => {
-      uncancelled = pressEnter({ keyCode: 13 });
+      pressEnter({ isComposing: true, keyCode: 229 }, 2000);
+      compositionEnd(2300);
+      releaseKey(2050);
+      uncancelled = pressEnter({ keyCode: 13 }, 2100);
     });
     expect(uncancelled).toBe(false);
     expect(document.activeElement).toBe(field("description"));
@@ -504,5 +605,54 @@ describe("ThreadProposalComposer", () => {
     expect(submit().textContent).toBe("发布");
     expect(abandonButton()).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+/** The declarations of the rule whose selector list is exactly `selector`. */
+const declarations = (selector: string): Map<string, string> => {
+  const css = String(proposalCss).replace(/\/\*[\s\S]*?\*\//gu, "");
+  const found = new Map<string, string>();
+  for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
+    if (match[1]!.replace(/\s+/gu, " ").trim() !== selector) continue;
+    for (const part of match[2]!.split(";")) {
+      const at = part.indexOf(":");
+      if (at > 0)
+        found.set(part.slice(0, at).trim(), part.slice(at + 1).trim());
+    }
+  }
+  return found;
+};
+
+describe("the composer's own states (thread-proposal.module.css)", () => {
+  it("draws a disabled 发布 as unavailable, with tokens only", () => {
+    expect(
+      Object.fromEntries(declarations(".actions button:disabled")),
+    ).toEqual({
+      color: "var(--yoyi-color-text-disabled)",
+      background: "var(--yoyi-color-background-muted)",
+      "border-color": "transparent",
+      cursor: "not-allowed",
+    });
+  });
+
+  it("rings a focused field as the desktop editor does and marks an invalid one", () => {
+    expect(Object.fromEntries(declarations(".control:focus-visible"))).toEqual({
+      outline: "none",
+      "border-color": "var(--yoyi-color-focus-ring)",
+      "box-shadow": "0 0 0 1px var(--yoyi-color-focus-ring)",
+    });
+    expect(
+      declarations('.control[aria-invalid="true"]').get("border-color"),
+    ).toBe("var(--yoyi-color-seal-red)");
+    const css = String(proposalCss).replace(/\/\*[\s\S]*?\*\//gu, "");
+    // After the ring, so an invalid focused field keeps its red border.
+    expect(css.indexOf('.control[aria-invalid="true"]')).toBeGreaterThan(
+      css.indexOf(".control:focus-visible"),
+    );
+    // Scoped to the composer: nothing here restyles the shared idiom.
+    expect(css).not.toMatch(/\.phase4-|:global/u);
+    expect(css).not.toMatch(
+      /#[0-9a-f]{3,8}\b|rgba?\(|\b\d+m?s\b|backdrop-filter/iu,
+    );
   });
 });

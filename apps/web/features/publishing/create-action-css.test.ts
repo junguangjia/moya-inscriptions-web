@@ -8,7 +8,9 @@ import createActionCss from "./create-action.module.css?raw";
  * exception (the ＋'s scale and the bubble's stroke-dashoffset draw). It may
  * only run with the motion tokens, only after the component armed it
  * (`data-create-work-morph="ready"`, two frames after the boot is ready) and
- * never under reduced motion. The 讨论 menu floats above the dock entries.
+ * never under reduced motion. The shrinking ＋ keeps its stroke weight and
+ * lands on the inner plus; leaving 讨论 erases the bubble before the ＋ grows
+ * past it. The 讨论 menu floats above the dock entries.
  */
 
 interface Rule {
@@ -70,13 +72,31 @@ describe("create action glyph CSS", () => {
     (rule) =>
       glyphPart.test(rule.selector) && declaration(rule, "transition") !== null,
   );
+  const armed = 'button.action[data-create-work-morph="ready"]';
+  const toDiscussion = `${armed}[data-create-work-glyph="discussion"]`;
+  /** One part's transition, as [property, duration, easing, delay] tokens. */
+  const timing = (selector: string) => {
+    const rule = glyphTransitions.find(
+      (candidate) => candidate.selector === selector,
+    );
+    if (rule === undefined) throw new Error(`Missing transition: ${selector}`);
+    return declaration(rule, "transition")!
+      .split(/,(?![^(]*\))/u)
+      .map((part) =>
+        part
+          .trim()
+          .split(/\s+/u)
+          .map((word) => word.replace(/^var\(--yoyi-(.*)\)$/u, "$1")),
+      );
+  };
 
   it("declares every glyph transition only under no-preference and once armed", () => {
-    // Each of the three parts, into 讨论 and back to ＋.
-    expect(glyphTransitions).toHaveLength(6);
+    // The ＋ and the bubble, into 讨论 and back to ＋; the inner plus never moves.
+    expect(glyphTransitions).toHaveLength(4);
     for (const rule of glyphTransitions) {
       expect(rule.parents).toContain(noPreference);
       expect(rule.selector).toContain('[data-create-work-morph="ready"]');
+      expect(rule.selector).not.toContain(".innerPlus");
     }
     for (const rule of all.filter((candidate) =>
       candidate.parents.includes(noPreference),
@@ -88,6 +108,7 @@ describe("create action glyph CSS", () => {
     )) {
       expect(declaration(rule, "animation")).toBeNull();
       expect(declaration(rule, "transition-duration")).toBeNull();
+      expect(declaration(rule, "transition-delay")).toBeNull();
     }
   });
 
@@ -112,26 +133,95 @@ describe("create action glyph CSS", () => {
     }
   });
 
-  it("draws the bubble and shrinks the + into it on 讨论", () => {
+  it("shrinks the + onto the inner plus at one stroke weight, and draws the bubble on 讨论", () => {
     const end = (part: string) =>
       all.find(
         (rule) =>
           rule.parents.length === 0 &&
           rule.selector ===
             `button.action[data-create-work-glyph="discussion"] .${part}`,
-      )!;
-    expect(declaration(end("plusStroke"), "transform")).toBe(
+      );
+    const shrunk = end("plusStroke")!;
+    expect(declaration(shrunk, "transform")).toBe(
       "translateY(-1.5px) scale(0.3571)",
     );
-    expect(declaration(end("plusStroke"), "opacity")).toBe("0");
-    expect(declaration(end("bubble"), "stroke-dashoffset")).toBe("0");
-    expect(declaration(end("innerPlus"), "opacity")).toBe("1");
-    const bubble = all.find((rule) => rule.selector === ".bubble")!;
-    expect(declaration(bubble, "stroke-dasharray")).toBe("1");
-    expect(declaration(bubble, "stroke-dashoffset")).toBe("1");
+    // The shrunk ＋ stays drawn: it is the inner plus (no cross-fade).
+    expect(declaration(shrunk, "opacity")).toBeNull();
+    expect(end("innerPlus")).toBeUndefined();
     const plus = all.find((rule) => rule.selector === ".plusStroke")!;
     expect(declaration(plus, "transform-box")).toBe("view-box");
     expect(declaration(plus, "transform-origin")).toBe("12px 12px");
+
+    // M12 5v14m-7-7h14 about 12,12 lands on M12 8v5m-2.5-2.5h5 (centre 12,10.5).
+    const [, lift, size] =
+      /^translateY\((-?[\d.]+)px\) scale\(([\d.]+)\)$/u.exec(
+        declaration(shrunk, "transform")!,
+      )!;
+    const land = ([x, y]: readonly [number, number]) => [
+      12 + (x - 12) * Number(size),
+      12 + (y - 12) * Number(size) + Number(lift),
+    ];
+    const ends = [
+      [
+        [12, 5],
+        [12, 8],
+      ],
+      [
+        [12, 19],
+        [12, 13],
+      ],
+      [
+        [5, 12],
+        [9.5, 10.5],
+      ],
+      [
+        [19, 12],
+        [14.5, 10.5],
+      ],
+    ] as const;
+    for (const [from, to] of ends) {
+      const [x, y] = land(from);
+      expect(x).toBeCloseTo(to[0], 2);
+      expect(y).toBeCloseTo(to[1], 2);
+    }
+
+    // Its stroke does not scale: the icon's 1.8-unit weight at 27px, in px.
+    const icon = all.find((rule) => rule.selector === ".icon")!;
+    expect(declaration(plus, "vector-effect")).toBe("non-scaling-stroke");
+    expect(declaration(plus, "stroke-width")).toBe(
+      `calc(${declaration(icon, "stroke-width")}px * ${declaration(icon, "width")!.replace("px", "")} / 24)`,
+    );
+
+    expect(declaration(end("bubble")!, "stroke-dashoffset")).toBe("0");
+    const bubble = all.find((rule) => rule.selector === ".bubble")!;
+    expect(declaration(bubble, "stroke-dasharray")).toBe("1");
+    expect(declaration(bubble, "stroke-dashoffset")).toBe("1");
+    const inner = all.find((rule) => rule.selector === ".innerPlus")!;
+    expect(declaration(inner, "opacity")).toBe("0");
+  });
+
+  it("shrinks the + before the bubble draws, and erases the bubble before the + grows", () => {
+    // Into 讨论: the ＋ shrinks at once; the bubble draws an instant later.
+    expect(timing(`${toDiscussion} .plusStroke`)).toEqual([
+      ["transform", "duration-normal", "easing-emphasized"],
+    ]);
+    expect(timing(`${toDiscussion} .bubble`)).toEqual([
+      [
+        "stroke-dashoffset",
+        "duration-normal",
+        "easing-standard",
+        "duration-instant",
+      ],
+      ["opacity", "duration-instant", "easing-standard", "duration-instant"],
+    ]);
+    // Back to ＋: the bubble erases and fades at once; the ＋ waits an instant.
+    expect(timing(`${armed} .bubble`)).toEqual([
+      ["stroke-dashoffset", "duration-fast", "easing-standard"],
+      ["opacity", "duration-fast", "easing-standard"],
+    ]);
+    expect(timing(`${armed} .plusStroke`)).toEqual([
+      ["transform", "duration-normal", "easing-emphasized", "duration-instant"],
+    ]);
   });
 
   it("swaps at once under reduced motion, never transforming the hidden +", () => {
@@ -143,6 +233,16 @@ describe("create action glyph CSS", () => {
     );
     expect(plus === undefined ? null : declaration(plus, "transform")).toBe(
       "none",
+    );
+    expect(plus === undefined ? null : declaration(plus, "opacity")).toBe("0");
+    // The static inner plus shows in its place.
+    const inner = reduced.find(
+      (rule) =>
+        rule.selector ===
+        'button.action[data-create-work-glyph="discussion"] .innerPlus',
+    );
+    expect(inner === undefined ? null : declaration(inner, "opacity")).toBe(
+      "1",
     );
     const menu = reduced.find((rule) => rule.selector.includes(".menuPopover"));
     expect(menu?.selector).toContain(".menuCatcher");

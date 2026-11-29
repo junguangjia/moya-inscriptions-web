@@ -43,9 +43,15 @@ const { author, shell, progress, upload, account, client, composer } =
     /** The real composer instead of the stub, for the wiring case. */
     composer: { real: false },
   }));
+/**
+ * As the real shell context does, `useProductShell` returns a fresh object on
+ * every render while this is on, so a value captured by an earlier render
+ * keeps what that render saw.
+ */
+const shellSnapshot = vi.hoisted(() => ({ on: false }));
 vi.mock("../../authors/author-context", () => ({ useAuthors: () => author }));
 vi.mock("../../product-shell/product-shell", () => ({
-  useProductShell: () => shell,
+  useProductShell: () => (shellSnapshot.on ? { ...shell } : shell),
 }));
 vi.mock("../../publishing/publishing-provider", () => ({
   useGlobalUploadProgress: () => progress.current,
@@ -438,6 +444,7 @@ beforeEach(() => {
   upload.current = { session: null, autosave: null, uploads: null };
   account.epoch = 1;
   composer.real = false;
+  shellSnapshot.on = false;
   frames.install();
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
     configurable: true,
@@ -802,6 +809,8 @@ describe("the 讨论 menu on the phone layout", () => {
   });
 
   it("opens no editor when a Back moved the shell before the draft was created", async () => {
+    // The tap's render keeps "discussion": only the live destination fences.
+    shellSnapshot.on = true;
     const { plus, rerender } = openMenu();
     const pending = deferred<ArticleDraft>();
     client.create.mockReturnValueOnce(pending.promise);
@@ -1096,6 +1105,80 @@ describe("提出话题 from the dock", () => {
     expect(shell.openTopic).toHaveBeenCalledExactlyOnceWith(THREAD_ID, plus, 0);
     expect(author.notify).not.toHaveBeenCalled();
   });
+
+  it("announces a Thread confirmed after the entry remounted mid-flight and 提出话题 was reopened", async () => {
+    composer.real = true;
+    // A desktop window on the PC rail.
+    shell.platform = "pc";
+    const entry = render({ provider: true });
+    act(() => entry.plus.click());
+    act(() => choice("提出话题").click());
+    const composerDialog = () =>
+      document.querySelector<HTMLDialogElement>(
+        'dialog[aria-label="提出话题"]',
+      );
+    const title = () =>
+      composerDialog()!.querySelector<HTMLInputElement>(
+        '[data-thread-proposal-input="title"]',
+      )!;
+    const submit = () =>
+      composerDialog()!.querySelector<HTMLButtonElement>(
+        "[data-thread-proposal-submit]",
+      )!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(title(), "临帖");
+      title().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const answer = deferred<ThreadSummary>();
+    client.propose.mockReturnValueOnce(answer.promise);
+    await act(async () => {
+      submit().click();
+    });
+    expect(submit().textContent).toBe("正在发布…");
+
+    // While it publishes, the window narrows below the wide layout: the rail
+    // becomes the phone dock, which remounts the entry, and the composer goes
+    // with it. 提出话题 is reopened at once, still publishing.
+    shell.platform = "tablet";
+    vi.stubGlobal("innerWidth", 850);
+    const plus = entry.remount();
+    await settleHistory();
+    expect(composerDialog()).toBeNull();
+    act(() => plus.click());
+    act(() => menuItem("提出话题").click());
+    expect(submit().textContent).toBe("正在发布…");
+    expect(title().readOnly).toBe(true);
+
+    await act(async () => answer.resolve(thread("临帖")));
+    await settleHistory();
+    frames.run();
+    // Exactly one of the two: the reopened composer did not send it, so the
+    // Thread is announced, not opened, and never neither.
+    expect(author.notify).toHaveBeenCalledExactlyOnceWith(
+      THREAD_PROPOSAL_ORPHAN_NOTICE,
+    );
+    expect(shell.openTopic).not.toHaveBeenCalled();
+    expect(client.propose).toHaveBeenCalledOnce();
+    // The reopened composer is left empty, and closes without asking.
+    expect(title().value).toBe("");
+    expect(submit().disabled).toBe(true);
+    const confirm = vi.spyOn(window, "confirm");
+    act(() => {
+      composerDialog()!.dispatchEvent(
+        new Event("cancel", { cancelable: true }),
+      );
+    });
+    await settleHistory();
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
+    expect(composerDialog()).toBeNull();
+    frames.run();
+    expect(shell.openTopic).not.toHaveBeenCalled();
+    expect(author.notify).toHaveBeenCalledOnce();
+  });
 });
 
 describe("the desktop 发起讨论 dialog", () => {
@@ -1154,6 +1237,8 @@ describe("the desktop 发起讨论 dialog", () => {
   });
 
   it("opens no editor when the browser Back moved the shell while 写专题 was creating", async () => {
+    // The tap's render keeps "discussion": only the live destination fences.
+    shellSnapshot.on = true;
     const { plus, rerender } = render();
     act(() => plus.click());
     const pending = deferred<ArticleDraft>();

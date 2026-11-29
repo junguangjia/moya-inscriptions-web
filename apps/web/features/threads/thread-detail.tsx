@@ -14,6 +14,7 @@ import { Heat } from "../discussion-preview/discussion-icons";
 import { PostReader } from "../discussion-preview/article-reader";
 import { usePreviewNavigationHistory } from "../shell/use-preview-navigation-history";
 import styles from "../discussion-preview/discussion-preview.module.css";
+import detailStyles from "./thread-detail.module.css";
 import homeStyles from "../home/home-screen.module.css";
 import { formatEditorialTime } from "../editorial-content/format-time";
 import { authorClient } from "./thread-data";
@@ -153,6 +154,19 @@ const ThreadPost = ({
     </article>
   </PostReader>
 );
+
+/** The collapsed description shows this many lines (the shared clamp). */
+const DESCRIPTION_LINES = 3;
+/** Past this length a description offers 展开 (the existing threshold). */
+const DESCRIPTION_CHARACTERS = 95;
+
+/**
+ * The description may not fit the collapsed lines, so it offers 展开: by
+ * length, or because a member's 说明 has more lines than the clamp shows.
+ */
+const descriptionOverflows = (description: string): boolean =>
+  description.length > DESCRIPTION_CHARACTERS ||
+  description.split("\n").length > DESCRIPTION_LINES;
 
 /**
  * One Thread: its description, ranking facts and its posts (Works), plus the
@@ -320,13 +334,14 @@ export function ThreadDetail({
                 <h2>{thread.state.thread.title}</h2>
                 {thread.state.thread.description && (
                   <p
-                    className={styles.topicDescription}
+                    className={`${styles.topicDescription} ${detailStyles.description}`}
                     data-expanded={expanded}
+                    data-thread-description=""
                   >
                     {thread.state.thread.description}
                   </p>
                 )}
-                {thread.state.thread.description.length > 95 && (
+                {descriptionOverflows(thread.state.thread.description) && (
                   <button
                     type="button"
                     className={styles.expandDescription}

@@ -16,7 +16,7 @@ import { PhoneBarCaption, PhoneScreen } from "./phone-screen";
 import { TimelineEntrySheet, timelineEntryText } from "./publish-options";
 import styles from "./select-screen.module.css";
 
-import type { StartOptions } from "./add-tiles";
+import type { StartOptions, StartTimelineEntry } from "./add-tiles";
 import type { FileOrigin } from "../../import-grouping";
 import type { EditorSessionHandle } from "../editor/editor-session-provider";
 import type { HeldRemoval } from "../media/media-ui-store";
@@ -30,7 +30,7 @@ import type { ReactNode, Ref, RefObject } from "react";
  * the bar's end on an untouched new work (ASK-2) and 原图画质 for the next
  * photos in the bottom bar. 时间轴 opens 发布's 关联词条 sheet over the
  * screen; a choice sets the work's entry, focus returns to the tile and the
- * screen names the entry under the tiles (no picker opens by itself, R14).
+ * tile turns chosen and names the entry (no picker opens by itself, R14).
  * It shows exactly when no photo is visible (D4): the album is empty, or
  * every photo in it waits here for 撤销 (`heldRemoval`: 编辑's last photo
  * removed, or 重新选择照片). A pick goes straight on to 编辑 (D5), which the
@@ -230,17 +230,18 @@ export const SelectScreen = ({
   const reading = media.staging !== null;
   const held = heldRemoval !== null;
   const topicBusy = start?.topic?.busy === true;
-  // 时间轴 (#390 r2 D2): the chosen entry is named under the tiles; with
-  // none chosen there is no line.
+  // 时间轴 (#390 r2 D2): the chosen entry is named inside the tile, by its
+  // title or what is known of it; one that can no longer be chosen says so
+  // in a word, the tile being the remedy. With none chosen, nothing.
   const timeline = start?.timeline ?? null;
   const chosenEntry = timeline?.entryId ?? null;
   const { name: entryName } = useTimelineEntryName(chosenEntry);
-  const timelineLine =
+  const timelineEntry: StartTimelineEntry | null =
     chosenEntry === null
       ? null
       : entryName.state === "missing"
-        ? timelineEntryText(entryName)
-        : `关联词条 · ${timelineEntryText(entryName)}`;
+        ? { caption: "已不可用", unavailable: true }
+        : { caption: timelineEntryText(entryName), unavailable: false };
   const [entryPickerOpen, setEntryPickerOpen] = useState(false);
   const entrySheetShown = entryPickerOpen && timeline !== null;
   const latestSheetChange = useRef(onEntrySheetChange);
@@ -486,7 +487,10 @@ export const SelectScreen = ({
           timeline={
             timeline === null
               ? null
-              : { line: timelineLine, onOpen: () => setEntryPickerOpen(true) }
+              : {
+                  entry: timelineEntry,
+                  onOpen: () => setEntryPickerOpen(true),
+                }
           }
         />
       </div>

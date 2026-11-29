@@ -484,6 +484,41 @@ describe("useThreadProposal", () => {
     expect(hook()).toMatchObject({ dirty: false, retrying: false });
   });
 
+  it("gives a Thread only to the composer that sent it, else announces it once", async () => {
+    // No Probe registration: each composer below registers itself.
+    render(false);
+    type("临帖打卡");
+    let releaseSender!: () => void;
+    act(() => {
+      releaseSender = hook().attach();
+    });
+    const answer = deferred<ThreadSummary>();
+    propose.mockReturnValueOnce(answer.promise);
+    const pending = start();
+    // The sender leaves (the dock entry remounts) and another composer is
+    // attached before the answer comes.
+    act(() => releaseSender());
+    let releaseOther!: () => void;
+    act(() => {
+      releaseOther = hook().attach();
+    });
+    // A stale release does not detach the composer attached now.
+    act(() => releaseSender());
+    answer.resolve(thread("临帖打卡"));
+    expect(await settle(pending)).toBeNull();
+    expect(state.notify).toHaveBeenCalledExactlyOnceWith(
+      THREAD_PROPOSAL_ORPHAN_NOTICE,
+    );
+    expect(hook()).toMatchObject({ dirty: false, submitting: false });
+
+    // The composer attached now sends the next one and opens it.
+    type("临帖第二天");
+    propose.mockResolvedValueOnce(thread("临帖第二天"));
+    expect(await settle(start())).toMatchObject({ title: "临帖第二天" });
+    expect(state.notify).toHaveBeenCalledOnce();
+    act(() => releaseOther());
+  });
+
   it("discards the text and a pending command, but not while one is in flight", async () => {
     render();
     type("临帖打卡", "说明");

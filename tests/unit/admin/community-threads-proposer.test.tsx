@@ -252,6 +252,45 @@ describe("Admin 话题管理 and proposed Threads", () => {
     });
   });
 
+  it("announces the whole pager status, never only the number that moved", async () => {
+    runtime.call.mockImplementation(
+      async (name: string, input: { page: number; origin?: string }) => {
+        if (name !== "read-threads")
+          throw new Error(`Unexpected test operation ${name}`);
+        return input.origin === "user"
+          ? pageOf([thread("7", "User thread", proposer(live, "active"))], 7)
+          : pageOf(
+              [thread(String(input.page), `Thread on page ${input.page}`)],
+              120,
+              input.page,
+            );
+      },
+    );
+    const { container } = render(createElement(ThreadsView, props));
+    await screen.findByText("Thread on page 1");
+    const region = () => {
+      const regions = container.querySelectorAll(
+        "[data-threads-pager] [aria-live]",
+      );
+      expect(regions).toHaveLength(1);
+      return regions[0]!;
+    };
+    expect(region().getAttribute("aria-live")).toBe("polite");
+    expect(region().getAttribute("aria-atomic")).toBe("true");
+    // One text node, so an update replaces the whole status at once.
+    const status = () => [...region().childNodes].map((node) => node.nodeValue);
+    expect(status()).toEqual(["共 120 项 · 第 1 / 3 页"]);
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await screen.findByText("Thread on page 2");
+    expect(status()).toEqual(["共 120 项 · 第 2 / 3 页"]);
+    expect(region().getAttribute("aria-atomic")).toBe("true");
+    fireEvent.change(screen.getByLabelText("来源"), {
+      target: { value: "user" },
+    });
+    await screen.findByText("User thread");
+    expect(status()).toEqual(["共 7 项 · 第 1 / 1 页"]);
+  });
+
   it("stops at the last page", async () => {
     runtime.call.mockImplementation(
       async (name: string, input: { page: number }) => {
@@ -315,7 +354,7 @@ describe("Admin 话题管理 and proposed Threads", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("keeps the heading on the list shown when a filtered read fails", async () => {
+  it("puts 来源 back on the list shown when a filtered read fails", async () => {
     runtime.call.mockImplementation(
       async (name: string, input: { origin?: string }) => {
         if (name !== "read-threads")
@@ -326,12 +365,133 @@ describe("Admin 话题管理 and proposed Threads", () => {
     );
     render(createElement(ThreadsView, props));
     await screen.findByText("Some thread");
-    fireEvent.change(screen.getByLabelText("来源"), {
-      target: { value: "user" },
-    });
-    await screen.findByRole("alert");
+    const origin = screen.getByLabelText("来源") as HTMLSelectElement;
+    fireEvent.change(origin, { target: { value: "user" } });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "未能读取所选的话题列表，下方仍是之前的结果。",
+    );
+    // The heading, the rows and 来源 all describe the unfiltered list.
     expect(
       screen.getByRole("heading", { level: 2, name: "全部话题（120）" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Some thread")).toBeTruthy();
+    expect(origin.value).toBe("all");
+    // Nothing re-reads behind the alert, so it stays until the next choice.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(readInputs()).toHaveLength(2);
+    expect(screen.getByRole("alert")).toBeTruthy();
+    // Choosing 用户发起 again retries it.
+    fireEvent.change(origin, { target: { value: "user" } });
+    await waitFor(() => expect(readInputs()).toHaveLength(3));
+    expect(readInputs()[2]).toEqual({
+      page: 1,
+      pageSize: 50,
+      includeHidden: true,
+      origin: "user",
+    });
+  });
+
+  it("drops the 发起人 chip when its read fails, so 下一页 keeps every filter on screen", async () => {
+    runtime.call.mockImplementation(
+      async (
+        name: string,
+        input: { page: number; origin?: string; proposerId?: string },
+      ) => {
+        if (name !== "read-threads")
+          throw new Error(`Unexpected test operation ${name}`);
+        if (input.proposerId !== undefined) throw new Error("Synthetic outage");
+        return pageOf(
+          [
+            thread(
+              String(input.page),
+              `Proposal on page ${input.page}`,
+              proposer(live, "active"),
+            ),
+          ],
+          120,
+          input.page,
+        );
+      },
+    );
+    const { container } = render(createElement(ThreadsView, props));
+    await screen.findByText("Proposal on page 1");
+    const origin = screen.getByLabelText("来源") as HTMLSelectElement;
+    fireEvent.change(origin, { target: { value: "user" } });
+    await screen.findByRole("heading", { level: 2, name: "筛选结果（120）" });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Synthetic proposer（@live-proposer）",
+      }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "未能读取所选的话题列表，下方仍是之前的结果。",
+    );
+    expect(readInputs().at(-1)).toEqual({
+      page: 1,
+      pageSize: 50,
+      includeHidden: true,
+      origin: "user",
+      proposerId: live,
+    });
+    // No chip claims 仅显示发起人 over rows that are not narrowed to them;
+    // the 来源 shown, which did load, stays.
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-threads-proposer-filter]"),
+      ).toBeNull(),
+    );
+    expect(container.textContent).not.toContain("仅显示发起人");
+    expect(origin.value).toBe("user");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "筛选结果（120）" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Proposal on page 1")).toBeTruthy();
+    // 下一页 steps through exactly what the controls show.
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await screen.findByText("Proposal on page 2");
+    expect(readInputs().at(-1)).toEqual({
+      page: 2,
+      pageSize: 50,
+      includeHidden: true,
+      origin: "user",
+    });
+    expect(origin.value).toBe("user");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the controls when the reload after a write fails", async () => {
+    let outage = false;
+    runtime.call.mockImplementation(
+      async (name: string, input: { origin?: string }) => {
+        if (name === "update-thread") {
+          outage = true;
+          return thread("2", "User thread", proposer(live, "active"));
+        }
+        if (name !== "read-threads")
+          throw new Error(`Unexpected test operation ${name}`);
+        if (outage) throw new Error("Synthetic outage");
+        return input.origin === "user"
+          ? pageOf([thread("2", "User thread", proposer(live, "active"))], 7)
+          : pageOf([thread("1", "Some thread")], 120);
+      },
+    );
+    render(createElement(ThreadsView, props));
+    await screen.findByText("Some thread");
+    const origin = screen.getByLabelText("来源") as HTMLSelectElement;
+    fireEvent.change(origin, { target: { value: "user" } });
+    await screen.findByText("User thread");
+    fireEvent.click(screen.getByRole("button", { name: "隐藏" }));
+    await screen.findByText("隐藏话题已完成。");
+    const alert = await screen.findByRole("alert");
+    // The list on screen is still the one the controls chose.
+    expect(alert.textContent).not.toContain("下方仍是之前的结果");
+    expect(origin.value).toBe("user");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "筛选结果（7）" }),
     ).toBeTruthy();
   });
 

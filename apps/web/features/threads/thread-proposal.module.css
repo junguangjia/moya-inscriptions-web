@@ -1,7 +1,9 @@
 /*
  * 提出话题 composer (#390 r2 D1). The form, fields, button, hint and error
- * lines are the shared `.phase4-*` dialog idiom; this file only adds the
- * field head with its counter. Design tokens only.
+ * lines are the shared `.phase4-*` dialog idiom; this file adds the field head
+ * with its counter, and the states the shared idiom leaves out, scoped to the
+ * composer: the fields' focus ring and invalid border (as the desktop editor's
+ * fields draw them) and a disabled 发布. Design tokens only.
  */
 
 .field {
@@ -44,6 +46,34 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--yoyi-space-3);
+}
+
+/* `.phase4-button` has no disabled look of its own: 发布 with an empty or
+   over-long 标题, or while 正在发布…, looks unavailable, as the editor's
+   buttons do. */
+.actions button:disabled {
+  color: var(--yoyi-color-text-disabled);
+  background: var(--yoyi-color-background-muted);
+  border-color: transparent;
+  cursor: not-allowed;
+}
+
+.actions button[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* 标题 and 说明 keep the shared `.phase4-form` box; the ring replaces the
+   browser's default outline, as on the desktop editor's fields. */
+.control:focus-visible {
+  outline: none;
+  border-color: var(--yoyi-color-focus-ring);
+  box-shadow: 0 0 0 1px var(--yoyi-color-focus-ring);
+}
+
+/* Over its limit (or otherwise not sendable): the border takes the colour of
+   the field's counter and message. After the ring, so it keeps the border. */
+.control[aria-invalid="true"] {
+  border-color: var(--yoyi-color-seal-red);
 }
 
 .visuallyHidden {

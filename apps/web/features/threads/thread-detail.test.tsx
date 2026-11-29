@@ -63,6 +63,10 @@ vi.mock("../publishing/publishing-provider", () => ({
 }));
 import { ThreadDetail } from "./thread-detail";
 import { readOwnWorkAudience } from "../authors/own-work-audience";
+// @ts-expect-error -- Vite serves the stylesheet's own text for a ?raw import.
+import threadDetailCss from "./thread-detail.module.css?raw";
+import detailStyles from "./thread-detail.module.css";
+import sharedStyles from "../discussion-preview/discussion-preview.module.css";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -326,5 +330,54 @@ describe("ThreadDetail browse-only", () => {
     expect(
       node.querySelector(`[data-live-discussion="${work.id}"]`),
     ).not.toBeNull();
+  });
+});
+
+/*
+ * #390 r2 D1: a member's 说明 is plain text with line breaks; the Thread page
+ * shows them instead of running the lines together.
+ */
+describe("ThreadDetail description", () => {
+  const description = () =>
+    node.querySelector<HTMLElement>("[data-thread-description]");
+  const expand = () =>
+    [...node.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "展开",
+    );
+  const showing = async (text: string) => {
+    fixture.thread = {
+      ...populated,
+      thread: { ...populated.thread, description: text },
+    };
+    await act(async () => root!.render(element()));
+  };
+
+  it("keeps the 说明's line breaks, on the description only", async () => {
+    await showing("说明第一行\n说明第二行");
+    expect(description()?.textContent).toBe("说明第一行\n说明第二行");
+    expect(description()?.classList.contains(detailStyles.description!)).toBe(
+      true,
+    );
+    expect(
+      description()?.classList.contains(sharedStyles.topicDescription!),
+    ).toBe(true);
+    expect(
+      [...node.querySelectorAll("*")].filter((element) =>
+        element.classList.contains(detailStyles.description!),
+      ),
+    ).toEqual([description()]);
+    const css = String(threadDetailCss).replace(/\/\*[\s\S]*?\*\//gu, "");
+    expect(css.replace(/\s+/gu, " ").trim()).toBe(
+      ".description { white-space: pre-line; }",
+    );
+  });
+
+  it("offers 展开 when the lines outnumber the collapsed three, however short", async () => {
+    await showing("一\n二\n三");
+    expect(expand()).toBeUndefined();
+    await showing("一\n二\n三\n四");
+    expect(expand()?.getAttribute("aria-expanded")).toBe("false");
+    await showing("字".repeat(96));
+    expect(expand()).toBeDefined();
   });
 });
