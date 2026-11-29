@@ -41,6 +41,23 @@ const keyFields = (fields: Field[]): Field[] =>
           },
         } as unknown as Field;
       if (field.type === "checkbox") return { ...field, defaultValue: false };
+      // The plugin's sidebar "Tools" panel holds one group of tool ticks. With
+      // admin_whoami filtered out above it is the only tool left (amendment
+      // 2026-11-29), so the group has no field and the panel would show empty: it
+      // is hidden instead, which changes neither the stored shape nor the types.
+      if (field.type === "collapsible") {
+        const inner = keyFields(field.fields);
+        const empty = inner.every(
+          (child) => child.type === "group" && child.fields.length === 0,
+        );
+        return {
+          ...field,
+          fields: inner,
+          ...(empty
+            ? { admin: { ...field.admin, condition: () => false } }
+            : {}),
+        } as Field;
+      }
       if ("fields" in field)
         return { ...field, fields: keyFields(field.fields) } as Field;
       return field;

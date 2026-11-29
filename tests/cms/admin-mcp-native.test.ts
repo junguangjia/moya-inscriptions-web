@@ -1091,6 +1091,23 @@ describe("key lifecycle fields", () => {
     // 2026-11-29 amendment: no tool is left on the plugin path to tick.
     expect(names).not.toMatch(/"name":"(?:editorial|artvenn)[A-Z]/u);
   });
+
+  it("hides the plugin's Tools panel, which has no tick left to show", () => {
+    const keys = config.collections.find(
+      ({ slug }) => slug === "payload-mcp-api-keys",
+    );
+    const panel = keys?.fields.find(
+      (field) => field.type === "collapsible" && field.label === "Tools",
+    ) as
+      | {
+          fields: { name?: string; fields?: unknown[] }[];
+          admin?: { condition?: (...args: never[]) => boolean };
+        }
+      | undefined;
+    expect(panel?.fields.map(({ name }) => name)).toEqual(["payload-mcp-tool"]);
+    expect(panel?.fields[0]?.fields).toEqual([]);
+    expect(panel?.admin?.condition?.()).toBe(false);
+  });
 });
 
 describe("one spelling of the URL", () => {

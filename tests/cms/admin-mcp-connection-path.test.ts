@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
+import { sql, type PostgresAdapter } from "@payloadcms/db-postgres";
 import {
   getPayload,
   type Payload,
@@ -133,11 +134,51 @@ describe("a connection token on the plugin path", () => {
 
 describe("an API key on the plugin path", () => {
   it("passes through the key door and lists admin_whoami alone, whatever ticks it carries", async () => {
-    // A tick left from the withdrawn plugin tools grants nothing.
-    const secret = await makeKey(automation, {
-      "payload-mcp-tool": { artvennUsersFind: true },
+    // The withdrawn tools' permission columns stay until a later release drops
+    // them (amendment 2026-11-29), and the key form no longer has a field for
+    // them. So the tick is stored the only way it still can be, in the column,
+    // and it must grant nothing.
+    const secret = randomBytes(32).toString("hex");
+    const created = await payload.create({
+      collection: "payload-mcp-api-keys",
+      overrideAccess: true,
+      data: {
+        user: automation.id,
+        label: `synthetic-${randomUUID()}`,
+        enableAPIKey: true,
+        apiKey: secret,
+      } as never,
     });
+    const db = (payload.db as unknown as Pick<PostgresAdapter, "drizzle">)
+      .drizzle;
+    await db.execute(sql`
+      UPDATE payload_mcp_api_keys
+         SET payload_mcp_tool_artvenn_users_find = true,
+             payload_mcp_tool_artvenn_operations_execute = true,
+             payload_mcp_tool_editorial_query = true,
+             payload_mcp_tool_editorial_save_draft = true
+       WHERE id = ${created.id}`);
+    const { rows } = await db.execute(sql`
+      SELECT payload_mcp_tool_artvenn_users_find AS artvenn,
+             payload_mcp_tool_editorial_query AS editorial
+        FROM payload_mcp_api_keys WHERE id = ${created.id}`);
+    expect(rows).toEqual([{ artvenn: true, editorial: true }]);
+
     expect(await listed(secret)).toEqual(["admin_whoami"]);
+    const { client } = await connectClient(endpoint, bearer(secret));
+    try {
+      const answer = await client.callTool({
+        name: "admin_whoami",
+        arguments: {},
+      });
+      const [content] = answer.content as { text: string }[];
+      expect(JSON.parse(content!.text)).toMatchObject({
+        ok: true,
+        data: { path: "plugin", tools: ["admin_whoami"] },
+      });
+    } finally {
+      await client.close();
+    }
   });
 
   it("still names an expired and an Owner-bound key", async () => {

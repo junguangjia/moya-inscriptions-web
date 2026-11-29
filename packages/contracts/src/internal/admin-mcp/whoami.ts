@@ -45,7 +45,10 @@ export const adminWhoamiDataSchema = z.strictObject({
     label: z.string().optional(),
     expiresAt: z.iso.datetime(),
     lastUsedAt: z.iso.datetime().optional(),
-    /** Present on ai_operator keys; automation keys keep their stored ticks. */
+    /**
+     * Present on ai_operator keys. An automation key has no profile: on the plugin
+     * path it reaches admin_whoami alone (amendment 2026-11-29).
+     */
     toolProfile: adminMcpToolProfileSchema.optional(),
     /** On a connection, the account that authorized it. An id, so never an email. */
     authorizedBy: z.number().int().positive().optional(),

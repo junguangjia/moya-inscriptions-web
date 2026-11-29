@@ -5,13 +5,14 @@
 - Effective date: at that merge.
 - Authority: the Owner's instructions of 2026-11-29, quoted in section 1,
   recorded on Issue #355 (comment of 2026-11-29) and in Issues #429 and #430.
-- Applies to: Admin, contracts, tests and documentation, in Development and
-  Production. It authorizes code removal, one CMS migration in a later release
-  that drops the legacy plugin tool columns (item 1), and documentation changes.
-  Each Production deployment, migration and configuration change stays a
-  separate Owner approval under the 2026-08-24 amendment.
-- Record: `docs/development/admin-mcp-completion-v1.md`, whose header and
-  section 20 note what this withdraws.
+- Applies to: Admin, the authorization service (the Admin issuer,
+  `services/agent-authorization`), contracts, tests, CI and documentation, in
+  Development and Production. It authorizes code removal, one CMS migration in a
+  later release that drops the legacy plugin tool columns (item 1), and
+  documentation changes. Each Production deployment, migration and configuration
+  change stays a separate Owner approval under the 2026-08-24 amendment.
+- Record: `docs/development/admin-mcp-completion-v1.md`, whose header, Behavior
+  Matrix, section 20 and section 22 note what this withdraws.
 
 ## 1. Owner instructions
 

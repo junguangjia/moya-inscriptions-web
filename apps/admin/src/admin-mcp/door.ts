@@ -54,7 +54,11 @@ export interface AdminMcpKey {
   /** The Owner's pause, read for this request. Only admin_whoami stays. */
   readonly paused: boolean;
   readonly user: { readonly id: User["id"]; readonly role: User["role"] };
-  /** The stored ticks; the native path ignores them. */
+  /**
+   * The ticks the key row still stores. Nothing reads them for a decision: the
+   * plugin path holds admin_whoami alone (amendment 2026-11-29), and the native
+   * path never did.
+   */
   readonly pluginTools: Readonly<Record<string, boolean | null | undefined>>;
 }
 
@@ -350,11 +354,13 @@ export const admitConnection = async (
 };
 
 /**
- * The plugin path, as the `getDefaultMcpAccessSettings` argument of the existing
- * `connectionOverrideAuth`: the connection-token door is unchanged, and it never
- * asks for this resolver when a connection token was presented. The pause sits
- * outside it, so a connection token stops with every key; it has no admitted key
- * for admin_whoami to describe, so while paused it lists nothing.
+ * The plugin path, as the `getDefaultMcpAccessSettings` argument of
+ * `connectionOverrideAuth`, which refuses every connection token before it would
+ * ask for this resolver: a connection token is the login door's, and the plugin
+ * path admits none (amendment 2026-11-29). An admitted key is given admin_whoami,
+ * the one tool left on this path; a stored tick names a tool that no longer
+ * exists, so it grants nothing. The pause narrows the listing to admin_whoami for
+ * an admitted key, and to nothing otherwise.
  */
 export const withKeyDoor =
   (connectionAuth: OverrideAuth): OverrideAuth =>

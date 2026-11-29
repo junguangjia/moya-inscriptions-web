@@ -242,10 +242,11 @@ with that browser's own cookie and a one-time secret the Admin hands to the
 browser that clicked. A link sent to somebody else ends on a plain page and
 hands nobody a code.
 
-`AGENT_AUTHORIZATION_PROFILE=operator` turns this on in Development, beside
-`AGENT_CONNECTIONS_ENABLED=true`, with `AGENT_AUTHORIZATION_ENVIRONMENT` equal
-to `CMS_ENVIRONMENT`. `pnpm test:cms:agent-connections --profile complete` runs
-the same acceptance under that setting: a real issuer, a real consent in
-Chromium and WebKit, and the official SDK to a tool call. Which vendors' real
-clients have been through it is recorded separately, in the same three-way terms
-as above.
+In Development the issuer's `AGENT_AUTHORIZATION_ENABLED=true` and the Admin's
+`AGENT_CONNECTIONS_ENABLED=true` turn this on, with
+`AGENT_AUTHORIZATION_ENVIRONMENT` equal to `CMS_ENVIRONMENT`; `operator` is the
+issuer's only profile, so nothing names it.
+`pnpm test:cms:agent-connections --profile complete` runs the acceptance: a real
+issuer, a real consent in Chromium and WebKit, and the official SDK to a tool
+call. Which vendors' real clients have been through it is recorded separately,
+in the same three-way terms as above.

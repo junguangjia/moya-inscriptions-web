@@ -16,13 +16,24 @@
   connection presets they served (`operator` is the only preset left, and the
   plugin path admits no connection token), and the transfer door
   `/api/mcp-transfer/*` with the local companion `artvenn-files` and its eight
-  `files_*` tools (section 20, slice S9), none of which was built. The Behavior
-  Matrix rows marked withdrawn, section 20 and their mentions in sections 5, 11,
-  17 and 18 are no longer in scope; the text is kept as the earlier record.
-  Files go through the local organization and its upload command (Issue #429);
-  `admin_whoami` still reports no byte channel. The ops that needed the
-  companion, `media.register_upload`, `ops.master.attach` and
-  `ops.account.provision`, are removed from the registry.
+  `files_*` tools (section 20, slice S9), none of which was built. No longer in
+  scope, and kept as the earlier record: the Behavior Matrix rows marked
+  "(withdrawn 2026-11-29)", which are "Development read-only connection token on
+  /api/mcp", "Rendered image of a Catalog draft", "Automation key" (its
+  `editorial_*` and `artvenn_*` tools), "Canonical export", "Report CSV",
+  "Binary upload or original download", "Companion path outside configured roots
+  or a symlink escape", "New deep zoom master", "Provision a password account",
+  "p5:validate and p5:apply-validation on a disposable database", "Pilot
+  prepare, apply, media", "cms:legacy" and "`artvenn_*`, `agent/*`, AI
+  operations, the plugin connection path"; the clauses of other rows that name
+  the companion, the transfer door or a Development read-only connection ("Text
+  result over the size cap", "Pause on", "Over the path rate limit"); section
+  20; and those surfaces' mentions in sections 5, 11, 17 and 18. Section 22 says
+  what changed for the login door. Files go through the local organization and
+  its upload command (Issue #429); `admin_whoami` still reports no byte channel.
+  The ops that needed the companion, `media.register_upload`,
+  `ops.master.attach` and `ops.account.provision`, are removed from the
+  registry.
 
 # Behavior Matrix
 
@@ -38,7 +49,7 @@ with O2 and O3, and one about the issuer host with O4.
 | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | ai_operator key lists tools                                                                            | Tools by key profile (read, operate, full), native JSON answers, four annotations each, a result schema on all but admin_view_media, deterministic order        | Same                                                                                                                                                                                         | AI keys and operator connections never list editorial_* or artvenn_*; at most 15 top-level tools; an operator connection lists at profile full                     |
 | Automation key on /api/mcp                                                                             | Plugin path as today                                                                                                                                            | Plugin path as today                                                                                                                                                                         | Unchanged behaviour; automation gains only expiry, pause, audit                                                                                                    |
-| Development read-only connection token on /api/mcp                                                     | Plugin path as today                                                                                                                                            | Refused as today                                                                                                                                                                             | Never the native path; never Owner identity                                                                                                                        |
+| Development read-only connection token on /api/mcp (withdrawn 2026-11-29)                              | Plugin path as today                                                                                                                                            | Refused as today                                                                                                                                                                             | Never the native path; never Owner identity                                                                                                                        |
 | JSON-RPC array on the native path                                                                      | -32600                                                                                                                                                          | Same                                                                                                                                                                                         | Plugin path keeps per-req serialization                                                                                                                            |
 | GET /api/mcp with an AI key                                                                            | 405 from the native handler, for an operator connection too                                                                                                     | Same                                                                                                                                                                                         | Other credentials keep the plugin's answer                                                                                                                         |
 | Client sends an unsupported protocol version header                                                    | HTTP 400, client falls back to initialize                                                                                                                       | Same                                                                                                                                                                                         | Highest version served is 2025-11-25                                                                                                                               |
@@ -81,7 +92,7 @@ with O2 and O3, and one about the issuer host with O4.
 | Expired key                                                                                            | 401 KEY_EXPIRED                                                                                                                                                 | Same                                                                                                                                                                                         | Renewal capped at 30 days                                                                                                                                          |
 | Forged or disabled key                                                                                 | Generic 401; with the surface on, every 401 on the path carries the metadata pointer                                                                            | Same                                                                                                                                                                                         | No oracle                                                                                                                                                          |
 | Owner-bound MCP key                                                                                    | 401 KEY_OWNER_BOUND                                                                                                                                             | Same; existing Owner-bound keys stop at deploy                                                                                                                                               | Keys bind only to ai_operator or automation                                                                                                                        |
-| Automation key (editorial_* withdrawn 2026-11-29)                                                      | Same editorial_* tools and scope; artvenn_* as today                                                                                                            | Same editorial_* tools and scope                                                                                                                                                             | No new right; gains expiry, pause, audit                                                                                                                           |
+| Automation key (editorial_* and artvenn_* withdrawn 2026-11-29)                                        | Same editorial_* tools and scope; artvenn_* as today                                                                                                            | Same editorial_* tools and scope                                                                                                                                                             | No new right; gains expiry, pause, audit                                                                                                                           |
 | Reserved surface by any key or Authorization header                                                    | Refused, including connection tokens, Authorization JWT and Bearer with an Owner token; surfaces include AI connection consent, list and disconnect             | Refused                                                                                                                                                                                      | Only an Owner cookie session passes; other Owner credentials still read their own /api/users/me                                                                    |
 | JWT or REST key on the ai_operator row                                                                 | No authority                                                                                                                                                    | No authority                                                                                                                                                                                 | Authority requires an MCP door strategy                                                                                                                            |
 | Audit record update or delete                                                                          | Refused for everyone                                                                                                                                            | Refused for everyone                                                                                                                                                                         | Append-only by grant and trigger                                                                                                                                   |
@@ -125,14 +136,14 @@ with O2 and O3, and one about the issuer host with O4.
 | Create an invitation                                                                                   | Plain code returned once; audit stores the id only                                                                                                              | Same; needs the community token                                                                                                                                                              | The one stated exception to no credentials in results; App role has no direct table write                                                                          |
 | Provision a password account (withdrawn 2026-11-29)                                                    | Preview shows handle and name; body sent by the companion; schema refuses a password field                                                                      | Same; refused unless AUTH_PROFILE is password-only                                                                                                                                           | Password never in model context, result or audit; App role has no direct table write                                                                               |
 | Catalog workbook or CSV import                                                                         | Parse locally; admin_preview is the dry run; saves follow the identity rule                                                                                     | Same                                                                                                                                                                                         | No database credential on the client for real records                                                                                                              |
-| p5:validate and p5:apply-validation on a disposable database                                           | files_import modes spawn the built CLIs with env from a local 0600 file, after the disposable marker probe                                                      | Never on Production                                                                                                                                                                          | P5_VALIDATION_RUNTIME guard stays; no URL, credential or SQL in tool arguments                                                                                     |
-| Pilot prepare, apply, media                                                                            | files_import kind=pilot spawns the built CLI with env from a local 0600 file; approval and scope guards run first                                               | Never on Production                                                                                                                                                                          | assertPilotApproval and the database identity check stay; no URL, credential or SQL in tool arguments                                                              |
+| p5:validate and p5:apply-validation on a disposable database (withdrawn 2026-11-29)                    | files_import modes spawn the built CLIs with env from a local 0600 file, after the disposable marker probe                                                      | Never on Production                                                                                                                                                                          | P5_VALIDATION_RUNTIME guard stays; no URL, credential or SQL in tool arguments                                                                                     |
+| Pilot prepare, apply, media (withdrawn 2026-11-29)                                                     | files_import kind=pilot spawns the built CLI with env from a local 0600 file; approval and scope guards run first                                               | Never on Production                                                                                                                                                                          | assertPilotApproval and the database identity check stay; no URL, credential or SQL in tool arguments                                                              |
 | cms:legacy (withdrawn 2026-11-29)                                                                      | Dry run through the companion and legacy-plan; apply through the run engine with the MCP key                                                                    | Same                                                                                                                                                                                         | Protected file check stays; CLI unchanged                                                                                                                          |
 | Catalog search rebuild                                                                                 | Per-record short transactions, removal of unpublished rows, resumable; status op                                                                                | Same                                                                                                                                                                                         | No SHARE lock, no full delete, no database credential; CLI unchanged                                                                                               |
 | Over the path rate limit                                                                               | Not applied by Nginx in local runs; template test only                                                                                                          | 429; the issuer host is limited per address and as a whole, also 429                                                                                                                         | Per-path total only on /api/mcp; transfer has its own zone                                                                                                         |
 | Admin control page and audit list                                                                      | Owner cookie session sees them and the AI connections page; anonymous, key and connection token requests refused                                                | Same                                                                                                                                                                                         | Other Admin pages unchanged                                                                                                                                        |
 | Approval duplicate, bulk edit of accounts or keys                                                      | Refused over REST                                                                                                                                               | Same                                                                                                                                                                                         | Single edits by the Owner still work                                                                                                                               |
-| `artvenn_*`, `agent/*`, AI operations, the plugin connection path                                      | Available as today                                                                                                                                              | NOT_FOUND as today                                                                                                                                                                           | Development-only boundary unchanged; `/agent-connections/start` stays with it; the login door's surfaces are the rows below                                        |
+| `artvenn_*`, `agent/*`, AI operations, the plugin connection path (withdrawn 2026-11-29)               | Available as today                                                                                                                                              | NOT_FOUND as today                                                                                                                                                                           | Development-only boundary unchanged; `/agent-connections/start` stays with it; the login door's surfaces are the rows below                                        |
 | Operator connection token on /api/mcp [O2]                                                             | Native path, profile full, same tools and answers as an ai_operator key                                                                                         | Same, when `ADMIN_MCP_OAUTH_ENABLED` is on                                                                                                                                                   | Never the plugin path; never Owner identity; never lists editorial_* or artvenn_*                                                                                  |
 | OAuth surface off [O2, O3]                                                                             | Well-known paths 404; connection token generic 401                                                                                                              | Same, today's behaviour                                                                                                                                                                      | Admin starts normally on bad connection config; connection tokens refused; a bare code on stderr                                                                   |
 | POST /api/mcp with no token, surface on [O2, O3]                                                       | 401 with `resource_metadata` and `scope`                                                                                                                        | Same                                                                                                                                                                                         | Key callers keep their answers                                                                                                                                     |
@@ -4115,6 +4126,16 @@ templates and the real-client record; O5 Cursor on the list and one button per
 tool. The end of this section says what has been proved, what O4 delivered, what
 stays for the release and what O5 changed.
 
+Changed on 2026-11-29 by the
+[Admin MCP consolidation amendment](../governance/amendments/2026-11-29-admin-mcp-consolidation.md),
+awaiting the Owner's signature: `operator` is the only profile and the only
+preset, in Development as in Production. The Development `read-only` profile and
+its plugin connection path, the `management` preset, the plugin's `artvenn_*`
+tools, the Development read-only page and `/agent-connections/start` are gone.
+The plugin path refuses every connection token, and the door refuses a grant
+frozen under a retired preset (`CONNECTION_PRESET_RETIRED`). The bullets below
+say what holds now; the proof paragraphs keep the record as of O3 and O4.
+
 An administrator adds one address or clicks one button in their tool, signs in
 with their usual Admin account and clicks allow. No key is issued to a person.
 
@@ -4131,39 +4152,35 @@ Tool     issuer /token, code and PKCE -> artvenn_ct_ token and refresh token
          POST /api/mcp -> dispatch, door -> native path as ai_operator
 ```
 
-- Gate. Production: `ADMIN_MCP_OAUTH_ENABLED=true`, profile always `operator`.
-  Development: the issuer needs `AGENT_AUTHORIZATION_ENABLED=true`, profile from
-  `AGENT_AUTHORIZATION_PROFILE`, default `read-only`, and the Admin's side needs
-  `AGENT_CONNECTIONS_ENABLED=true` once O2 and O3 land. `connectionsEnabled`
-  stays Development-only and still gates the plugin path, so Production's plugin
-  path keeps refusing connection tokens. The login door rows' Development column
-  describes Development under profile `operator`. The read-only profile is the
-  plugin connection path and stays as #141 measured it, so its resume takes the
-  cookie and an approved row with no secret, and its refresh and lifetimes are
-  unchanged.
-- Resource side. `oauthSurfaceEnabled` composes the Admin's resource runtime;
-  `connectionsEnabled` alone decides what the plugin path receives from it. In
-  Production `AGENT_RESOURCE_DATABASE_URL` must end in exactly
-  `?sslmode=verify-full`, `AGENT_DATABASE_SSL_CA_FILE` must be set and readable
-  for its pool, and the issuer and resource must be https. `CMS_ENVIRONMENT`
-  must be `production`, and `admin.env` carries no
+- Gate. Production: `ADMIN_MCP_OAUTH_ENABLED=true`. Development: the issuer
+  needs `AGENT_AUTHORIZATION_ENABLED=true` and the Admin's side
+  `AGENT_CONNECTIONS_ENABLED=true`. The profile is `operator` in both:
+  Production never reads `AGENT_AUTHORIZATION_PROFILE`, and Development refuses
+  `read-only` or `management` there by name (`PROFILE_RETIRED`) rather than run
+  another profile. The plugin path admits no connection token in either
+  environment. Until 2026-11-29 Development defaulted to the read-only profile,
+  whose plugin connection path kept #141's resume, refresh and lifetimes.
+- Resource side. `oauthSurfaceEnabled` composes the Admin's resource runtime,
+  and only the door uses it. In Production `AGENT_RESOURCE_DATABASE_URL` must
+  end in exactly `?sslmode=verify-full`, `AGENT_DATABASE_SSL_CA_FILE` must be
+  set and readable for its pool, and the issuer and resource must be https.
+  `CMS_ENVIRONMENT` must be `production`, and `admin.env` carries no
   `AGENT_AUTHORIZATION_ENVIRONMENT`: the issuer is held to `production` too, so
-  the two cannot disagree. Development under
-  `AGENT_AUTHORIZATION_PROFILE=operator` needs those two names equal, since
-  there they can differ. A bad setting, a wrapper key included, is a bare code
-  on stderr on the first request that loads the Payload config, not when the
-  Admin starts, and connection tokens are refused. So a release check makes one
+  the two cannot disagree. Development needs those two names equal, since there
+  they can differ. A bad setting, a wrapper key included, is a bare code on
+  stderr on the first request that loads the Payload config, not when the Admin
+  starts, and connection tokens are refused. So a release check makes one
   request before it reads the journal for
   `agent-connections composition refused`. The pool has a 5 s query timeout,
   carried in its URL because the shared helper takes none, so a database gone
   silent after a connect answers the generic 401.
 - Development database. Every decision now writes `resume_secret_digest`, a
-  read-only approval and a denial too. After this migration, apply
+  denial too. After this migration, apply
   `infra/development/agent-connections/grant-authorization.sql` again, or a
   long-lived Development database answers 42501 at the click.
-- Migration ledger. Under `operator` the issuer reads the ledger before it
-  listens, as the Backend does, and refuses to start with
-  `ADMIN_SCHEMA_NOT_READY` until every required migration has run unchanged.
+- Migration ledger. The issuer reads the ledger before it listens, as the
+  Backend does, and refuses to start with `ADMIN_SCHEMA_NOT_READY` until every
+  required migration has run unchanged.
 - Article. It runs the same `main.ts`, so its refused start now names a category
   on stderr, and nothing else about it changes.
 - Door. `adminMcpDispatch` looks for an `artvenn_ct_` token first, under any
@@ -4171,15 +4188,15 @@ Tool     issuer /token, code and PKCE -> artvenn_ct_ token and refresh token
   reads everything again on each request: the token and its frozen grant, the
   preset, the closed list, the limit from consent, the authorizing person's role
   against `ADMIN_MCP_AUTHORIZE_CEILING`, the operator row's role, and the pause.
-  A token of another preset goes to the plugin path, which refuses it in
-  Production. Every refusal is the plugin's generic 401, with a bare code in the
-  diagnostics, including a resource runtime that refused to build and a failed
-  read of a store or of `users`. An unreadable pause answers 503, as it does for
-  a key. The person is read from `payload-user-<id>`, the form the consent views
-  stamp, and a number past the `users.id` range reads as nobody, not as a store
-  error. The door also stops a connection at 180 days from consent itself,
-  because a token refreshed just before that limit would otherwise outlive it by
-  up to an hour.
+  A grant frozen under a retired preset is refused
+  (`CONNECTION_PRESET_RETIRED`). Every refusal is the plugin's generic 401, with
+  a bare code in the diagnostics, including a resource runtime that refused to
+  build and a failed read of a store or of `users`. An unreadable pause answers
+  503, as it does for a key. The person is read from `payload-user-<id>`, the
+  form the consent views stamp, and a number past the `users.id` range reads as
+  nobody, not as a store error. The door also stops a connection at 180 days
+  from consent itself, because a token refreshed just before that limit would
+  otherwise outlive it by up to an hour.
 - Audit and `admin_whoami`. `auditIdentity` builds what every row says about the
   caller: a key's id, or the connection id and the person's email at that
   moment. `admin_whoami` gives the `conn-` id, the expiry at that limit and the
@@ -4190,10 +4207,9 @@ Tool     issuer /token, code and PKCE -> artvenn_ct_ token and refresh token
   has no such field; section 20's `byteChannel` for keys arrives with the
   companion.
 - Closed list. The name on the consent page and the callback host come from
-  `AGENT_AUTHORIZATION_CLIENTS`, never from the request. The Admin's door reads
-  the same setting under `operator`, and refuses by a bare code when it is
-  missing or malformed; under the read-only profile only its consent side reads
-  it, with no hosted entry allowed. There is no registration endpoint, and
+  `AGENT_AUTHORIZATION_CLIENTS`, never from the request. The Admin's door and
+  its consent side read the same setting, and refuse by a bare code when it is
+  missing or malformed. There is no registration endpoint, and
   `features.clientIdMetadataDocument` stays off so its fetch path cannot run:
   `Client.find` reads static clients first (oidc-provider lib/models/client.js).
   Discovery still says `client_id_metadata_document_supported`, added by a
@@ -4246,15 +4262,14 @@ Tool     issuer /token, code and PKCE -> artvenn_ct_ token and refresh token
   and the rolling 24-hour figure count per credential, not per `users` row or
   per numeric key, because every connection shares one row and has no key.
 - Consent side. `oauthSurfaceEnabled` also composes the consent runtime, its
-  routes and the discovery documents; `/agent-connections/start` stays with
-  `connectionsEnabled`. Its pool of 2 is under the same rules as the resource
-  side's: in Production `AGENT_CONSENT_DATABASE_URL` must end in exactly
-  `?sslmode=verify-full` with `AGENT_DATABASE_SSL_CA_FILE` set, on https;
-  loopback in Development; the same environment rule; the same 5 s query limit.
-  The routes answer only an Owner browser session, and a change also checks
-  Origin against `CMS_PUBLIC_URL`. Under `operator` the list is every live
-  connection with who authorized it, and any owner may disconnect any of them.
-  The read-only profile keeps its own page data and disconnects only its own.
+  routes and the discovery documents. (`/agent-connections/start`, the retired
+  read-only page's, is gone.) Its pool of 2 is under the same rules as the
+  resource side's: in Production `AGENT_CONSENT_DATABASE_URL` must end in
+  exactly `?sslmode=verify-full` with `AGENT_DATABASE_SSL_CA_FILE` set, on
+  https; loopback in Development; the same environment rule; the same 5 s query
+  limit. The routes answer only an Owner browser session, and a change also
+  checks Origin against `CMS_PUBLIC_URL`. The list is every live connection with
+  who authorized it, and any owner may disconnect any of them.
 - Pages. Payload skips the login redirect for custom views, so the review page
   and the AI connections page do their own: a browser with no session and no
   `Authorization` header goes to the login page and comes back to the same
@@ -4262,16 +4277,14 @@ Tool     issuer /token, code and PKCE -> artvenn_ct_ token and refresh token
   connection token, a header JWT or an automation session, gets one sentence and
   nothing is armed. That answer is HTTP 200, as the control page's is, because a
   server component here has no way to set a 403; the routes behind them
-  answer 403. Under `operator` the page names no client id, URL or scope, which
-  stay in `data-*` attributes for tests. The Development read-only profile keeps
-  the page its harness reads.
-- Landing. Under `operator` it continues by itself with a meta refresh, beside a
-  plain link for a browser that declines one. Measured 2026-11-05 on headless
-  Chromium 151 and WebKit 26.5: the `SameSite=Strict` session comes back on that
-  step from a cross-site link, a popup and an address bar, and on the real Admin
-  a signed-in person reached the review without seeing the login page. The
-  read-only profile keeps the click #141 measured. The link is an `<a>`, so
-  nothing prefetches the page that arms a ticket.
+  answer 403. The page names no client id, URL or scope, which stay in `data-*`
+  attributes for tests.
+- Landing. It continues by itself with a meta refresh, beside a plain link for a
+  browser that declines one. Measured 2026-11-05 on headless Chromium 151 and
+  WebKit 26.5: the `SameSite=Strict` session comes back on that step from a
+  cross-site link, a popup and an address bar, and on the real Admin a signed-in
+  person reached the review without seeing the login page. The link is an `<a>`,
+  so nothing prefetches the page that arms a ticket.
 - AI connections page. Its address and its buttons come from `CMS_PUBLIC_URL`
   plus `/api/mcp`, and a tool connects only if that equals
   `AGENT_AUTHORIZATION_RESOURCE`, since discovery names the resource, so a
@@ -4314,10 +4327,8 @@ Tool     issuer /token, code and PKCE -> artvenn_ct_ token and refresh token
   connection then. The connection stays listed until an owner disconnects it or
   the tool connects again. Another client's token answers 200 and nothing
   changes, as the library answers a public client.
-- Refresh after a disconnect. Under `operator` the token endpoint answers
-  `invalid_grant` by reading the connection and its grant, as Article does. The
-  Development read-only profile stays as #141 measured it: its disconnect is
-  enforced at the door.
+- Refresh after a disconnect. The token endpoint answers `invalid_grant` by
+  reading the connection and its grant, as Article does.
 - Lifetimes. Access token 1 hour. Refresh token 30 days from last use, rotated
   on each use. Grant 180 days from consent. Code 60 s. Consent window 30 min.
   Provider session 1 hour. A refresh token's replay is tolerated for 30 s on
@@ -4397,8 +4408,7 @@ Limits, stated:
   the door still refuses them while the person is not an owner, but restoring
   the role brings them back with no new consent, and nothing tells the owner who
   restores it. A change made while the door is off revokes nothing and leaves
-  the same window, and so does one under the read-only profile, which stays as
-  #141 measured it. The hook sees a save through Payload, so a direct database
+  the same window. The hook sees a save through Payload, so a direct database
   change stops a demoted person only through the door's own read of the role.
 - A key's answers differ from main in wording only, "key" becoming "credential",
   in five strings: the `initialize` instructions, the `admin_whoami`
@@ -4414,9 +4424,11 @@ Limits, stated:
 
 Proof, as of O3. `scripts/editorial/verify-agent-connections.mjs` runs under
 `AGENT_AUTHORIZATION_PROFILE=operator` beside its read-only run, on PostgreSQL
-16 in CI, with `CMS_ENVIRONMENT` equal to `AGENT_AUTHORIZATION_ENVIRONMENT`, a
-real issuer, a real Admin under `next dev`, the listed real client ids and each
-service on its own database role.
+16 in CI (since 2026-11-29 it runs this profile only, by the issuer's default,
+with the same run behind `CI_POSTGRES_18` on PostgreSQL 18), with
+`CMS_ENVIRONMENT` equal to `AGENT_AUTHORIZATION_ENVIRONMENT`, a real issuer, a
+real Admin under `next dev`, the listed real client ids and each service on its
+own database role.
 
 - `tests/cms/agent-connections-generic-client.mjs` is the first token an issuer
   issued through a real consent to reach this door. The official SDK starts from
