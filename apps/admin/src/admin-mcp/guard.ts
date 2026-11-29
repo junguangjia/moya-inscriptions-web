@@ -103,14 +103,7 @@ export const guardCall = async <T>(
 };
 
 /** Everything else on the plugin path is a write, including any tool added later. */
-const PLUGIN_READ_TOOLS: ReadonlySet<string> = new Set([
-  WHOAMI_TOOL_NAME,
-  "artvenn_users_find",
-  "artvenn_content_search",
-  "artvenn_comments_query",
-  "artvenn_comments_read",
-  "artvenn_operations_get",
-]);
+const PLUGIN_READ_TOOLS: ReadonlySet<string> = new Set([WHOAMI_TOOL_NAME]);
 
 /** References, never arguments: a caller's key that is not an id is left out. */
 const referencesOf = (args: Readonly<Record<string, unknown>>) => {
@@ -152,7 +145,7 @@ const chains = new WeakMap<PayloadRequest, Promise<unknown>>();
  * the plugin passes one `req` to all of them, and withEditorialTransaction sets and
  * deletes `req.transactionID` on it, so calls sharing a `req` run one at a time. The
  * native path refuses arrays instead. Inside that, each call runs under guardCall,
- * so artvenn_* gain pause and audit and nothing else.
+ * so a plugin tool gains pause and audit and nothing else.
  */
 export const withGuard = (tool: PluginTool): PluginTool => ({
   ...tool,

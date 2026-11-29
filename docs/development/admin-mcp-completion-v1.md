@@ -11,15 +11,18 @@
   deployment is a separate Owner approval. Live acceptance is read-only.
 - Withdrawn on 2026-11-29 by
   [`2026-11-29 Admin MCP consolidation`](../governance/amendments/2026-11-29-admin-mcp-consolidation.md),
-  awaiting the Owner's signature: the MCP plugin's five `editorial_*` tools, and
-  the transfer door `/api/mcp-transfer/*` with the local companion
-  `artvenn-files` and its eight `files_*` tools (section 20, slice S9), none of
-  which was built. The Behavior Matrix rows marked withdrawn, section 20 and
-  their mentions in sections 5, 11, 17 and 18 are no longer in scope; the text
-  is kept as the earlier record. Files go through the local organization and its
-  upload command (Issue #429); `admin_whoami` still reports no byte channel. The
-  ops that needed the companion, `media.register_upload`, `ops.master.attach`
-  and `ops.account.provision`, are removed from the registry.
+  awaiting the Owner's signature: the MCP plugin's five `editorial_*` tools and
+  ten `artvenn_*` tools, with the Development `read-only` and `management`
+  connection presets they served (`operator` is the only preset left, and the
+  plugin path admits no connection token), and the transfer door
+  `/api/mcp-transfer/*` with the local companion `artvenn-files` and its eight
+  `files_*` tools (section 20, slice S9), none of which was built. The Behavior
+  Matrix rows marked withdrawn, section 20 and their mentions in sections 5, 11,
+  17 and 18 are no longer in scope; the text is kept as the earlier record.
+  Files go through the local organization and its upload command (Issue #429);
+  `admin_whoami` still reports no byte channel. The ops that needed the
+  companion, `media.register_upload`, `ops.master.attach` and
+  `ops.account.provision`, are removed from the registry.
 
 # Behavior Matrix
 

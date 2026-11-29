@@ -1091,8 +1091,10 @@ describe("a refusal at the door", () => {
     expect(door.verified).toEqual([]);
   });
 
+  // Retired by the 2026-11-29 Admin MCP consolidation amendment: admission names
+  // such a grant (CONNECTION_PRESET_RETIRED), and the wire says only the generic 401.
   it.each(["read-only", "management"] as const)(
-    "never serves a %s token natively: with the plugin path closed it is refused",
+    "refuses a %s token, whose preset is retired, with the generic answer",
     async (preset) => {
       const { presented } = connect({ preset });
       expect(

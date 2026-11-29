@@ -1,4 +1,4 @@
-import { oauthSurfaceEnabled, servedPreset } from "./composition";
+import { oauthSurfaceEnabled } from "./composition";
 import { PRESET_CAPABILITY_SCOPES } from "./contracts";
 
 /**
@@ -88,10 +88,9 @@ export const protectedResourceMetadata = (
   return {
     resource: resource.href,
     authorization_servers: [issuer.origin],
-    // Exactly what a consent here grants. `artvenn:manage` is deliberately
-    // absent: advertising a scope the consent screen refuses would be an
-    // invitation to a request that cannot be approved.
-    scopes_supported: [...PRESET_CAPABILITY_SCOPES[servedPreset(environment)]],
+    // Exactly what a consent here grants: advertising a scope the consent screen
+    // refuses would be an invitation to a request that cannot be approved.
+    scopes_supported: [...PRESET_CAPABILITY_SCOPES.operator],
     bearer_methods_supported: ["header"],
   };
 };

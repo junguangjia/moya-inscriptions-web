@@ -11,12 +11,7 @@ import {
   wrapperKeysFrom,
 } from "@moya/community-postgres";
 
-import {
-  connectionsEnabled,
-  environmentRefusal,
-  oauthSurfaceEnabled,
-  servedPreset,
-} from "./composition";
+import { environmentRefusal, oauthSurfaceEnabled } from "./composition";
 
 import type { ConnectionAuthDependencies } from "./authorization";
 import type { ConnectionRecord, VerifiedGrant } from "./contracts";
@@ -79,8 +74,7 @@ export class ResourceRuntimeError extends Error {
 export interface ResourceRuntime extends ConnectionAuthDependencies {
   /**
    * The closed list, one setting read by both services, so taking a tool off it
-   * and restarting stops that tool at the login door. Empty under the read-only
-   * profile, whose plugin path never reads it.
+   * and restarting stops that tool at the login door.
    */
   readonly clients: ReadonlyMap<string, RegisteredClient>;
   close(): Promise<void>;
@@ -167,7 +161,6 @@ export const createResourceRuntime = (
 ): ResourceRuntime | null => {
   if (!oauthSurfaceEnabled(environment)) return null;
   const production = environment.NODE_ENV === "production";
-  const operator = servedPreset(environment) === "operator";
 
   const databaseUrl = environment[RESOURCE_DATABASE_SETTING];
   if (!databaseUrl)
@@ -212,7 +205,7 @@ export const createResourceRuntime = (
   if (refusedEnvironment !== null)
     throw new ResourceRuntimeError(refusedEnvironment);
   const served = environment.CMS_ENVIRONMENT ?? "development";
-  const clients = operator ? operatorClients(environment) : new Map();
+  const clients = operatorClients(environment);
 
   // A missing key is a refusal, never a silently generated one: a new key would
   // make every previously sealed wrapper unreadable, which looks exactly like
@@ -343,46 +336,32 @@ export const resetResourceRuntime = (): void => {
 };
 
 /**
- * What `mcp.ts` passes to `connectionOverrideAuth`.
- *
- * `null` is the CLOSED DOOR: a request presenting a connection token is
- * refused outright rather than falling through to the API-key resolver.
- * Wiring the real boundary did not remove that door; it gave it a hinge.
- *
- * This is the plugin path's, so `connectionsEnabled` alone decides what comes
- * back, and Production always answers `null`. The login door takes its runtime
- * from `resourceRuntime`, never from here.
+ * Builds the login door's runtime once, from `mcp.ts`, so a bad setting is a bare
+ * code on stderr on the first request that loads the Payload config, whatever
+ * that request is, and not on someone's first connect.
  *
  * A REFUSAL HERE MUST NOT TAKE DOWN THE ADMIN. This is called inside
  * `buildConfig`, during module evaluation of the Payload config, so a thrown
  * `ResourceRuntimeError` — a missing wrapper key, say — would stop editorial,
- * media, community and every legacy API-key caller from loading at all.
- * `connectionOverrideAuth(null)` could never do that, and an independent
- * review pointed out that wiring it had quietly introduced the possibility
- * while a comment still promised legacy callers were unaffected.
+ * media, community and every API-key caller from loading at all. So a
+ * misconfiguration fails CLOSED and LOUD rather than fatal: the door refuses
+ * connection tokens, everything else runs, and the operator gets a bare code.
  *
- * So a misconfiguration fails CLOSED and LOUD rather than fatal: the
- * connection surface is absent, connection tokens are refused, everything
- * else runs, and the operator gets a bare code on stderr, on the first request
- * that loads the Payload config, not when the process starts. Silence would be
- * the wrong trade in the other direction.
+ * Until the 2026-11-29 Admin MCP consolidation amendment this also handed the
+ * plugin path the runtime for the retired `read-only` and `management` presets.
+ * The plugin path admits no connection token now, so nothing is handed over.
  */
-export const connectionAuthDependencies = (
+export const reportResourceRuntimeRefusal = (
   report: (code: string) => void = (code) =>
     process.stderr.write(`agent-connections composition refused: ${code}\n`),
-): ConnectionAuthDependencies | null => {
+): void => {
   try {
-    // Built whenever the login door is on, whichever path it serves, so a bad
-    // setting is a bare code on the first request that loads the Payload config,
-    // whatever that request is, and not on someone's first connect.
-    const runtime = resourceRuntime();
-    return connectionsEnabled() ? runtime : null;
+    resourceRuntime();
   } catch (error) {
     report(
       error instanceof ResourceRuntimeError
         ? error.code
         : "RESOURCE_UNAVAILABLE",
     );
-    return null;
   }
 };

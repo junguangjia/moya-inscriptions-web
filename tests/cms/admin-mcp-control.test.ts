@@ -303,14 +303,9 @@ beforeAll(async () => {
   ownerToken = ((await login.json()) as { token: string }).token;
 
   await makeKey("ai", aiOperator, { toolProfile: "full" });
-  // The plugin's editorial tools are gone (amendment 2026-11-29); artvenn_* are the
-  // plugin tools left, a read and a write, which answer NOT_FOUND outside Development.
-  await makeKey("automation", automation, {
-    "payload-mcp-tool": {
-      artvennUsersFind: true,
-      artvennOperationsCancel: true,
-    },
-  });
+  // The plugin path holds admin_whoami alone since the 2026-11-29 amendment, so an
+  // automation key needs no tick; a write there is the guard unit tests' to drive.
+  await makeKey("automation", automation);
 
   server = await serveRoutes(config);
   endpoint = server.endpoint;
@@ -331,11 +326,8 @@ afterAll(async () => {
 
 describe("the pause", () => {
   it("leaves only admin_whoami for every key from the next request, and comes back", async () => {
-    expect(await listed("automation")).toEqual([
-      "admin_whoami",
-      "artvenn_operations_cancel",
-      "artvenn_users_find",
-    ]);
+    expect(await listed("ai")).not.toEqual(["admin_whoami"]);
+    expect(await listed("automation")).toEqual(["admin_whoami"]);
     expect((await saveControl({ pause: true })).status).toBe(200);
 
     expect(await listed("ai")).toEqual(["admin_whoami"]);
@@ -355,11 +347,7 @@ describe("the pause", () => {
     });
 
     expect((await saveControl({ pause: false })).status).toBe(200);
-    expect(await listed("automation")).toEqual([
-      "admin_whoami",
-      "artvenn_operations_cancel",
-      "artvenn_users_find",
-    ]);
+    expect(await listed("ai")).not.toEqual(["admin_whoami"]);
     expect(replyOf(await callTool("ai", "admin_whoami"))).toMatchObject({
       data: { paused: false },
     });
@@ -373,7 +361,9 @@ describe("the pause", () => {
       authorization: `Bearer ${secrets.automation}`,
     });
     try {
-      expect((await keyed.listTools()).tools).toHaveLength(3);
+      const unpaused = (await ai.listTools()).tools.length;
+      expect(unpaused).toBeGreaterThan(1);
+      expect((await keyed.listTools()).tools).toHaveLength(1);
       await saveControl({ pause: true });
       expect((await ai.listTools()).tools.map(({ name }) => name)).toEqual([
         "admin_whoami",
@@ -382,27 +372,12 @@ describe("the pause", () => {
         "admin_whoami",
       ]);
       await saveControl({ pause: false });
-      expect((await keyed.listTools()).tools).toHaveLength(3);
+      expect((await ai.listTools()).tools).toHaveLength(unpaused);
+      expect((await keyed.listTools()).tools).toHaveLength(1);
     } finally {
       await ai.close();
       await keyed.close();
     }
-  });
-
-  it("refuses a plugin tool over the wire while paused, and it reaches its handler again after", async () => {
-    const find = { page: 1, pageSize: 20 };
-    await saveControl({ pause: true });
-    const refused = await callTool("automation", "artvenn_users_find", find);
-    expect(
-      refused.error !== undefined || refused.result?.isError === true,
-    ).toBe(true);
-    expect(JSON.stringify(refused)).not.toContain("NOT_FOUND");
-
-    await saveControl({ pause: false });
-    const answer = await callTool("automation", "artvenn_users_find", find);
-    expect(answer.result?.isError).toBeFalsy();
-    // The handler's own answer outside Development, not the guard's.
-    expect(replyOf(answer)).toEqual({ ok: false, code: "NOT_FOUND" });
   });
 
   it("refuses a tool at the guard for a request no door has read control for", async () => {
@@ -894,34 +869,6 @@ describe("the audit ledger", () => {
     expect(JSON.stringify(row)).not.toContain("synthetic-canary-value");
   });
 
-  it("records a plugin write as a start and a finish with one callId, its outcome, and no argument", async () => {
-    const before = (await auditRowsForKey("automation")).length;
-    const requestId = randomUUID();
-    const operationId = randomUUID();
-    const answer = await callTool("automation", "artvenn_operations_cancel", {
-      requestId,
-      operationId,
-    });
-    expect(replyOf(answer)).toEqual({ ok: false, code: "NOT_FOUND" });
-    const rows = (await auditRowsForKey("automation")).slice(before);
-    expect(rows.map(({ phase }) => phase)).toEqual(["start", "finish"]);
-    expect(rows[1]?.call_id).toBe(rows[0]?.call_id);
-    expect(rows[0]).toMatchObject({
-      class: "write",
-      tool: "artvenn_operations_cancel",
-      ok: null,
-      request_id: requestId,
-      target_id: null,
-    });
-    expect(rows[1]).toMatchObject({
-      ok: false,
-      code: "NOT_FOUND",
-      target_type: null,
-      target_id: null,
-    });
-    expect(JSON.stringify(rows)).not.toContain(operationId);
-  });
-
   it("keeps the start row when the business transaction rolls back", async () => {
     const callCode = `ROLLED_BACK_${run.replaceAll("-", "_").toUpperCase()}`;
     const req = await createLocalReq({}, payload);
@@ -949,7 +896,7 @@ describe("the audit ledger", () => {
     expect(rows.map(({ phase }) => phase)).toEqual(["start", "finish"]);
   });
 
-  it("refuses a native read and a plugin write when the audit write fails", async () => {
+  it("refuses a read on either path when the audit write fails", async () => {
     await withFailingAudit(
       `NEW.key_id IN (${keyIds.ai}, ${keyIds.automation})`,
       async () => {
@@ -962,13 +909,10 @@ describe("the audit ledger", () => {
         });
         expect(JSON.stringify(read)).not.toContain("expiresAt");
 
-        const write = replyOf(
-          await callTool("automation", "artvenn_operations_cancel", {
-            requestId: randomUUID(),
-            operationId: randomUUID(),
-          }),
-        );
-        expect(write).toMatchObject({ ok: false, code: "AUDIT_UNAVAILABLE" });
+        // admin_whoami is the one tool on the plugin path, and a read there that
+        // could not be recorded delivers nothing either.
+        const plugin = replyOf(await callTool("automation", "admin_whoami"));
+        expect(plugin).toMatchObject({ ok: false, code: "AUDIT_UNAVAILABLE" });
       },
     );
     expect(replyOf(await callTool("ai", "admin_whoami")).ok).toBe(true);

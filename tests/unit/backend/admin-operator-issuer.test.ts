@@ -41,11 +41,10 @@ import {
   connectionOverrideAuth,
 } from "admin/agent-connections";
 import {
-  connectionAuthDependencies,
   createResourceRuntime,
+  reportResourceRuntimeRefusal,
   resetResourceRuntime,
 } from "admin/agent-connections-resource";
-import { agentAdminTools } from "admin/agent-admin-mcp";
 import { requiredCommunityMigrations } from "@moya/community-postgres";
 
 /**
@@ -224,16 +223,18 @@ describe("the gate", () => {
   });
 
   it("is always the operator profile in Production, whatever the setting says", () => {
-    expect(authorizationConfigFrom(environment()).profile).toBe("operator");
-    expect(
-      authorizationConfigFrom({
-        ...environment(),
-        AGENT_AUTHORIZATION_PROFILE: "read-only",
-      }).profile,
-    ).toBe("operator");
+    // Production never reads the setting, so a retired or unknown value there
+    // changes nothing, exactly as before the 2026-11-29 amendment.
+    for (const value of [undefined, "read-only", "management", "owner"])
+      expect(
+        authorizationConfigFrom({
+          ...environment(),
+          AGENT_AUTHORIZATION_PROFILE: value,
+        }).profile,
+      ).toBe("operator");
   });
 
-  it("defaults to read-only in Development, and refuses a profile it does not know", () => {
+  it("is the operator profile in Development, and refuses a retired or unknown one by name", () => {
     const development: NodeJS.ProcessEnv = {
       ...environment(),
       NODE_ENV: "development",
@@ -250,13 +251,22 @@ describe("the gate", () => {
         },
       ]),
     };
-    expect(authorizationConfigFrom(development).profile).toBe("read-only");
-    expect(
-      authorizationConfigFrom({
-        ...development,
-        AGENT_AUTHORIZATION_PROFILE: "operator",
-      }).profile,
-    ).toBe("operator");
+    for (const value of [undefined, "", "operator"])
+      expect(
+        authorizationConfigFrom({
+          ...development,
+          AGENT_AUTHORIZATION_PROFILE: value,
+        }).profile,
+      ).toBe("operator");
+    // The profiles #141 had, retired with the plugin's artvenn_* tools: a
+    // deployment still naming one is told so, never given another profile.
+    for (const retired of ["read-only", "management"])
+      expect(() =>
+        authorizationConfigFrom({
+          ...development,
+          AGENT_AUTHORIZATION_PROFILE: retired,
+        }),
+      ).toThrow(expect.objectContaining({ code: "PROFILE_RETIRED" }));
     expect(() =>
       authorizationConfigFrom({
         ...development,
@@ -285,16 +295,18 @@ describe("the gate", () => {
     vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "true");
     vi.stubEnv("ADMIN_MCP_OAUTH_ENABLED", "true");
     resetResourceRuntime();
+    const report = vi.fn();
     try {
-      expect(connectionAuthDependencies()).toBeNull();
+      reportResourceRuntimeRefusal(report);
+      expect(report).toHaveBeenCalledOnce();
     } finally {
       vi.unstubAllEnvs();
       resetResourceRuntime();
     }
   });
 
-  it("refuses a connection token on the plugin path when nothing is composed", async () => {
-    const auth = connectionOverrideAuth(null);
+  it("refuses a connection token on the plugin path, which admits none", async () => {
+    const auth = connectionOverrideAuth();
     const legacy = vi.fn(async () => ({}) as never);
     const presented = `artvenn_ct_${randomBytes(32).toString("base64url")}`;
     await expect(
@@ -306,44 +318,6 @@ describe("the gate", () => {
       ),
     ).rejects.toThrow();
     expect(legacy).not.toHaveBeenCalled();
-  });
-
-  it("keeps artvenn_* answering NOT_FOUND in Production with the door on", async () => {
-    const callFor = vi.fn(() => {
-      throw new Error("the operator channel must not be reached");
-    });
-    const bound = {
-      headers: new Headers(),
-      user: {
-        collection: "users",
-        id: 1,
-        role: "automation",
-        agentPrincipal: "agent-reviewer",
-      },
-    };
-    const reply = async (tool: ReturnType<typeof agentAdminTools>[number]) => {
-      const answer = (await tool.handler({}, bound as never, undefined)) as {
-        content: { text: string }[];
-      };
-      return JSON.parse(answer.content[0]!.text) as { code?: string };
-    };
-    try {
-      vi.stubEnv("NODE_ENV", "production");
-      vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "true");
-      vi.stubEnv("ADMIN_MCP_OAUTH_ENABLED", "true");
-      const tools = agentAdminTools(callFor);
-      expect(tools.length).toBeGreaterThan(0);
-      for (const tool of tools)
-        expect(await reply(tool)).toEqual({ ok: false, code: "NOT_FOUND" });
-      expect(callFor).not.toHaveBeenCalled();
-
-      // Not refused for some other reason: the same call passes the gate here.
-      vi.stubEnv("NODE_ENV", "development");
-      expect((await reply(tools[0]!)).code).not.toBe("NOT_FOUND");
-      expect(callFor).toHaveBeenCalled();
-    } finally {
-      vi.unstubAllEnvs();
-    }
   });
 });
 
@@ -458,21 +432,25 @@ describe("Production configuration", () => {
     );
   });
 
-  it("takes hosted clients under operator only, and Article refuses them by name", () => {
+  it("takes hosted clients on the one profile, in either environment, and Article refuses them by name", () => {
     const hosted = environment().AGENT_AUTHORIZATION_CLIENTS!;
     expect(
       [...authorizationConfigFrom(environment()).clients.keys()].sort(),
     ).toEqual([HOSTED_CLIENT, LOOPBACK_CLIENT].sort());
-    expect(() =>
-      authorizationConfigFrom({
-        ...environment(),
-        NODE_ENV: "development",
-        AGENT_AUTHORIZATION_ISSUER: "http://auth.localhost:44561",
-        AGENT_AUTHORIZATION_RESOURCE: "http://app.localhost:44562/api/mcp",
-        AGENT_AUTHORIZATION_CONSENT_URL: "http://app.localhost:44562",
-        AGENT_AUTHORIZATION_ENVIRONMENT: "development",
-      }),
-    ).toThrow(expect.objectContaining({ code: "CLIENTS_HOSTED_NOT_ALLOWED" }));
+    // The retired read-only profile refused a hosted callback in Development;
+    // `operator`, the profile Development runs now, takes the closed list as is.
+    expect(
+      [
+        ...authorizationConfigFrom({
+          ...environment(),
+          NODE_ENV: "development",
+          AGENT_AUTHORIZATION_ISSUER: "http://auth.localhost:44561",
+          AGENT_AUTHORIZATION_RESOURCE: "http://app.localhost:44562/api/mcp",
+          AGENT_AUTHORIZATION_CONSENT_URL: "http://app.localhost:44562",
+          AGENT_AUTHORIZATION_ENVIRONMENT: "development",
+        }).clients.keys(),
+      ].sort(),
+    ).toEqual([HOSTED_CLIENT, LOOPBACK_CLIENT].sort());
     expect(() =>
       articleAuthorizationConfigFrom({
         NODE_ENV: "production",

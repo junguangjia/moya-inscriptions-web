@@ -3,10 +3,7 @@ import { redirect } from "next/navigation";
 import type { AdminViewServerProps, PayloadRequest } from "payload";
 
 import { isHumanOwner } from "../editorial/access";
-import {
-  AgentConnectionsClient,
-  ConnectionsStepNav,
-} from "./connections-client";
+import { ConnectionsStepNav } from "./connections-client";
 import { AgentConsentClient } from "./consent-client";
 import {
   ConsentError,
@@ -15,7 +12,7 @@ import {
   interactionUidSchema,
   mintConsentTicket,
 } from "./consent";
-import { oauthSurfaceEnabled, servedPreset } from "./composition";
+import { oauthSurfaceEnabled } from "./composition";
 import { OperatorConnectionsClient } from "./operator-connections-client";
 import { resolveConnection } from "./resolve";
 import { listedClientId } from "./resource";
@@ -45,10 +42,8 @@ import styles from "./connections.module.css";
  *
  * Be exact about what that is: it IS a write during a GET page render. What makes
  * it safe is not the method but the gates above it. The Owner browser session is
- * checked first. Under the Development read-only profile the landing waits for a
- * click, and a cross-site navigation carries no `SameSite=Strict` session, so
- * nothing started elsewhere arms anything. Under `operator` that is not so: the
- * landing's refresh is a same-origin step, so a link or popup started elsewhere CAN
+ * checked first. The landing's refresh is a same-origin step, so a link or popup
+ * started elsewhere CAN
  * arm a ticket in a signed-in owner's session. What keeps that harmless is what the
  * ticket is for: it is rendered only into this same-origin page, which no other site
  * can read; spending it takes a click here, the ticket, a same-origin `Origin` and
@@ -207,13 +202,11 @@ export const AgentConnectionsView = (props: AdminViewServerProps) => {
     <Shell props={props} stepNav={<ConnectionsStepNav />}>
       {!oauthSurfaceEnabled() ? (
         <p role="alert">AI 连接未启用。</p>
-      ) : servedPreset() === "operator" ? (
+      ) : (
         <OperatorConnectionsClient
           address={address}
           cursorLink={cursorInstallLink(address)}
         />
-      ) : (
-        <AgentConnectionsClient />
       )}
     </Shell>
   );
@@ -265,11 +258,9 @@ const consentBody = async (
     const consent = await runtime.consents.read(interaction);
     // A uid nobody opened, or one already decided, reveals nothing beyond
     // "not available": a prober must not be able to tell a live interaction
-    // from a spent one. Under `operator` the person who decided it is told it
-    // was handled; the Development read-only profile stays as #141 measured it.
+    // from a spent one. The person who decided it is told it was handled.
     if (consent !== null && consent.decision !== null)
-      return runtime.preset === "operator" &&
-        consent.humanAccountId === humanAccountId ? (
+      return consent.humanAccountId === humanAccountId ? (
         <AlreadyDecided />
       ) : (
         <Refused code="INTERACTION_NOT_AVAILABLE" />
@@ -283,7 +274,6 @@ const consentBody = async (
       capabilityScopes: consent.capabilityScopes,
       protocolScopes: consent.protocolScopes,
       preset: consent.preset,
-      servedPreset: runtime.preset,
       registered: runtime.clients.get(consent.oauthClientId),
       expiresAt: consent.expiresAt,
       environment: runtime.environment,

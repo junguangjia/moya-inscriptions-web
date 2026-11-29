@@ -611,7 +611,7 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
       );
   });
 
-  it("keeps the AI connection surfaces reserved, and /start with the Development boundary", () => {
+  it("keeps the AI connection surfaces reserved", () => {
     for (const surface of [
       "endpoint POST /agent-connections/consent",
       "endpoint GET /agent-connections",
@@ -623,14 +623,15 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
       expect(ADMIN_SURFACES[surface], surface).toMatchObject({
         excluded: "reserved",
       });
-    expect(
-      ADMIN_SURFACES["endpoint POST /agent-connections/start"],
-    ).toMatchObject({ excluded: "dev-only" });
+    // `/start` belonged to the Development read-only page, retired on 2026-11-29.
+    expect(ADMIN_SURFACES).not.toHaveProperty(
+      "endpoint POST /agent-connections/start",
+    );
     for (const name of ADMIN_OP_NAMES)
       expect(name).not.toMatch(/connection|consent/u);
   });
 
-  it("composes the reserved routes in Production, without /start", () => {
+  it("composes the same reserved routes in either environment", () => {
     const paths = (settings: Record<string, string>) =>
       agentConnectionEndpoints(settings as NodeJS.ProcessEnv)
         .map(
@@ -648,7 +649,7 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
     ).toEqual(production);
     expect(
       paths({ NODE_ENV: "development", AGENT_CONNECTIONS_ENABLED: "true" }),
-    ).toEqual([...production, "endpoint POST /agent-connections/start"].sort());
+    ).toEqual(production);
     expect(paths({ NODE_ENV: "production" })).toEqual([]);
     expect(
       paths({ NODE_ENV: "production", AGENT_CONNECTIONS_ENABLED: "true" }),

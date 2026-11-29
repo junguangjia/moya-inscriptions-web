@@ -35,10 +35,29 @@
    columns, so it only adds
    (`tests/unit/architecture/cms-migration-extractable.test.ts`). Editorial
    batches keep the automation REST key and `scripts/editorial/batch.mjs`.
+
+   The Development-only `read-only` and `management` connection presets of Agent
+   Connections V1 (Issue #141) are retired with the `artvenn_*` tools they
+   served, so `operator` is the only preset: a consented connection reaches the
+   native tools through the login door, in Development as in Production, and the
+   plugin path admits no connection token. The authorization service runs the
+   `operator` profile whatever the environment; Production never reads
+   `AGENT_AUTHORIZATION_PROFILE`, and Development refuses `read-only` or
+   `management` there by name (`PROFILE_RETIRED`) rather than mapping it to
+   another profile. The database keeps accepting the retired values in rows
+   written before this amendment, since a release migration only adds; the Admin
+   refuses a grant frozen under one (`CONNECTION_PRESET_RETIRED`), and nothing
+   writes one. The AI connections page's Development read-only view and its
+   `/agent-connections/start` route, the connection-time provisioning of a
+   machine principal, and the `artvenn-admin` skill go with them. The
+   Development acceptance (`scripts/editorial/verify-agent-connections.mjs`)
+   runs the login door's sequence only.
+
 2. **Agent Administration V1 not changed here.** The Development-only
    machine-principal boundary of the 2026-09-16 amendment (prepared operations,
    delegations, the Admin "AI 操作" page and its operator endpoints) loses its
-   MCP tools under item 1 but its code stays until the Owner decides whether to
+   MCP tools and its connection presets under item 1, but its code, its Backend
+   boundary and its community tables stay until the Owner decides whether to
    retire it; that decision is recorded separately.
 3. **No local companion.** The 2026-11-03 amendment's transfer door
    `/api/mcp-transfer/*` and local companion `artvenn-files` (eight `files_*`

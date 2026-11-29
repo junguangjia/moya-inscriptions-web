@@ -1087,14 +1087,13 @@ describe("the real CI wiring preserves required-check closure", () => {
           "Mark the CI PostgreSQL service as a disposable test target",
           "Real Payload migrations and PostgreSQL integration",
           "Native Owner create, publish, autosave, batch approval and restore",
-          "Development OAuth consent, revocation and a real Backend tool read",
+          "Login door consent and SDK client on PostgreSQL 18",
         ],
         pg16: [
           "Mark the CI PostgreSQL 16 service as a disposable test target",
           "Real Payload migrations and PostgreSQL 16 integration",
           "Admin MCP L0 at seeded scale on PostgreSQL 16",
           "Native Owner browser flow on PostgreSQL 16",
-          "Development OAuth consent and Backend tool read on PostgreSQL 16",
           "Login door consent in two browsers and the official SDK client",
         ],
       },
@@ -1220,15 +1219,23 @@ describe("the real CI wiring preserves required-check closure", () => {
         "Native Owner browser flow on PostgreSQL 16",
         "pnpm test:cms:browser --profile complete",
       ],
-      [
-        "Development OAuth consent and Backend tool read on PostgreSQL 16",
-        "pnpm test:cms:agent-connections --profile complete",
-      ],
     ]) {
       const { text } = cms.find((step) => step.name === name);
       assert.ok(text.includes(pg16Url), name);
       assert.ok(text.includes(`run: ${command}\n`), name);
     }
+    // The agent-connections acceptance installs WebKit first, in the same run.
+    const door = cms.find(
+      (step) =>
+        step.name ===
+        "Login door consent in two browsers and the official SDK client",
+    );
+    assert.ok(door.text.includes(pg16Url));
+    assert.ok(
+      door.text.includes(
+        "          pnpm test:cms:agent-connections --profile complete\n",
+      ),
+    );
   });
 
   it("prepares every internal Admin runtime dependency before the native CMS build", () => {

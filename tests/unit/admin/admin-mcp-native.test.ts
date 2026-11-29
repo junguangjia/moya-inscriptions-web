@@ -602,7 +602,7 @@ describe("the guard", () => {
 
   it("treats a tool it does not know as a write", async () => {
     const { req, create } = request();
-    await pluginTool("artvenn_something_new", () =>
+    await pluginTool("synthetic_something_new", () =>
       Promise.resolve(reply("{}")),
     )({}, req, undefined);
     expect(rowsOf(create).map(({ phase }) => phase)).toEqual([
@@ -649,7 +649,7 @@ describe("the guard", () => {
   });
 
   it("refuses everything but admin_whoami while paused, and records the refusal", async () => {
-    for (const name of ["artvenn_users_find", WRITE]) {
+    for (const name of ["synthetic_other", WRITE]) {
       const { req, create } = request({ paused: true });
       const handler = vi.fn(() => Promise.resolve(reply("{}")));
       const answer = await pluginTool(name, handler)({}, req, undefined);
@@ -944,10 +944,7 @@ describe("the key door around the connection door", () => {
   it("refuses a connection token with the surface off, never asking for a key", async () => {
     const resolver = vi.fn();
     await expect(
-      withKeyDoor(connectionOverrideAuth(null))(
-        request(bearerForged),
-        resolver,
-      ),
+      withKeyDoor(connectionOverrideAuth())(request(bearerForged), resolver),
     ).rejects.toBeInstanceOf(UnauthorizedError);
     expect(resolver).not.toHaveBeenCalled();
   });
@@ -963,7 +960,7 @@ describe("the key door around the connection door", () => {
 
   it("adds admin_whoami to an automation key's stored ticks and nothing else", async () => {
     const req = request("Bearer key");
-    const settings = await withKeyDoor(connectionOverrideAuth(null))(req, () =>
+    const settings = await withKeyDoor(connectionOverrideAuth())(req, () =>
       Promise.resolve(stored as never),
     );
     expect(settings["payload-mcp-tool"]).toEqual({
@@ -976,7 +973,7 @@ describe("the key door around the connection door", () => {
 
   it("narrows an automation key to admin_whoami while paused", async () => {
     const req = request("Bearer key", [{ ...CONTROL_ROW, pause: true }]);
-    const settings = await withKeyDoor(connectionOverrideAuth(null))(req, () =>
+    const settings = await withKeyDoor(connectionOverrideAuth())(req, () =>
       Promise.resolve(stored as never),
     );
     expect(settings["payload-mcp-tool"]).toEqual({ adminWhoami: true });
@@ -1000,7 +997,7 @@ describe("the key door around the connection door", () => {
   it("logs a generic refusal from the plugin's lookup, and not a database failure", async () => {
     const refused = request("Bearer key");
     await expect(
-      withKeyDoor(connectionOverrideAuth(null))(refused, () =>
+      withKeyDoor(connectionOverrideAuth())(refused, () =>
         Promise.reject(new UnauthorizedError()),
       ),
     ).rejects.toBeInstanceOf(UnauthorizedError);
@@ -1009,7 +1006,7 @@ describe("the key door around the connection door", () => {
     });
     const broken = request("Bearer key");
     await expect(
-      withKeyDoor(connectionOverrideAuth(null))(broken, () =>
+      withKeyDoor(connectionOverrideAuth())(broken, () =>
         Promise.reject(new Error("db")),
       ),
     ).rejects.toThrow("db");
@@ -1153,11 +1150,9 @@ describe("dispatch", () => {
 });
 
 describe("admin_whoami on the plugin path", () => {
-  const handler = whoamiPluginTool([
-    "artvenn_users_find",
-    "artvenn_comments_query",
-    "artvenn_comments_read",
-  ]).handler;
+  // The one tool on the plugin path (amendment 2026-11-29): it names only itself,
+  // whatever ticks a key still carries from the withdrawn plugin tools.
+  const handler = whoamiPluginTool().handler;
   const whoami = async (nodeEnv: string) => {
     const req = {
       headers: new Headers(),
@@ -1193,20 +1188,12 @@ describe("admin_whoami on the plugin path", () => {
     }
   };
 
-  it.each(["production", "test"])(
-    "leaves artvenn_* out under NODE_ENV=%s, where they answer NOT_FOUND",
+  it.each(["production", "test", "development"])(
+    "names only itself under NODE_ENV=%s, whatever ticks the key still carries",
     async (nodeEnv) => {
       expect(await whoami(nodeEnv)).toEqual(["admin_whoami"]);
     },
   );
-
-  it("names artvenn_* under NODE_ENV=development, for a key with the tick", async () => {
-    expect(await whoami("development")).toEqual([
-      "artvenn_users_find",
-      "artvenn_comments_query",
-      "admin_whoami",
-    ]);
-  });
 });
 
 describe("a connection's identity", () => {

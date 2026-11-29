@@ -70,9 +70,10 @@ key（修订 2026-11-03、2026-11-05）。
   一键续期，或在密钥页修改，每次上限 30 天。伪造或已停用的 key 回答普通 401，不区分原因。
 - `ai_operator`
   key 走原生路径，工具由创建时选择的范围决定：只读、操作或全部。`automation`
-  key 走插件路径；插件的 `editorial_*` 工具移除后，它在 MCP 上只剩
-  `admin_whoami` （以及 Development 的 `artvenn_*`），批处理改用自动化 REST
-  key 和 `batch.mjs`。
+  key 走插件路径；插件的 `editorial_*` 和 `artvenn_*`
+  工具移除后，它在 MCP 上只剩 `admin_whoami`，批处理改用自动化 REST key 和
+  `batch.mjs`。AI连接只有 `operator`
+  一种范围，经登录门使用原生工具；插件路径不接受连接令牌。
 - 暂停后，所有 key 只剩
   `admin_whoami`，从下一个请求生效。它不覆盖 Owner 和自动化 REST key 对
   `/api/editorial/*` 的调用。

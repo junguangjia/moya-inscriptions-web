@@ -108,9 +108,6 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
     "approving or denying an AI connection",
   ),
   "endpoint GET /agent-connections": reserved("the list of AI connections"),
-  "endpoint POST /agent-connections/start": devOnly(
-    "the Development page's start button",
-  ),
   "endpoint POST /agent-connections/disconnect": reserved(
     "disconnecting an AI connection",
   ),

@@ -553,14 +553,16 @@ loopback3003 and the separate HTTPS cookie host `article-auth.example.invalid`.
 Nginx overwrites Host and trusted HTTPS forwarding headers and clears Forwarded.
 Backend exposes only exact `/mcp/article-authoring` and its protected-resource
 metadata, plus the existing authenticated human consent/approval routes. The
-Admin's own agent tools and its plugin connection path remain Development-only;
-the Admin's one Production OAuth surface is the login door on `/api/mcp`,
-described below. The issuer does not share its private signing JWKS or SQL
-credential with Backend/Web. Backend has App and separate Article-control
-credentials; issuer has only its own SQL credential. Role-only
-`*_DATABASE_TARGET` metadata cannot contain passwords. Public-read, CMS,
-App/resource, Article-control and Article-issuer must remain five distinct roles
-on one database, with verified TLS for remote PostgreSQL.
+Admin's one OAuth surface is the login door on `/api/mcp`, described below; the
+plugin's `artvenn_*` agent tools and its Development connection path for the
+`read-only` and `management` presets were retired by the 2026-11-29 Admin MCP
+consolidation amendment, so `operator` is the only preset in any environment.
+The issuer does not share its private signing JWKS or SQL credential with
+Backend/Web. Backend has App and separate Article-control credentials; issuer
+has only its own SQL credential. Role-only `*_DATABASE_TARGET` metadata cannot
+contain passwords. Public-read, CMS, App/resource, Article-control and
+Article-issuer must remain five distinct roles on one database, with verified
+TLS for remote PostgreSQL.
 
 The Admin's MCP key path is `/api/mcp`
 ([record](../../docs/development/admin-mcp-completion-v1.md)). Nginx gives it
@@ -569,10 +571,11 @@ answering 429, and a 4 MiB body limit. These are starting values to confirm in
 the isolated environment. A key bound to `ai_operator` reaches the native
 handler, POST only and stateless JSON; a present `Origin` must equal the origin
 of `CMS_PUBLIC_URL`. Automation keys still reach the MCP plugin, which no longer
-has the five `editorial_*` tools
+has the five `editorial_*` tools or the ten `artvenn_*` tools
 ([amendment 2026-11-29](../../docs/governance/amendments/2026-11-29-admin-mcp-consolidation.md),
 awaiting the Owner's signature), so on MCP such a key has only `admin_whoami`;
-editorial batches use the automation REST key and `batch.mjs`. Those tools'
+editorial batches use the automation REST key and `batch.mjs`. The plugin
+refuses every connection token; those belong to the login door. Those tools'
 permission columns stay in `payload_mcp_api_keys`, unused, until a later release
 drops them, because a release migration runs while the earlier Admin still reads
 them. The key door adds no server setting; the login door's are in

@@ -1086,10 +1086,10 @@ describe("key lifecycle fields", () => {
       ({ slug }) => slug === "payload-mcp-api-keys",
     );
     const names = JSON.stringify(keys?.fields);
-    expect(names).toContain("artvennUsersFind");
     expect(names).not.toContain("adminWhoami");
-    // Nor for the plugin's editorial tools, withdrawn by the 2026-11-29 amendment.
-    expect(names).not.toMatch(/"name":"editorial[A-Z]/u);
+    // Nor for the plugin's editorial_* and artvenn_* tools, withdrawn by the
+    // 2026-11-29 amendment: no tool is left on the plugin path to tick.
+    expect(names).not.toMatch(/"name":"(?:editorial|artvenn)[A-Z]/u);
   });
 });
 
@@ -1283,38 +1283,13 @@ describe("the plugin path stays the plugin path", () => {
       (result as { content: { text: string }[] }).content[0]!.text,
     ) as Record<string, unknown>;
 
-  const scoped = async () => {
-    const account = await payload.create({
-      collection: "users",
-      overrideAccess: true,
-      data: {
-        email: email(`scoped-${randomUUID()}`),
-        password,
-        role: "automation",
-        scopeCatalogIds: [
-          `native-${run}-in`,
-          `native-${run}-first`,
-          `native-${run}-second`,
-        ],
-      },
-    });
-    await makeKey("scoped", account, {
-      "payload-mcp-tool": {
-        artvennUsersFind: true,
-        artvennOperationsCancel: true,
-      },
-    });
-  };
-
-  it("lists the stored ticks plus admin_whoami for an automation key", async () => {
+  // The plugin path holds admin_whoami alone since the 2026-11-29 amendment; a tick
+  // the key still carries from a withdrawn tool grants nothing.
+  it("lists admin_whoami alone for an automation key, whatever ticks it carries", async () => {
     const client = await clientFor("automation");
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((tool) => tool.name).sort()).toEqual([
-        "admin_whoami",
-        "artvenn_comments_query",
-        "artvenn_users_find",
-      ]);
+      expect(tools.map((tool) => tool.name).sort()).toEqual(["admin_whoami"]);
       // The plugin's SDK server requires an arguments object on every call.
       const result = await client.callTool({
         name: "admin_whoami",
@@ -1329,7 +1304,6 @@ describe("the plugin path stays the plugin path", () => {
           path: "plugin",
           user: { id: automation.id, role: "automation" },
           key: { id: keyIds.automation },
-          // artvenn_* answer NOT_FOUND outside Development, so they are left out.
           tools: ["admin_whoami"],
         },
       });
@@ -1347,31 +1321,6 @@ describe("the plugin path stays the plugin path", () => {
     });
     expect(got.status).toBe(405);
     expect(got.headers.get("allow")).not.toBe("POST");
-  });
-
-  // The Catalog scope was the plugin's editorial tools' to keep; they are gone
-  // (amendment 2026-11-29), and the REST key's scope is pinned in editorial-hardening.
-  it("keeps an automation key to its stored ticks", async () => {
-    await scoped();
-    const client = await clientFor("scoped");
-    try {
-      expect(
-        (await client.listTools()).tools.map(({ name }) => name).sort(),
-      ).toEqual([
-        "admin_whoami",
-        "artvenn_operations_cancel",
-        "artvenn_users_find",
-      ]);
-      // A tool the key has no tick for stays absent, and refused on call.
-      await expect(
-        client.callTool({
-          name: "artvenn_comments_query",
-          arguments: { page: 1 },
-        }),
-      ).resolves.toMatchObject({ isError: true });
-    } finally {
-      await client.close();
-    }
   });
 
   it("refuses admin_whoami with no arguments here, before the guard, and answers it with {}", async () => {
@@ -1401,28 +1350,16 @@ describe("the plugin path stays the plugin path", () => {
     }
   });
 
-  it("answers artvenn_* NOT_FOUND outside Development, even for a key with the tick", async () => {
-    await makeKey("artvenn", automation, {
-      "payload-mcp-tool": { artvennUsersFind: true },
-    });
-    const client = await clientFor("artvenn");
+  it("refuses a withdrawn tool on call, even for a key with its tick", async () => {
+    const client = await clientFor("automation");
     try {
-      expect((await client.listTools()).tools.map(({ name }) => name)).toEqual([
-        "artvenn_users_find",
-        "admin_whoami",
-      ]);
-      expect(
-        replyOf(
-          await client.callTool({
-            name: "artvenn_users_find",
-            arguments: { page: 1, pageSize: 20 },
-          }),
-        ),
-      ).toEqual({ ok: false, code: "NOT_FOUND" });
-      // So admin_whoami, which says what this key can call, leaves it out.
-      expect(
-        replyOf(await client.callTool({ name: "admin_whoami", arguments: {} })),
-      ).toMatchObject({ data: { tools: ["admin_whoami"] } });
+      for (const name of ["artvenn_users_find", "editorial_query"]) {
+        const refused = await client.callTool({ name, arguments: {} }).then(
+          (result) => result.isError === true,
+          () => true,
+        );
+        expect(refused, name).toBe(true);
+      }
     } finally {
       await client.close();
     }
@@ -1437,7 +1374,7 @@ describe("the plugin path stays the plugin path", () => {
     try {
       expect(
         (await client.listTools()).tools.map(({ name }) => name).sort(),
-      ).toEqual(["admin_whoami", "artvenn_users_find"]);
+      ).toEqual(["admin_whoami"]);
     } finally {
       await client.close();
     }
@@ -1454,37 +1391,6 @@ describe("the plugin path stays the plugin path", () => {
     });
     expect(forged.status).toBe(401);
     expect(await forged.json()).toEqual(await anonymous.json());
-  });
-
-  it("serializes an array of writes on one req, with no start between another call's start and finish", async () => {
-    await scoped();
-    // artvenn_operations_cancel is the write left on this path; outside Development
-    // it answers NOT_FOUND, after the guard has recorded its start.
-    const call = (id: number) =>
-      rpc(
-        "tools/call",
-        {
-          name: "artvenn_operations_cancel",
-          arguments: { requestId: randomUUID(), operationId: randomUUID() },
-        },
-        id,
-      );
-    const batch = await post([call(1), call(2)], bearer("scoped"));
-    expect(batch.status).toBe(200);
-    const answers = await batch.text();
-    expect(answers.match(/NOT_FOUND/gu)).toHaveLength(2);
-    const { rows } = await db().execute(sql`
-      SELECT phase, call_id FROM mcp_audit_events
-      WHERE key_id = ${keyIds.scoped} ORDER BY id`);
-    expect(rows.map(({ phase }) => phase)).toEqual([
-      "start",
-      "finish",
-      "start",
-      "finish",
-    ]);
-    expect(rows[0]?.call_id).toBe(rows[1]?.call_id);
-    expect(rows[2]?.call_id).toBe(rows[3]?.call_id);
-    expect(rows[0]?.call_id).not.toBe(rows[2]?.call_id);
   });
 
   it("still runs an array on the plugin path, one call at a time", async () => {

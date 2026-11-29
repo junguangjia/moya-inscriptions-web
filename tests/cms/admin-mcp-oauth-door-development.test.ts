@@ -16,11 +16,12 @@ import type { ConnectionRecord, VerifiedGrant } from "admin/agent-connections";
 
 import { connectClient, serveRoutes } from "./admin-mcp-wire.js";
 
-// The Behavior Matrix row "Development read-only connection token on /api/mcp" with
-// the login door in front of it: the way Development composes both, the door on and
-// the plugin path open. A read-only or management token passes the door to the plugin
-// path as it did before, and an operator token on the same server takes the native
-// path. admin-mcp-oauth-door.test.ts holds the Production composition.
+// The login door the way Development composes it. Until the 2026-11-29 Admin MCP
+// consolidation amendment the plugin path was open beside it for `read-only` and
+// `management` tokens; both presets are retired with the plugin's `artvenn_*` tools,
+// so the door is the one connection surface here too: an operator token takes the
+// native path, and a token under a retired preset is refused by name.
+// admin-mcp-oauth-door.test.ts holds the Production composition.
 
 const door = vi.hoisted(() => {
   const tokens = new Map<string, unknown>();
@@ -54,7 +55,6 @@ vi.mock(
   async (importOriginal) => ({
     ...(await importOriginal<Record<string, unknown>>()),
     resourceRuntime: () => door.runtime,
-    connectionAuthDependencies: () => door.runtime,
   }),
 );
 
@@ -68,12 +68,6 @@ const SCOPES = {
   "read-only": ["artvenn:read"],
   management: ["artvenn:manage", "artvenn:read"],
 } as const;
-const READ_ONLY_TOOLS = [
-  "artvenn_comments_query",
-  "artvenn_comments_read",
-  "artvenn_content_search",
-  "artvenn_users_find",
-];
 
 let config: SanitizedConfig;
 let payload: Payload;
@@ -169,39 +163,28 @@ afterAll(async () => {
   await payload?.db?.destroy?.();
 });
 
-describe("the login door beside the Development plugin path", () => {
-  it("passes a read-only token to the plugin path, as it was", async () => {
-    const { id, presented } = connect("read-only");
-    expect(await listed(presented)).toEqual(READ_ONLY_TOOLS);
-    // The plugin path's own observation, exactly one per request: a door that also
-    // stamped this token would make it two.
-    door.verified.length = 0;
-    const listing = await fetch(server.endpoint, {
-      method: "POST",
-      headers: {
-        accept: "application/json, text/event-stream",
-        "content-type": "application/json",
-        ...bearer(presented),
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-    });
-    expect(listing.status).toBe(200);
-    expect(door.verified).toEqual([id]);
-    const got = await fetch(server.endpoint, {
-      headers: {
-        accept: "application/json, text/event-stream",
-        ...bearer(presented),
-      },
-    });
-    expect(got.status).toBe(405);
-    expect(got.headers.get("allow")).not.toBe("POST");
+const listing = (presented: string) =>
+  fetch(server.endpoint, {
+    method: "POST",
+    headers: {
+      accept: "application/json, text/event-stream",
+      "content-type": "application/json",
+      ...bearer(presented),
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   });
 
-  it("passes a management token to the plugin path, as it was", async () => {
-    const names = await listed(connect("management").presented);
-    expect(names).toContain("artvenn_operations_execute");
-    expect(names.filter((name) => name.startsWith("admin_"))).toEqual([]);
-  });
+describe("the login door in Development", () => {
+  it.each(["read-only", "management"] as const)(
+    "refuses a %s token by name, and hands nothing to the plugin path",
+    async (preset) => {
+      const { presented } = connect(preset);
+      const answer = await listing(presented);
+      expect(answer.status).toBe(401);
+      expect(door.refusals).toEqual(["CONNECTION_PRESET_RETIRED"]);
+      expect(door.verified).toEqual([]);
+    },
+  );
 
   it("serves an operator token natively on the same server, at profile full", async () => {
     expect(await listed(connect("operator").presented)).toEqual(
@@ -212,15 +195,7 @@ describe("the login door beside the Development plugin path", () => {
   });
 
   it("records one refusal for a forged token, from the door", async () => {
-    const answer = await fetch(server.endpoint, {
-      method: "POST",
-      headers: {
-        accept: "application/json, text/event-stream",
-        "content-type": "application/json",
-        ...bearer(["artvenn", "ct", "forged"].join("_")),
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-    });
+    const answer = await listing(["artvenn", "ct", "forged"].join("_"));
     expect(answer.status).toBe(401);
     expect(door.refusals).toEqual(["CONNECTION_TOKEN_INVALID"]);
   });

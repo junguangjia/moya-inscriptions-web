@@ -176,13 +176,13 @@ export const registerAgentConnectionTenStepTests = (
           },
         ],
         pkce: { required: () => true, methods: ["S256"] },
-        scopes: ["artvenn:read", "artvenn:manage", "offline_access"],
+        scopes: ["artvenn:admin", "offline_access"],
         features: {
           resourceIndicators: {
             enabled: true,
             defaultResource: () => RESOURCE,
             getResourceServerInfo: () => ({
-              scope: "artvenn:read artvenn:manage",
+              scope: "artvenn:admin",
               audience: RESOURCE,
               accessTokenTTL: 300,
               accessTokenFormat: "opaque",
@@ -256,7 +256,7 @@ export const registerAgentConnectionTenStepTests = (
               });
               for (const scope of String(params.scope ?? "").split(" "))
                 if (scope) grant.addOIDCScope(scope);
-              grant.addResourceScope(RESOURCE, "artvenn:read");
+              grant.addResourceScope(RESOURCE, "artvenn:admin");
               const grantId = await grant.save();
 
               // This is what a real consent route does, and the ordering is
@@ -270,7 +270,7 @@ export const registerAgentConnectionTenStepTests = (
                     oauth_client_id, human_subject, issuer, resource,
                     capability_scopes, protocol_scopes, preset_at_consent)
                  VALUES ($1,$2,$3,$4,'user-owner',$5,$6,
-                         '{artvenn:read}','{offline_access}','read-only')`,
+                         '{artvenn:admin}','{offline_access}','operator')`,
                 [
                   grantId,
                   connectionId,
@@ -352,7 +352,7 @@ export const registerAgentConnectionTenStepTests = (
         client: "claude",
         oauthClientId: CLIENT_ID,
         environment: "development",
-        preset: "read-only",
+        preset: "operator",
         status: "awaiting-consent",
         generation: 0,
         revokedAt: null,
@@ -383,7 +383,7 @@ export const registerAgentConnectionTenStepTests = (
       const url =
         `${ISSUER}/auth?client_id=${CLIENT_ID}&response_type=code` +
         `&redirect_uri=${encodeURIComponent(REDIRECT)}` +
-        `&scope=${encodeURIComponent("artvenn:read offline_access")}` +
+        `&scope=${encodeURIComponent("artvenn:admin offline_access")}` +
         `&resource=${encodeURIComponent(RESOURCE)}` +
         `&code_challenge=${challenge}&code_challenge_method=S256` +
         // Without an explicit consent prompt `offline_access` does not survive
