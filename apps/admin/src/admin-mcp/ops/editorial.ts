@@ -23,6 +23,7 @@ import { outlineEnvelope } from "../record-views";
 import { CMS_FAMILIES, readLatest, rowIdOf } from "../records";
 import { envelopeCodeOf, targetFailureOf } from "../refusal";
 import {
+  bindingIdentities,
   example,
   numberedPageAfter,
   onField,
@@ -33,9 +34,9 @@ import {
   type AdminOpEntry,
 } from "./define";
 import {
-  classifyArticleSave,
-  classifyCatalogSave,
   echoOf,
+  newIdentitiesOfArticleSave,
+  newIdentitiesOfCatalogSave,
   saveArticle,
   saveCatalogDraft,
   type SavedAnswer,
@@ -267,7 +268,7 @@ const rows: Readonly<Record<EditorialOperationName, AdminOpEntry>> = {
     "receipt",
     {
       risesWhen: bindsIdentity,
-      classify: classifyCatalogSave,
+      ...bindingIdentities(newIdentitiesOfCatalogSave),
       input: saveInput("save-draft"),
       output: { ai: adminSaveEchoSchema },
       run: saveCatalogDraft,
@@ -403,7 +404,7 @@ const rows: Readonly<Record<EditorialOperationName, AdminOpEntry>> = {
     "receipt",
     {
       risesWhen: bindsIdentity,
-      classify: classifyArticleSave,
+      ...bindingIdentities(newIdentitiesOfArticleSave),
       input: saveInput("save-article-draft").extend({
         content: adminArticleContentSchema,
       }),

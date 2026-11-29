@@ -1077,6 +1077,243 @@ describe("an irreversible run", () => {
   });
 });
 
+// S8-13: a save that binds an identity for good. Its class and what its preview lists
+// come from one function, so a direct call is sent to admin_preview, the preview names
+// each identity, and the run binds it; above the threshold one confirmation covers all.
+describe("a save that binds a new identity", () => {
+  const IDENTITY_VALUES = "/data/newIdentities/first/*/value";
+  const boundCount = async (value: string) =>
+    Number(
+      (
+        await harness.cms(sql`
+          SELECT count(*)::int AS n FROM editorial_identities
+          WHERE identity_value = ${value}`)
+      )[0]!.n,
+    );
+  const irreversible = (previewId: string) =>
+    call("admin_execute_irreversible", { requestId: randomUUID(), previewId });
+
+  it("sends a new provenance sourceId to a preview that lists it, and binds it once run", async () => {
+    const draft = await seedDraft();
+    const sourceId = `runs-provenance-${randomUUID()}`;
+    const edit = {
+      id: draft.id,
+      expectedRevision: draft.revision,
+      content: {
+        catalogId: draft.catalogId,
+        sourceId: draft.sourceId,
+        kind: "calligraphy",
+        title: "Bound",
+        provenance: [{ sourceId }],
+      },
+    };
+    const required = await call("admin_execute", {
+      requestId: randomUUID(),
+      op: "editorial.save-draft",
+      input: edit,
+    });
+    expect(required).toMatchObject({
+      ok: false,
+      code: "PREVIEW_REQUIRED",
+      next: { tool: "admin_preview" },
+    });
+    expect(await boundCount(sourceId)).toBe(0);
+    const sealed = await follow(required.next);
+    expect(sealed).toMatchObject({
+      ok: true,
+      data: {
+        class: "irreversible",
+        count: 1,
+        sealed: true,
+        consequences: ["identity_bound_permanently"],
+        newIdentities: {
+          count: 1,
+          first: [{ index: 0, field: "provenance.sourceId", value: sourceId }],
+        },
+      },
+    });
+    // The record's own two are bound already, so only the new one is listed.
+    expect(sealed.untrusted).toEqual([IDENTITY_VALUES]);
+    expect(await boundCount(sourceId)).toBe(0);
+    expect(await irreversible(sealed.runId)).toMatchObject({
+      ok: true,
+      state: "succeeded",
+      data: { applied: [draft.id] },
+    });
+    expect(await boundCount(sourceId)).toBe(1);
+    expect((await draftOf(draft.id)).revision).toBe(draft.revision + 1);
+  });
+
+  it("creates 25 new drafts on one Owner confirmation", async () => {
+    const records = Array.from({ length: 25 }, newRecord);
+    const made = await withThreshold(10, () =>
+      preview({
+        op: "editorial.save-draft",
+        targets: records.map(({ target }) => target),
+      }),
+    );
+    expect(made).toMatchObject({
+      ok: true,
+      data: {
+        class: "irreversible",
+        count: 25,
+        needsOwnerConfirmation: true,
+        consequences: ["identity_bound_permanently"],
+        // Each binds its catalogId and its sourceId.
+        newIdentities: { count: 50 },
+      },
+    });
+    expect(made.data.newIdentities.first.slice(0, 2)).toEqual([
+      { index: 0, field: "catalogId", value: records[0]!.catalogId },
+      {
+        index: 0,
+        field: "sourceId",
+        value: records[0]!.target.content.sourceId,
+      },
+    ]);
+    const waiting = await withThreshold(10, () => irreversible(made.runId));
+    expect(waiting).toMatchObject({ code: "AWAITING_OWNER" });
+    for (const { catalogId } of records)
+      expect(await recordsNamed(catalogId)).toBe(0);
+    // The control page's one confirmation, as its trigger takes it, for the whole run.
+    await harness.cms(sql`
+      UPDATE mcp_runs SET state = 'confirmed', confirmed_by = ${harness.owner.id},
+        confirmed_at = now(), confirmed_seal_hash = seal_hash
+      WHERE run_id = ${made.runId}::uuid`);
+    expect(
+      await call("admin_execute_irreversible", {
+        requestId: randomUUID(),
+        runId: made.runId,
+      }),
+    ).toMatchObject({ ok: true, state: "succeeded", done: 25, total: 25 });
+    for (const { catalogId } of records)
+      expect(await recordsNamed(catalogId)).toBe(1);
+    expect(await runRow(made.runId)).toMatchObject({ state: "succeeded" });
+  });
+
+  it("creates a collection through a preview, under the id its hooks generate", async () => {
+    const title = `runs-collection-${randomUUID()}`;
+    const required = await call("admin_execute", {
+      requestId: randomUUID(),
+      op: "collection.save",
+      input: { content: { title } },
+    });
+    expect(required).toMatchObject({ ok: false, code: "PREVIEW_REQUIRED" });
+    const sealed = await follow(required.next);
+    expect(sealed).toMatchObject({
+      ok: true,
+      data: {
+        class: "irreversible",
+        count: 1,
+        consequences: ["identity_bound_permanently"],
+        newIdentities: {
+          count: 1,
+          first: [
+            { index: 0, field: "collectionId", value: "server-generated" },
+          ],
+        },
+      },
+    });
+    const collections = () =>
+      harness.payload.find({
+        collection: "article-collections",
+        draft: true,
+        overrideAccess: true,
+        depth: 0,
+        where: { title: { equals: title } },
+      });
+    expect((await collections()).totalDocs).toBe(0);
+    const args = { requestId: randomUUID(), previewId: sealed.runId };
+    const created = await call("admin_execute_irreversible", args);
+    expect(created).toMatchObject({ ok: true, state: "succeeded" });
+    const { docs } = await collections();
+    expect(docs).toHaveLength(1);
+    expect(docs[0]).toMatchObject({ _status: "draft", revision: 1 });
+    expect(docs[0]!.collectionId).toMatch(/^collection-[0-9a-f]{32}$/u);
+    expect(created.data.applied).toEqual([docs[0]!.id]);
+    expect(created.data.results).toEqual([
+      expect.objectContaining({
+        id: docs[0]!.id,
+        collectionId: docs[0]!.collectionId,
+      }),
+    ]);
+    // Ended: the same call again answers the run, and creates nothing more.
+    expect(await call("admin_execute_irreversible", args)).toMatchObject({
+      state: "succeeded",
+      meta: { replayed: true },
+    });
+    expect((await collections()).totalDocs).toBe(1);
+  });
+
+  it("registers a new media id through a preview, and the same registration then goes straight through", async () => {
+    const unique = randomUUID();
+    const registration = {
+      mediaId: `runs-media-${unique}`,
+      catalogId: `runs-media-catalog-${harness.run}`,
+      objectKey: `approved existing/runs-${unique}/original-${unique}.webp`,
+      sha256: "a".repeat(64),
+      mimeType: "image/webp",
+      filesize: 10,
+      width: 3,
+      height: 2,
+      alt: "Synthetic original",
+      orderConfidence: "LOW",
+    };
+    const rows = () =>
+      harness.payload.find({
+        collection: "media",
+        overrideAccess: true,
+        depth: 0,
+        where: { mediaId: { equals: registration.mediaId } },
+      });
+    const required = await call("admin_execute", {
+      requestId: randomUUID(),
+      op: "media.register_existing",
+      input: registration,
+    });
+    expect(required).toMatchObject({ ok: false, code: "PREVIEW_REQUIRED" });
+    const sealed = await follow(required.next);
+    expect(sealed).toMatchObject({
+      ok: true,
+      data: {
+        class: "irreversible",
+        count: 1,
+        consequences: ["identity_bound_permanently"],
+        newIdentities: {
+          count: 2,
+          first: [
+            { index: 0, field: "mediaId", value: registration.mediaId },
+            { index: 0, field: "objectKey", value: registration.objectKey },
+          ],
+        },
+      },
+    });
+    expect((await rows()).totalDocs).toBe(0);
+    const registered = await irreversible(sealed.runId);
+    expect(registered).toMatchObject({ ok: true, state: "succeeded" });
+    const { docs } = await rows();
+    expect(docs).toHaveLength(1);
+    // The Admin's own registration of bytes already stored: nothing was uploaded.
+    expect(docs[0]).toMatchObject({
+      origin: "existing",
+      objectKey: registration.objectKey,
+      catalogId: registration.catalogId,
+      sha256: registration.sha256,
+      orderConfidence: "LOW",
+    });
+    expect(registered.data.applied).toEqual([docs[0]!.id]);
+    // Registered now, the identical registration is a replay, and needs no preview.
+    expect(
+      await call("admin_execute", {
+        requestId: randomUUID(),
+        op: "media.register_existing",
+        input: registration,
+      }),
+    ).toMatchObject({ ok: true, data: { already_applied: [docs[0]!.id] } });
+    expect((await rows()).totalDocs).toBe(1);
+  });
+});
+
 describe("an effect that committed before its outcome landed", () => {
   it("replays a receipt: a Catalog created once", async () => {
     const record = newRecord();

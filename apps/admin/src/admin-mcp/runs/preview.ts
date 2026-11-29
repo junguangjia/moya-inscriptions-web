@@ -101,9 +101,14 @@ const refusalEnvelope = ({ code, issues }: LedgerRefusal): AdminMcpEnvelope =>
 /** By code point, as the preview's schema counts it. */
 const shortened = (value: string) => Array.from(value).slice(0, 500).join("");
 
+const IDENTITY_VALUES = "/data/newIdentities/first/*/value";
+
 type Hooks = NonNullable<AdminOpEntry["previewHooks"]>;
 
-/** What a target's preview keeps on its row: content-free, but for identities it binds. */
+/**
+ * What a target's preview keeps on its row: content-free, but for identities it binds.
+ * A target that binds one says so among its consequences, whatever its op names.
+ */
 const factsOf = async (
   hooks: Hooks | undefined,
   command: Readonly<Record<string, unknown>>,
@@ -111,9 +116,16 @@ const factsOf = async (
   context: AdminOpContext,
 ): Promise<Record<string, unknown>> => {
   if (hooks === undefined) return {};
-  const consequences = [...new Set(hooks.consequences(command, item))];
-  const impact = hooks.impact?.(command, item) ?? {};
   const identities = (await hooks.newIdentities?.(command, context)) ?? [];
+  const consequences = [
+    ...new Set([
+      ...hooks.consequences(command, item),
+      ...(identities.length > 0
+        ? (["identity_bound_permanently"] as const)
+        : []),
+    ]),
+  ];
+  const impact = hooks.impact?.(command, item) ?? {};
   return {
     ...(hooks.notifiesSubject?.(command) === true ? { notifies: true } : {}),
     ...(consequences.length > 0 ? { consequences } : {}),
@@ -321,6 +333,9 @@ const answerOf = async (
       ? {}
       : { excluded: ["self_only"] }),
   };
+  // An identity is text a caller or an editor wrote, as an id is on every answer.
+  const untrusted =
+    (data.newIdentities?.first.length ?? 0) > 0 ? [IDENTITY_VALUES] : [];
   if (!sealed) {
     const answer = failedEnvelope("IN_PROGRESS", {
       data,
@@ -339,6 +354,7 @@ const answerOf = async (
     return {
       ...answer,
       hint: `${WAITING} ${run.lastChunkSeq + 1}.`,
+      untrusted,
       meta,
     };
   }
@@ -346,6 +362,7 @@ const answerOf = async (
     ...okEnvelope(data),
     runId: run.runId,
     state: run.state,
+    untrusted,
     meta,
   };
   // Running an irreversible run is a call of its own, never a way on from here.

@@ -45,6 +45,7 @@ import {
   actionsEnvelope,
   actionsIndex,
   adminOpMeta,
+  bindingIdentities,
   built,
   classToolViolations,
   isAdminOpName,
@@ -59,6 +60,7 @@ import {
   toolFor,
   toolListingFor,
   toolResult,
+  type AdminOpContext,
   type AdminOpEntry,
 } from "admin/admin-mcp";
 import { agentConnectionEndpoints } from "admin/agent-connections";
@@ -757,6 +759,50 @@ describe("class decides the tool", () => {
     for (const op of ADMIN_OP_NAMES)
       if (entryOf(op).risesWhen !== undefined)
         expect(entryOf(op).klass, op).toBe("reversible");
+  });
+
+  // S8-13: a save's class rises with the identities it binds, and what its preview
+  // lists is that same list, so the two never disagree.
+  it("lists the identities of each save whose class they raise, on a CMS record's own revision", () => {
+    const listing = ADMIN_OP_NAMES.filter(
+      (op) => entryOf(op).previewHooks?.newIdentities !== undefined,
+    );
+    expect(names(listing)).toEqual(
+      names([
+        "editorial.save-draft",
+        "editorial.save-article-draft",
+        "collection.save",
+        "media.register_existing",
+      ]),
+    );
+    for (const op of listing) {
+      expect(entryOf(op).risesWhen, op).toBeDefined();
+      expect(entryOf(op).classify, op).toBeDefined();
+      expect(entryOf(op).previewHooks!.stampSource, op).toBe("none");
+    }
+  });
+
+  it("classes an op by the identities it binds, read once for one call", async () => {
+    let reads = 0;
+    let bound: { field: string; value: string }[] = [];
+    const { classify, previewHooks } = bindingIdentities(async () => {
+      reads += 1;
+      return bound;
+    });
+    const input = { content: {} };
+    const first = { req: {}, key: {} } as unknown as AdminOpContext;
+    expect(await classify(input, first)).toBe("reversible");
+    expect(await previewHooks.newIdentities!(input, first)).toEqual([]);
+    expect(reads).toBe(1);
+    bound = [{ field: "mediaId", value: "synthetic-media" }];
+    // Another call reads again, and what it binds makes it irreversible.
+    const second = { req: {}, key: {} } as unknown as AdminOpContext;
+    expect(await previewHooks.newIdentities!(input, second)).toEqual(bound);
+    expect(await classify(input, second)).toBe("irreversible");
+    expect(reads).toBe(2);
+    // Another input on the same call is read for itself.
+    expect(await classify({ content: {} }, second)).toBe("irreversible");
+    expect(reads).toBe(3);
   });
 
   it("pins the sensitive set by hand", () => {

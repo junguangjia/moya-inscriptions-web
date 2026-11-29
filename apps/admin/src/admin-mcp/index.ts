@@ -51,7 +51,12 @@ export {
   runKeysetOfCursor,
 } from "./cursor";
 export { LIST_SOURCES } from "./ops/list-sources";
-export { isIssuedTicket, issueRunTicket, requireAdmission } from "./ops/define";
+export {
+  bindingIdentities,
+  isIssuedTicket,
+  issueRunTicket,
+  requireAdmission,
+} from "./ops/define";
 export type { RunTicket } from "./ops/define";
 export { runTarget } from "./ops/target";
 export type { TargetAllowance, TargetOutcome } from "./ops/target";
