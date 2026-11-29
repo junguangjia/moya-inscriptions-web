@@ -1508,6 +1508,51 @@ class MigrationGuards(MigrationCase):
         self.assertEqual((rc, value['code']), (2, 'PRIVILEGE_OBJECT_GONE:public.r1b_run_targets'), value)
         self.assertIn('migrate --family cms --rebaseline', value['hint'])
 
+    def test_a_rerun_on_a_switched_plan_converges(self):
+        # A rerun of migrate on a switched plan that stops held verify at MIGRATIONS_NOT_DONE for good when the stop
+        # was a change made outside the tool that no rerun passes (an object the plan's grants name, renamed): the
+        # rebaseline its hint named did not clear it, so close-out could never pass. A rebaseline after the stop now
+        # does, once the plan's migrations are in fact in the ledger; a later stop holds the plan back again.
+        self.adopt()
+        plan = self.staged()
+        self.assertEqual(self.migrate(plan)[1]['status'], 'MIGRATED')
+        self.assertEqual(self.step('switch', '--services', 'backend,admin', '--plan', plan)[1]['status'], 'SWITCHED')
+        self.fake.set(grantFail=True)                                           # any stop: services run on it already
+        rc, value = self.migrate(plan)
+        self.assertEqual((rc, value['code']), (2, 'SQL_FAILED:cms_grants:42501'), value)
+        self.assertTrue(value['hint'].startswith('an earlier run of this plan MIGRATED'), value)
+        self.assertNotIn('no service was switched', value['hint'])
+        self.fake.set(grantFail=False)
+        self.assertEqual(self.migrate(plan)[1]['status'], 'MIGRATED')         # fixed and run again: done again
+        tables = self.fake.state()['tables']
+        tables['cms'] = [t for t in tables['cms'] if t != 'r1b_run_targets']   # renamed outside the tool
+        self.fake.set(tables=tables)
+        rc, value = self.migrate(plan)
+        self.assertEqual((rc, value['code']), (2, 'PRIVILEGE_OBJECT_GONE:public.r1b_run_targets'), value)
+        self.assertIn('which no rerun passes', value['hint'])
+        rc, value = self.step('verify')
+        self.assertEqual(value['failures'], ['MIGRATIONS_NOT_DONE:cms:' + plan, 'PRIVILEGE_OBJECT_GONE:public.r1b_run_targets'])
+        self.assertIn('migrate --family cms --rebaseline', value['hint'])
+        rc, value = self.step('migrate', '--family', 'cms', '--rebaseline')   # what both hints name
+        self.assertEqual((value['status'], value['already'], value['changes']['gone']),
+                         ('BASELINED', [RUNS, TARGETS], ['public.r1b_run_targets']), value)
+        rc, value = self.step('verify')
+        self.assertEqual((value['status'], value['failures']), ('PASS', []), value)  # was MIGRATIONS_NOT_DONE
+        self.assertEqual(self.migrate(plan)[1]['code'], 'PRIVILEGE_OBJECT_GONE:public.r1b_run_targets')
+        self.assertEqual(self.step('verify')[1]['failures'], ['MIGRATIONS_NOT_DONE:cms:' + plan])  # the latest decides
+        self.assertEqual(self.step('migrate', '--family', 'cms', '--rebaseline')[1]['status'], 'BASELINED')
+        self.assertEqual(self.step('verify')[1]['status'], 'PASS')
+        self.assertEqual(self.step('close-out', '--as', 'accepted')[1]['status'], 'CLOSED_OUT')
+        # Not when one of the plan's migrations has left the ledger: the rebaseline takes that count for verify, the
+        # plan stays not done (here the rerun that would apply it again stops).
+        ledgers = self.fake.state()['ledgers']
+        ledgers['cms'].remove(TARGETS)
+        self.fake.set(ledgers=ledgers, failSql='r1b_targets_guard')
+        self.assertEqual(self.migrate(plan)[1]['code'], 'SQL_FAILED:cms_migrate:42P07')
+        rc, value = self.step('migrate', '--family', 'cms', '--rebaseline')
+        self.assertEqual((value['already'], value['changes']['gone']), ([RUNS], [TARGETS]), value)
+        self.assertEqual(self.step('verify')[1]['failures'], ['MIGRATIONS_NOT_DONE:cms:' + plan])
+
     def test_a_changed_grant_file_alone_runs_and_is_read_back_before_the_switch(self):
         self.adopt()
         grant = fakehost.EXISTING_GRANTS + b'GRANT SELECT ON TABLE public.catalogs TO :"cms_role";\n'

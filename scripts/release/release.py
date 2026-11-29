@@ -1005,6 +1005,13 @@ MARK = re.compile(r'^[ \t]*--[ \t]*release:[ \t]*contraction-ok\b(.*)$', re.M | 
 SERIAL = r'(?:small|big)?serial[248]?'
 # What, after a column's name in ALTER TABLE ... ADD, gives it a value where the earlier code writes none.
 VALUED = r'\b(?:DEFAULT|NOT\s+NULL|GENERATED|PRIMARY\s+KEY)\b|^\s*%s\b' % SERIAL
+# Of those, what gives each row a new value of its own: a serial or identity column, a DEFAULT of gen_random_uuid(),
+# uuid_generate_v1/v4() or nextval(). A key or unique on such a column binds nothing the earlier code writes.
+OWN_VALUE = (r'^\s*%s\b|\bGENERATED\s+(?:ALWAYS|BY\s+DEFAULT)\s+AS\s+IDENTITY\b|'
+             r'\bDEFAULT\s+(?:public\.)?(?:gen_random_uuid|uuid_generate_v[14]|nextval)\s*\(' % SERIAL)
+ADDED_COLUMN = (r'\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?'
+                r'(?!(?:CONSTRAINT|CHECK|UNIQUE|PRIMARY|FOREIGN|EXCLUDE)\b)("?[A-Za-z_][A-Za-z0-9_]*"?)(.*)')
+SET_DEFAULT = r'\bALTER\s+(?:COLUMN\s+)?("?[A-Za-z_][A-Za-z0-9_]*"?)\s+SET\s+DEFAULT\b'
 
 
 def names_sha(names):
@@ -1086,10 +1093,15 @@ def revoke_targets(chunk):
     return [object_name(n) for n in names.split(',') if n.strip()]
 
 
-def keyed_columns(chunk):
-    """The columns a unique index covers; None when this cannot read them."""
+def keyed_columns(chunk, valued=frozenset(), own=frozenset()):
+    """The columns a unique index covers, when it binds nothing the earlier code writes to them: none has a value
+    the SQL gives it (`valued`: the earlier code's rows would all carry the same) unless a new one per row (`own`),
+    and NULLs stay distinct. None when this cannot read them, or when it binds."""
     found = re.findall(r'\bON\s+(?:ONLY\s+)?[^\s(]+\s*(?:USING\s+\w+\s*)?\(([^)]*)\)', chunk, re.I)
-    return {object_name(c) for group in found for c in group.split(',')} if found else None
+    columns = {object_name(c) for group in found for c in group.split(',')}
+    if not found or columns & (set(valued) - set(own)) or re.search(r'\bNULLS\s+NOT\s+DISTINCT\b', chunk, re.I):
+        return None
+    return columns
 
 
 def check_expressions(chunk):
@@ -1146,61 +1158,108 @@ def unwrapped(text):
     return text
 
 
-def null_passes(expression, valued):
-    """A CHECK on columns the same SQL added that the earlier code's rows pass: it reads no column the SQL gives a value
-    (VALUED: a DEFAULT, NOT NULL, ...), and it is a top-level OR with a `<column> IS NULL` branch for every column it
-    reads (`kind IS NULL OR kind IN (...)`). `kind IS NOT NULL`, `coalesce(n, 0) > 0` or `n > 0` are not."""
+def null_branches(expression):
+    """The names a CHECK expression reads in a top-level `<name> IS NULL` branch of its OR, a keyword among them (value,
+    at, date ...: a column may bear that name), with how many branches it has."""
     branches = [unwrapped(b) for b in top_level(unwrapped(expression), r'\bOR\b')]
     nulls = {object_name(hit.group(1)) for hit in (re.fullmatch(r'("?[A-Za-z_][A-Za-z0-9_]*"?)\s+IS\s+NULL', b, re.I)
                                                    for b in branches) if hit}
-    columns = expression_columns(expression)
-    return len(branches) > 1 and columns <= nulls and not columns & valued
+    return nulls, len(branches)
 
 
-def constraint_columns(chunk, valued=frozenset()):
-    """The columns every constraint an ALTER TABLE adds covers: a key's, a unique or a foreign key's column list, the
-    columns a CHECK expression reads (null_passes for `valued`, the columns the SQL gives a value). None when one of
-    them cannot be read (an EXCLUDE, a USING INDEX, ...) or a CHECK binds the earlier code's rows."""
+def check_columns(expression):
+    """The columns a CHECK expression reads: expression_columns, and every name it reads `IS NULL` (null_branches)."""
+    return expression_columns(expression) | null_branches(expression)[0]
+
+
+def null_passes(expression, valued):
+    """A CHECK on columns the same SQL added that the earlier code's rows pass: it reads no column the SQL gives a value
+    (VALUED: a DEFAULT, NOT NULL, ..., or a SET DEFAULT anywhere in the SQL), and it is a top-level OR with a
+    `<column> IS NULL` branch for every column it reads (`kind IS NULL OR kind IN (...)`), at least one.
+    `kind IS NOT NULL`, `coalesce(n, 0) > 0`, `n > 0` or `false OR false` are not."""
+    nulls, branches = null_branches(expression)
+    columns = check_columns(expression)
+    return branches > 1 and bool(nulls) and columns <= nulls and not columns & set(valued)
+
+
+def constraint_columns(chunk, valued=frozenset(), own=frozenset()):
+    """The columns every constraint an ALTER TABLE adds covers, when none binds what the earlier code writes to them:
+    a foreign key's columns have no value the SQL gives them (`valued`: the earlier code's rows would carry it), a
+    unique's none but a new one per row (`own`), a primary key's only such (it makes them NOT NULL), and a CHECK passes
+    NULL (null_passes); a CHECK covers every column it reads (check_columns). None when one of them cannot be read (an
+    EXCLUDE, a USING INDEX, NULLS NOT DISTINCT ...) or binds the earlier code's rows."""
     kinds = re.findall(r'\bADD\s+(?:CONSTRAINT\s+\S+\s+)?(UNIQUE|PRIMARY\s+KEY|FOREIGN\s+KEY|EXCLUDE)\b', chunk, re.I)
-    keyed = re.findall(r'\bADD\s+(?:CONSTRAINT\s+\S+\s+)?(?:FOREIGN\s+KEY|UNIQUE|PRIMARY\s+KEY)\s*\(([^)]*)\)', chunk, re.I)
+    keyed = re.findall(r'\bADD\s+(?:CONSTRAINT\s+\S+\s+)?(FOREIGN\s+KEY|UNIQUE|PRIMARY\s+KEY)\s*\(([^)]*)\)', chunk,
+                       re.I)
     checks = check_expressions(chunk)
     if not (kinds or checks) or None in checks or len(keyed) != len(kinds) or \
             not all(null_passes(e, valued) for e in checks):
         return None
-    columns = {object_name(c) for group in keyed for c in group.split(',')}
+    valued, own, columns = set(valued), set(own), set()
+    for kind, group in keyed:
+        names = {object_name(c) for c in group.split(',')}
+        kind = kind.split()[0].upper()
+        if kind == 'FOREIGN' and names & valued or kind == 'UNIQUE' and names & (valued - own) or \
+                kind == 'PRIMARY' and not names <= own:
+            return None
+        columns |= names
     for expression in checks:
-        columns |= expression_columns(expression)
+        columns |= check_columns(expression)
     return columns
+
+
+def column_values(code):
+    """Per table, in all of the SQL (before the statement judged or after it): the columns ALTER TABLE ... ADD gives a
+    value where the earlier code writes none (VALUED) or an ALTER COLUMN ... SET DEFAULT names, and of those the ones
+    whose only value is a new one per row (OWN_VALUE, never named by a SET DEFAULT)."""
+    valued, own, other = {}, {}, {}
+    for chunk in statements(code):
+        if not re.match(r'ALTER\s+TABLE\b', chunk, re.I):
+            continue
+        table = target_of(chunk)
+        for clause in top_level(chunk, ','):
+            found = re.search(ADDED_COLUMN, clause, re.I | re.S)
+            if found and re.search(VALUED, found.group(2), re.I):
+                name = object_name(found.group(1))
+                valued.setdefault(table, set()).add(name)
+                (own if re.search(OWN_VALUE, found.group(2), re.I) else other).setdefault(table, set()).add(name)
+            given = re.search(SET_DEFAULT, clause, re.I)
+            if given:
+                valued.setdefault(table, set()).add(object_name(given.group(1)))
+                other.setdefault(table, set()).add(object_name(given.group(1)))
+    return valued, {t: names - other.get(t, set()) for t, names in own.items()}
 
 
 def expand_review(sql):
     """(problems, notes) for a migration's SQL. A problem makes it more than an expand: a DROP, RENAME, TRUNCATE, a
     column type change, a tightened constraint (SET NOT NULL, an added constraint, an added NOT NULL column without a
     default, a unique index), a DELETE, a REVOKE, an ownership change, row level security switched on, or a dynamic
-    EXECUTE whose text cannot be read, on an object the same SQL did not create before it. A key, unique or foreign-key
-    constraint or a unique index that covers only columns the same SQL added (what Payload writes for a new collection)
-    binds nothing the earlier code writes; nor does a CHECK on such columns when the SQL gives them no DEFAULT and no
-    NOT NULL and it reads `<column> IS NULL OR ...` for each (null_passes): the earlier code leaves them NULL. A
-    statement's accepted constraint hides nothing else it does. A note is what an expand may still change for the
-    earlier code (an UPDATE of existing rows, a CREATE OR REPLACE, a trigger on an existing table). Comments and string
-    contents are not read; DO block bodies are, function bodies are not. Each answers 'KIND:object'."""
-    created, added, valued, problems, notes = set(), {}, {}, [], []
-    for chunk in statements(sql_code(sql)):
+    EXECUTE whose text cannot be read, on an object the same SQL did not create before it. A constraint or a unique
+    index that covers only columns the same SQL added before it (what Payload writes for a new collection) binds
+    nothing the earlier code writes, while the earlier code leaves those columns NULL: a foreign key or unique on
+    columns the SQL gives no value (a DEFAULT, NOT NULL, ..., or a SET DEFAULT, before or after; for a unique, a new
+    value per row such as a serial is fine), a primary key on serial or identity columns only, and a CHECK that reads
+    `<column> IS NULL OR ...` for each column it reads, a keyword-named one too (null_passes). A statement's accepted
+    constraint hides nothing else it does. A note is what an expand may still change for the earlier code (an UPDATE
+    of existing rows, a CREATE OR REPLACE, a trigger on an existing table). Comments and string contents are not read;
+    DO block bodies are, function bodies are not. Each answers 'KIND:object'."""
+    code = sql_code(sql)
+    valued, own = column_values(code)           # all of the SQL: a later SET DEFAULT gives the column a value too
+    created, added, problems, notes = set(), {}, [], []
+    for chunk in statements(code):
         upper = chunk.upper()
         if re.match(r'ALTER\s+TABLE\b', chunk, re.I):
             table = target_of(chunk)
             for clause in top_level(chunk, ','):
-                found = re.search(r'\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?!(?:CONSTRAINT|CHECK|UNIQUE|PRIMARY|'
-                                  r'FOREIGN|EXCLUDE)\b)("?[A-Za-z_][A-Za-z0-9_]*"?)(.*)', clause, re.I | re.S)
+                found = re.search(ADDED_COLUMN, clause, re.I | re.S)
                 if found:
                     added.setdefault(table, set()).add(object_name(found.group(1)))
-                given = re.search(r'\bALTER\s+(?:COLUMN\s+)?("?[A-Za-z_][A-Za-z0-9_]*"?)\s+SET\s+DEFAULT\b', clause, re.I)
-                if given or (found and re.search(VALUED, found.group(2), re.I)):
-                    valued.setdefault(table, set()).add(object_name((given or found).group(1)))
         for label, pattern in CONTRACT:
             if re.search(pattern, upper) and not (label == 'ADD_NOT_NULL' and re.search(r'\bDEFAULT\b', upper)):
-                columns = constraint_columns(chunk, valued.get(target_of(chunk), set())) if label == 'ADD_CONSTRAINT' else \
-                    keyed_columns(chunk) if label == 'UNIQUE_INDEX' else None
+                target = target_of(chunk)
+                facts = (valued.get(target, set()), own.get(target, set()))
+                columns = constraint_columns(chunk, *facts) if label == 'ADD_CONSTRAINT' else \
+                    keyed_columns(chunk, *facts) if label == 'UNIQUE_INDEX' else None
                 hits = [t for t in (revoke_targets(chunk) if label == 'REVOKE' else [target_of(chunk, label)])
                         if not (t in created or (columns is not None and t and columns <= added.get(t, set())))]
                 problems += ['%s:%s' % (label, t or '?') for t in hits]

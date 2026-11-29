@@ -66,16 +66,22 @@ Two families: `cms` (Payload's `payload_migrations`, sources under
    added constraint, added `NOT NULL` column without a default, unique index,
    `DELETE`, `REVOKE`, ownership change, row level security switched on, or
    dynamic `EXECUTE` (its text cannot be read) on an object the same SQL did not
-   create. A key, unique or foreign-key constraint or a unique index that covers
-   only columns the same SQL added is fine (what Payload writes for a new
-   collection). So is a CHECK on such columns, but only when the SQL gives them
-   no `DEFAULT` and no `NOT NULL` and the CHECK is a top-level `OR` with a
-   `<column> IS NULL` branch for every column it reads
-   (`kind IS NULL OR kind IN (...)`): the earlier code leaves them NULL. Any
-   other CHECK (`kind IS NOT NULL`, `coalesce(n, 0) > 0`, `n > 0`, or one on a
-   column with a default) is `ADD_CONSTRAINT`. A constraint accepted this way
-   hides nothing else the same statement does. DO block bodies are read;
-   function bodies are not (they run when called). Replacing a CHECK with
+   create. A constraint or a unique index that covers only columns the same SQL
+   added before it is fine while the earlier code leaves those columns NULL
+   (what Payload writes for a new collection): a foreign key or unique on
+   columns the SQL gives no value (no `DEFAULT`, no `NOT NULL`, no
+   `ALTER COLUMN ... SET DEFAULT` anywhere in the SQL, before or after; for a
+   unique, a value new per row is fine: a serial or identity column, a default
+   of `gen_random_uuid()` or `nextval()`), unless `NULLS NOT DISTINCT`; a
+   primary key only on serial or identity columns (it makes them `NOT NULL`);
+   and a CHECK that is a top-level `OR` with a `<column> IS NULL` branch for
+   every column it reads (`kind IS NULL OR kind IN (...)`), a column named like
+   a keyword (`value`, `at`, `date`) included. Any other (a foreign key on a
+   column with a default, `kind IS NOT NULL`, `coalesce(n, 0) > 0`, `n > 0`,
+   `false OR false`, a CHECK on a column with a default) is `ADD_CONSTRAINT` or
+   `UNIQUE_INDEX`. A constraint accepted this way hides nothing else the same
+   statement does. DO block bodies are read; function bodies are not (they run
+   when called). Replacing a CHECK with
    `DROP CONSTRAINT ..., ADD CONSTRAINT ...` counts as a contraction, even when
    the new one is wider. What the Owner approves anyway is written into the
    migration's SQL as a comment naming exactly those problems,
@@ -178,6 +184,17 @@ made outside this tool (a ledger row, a grant, an object dropped or renamed),
 `migrate --family X --rebaseline` records the count and those privileges as they
 are now (`BASELINED`, with what changed; a gone object leaves the baseline and
 is listed in `changes.gone`), and `verify` compares against that.
+
+`verify` also fails while the head's plan has migrations not done
+(`MIGRATIONS_NOT_DONE`, the same rule `switch` uses): the latest `migrate` of
+the plan for a family must answer `MIGRATED`. A later run of a plan that already
+migrated (`migrate` again after the switch, say) that stops holds the plan back
+again, and its hint says so (`an earlier run of this plan MIGRATED`). Fix the
+cause and run `migrate` again, or, when the cause is a change made outside this
+tool that no rerun passes (an object the plan's grants name dropped or renamed),
+run `migrate --family X --rebaseline`: a `BASELINED` run after the stop counts
+as done when every one of the plan's migrations of that family is in its ledger
+(`already`), so `verify` passes again and close-out can follow.
 
 ### The CI check
 

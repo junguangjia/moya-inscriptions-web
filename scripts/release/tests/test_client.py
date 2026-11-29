@@ -803,6 +803,75 @@ class MigrationRules(unittest.TestCase):
                                          'FOR EACH ROW EXECUTE FUNCTION f();'),
                          ([], ['UPDATE:users', 'REPLACE:existing_fn', 'TRIGGER:users']))
 
+    def assert_verdicts(self, rows):
+        for sql, problems in rows:
+            self.assertEqual(R.expand_problems(sql), problems, sql)
+
+    def test_a_set_default_after_the_check_gives_the_column_a_value(self):
+        # The CHECK was judged before the later SET DEFAULT was read: the earlier code's rows get 0 and fail it.
+        self.assert_verdicts([
+            ('ALTER TABLE community.sessions ADD COLUMN n integer;\n'
+             'ALTER TABLE community.sessions ADD CONSTRAINT c CHECK (n IS NULL OR n > 0) NOT VALID;\n'
+             'ALTER TABLE community.sessions ALTER COLUMN n SET DEFAULT 0;', ['ADD_CONSTRAINT:community.sessions']),
+            ('ALTER TABLE community.sessions ADD COLUMN n integer, ADD CONSTRAINT c CHECK (n IS NULL OR n > 0);\n'
+             'ALTER TABLE community.sessions ALTER n SET DEFAULT 0;', ['ADD_CONSTRAINT:community.sessions']),
+            # A SET DEFAULT on another column, or on a column of another table, changes nothing.
+            ('ALTER TABLE community.sessions ADD COLUMN n integer;\n'
+             'ALTER TABLE community.sessions ADD CONSTRAINT c CHECK (n IS NULL OR n > 0) NOT VALID;\n'
+             'ALTER TABLE community.sessions ALTER COLUMN created_at SET DEFAULT now();\n'
+             'ALTER TABLE community.works ALTER COLUMN n SET DEFAULT 0;', [])])
+
+    def test_a_keyword_named_column_is_read(self):
+        # value, at, date ... are words a CHECK may hold, so the column they name went unread: a CHECK on a column
+        # that was there passed as one on a new column, and one that read no column at all passed.
+        self.assert_verdicts([
+            ('ALTER TABLE community.settings ADD CONSTRAINT c CHECK (value IS NULL OR char_length(value) <= 64) '
+             'NOT VALID;', ['ADD_CONSTRAINT:community.settings']),
+            ("ALTER TABLE community.settings ADD CONSTRAINT c CHECK (date IS NULL OR date > DATE '2020-01-01') NOT VALID;",
+             ['ADD_CONSTRAINT:community.settings']),
+            ('ALTER TABLE mcp_audit_events ADD CONSTRAINT c CHECK (at IS NULL OR at > now()) NOT VALID;',
+             ['ADD_CONSTRAINT:mcp_audit_events']),
+            ('ALTER TABLE community.settings ADD COLUMN kind text;\nALTER TABLE community.settings ADD CONSTRAINT c CHECK '
+             '(kind IS NULL OR value IS NULL);', ['ADD_CONSTRAINT:community.settings']),
+            ('ALTER TABLE community.settings ADD CONSTRAINT c CHECK (false OR false) NOT VALID;',
+             ['ADD_CONSTRAINT:community.settings']),
+            ('ALTER TABLE community.settings ADD CONSTRAINT c CHECK (NULL IS NULL OR false) NOT VALID;',
+             ['ADD_CONSTRAINT:community.settings']),
+            # A new column of that name passes as any new column does.
+            ('ALTER TABLE community.settings ADD COLUMN value text;\nALTER TABLE community.settings ADD CONSTRAINT c '
+             'CHECK (value IS NULL OR char_length(value) <= 64);', [])])
+
+    def test_a_key_on_a_new_column_the_sql_gives_a_value_binds(self):
+        # A foreign key or unique on a new column binds nothing only while the earlier code leaves it NULL: with a
+        # DEFAULT its rows all carry that value (23503, 23505). A primary key makes its columns NOT NULL, so only a
+        # serial or identity column passes; a unique on a column whose value is new per row passes too.
+        self.assert_verdicts([
+            ('ALTER TABLE community.works ADD COLUMN owner_id int DEFAULT 0;\nALTER TABLE community.works ADD CONSTRAINT f '
+             'FOREIGN KEY (owner_id) REFERENCES community.users(id) NOT VALID;', ['ADD_CONSTRAINT:community.works']),
+            ('ALTER TABLE community.works ADD COLUMN owner_id int;\nALTER TABLE community.works ADD CONSTRAINT f FOREIGN KEY '
+             '(owner_id) REFERENCES community.users(id);\nALTER TABLE community.works ALTER COLUMN owner_id SET DEFAULT 0;',
+             ['ADD_CONSTRAINT:community.works']),
+            ("ALTER TABLE community.works ADD COLUMN slug text NOT NULL DEFAULT '';\n"
+             'CREATE UNIQUE INDEX works_slug ON community.works (slug);', ['UNIQUE_INDEX:community.works']),
+            ("ALTER TABLE community.works ADD COLUMN code text DEFAULT 'x', ADD CONSTRAINT u UNIQUE (code);",
+             ['ADD_CONSTRAINT:community.works']),
+            ('ALTER TABLE community.works ADD COLUMN k int;\nCREATE UNIQUE INDEX wk ON community.works (k) NULLS NOT DISTINCT;',
+             ['UNIQUE_INDEX:community.works']),
+            ('ALTER TABLE community.works ADD COLUMN k int;\nALTER TABLE community.works ADD PRIMARY KEY (k);',
+             ['ADD_CONSTRAINT:community.works']),
+            ('ALTER TABLE community.works ADD COLUMN id bigserial;\nALTER TABLE community.works ADD CONSTRAINT f FOREIGN KEY '
+             '(id) REFERENCES community.users(id);', ['ADD_CONSTRAINT:community.works']),
+            ('ALTER TABLE community.works ADD COLUMN p uuid NOT NULL DEFAULT gen_random_uuid();\n'
+             "ALTER TABLE community.works ALTER COLUMN p SET DEFAULT '00000000-0000-0000-0000-000000000000';\n"
+             'CREATE UNIQUE INDEX wp ON community.works (p);', ['UNIQUE_INDEX:community.works']),
+            ('ALTER TABLE community.works ADD COLUMN id bigserial;\nALTER TABLE community.works ADD PRIMARY KEY (id);', []),
+            ('ALTER TABLE community.works ADD COLUMN n integer GENERATED ALWAYS AS IDENTITY;\n'
+             'CREATE UNIQUE INDEX wn ON community.works (n);', []),
+            ('ALTER TABLE community.works ADD COLUMN p uuid NOT NULL DEFAULT gen_random_uuid();\n'
+             'CREATE UNIQUE INDEX wp ON community.works (p);', []),
+            ('ALTER TABLE community.works ADD COLUMN owner_id int;\nALTER TABLE community.works ADD CONSTRAINT f FOREIGN KEY '
+             '(owner_id) REFERENCES community.users(id) NOT VALID;', [])])
+
     def test_marks_name_exactly_what_the_owner_approved(self):
         sql = ('-- release: contraction-ok DROP:community.works ADD_CONSTRAINT:community.works, widened CHECK (Owner)\n'
                'ALTER TABLE community.works DROP CONSTRAINT works_state;\n'

@@ -1623,6 +1623,21 @@ FORWARD_ONLY = ('forward only: fix the cause and run migrate again, it resumes a
                 'service was switched, so do not run rollback (it would undo the release before this one)')
 GONE_HINT = ('an object whose privileges are checked is gone (dropped or renamed outside this tool): if that was meant, '
              'run migrate --family %s --rebaseline to record the privileges as they are now')
+# migrate's own GONE, on a plan that never migrated: a rebaseline records verify's baseline, it does not finish a plan.
+PLAN_GONE_HINT = ("an object the plan's grants name is gone (dropped or renamed): put it back and migrate again "
+                  "(it resumes), or fix the grant file and plan again; --rebaseline does not finish a plan that never "
+                  "migrated")
+# A rerun of a plan an earlier run MIGRATED (a service may run on it already): migrations_not_done reads a rebaseline
+# after this refusal as done, so either way on converges.
+RERUN_HINT = ('an earlier run of this plan MIGRATED, so its migrations are applied: fix the cause and migrate again, '
+              'or, if the cause is a change made outside this tool, run migrate --family %s --rebaseline; verify then '
+              'reads this plan as done')
+RERUN_GONE_HINT = ('an earlier run of this plan MIGRATED, so its migrations are applied, and an object its grants name '
+                   'is gone since (dropped or renamed outside this tool), which no rerun passes: if that was meant, '
+                   'run migrate --family %s --rebaseline; verify then reads this plan as done')
+UNDONE_HINT = ("the latest migrate run of the head's plan did not answer MIGRATED (its hint says why): migrate again; "
+               "if an earlier run MIGRATED and the cause is a change made outside this tool, run migrate --family %s "
+               "--rebaseline")
 
 
 def names_sha(names):
@@ -1660,13 +1675,32 @@ def plan_family(plan, family):
 
 
 def migrations_not_done(plan_id, plan):
-    """The families of a plan's migrations whose latest finished migrate run of this plan is not MIGRATED: a later run
-    that stopped (a privilege check, say) holds the plan back again."""
-    latest = {}
+    """The families of a plan's migrations not done. Done: the latest finished migrate run of this plan for the family
+    answered MIGRATED; or a run of it did, and a BASELINED run of the family finished after this plan's latest run with
+    every one of the plan's migrations of that family in its ledger (`already`). So a later run that stopped (a
+    privilege check, say) holds the plan back again, and a rebaseline after it records a change made outside this tool
+    that no rerun can pass (an object the plan's grants name dropped or renamed) once the migrations are in fact
+    applied."""
+    latest, migrated, baselined = {}, set(), {}
     for result in results_of('migrate'):
-        if result.get('plan') == plan_id and result.get('family') in FAMILIES:
-            latest[result['family']] = result.get('status')
-    return [f for f in FAMILIES if planned((plan.get('migrations') or {}).get(f)) and latest.get(f) != 'MIGRATED']
+        family = result.get('family')
+        if family not in FAMILIES:
+            continue
+        if result.get('plan') == plan_id:
+            latest[family] = result.get('status')
+            migrated |= {family} if result.get('status') == 'MIGRATED' else set()
+            baselined.pop(family, None)                     # a baseline counts only after the plan's latest run
+        elif result.get('status') == 'BASELINED' and family in migrated:
+            baselined[family] = set(result.get('already') or [])
+    items = plan.get('migrations') or {}
+    return [f for f in FAMILIES if planned(items.get(f)) and latest.get(f) != 'MIGRATED' and
+            not (f in baselined and set(items[f].get('names') or []) <= baselined[f])]
+
+
+def migrated_before(plan_id, family):
+    """Whether a migrate run of this plan for the family answered MIGRATED: its migrations were all applied then."""
+    return any(r.get('plan') == plan_id and r.get('family') == family and r.get('status') == 'MIGRATED'
+               for r in results_of('migrate'))
 
 
 def baseline_of(family):
@@ -2010,7 +2044,11 @@ def privilege_check(db, family, role, section):
         for (k, n, c, p, want), held in pairs if held is not None and held != want]}, **({'gone': gone} if gone else {}))
 
 
-def failure_hint(code, plan, family):
+def failure_hint(code, plan, family, rerun=False):
+    """The next step after a refused migrate. `rerun`: an earlier run of this plan for the family MIGRATED, so the
+    hints that say no service was switched do not hold, and a rebaseline is a way on."""
+    if rerun:
+        return (RERUN_GONE_HINT if code.startswith('PRIVILEGE_OBJECT_GONE') else RERUN_HINT) % family
     if code.startswith('DEFAULT_PRIVILEGES'):
         return ("the migrating role's default privileges would give these on the new tables: revoke them (ALTER "
                 "DEFAULT PRIVILEGES ... REVOKE) as that role, or grant them in the grant file and plan again; nothing "
@@ -2023,7 +2061,7 @@ def failure_hint(code, plan, family):
         return ("the release's launcher names no cause (a lock timeout or a failing statement leaves that migration "
                 "unapplied); applied and ledgers show what committed. " + FORWARD_ONLY)[:300]
     if code.startswith('PRIVILEGE_OBJECT_GONE'):
-        return GONE_HINT % family
+        return PLAN_GONE_HINT
     if code.startswith('PRIVILEGES_NOT_AS_EXPECTED') and ':EXTRA' in code:
         return "an EXTRA privilege on a new table most often comes from default privileges: revoke it as the migration " \
                "role, then migrate again (it resumes)"
@@ -2111,7 +2149,8 @@ def migrate(run_id, plan_id, family, pitr):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         code = code_of(error)
         step.event('failed', code=code)
-        step.finish('REFUSED', code=code, hint=failure_hint(code, plan, family), **out)
+        hint = failure_hint(code, plan, family, migrated_before(plan_id, family))
+        step.finish('REFUSED', code=code, hint=hint, **out)
         return 2
     step.finish('MIGRATED', **out)
     return 0
@@ -2706,7 +2745,10 @@ def verify_migrations(head, out):
             plan = load_plan(head['plan'])[0]
         except Refusal:
             plan = {}
-        failures += ['MIGRATIONS_NOT_DONE:%s:%s' % (f, head['plan']) for f in migrations_not_done(head['plan'], plan)]
+        undone = migrations_not_done(head['plan'], plan)
+        failures += ['MIGRATIONS_NOT_DONE:%s:%s' % (f, head['plan']) for f in undone]
+        if undone:
+            out['hint'] = '; '.join(([out['hint']] if out.get('hint') else []) + [UNDONE_HINT % undone[0]])
     return failures
 
 
