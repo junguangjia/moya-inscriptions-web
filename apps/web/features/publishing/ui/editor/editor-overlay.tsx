@@ -22,6 +22,7 @@ import {
   openArticleDraftInPlace,
   useArticleDraftCreation,
 } from "../../../editorial-content/article-authoring/use-article-draft-creation";
+import { useHomeTimelineActive } from "../../../home/active-home-feed";
 import { useProductShell } from "../../../product-shell/product-shell";
 import { resolvePrimaryNavigationViewportInset } from "../../../shell/primary-navigation-motion";
 import { detectDeviceClass } from "../../../shell/device-platform";
@@ -74,6 +75,7 @@ import {
   resolveSession,
   sameAuthorContent,
   preserveLaterConflictEdits,
+  takesTimelineEntry,
 } from "./editor-session-state";
 import { LeaveDialog } from "./leave-dialog";
 import { ModeSwitches, OriginalQualitySwitch } from "./mode-switches";
@@ -766,6 +768,9 @@ const EditorWorkspace = ({
   const articlesOn = useArticleAvailability();
   const topicCreation = useArticleDraftCreation();
   const topicCreating = topicCreation.creating;
+  // #390 r2 D2: Home shows its 时间轴 feed under the editor, so the start
+  // screen offers 时间轴 in 专题's place.
+  const homeTimeline = useHomeTimelineActive();
 
   const session = upload.session;
   const saveMode = session?.saveMode ?? null;
@@ -780,6 +785,8 @@ const EditorWorkspace = ({
   } | null>(null);
   const [versionsPanel, setVersionsPanel] = useState<VersionsPanel>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  // 时间轴's 关联词条 sheet over the start screen (#390 r2 D2).
+  const [entrySheetOpen, setEntrySheetOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   /**
@@ -1073,6 +1080,9 @@ const EditorWorkspace = ({
     (phoneScreen !== null && mediaDialog?.type === "cover") ||
     // Removals waiting for 撤销 on the start screen: Back commits them first.
     (phoneScreen === "select" && phoneUi.heldRemoval !== null) ||
+    // 时间轴's sheet over the start screen: Back closes it first, as on 发布,
+    // even on a work with nothing to keep (#390 r2 D2).
+    (phoneScreen === "select" && entrySheetOpen) ||
     // 专题 creating its draft (r4 D3): nothing leaves until it answers.
     topicCreating ||
     guardState.phonePanel;
@@ -1666,13 +1676,13 @@ const EditorWorkspace = ({
   const previewShown = previewOpen !== null && layout === "phone";
   const leaveHasDraft = draftId !== null;
 
-  // 专题 and 草稿箱 on the start screen (r4 §3.1): an untouched new work
-  // (photos held for 撤销 aside) with 专题文章 on; never 参与话题, a draft
-  // or a work, and gone once text or photos exist.
+  // The start screen's third tile and 草稿箱 (r4 §3.1, #390 r2 D2): on an
+  // untouched new work (photos held for 撤销 aside); never 参与话题, a
+  // draft or a work, and gone once text or photos exist. A chosen entry
+  // alone leaves the work untouched (`isEmptyWork`).
   const heldKeys = phoneUi.heldRemoval?.keys ?? [];
-  const startOffered =
+  const startEligible =
     layout === "phone" &&
-    articlesOn &&
     state.target.type === "new" &&
     !state.target.threadId &&
     state.kind === "new" &&
@@ -1680,7 +1690,20 @@ const EditorWorkspace = ({
       ...state,
       items: state.items.filter((item) => !heldKeys.includes(item.key)),
     });
-  const start: StartOptions | null = startOffered
+  // 时间轴 in 专题's place on Home's 时间轴 tab, and on every tab for a work
+  // that already carries an entry (a deck's 上传新帖子, a 词条卡; R15), so
+  // 专题 never drops an entry unseen. Without 专题文章 it is still offered,
+  // without 草稿箱 (W9).
+  const chosenEntry = state.timelineEntryId ?? null;
+  const timelineOffered =
+    startEligible &&
+    takesTimelineEntry(state) &&
+    (homeTimeline || chosenEntry !== null);
+  // The article editor's own way to its 草稿箱 (ASK-2).
+  const openDrafts = articlesOn
+    ? () => openArticleDraftBox(controls)
+    : undefined;
+  const topicStart: StartOptions | null = articlesOn
     ? {
         topic: {
           busy: topicCreating,
@@ -1702,10 +1725,14 @@ const EditorWorkspace = ({
             });
           },
         },
-        // The article editor's own way to its 草稿箱 (ASK-2).
-        onOpenDrafts: () => openArticleDraftBox(controls),
+        onOpenDrafts: openDrafts,
       }
     : null;
+  const start: StartOptions | null = !startEligible
+    ? null
+    : timelineOffered
+      ? { timeline: { entryId: chosenEntry }, onOpenDrafts: openDrafts }
+      : topicStart;
 
   return (
     <>
@@ -1825,6 +1852,7 @@ const EditorWorkspace = ({
             menu={versionsMenu}
             notices={notices}
             onClose={controls.close}
+            onEntrySheetChange={setEntrySheetOpen}
             onOpenPreview={(opener) => setPreviewOpen({ opener })}
             onResumeChecked={() => setResumeChecked(true)}
             onSaveAndLeave={saveFromEdit}

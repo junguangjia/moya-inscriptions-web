@@ -134,14 +134,19 @@
   gap: var(--yoyi-space-3);
 }
 
+/*
+ * Positioned so 时间轴's hidden description stays inside its tile; padded
+ * so large text, which grows the tile, keeps its lines off the edges.
+ */
 .pickBtn {
+  position: relative;
   display: flex;
   min-height: 132px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: var(--yoyi-space-3);
-  padding: 0;
+  padding: var(--yoyi-space-3) 0;
   color: var(--yoyi-color-text-primary);
   background: var(--yoyi-color-background-surface);
   border: 0;
@@ -163,11 +168,62 @@
   background: var(--yoyi-color-background-muted);
 }
 
+/*
+ * The caption line (#390 r2 D2): every start tile keeps one at its foot,
+ * and its twin at its head so the icon and word stay centred. Both are
+ * sized in the caption's own em, so they grow with the text and the tile
+ * grows with them. 时间轴's entry line takes the foot line's place
+ * (`data-start-entry`) at the same height, so neither the row nor the
+ * tile's words move when an entry is chosen.
+ */
+.pickBtn::before,
+.pickBtn::after {
+  height: 1.4em;
+  flex: none;
+  content: "";
+  font-size: var(--yoyi-type-caption-size);
+}
+
+.pickBtn[data-start-entry]::after {
+  content: none;
+}
+
+/* 时间轴 with its entry chosen: the product's chosen look (the rail's current destination). */
+.pickBtn[data-start-chosen] {
+  background: var(--yoyi-color-seal-red-muted);
+}
+
+.pickBtn[data-start-chosen] .pickIcon {
+  color: var(--yoyi-color-seal-red);
+}
+
+/* The entry's title (or 词条已不可用) on the caption line, in the flow. */
+.pickEntry {
+  height: 1.4em;
+  flex: none;
+  align-self: stretch;
+  padding: 0 var(--yoyi-space-3);
+  overflow: hidden;
+  color: var(--yoyi-color-text-secondary);
+  font-size: var(--yoyi-type-caption-size);
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An entry that can no longer be chosen: the word warns, the tile is the remedy. */
+.pickEntry[data-entry-unavailable] {
+  color: var(--yoyi-color-error);
+}
+
 /* Off for good (`disabled`), or waiting with focus kept (`aria-disabled`). */
 .pickBtn:disabled,
 .pickBtn:disabled .pickIcon,
 .pickBtn[aria-disabled="true"],
-.pickBtn[aria-disabled="true"] .pickIcon {
+.pickBtn[aria-disabled="true"] .pickIcon,
+.pickBtn[aria-disabled="true"] .pickEntry {
   color: var(--yoyi-color-text-disabled);
   cursor: not-allowed;
 }

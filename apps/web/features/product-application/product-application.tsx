@@ -19,6 +19,10 @@ import {
 } from "../authors/work-detail";
 import { LiveCatalogCards } from "../authors/live-catalog-cards";
 import { LiveTimeline } from "../home/timeline/live-timeline";
+import {
+  ActiveHomeFeedProvider,
+  createActiveHomeFeed,
+} from "../home/active-home-feed";
 import "../authors/author-styles.css";
 import { T02pProductPreview } from "../product-preview/t02p-product-preview";
 import { CreateWorkAction } from "../publishing/create-action";
@@ -27,6 +31,7 @@ import { PublishingProvider } from "../publishing/publishing-provider";
 import { ArticleCreateEntry } from "../editorial-content/article-authoring/article-create-entry";
 import { ArticleAvailability } from "../editorial-content/article-authoring/article-availability";
 import { ArticleAuthoringHost } from "../editorial-content/article-authoring/article-host";
+import { ThreadProposalProvider } from "../threads/thread-proposal-provider";
 import { renderEditorOverlay } from "../publishing/ui/editor/editor-overlay";
 import { EditorSessionProvider } from "../publishing/ui/editor/editor-session-provider";
 import { NotificationProvider } from "../notifications/notification-context";
@@ -194,6 +199,12 @@ const AuthorProduct = ({
     () => (session === undefined ? undefined : { session }),
     [session],
   );
+  // #390 r2 D2: the Home feed the dock action and the editor read. HomeScreen
+  // reports each commit into it, so a feed switch re-renders only those
+  // readers. Same default as the preview's.
+  const [homeFeed] = useState(() =>
+    createActiveHomeFeed(preview.initialHomeFeed ?? "discover"),
+  );
   return (
     // Uploads and the editor session live above every page and overlay (U01).
     <ArticleAvailability enabled={articleAuthoring}>
@@ -202,87 +213,98 @@ const AuthorProduct = ({
           <LiveCatalogCards>
             {" "}
             <PublishingEntryProvider>
-              <T02pProductPreview
-                {...preview}
-                {...(browseOnlyPolicy === undefined
-                  ? {}
-                  : { browseOnlyPolicy })}
-                detailScopeKey={author.viewer?.id ?? "guest"}
-                liveThreads
-                // Publishing takes the one dock action; Search moves to the headers.
-                navigationAction={
-                  articleAuthoring ? (
-                    <ArticleCreateEntry />
-                  ) : (
-                    <CreateWorkAction />
-                  )
-                }
-                articleEditorEnabled={articleAuthoring}
-                renderEditorOverlay={(target, controls) =>
-                  target.type === "article-list" ||
-                  target.type === "article-draft" ? (
-                    articleAuthoring ? (
-                      <ArticleAuthoringHost
-                        target={target}
-                        controls={controls}
+              <ActiveHomeFeedProvider value={homeFeed}>
+                {/* #390 r2 M-3: the 提出话题 proposal outlives the dock entry,
+                    which the navigation remounts across the wide layout. */}
+                <ThreadProposalProvider>
+                  <T02pProductPreview
+                    {...preview}
+                    onHomeFeedChange={homeFeed.set}
+                    {...(browseOnlyPolicy === undefined
+                      ? {}
+                      : { browseOnlyPolicy })}
+                    detailScopeKey={author.viewer?.id ?? "guest"}
+                    liveThreads
+                    // Publishing takes the one dock action; Search moves to the headers.
+                    navigationAction={
+                      articleAuthoring ? (
+                        <ArticleCreateEntry />
+                      ) : (
+                        <CreateWorkAction />
+                      )
+                    }
+                    articleEditorEnabled={articleAuthoring}
+                    renderEditorOverlay={(target, controls) =>
+                      target.type === "article-list" ||
+                      target.type === "article-draft" ? (
+                        articleAuthoring ? (
+                          <ArticleAuthoringHost
+                            target={target}
+                            controls={controls}
+                          />
+                        ) : null
+                      ) : (
+                        renderEditorOverlay(target, controls)
+                      )
+                    }
+                    renderProfileOverlay={(properties) => (
+                      <AuthorProfileOverlay
+                        {...properties}
+                        onOpenSettings={openSettings}
                       />
-                    ) : null
-                  ) : (
-                    renderEditorOverlay(target, controls)
-                  )
-                }
-                renderProfileOverlay={(properties) => (
-                  <AuthorProfileOverlay
-                    {...properties}
-                    onOpenSettings={openSettings}
+                    )}
+                    workDetailLoader={loadWorkDetail}
+                    workDetailPeek={peekWorkDetail}
+                    renderDiscussion={(target) => (
+                      <DiscussionSection
+                        target={target}
+                        key={`${target.type}:${target.id}`}
+                      />
+                    )}
+                    renderColophon={(target, title) => (
+                      <FeedColophon
+                        target={target}
+                        title={title}
+                        presentation="detail"
+                        consumeLocation
+                        authReturnSlot={`detail-colophon:${target.type}:${target.id}`}
+                      />
+                    )}
+                    renderDetailActions={(detail) => (
+                      <DetailActions detail={detail} />
+                    )}
+                    renderDiscover={(active) => (
+                      <DiscoveryFeed kind="all" active={active} />
+                    )}
+                    renderInscriptions={(active) => (
+                      <FilteredInscriptions active={active} />
+                    )}
+                    renderTimeline={(active) => (
+                      <LiveTimeline active={active} />
+                    )}
+                    settingsHost={
+                      <ProductSettingsHost
+                        open={settingsOpen}
+                        onOpen={openSettings}
+                        onClose={closeSettings}
+                        initialOpener={settingsOpener}
+                        onDeparture={departSettings}
+                      />
+                    }
+                    userPage={<UserPage onOpenSettings={openSettings} />}
+                    headerStart={<CatalogSearchHeaderAction />}
+                    headerEnd={
+                      <MessageTrigger
+                        liveNotifications={liveNotifications}
+                        developmentPreview={
+                          preview.developmentDiscussion ?? false
+                        }
+                        unreadCount={unreadCount}
+                      />
+                    }
                   />
-                )}
-                workDetailLoader={loadWorkDetail}
-                workDetailPeek={peekWorkDetail}
-                renderDiscussion={(target) => (
-                  <DiscussionSection
-                    target={target}
-                    key={`${target.type}:${target.id}`}
-                  />
-                )}
-                renderColophon={(target, title) => (
-                  <FeedColophon
-                    target={target}
-                    title={title}
-                    presentation="detail"
-                    consumeLocation
-                    authReturnSlot={`detail-colophon:${target.type}:${target.id}`}
-                  />
-                )}
-                renderDetailActions={(detail) => (
-                  <DetailActions detail={detail} />
-                )}
-                renderDiscover={(active) => (
-                  <DiscoveryFeed kind="all" active={active} />
-                )}
-                renderInscriptions={(active) => (
-                  <FilteredInscriptions active={active} />
-                )}
-                renderTimeline={(active) => <LiveTimeline active={active} />}
-                settingsHost={
-                  <ProductSettingsHost
-                    open={settingsOpen}
-                    onOpen={openSettings}
-                    onClose={closeSettings}
-                    initialOpener={settingsOpener}
-                    onDeparture={departSettings}
-                  />
-                }
-                userPage={<UserPage onOpenSettings={openSettings} />}
-                headerStart={<CatalogSearchHeaderAction />}
-                headerEnd={
-                  <MessageTrigger
-                    liveNotifications={liveNotifications}
-                    developmentPreview={preview.developmentDiscussion ?? false}
-                    unreadCount={unreadCount}
-                  />
-                }
-              />
+                </ThreadProposalProvider>
+              </ActiveHomeFeedProvider>
             </PublishingEntryProvider>
           </LiveCatalogCards>
         </EditorSessionProvider>

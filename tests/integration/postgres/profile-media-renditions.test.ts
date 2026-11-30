@@ -430,6 +430,7 @@ describe("profile media renditions migration on a dedicated synthetic database",
         "20261105030000",
         "20261105235900",
         "20261107010000",
+        "20261129010000",
       ]);
       await verifyCommunityMigrationLedger(pool);
       const after = await snapshot(pool);
