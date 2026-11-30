@@ -6,11 +6,12 @@ import {
   editorialDraftSchema,
   editorialPublishSchema,
   catalogFilterMetadataSchema,
+  PRIVATE_OBJECT_KIND,
 } from "@moya/contracts/internal/editorial";
 
 import type { Catalog } from "../payload-types";
 
-import { validationError } from "./errors";
+import { EditorialError, validationError } from "./errors";
 
 export const draftContent = (document: object) => {
   const result = editorialDraftSchema.safeParse(
@@ -20,7 +21,14 @@ export const draftContent = (document: object) => {
   return result.data;
 };
 
+/** A private object record (#438) is never published or approved for it. */
+export const assertPublishableKind = (document: object): void => {
+  if ((document as { kind?: unknown }).kind === PRIVATE_OBJECT_KIND)
+    throw new EditorialError("OBJECT_NOT_PUBLISHABLE", 422, ["kind"]);
+};
+
 export const publishedContent = (document: object) => {
+  assertPublishableKind(document);
   const result = editorialPublishSchema.safeParse(
     editorialContentFromDocument(document as Record<string, unknown>),
   );

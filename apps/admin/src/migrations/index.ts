@@ -18,6 +18,8 @@ import * as migration_20261103_153057_mcp_audit_events from "./20261103_153057_m
 import * as migration_20261103_184050_editorial_receipts_document_refs from "./20261103_184050_editorial_receipts_document_refs";
 import * as migration_20261104_114731_editorial_receipt_operations from "./20261104_114731_editorial_receipt_operations";
 import * as migration_20261105_131739_mcp_connection_identity from "./20261105_131739_mcp_connection_identity";
+import * as migration_20261130_041000_catalog_object_kind from "./20261130_041000_catalog_object_kind";
+import * as migration_20261130_041022_catalog_relations_storage from "./20261130_041022_catalog_relations_storage";
 
 export const migrations = [
   {
@@ -119,5 +121,15 @@ export const migrations = [
     up: migration_20261105_131739_mcp_connection_identity.up,
     down: migration_20261105_131739_mcp_connection_identity.down,
     name: "20261105_131739_mcp_connection_identity",
+  },
+  {
+    up: migration_20261130_041000_catalog_object_kind.up,
+    down: migration_20261130_041000_catalog_object_kind.down,
+    name: "20261130_041000_catalog_object_kind",
+  },
+  {
+    up: migration_20261130_041022_catalog_relations_storage.up,
+    down: migration_20261130_041022_catalog_relations_storage.down,
+    name: "20261130_041022_catalog_relations_storage",
   },
 ];

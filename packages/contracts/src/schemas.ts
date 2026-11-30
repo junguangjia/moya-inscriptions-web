@@ -324,9 +324,17 @@ export const catalogContributorRoleSchema = z.enum([
   "calligrapher",
 ]);
 
+/**
+ * `traditional` (传): the work is traditionally attributed to this person.
+ * The record shows 传 before the name; filters treat the person as that
+ * person (catalog-relations-storage-v1, #438). Absent means a plain credit.
+ */
+export const catalogContributorAttributionSchema = z.enum(["traditional"]);
+
 export const catalogContributorSchema = z.strictObject({
   name: exactTextSchema(500),
   role: catalogContributorRoleSchema,
+  attribution: catalogContributorAttributionSchema.optional(),
 });
 
 export const catalogCitationScopeSchema = z.enum([
