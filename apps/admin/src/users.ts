@@ -1,6 +1,7 @@
 import {
   AuthenticationError,
   type Access,
+  type CollectionAfterReadHook,
   type CollectionBeforeChangeHook,
   type CollectionBeforeLoginHook,
   type CollectionConfig,
@@ -15,7 +16,12 @@ import {
   noticeConnectionStop,
   stopConnections,
 } from "./agent-connections/account-hooks";
-import { isHumanOwner, isHumanReviewer, isOwner } from "./editorial/access";
+import {
+  isHumanOwner,
+  isHumanReviewer,
+  isOwner,
+  isReviewerAccount,
+} from "./editorial/access";
 import { EditorialError } from "./editorial/errors";
 
 // Accounts are reserved to the Owner's browser session (amendment 2026-11-03,
@@ -49,6 +55,17 @@ const reviewerWritable = new Set([
   "hash",
   "sessions",
 ]);
+// Account fields that may not change, whether or not the row holds a value yet.
+// Anything else the stored row has is guarded too; keys that are neither, such
+// as the Account form's `confirm-password`, are not fields and are never saved.
+const reviewerGuarded = [
+  "email",
+  "role",
+  "enableAPIKey",
+  "apiKey",
+  "agentPrincipal",
+  "scopeCatalogIds",
+];
 const reviewerPasswordOnly: CollectionBeforeChangeHook = ({
   data,
   operation,
@@ -57,8 +74,13 @@ const reviewerPasswordOnly: CollectionBeforeChangeHook = ({
 }) => {
   if (!isHumanReviewer(req)) return data;
   const own = operation === "update" && originalDoc?.id === req.user?.id;
+  const guarded = new Set([
+    ...reviewerGuarded,
+    ...Object.keys(originalDoc ?? {}),
+  ]);
   const changed = Object.keys(data).filter(
     (field) =>
+      guarded.has(field) &&
       !reviewerWritable.has(field) &&
       comparable(data[field]) !== comparable(originalDoc?.[field]),
   );
@@ -66,6 +88,32 @@ const reviewerPasswordOnly: CollectionBeforeChangeHook = ({
     throw new EditorialError("REVIEWER_PASSWORD_ONLY", 403);
   return data;
 };
+// Stopping a reviewer means a new password or another role, and it must end the
+// sessions that are open now: Payload otherwise keeps refreshing them.
+const endReviewerSessions: CollectionBeforeChangeHook = ({
+  data,
+  operation,
+  originalDoc,
+  req,
+}) => {
+  if (
+    operation === "update" &&
+    isHumanOwner(req) &&
+    originalDoc?.id !== req.user?.id &&
+    (originalDoc?.role === "reviewer" || data.role === "reviewer") &&
+    (typeof data.password === "string" ||
+      (data.role !== undefined && data.role !== originalDoc?.role))
+  )
+    return { ...data, sessions: [] };
+  return data;
+};
+// A reviewer reads its own account and no other; this also covers Payload's
+// internal lookups that skip access, such as a version diff naming its editor.
+const hideOtherAccountsFromReviewer: CollectionAfterReadHook = ({
+  doc,
+  req,
+}) =>
+  isReviewerAccount(req) && doc?.id !== req.user?.id ? { id: doc.id } : doc;
 // An ai_operator row acts only through a door on /api/mcp: an MCP key, or for the one
 // seeded row a person's consented connection token. Never a password or REST key.
 const refuseAiOperatorLogin: CollectionBeforeLoginHook = ({ req, user }) => {
@@ -79,9 +127,15 @@ const refuseAiOperatorRestKey: CollectionBeforeChangeHook = ({
   const merged = { ...originalDoc, ...data };
   if (merged.role === "ai_operator" && merged.enableAPIKey)
     throw new EditorialError("AI_OPERATOR_REST_KEY_REFUSED", 400);
-  // A reviewer signs in with a browser and nothing else, so a row with an enabled
-  // key cannot become a reviewer either. Turning the key off clears its index.
-  if (merged.role === "reviewer" && merged.enableAPIKey)
+  // A reviewer signs in with a browser and nothing else, so a row with a key
+  // cannot become a reviewer either. Payload accepts a key by its index alone,
+  // which it computes whenever a key is saved, ticked or not; clearing the key
+  // (the Admin does when the box is unticked) clears the index.
+  const key = "apiKey" in data ? data.apiKey : originalDoc?.apiKey;
+  if (
+    merged.role === "reviewer" &&
+    (merged.enableAPIKey || (typeof key === "string" && key !== ""))
+  )
     throw new EditorialError("REVIEWER_REST_KEY_REFUSED", 400);
   return data;
 };
@@ -133,10 +187,12 @@ export const Users: CollectionConfig = {
     beforeChange: [
       refuseAiOperatorRestKey,
       reviewerPasswordOnly,
+      endReviewerSessions,
       noticePasswordChange,
       noticeConnectionStop,
     ],
     afterChange: [auditReservedCollection, stopConnections],
+    afterRead: [hideOtherAccountsFromReviewer],
     beforeLogin: [refuseAiOperatorLogin],
   },
   endpoints: initialUserEndpoints(),

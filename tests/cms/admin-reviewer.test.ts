@@ -32,6 +32,8 @@ let payload: Payload;
 let owner: TypedUser;
 let reviewer: TypedUser;
 let reviewerToken: string;
+let ownerToken: string;
+let baseline: Record<string, number>;
 let draftId: number | string;
 let draftRevision: number;
 let articleId: number | string;
@@ -64,6 +66,7 @@ const login = async (account: string, secret = password) => {
 };
 
 const browser = () => ({ cookie: `payload-token=${reviewerToken}` });
+const ownerBrowser = () => ({ cookie: `payload-token=${ownerToken}` });
 const header = () => ({ authorization: `JWT ${reviewerToken}` });
 
 /**
@@ -90,6 +93,13 @@ const count = async (collection: string) =>
       overrideAccess: true,
     })
   ).totalDocs;
+
+const ledger = async () => ({
+  locks: await count("payload-locked-documents"),
+  receipts: await count("editorial-receipts"),
+  approvals: await count("editorial-approvals"),
+  catalogs: await count("catalogs"),
+});
 
 beforeAll(async () => {
   config = await (await import("admin/config")).default;
@@ -134,6 +144,9 @@ beforeAll(async () => {
     },
   );
   articleId = article.id;
+  ownerToken = await login(email("owner"));
+  // Counted before a reviewer opens anything: every read below is inside it.
+  baseline = await ledger();
 });
 
 afterAll(async () => {
@@ -311,12 +324,6 @@ describe("what a reviewer reads", () => {
 
 describe("what a reviewer cannot change", () => {
   it("writes nothing anywhere, and leaves no lock or receipt", async () => {
-    const before = {
-      locks: await count("payload-locked-documents"),
-      receipts: await count("editorial-receipts"),
-      approvals: await count("editorial-approvals"),
-      catalogs: await count("catalogs"),
-    };
     const version = (
       await payload.findVersions({
         collection: "catalogs",
@@ -366,13 +373,9 @@ describe("what a reviewer cannot change", () => {
         false,
       ]);
     }
-    const after = {
-      locks: await count("payload-locked-documents"),
-      receipts: await count("editorial-receipts"),
-      approvals: await count("editorial-approvals"),
-      catalogs: await count("catalogs"),
-    };
-    expect(after).toEqual(before);
+    // Since before the reads: browsing drafts, versions, the preview and the batch
+    // review pages, then every refused write, left nothing behind.
+    expect(await ledger()).toEqual(baseline);
     const draft = await payload.findByID({
       collection: "catalogs",
       id: draftId,
@@ -421,6 +424,30 @@ describe("what a reviewer cannot change", () => {
     }
   });
 
+  it("accepts the Account page form exactly as the Admin sends it", async () => {
+    const row = await payload.findByID({
+      collection: "users",
+      id: reviewer.id,
+      overrideAccess: true,
+    });
+    const response = await call(`users/${reviewer.id}`, {
+      method: "PATCH",
+      headers: browser(),
+      body: {
+        email: row.email,
+        role: row.role,
+        agentPrincipal: row.agentPrincipal ?? null,
+        scopeCatalogIds: row.scopeCatalogIds,
+        enableAPIKey: false,
+        apiKey: null,
+        password,
+        "confirm-password": password,
+      },
+    });
+    expect(response.status).toBe(200);
+    reviewerToken = await login(email("reviewer"));
+  });
+
   it("changes its own password and nothing else on its row", async () => {
     const refused = [
       { email: email("renamed") },
@@ -461,7 +488,7 @@ describe("what a reviewer cannot change", () => {
     expect((await call("users/me", { headers: browser() })).status).toBe(200);
   });
 
-  it("is refused a REST key on its row when the Owner saves one", async () => {
+  it("is refused a REST key on its row when the Owner saves one, ticked or not", async () => {
     await expect(
       payload.update({
         collection: "users",
@@ -470,6 +497,62 @@ describe("what a reviewer cannot change", () => {
         data: { enableAPIKey: true, apiKey: randomBytes(16).toString("hex") },
       }),
     ).rejects.toMatchObject({ status: 400 });
+    // Payload accepts a key by its index alone, so a key without the box is
+    // refused too.
+    const keyOnly = await call(`users/${reviewer.id}`, {
+      method: "PATCH",
+      headers: ownerBrowser(),
+      body: { apiKey: randomBytes(16).toString("hex") },
+    });
+    expect(keyOnly.status).toBe(400);
+  });
+
+  it("cannot overwrite another account's interface preferences", async () => {
+    // Payload sets a preference's owner from the request, as the Admin does.
+    const preference = await payload.create({
+      collection: "payload-preferences",
+      overrideAccess: true,
+      req: await createLocalReq({ user: owner }, payload),
+      data: {
+        key: `reviewer-test-${run}`,
+        user: { relationTo: "users", value: owner.id },
+        value: { kept: true },
+      } as never,
+    });
+    try {
+      const response = await call(`payload-preferences/${preference.id}`, {
+        method: "PATCH",
+        headers: browser(),
+        body: { value: { taken: true } },
+      });
+      expect(response.status < 400).toBe(false);
+      const kept = await payload.findByID({
+        collection: "payload-preferences",
+        id: preference.id,
+        overrideAccess: true,
+        depth: 0,
+      });
+      expect(kept.value).toEqual({ kept: true });
+      expect((kept.user as { value: unknown }).value).toBe(owner.id);
+    } finally {
+      await payload.delete({
+        collection: "payload-preferences",
+        id: preference.id,
+        overrideAccess: true,
+      });
+    }
+  });
+
+  it("sees no other account, even on a Payload lookup that skips access", async () => {
+    const req = await createLocalReq({ user: reviewer }, payload);
+    const seen = await payload.findByID({
+      collection: "users",
+      id: owner.id,
+      req,
+      overrideAccess: true,
+      select: { email: true },
+    });
+    expect(seen).toEqual({ id: owner.id });
   });
 
   it("keeps the Article the Owner saved unchanged", async () => {
@@ -486,5 +569,30 @@ describe("what a reviewer cannot change", () => {
       overrideAccess: true,
     });
     expect(article.title).toBe(`Synthetic reviewer article ${run}`);
+  });
+
+  it("loses its open session as soon as the Owner sets a new password", async () => {
+    expect((await call("users/me", { headers: browser() })).status).toBe(200);
+    const next = randomBytes(24).toString("hex");
+    const reset = await call(`users/${reviewer.id}`, {
+      method: "PATCH",
+      headers: ownerBrowser(),
+      body: { password: next },
+    });
+    expect(reset.status).toBe(200);
+    const me = await call("users/me", { headers: browser() });
+    expect(((await me.json()) as { user: unknown }).user ?? null).toBeNull();
+    const refresh = await call("users/refresh-token", {
+      method: "POST",
+      headers: browser(),
+    });
+    expect(refresh.status < 400).toBe(false);
+    expect(
+      (
+        (await (await call("access", { headers: browser() })).json()) as {
+          canAccessAdmin?: boolean;
+        }
+      ).canAccessAdmin ?? false,
+    ).toBe(false);
   });
 });

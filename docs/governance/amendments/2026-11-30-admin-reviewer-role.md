@@ -55,6 +55,9 @@ So:
   the controls, which is presentation only.
 - Opening a page never blocks the Owner: a reviewer takes no document lock and
   leaves no editorial receipt.
+- Stopping a reviewer: the Owner sets a new password or another role on the row,
+  and every session the reviewer has open ends at once. Accounts are not deleted
+  (unchanged).
 
 ## 3. Rule classification (Constitution section 20)
 
@@ -96,9 +99,15 @@ and fails while any row holds `reviewer`. No other migration is approved.
 5. **I5.** A reviewer's device is not excluded from analytics; only the Owner's
    is.
 6. **I6.** A reviewer's own Payload interface preferences and session refresh
-   are saved as for anyone. They are not content.
-7. **I7.** A reviewer cannot read other Admin accounts: those rows carry REST
-   keys that Payload returns decrypted to any reader.
+   are saved as for anyone. They are not content. A reviewer cannot change
+   another account's preferences.
+7. **I7.** A reviewer cannot read other Admin accounts, not even through
+   Payload's internal lookups such as a version diff naming its editor: those
+   rows carry e-mail addresses and REST keys that Payload returns decrypted to
+   any reader.
+8. **I8.** When the Owner changes a reviewer's password or role, the reviewer's
+   open sessions end. This applies to reviewer rows only; other accounts keep
+   today's behaviour.
 
 ## 7. Delivery
 

@@ -662,12 +662,6 @@
   font-size: 13px;
 }
 
-/* A reviewer reads the stored limits; keep them legible where WebKit fades them. */
-.limitField input:disabled {
-  opacity: 1;
-  -webkit-text-fill-color: currentColor;
-}
-
 .limitField input[aria-invalid="true"] {
   border-color: var(--yoyi-color-error);
 }

@@ -39,7 +39,7 @@ import {
   actsAsOwner,
 } from "./src/editorial/access";
 import { adminPreviewURL, editorialPreviewEndpoint } from "./src/preview";
-import { reviewerLockGuard } from "./src/reviewer/lock-guard";
+import { guardReviewerWrites } from "./src/reviewer/lock-guard";
 import {
   cmsDatabasePool,
   assertCmsProductionEnvironment,
@@ -56,6 +56,7 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
 // the Admin workspace the process starts in, exactly as Payload already reads
 // a relative upload directory. One absolute path serves every consumer.
 const mediaDirectory = path.resolve(requiredSetting("CMS_MEDIA_DIR"));
+// guardReviewerWrites: rules on two collections Payload adds after plugins run.
 export default buildConfig({
   secret: requiredSetting("CMS_SECRET"),
   admin: {
@@ -345,7 +346,6 @@ export default buildConfig({
     createEditorialStoragePlugin(),
     editorialMcp(),
     adminMcpDispatchPlugin(),
-    reviewerLockGuard(),
   ],
   hooks: {
     // The one header a standards-based MCP client needs before it has a token.
@@ -366,4 +366,4 @@ export default buildConfig({
     autoGenerate: false,
     outputFile: path.resolve(dirname, "src/payload-types.ts"),
   },
-});
+}).then(guardReviewerWrites);

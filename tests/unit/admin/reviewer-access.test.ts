@@ -39,7 +39,7 @@ import type { OperatorMediaCall } from "admin/community-endpoints";
 import { analyticsEndpoints } from "admin/analytics-endpoints";
 import { createCatalogThumbnailEndpoint } from "admin/media-thumbnail-endpoint";
 import { workspacePages, workspaces } from "admin/workspace-routes";
-import { reviewerLockGuard } from "admin/reviewer-lock-guard";
+import { guardReviewerWrites } from "admin/reviewer-lock-guard";
 import { reviewerServerFunctions } from "admin/reviewer-server-functions";
 
 const formState = vi.fn(async (args: unknown) => args);
@@ -273,6 +273,23 @@ describe("collection access for a reviewer", () => {
       enableAPIKey: null,
     };
 
+    it("accepts the Account form as Payload sends it: unchanged fields, password and confirm-password", async () => {
+      await expect(
+        run({
+          req: callers.browserReviewer,
+          operation: "update",
+          originalDoc: ownRow,
+          data: {
+            ...ownRow,
+            enableAPIKey: false,
+            apiKey: null,
+            password: nextPassword,
+            "confirm-password": nextPassword,
+          },
+        }),
+      ).resolves.toMatchObject({ password: nextPassword });
+    });
+
     it("accepts the password alone, with the rest of the form unchanged", async () => {
       await expect(
         run({
@@ -287,7 +304,7 @@ describe("collection access for a reviewer", () => {
     it.each([
       ["email", { email: "other@example.invalid" }, "REVIEWER_PASSWORD_ONLY"],
       ["enableAPIKey", { enableAPIKey: true }, "REVIEWER_REST_KEY_REFUSED"],
-      ["apiKey", { apiKey: mintedKey }, "REVIEWER_PASSWORD_ONLY"],
+      ["apiKey", { apiKey: mintedKey }, "REVIEWER_REST_KEY_REFUSED"],
       [
         "scopeCatalogIds",
         { scopeCatalogIds: ["cat-1"] },
@@ -335,14 +352,70 @@ describe("collection access for a reviewer", () => {
             data,
           }),
         ).rejects.toMatchObject({ code: "REVIEWER_REST_KEY_REFUSED" });
+      // Payload accepts a key by its index alone, ticked or not.
+      for (const [originalDoc, data] of [
+        [{ role: "reviewer", id: 12 }, { apiKey: mintedKey }],
+        [{ role: "automation", apiKey: mintedKey }, { role: "reviewer" }],
+      ] as const)
+        await expect(
+          run({ req: browserOwner, operation: "update", originalDoc, data }),
+        ).rejects.toMatchObject({ code: "REVIEWER_REST_KEY_REFUSED" });
       await expect(
         run({
           req: browserOwner,
           operation: "update",
           originalDoc: { role: "automation", enableAPIKey: true },
-          data: { role: "reviewer", enableAPIKey: false },
+          data: { role: "reviewer", enableAPIKey: false, apiKey: null },
         }),
       ).resolves.toMatchObject({ role: "reviewer" });
+    });
+
+    it("ends a reviewer's open sessions when the Owner changes its password or role", async () => {
+      const end = hooks[2] as (input: object) => Record<string, unknown>;
+      const other = { id: 30, role: "reviewer" };
+      expect(
+        end({
+          req: browserOwner,
+          operation: "update",
+          originalDoc: other,
+          data: { password: nextPassword },
+        }),
+      ).toMatchObject({ sessions: [] });
+      expect(
+        end({
+          req: browserOwner,
+          operation: "update",
+          originalDoc: other,
+          data: { role: "automation" },
+        }),
+      ).toMatchObject({ sessions: [] });
+      // Saving the form unchanged, the reviewer's own change, and other roles keep
+      // their sessions.
+      for (const [req, originalDoc, data] of [
+        [browserOwner, other, { role: "reviewer", email: "x@example.invalid" }],
+        [callers.browserReviewer, ownRow, { password: nextPassword }],
+        [
+          browserOwner,
+          { id: 31, role: "automation" },
+          { password: nextPassword },
+        ],
+      ] as const)
+        expect(
+          end({ req, operation: "update", originalDoc, data }),
+        ).not.toHaveProperty("sessions");
+    });
+
+    it("shows a reviewer no other account, even on lookups that skip access", () => {
+      const hide = Users.hooks!.afterRead![0] as (input: object) => unknown;
+      const owner = { id: 7, email: "owner@example.invalid", role: "owner" };
+      expect(hide({ req: callers.browserReviewer, doc: owner })).toEqual({
+        id: 7,
+      });
+      expect(hide({ req: callers.reviewerJwtHeader, doc: owner })).toEqual({
+        id: 7,
+      });
+      expect(hide({ req: callers.browserReviewer, doc: ownRow })).toBe(ownRow);
+      expect(hide({ req: browserOwner, doc: owner })).toBe(owner);
     });
   });
 });
@@ -594,20 +667,13 @@ describe("reviewer navigation", () => {
 });
 
 describe("reviewer write guards outside collection access", () => {
-  it("refuses a reviewer's document locks and leaves everyone else's rule alone", async () => {
+  it("refuses a reviewer's document locks and leaves everyone else's rule alone", () => {
     const original = vi.fn(() => true);
     const locks = {
+      slug: "payload-locked-documents",
       access: { create: original, update: original, delete: original },
     };
-    const payload = {
-      collections: { "payload-locked-documents": { config: locks } },
-    };
-    const previous = vi.fn();
-    const config = reviewerLockGuard()({ onInit: previous } as never) as {
-      onInit: (payload: unknown) => Promise<void>;
-    };
-    await config.onInit(payload);
-    expect(previous).toHaveBeenCalledWith(payload);
+    guardReviewerWrites({ collections: [locks] } as never);
     for (const operation of ["create", "update", "delete"] as const) {
       const rule = locks.access[operation] as unknown as (args: {
         req: PayloadRequest;
@@ -617,6 +683,26 @@ describe("reviewer write guards outside collection access", () => {
       expect(rule({ req: browserOwner })).toBe(true);
       expect(rule({ req: automation })).toBe(true);
     }
+  });
+
+  it("keeps a reviewer's preference updates on its own rows", () => {
+    const preferences = {
+      slug: "payload-preferences",
+      access: {} as Record<string, unknown>,
+    };
+    guardReviewerWrites({ collections: [preferences] } as never);
+    const update = preferences.access.update as (args: {
+      req: PayloadRequest;
+    }) => unknown;
+    expect(update({ req: callers.browserReviewer })).toEqual({
+      and: [
+        { "user.value": { equals: 12 } },
+        { "user.relationTo": { equals: "users" } },
+      ],
+    });
+    // Unchanged for everyone else: Payload's default, any signed-in account.
+    expect(update({ req: browserOwner })).toBe(true);
+    expect(update({ req: request(null) })).toBe(false);
   });
 
   it("builds a reviewer's form state without taking or touching a lock", async () => {
