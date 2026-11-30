@@ -1,4 +1,7 @@
-/** Presentation routes only. Access remains enforced by Payload and each view. */
+/**
+ * Presentation routes only. Access remains enforced by Payload and each view.
+ * `ownerOnly` pages are left out of a reviewer's navigation (Issue #441).
+ */
 export const workspaces = [
   {
     id: "home",
@@ -104,12 +107,14 @@ export const workspaces = [
         label: "AI 操作",
         href: "/admin/community-moderation/agent-operations",
         developmentOnly: true,
+        ownerOnly: true,
       },
       {
         label: "AI 连接",
         href: "/admin/agent-connections",
         // Development as ever, and Production once the login door is on.
         connectionsSurface: true,
+        ownerOnly: true,
       },
     ],
   },
@@ -120,7 +125,11 @@ export const workspaces = [
     pages: [
       { label: "社区操作", href: "/admin/community-moderation/history" },
       { label: "批量执行记录", href: "/admin/collections/editorial-receipts" },
-      { label: "AI 操作记录", href: "/admin/collections/mcp-audit-events" },
+      {
+        label: "AI 操作记录",
+        href: "/admin/collections/mcp-audit-events",
+        ownerOnly: true,
+      },
     ],
   },
   {
@@ -129,9 +138,13 @@ export const workspaces = [
     icon: "settings",
     pages: [
       { label: "发布规则", href: "/admin/community-moderation/settings" },
-      { label: "后台账号", href: "/admin/collections/users" },
-      { label: "自动化密钥", href: "/admin/collections/payload-mcp-api-keys" },
-      { label: "AI 控制", href: "/admin/mcp-control" },
+      { label: "后台账号", href: "/admin/collections/users", ownerOnly: true },
+      {
+        label: "自动化密钥",
+        href: "/admin/collections/payload-mcp-api-keys",
+        ownerOnly: true,
+      },
+      { label: "AI 控制", href: "/admin/mcp-control", ownerOnly: true },
     ],
   },
 ] as const;
@@ -156,11 +169,14 @@ export const workspacePages = (
   workspace: Workspace,
   development = false,
   connections = false,
+  reviewer = false,
 ) =>
-  workspace.pages.filter((page) =>
-    "connectionsSurface" in page
-      ? development || connections
-      : !("developmentOnly" in page) || development,
+  workspace.pages.filter(
+    (page) =>
+      !(reviewer && "ownerOnly" in page) &&
+      ("connectionsSurface" in page
+        ? development || connections
+        : !("developmentOnly" in page) || development),
   );
 
 export function currentWorkspace(

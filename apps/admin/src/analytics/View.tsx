@@ -1,6 +1,6 @@
 import { DefaultTemplate } from "@payloadcms/next/templates";
 import type { AdminViewServerProps } from "payload";
-import { isOwner } from "../editorial/access";
+import { canViewAdmin, isOwner } from "../editorial/access";
 import { AnalyticsClient } from "./client";
 import {
   resolveAnalyticsBoardPath,
@@ -20,17 +20,23 @@ const AuditView = ({
   return (
     <DefaultTemplate {...props} req={req} visibleEntities={visibleEntities}>
       <div className="archive-view">
-        {isOwner(req) ? (
-          <AnalyticsClient mode={mode} workspacePath={workspacePath} />
+        {canViewAdmin(req) ? (
+          // Only the Owner's own device is kept out of analytics; a reviewer's
+          // visits count like anyone's (Issue #441).
+          <AnalyticsClient
+            mode={mode}
+            workspacePath={workspacePath}
+            excludeDevice={isOwner(req)}
+          />
         ) : (
-          <p role="alert">此工作区仅限 Owner。</p>
+          <p role="alert">此工作区仅限 Owner 和审核员。</p>
         )}
       </div>
     </DefaultTemplate>
   );
 };
 export const AnalyticsView = async (props: AdminViewServerProps) => {
-  if (!isOwner(props.initPageResult.req))
+  if (!canViewAdmin(props.initPageResult.req))
     return <AuditView props={props} mode="open" />;
   let path: string | null = null;
   try {
@@ -48,7 +54,7 @@ export const AnalyticsStatusView = (props: AdminViewServerProps) => (
 );
 
 export const AnalyticsBoardView = async (props: AdminViewServerProps) => {
-  if (!isOwner(props.initPageResult.req))
+  if (!canViewAdmin(props.initPageResult.req))
     return <AuditView props={props} mode="board" />;
   let path: string | null = null;
   try {

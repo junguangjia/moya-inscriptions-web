@@ -446,7 +446,7 @@ nothing else: what each mission may add or change is bounded by sections 4 and
 | 3   | The Backend router matches exactly `/health`, `/v1/catalog`, `/v1/catalog-search` and one `/v1/catalog/{catalogId}` regex; no comment/community/me/session token                                       | 2A (`/v1/me`, Development session lifecycle), 2B (comment, reply-pagination and operator paths) |
 | 4   | `services/api/src/modules` is exactly `catalog`                                                                                                                                                        | 2A (`community`)                                                                                |
 | 5   | `scripts/migrate.mjs` accepts only `legacy` / `payload` and contains no `community` or `APP_DATABASE_URL` token; `APP_DATABASE_URL` appears in no file under `apps`, `services`, `packages`, `scripts` | 2A                                                                                              |
-| 6   | Payload `users` role values are exactly `owner`, `automation`, `ai_operator`                                                                                                                           | 2026-11-03 Admin MCP amendment (`ai_operator`)                                                  |
+| 6   | Payload `users` role values are exactly `owner`, `automation`, `ai_operator`, `reviewer`                                                                                                               | 2026-11-03 Admin MCP amendment (`ai_operator`); 2026-11-30 reviewer amendment (`reviewer`)      |
 
 ## 10. Explicit non-goals
 

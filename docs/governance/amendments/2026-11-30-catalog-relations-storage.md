@@ -53,9 +53,12 @@ These are design choices, not the Owner's words.
    (source, type, target); the four symmetric types
    (同文异载体, 同一件的不同部分, 同处, 相关) are stored once with the smaller
    record id first. A directed type reads "source is the rubbing / copy of
-   target". No relation is public in this step. No further types are proposed
-   now; a directed 子件→整体 or 志盖→志石 can be added later by migration when a
-   real case needs one.
+   target". The Owner writes relations; a reviewer (the 2026-11-30 read-only
+   Admin reviewer amendment) reads them like every Catalog record and writes
+   none; automation accounts neither read nor write them. No relation is public
+   in this step. No further types are proposed now; a
+   directed 子件→整体 or 志盖→志石 can be added later by migration when a real
+   case needs one.
 2. **Photo roles** are two optional fields on each image row of a record:
    `scope` (the five options) and `parts` (up to 20 tags, each one line of at
    most 80 UTF-16 units; an empty list clears them). They are part of the
@@ -149,12 +152,12 @@ The rationale for every MODERNIZE is section 1.
    exemption for collection migrations, or inlined view SQL); it is not settled
    here. Draft PR #412's release tool refuses the second migration (it uses
    `sql.raw`), so the release carrying this PR uses the ordinary
-   `payload migrate` path unless #412 changes. Draft PR #442 adds a migration
-   with a later `.json` snapshot that lacks this PR's tables; whichever of the
-   two merges second regenerates its snapshot (and, if it is this PR, renames
-   its migrations to sort last). The release must also raise
-   `ADMIN_MCP_CONTRACT_VERSION`, because the save-draft input and the
-   `admin_get` output change.
+   `payload migrate` path unless #412 changes. PR #442 merged first; this PR's
+   migrations were renamed to `20261130_130000_catalog_object_kind` and
+   `20261130_130022_catalog_relations_storage`, so they sort after its
+   `20261130_120000_reviewer_role`, and the `.json` snapshot was regenerated on
+   top of it. The release must also raise `ADMIN_MCP_CONTRACT_VERSION`, because
+   the save-draft input and the `admin_get` output change.
 4. The derived `catalog_discovery` view costs more per full read than the
    hand-entered one: about 170 ms against 33 ms per scan of 10,000 synthetic
    records on PG16. The Owner accepted this for now on 2026-11-30; storing the

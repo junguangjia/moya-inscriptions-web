@@ -428,8 +428,8 @@ const inRolledBackTransaction = async <T>(
 };
 
 describe("migrations down and up (amendment §5.2)", () => {
-  const kind = "20261130_041000_catalog_object_kind";
-  const storage = "20261130_041022_catalog_relations_storage";
+  const kind = "20261130_130000_catalog_object_kind";
+  const storage = "20261130_130022_catalog_relations_storage";
   const state = async (tx: PostgresAdapter["drizzle"]) => {
     const { rows } = await tx.execute(sql`
       SELECT

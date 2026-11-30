@@ -1,5 +1,6 @@
 "use client";
 
+import { useReadOnly } from "../workspace/read-only";
 import { workspacePageLabel } from "../workspace/routes";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -37,8 +38,9 @@ const proposerName = (proposer: OperatorThreadProposer) =>
   `${proposer.displayName}（@${proposer.handle}）`;
 
 /**
- * A proposed Thread's proposer, for the Owner only. The name narrows the list
- * to that account's Threads; a suspended or deleted account says so.
+ * A proposed Thread's proposer, for the Owner, and read-only for a reviewer
+ * (Issue #441). The name narrows the list to that account's Threads; a
+ * suspended or deleted account says so.
  */
 const ProposerLine = ({
   proposer,
@@ -96,11 +98,14 @@ const splitTags = (value: string): string[] =>
  * its grouping only; its Works keep their own visibility and moderation.
  *
  * contextual-publish-entry-v1 (Issue #390 r2): members propose Threads too.
- * A proposed row names its proposer for the Owner only; the list filters by
- * origin and by one proposer, and pages through every Thread. Hiding a
- * proposed Thread withdraws it.
+ * A proposed row names its proposer for the Owner, and read-only for a
+ * reviewer (Issue #441); the list filters by origin and by one proposer, and
+ * pages through every Thread. Hiding a proposed Thread withdraws it.
  */
 export const ThreadsClient = () => {
+  // A reviewer (Issue #441) reads the list but is offered no create, edit,
+  // open/close or hide control.
+  const readOnly = useReadOnly();
   // The answer on screen and the query it answers. The heading, the empty
   // text and the pager describe it, never a read in flight or one that failed.
   const [shown, setShown] = useState<{
@@ -230,74 +235,76 @@ export const ThreadsClient = () => {
           {notice}
         </p>
       )}
-      <section
-        className={`${styles.panel} ${styles.agentPanel}`}
-        aria-labelledby="threads-create-heading"
-      >
-        <h2 id="threads-create-heading" className={styles.sectionTitle}>
-          新建话题
-        </h2>
-        <form
-          className={styles.settingsForm}
-          data-threads-create-form=""
-          onSubmit={(event) => {
-            event.preventDefault();
-            const title = draft.title.trim();
-            if (!title) return;
-            void run("创建话题", async () => {
-              await call<OperatorThread>("create-thread", {
-                requestId: newRequestId(),
-                title,
-                description: draft.description.trim(),
-                tags: splitTags(draft.tags),
-                position: 0,
-              });
-              setDraft({ title: "", description: "", tags: "" });
-            });
-          }}
+      {readOnly ? null : (
+        <section
+          className={`${styles.panel} ${styles.agentPanel}`}
+          aria-labelledby="threads-create-heading"
         >
-          <label>
-            标题
-            <input
-              value={draft.title}
-              maxLength={120}
-              required
-              onChange={(event) =>
-                setDraft({ ...draft, title: event.target.value })
-              }
-            />
-          </label>
-          <label>
-            说明
-            <textarea
-              value={draft.description}
-              maxLength={2000}
-              rows={4}
-              onChange={(event) =>
-                setDraft({ ...draft, description: event.target.value })
-              }
-            />
-          </label>
-          <label>
-            标签（逗号分隔，最多 6 个）
-            <input
-              value={draft.tags}
-              onChange={(event) =>
-                setDraft({ ...draft, tags: event.target.value })
-              }
-            />
-          </label>
-          <div className={styles.actions}>
-            <button
-              type="submit"
-              className={styles.actionButton}
-              disabled={busy || !draft.title.trim()}
-            >
-              创建
-            </button>
-          </div>
-        </form>
-      </section>
+          <h2 id="threads-create-heading" className={styles.sectionTitle}>
+            新建话题
+          </h2>
+          <form
+            className={styles.settingsForm}
+            data-threads-create-form=""
+            onSubmit={(event) => {
+              event.preventDefault();
+              const title = draft.title.trim();
+              if (!title) return;
+              void run("创建话题", async () => {
+                await call<OperatorThread>("create-thread", {
+                  requestId: newRequestId(),
+                  title,
+                  description: draft.description.trim(),
+                  tags: splitTags(draft.tags),
+                  position: 0,
+                });
+                setDraft({ title: "", description: "", tags: "" });
+              });
+            }}
+          >
+            <label>
+              标题
+              <input
+                value={draft.title}
+                maxLength={120}
+                required
+                onChange={(event) =>
+                  setDraft({ ...draft, title: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              说明
+              <textarea
+                value={draft.description}
+                maxLength={2000}
+                rows={4}
+                onChange={(event) =>
+                  setDraft({ ...draft, description: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              标签（逗号分隔，最多 6 个）
+              <input
+                value={draft.tags}
+                onChange={(event) =>
+                  setDraft({ ...draft, tags: event.target.value })
+                }
+              />
+            </label>
+            <div className={styles.actions}>
+              <button
+                type="submit"
+                className={styles.actionButton}
+                disabled={busy || !draft.title.trim()}
+              >
+                创建
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
       <section
         className={`${styles.panel} ${styles.agentPanel}`}
         aria-labelledby="threads-list-heading"
@@ -366,7 +373,7 @@ export const ThreadsClient = () => {
               className={styles.card}
               data-thread-row={thread.id}
             >
-              {editing?.id === thread.id ? (
+              {!readOnly && editing?.id === thread.id ? (
                 <form
                   className={styles.settingsForm}
                   onSubmit={(event) => {
@@ -470,58 +477,60 @@ export const ThreadsClient = () => {
                       ))}
                     </p>
                   )}
-                  <div className={styles.actions}>
-                    <button
-                      type="button"
-                      className={styles.secondary}
-                      disabled={busy}
-                      onClick={() => {
-                        setEditing(thread);
-                        setEdit({
-                          title: thread.title,
-                          description: thread.description,
-                          tags: thread.tags.join(", "),
-                        });
-                      }}
-                    >
-                      编辑
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.secondary}
-                      disabled={busy}
-                      onClick={() =>
-                        void update(
-                          thread,
-                          thread.status === "open"
-                            ? "关闭话题"
-                            : "重新开放话题",
-                          {
-                            status:
-                              thread.status === "open" ? "closed" : "open",
-                          },
-                        )
-                      }
-                    >
-                      {thread.status === "open" ? "关闭" : "重新开放"}
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.secondary}
-                      disabled={busy}
-                      onClick={() =>
-                        void update(
-                          thread,
-                          thread.hidden ? "取消隐藏" : "隐藏话题",
-                          {
-                            hidden: !thread.hidden,
-                          },
-                        )
-                      }
-                    >
-                      {thread.hidden ? "取消隐藏" : "隐藏"}
-                    </button>
-                  </div>
+                  {readOnly ? null : (
+                    <div className={styles.actions}>
+                      <button
+                        type="button"
+                        className={styles.secondary}
+                        disabled={busy}
+                        onClick={() => {
+                          setEditing(thread);
+                          setEdit({
+                            title: thread.title,
+                            description: thread.description,
+                            tags: thread.tags.join(", "),
+                          });
+                        }}
+                      >
+                        编辑
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.secondary}
+                        disabled={busy}
+                        onClick={() =>
+                          void update(
+                            thread,
+                            thread.status === "open"
+                              ? "关闭话题"
+                              : "重新开放话题",
+                            {
+                              status:
+                                thread.status === "open" ? "closed" : "open",
+                            },
+                          )
+                        }
+                      >
+                        {thread.status === "open" ? "关闭" : "重新开放"}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.secondary}
+                        disabled={busy}
+                        onClick={() =>
+                          void update(
+                            thread,
+                            thread.hidden ? "取消隐藏" : "隐藏话题",
+                            {
+                              hidden: !thread.hidden,
+                            },
+                          )
+                        }
+                      >
+                        {thread.hidden ? "取消隐藏" : "隐藏"}
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
             </li>

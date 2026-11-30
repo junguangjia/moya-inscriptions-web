@@ -1,5 +1,6 @@
 "use client";
 
+import { useReadOnly } from "../workspace/read-only";
 import { workspacePageLabel } from "../workspace/routes";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -156,6 +157,7 @@ export const CommunityQueueClient = ({
   const searchParams = useSearchParams();
   const query = useMemo(() => readQuery(searchParams), [searchParams]);
   const { openModal, closeModal } = useModal();
+  const readOnly = useReadOnly();
 
   const [page, setPage] = useState<OperatorCommentPage | null>(null);
   const [loading, setLoading] = useState(true);
@@ -579,6 +581,20 @@ export const CommunityQueueClient = ({
   };
 
   const renderActions = (item: OperatorComment, compact: boolean) => {
+    // A reviewer reads only: the row keeps its way into the detail, and no
+    // moderation, deletion or account action is offered anywhere.
+    if (readOnly)
+      return compact ? (
+        <div className={styles.actions}>
+          <button
+            className={styles.actionButton}
+            onClick={() => openItem(item.id)}
+            type="button"
+          >
+            查看详情
+          </button>
+        </div>
+      ) : null;
     const busy = busyIds.has(item.id);
     const suspended = item.author.status === "suspended";
     return (
@@ -865,12 +881,14 @@ export const CommunityQueueClient = ({
         )}
       </form>
 
-      <ModerationReasonInput
-        label="评论与账号处置理由（必填）"
-        value={reasonDraft}
-        onChange={setReasonDraft}
-        disabled={bulkBusy || busyIds.size > 0}
-      />
+      {readOnly ? null : (
+        <ModerationReasonInput
+          label="评论与账号处置理由（必填）"
+          value={reasonDraft}
+          onChange={setReasonDraft}
+          disabled={bulkBusy || busyIds.size > 0}
+        />
+      )}
 
       {receipt === null ? null : (
         <p
@@ -883,7 +901,7 @@ export const CommunityQueueClient = ({
         </p>
       )}
 
-      {selected.size === 0 ? null : (
+      {readOnly || selected.size === 0 ? null : (
         <div className={styles.bulkBar} data-bulk-bar="">
           <span>
             已选 <strong>{selected.size}</strong> 条（仅限本页，最多{" "}
@@ -988,24 +1006,26 @@ export const CommunityQueueClient = ({
               <table className={styles.table} data-queue-table="">
                 <thead>
                   <tr>
-                    <th scope="col">
-                      <input
-                        aria-label="选择本页全部"
-                        checked={allOnPageSelected}
-                        onChange={() =>
-                          setSelected(
-                            allOnPageSelected
-                              ? new Set()
-                              : new Set(
-                                  items
-                                    .slice(0, BULK_LIMIT)
-                                    .map((item) => item.id),
-                                ),
-                          )
-                        }
-                        type="checkbox"
-                      />
-                    </th>
+                    {readOnly ? null : (
+                      <th scope="col">
+                        <input
+                          aria-label="选择本页全部"
+                          checked={allOnPageSelected}
+                          onChange={() =>
+                            setSelected(
+                              allOnPageSelected
+                                ? new Set()
+                                : new Set(
+                                    items
+                                      .slice(0, BULK_LIMIT)
+                                      .map((item) => item.id),
+                                  ),
+                            )
+                          }
+                          type="checkbox"
+                        />
+                      </th>
+                    )}
                     <th scope="col">评论</th>
                     <th scope="col">资料</th>
                     <th scope="col">作者</th>
@@ -1022,14 +1042,16 @@ export const CommunityQueueClient = ({
                       data-state={item.moderation}
                       key={item.id}
                     >
-                      <td>
-                        <input
-                          aria-label={`选择 ${shortId(item.id)}`}
-                          checked={selected.has(item.id)}
-                          onChange={() => toggleSelected(item.id)}
-                          type="checkbox"
-                        />
-                      </td>
+                      {readOnly ? null : (
+                        <td>
+                          <input
+                            aria-label={`选择 ${shortId(item.id)}`}
+                            checked={selected.has(item.id)}
+                            onChange={() => toggleSelected(item.id)}
+                            type="checkbox"
+                          />
+                        </td>
+                      )}
                       <td>
                         <p className={styles.excerpt}>
                           <button
@@ -1195,164 +1217,180 @@ export const CommunityQueueClient = ({
         )}
       </div>
 
-      {failedDeletion ? (
-        <p className={styles.notice} role="alert">
-          上次处置操作结果尚未确认。
-          <button
-            type="button"
-            disabled={busyIds.has(failedDeletion.item.id)}
-            onClick={() => void deleteContent(failedDeletion)}
-          >
-            重试同一操作
-          </button>
-          <button
-            type="button"
-            disabled={busyIds.has(failedDeletion.item.id)}
-            onClick={() => {
-              const id = failedDeletion.item.id;
-              setFailedDeletion(null);
-              void load();
-              refreshDetailIfOpen(id);
+      {/* Every dialog below ends in a write; a reviewer gets none of them. */}
+      {readOnly ? null : (
+        <>
+          {failedDeletion ? (
+            <p className={styles.notice} role="alert">
+              上次处置操作结果尚未确认。
+              <button
+                type="button"
+                disabled={busyIds.has(failedDeletion.item.id)}
+                onClick={() => void deleteContent(failedDeletion)}
+              >
+                重试同一操作
+              </button>
+              <button
+                type="button"
+                disabled={busyIds.has(failedDeletion.item.id)}
+                onClick={() => {
+                  const id = failedDeletion.item.id;
+                  setFailedDeletion(null);
+                  void load();
+                  refreshDetailIfOpen(id);
+                }}
+              >
+                放弃并刷新
+              </button>
+            </p>
+          ) : null}
+          <ConfirmationModal
+            heading={
+              pendingDeletion?.scope === "thread"
+                ? "确认移除整帖"
+                : "确认删除正文"
+            }
+            modalSlug="community-delete-confirm"
+            cancelLabel="取消"
+            confirmLabel={
+              pendingDeletion?.scope === "thread" ? "确认移除" : "确认删除"
+            }
+            confirmingLabel={
+              pendingDeletion?.scope === "thread" ? "移除中…" : "删除中…"
+            }
+            body={
+              <>
+                {pendingDeletion?.scope === "thread" ? (
+                  <p>
+                    将移除此根评论及全部回复的讨论访问，共{" "}
+                    {pendingDeletion.expectedAffectedCount}{" "}
+                    项。原有正文、作者关系及记录保留；复核撤销只解除本决定造成的整帖限制，已删除正文不会恢复，其他有效处分仍可限制访问。新回复会使确认失效，需重新检查数量。
+                  </p>
+                ) : (
+                  <p>
+                    删除这条评论的正文。已有回复及其关系保留；曾公开的内容显示删除占位，未公开内容不会因此公开。作者也无法再读取被删除的正文，此操作不可恢复。
+                  </p>
+                )}
+                <p className={styles.reportText}>
+                  处置理由：{pendingDeletion?.reason}
+                </p>
+              </>
+            }
+            onConfirm={async () => {
+              closeModal("community-delete-confirm");
+              if (pendingDeletion) await deleteContent(pendingDeletion);
+              setPendingDeletion(null);
             }}
-          >
-            放弃并刷新
-          </button>
-        </p>
-      ) : null}
-      <ConfirmationModal
-        heading={
-          pendingDeletion?.scope === "thread" ? "确认移除整帖" : "确认删除正文"
-        }
-        modalSlug="community-delete-confirm"
-        cancelLabel="取消"
-        confirmLabel={
-          pendingDeletion?.scope === "thread" ? "确认移除" : "确认删除"
-        }
-        confirmingLabel={
-          pendingDeletion?.scope === "thread" ? "移除中…" : "删除中…"
-        }
-        body={
-          <>
-            {pendingDeletion?.scope === "thread" ? (
-              <p>
-                将移除此根评论及全部回复的讨论访问，共{" "}
-                {pendingDeletion.expectedAffectedCount}{" "}
-                项。原有正文、作者关系及记录保留；复核撤销只解除本决定造成的整帖限制，已删除正文不会恢复，其他有效处分仍可限制访问。新回复会使确认失效，需重新检查数量。
-              </p>
-            ) : (
-              <p>
-                删除这条评论的正文。已有回复及其关系保留；曾公开的内容显示删除占位，未公开内容不会因此公开。作者也无法再读取被删除的正文，此操作不可恢复。
-              </p>
-            )}
-            <p className={styles.reportText}>
-              处置理由：{pendingDeletion?.reason}
-            </p>
-          </>
-        }
-        onConfirm={async () => {
-          closeModal("community-delete-confirm");
-          if (pendingDeletion) await deleteContent(pendingDeletion);
-          setPendingDeletion(null);
-        }}
-      />
-      <ConfirmationModal
-        body={
-          <>
-            <p>
-              将对{pendingModeration?.item.kind === "reply" ? "回复" : "评论"}{" "}
-              {pendingModeration?.item.id} 执行「
-              {pendingModeration === null
-                ? ""
-                : bulkActionLabels[pendingModeration.action]}
-              」。
-            </p>
-            <p className={styles.reportText}>
-              处置理由：{pendingModeration?.reason}
-            </p>
-          </>
-        }
-        cancelLabel="取消"
-        confirmLabel="确认处置"
-        confirmingLabel="处理中…"
-        heading="确认评论处置"
-        modalSlug="community-comment-confirm"
-        onCancel={() => setPendingModeration(null)}
-        onConfirm={async () => {
-          const command = pendingModeration;
-          setPendingModeration(null);
-          closeModal("community-comment-confirm");
-          if (command !== null)
-            await moderate(command.item, command.action, command.reason);
-        }}
-      />
-      <ConfirmationModal
-        body={
-          <>
-            <p>
-              将对本页已选的 {pendingBulk?.ids.length ?? 0} 条评论执行「
-              {pendingBulk === null ? "" : bulkActionLabels[pendingBulk.action]}
-              」。每条都会单独检查当前状态并记录审计；状态已变化的项目不会被处理。
-            </p>
-            <p className={styles.reportText}>
-              各项处置理由：{pendingBulk?.reason}
-            </p>
-          </>
-        }
-        cancelLabel="取消"
-        confirmLabel="确认执行"
-        confirmingLabel="处理中…"
-        heading="确认批量操作"
-        modalSlug="community-bulk-confirm"
-        onCancel={() => setPendingBulk(null)}
-        onConfirm={async () => {
-          const command = pendingBulk;
-          setPendingBulk(null);
-          closeModal("community-bulk-confirm");
-          if (command !== null)
-            await runBulk(command.action, command.ids, command.reason);
-        }}
-      />
-      <ConfirmationModal
-        body={
-          <>
-            <p>
-              {pendingSuspension?.action === "reinstate"
-                ? "恢复账号"
-                : "停用账号"}{" "}
-              @{pendingSuspension?.item.author.handle ?? ""}（
-              {pendingSuspension?.item.author.displayName ?? ""}）。
-              {pendingSuspension?.action === "reinstate"
-                ? "恢复后仍遵循其他有效限制。"
-                : "将撤销全部普通登录会话并拒绝后续发言；已有评论状态不变，可单独隐藏。"}
-              此操作会记录到操作历史。
-            </p>
-            <p className={styles.reportText}>
-              处置理由：{pendingSuspension?.reason}
-            </p>
-          </>
-        }
-        cancelLabel="取消"
-        confirmLabel={
-          pendingSuspension?.action === "reinstate"
-            ? "确认恢复账号"
-            : "确认停用"
-        }
-        confirmingLabel="处理中…"
-        heading={
-          pendingSuspension?.action === "reinstate"
-            ? "确认恢复账号"
-            : "确认停用账号"
-        }
-        modalSlug="community-suspend-confirm"
-        onCancel={() => setPendingSuspension(null)}
-        onConfirm={async () => {
-          const command = pendingSuspension;
-          setPendingSuspension(null);
-          closeModal("community-suspend-confirm");
-          if (command !== null)
-            await moderateAuthor(command.item, command.action, command.reason);
-        }}
-      />
+          />
+          <ConfirmationModal
+            body={
+              <>
+                <p>
+                  将对
+                  {pendingModeration?.item.kind === "reply"
+                    ? "回复"
+                    : "评论"}{" "}
+                  {pendingModeration?.item.id} 执行「
+                  {pendingModeration === null
+                    ? ""
+                    : bulkActionLabels[pendingModeration.action]}
+                  」。
+                </p>
+                <p className={styles.reportText}>
+                  处置理由：{pendingModeration?.reason}
+                </p>
+              </>
+            }
+            cancelLabel="取消"
+            confirmLabel="确认处置"
+            confirmingLabel="处理中…"
+            heading="确认评论处置"
+            modalSlug="community-comment-confirm"
+            onCancel={() => setPendingModeration(null)}
+            onConfirm={async () => {
+              const command = pendingModeration;
+              setPendingModeration(null);
+              closeModal("community-comment-confirm");
+              if (command !== null)
+                await moderate(command.item, command.action, command.reason);
+            }}
+          />
+          <ConfirmationModal
+            body={
+              <>
+                <p>
+                  将对本页已选的 {pendingBulk?.ids.length ?? 0} 条评论执行「
+                  {pendingBulk === null
+                    ? ""
+                    : bulkActionLabels[pendingBulk.action]}
+                  」。每条都会单独检查当前状态并记录审计；状态已变化的项目不会被处理。
+                </p>
+                <p className={styles.reportText}>
+                  各项处置理由：{pendingBulk?.reason}
+                </p>
+              </>
+            }
+            cancelLabel="取消"
+            confirmLabel="确认执行"
+            confirmingLabel="处理中…"
+            heading="确认批量操作"
+            modalSlug="community-bulk-confirm"
+            onCancel={() => setPendingBulk(null)}
+            onConfirm={async () => {
+              const command = pendingBulk;
+              setPendingBulk(null);
+              closeModal("community-bulk-confirm");
+              if (command !== null)
+                await runBulk(command.action, command.ids, command.reason);
+            }}
+          />
+          <ConfirmationModal
+            body={
+              <>
+                <p>
+                  {pendingSuspension?.action === "reinstate"
+                    ? "恢复账号"
+                    : "停用账号"}{" "}
+                  @{pendingSuspension?.item.author.handle ?? ""}（
+                  {pendingSuspension?.item.author.displayName ?? ""}）。
+                  {pendingSuspension?.action === "reinstate"
+                    ? "恢复后仍遵循其他有效限制。"
+                    : "将撤销全部普通登录会话并拒绝后续发言；已有评论状态不变，可单独隐藏。"}
+                  此操作会记录到操作历史。
+                </p>
+                <p className={styles.reportText}>
+                  处置理由：{pendingSuspension?.reason}
+                </p>
+              </>
+            }
+            cancelLabel="取消"
+            confirmLabel={
+              pendingSuspension?.action === "reinstate"
+                ? "确认恢复账号"
+                : "确认停用"
+            }
+            confirmingLabel="处理中…"
+            heading={
+              pendingSuspension?.action === "reinstate"
+                ? "确认恢复账号"
+                : "确认停用账号"
+            }
+            modalSlug="community-suspend-confirm"
+            onCancel={() => setPendingSuspension(null)}
+            onConfirm={async () => {
+              const command = pendingSuspension;
+              setPendingSuspension(null);
+              closeModal("community-suspend-confirm");
+              if (command !== null)
+                await moderateAuthor(
+                  command.item,
+                  command.action,
+                  command.reason,
+                );
+            }}
+          />
+        </>
+      )}
     </div>
   );
 };
@@ -1366,6 +1404,7 @@ const DetailBody = ({
   readonly onOpen: (id: string) => void;
   readonly renderActions: (item: OperatorComment) => React.ReactNode;
 }) => {
+  const readOnly = useReadOnly();
   const [copied, setCopied] = useState<string | null>(null);
   const copy = async (label: string, value: string) => {
     setCopied(
@@ -1544,10 +1583,12 @@ const DetailBody = ({
                 : `分析${data.analysis.status === "failed" ? "失败" : data.analysis.status === "stale" ? "已过期" : "已跳过"}，不构成任何结论。`}
         </p>
       </div>
-      <div>
-        <h3>操作</h3>
-        {renderActions(item)}
-      </div>
+      {readOnly ? null : (
+        <div>
+          <h3>操作</h3>
+          {renderActions(item)}
+        </div>
+      )}
     </>
   );
 };

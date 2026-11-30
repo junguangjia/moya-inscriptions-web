@@ -7,14 +7,17 @@ import {
 } from "@moya/contracts/internal/editorial";
 import type { CollectionBeforeValidateHook, CollectionConfig } from "payload";
 
-import { actsAsOwner } from "./access";
+import { actsAsOwner, isHumanReviewer } from "./access";
 import { EditorialError } from "./errors";
 
 /**
  * catalog-relations-storage-v1 (#438): one typed relation between two Catalog
  * records — source, type, target — as structured rows, indexed on both
  * endpoints so either record can find it. Admin-only: no public view reads
- * this table and the public reader has no grant on it.
+ * this table and the public reader has no grant on it. The Owner writes; a
+ * reviewer (Issue #441) reads, like every Catalog record, and writes nothing.
+ * Automation accounts neither read nor write: a relation has no single
+ * catalog scope to check.
  *
  * Symmetric types are stored once with the smaller record id as the source,
  * so a pair can never be stored twice. The migration adds the same rules as
@@ -56,6 +59,8 @@ export const canonicalizeRelation: CollectionBeforeValidateHook = ({
 
 const ownerOnly = ({ req }: { req: Parameters<typeof actsAsOwner>[0] }) =>
   actsAsOwner(req);
+const ownerOrReviewer = ({ req }: { req: Parameters<typeof actsAsOwner>[0] }) =>
+  actsAsOwner(req) || isHumanReviewer(req);
 
 export const CatalogRelations: CollectionConfig = {
   slug: "catalog-relations",
@@ -67,7 +72,7 @@ export const CatalogRelations: CollectionConfig = {
       "两条资料之间的关系。对称关系（同文异载体、同一件的不同部分、同处、相关）只存一次，从哪一边看都一样。不公开。",
   },
   access: {
-    read: ownerOnly,
+    read: ownerOrReviewer,
     create: ownerOnly,
     update: ownerOnly,
     delete: ownerOnly,

@@ -74,8 +74,12 @@
           "name": "users_sessions_parent_id_fk",
           "tableFrom": "users_sessions",
           "tableTo": "users",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -320,8 +324,12 @@
           "name": "catalogs_aliases_parent_id_fk",
           "tableFrom": "catalogs_aliases",
           "tableTo": "catalogs",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -412,8 +420,12 @@
           "name": "catalogs_contributors_parent_id_fk",
           "tableFrom": "catalogs_contributors",
           "tableTo": "catalogs",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -547,8 +559,12 @@
           "name": "catalogs_media_parent_id_fk",
           "tableFrom": "catalogs_media",
           "tableTo": "catalogs",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -649,8 +665,12 @@
           "name": "catalogs_provenance_parent_id_fk",
           "tableFrom": "catalogs_provenance",
           "tableTo": "catalogs",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -728,8 +748,12 @@
           "name": "catalogs_source_citations_applies_to_parent_fk",
           "tableFrom": "catalogs_source_citations_applies_to",
           "tableTo": "catalogs_source_citations",
-          "columnsFrom": ["parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -818,8 +842,12 @@
           "name": "catalogs_source_citations_parent_id_fk",
           "tableFrom": "catalogs_source_citations",
           "tableTo": "catalogs",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -896,8 +924,12 @@
           "name": "catalogs_evidence_parent_id_fk",
           "tableFrom": "catalogs_evidence",
           "tableTo": "catalogs",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1337,8 +1369,12 @@
           "name": "catalogs_last_edited_by_id_users_id_fk",
           "tableFrom": "catalogs",
           "tableTo": "users",
-          "columnsFrom": ["last_edited_by_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "last_edited_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1412,8 +1448,12 @@
           "name": "catalogs_texts_parent_fk",
           "tableFrom": "catalogs_texts",
           "tableTo": "catalogs",
-          "columnsFrom": ["parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1503,8 +1543,12 @@
           "name": "_catalogs_v_version_aliases_parent_id_fk",
           "tableFrom": "_catalogs_v_version_aliases",
           "tableTo": "_catalogs_v",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1601,8 +1645,12 @@
           "name": "_catalogs_v_version_contributors_parent_id_fk",
           "tableFrom": "_catalogs_v_version_contributors",
           "tableTo": "_catalogs_v",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1742,8 +1790,12 @@
           "name": "_catalogs_v_version_media_parent_id_fk",
           "tableFrom": "_catalogs_v_version_media",
           "tableTo": "_catalogs_v",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1850,8 +1902,12 @@
           "name": "_catalogs_v_version_provenance_parent_id_fk",
           "tableFrom": "_catalogs_v_version_provenance",
           "tableTo": "_catalogs_v",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1929,8 +1985,12 @@
           "name": "_catalogs_v_version_source_citations_applies_to_parent_fk",
           "tableFrom": "_catalogs_v_version_source_citations_applies_to",
           "tableTo": "_catalogs_v_version_source_citations",
-          "columnsFrom": ["parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2025,8 +2085,12 @@
           "name": "_catalogs_v_version_source_citations_parent_id_fk",
           "tableFrom": "_catalogs_v_version_source_citations",
           "tableTo": "_catalogs_v",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2109,8 +2173,12 @@
           "name": "_catalogs_v_version_evidence_parent_id_fk",
           "tableFrom": "_catalogs_v_version_evidence",
           "tableTo": "_catalogs_v",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2655,8 +2723,12 @@
           "name": "_catalogs_v_parent_id_catalogs_id_fk",
           "tableFrom": "_catalogs_v",
           "tableTo": "catalogs",
-          "columnsFrom": ["parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -2664,8 +2736,12 @@
           "name": "_catalogs_v_version_last_edited_by_id_users_id_fk",
           "tableFrom": "_catalogs_v",
           "tableTo": "users",
-          "columnsFrom": ["version_last_edited_by_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "version_last_edited_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -2739,8 +2815,12 @@
           "name": "_catalogs_v_texts_parent_fk",
           "tableFrom": "_catalogs_v_texts",
           "tableTo": "_catalogs_v",
-          "columnsFrom": ["parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3166,8 +3246,12 @@
           "name": "editorial_approvals_items_catalog_id_catalogs_id_fk",
           "tableFrom": "editorial_approvals_items",
           "tableTo": "catalogs",
-          "columnsFrom": ["catalog_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "catalog_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -3175,8 +3259,12 @@
           "name": "editorial_approvals_items_parent_id_fk",
           "tableFrom": "editorial_approvals_items",
           "tableTo": "editorial_approvals",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3311,8 +3399,12 @@
           "name": "editorial_approvals_automation_user_id_users_id_fk",
           "tableFrom": "editorial_approvals",
           "tableTo": "users",
-          "columnsFrom": ["automation_user_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "automation_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -3320,8 +3412,12 @@
           "name": "editorial_approvals_approved_by_id_users_id_fk",
           "tableFrom": "editorial_approvals",
           "tableTo": "users",
-          "columnsFrom": ["approved_by_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "approved_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -3537,8 +3633,12 @@
           "name": "editorial_receipts_actor_id_users_id_fk",
           "tableFrom": "editorial_receipts",
           "tableTo": "users",
-          "columnsFrom": ["actor_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "actor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -3546,8 +3646,12 @@
           "name": "editorial_receipts_catalog_id_catalogs_id_fk",
           "tableFrom": "editorial_receipts",
           "tableTo": "catalogs",
-          "columnsFrom": ["catalog_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "catalog_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -3555,8 +3659,12 @@
           "name": "editorial_receipts_article_id_articles_id_fk",
           "tableFrom": "editorial_receipts",
           "tableTo": "articles",
-          "columnsFrom": ["article_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "article_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -3564,8 +3672,12 @@
           "name": "editorial_receipts_article_collection_id_article_collections_id_fk",
           "tableFrom": "editorial_receipts",
           "tableTo": "article_collections",
-          "columnsFrom": ["article_collection_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "article_collection_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -3708,8 +3820,12 @@
           "name": "catalog_relations_source_id_catalogs_id_fk",
           "tableFrom": "catalog_relations",
           "tableTo": "catalogs",
-          "columnsFrom": ["source_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "source_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -3717,8 +3833,12 @@
           "name": "catalog_relations_target_id_catalogs_id_fk",
           "tableFrom": "catalog_relations",
           "tableTo": "catalogs",
-          "columnsFrom": ["target_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "target_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -3828,8 +3948,12 @@
           "name": "articles_sections_image_catalog_id_catalogs_id_fk",
           "tableFrom": "articles_sections",
           "tableTo": "catalogs",
-          "columnsFrom": ["image_catalog_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "image_catalog_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -3837,8 +3961,12 @@
           "name": "articles_sections_parent_id_fk",
           "tableFrom": "articles_sections",
           "tableTo": "articles",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3921,8 +4049,12 @@
           "name": "articles_citations_parent_id_fk",
           "tableFrom": "articles_citations",
           "tableTo": "articles",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4156,8 +4288,12 @@
           "name": "articles_cover_catalog_id_catalogs_id_fk",
           "tableFrom": "articles",
           "tableTo": "catalogs",
-          "columnsFrom": ["cover_catalog_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "cover_catalog_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -4165,8 +4301,12 @@
           "name": "articles_last_edited_by_id_users_id_fk",
           "tableFrom": "articles",
           "tableTo": "users",
-          "columnsFrom": ["last_edited_by_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "last_edited_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -4282,8 +4422,12 @@
           "name": "_articles_v_version_sections_image_catalog_id_catalogs_id_fk",
           "tableFrom": "_articles_v_version_sections",
           "tableTo": "catalogs",
-          "columnsFrom": ["image_catalog_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "image_catalog_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -4291,8 +4435,12 @@
           "name": "_articles_v_version_sections_parent_id_fk",
           "tableFrom": "_articles_v_version_sections",
           "tableTo": "_articles_v",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4381,8 +4529,12 @@
           "name": "_articles_v_version_citations_parent_id_fk",
           "tableFrom": "_articles_v_version_citations",
           "tableTo": "_articles_v",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4721,8 +4873,12 @@
           "name": "_articles_v_parent_id_articles_id_fk",
           "tableFrom": "_articles_v",
           "tableTo": "articles",
-          "columnsFrom": ["parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -4730,8 +4886,12 @@
           "name": "_articles_v_version_cover_catalog_id_catalogs_id_fk",
           "tableFrom": "_articles_v",
           "tableTo": "catalogs",
-          "columnsFrom": ["version_cover_catalog_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "version_cover_catalog_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -4739,8 +4899,12 @@
           "name": "_articles_v_version_last_edited_by_id_users_id_fk",
           "tableFrom": "_articles_v",
           "tableTo": "users",
-          "columnsFrom": ["version_last_edited_by_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "version_last_edited_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -4846,8 +5010,12 @@
           "name": "article_collections_members_article_id_articles_id_fk",
           "tableFrom": "article_collections_members",
           "tableTo": "articles",
-          "columnsFrom": ["article_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "article_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -4855,8 +5023,12 @@
           "name": "article_collections_members_parent_id_fk",
           "tableFrom": "article_collections_members",
           "tableTo": "article_collections",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -5064,8 +5236,12 @@
           "name": "article_collections_cover_catalog_id_catalogs_id_fk",
           "tableFrom": "article_collections",
           "tableTo": "catalogs",
-          "columnsFrom": ["cover_catalog_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "cover_catalog_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5073,8 +5249,12 @@
           "name": "article_collections_last_edited_by_id_users_id_fk",
           "tableFrom": "article_collections",
           "tableTo": "users",
-          "columnsFrom": ["last_edited_by_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "last_edited_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -5186,8 +5366,12 @@
           "name": "_article_collections_v_version_members_article_id_articles_id_fk",
           "tableFrom": "_article_collections_v_version_members",
           "tableTo": "articles",
-          "columnsFrom": ["article_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "article_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5195,8 +5379,12 @@
           "name": "_article_collections_v_version_members_parent_id_fk",
           "tableFrom": "_article_collections_v_version_members",
           "tableTo": "_article_collections_v",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -5509,8 +5697,12 @@
           "name": "_article_collections_v_parent_id_article_collections_id_fk",
           "tableFrom": "_article_collections_v",
           "tableTo": "article_collections",
-          "columnsFrom": ["parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5518,8 +5710,12 @@
           "name": "_article_collections_v_version_cover_catalog_id_catalogs_id_fk",
           "tableFrom": "_article_collections_v",
           "tableTo": "catalogs",
-          "columnsFrom": ["version_cover_catalog_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "version_cover_catalog_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5527,8 +5723,12 @@
           "name": "_article_collections_v_version_last_edited_by_id_users_id_fk",
           "tableFrom": "_article_collections_v",
           "tableTo": "users",
-          "columnsFrom": ["version_last_edited_by_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "version_last_edited_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -5632,8 +5832,12 @@
           "name": "editorial_article_approvals_items_article_id_articles_id_fk",
           "tableFrom": "editorial_article_approvals_items",
           "tableTo": "articles",
-          "columnsFrom": ["article_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "article_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5641,8 +5845,12 @@
           "name": "editorial_article_approvals_items_parent_id_fk",
           "tableFrom": "editorial_article_approvals_items",
           "tableTo": "editorial_article_approvals",
-          "columnsFrom": ["_parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "_parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -5777,8 +5985,12 @@
           "name": "editorial_article_approvals_automation_user_id_users_id_fk",
           "tableFrom": "editorial_article_approvals",
           "tableTo": "users",
-          "columnsFrom": ["automation_user_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "automation_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -5786,8 +5998,12 @@
           "name": "editorial_article_approvals_approved_by_id_users_id_fk",
           "tableFrom": "editorial_article_approvals",
           "tableTo": "users",
-          "columnsFrom": ["approved_by_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "approved_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -6256,8 +6472,12 @@
           "name": "payload_mcp_api_keys_user_id_users_id_fk",
           "tableFrom": "payload_mcp_api_keys",
           "tableTo": "users",
-          "columnsFrom": ["user_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -6733,8 +6953,12 @@
           "name": "payload_locked_documents_rels_parent_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "payload_locked_documents",
-          "columnsFrom": ["parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6742,8 +6966,12 @@
           "name": "payload_locked_documents_rels_users_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "users",
-          "columnsFrom": ["users_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "users_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6751,8 +6979,12 @@
           "name": "payload_locked_documents_rels_catalogs_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "catalogs",
-          "columnsFrom": ["catalogs_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "catalogs_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6760,8 +6992,12 @@
           "name": "payload_locked_documents_rels_media_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "media",
-          "columnsFrom": ["media_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "media_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6769,8 +7005,12 @@
           "name": "payload_locked_documents_rels_editorial_identities_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "editorial_identities",
-          "columnsFrom": ["editorial_identities_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "editorial_identities_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6778,8 +7018,12 @@
           "name": "payload_locked_documents_rels_editorial_approvals_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "editorial_approvals",
-          "columnsFrom": ["editorial_approvals_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "editorial_approvals_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6787,8 +7031,12 @@
           "name": "payload_locked_documents_rels_editorial_receipts_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "editorial_receipts",
-          "columnsFrom": ["editorial_receipts_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "editorial_receipts_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6796,8 +7044,12 @@
           "name": "payload_locked_documents_rels_catalog_relations_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "catalog_relations",
-          "columnsFrom": ["catalog_relations_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "catalog_relations_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6805,8 +7057,12 @@
           "name": "payload_locked_documents_rels_articles_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "articles",
-          "columnsFrom": ["articles_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "articles_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6814,8 +7070,12 @@
           "name": "payload_locked_documents_rels_article_collections_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "article_collections",
-          "columnsFrom": ["article_collections_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "article_collections_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6823,8 +7083,12 @@
           "name": "payload_locked_documents_rels_editorial_article_approvals_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "editorial_article_approvals",
-          "columnsFrom": ["editorial_article_approvals_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "editorial_article_approvals_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6832,8 +7096,12 @@
           "name": "payload_locked_documents_rels_mcp_audit_events_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "mcp_audit_events",
-          "columnsFrom": ["mcp_audit_events_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "mcp_audit_events_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -6841,8 +7109,12 @@
           "name": "payload_locked_documents_rels_payload_mcp_api_keys_fk",
           "tableFrom": "payload_locked_documents_rels",
           "tableTo": "payload_mcp_api_keys",
-          "columnsFrom": ["payload_mcp_api_keys_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "payload_mcp_api_keys_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -7067,8 +7339,12 @@
           "name": "payload_preferences_rels_parent_fk",
           "tableFrom": "payload_preferences_rels",
           "tableTo": "payload_preferences",
-          "columnsFrom": ["parent_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -7076,8 +7352,12 @@
           "name": "payload_preferences_rels_users_fk",
           "tableFrom": "payload_preferences_rels",
           "tableTo": "users",
-          "columnsFrom": ["users_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "users_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -7085,8 +7365,12 @@
           "name": "payload_preferences_rels_payload_mcp_api_keys_fk",
           "tableFrom": "payload_preferences_rels",
           "tableTo": "payload_mcp_api_keys",
-          "columnsFrom": ["payload_mcp_api_keys_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "payload_mcp_api_keys_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -7353,8 +7637,12 @@
           "name": "mcp_control_dm_opened_by_id_users_id_fk",
           "tableFrom": "mcp_control",
           "tableTo": "users",
-          "columnsFrom": ["dm_opened_by_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "dm_opened_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -7362,8 +7650,12 @@
           "name": "mcp_control_evidence_opened_by_id_users_id_fk",
           "tableFrom": "mcp_control",
           "tableTo": "users",
-          "columnsFrom": ["evidence_opened_by_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "evidence_opened_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -7371,8 +7663,12 @@
           "name": "mcp_control_raw_ip_opened_by_id_users_id_fk",
           "tableFrom": "mcp_control",
           "tableTo": "users",
-          "columnsFrom": ["raw_ip_opened_by_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "raw_ip_opened_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -7380,8 +7676,12 @@
           "name": "mcp_control_self_only_opened_by_id_users_id_fk",
           "tableFrom": "mcp_control",
           "tableTo": "users",
-          "columnsFrom": ["self_only_opened_by_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "self_only_opened_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -7397,32 +7697,54 @@
     "public.enum_users_role": {
       "name": "enum_users_role",
       "schema": "public",
-      "values": ["owner", "automation", "ai_operator"]
+      "values": [
+        "owner",
+        "automation",
+        "ai_operator",
+        "reviewer"
+      ]
     },
     "public.enum_catalogs_aliases_alias_type": {
       "name": "enum_catalogs_aliases_alias_type",
       "schema": "public",
-      "values": ["alternate", "historical"]
+      "values": [
+        "alternate",
+        "historical"
+      ]
     },
     "public.enum_catalogs_contributors_role": {
       "name": "enum_catalogs_contributors_role",
       "schema": "public",
-      "values": ["textAuthor", "calligrapher"]
+      "values": [
+        "textAuthor",
+        "calligrapher"
+      ]
     },
     "public.enum_catalogs_contributors_attribution": {
       "name": "enum_catalogs_contributors_attribution",
       "schema": "public",
-      "values": ["traditional"]
+      "values": [
+        "traditional"
+      ]
     },
     "public.enum_catalogs_media_order_confidence": {
       "name": "enum_catalogs_media_order_confidence",
       "schema": "public",
-      "values": ["HIGH", "LOW"]
+      "values": [
+        "HIGH",
+        "LOW"
+      ]
     },
     "public.enum_catalogs_media_scope": {
       "name": "enum_catalogs_media_scope",
       "schema": "public",
-      "values": ["environment", "whole", "detail", "label", "other"]
+      "values": [
+        "environment",
+        "whole",
+        "detail",
+        "label",
+        "other"
+      ]
     },
     "public.enum_catalogs_source_citations_applies_to": {
       "name": "enum_catalogs_source_citations_applies_to",
@@ -7438,122 +7760,230 @@
     "public.enum_catalogs_kind": {
       "name": "enum_catalogs_kind",
       "schema": "public",
-      "values": ["inscription", "calligraphy", "object"]
+      "values": [
+        "inscription",
+        "calligraphy",
+        "object"
+      ]
     },
     "public.enum_catalogs_dynasty_state": {
       "name": "enum_catalogs_dynasty_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum_catalogs_date_text_state": {
       "name": "enum_catalogs_date_text_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum_catalogs_province_state": {
       "name": "enum_catalogs_province_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum_catalogs_prefecture_state": {
       "name": "enum_catalogs_prefecture_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum_catalogs_county_state": {
       "name": "enum_catalogs_county_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum_catalogs_current_location_state": {
       "name": "enum_catalogs_current_location_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum_catalogs_current_custodian_state": {
       "name": "enum_catalogs_current_custodian_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum_catalogs_script_style_state": {
       "name": "enum_catalogs_script_style_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum_catalogs_description_state": {
       "name": "enum_catalogs_description_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "CLEAR"
+      ]
     },
     "public.enum_catalogs_transcription_state": {
       "name": "enum_catalogs_transcription_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "CLEAR"
+      ]
     },
     "public.enum_catalogs_historical_context_state": {
       "name": "enum_catalogs_historical_context_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "CLEAR"
+      ]
     },
     "public.enum_catalogs_scholarly_research_state": {
       "name": "enum_catalogs_scholarly_research_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "CLEAR"
+      ]
     },
     "public.enum_catalogs_filter_metadata_dynasty_state": {
       "name": "enum_catalogs_filter_metadata_dynasty_state",
       "schema": "public",
-      "values": ["VALUE", "UNKNOWN", "UNSUPPLIED"]
+      "values": [
+        "VALUE",
+        "UNKNOWN",
+        "UNSUPPLIED"
+      ]
     },
     "public.enum_catalogs_filter_metadata_text_author_state": {
       "name": "enum_catalogs_filter_metadata_text_author_state",
       "schema": "public",
-      "values": ["VALUE", "UNKNOWN", "UNSUPPLIED"]
+      "values": [
+        "VALUE",
+        "UNKNOWN",
+        "UNSUPPLIED"
+      ]
     },
     "public.enum_catalogs_filter_metadata_calligrapher_state": {
       "name": "enum_catalogs_filter_metadata_calligrapher_state",
       "schema": "public",
-      "values": ["VALUE", "UNKNOWN", "UNSUPPLIED"]
+      "values": [
+        "VALUE",
+        "UNKNOWN",
+        "UNSUPPLIED"
+      ]
     },
     "public.enum_catalogs_filter_metadata_original_region_state": {
       "name": "enum_catalogs_filter_metadata_original_region_state",
       "schema": "public",
-      "values": ["VALUE", "UNKNOWN", "UNSUPPLIED"]
+      "values": [
+        "VALUE",
+        "UNKNOWN",
+        "UNSUPPLIED"
+      ]
     },
     "public.enum_catalogs_filter_metadata_script_state": {
       "name": "enum_catalogs_filter_metadata_script_state",
       "schema": "public",
-      "values": ["VALUE", "UNKNOWN", "UNSUPPLIED"]
+      "values": [
+        "VALUE",
+        "UNKNOWN",
+        "UNSUPPLIED"
+      ]
     },
     "public.enum_catalogs_status": {
       "name": "enum_catalogs_status",
       "schema": "public",
-      "values": ["draft", "published"]
+      "values": [
+        "draft",
+        "published"
+      ]
     },
     "public.enum__catalogs_v_version_aliases_alias_type": {
       "name": "enum__catalogs_v_version_aliases_alias_type",
       "schema": "public",
-      "values": ["alternate", "historical"]
+      "values": [
+        "alternate",
+        "historical"
+      ]
     },
     "public.enum__catalogs_v_version_contributors_role": {
       "name": "enum__catalogs_v_version_contributors_role",
       "schema": "public",
-      "values": ["textAuthor", "calligrapher"]
+      "values": [
+        "textAuthor",
+        "calligrapher"
+      ]
     },
     "public.enum__catalogs_v_version_contributors_attribution": {
       "name": "enum__catalogs_v_version_contributors_attribution",
       "schema": "public",
-      "values": ["traditional"]
+      "values": [
+        "traditional"
+      ]
     },
     "public.enum__catalogs_v_version_media_order_confidence": {
       "name": "enum__catalogs_v_version_media_order_confidence",
       "schema": "public",
-      "values": ["HIGH", "LOW"]
+      "values": [
+        "HIGH",
+        "LOW"
+      ]
     },
     "public.enum__catalogs_v_version_media_scope": {
       "name": "enum__catalogs_v_version_media_scope",
       "schema": "public",
-      "values": ["environment", "whole", "detail", "label", "other"]
+      "values": [
+        "environment",
+        "whole",
+        "detail",
+        "label",
+        "other"
+      ]
     },
     "public.enum__catalogs_v_version_source_citations_applies_to": {
       "name": "enum__catalogs_v_version_source_citations_applies_to",
@@ -7569,117 +7999,220 @@
     "public.enum__catalogs_v_version_kind": {
       "name": "enum__catalogs_v_version_kind",
       "schema": "public",
-      "values": ["inscription", "calligraphy", "object"]
+      "values": [
+        "inscription",
+        "calligraphy",
+        "object"
+      ]
     },
     "public.enum__catalogs_v_version_dynasty_state": {
       "name": "enum__catalogs_v_version_dynasty_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum__catalogs_v_version_date_text_state": {
       "name": "enum__catalogs_v_version_date_text_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum__catalogs_v_version_province_state": {
       "name": "enum__catalogs_v_version_province_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum__catalogs_v_version_prefecture_state": {
       "name": "enum__catalogs_v_version_prefecture_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum__catalogs_v_version_county_state": {
       "name": "enum__catalogs_v_version_county_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum__catalogs_v_version_current_location_state": {
       "name": "enum__catalogs_v_version_current_location_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum__catalogs_v_version_current_custodian_state": {
       "name": "enum__catalogs_v_version_current_custodian_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum__catalogs_v_version_script_style_state": {
       "name": "enum__catalogs_v_version_script_style_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "UNKNOWN", "NOT_APPLICABLE", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+        "CLEAR"
+      ]
     },
     "public.enum__catalogs_v_version_description_state": {
       "name": "enum__catalogs_v_version_description_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "CLEAR"
+      ]
     },
     "public.enum__catalogs_v_version_transcription_state": {
       "name": "enum__catalogs_v_version_transcription_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "CLEAR"
+      ]
     },
     "public.enum__catalogs_v_version_historical_context_state": {
       "name": "enum__catalogs_v_version_historical_context_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "CLEAR"
+      ]
     },
     "public.enum__catalogs_v_version_scholarly_research_state": {
       "name": "enum__catalogs_v_version_scholarly_research_state",
       "schema": "public",
-      "values": ["VALUE", "UNSUPPLIED", "CLEAR"]
+      "values": [
+        "VALUE",
+        "UNSUPPLIED",
+        "CLEAR"
+      ]
     },
     "public.enum__catalogs_v_version_filter_metadata_dynasty_state": {
       "name": "enum__catalogs_v_version_filter_metadata_dynasty_state",
       "schema": "public",
-      "values": ["VALUE", "UNKNOWN", "UNSUPPLIED"]
+      "values": [
+        "VALUE",
+        "UNKNOWN",
+        "UNSUPPLIED"
+      ]
     },
     "public.enum__catalogs_v_version_filter_metadata_text_author_state": {
       "name": "enum__catalogs_v_version_filter_metadata_text_author_state",
       "schema": "public",
-      "values": ["VALUE", "UNKNOWN", "UNSUPPLIED"]
+      "values": [
+        "VALUE",
+        "UNKNOWN",
+        "UNSUPPLIED"
+      ]
     },
     "public.enum__catalogs_v_version_filter_metadata_calligrapher_state": {
       "name": "enum__catalogs_v_version_filter_metadata_calligrapher_state",
       "schema": "public",
-      "values": ["VALUE", "UNKNOWN", "UNSUPPLIED"]
+      "values": [
+        "VALUE",
+        "UNKNOWN",
+        "UNSUPPLIED"
+      ]
     },
     "public.enum__catalogs_v_version_filter_metadata_original_region_state": {
       "name": "enum__catalogs_v_version_filter_metadata_original_region_state",
       "schema": "public",
-      "values": ["VALUE", "UNKNOWN", "UNSUPPLIED"]
+      "values": [
+        "VALUE",
+        "UNKNOWN",
+        "UNSUPPLIED"
+      ]
     },
     "public.enum__catalogs_v_version_filter_metadata_script_state": {
       "name": "enum__catalogs_v_version_filter_metadata_script_state",
       "schema": "public",
-      "values": ["VALUE", "UNKNOWN", "UNSUPPLIED"]
+      "values": [
+        "VALUE",
+        "UNKNOWN",
+        "UNSUPPLIED"
+      ]
     },
     "public.enum__catalogs_v_version_status": {
       "name": "enum__catalogs_v_version_status",
       "schema": "public",
-      "values": ["draft", "published"]
+      "values": [
+        "draft",
+        "published"
+      ]
     },
     "public.enum_media_origin": {
       "name": "enum_media_origin",
       "schema": "public",
-      "values": ["upload", "existing"]
+      "values": [
+        "upload",
+        "existing"
+      ]
     },
     "public.enum_media_order_confidence": {
       "name": "enum_media_order_confidence",
       "schema": "public",
-      "values": ["HIGH", "LOW"]
+      "values": [
+        "HIGH",
+        "LOW"
+      ]
     },
     "public.enum_editorial_identities_kind": {
       "name": "enum_editorial_identities_kind",
       "schema": "public",
-      "values": ["catalog", "source"]
+      "values": [
+        "catalog",
+        "source"
+      ]
     },
     "public.enum_editorial_approvals_status": {
       "name": "enum_editorial_approvals_status",
       "schema": "public",
-      "values": ["active", "revoked"]
+      "values": [
+        "active",
+        "revoked"
+      ]
     },
     "public.enum_editorial_receipts_operation": {
       "name": "enum_editorial_receipts_operation",
@@ -7708,7 +8241,10 @@
     "public.enum_editorial_receipts_status": {
       "name": "enum_editorial_receipts_status",
       "schema": "public",
-      "values": ["completed", "rejected"]
+      "values": [
+        "completed",
+        "rejected"
+      ]
     },
     "public.enum_catalog_relations_type": {
       "name": "enum_catalog_relations_type",
@@ -7725,62 +8261,102 @@
     "public.enum_articles_presentation": {
       "name": "enum_articles_presentation",
       "schema": "public",
-      "values": ["news", "academic"]
+      "values": [
+        "news",
+        "academic"
+      ]
     },
     "public.enum_articles_status": {
       "name": "enum_articles_status",
       "schema": "public",
-      "values": ["draft", "published"]
+      "values": [
+        "draft",
+        "published"
+      ]
     },
     "public.enum__articles_v_version_presentation": {
       "name": "enum__articles_v_version_presentation",
       "schema": "public",
-      "values": ["news", "academic"]
+      "values": [
+        "news",
+        "academic"
+      ]
     },
     "public.enum__articles_v_version_status": {
       "name": "enum__articles_v_version_status",
       "schema": "public",
-      "values": ["draft", "published"]
+      "values": [
+        "draft",
+        "published"
+      ]
     },
     "public.enum_article_collections_members_kind": {
       "name": "enum_article_collections_members_kind",
       "schema": "public",
-      "values": ["article", "catalog"]
+      "values": [
+        "article",
+        "catalog"
+      ]
     },
     "public.enum_article_collections_status": {
       "name": "enum_article_collections_status",
       "schema": "public",
-      "values": ["draft", "published"]
+      "values": [
+        "draft",
+        "published"
+      ]
     },
     "public.enum__article_collections_v_version_members_kind": {
       "name": "enum__article_collections_v_version_members_kind",
       "schema": "public",
-      "values": ["article", "catalog"]
+      "values": [
+        "article",
+        "catalog"
+      ]
     },
     "public.enum__article_collections_v_version_status": {
       "name": "enum__article_collections_v_version_status",
       "schema": "public",
-      "values": ["draft", "published"]
+      "values": [
+        "draft",
+        "published"
+      ]
     },
     "public.enum_editorial_article_approvals_status": {
       "name": "enum_editorial_article_approvals_status",
       "schema": "public",
-      "values": ["active", "revoked"]
+      "values": [
+        "active",
+        "revoked"
+      ]
     },
     "public.enum_mcp_audit_events_phase": {
       "name": "enum_mcp_audit_events_phase",
       "schema": "public",
-      "values": ["start", "finish"]
+      "values": [
+        "start",
+        "finish"
+      ]
     },
     "public.enum_mcp_audit_events_class": {
       "name": "enum_mcp_audit_events_class",
       "schema": "public",
-      "values": ["read", "reversible", "irreversible", "write", "reserved"]
+      "values": [
+        "read",
+        "reversible",
+        "irreversible",
+        "write",
+        "reserved"
+      ]
     },
     "public.enum_payload_mcp_api_keys_tool_profile": {
       "name": "enum_payload_mcp_api_keys_tool_profile",
       "schema": "public",
-      "values": ["read", "operate", "full"]
+      "values": [
+        "read",
+        "operate",
+        "full"
+      ]
     }
   },
   "schemas": {},
@@ -7793,6 +8369,6 @@
     "tables": {},
     "columns": {}
   },
-  "id": "173df52a-7bb1-408c-ab87-e668fc439603",
+  "id": "875a87f1-c408-48e3-babd-229855b80d2a",
   "prevId": "00000000-0000-0000-0000-000000000000"
 }

@@ -114,7 +114,7 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
 
 export async function down({ db }: MigrateDownArgs): Promise<void> {
   await db.execute(sql`SET LOCAL lock_timeout = '5s'`);
-  // The same refusal as 20261130_041000's down, made first: this down commits
+  // The same refusal as 20261130_130000's down, made first: this down commits
   // before that one runs, so a refused rollback must not have dropped anything.
   await db.execute(sql`
    DO $$ BEGIN
