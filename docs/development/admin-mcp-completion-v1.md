@@ -4189,8 +4189,8 @@ Tool     issuer /token, code and PKCE -> artvenn_ct_ token and refresh token
   and `isHumanOwner` are unchanged. A new Production install still provisions
   through `provision-initial-owner.ts`, because `provisionInitialOwner` does not
   count that exact row; its address on another role, or another `ai_operator`
-  account, still refuses. `seed-phase4-acceptance.mjs` and the curation tool's
-  `bootstrap-development.mjs` read it the same way. A new Development database
+  account, still refuses. `seed-phase4-acceptance.mjs` reads it the same way (so
+  did the retired curation tool, removed by #437). A new Development database
   gets its first Owner from `bootstrap-synthetic.ts`, as docs/development.md
   says: Payload's first-user page and `first-register` look for any row and
   cannot be filtered, so they stay closed. The Admin's account list shows it.

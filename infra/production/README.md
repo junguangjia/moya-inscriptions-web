@@ -1005,7 +1005,7 @@ authenticated proxy, `POST /api/editorial/catalog-render-backlog`. The
 publication CLI's `run` and `publish` read it before a new prepare and return
 `WAITING_FOR_RENDER_BACKLOG` while the backlog needs more than 12 hours at 7
 images per minute (see
-[the publication workflow](../../docs/curation/catalog-publication-workflow-v1.md)).
+[the publication workflow](../../docs/cms/catalog-publication-workflow-v1.md)).
 The Admin refuses no prepare because of it. Release order: the Backend first,
 then the Admin, before a CLI checkout with this pacing is used for `publish` or
 `run`. Against an older Admin that CLI stops with

@@ -309,9 +309,6 @@ export function classifyTask(paths, event = "pull_request") {
       /^scripts\/intake\/(?:[a-z_]+\.py|README\.md|tests\/[a-z_]+\.py|schema\/[a-z0-9.-]+\.json|ui\/[a-z]+\.(?:js|css|html))$/u.test(
         file,
       ) ||
-      // Local curation owns separate pinned native runtimes and Draft-only
-      // acceptance; it does not change CMS/public runtime implementation.
-      file.startsWith("scripts/curation/") ||
       /^scripts\/[a-z-]+\.test\.mjs$/u.test(file) ||
       (/\.md$/u.test(file) &&
         /^(?:docs|apps\/apple|apps\/harmony|apps\/web|apps\/admin|packages|services)\//u.test(
