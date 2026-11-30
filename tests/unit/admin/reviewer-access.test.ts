@@ -40,6 +40,12 @@ import { analyticsEndpoints } from "admin/analytics-endpoints";
 import { createCatalogThumbnailEndpoint } from "admin/media-thumbnail-endpoint";
 import { workspacePages, workspaces } from "admin/workspace-routes";
 import { guardReviewerWrites } from "admin/reviewer-lock-guard";
+import {
+  accountRelationNames,
+  guardReviewerQueries,
+  readsAccountFields,
+  wherePaths,
+} from "admin/reviewer-query-guard";
 import { reviewerServerFunctions } from "admin/reviewer-server-functions";
 
 const formState = vi.fn(async (args: unknown) => args);
@@ -276,6 +282,16 @@ describe("collection access for a reviewer", () => {
         name,
         read({ req: callers.browserReviewer, doc: { id: 12 } }),
       ]).toEqual([name, true]);
+      // Payload's form state passes the row as `id` and no `doc`.
+      for (const id of [12, "12"])
+        expect([name, read({ req: callers.browserReviewer, id })]).toEqual([
+          name,
+          true,
+        ]);
+      expect([name, read({ req: callers.browserReviewer, id: 7 })]).toEqual([
+        name,
+        false,
+      ]);
       // A relationship filter is checked with no document.
       for (const doc of [undefined, { id: 7 }])
         for (const req of [callers.browserReviewer, callers.reviewerJwtHeader])
@@ -783,8 +799,8 @@ describe("reviewer write guards outside collection access", () => {
     );
     expect(layout).toMatch(/handleServerFunctions\(\{[^}]*serverFunctions,/u);
     const config = await readFile(new URL("payload.config.ts", admin), "utf8");
-    expect(config.trimEnd().endsWith("}).then(guardReviewerWrites);")).toBe(
-      true,
+    expect(config.trimEnd()).toMatch(
+      /\}\)\s*\.then\(guardReviewerWrites\)\s*\.then\(guardReviewerQueries\);$/u,
     );
   });
 
@@ -795,5 +811,124 @@ describe("reviewer write guards outside collection access", () => {
     expect(schedulePublish).not.toHaveBeenCalled();
     await guarded["schedule-publish"]({ req: browserOwner } as never);
     expect(schedulePublish).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("reviewer queries that would read an account", () => {
+  const relations = new Set(["lastEditedBy", "actor", "approvedBy", "user"]);
+
+  it("finds every account relation, nested ones included", () => {
+    const found = accountRelationNames({
+      collections: [
+        {
+          fields: [
+            { name: "lastEditedBy", type: "relationship", relationTo: "users" },
+            { name: "catalog", type: "relationship", relationTo: "catalogs" },
+            {
+              type: "collapsible",
+              fields: [
+                {
+                  name: "items",
+                  type: "array",
+                  fields: [
+                    {
+                      name: "owner",
+                      type: "relationship",
+                      relationTo: ["users", "catalogs"],
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "tabs",
+              tabs: [
+                {
+                  fields: [
+                    { name: "actor", type: "upload", relationTo: "users" },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      globals: [],
+    } as never);
+    expect([...found].sort()).toEqual(["actor", "lastEditedBy", "owner"]);
+  });
+
+  it("reads every path a where names, through and/or and nested objects", () => {
+    expect(
+      wherePaths({
+        title: { like: "x" },
+        or: [
+          { "approvedBy.updatedAt": { greater_than: "2000-01-01" } },
+          { and: [{ actor: { email: { like: "a" } } }] },
+        ],
+      }).sort(),
+    ).toEqual(["actor.email", "approvedBy.updatedAt", "title"]);
+  });
+
+  it.each([
+    "lastEditedBy.apiKeyIndex",
+    "-lastEditedBy.lockUntil",
+    "lastEditedBy__resetPasswordToken",
+    "version.lastEditedBy.hash",
+    "items.catalog.lastEditedBy.email",
+    "actor.createdAt",
+    "approvedBy.updatedAt",
+  ])("refuses %s", (path) => {
+    expect(readsAccountFields(path, relations)).toBe(true);
+  });
+
+  it.each([
+    "lastEditedBy",
+    "lastEditedBy.id",
+    "-updatedAt",
+    "title",
+    "user.value",
+    "user.relationTo",
+    "version.title",
+  ])("allows %s", (path) => {
+    expect(readsAccountFields(path, relations)).toBe(false);
+  });
+
+  it("refuses a reviewer's own query, any credential, and leaves the rest alone", () => {
+    const collection = {
+      slug: "catalogs",
+      fields: [
+        { name: "lastEditedBy", type: "relationship", relationTo: "users" },
+      ],
+      hooks: { beforeOperation: [] as unknown[] },
+    };
+    guardReviewerQueries({ collections: [collection], globals: [] } as never);
+    const guard = collection.hooks.beforeOperation[0] as (input: {
+      args: Record<string, unknown>;
+      req: PayloadRequest;
+    }) => unknown;
+    for (const args of [
+      { sort: "lastEditedBy.apiKeyIndex" },
+      { sort: ["title", "-lastEditedBy.lockUntil"] },
+      { sort: "title,lastEditedBy.hash" },
+      { where: { or: [{ "lastEditedBy.updatedAt": { exists: true } }] } },
+      { field: "lastEditedBy.email" },
+    ])
+      for (const req of [callers.browserReviewer, callers.reviewerJwtHeader])
+        expect(() => guard({ args, req })).toThrow("REVIEWER_QUERY_REFUSED");
+    const allowed = {
+      sort: "-updatedAt",
+      where: { lastEditedBy: { equals: 7 } },
+    };
+    expect(guard({ args: allowed, req: callers.browserReviewer })).toBe(
+      allowed,
+    );
+    // Payload's internal lookups that skip access, and every other role.
+    const internal = { sort: "lastEditedBy.email", overrideAccess: true };
+    expect(guard({ args: internal, req: callers.browserReviewer })).toBe(
+      internal,
+    );
+    const owner = { sort: "lastEditedBy.apiKeyIndex" };
+    expect(guard({ args: owner, req: browserOwner })).toBe(owner);
   });
 });

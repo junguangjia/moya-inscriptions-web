@@ -31,11 +31,18 @@ const humanOwner: Access = ({ req }) => isHumanOwner(req);
 const humanOwnerField: FieldAccess = ({ req }) => isHumanOwner(req);
 // A reviewer reads account fields on its own row only (I7). When a query filters
 // through a relationship (`lastEditedBy.email`, `actor.role`), Payload checks the
-// related field with no document, so no document refuses too; the collection
-// rule alone would let such a filter answer one character at a time. The same
-// rule Payload gives its own `sessions` field. Unchanged for every other role.
-const reviewerOwnRowOnly: FieldAccess = ({ req, doc }) =>
-  !isReviewerAccount(req) || (doc?.id !== undefined && doc.id === req.user?.id);
+// related field with no row, so no row refuses too; the collection rule alone
+// would let such a filter answer one character at a time. Payload's form state
+// passes the row as `id` and no `doc`. Hidden auth fields and timestamps behind
+// a relationship are refused by reviewer/query-guard.ts. Payload gives its own
+// `sessions` field the same rule. Unchanged for every other role.
+const reviewerOwnRowOnly: FieldAccess = ({ req, id, doc }) => {
+  if (!isReviewerAccount(req)) return true;
+  const row: unknown = id ?? doc?.id;
+  return (
+    row !== undefined && row !== null && String(row) === String(req.user?.id)
+  );
+};
 const humanOwnerOrOwnRow: Access = ({ req }) => {
   if (isHumanOwner(req)) return true;
   return isOwner(req) || isHumanReviewer(req)
@@ -274,12 +281,23 @@ export const Users: CollectionConfig = {
     },
     // Payload's own auth fields, merged over its definitions: only the read rule
     // is added (Issue #441, I7).
-    { name: "email", type: "email", access: { read: reviewerOwnRowOnly } },
+    {
+      name: "email",
+      type: "email",
+      label: ({ t }) => t("general:email"),
+      access: { read: reviewerOwnRowOnly },
+    },
     {
       name: "enableAPIKey",
       type: "checkbox",
+      label: ({ t }) => t("authentication:enableAPIKey"),
       access: { read: reviewerOwnRowOnly },
     },
-    { name: "apiKey", type: "text", access: { read: reviewerOwnRowOnly } },
+    {
+      name: "apiKey",
+      type: "text",
+      label: ({ t }) => t("authentication:apiKey"),
+      access: { read: reviewerOwnRowOnly },
+    },
   ],
 };

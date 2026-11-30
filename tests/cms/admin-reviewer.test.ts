@@ -1,4 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -9,6 +13,7 @@ import {
   type SanitizedConfig,
   type TypedUser,
 } from "payload";
+import { reduceFieldsToValues } from "payload/shared";
 
 import {
   editorialOperationDefinitions,
@@ -326,39 +331,79 @@ describe("what a reviewer reads", () => {
 });
 
 describe("other accounts behind a relationship", () => {
-  // I7: a filter through a relationship to users is answered by row counts, so
-  // an allowed path would give away another account's fields one character at a
-  // time. Each probe works for the Owner (control) and is refused for a reviewer.
+  // I7: a filter or sort through a relationship to users answers with counts and
+  // row order, so an allowed path would give away another account's fields one
+  // character at a time, Payload's hidden auth fields included (a sort on those
+  // is not validated at all). Every probe works for the Owner (control) and is
+  // refused for a reviewer.
   const prefix = () => email("owner").slice(0, 6);
   const probes = () => [
     `catalogs?draft=true&depth=0&where[lastEditedBy.email][like]=${prefix()}`,
     `catalogs/count?draft=true&where[lastEditedBy.role][equals]=owner`,
+    `catalogs?draft=true&depth=0&where[or][0][title][like]=zz&where[or][1][lastEditedBy.email][like]=${prefix()}`,
+    `catalogs?draft=true&depth=0&limit=100&sort=lastEditedBy.apiKeyIndex`,
+    `catalogs?depth=0&limit=100&sort=-lastEditedBy.lockUntil`,
+    `catalogs?depth=0&limit=100&sort=lastEditedBy.resetPasswordToken`,
+    `catalogs?depth=0&where[lastEditedBy.updatedAt][greater_than]=2000-01-01`,
     `catalogs/versions?depth=0&where[version.lastEditedBy.email][like]=${prefix()}`,
+    `catalogs/versions?depth=0&sort=version.lastEditedBy.apiKeyIndex`,
     `articles?draft=true&depth=0&where[lastEditedBy.email][like]=${prefix()}`,
+    `articles/versions?depth=0&sort=version.lastEditedBy.hash`,
     `editorial-receipts?depth=0&where[actor.email][like]=${prefix()}`,
     `editorial-receipts/count?where[actor.role][equals]=owner`,
+    `editorial-receipts?depth=0&sort=actor__apiKeyIndex`,
+    `editorial-receipts?depth=0&where[actor.createdAt][greater_than]=2000-01-01`,
     `editorial-approvals?depth=0&where[approvedBy.email][exists]=true`,
     `editorial-approvals?depth=0&where[automationUser.enableAPIKey][equals]=true`,
-    `payload-locked-documents?depth=0&where[user.email][like]=${prefix()}`,
-    `users?where[email][like]=${prefix()}`,
-    `users?where[role][equals]=owner`,
+    `editorial-approvals?depth=0&sort=approvedBy.lockUntil`,
+    `editorial-article-approvals?depth=0&where[approvedBy.email][exists]=true`,
   ];
 
-  it("answers the Owner, so each probe would leak if it were allowed", async () => {
+  it("answers the Owner for every probe, so each would leak if it were allowed", async () => {
+    for (const route of probes()) {
+      const response = await call(route, { headers: ownerBrowser() });
+      expect([route, response.status]).toEqual([route, 200]);
+    }
     const found = await call(
       `catalogs?draft=true&depth=0&where[lastEditedBy.email][equals]=${email("owner")}`,
       { headers: ownerBrowser() },
     );
-    expect(found.status).toBe(200);
     expect(
       ((await found.json()) as { totalDocs: number }).totalDocs,
     ).toBeGreaterThan(0);
   });
 
-  it("refuses every such filter for a reviewer", async () => {
+  it("refuses every such filter and sort for a reviewer, before running it", async () => {
     for (const route of probes()) {
       const response = await call(route, { headers: browser() });
-      expect([route, response.status >= 400]).toEqual([route, true]);
+      expect([route, response.status]).toEqual([route, 400]);
+      expect([route, JSON.stringify(await response.json())]).toEqual([
+        route,
+        expect.stringContaining("REVIEWER_QUERY_REFUSED"),
+      ]);
+    }
+  });
+
+  it("refuses another account's fields on the accounts list itself", async () => {
+    for (const route of [
+      `users?where[email][like]=${prefix()}`,
+      `users?where[role][equals]=owner`,
+      `users?where[agentPrincipal][exists]=true`,
+      `users?where[apiKey][exists]=true`,
+    ]) {
+      const response = await call(route, { headers: browser() });
+      expect([route, response.status]).toEqual([route, 400]);
+    }
+  });
+
+  it("still lets a reviewer name an editor and sort by the record's own fields", async () => {
+    for (const route of [
+      `catalogs?draft=true&depth=0&where[lastEditedBy][equals]=${owner.id}`,
+      `catalogs?draft=true&depth=0&where[lastEditedBy.id][equals]=${owner.id}`,
+      `catalogs?draft=true&depth=0&sort=-updatedAt`,
+    ]) {
+      const response = await call(route, { headers: browser() });
+      expect([route, response.status]).toEqual([route, 200]);
     }
   });
 });
@@ -428,17 +473,15 @@ describe("what a reviewer cannot change", () => {
     expect(draft._status).not.toBe("published");
   });
 
-  it("creates no media row, whatever the upload says", async () => {
-    // The media hooks check the input before Payload checks access, so a bare
-    // body is refused by them; the create rule itself is unit-tested
-    // (reviewer-access.test.ts). Either way nothing is stored.
+  it("is refused media creation, and no media row is created", async () => {
     const before = await count("media");
     const response = await call("media", {
       method: "POST",
       headers: browser(),
-      body: { catalogId: `reviewer-${run}`, alt: "x" },
+      body: { mediaId: `reviewer-media-${run}`, catalogId: `reviewer-${run}` },
     });
-    expect([400, 403]).toContain(response.status);
+    expect(response.status).toBe(403);
+    expect(JSON.stringify(await response.json())).toContain("MEDIA_FORBIDDEN");
     expect(await count("media")).toBe(before);
   });
 
@@ -479,27 +522,66 @@ describe("what a reviewer cannot change", () => {
     }
   });
 
-  it("accepts the Account page form exactly as the Admin sends it", async () => {
+  it("gets its own Account page form, and saves a new password from it", async () => {
+    // Payload's own form-state builder, as the Account page runs it: it calls a
+    // field's read rule with the row id and no doc.
+    const adminRequire = createRequire(
+      path.join(import.meta.dirname, "../../apps/admin/"),
+    );
+    const { fieldSchemasToFormState } = (await import(
+      pathToFileURL(
+        realpathSync(
+          adminRequire.resolve("@payloadcms/ui/forms/fieldSchemasToFormState"),
+        ),
+      ).href
+    )) as {
+      fieldSchemasToFormState: (
+        args: object,
+      ) => Promise<Record<string, unknown>>;
+    };
     const row = await payload.findByID({
       collection: "users",
       id: reviewer.id,
       overrideAccess: true,
     });
+    const state = await fieldSchemasToFormState({
+      id: reviewer.id,
+      collectionSlug: "users",
+      data: row,
+      fields: payload.collections.users.config.fields,
+      operation: "update",
+      permissions: true,
+      preferences: { fields: {} },
+      renderAllFields: true,
+      req: await createLocalReq({ user: reviewer }, payload),
+      schemaPath: "users",
+      skipValidation: true,
+    });
+    expect((state.email as { value?: unknown } | undefined)?.value).toBe(
+      email("reviewer"),
+    );
+    expect((state.role as { value?: unknown } | undefined)?.value).toBe(
+      "reviewer",
+    );
+    const next = randomBytes(24).toString("hex");
     const response = await call(`users/${reviewer.id}`, {
       method: "PATCH",
       headers: browser(),
       body: {
-        email: row.email,
-        role: row.role,
-        agentPrincipal: row.agentPrincipal ?? null,
-        scopeCatalogIds: row.scopeCatalogIds,
-        enableAPIKey: false,
-        apiKey: null,
-        password,
-        "confirm-password": password,
+        ...reduceFieldsToValues(state as never, true),
+        password: next,
+        "confirm-password": next,
       },
     });
     expect(response.status).toBe(200);
+    reviewerToken = await login(email("reviewer"), next);
+    // Later steps sign in with the shared synthetic password again.
+    await payload.update({
+      collection: "users",
+      id: reviewer.id,
+      overrideAccess: true,
+      data: { password },
+    });
     reviewerToken = await login(email("reviewer"));
   });
 

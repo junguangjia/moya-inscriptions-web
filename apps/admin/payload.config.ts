@@ -40,6 +40,7 @@ import {
 } from "./src/editorial/access";
 import { adminPreviewURL, editorialPreviewEndpoint } from "./src/preview";
 import { guardReviewerWrites } from "./src/reviewer/lock-guard";
+import { guardReviewerQueries } from "./src/reviewer/query-guard";
 import {
   cmsDatabasePool,
   assertCmsProductionEnvironment,
@@ -56,7 +57,8 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
 // the Admin workspace the process starts in, exactly as Payload already reads
 // a relative upload directory. One absolute path serves every consumer.
 const mediaDirectory = path.resolve(requiredSetting("CMS_MEDIA_DIR"));
-// guardReviewerWrites: rules on two collections Payload adds after plugins run.
+// Reviewer rules that need the sanitized config (Issue #441): writes on two
+// collections Payload adds after plugins run, and queries that read accounts.
 export default buildConfig({
   secret: requiredSetting("CMS_SECRET"),
   admin: {
@@ -366,4 +368,6 @@ export default buildConfig({
     autoGenerate: false,
     outputFile: path.resolve(dirname, "src/payload-types.ts"),
   },
-}).then(guardReviewerWrites);
+})
+  .then(guardReviewerWrites)
+  .then(guardReviewerQueries);

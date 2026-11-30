@@ -122,6 +122,7 @@
     "./reviewer-server-functions": "./src/reviewer/server-functions.ts",
     "./workspace-read-only": "./src/workspace/read-only.tsx",
     "./community-queue-client": "./src/community/queue-client.tsx",
-    "./community-settings-client": "./src/community/settings-client.tsx"
+    "./community-settings-client": "./src/community/settings-client.tsx",
+    "./reviewer-query-guard": "./src/reviewer/query-guard.ts"
   }
 }

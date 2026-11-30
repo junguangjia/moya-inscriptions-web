@@ -103,11 +103,14 @@ and fails while any row holds `reviewer`. No other migration is approved.
 6. **I6.** A reviewer's own Payload interface preferences and session refresh
    are saved as for anyone. They are not content. A reviewer cannot change
    another account's preferences.
-7. **I7.** A reviewer cannot read other Admin accounts: not their rows, not
-   their fields through a relationship filter (for example `lastEditedBy.email`
-   on a Catalog query), and not through Payload's internal lookups such as a
-   version diff naming its editor. Those rows carry e-mail addresses, roles and
-   REST keys that Payload returns decrypted to any reader.
+7. **I7.** A reviewer cannot read other Admin accounts: not their rows; not
+   their fields through a relationship filter or sort (for example
+   `lastEditedBy.email` or `actor.apiKeyIndex` on a Catalog or receipt query),
+   Payload's hidden auth fields and the accounts' timestamps included; and not
+   through Payload's internal lookups such as a version diff naming its editor.
+   A reviewer can still name an account by its id. Those rows carry e-mail
+   addresses, roles, sign-in state and REST keys that Payload returns decrypted
+   to any reader.
 8. **I8.** When the Owner changes a reviewer's password or role, the reviewer's
    open sessions end. This applies to reviewer rows only; other accounts keep
    today's behaviour.
