@@ -29,6 +29,13 @@ import { EditorialError } from "./editorial/errors";
 // /api/users/me runs with overrideAccess:false.
 const humanOwner: Access = ({ req }) => isHumanOwner(req);
 const humanOwnerField: FieldAccess = ({ req }) => isHumanOwner(req);
+// A reviewer reads account fields on its own row only (I7). When a query filters
+// through a relationship (`lastEditedBy.email`, `actor.role`), Payload checks the
+// related field with no document, so no document refuses too; the collection
+// rule alone would let such a filter answer one character at a time. The same
+// rule Payload gives its own `sessions` field. Unchanged for every other role.
+const reviewerOwnRowOnly: FieldAccess = ({ req, doc }) =>
+  !isReviewerAccount(req) || (doc?.id !== undefined && doc.id === req.user?.id);
 const humanOwnerOrOwnRow: Access = ({ req }) => {
   if (isHumanOwner(req)) return true;
   return isOwner(req) || isHumanReviewer(req)
@@ -49,8 +56,6 @@ const comparable = (value: unknown): string =>
 const reviewerWritable = new Set([
   "password",
   "updatedAt",
-  "createdAt",
-  "id",
   "salt",
   "hash",
   "sessions",
@@ -63,8 +68,10 @@ const reviewerGuarded = [
   "role",
   "enableAPIKey",
   "apiKey",
+  "apiKeyIndex",
   "agentPrincipal",
   "scopeCatalogIds",
+  "createdAt",
 ];
 const reviewerPasswordOnly: CollectionBeforeChangeHook = ({
   data,
@@ -209,7 +216,11 @@ export const Users: CollectionConfig = {
         { label: "AI 操作账号", value: "ai_operator" },
         { label: "审核员（只读）", value: "reviewer" },
       ],
-      access: { create: humanOwnerField, update: humanOwnerField },
+      access: {
+        read: reviewerOwnRowOnly,
+        create: humanOwnerField,
+        update: humanOwnerField,
+      },
     },
     {
       type: "collapsible",
@@ -225,7 +236,11 @@ export const Users: CollectionConfig = {
           type: "text",
           label: "AI 身份标识",
           required: false,
-          access: { create: humanOwnerField, update: humanOwnerField },
+          access: {
+            read: reviewerOwnRowOnly,
+            create: humanOwnerField,
+            update: humanOwnerField,
+          },
           validate: (value: unknown) =>
             value === undefined ||
             value === null ||
@@ -239,7 +254,11 @@ export const Users: CollectionConfig = {
           type: "json",
           label: "允许编辑的资料编号",
           defaultValue: [],
-          access: { create: humanOwnerField, update: humanOwnerField },
+          access: {
+            read: reviewerOwnRowOnly,
+            create: humanOwnerField,
+            update: humanOwnerField,
+          },
           validate: (value: unknown) =>
             (Array.isArray(value) &&
               value.length <= 10000 &&
@@ -253,5 +272,14 @@ export const Users: CollectionConfig = {
         },
       ],
     },
+    // Payload's own auth fields, merged over its definitions: only the read rule
+    // is added (Issue #441, I7).
+    { name: "email", type: "email", access: { read: reviewerOwnRowOnly } },
+    {
+      name: "enableAPIKey",
+      type: "checkbox",
+      access: { read: reviewerOwnRowOnly },
+    },
+    { name: "apiKey", type: "text", access: { read: reviewerOwnRowOnly } },
   ],
 };

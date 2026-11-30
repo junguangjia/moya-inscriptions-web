@@ -29,7 +29,8 @@ import type {
  */
 export const DmModerationClient = () => {
   // A reviewer (Issue #441) may read a named conversation with a purpose, but
-  // is offered no removal; the Backend prefixes the purpose with their id.
+  // is offered no removal; the Admin endpoint prefixes the purpose with their
+  // account id, so the Backend's audit row names them.
   const readOnly = useReadOnly();
   const [conversationId, setConversationId] = useState("");
   const [userA, setUserA] = useState("");
@@ -157,8 +158,8 @@ export const DmModerationClient = () => {
             目的（必填，将被记录）
             <input
               value={purpose}
-              // A reviewer's purpose gains the Backend's 「审核员 #<id>：」
-              // prefix before the 500-character check, so leave it room.
+              // The Admin endpoint adds 「审核员 #<id>：」 to a reviewer's purpose
+              // before the 500-character check, so leave it room.
               maxLength={readOnly ? 450 : 500}
               required
               aria-describedby={

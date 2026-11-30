@@ -148,10 +148,15 @@ describe("native editorial form presentation", () => {
         { label: "审核员（只读）", value: "reviewer" },
       ],
     });
+    // email, enableAPIKey and apiKey are Payload's auth fields, declared only to
+    // add the reviewer read rule (Issue #441).
     expect(paths(Users.fields)).toEqual([
       "role",
       "agentPrincipal",
       "scopeCatalogIds",
+      "email",
+      "enableAPIKey",
+      "apiKey",
     ]);
     expect(Users.access?.delete).toBeTypeOf("function");
   });

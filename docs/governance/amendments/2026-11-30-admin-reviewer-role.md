@@ -55,9 +55,11 @@ So:
   the controls, which is presentation only.
 - Opening a page never blocks the Owner: a reviewer takes no document lock and
   leaves no editorial receipt.
-- Stopping a reviewer: the Owner sets a new password or another role on the row,
-  and every session the reviewer has open ends at once. Accounts are not deleted
-  (unchanged).
+- Stopping a reviewer: the Owner sets a new random password on the row, and
+  every session the reviewer has open ends at once. Accounts are not deleted
+  (unchanged). Every other role grants more than a reviewer, so changing the
+  role is not a way to stop one; if the Owner does change it, the sessions end
+  too.
 
 ## 3. Rule classification (Constitution section 20)
 
@@ -101,10 +103,11 @@ and fails while any row holds `reviewer`. No other migration is approved.
 6. **I6.** A reviewer's own Payload interface preferences and session refresh
    are saved as for anyone. They are not content. A reviewer cannot change
    another account's preferences.
-7. **I7.** A reviewer cannot read other Admin accounts, not even through
-   Payload's internal lookups such as a version diff naming its editor: those
-   rows carry e-mail addresses and REST keys that Payload returns decrypted to
-   any reader.
+7. **I7.** A reviewer cannot read other Admin accounts: not their rows, not
+   their fields through a relationship filter (for example `lastEditedBy.email`
+   on a Catalog query), and not through Payload's internal lookups such as a
+   version diff naming its editor. Those rows carry e-mail addresses, roles and
+   REST keys that Payload returns decrypted to any reader.
 8. **I8.** When the Owner changes a reviewer's password or role, the reviewer's
    open sessions end. This applies to reviewer rows only; other accounts keep
    today's behaviour.

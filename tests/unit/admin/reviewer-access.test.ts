@@ -254,6 +254,41 @@ describe("collection access for a reviewer", () => {
     }
   });
 
+  it("lets a reviewer read account fields on its own row only, never through a filter", () => {
+    const named = (name: string) =>
+      (Users.fields as { name?: string; fields?: unknown[] }[])
+        .flatMap((field) =>
+          field.fields ? (field.fields as { name?: string }[]) : [field],
+        )
+        .find((field) => field.name === name) as {
+        access: { read: (args: object) => unknown };
+      };
+    for (const name of [
+      "role",
+      "agentPrincipal",
+      "scopeCatalogIds",
+      "email",
+      "enableAPIKey",
+      "apiKey",
+    ]) {
+      const read = named(name).access.read;
+      expect([
+        name,
+        read({ req: callers.browserReviewer, doc: { id: 12 } }),
+      ]).toEqual([name, true]);
+      // A relationship filter is checked with no document.
+      for (const doc of [undefined, { id: 7 }])
+        for (const req of [callers.browserReviewer, callers.reviewerJwtHeader])
+          expect([name, read({ req, doc })]).toEqual([name, false]);
+      for (const doc of [undefined, { id: 7 }])
+        expect([name, read({ req: browserOwner, doc })]).toEqual([name, true]);
+      expect([name, read({ req: automation, doc: undefined })]).toEqual([
+        name,
+        true,
+      ]);
+    }
+  });
+
   describe("the reviewer's own account change", () => {
     const hooks = Users.hooks!.beforeChange!;
     const run = async (args: Record<string, unknown>) => {
@@ -439,12 +474,15 @@ describe("community routes for a reviewer", () => {
     const defined = new Set(Object.keys(communityOperationDefinitions));
     for (const name of REVIEWER_COMMUNITY_READS)
       expect([name, defined.has(name)]).toEqual([name, true]);
-    expect(
-      [...REVIEWER_COMMUNITY_READS].filter(
-        (name) =>
-          !name.startsWith("read-") && name !== "lookup-dm-conversation",
-      ),
-    ).toEqual([]);
+    // Exactly every read the Owner route has, and nothing else.
+    expect([...REVIEWER_COMMUNITY_READS].sort()).toEqual(
+      [
+        ...Object.keys(communityOperationDefinitions).filter((name) =>
+          name.startsWith("read-"),
+        ),
+        "lookup-dm-conversation",
+      ].sort(),
+    );
   });
 
   it("refuses every other route before any Backend call, and allows the reads", async () => {
@@ -585,10 +623,16 @@ describe("analytics and thumbnails for a reviewer", () => {
       expect([path, response.status]).toEqual([path, 503]);
     }
     expect(operator).toHaveBeenCalledTimes(2);
+    // Same origin, so only the role can refuse it.
     const exclusion = await endpoint("/analytics/exclude-device").handler(
-      reviewerRequest("/analytics/exclude-device"),
+      request(
+        reviewer(),
+        { ...session, origin: "https://catalog.example.invalid" },
+        { url: "https://catalog.example.invalid/api/analytics/exclude-device" },
+      ),
     );
     expect(exclusion.status).toBe(403);
+    expect(await exclusion.json()).toEqual({ error: "OWNER_ONLY" });
     expect(exclusion.headers.get("set-cookie")).toBeNull();
     operator.mockClear();
     const header = await endpoint("/analytics/ips").handler(
@@ -724,6 +768,23 @@ describe("reviewer write guards outside collection access", () => {
         returnLockStatus: true,
         updateLastEdited: true,
       }),
+    );
+  });
+
+  it("is wired where Payload reads it: the Admin layout and the config", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const admin = new URL("../../../apps/admin/", import.meta.url);
+    const layout = await readFile(
+      new URL("app/(payload)/layout.tsx", admin),
+      "utf8",
+    );
+    expect(layout).toMatch(
+      /reviewerServerFunctions\(\{\s*formState: buildFormStateHandler as ServerFunction,\s*schedulePublish: schedulePublishHandler as ServerFunction,?\s*\}\)/u,
+    );
+    expect(layout).toMatch(/handleServerFunctions\(\{[^}]*serverFunctions,/u);
+    const config = await readFile(new URL("payload.config.ts", admin), "utf8");
+    expect(config.trimEnd().endsWith("}).then(guardReviewerWrites);")).toBe(
+      true,
     );
   });
 

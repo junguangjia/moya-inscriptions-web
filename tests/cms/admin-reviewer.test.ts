@@ -10,7 +10,11 @@ import {
   type TypedUser,
 } from "payload";
 
-import { saveDraft } from "admin/editorial";
+import {
+  editorialOperationDefinitions,
+  REVIEWER_EDITORIAL_READS,
+  saveDraft,
+} from "admin/editorial";
 import { saveArticleDraft } from "admin/editorial-content";
 
 import { syntheticCatalogDraft } from "./admin-mcp-wire.js";
@@ -270,26 +274,22 @@ describe("what a reviewer reads", () => {
         headers: browser(),
         body,
       });
-    expect((await post("owner-drafts", { page: 1, pageSize: 20 })).status).toBe(
-      200,
-    );
+    const drafts = await post("owner-drafts", { page: 1, pageSize: 20 });
+    expect(drafts.status).toBe(200);
+    // Accounts are for approving, which a reviewer cannot do.
+    expect(
+      ((await drafts.json()) as { result: { automationUsers: unknown[] } })
+        .result.automationUsers,
+    ).toEqual([]);
     expect((await post("owner-history", { id: draftId, page: 1 })).status).toBe(
       200,
     );
-    for (const name of [
-      "read-draft",
-      "save-draft",
-      "approve-batch",
-      "publish-approved",
-      "restore-draft",
-      "prepare-catalog-delivery",
-      "read-catalog-delivery",
-      "catalog-delivery-capabilities",
-      "catalog-render-backlog",
-      "save-article-draft",
-      "approve-article-batch",
-      "publish-approved-article",
-    ])
+    // Every other route in the registry, so a new one is covered as it lands.
+    const others = Object.keys(editorialOperationDefinitions).filter(
+      (name) => !REVIEWER_EDITORIAL_READS.has(name),
+    );
+    expect(others.length).toBeGreaterThan(10);
+    for (const name of others)
       expect([name, (await post(name, { id: draftId })).status]).toEqual([
         name,
         403,
@@ -301,6 +301,9 @@ describe("what a reviewer reads", () => {
     expect(me.status).toBe(200);
     const body = (await me.json()) as { user: Record<string, unknown> };
     expect(body.user.id).toBe(reviewer.id);
+    // Its own fields stay readable, which the Account page needs.
+    expect(body.user.email).toBe(email("reviewer"));
+    expect(body.user.role).toBe("reviewer");
     expect(body.user.apiKey ?? null).toBeNull();
     const list = await call("users?limit=100", { headers: browser() });
     expect(list.status).toBe(200);
@@ -319,6 +322,44 @@ describe("what a reviewer reads", () => {
         route,
         (await call(route, { headers: browser() })).status,
       ]).toEqual([route, 403]);
+  });
+});
+
+describe("other accounts behind a relationship", () => {
+  // I7: a filter through a relationship to users is answered by row counts, so
+  // an allowed path would give away another account's fields one character at a
+  // time. Each probe works for the Owner (control) and is refused for a reviewer.
+  const prefix = () => email("owner").slice(0, 6);
+  const probes = () => [
+    `catalogs?draft=true&depth=0&where[lastEditedBy.email][like]=${prefix()}`,
+    `catalogs/count?draft=true&where[lastEditedBy.role][equals]=owner`,
+    `catalogs/versions?depth=0&where[version.lastEditedBy.email][like]=${prefix()}`,
+    `articles?draft=true&depth=0&where[lastEditedBy.email][like]=${prefix()}`,
+    `editorial-receipts?depth=0&where[actor.email][like]=${prefix()}`,
+    `editorial-receipts/count?where[actor.role][equals]=owner`,
+    `editorial-approvals?depth=0&where[approvedBy.email][exists]=true`,
+    `editorial-approvals?depth=0&where[automationUser.enableAPIKey][equals]=true`,
+    `payload-locked-documents?depth=0&where[user.email][like]=${prefix()}`,
+    `users?where[email][like]=${prefix()}`,
+    `users?where[role][equals]=owner`,
+  ];
+
+  it("answers the Owner, so each probe would leak if it were allowed", async () => {
+    const found = await call(
+      `catalogs?draft=true&depth=0&where[lastEditedBy.email][equals]=${email("owner")}`,
+      { headers: ownerBrowser() },
+    );
+    expect(found.status).toBe(200);
+    expect(
+      ((await found.json()) as { totalDocs: number }).totalDocs,
+    ).toBeGreaterThan(0);
+  });
+
+  it("refuses every such filter for a reviewer", async () => {
+    for (const route of probes()) {
+      const response = await call(route, { headers: browser() });
+      expect([route, response.status >= 400]).toEqual([route, true]);
+    }
   });
 });
 
@@ -385,6 +426,20 @@ describe("what a reviewer cannot change", () => {
     expect(draft.title).toBe("Synthetic record");
     expect(draft.revision).toBe(draftRevision);
     expect(draft._status).not.toBe("published");
+  });
+
+  it("creates no media row, whatever the upload says", async () => {
+    // The media hooks check the input before Payload checks access, so a bare
+    // body is refused by them; the create rule itself is unit-tested
+    // (reviewer-access.test.ts). Either way nothing is stored.
+    const before = await count("media");
+    const response = await call("media", {
+      method: "POST",
+      headers: browser(),
+      body: { catalogId: `reviewer-${run}`, alt: "x" },
+    });
+    expect([400, 403]).toContain(response.status);
+    expect(await count("media")).toBe(before);
   });
 
   it("cannot move or drop someone else's lock", async () => {
