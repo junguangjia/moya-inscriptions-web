@@ -2,7 +2,7 @@
 
 > **Retired on 2026-11-29.** The
 > [2026-11-29 Admin MCP consolidation amendment](../../../governance/amendments/2026-11-29-admin-mcp-consolidation.md)
-> (awaiting the Owner's signature) removed the plugin's `artvenn_*` tools and
+> (signed by the Owner on 2026-11-29) removed the plugin's `artvenn_*` tools and
 > the `artvenn-admin` skill these examples were written for, so a key configured
 > this way reaches `admin_whoami` alone. Do not use them. A tool connects
 > through the login door instead: one address and a sign-in, as

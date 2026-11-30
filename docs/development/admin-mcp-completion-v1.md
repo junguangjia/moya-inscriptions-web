@@ -11,8 +11,8 @@
   deployment is a separate Owner approval. Live acceptance is read-only.
 - Withdrawn on 2026-11-29 by
   [`2026-11-29 Admin MCP consolidation`](../governance/amendments/2026-11-29-admin-mcp-consolidation.md),
-  awaiting the Owner's signature: the MCP plugin's five `editorial_*` tools and
-  ten `artvenn_*` tools, with the Development `read-only` and `management`
+  signed by the Owner on 2026-11-29: the MCP plugin's five `editorial_*` tools
+  and ten `artvenn_*` tools, with the Development `read-only` and `management`
   connection presets they served (`operator` is the only preset left, and the
   plugin path admits no connection token), and the transfer door
   `/api/mcp-transfer/*` with the local companion `artvenn-files` and its eight
@@ -180,7 +180,7 @@ them. The
 traces a timeline write by `requestKeyFor(requestId, index, connection id)`, and
 a run would key each target by its own id instead. The exception is item 4 of
 [`2026-11-29 Admin MCP consolidation`](../governance/amendments/2026-11-29-admin-mcp-consolidation.md),
-awaiting the Owner's signature; the row itself is unchanged.
+signed by the Owner on 2026-11-29; the row itself is unchanged.
 
 # Technical design
 
@@ -4128,7 +4128,7 @@ stays for the release and what O5 changed.
 
 Changed on 2026-11-29 by the
 [Admin MCP consolidation amendment](../governance/amendments/2026-11-29-admin-mcp-consolidation.md),
-awaiting the Owner's signature: `operator` is the only profile and the only
+signed by the Owner on 2026-11-29: `operator` is the only profile and the only
 preset, in Development as in Production. The Development `read-only` profile and
 its plugin connection path, the `management` preset, the plugin's `artvenn_*`
 tools, the Development read-only page and `/agent-connections/start` are gone.

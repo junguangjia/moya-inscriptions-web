@@ -573,12 +573,12 @@ handler, POST only and stateless JSON; a present `Origin` must equal the origin
 of `CMS_PUBLIC_URL`. Automation keys still reach the MCP plugin, which no longer
 has the five `editorial_*` tools or the ten `artvenn_*` tools
 ([amendment 2026-11-29](../../docs/governance/amendments/2026-11-29-admin-mcp-consolidation.md),
-awaiting the Owner's signature), so on MCP such a key has only `admin_whoami`;
-editorial batches use the automation REST key and `batch.mjs`. The plugin
-refuses every connection token; those belong to the login door. Those tools'
-permission columns stay in `payload_mcp_api_keys`, unused, until a later release
-drops them, because a release migration runs while the earlier Admin still reads
-them. The key door adds no server setting; the login door's are in
+signed by the Owner on 2026-11-29), so on MCP such a key has only
+`admin_whoami`; editorial batches use the automation REST key and `batch.mjs`.
+The plugin refuses every connection token; those belong to the login door. Those
+tools' permission columns stay in `payload_mcp_api_keys`, unused, until a later
+release drops them, because a release migration runs while the earlier Admin
+still reads them. The key door adds no server setting; the login door's are in
 [Admin MCP login door](#admin-mcp-login-door) below.
 
 The key migration gives every existing key an expiry 30 days after it runs, so
