@@ -1,8 +1,9 @@
 # Owner Amendment — Catalog relations, photo roles, evidence and private objects
 
-- Status: **Draft, not signed.** It takes effect only when the Owner signs it in
-  the `catalog-relations-storage-v1` PR. Until then that PR stays Draft.
-  Production release authority is not part of it.
+- Status: Signed by the Owner on 2026-11-30 (「两个都签」: the signature of this
+  amendment and the acceptance, for now, of the derived filter view's read cost
+  in section 5, item 4, answered together). Production release authority was not
+  given with it.
 - Effective date: at the merge of the `catalog-relations-storage-v1` PR.
 - Authority: the Owner's decisions of 2026-11-29 recorded in Issue #430 (section
   1), the Owner's 「全部推进」 of 2026-11-30 for #429, and the task record Issue
@@ -154,3 +155,8 @@ The rationale for every MODERNIZE is section 1.
    its migrations to sort last). The release must also raise
    `ADMIN_MCP_CONTRACT_VERSION`, because the save-draft input and the
    `admin_get` output change.
+4. The derived `catalog_discovery` view costs more per full read than the
+   hand-entered one: about 170 ms against 33 ms per scan of 10,000 synthetic
+   records on PG16. The Owner accepted this for now on 2026-11-30; storing the
+   derived tokens at publication instead is an allowed follow-up if the cost
+   shows in practice.
