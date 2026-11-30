@@ -32,6 +32,11 @@
 -- release starts with it applied: it never writes created_by 'user' and reads
 -- no new column.
 
+-- release: contraction-ok ADD_CONSTRAINT:community.threads (threads_proposer_labelled;
+-- approved with the 2026-11-29 amendment, section 4: no stored row has created_by
+-- 'user' and earlier code writes operator labels with a NULL proposer_id, so the
+-- previous release keeps writing rows that pass it.)
+
 -- Every lock is taken at once, before any ALTER, never upgraded midway: the
 -- new foreign key needs SHARE ROW EXCLUSIVE on public_users, the new column,
 -- check, index and trigger need threads to themselves.

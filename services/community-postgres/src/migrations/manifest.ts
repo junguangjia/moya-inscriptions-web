@@ -437,6 +437,6 @@ export const requiredCommunityMigrations: readonly RequiredCommunityMigration[] 
       migrationId: "20261129010000",
       filename: "20261129010000_user_proposed_threads.sql",
       checksum:
-        "f102ea4fd6f86816d700ca5e0bfdad98d1d4abfe249141cc0ff3513f3278783d",
+        "be3332d3f3b8b9b51b3931b8274aae3df7607d16e31314f272a22bf764e091fd",
     }),
   ]);
