@@ -7,6 +7,10 @@ import {
   parsePostgresConfig,
   PostgresCatalogQueryAdapter,
 } from "@moya/catalog-postgres";
+import {
+  CATALOG_RELATION_TYPE_NAMES,
+  SYMMETRIC_CATALOG_RELATION_TYPES,
+} from "@moya/contracts/internal/editorial";
 import { catalogIdSchema } from "@moya/contracts/schemas";
 import { MappedStorageUrlResolver } from "@moya/image";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -174,7 +178,26 @@ describe("typed relations", () => {
       pool.query(
         `INSERT INTO catalog_relations (source_id, type, target_id) VALUES (1, 'sister-of', 2)`,
       ),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: "22P02" });
+  });
+
+  it("keeps every symmetric type in canonical order, every directed type free", async () => {
+    for (const type of SYMMETRIC_CATALOG_RELATION_TYPES)
+      await expect(
+        pool.query(
+          `INSERT INTO catalog_relations (source_id, type, target_id) VALUES (2, $1, 1)`,
+          [type],
+        ),
+      ).rejects.toMatchObject({
+        constraint: "catalog_relations_symmetric_order",
+      });
+    for (const type of CATALOG_RELATION_TYPE_NAMES.filter(
+      (name) => !SYMMETRIC_CATALOG_RELATION_TYPES.includes(name),
+    ))
+      await pool.query(
+        `INSERT INTO catalog_relations (source_id, type, target_id) VALUES (2, $1, 1)`,
+        [type],
+      );
   });
 
   it("finds a record's relations from either side through an index", async () => {

@@ -24,6 +24,8 @@ import {
 //   metadata from structured fields where it was not entered by hand.
 // No existing row is rewritten.
 export async function up({ db }: MigrateUpArgs): Promise<void> {
+  // The CHECKs and view replaces take ACCESS EXCLUSIVE locks on live tables.
+  await db.execute(sql`SET LOCAL lock_timeout = '5s'`);
   await db.execute(sql`
    CREATE TYPE "public"."enum_catalogs_contributors_attribution" AS ENUM('traditional');
   CREATE TYPE "public"."enum_catalogs_media_scope" AS ENUM('environment', 'whole', 'detail', 'label', 'other');
@@ -111,6 +113,16 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
 }
 
 export async function down({ db }: MigrateDownArgs): Promise<void> {
+  await db.execute(sql`SET LOCAL lock_timeout = '5s'`);
+  // The same refusal as 20261130_041000's down, made first: this down commits
+  // before that one runs, so a refused rollback must not have dropped anything.
+  await db.execute(sql`
+   DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM "catalogs" WHERE "kind"::text = 'object')
+      OR EXISTS (SELECT 1 FROM "_catalogs_v" WHERE "version_kind"::text = 'object') THEN
+      RAISE EXCEPTION 'CATALOG_OBJECT_KIND_IN_USE';
+    END IF;
+  END $$;`);
   await db.execute(sql.raw(handEnteredCatalogDiscoverySql));
   await db.execute(sql.raw(contributorViewWithoutAttributionSql));
   await db.execute(sql`

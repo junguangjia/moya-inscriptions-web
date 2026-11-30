@@ -8,10 +8,12 @@ import {
 // migration: PostgreSQL cannot use a new enum value in the transaction that
 // adds it, and Payload runs each migration in its own transaction. The next
 // migration adds the CHECK that keeps such a record from ever being published.
+// IF NOT EXISTS: down leaves the value in place, so up must run again after a
+// rollback.
 export async function up({ db }: MigrateUpArgs): Promise<void> {
   await db.execute(sql`
-   ALTER TYPE "public"."enum_catalogs_kind" ADD VALUE 'object';
-  ALTER TYPE "public"."enum__catalogs_v_version_kind" ADD VALUE 'object';`);
+   ALTER TYPE "public"."enum_catalogs_kind" ADD VALUE IF NOT EXISTS 'object';
+  ALTER TYPE "public"."enum__catalogs_v_version_kind" ADD VALUE IF NOT EXISTS 'object';`);
 }
 
 export async function down({ db }: MigrateDownArgs): Promise<void> {

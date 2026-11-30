@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import path from "node:path";
 
 import { sql, type PostgresAdapter } from "@payloadcms/db-postgres";
 import {
@@ -31,9 +32,9 @@ let payload: Payload;
 let owner: TypedUser;
 let automation: TypedUser;
 const reqFor = (user: TypedUser) => createLocalReq({ user }, payload);
+const adapter = () => payload.db as unknown as PostgresAdapter;
 const rowsOf = async (query: ReturnType<typeof sql>) =>
-  (await (payload.db as unknown as PostgresAdapter).drizzle.execute(query))
-    .rows;
+  (await adapter().drizzle.execute(query)).rows;
 
 const create = async (
   name: string,
@@ -360,7 +361,7 @@ describe("catalog-relations collection", () => {
         overrideAccess: false,
         data: { source: a.id, type: "same-site", target: b.id },
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ status: 400, name: "ValidationError" });
     const both = await payload.find({
       collection: "catalog-relations",
       req: await reqFor(owner),
@@ -383,15 +384,117 @@ describe("catalog-relations collection", () => {
         req: await reqFor(automation),
         overrideAccess: false,
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ status: 403 });
     const a = await create("automation-a");
+    const b = await create("automation-b");
     await expect(
       payload.create({
         collection: "catalog-relations",
         req: await reqFor(automation),
         overrideAccess: false,
-        data: { source: a.id, type: "related", target: a.id + 1 },
+        data: { source: a.id, type: "related", target: b.id },
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+type Migration = Record<"up" | "down", (args: unknown) => Promise<void>>;
+const migration = async (name: string) =>
+  (await import(
+    /* @vite-ignore */
+    path.join(adapter().migrationDir, `${name}.ts`)
+  )) as Migration;
+
+/**
+ * The rollback contract of amendment 2026-11-30 §5.2, on the real schema in a
+ * transaction that is always rolled back (CMS files run one at a time).
+ */
+const inRolledBackTransaction = async <T>(
+  work: (tx: PostgresAdapter["drizzle"]) => Promise<T>,
+): Promise<T> => {
+  let result: { value: T } | undefined;
+  await adapter()
+    .drizzle.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
+      result = {
+        value: await work(tx as unknown as PostgresAdapter["drizzle"]),
+      };
+      tx.rollback();
+    })
+    .catch((error: unknown) => {
+      if (result === undefined) throw error;
+    });
+  return result!.value;
+};
+
+describe("migrations down and up (amendment §5.2)", () => {
+  const kind = "20261130_041000_catalog_object_kind";
+  const storage = "20261130_041022_catalog_relations_storage";
+  const state = async (tx: PostgresAdapter["drizzle"]) => {
+    const { rows } = await tx.execute(sql`
+      SELECT
+        to_regclass('catalog_relations') IS NOT NULL AS relations,
+        to_regclass('catalogs_evidence') IS NOT NULL AS evidence,
+        (SELECT relacl::text FROM pg_class WHERE oid = 'catalog_contributors'::regclass) AS contributors_acl,
+        (SELECT relacl::text FROM pg_class WHERE oid = 'catalog_discovery'::regclass) AS discovery_acl,
+        EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_name = 'catalog_contributors' AND column_name = 'attribution') AS attribution_column,
+        EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_name = 'catalogs_contributors' AND column_name = 'attribution') AS attribution_stored,
+        position('jsonb_agg' IN pg_get_viewdef('catalog_discovery'::regclass)) > 0 AS derived_filters,
+        'object' = ANY (enum_range(NULL::enum_catalogs_kind)::text[]) AS object_kind`);
+    return rows[0] as Record<string, unknown>;
+  };
+
+  it("refuses the rollback before dropping anything while an object record exists", async () => {
+    await create("rollback-object", { kind: "object" });
+    const after = await inRolledBackTransaction(async (tx) => {
+      const before = await state(tx);
+      await tx.execute(sql`SAVEPOINT refused`);
+      const refusal = await (await migration(storage)).down({ db: tx }).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await tx.execute(sql`ROLLBACK TO SAVEPOINT refused`);
+      return { before, refusal, now: await state(tx) };
+    });
+    expect(String(after.refusal)).toContain("CATALOG_OBJECT_KIND_IN_USE");
+    expect(after.now).toEqual(after.before);
+  });
+
+  it("runs down and up again, keeping the public views' grants", async () => {
+    const result = await inRolledBackTransaction(async (tx) => {
+      await tx.execute(
+        sql`UPDATE catalogs SET kind = 'inscription' WHERE kind::text = 'object'`,
+      );
+      await tx.execute(
+        sql`UPDATE _catalogs_v SET version_kind = 'inscription' WHERE version_kind::text = 'object'`,
+      );
+      const before = await state(tx);
+      await (await migration(storage)).down({ db: tx });
+      await (await migration(kind)).down({ db: tx });
+      const down = await state(tx);
+      await (await migration(kind)).up({ db: tx });
+      await (await migration(storage)).up({ db: tx });
+      return { before, down, up: await state(tx) };
+    });
+    expect(result.before).toMatchObject({
+      relations: true,
+      evidence: true,
+      attribution_column: true,
+      attribution_stored: true,
+      derived_filters: true,
+      object_kind: true,
+    });
+    expect(result.down).toEqual({
+      ...result.before,
+      relations: false,
+      evidence: false,
+      attribution_stored: false,
+      derived_filters: false,
+      // The view keeps an always-NULL column so its grants survive; the enum
+      // value stays because PostgreSQL cannot drop it.
+    });
+    expect(result.up).toEqual(result.before);
   });
 });
