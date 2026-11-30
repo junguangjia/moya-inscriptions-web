@@ -1,7 +1,11 @@
 # Owner Amendment — a read-only Admin reviewer
 
-- Status: Draft, awaiting the Owner's signature. Not active until signed. On
-  signature, root `AGENTS.md` lists it with the other active amendments.
+- Status: Signed by the Owner on 2026-11-30 (「两个都签」, answering a summary
+  that put this amendment to the Owner together with one other: the signature
+  confirms the decisions of section 1, the implementer decisions of section 6,
+  I8 included, and the delivery of section 7). Production release authority and
+  the first reviewer account were not given with it. Root `AGENTS.md` lists it
+  with the other active amendments.
 - Effective date: at the merge of the `admin-reviewer-role-v1` PR, once signed.
 - Authority: the Owner's decisions of 2026-11-30, quoted in section 1, recorded
   as Issue #441 r1 (`admin-reviewer-role-v1`, item E of #429).
