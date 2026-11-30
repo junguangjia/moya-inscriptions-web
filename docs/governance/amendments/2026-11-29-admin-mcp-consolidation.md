@@ -1,7 +1,9 @@
 # Owner Amendment — Admin MCP consolidation (task B)
 
-- Status: DRAFT, awaiting Owner signature. It takes effect when the Owner signs
-  it and the PR that carries it merges.
+- Status: Signed by the Owner on 2026-11-29 (「可以签」). The signature covers
+  this amendment, including item 2 as changed by the Agent Administration V1
+  retirement PR stacked on it; merges and any release stay separate approvals.
+  It takes effect when the PR that carries it merges.
 - Effective date: at that merge.
 - Authority: the Owner's instructions of 2026-11-29, quoted in section 1,
   recorded on Issue #355 (comment of 2026-11-29) and in Issues #429 and #430.
