@@ -660,6 +660,27 @@ describe("关联词条 of a new work (timeline-posts-v1)", () => {
     expect("timelineEntryId" in contentOf(store.get())).toBe(false);
   });
 
+  it("keeps a new work empty with an entry alone (#390 r2 D2: the start screen's 时间轴)", () => {
+    // Chosen on the start screen before any photo or text: not content, so
+    // the start screen stays, ‹ leaves without asking and nothing is saved.
+    const chosen = createEditorSessionStore(ACCOUNT, { type: "new" });
+    chosen.setTimelineEntry("row-yongping");
+    expect(chosen.get().timelineEntryId).toBe("row-yongping");
+    expect(isEmptyWork(chosen.get())).toBe(true);
+    // Opened on an entry (a deck's 上传新帖子, a 词条卡): empty too.
+    expect(
+      isEmptyWork(
+        createEditorSessionStore(ACCOUNT, {
+          type: "new",
+          timelineEntryId: "row-yongping",
+        }).get(),
+      ),
+    ).toBe(true);
+    // Text makes it a work, entry or not.
+    chosen.setTitle("访碑");
+    expect(isEmptyWork(chosen.get())).toBe(false);
+  });
+
   it("restores the entry from a draft and never puts one on an edit", () => {
     const store = createEditorSessionStore(ACCOUNT, {
       type: "draft",

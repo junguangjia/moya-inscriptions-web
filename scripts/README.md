@@ -2,6 +2,13 @@
 
 跨工作区开发自动化脚本入口。当前没有图片处理、生产数据导入或部署脚本；新增脚本必须明确输入、输出、幂等性与密钥边界。
 
+## Catalog photo intake
+
+`scripts/intake/` is the one review tool for Catalog photo intake: `validate`,
+`review` (a loopback workbench) and `export` over one batch directory. See
+[its README](intake/README.md). `scripts/intake-workbench.test.mjs` runs its
+Python tests on a synthetic batch.
+
 ## Disposable test target
 
 `disposable-test-target.mjs`是纯函数模块：一次性测试库的标记常量、只读探测 SQL、标记 SQL 与断言，不依赖任何包。`test-target.mjs`是命令入口：

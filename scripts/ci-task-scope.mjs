@@ -305,6 +305,13 @@ export function classifyTask(paths, event = "pull_request") {
       /^scripts\/release\/(?:[a-z_]+\.py|README\.md|tests\/[a-z_]+\.py|tests\/fixtures\/[a-z0-9.-]+\.json)$/u.test(
         file,
       ) ||
+      // The Catalog intake workbench: dependency-free Python, a static page,
+      // a schema file and synthetic tests. scripts/intake-workbench.test.mjs
+      // runs those tests in the lightweight job; other file shapes there stay
+      // unmapped.
+      /^scripts\/intake\/(?:[a-z_]+\.py|README\.md|tests\/[a-z_]+\.py|schema\/[a-z0-9.-]+\.json|ui\/[a-z]+\.(?:js|css|html))$/u.test(
+        file,
+      ) ||
       // Local curation owns separate pinned native runtimes and Draft-only
       // acceptance; it does not change CMS/public runtime implementation.
       file.startsWith("scripts/curation/") ||

@@ -316,6 +316,32 @@ describe("product access gate", () => {
     );
   });
 
+  it.each([false, true])(
+    "gates the Thread proposal command like every other write (Production composition: %s)",
+    async (production) => {
+      // contextual-publish-entry-v1 (Issue #390 r2): the gate answers before
+      // the Thread route reads the body or reaches a port.
+      const backend = await start(closedBeta(fixtureUsers.active.id).policy, {
+        production,
+      });
+      const propose = (token?: string) =>
+        backend.get("/v1/community/threads", token, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            requestId: "3f3f3f3f-3f3f-4f3f-8f3f-3f3f3f3f3f3f",
+            title: "内测话题",
+          }),
+        });
+      await expectApiError(await propose(), 401, "UNAUTHENTICATED");
+      await expectApiError(
+        await propose(await backend.session("dev-user-02")),
+        403,
+        "ACCESS_RESTRICTED",
+      );
+    },
+  );
+
   it("serves an approved account normally, including a representative write", async () => {
     const backend = await start(closedBeta(fixtureUsers.active.id).policy);
     const token = await backend.session("dev-user-01");
