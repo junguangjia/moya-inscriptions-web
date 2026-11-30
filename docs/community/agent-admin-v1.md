@@ -10,7 +10,7 @@ and task-owned synthetic Owner QA only. Production composes none of it.
 > `users.agent_principal` column are kept as history, and migrations are
 > unchanged. Recorded in item 2 of the
 > [2026-11-29 Admin MCP consolidation amendment](../governance/amendments/2026-11-29-admin-mcp-consolidation.md)
-> (awaiting the Owner's signature), which also removed the plugin's ten
+> (signed by the Owner on 2026-11-29), which also removed the plugin's ten
 > `artvenn_*` tools, the `artvenn-admin` skill and the `read-only` and
 > `management` connection presets. The rest of this record describes the design
 > as it was built; the files it names no longer exist.

@@ -49,7 +49,7 @@ API 只读身份与 COS 权限分别保持最小范围。
 
 官方 MCP 路由为 `/api/mcp`。Admin MCP 只有一套界面：原生 `admin_*`
 工具，经登录门的 AI 连接或 `ai_operator`
-key 使用（修订 2026-11-29，待 Owner 签署）。MCP 插件原有的五个 `editorial_*`
+key 使用（修订 2026-11-29，Owner 已签署）。MCP 插件原有的五个 `editorial_*`
 工具已移除；读用 `admin_find`、`admin_get`、`admin_read`，写用
 `admin_execute`（如
 `editorial.save-draft`、`editorial.publish-approved`），`admin_actions`
