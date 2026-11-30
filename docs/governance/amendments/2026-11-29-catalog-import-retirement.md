@@ -1,7 +1,8 @@
 # Owner Amendment — Retirement of the catalog-import protocol
 
-- Status: Awaiting Owner signature. It takes effect when the Owner signs it and
-  the `catalog-import-retirement-v1` PR merges.
+- Status: Signed by the Owner on 2026-11-29 (「可以签」). The signature covers
+  this amendment only; the merge of the `catalog-import-retirement-v1` PR and
+  any release stay separate approvals. It takes effect when that PR merges.
 - Effective date: at that merge.
 - Authority: the Owner's instruction of 2026-11-29, quoted in section 1 and
   recorded as Issue #426 r1 (`catalog-import-retirement-v1`).
