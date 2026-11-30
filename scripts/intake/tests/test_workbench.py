@@ -96,8 +96,15 @@ class WorkbenchTests(unittest.TestCase):
         for path in ('/api/data', '/api/export', '/app.js', '/photo/1', '/thumb/1'):
             status, body = self.client.json('GET', path, cookie=False)
             self.assertEqual((status, body['error']), (403, 'LOCAL_SESSION_REQUIRED'), path)
-        status, body = self.client.json('GET', '/api/data', headers={'Cookie': 'artvenn_intake=wrong'}, cookie=False)
+        name = self.client.cookie.split('=')[0]
+        self.assertEqual(name, 'artvenn_intake_%d' % self.client.port)
+        status, body = self.client.json('GET', '/api/data', headers={'Cookie': name + '=wrong'}, cookie=False)
         self.assertEqual(status, 403)
+        other = self.start()
+        self.assertNotEqual(other.cookie.split('=')[0], name)
+        both = self.client.cookie + '; ' + other.cookie
+        self.assertEqual(self.client.json('GET', '/api/data', headers={'Cookie': both}, cookie=False)[0], 200)
+        self.assertEqual(other.json('GET', '/api/data', headers={'Cookie': both}, cookie=False)[0], 200)
 
     def test_a_foreign_host_name_is_refused(self):
         for host in ('example.invalid', 'example.invalid:%d' % self.client.port, '127.0.0.1:1'):
@@ -181,7 +188,8 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(objects['STELE-A']['review']['reviewed'], True)
         self.assertEqual(objects['SITE']['title'], '虚构碑林（合并）')
         self.assertEqual([m['index'] for m in objects['SITE']['photos']], [1, 7])
-        self.assertEqual(objects['SITE']['review']['mergedFrom'], ['STELE-B', 'SITE'])
+        self.assertEqual(objects['SITE']['review']['mergedFrom'], ['STELE-B'])
+        self.assertEqual(objects['STELE-A']['review']['mergedFrom'], [])
         self.assertEqual(objects['user:split-1']['photos'], [{'index': 5, 'scope': 'label'}])
         self.assertEqual(objects['RUBBING-A']['review']['notes'], [{'id': 'note_0000001', 'photoIndex': 4, 'text': '名称待核'}])
         self.assertIn({'from': 'user:split-1', 'type': 'same-text-different-carrier', 'to': 'STELE-A', 'note': ''}, exported['relations'])
@@ -255,6 +263,17 @@ class WorkbenchTests(unittest.TestCase):
         (self.batch / 'manifest.json').write_text(json.dumps(value, ensure_ascii=False))
         status, answer = self.client.json('GET', '/api/data')
         self.assertEqual((status, answer['error']), (409, 'MANIFEST_INVALID'))
+
+    def test_a_relation_to_an_object_the_manifest_dropped_is_not_exported(self):
+        self.commit([{'type': 'relate', 'fromKey': 'STELE-A', 'toKey': 'STELE-B', 'relationType': 'same-site'}])
+        value = fixture.manifest()
+        value['objects'] = [obj for obj in value['objects'] if obj['key'] != 'STELE-B']
+        (self.batch / 'manifest.json').write_text(json.dumps(value, ensure_ascii=False) + '  ')
+        _, exported = self.client.json('GET', '/api/export')
+        keys = {obj['key'] for obj in exported['objects']}
+        self.assertNotIn('STELE-B', keys)
+        self.assertTrue(all(r['from'] in keys and r['to'] in keys for r in exported['relations']), exported['relations'])
+        self.assertTrue(exported['review']['manifestChangedSinceLastSave'])
 
     def test_an_oversized_or_broken_body_is_refused(self):
         response, raw = self.client.call('POST', '/api/grouping/commit', headers={

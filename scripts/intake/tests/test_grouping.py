@@ -201,8 +201,9 @@ class GroupingTests(unittest.TestCase):
         self.assertEqual(self.mapped(first)["A"]["related"], [{"objectKey": "C", "type": "rubbing-of", "note": "拓自此石"}])
         with self.assertRaisesRegex(grouping.GroupingError, "GROUPING_RELATION_EXISTS"):
             self.commit(self.payload([{"type": "relate", "fromKey": "A", "toKey": "C", "relationType": "rubbing-of"}], "request_0002"))
-        # A directed relation may also hold the other way round; a symmetric one may not be listed twice.
-        self.commit(self.payload([{"type": "relate", "fromKey": "C", "toKey": "A", "relationType": "rubbing-of"}], "request_0003"))
+        # The same type never holds in both directions, directed or symmetric.
+        with self.assertRaisesRegex(grouping.GroupingError, "GROUPING_RELATION_EXISTS"):
+            self.commit(self.payload([{"type": "relate", "fromKey": "C", "toKey": "A", "relationType": "rubbing-of"}], "request_0003"))
         self.commit(self.payload([{"type": "relate", "fromKey": "A", "toKey": "B", "relationType": "same-site"}], "request_0004"))
         with self.assertRaisesRegex(grouping.GroupingError, "GROUPING_RELATION_EXISTS"):
             self.commit(self.payload([{"type": "relate", "fromKey": "B", "toKey": "A", "relationType": "same-site"}], "request_0005"))
@@ -223,6 +224,28 @@ class GroupingTests(unittest.TestCase):
         self.assertEqual(merged["A"]["related"], [{"objectKey": "C", "type": "related", "note": ""}])
         self.assertEqual(merged["C"]["related"], [{"objectKey": "A", "type": "rubbing-of", "note": ""}])
 
+    def test_merge_keeps_a_symmetric_relation_from_one_side_only(self):
+        self.base.append(group("D", [4]))
+        self.commit(self.payload([{"type": "relate", "fromKey": "A", "toKey": "C", "relationType": "same-site"},
+                                  {"type": "relate", "fromKey": "C", "toKey": "D", "relationType": "same-site"}]))
+        merged = self.mapped(self.commit(self.payload([{"type": "merge", "groupKeys": ["A", "D"], "targetKey": "A"}], "request_0002")))
+        links = [(key, link["objectKey"]) for key, g in merged.items() for link in g["related"] if link["type"] == "same-site"]
+        self.assertEqual(len(links), 1)
+        self.assertEqual(set(links[0]), {"A", "C"})
+
+    def test_merge_lets_the_kept_group_speak_for_a_shared_photo(self):
+        self.commit(self.payload([{"type": "role", "groupKey": "A", "photoIndices": [2], "scope": "environment"},
+                                  {"type": "role", "groupKey": "B", "photoIndices": [2], "scope": "detail", "parts": ["碑阴"]}]))
+        merged = self.mapped(self.commit(self.payload([{"type": "merge", "groupKeys": ["A", "B"], "targetKey": "B"}], "request_0002")))
+        self.assertEqual(merged["B"]["photoRoles"]["2"], {"scope": "detail", "parts": ["碑阴"]})
+        self.assertEqual(merged["B"]["mergedFrom"], ["A"])
+
+    def test_the_tray_cannot_be_merged(self):
+        self.commit(self.payload([{"type": "unassign", "selections": [{"groupKey": "A", "photoIndices": [1]}]}]))
+        for target in ("C", grouping.UNASSIGNED):
+            with self.assertRaisesRegex(grouping.GroupingError, "GROUPING_MERGE_SCOPE_INVALID"):
+                self.commit(self.payload([{"type": "merge", "groupKeys": ["C", grouping.UNASSIGNED], "targetKey": target}], "request_0002"))
+
     def test_review_mark_is_cleared_when_the_photos_change(self):
         marked = self.commit(self.payload([{"type": "review", "groupKey": "C", "reviewed": True}]))
         self.assertTrue(self.mapped(marked)["C"]["reviewed"])
@@ -238,6 +261,7 @@ class GroupingTests(unittest.TestCase):
         for operation in ({"type": "note", "groupKey": "A", "noteId": "note_0000001", "text": "同一编号"},
                           {"type": "note", "groupKey": "A", "noteId": "note_0000002", "photoIndex": 4, "text": "不在本组的照片"},
                           {"type": "note", "groupKey": "A", "noteId": "note_0000003", "text": "   "},
+                          {"type": "note", "groupKey": "A", "noteId": "note_0000004", "photoIndex": True, "text": "编号不是数字"},
                           {"type": "unnote", "groupKey": "A", "noteId": "note_absent"}):
             with self.assertRaises(grouping.GroupingError):
                 self.commit(self.payload([operation], "request_0002"))

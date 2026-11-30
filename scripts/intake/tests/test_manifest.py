@@ -84,6 +84,13 @@ class ValidateTests(unittest.TestCase):
         self.value['objects'][0]['key'] = 'user:mine'
         self.refused('not start with "user:"')
 
+    def test_a_candidate_must_be_an_image_inside_the_batch(self):
+        for path in ('manifest.json', '../candidates/a.jpg', '/tmp/a.jpg'):
+            self.value['photos'][0]['candidate'] = {'path': path, 'bytes': 10}
+            self.refused('candidate needs a relative image path')
+        self.value['photos'][0]['candidate'] = {'path': 'candidates/a.jpg', 'bytes': 10}
+        self.assertEqual(self.problems(), [])
+
     def test_certainty_and_rotation_values(self):
         self.value['objects'][0]['certainty'] = 'sure'
         self.refused('certainty must be one of')

@@ -113,9 +113,33 @@ def _locked(state_root):
         os.close(fd)
 
 
+def _clean_relations(groups):
+    """Typed relations stay consistent across the whole graph: none points at a group that is gone or at its own
+    group, none is listed twice, and a symmetric one is kept from one side only."""
+    pairs = set()
+    for key, group in groups.items():
+        kept, seen = [], set()
+        for link in group.get("related", []):
+            if isinstance(link, dict) and link.get("type"):
+                other, kind = link.get("objectKey"), link["type"]
+                if other not in groups or other == key or (other, kind) in seen:
+                    continue
+                symmetric = manifest_format.RELATIONS.get(kind, {}).get("symmetric")
+                pair = (kind, tuple(sorted((key, other))))
+                if symmetric and pair in pairs:
+                    continue
+                seen.add((other, kind))
+                pairs.add(pair)
+            kept.append(link)
+        if kept != group.get("related", []):
+            group["related"] = kept
+
+
 def _project(base, state, photo_ids):
     groups = {k: copy.deepcopy(g) for k, g in base.items() if k not in state["removed"]}
     groups.update(copy.deepcopy(state['overrides']))
+    # A correction saved earlier may name an object the manifest no longer has.
+    _clean_relations(groups)
     # A photo the manifest gained after an older correction must not disappear behind that correction.
     # The same holds for a photo that no object of the manifest names: it waits in the tray, never out of sight.
     missing = set(photo_ids) - {i for g in groups.values() for i in g["indices"]}
@@ -247,6 +271,7 @@ def _repair_references(groups, aliases=None, removed=()):
             children = groups[group["parent"]]["children"]
             if key not in children:
                 children.append(key)
+    _clean_relations(groups)
 
 
 def _group(operation, groups, name="groupKey"):
@@ -305,9 +330,9 @@ def _relate(operation, groups):
     if kind not in manifest_format.RELATIONS or source["key"] == target["key"] or UNASSIGNED in (source["key"], target["key"]):
         raise GroupingError("GROUPING_RELATION_INVALID")
     note = _note_text(operation.get("note", ""), 2000)
-    exists = any(_same_relation(link, kind, target["key"]) for link in source.get("related", []))
-    if manifest_format.RELATIONS[kind]["symmetric"]:
-        exists = exists or any(_same_relation(link, kind, source["key"]) for link in target.get("related", []))
+    # The same type never holds in both directions: a symmetric one is one fact, a directed one cannot be both.
+    exists = any(_same_relation(link, kind, target["key"]) for link in source.get("related", [])) \
+        or any(_same_relation(link, kind, source["key"]) for link in target.get("related", []))
     if exists:
         raise GroupingError("GROUPING_RELATION_EXISTS")
     source["related"] = list(source.get("related", [])) + [{"objectKey": target["key"], "type": kind, "note": note}]
@@ -344,7 +369,7 @@ def _note(operation, groups):
     index = operation.get("photoIndex")
     if not text or not isinstance(note_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", note_id) \
             or any(n.get("id") == note_id for g in groups.values() for n in g.get("notes", [])) \
-            or (index is not None and index not in group["indices"]):
+            or (index is not None and (type(index) is not int or index not in group["indices"])):
         raise GroupingError("GROUPING_NOTE_INVALID")
     group["notes"] = list(group.get("notes", [])) + [{"id": note_id, "photoIndex": index, "text": text}]
     return {"type": "note", "targetKey": group["key"], "targetTitle": group["title"], "photoCount": 1 if index else 0}
@@ -414,18 +439,23 @@ def _operations(before, operations, photo_ids):
             keys, target_key = operation.get("groupKeys"), operation.get("targetKey")
             if not isinstance(keys, list) or any(not isinstance(k, str) for k in keys) or len(set(keys)) < 2 or any(k not in groups for k in keys) or not isinstance(target_key, str) or target_key not in keys:
                 raise GroupingError("GROUPING_MERGE_SCOPE_INVALID")
+            if UNASSIGNED in keys:
+                raise GroupingError("GROUPING_MERGE_SCOPE_INVALID")
             keys = _unique(keys)
             target = groups[target_key]
             source_records = [_evidence_copy(groups[k]) for k in keys]
             target["indices"] = _unique(target["indices"] + [i for k in keys for i in groups[k]["indices"]])
             target["priorGroupingEvidence"] = _unique(target.get("priorGroupingEvidence", []) + source_records)
             target["related"] = _unique([ref for k in keys for ref in groups[k].get("related", [])])
+            # The group that is kept speaks first for a photo both groups hold.
             roles = {}
-            for k in keys:
+            for k in [target_key] + [k for k in keys if k != target_key]:
                 for index, role in groups[k].get("photoRoles", {}).items():
                     roles.setdefault(index, copy.deepcopy(role))
             target["photoRoles"] = roles
             target["notes"] = _unique([note for k in keys for note in groups[k].get("notes", [])])
+            target["mergedFrom"] = _unique(target.get("mergedFrom", []) + [m for k in keys if k != target_key
+                                                                           for m in [k] + groups[k].get("mergedFrom", [])])
             if operation.get("title") is not None:
                 target["title"] = _title(operation["title"])
             target["unknown"] = _unique(target.get("unknown", []) + ["本组合并前的各组资料仍保留；名称、作者、年代等字段应按照片重新核对，未自动合并为共同事实。"])

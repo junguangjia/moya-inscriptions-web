@@ -162,8 +162,9 @@ def validate(manifest):
         candidate = photo.get('candidate')
         if candidate is not None and (
                 not isinstance(candidate, dict) or set(candidate) - _CANDIDATE_KEYS or not _relative(candidate.get('path'))
+                or pathlib.PurePosixPath(candidate['path']).suffix.lower() not in STILL_SUFFIXES
                 or not _whole(candidate.get('bytes'), 1)):
-            add('%s: candidate needs a relative path and bytes' % where)
+            add('%s: candidate needs a relative image path and bytes' % where)
     for photo in photos:
         if not isinstance(photo, dict):
             continue
@@ -391,7 +392,7 @@ def from_groups(manifest, groups):
             'review': {
                 'reviewed': bool(group.get('reviewed')), 'adjusted': bool(group.get('ownerAdjusted')),
                 'unassigned': bool(group.get('isUnassigned')), 'notes': group.get('notes', []),
-                'mergedFrom': [item.get('key') for item in group.get('priorGroupingEvidence', []) if item.get('key')],
+                'mergedFrom': list(group.get('mergedFrom', [])),
             },
         }
         if group.get('catalogKind'):

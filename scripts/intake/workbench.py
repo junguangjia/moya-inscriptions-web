@@ -7,6 +7,7 @@ import json
 import pathlib
 import re
 import secrets
+import sys
 import threading
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,7 +21,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 UI = HERE / 'ui'
 STATIC = {'/app.js': 'text/javascript; charset=utf-8', '/grouping.js': 'text/javascript; charset=utf-8',
           '/style.css': 'text/css; charset=utf-8', '/grouping.css': 'text/css; charset=utf-8'}
-COOKIE = 'artvenn_intake'
+# One cookie per port, so two batches open at once do not sign each other out.
+COOKIE = 'artvenn_intake_%d'
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
        "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 WRITES = {'/api/grouping/preview': grouping.preview, '/api/grouping/commit': grouping.commit,
@@ -147,7 +149,8 @@ def handler_for(batch, token):
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(body)))
             if cookie:
-                self.send_header('Set-Cookie', '%s=%s; HttpOnly; SameSite=Strict; Path=/' % (COOKIE, token))
+                self.send_header('Set-Cookie', '%s=%s; HttpOnly; SameSite=Strict; Path=/'
+                                 % (COOKIE % self.server.server_port, token))
                 self.send_header('Content-Security-Policy', CSP)
             self.end_headers()
             self.wfile.write(body)
@@ -163,7 +166,8 @@ def handler_for(batch, token):
         def _session(self):
             try:
                 cookie = SimpleCookie(self.headers.get('Cookie', ''))
-                return COOKIE in cookie and secrets.compare_digest(cookie[COOKIE].value, token)
+                name = COOKIE % self.server.server_port
+                return name in cookie and secrets.compare_digest(cookie[name].value, token)
             except Exception:
                 return False
 
@@ -249,11 +253,19 @@ def handler_for(batch, token):
     return Handler
 
 
+class LoopbackServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        # A browser that drops a connection is not an error worth a traceback.
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            super().handle_error(request, client_address)
+
+
 def serve(batch_dir, port=0, read_only=False, render=None):
     """A server bound to loopback for one batch. The caller runs `serve_forever()` and closes it."""
     batch = Batch(batch_dir, read_only=read_only, render=render)
     token = secrets.token_urlsafe(32)
-    server = ThreadingHTTPServer(('127.0.0.1', port), handler_for(batch, token))
-    server.daemon_threads = True
+    server = LoopbackServer(('127.0.0.1', port), handler_for(batch, token))
     server.batch = batch
     return server

@@ -57,7 +57,7 @@ test("the workbench is one tool: no network client, no upload and no second page
     );
   }
   const server = readFileSync(path.join(root, "workbench.py"), "utf8");
-  assert.match(server, /ThreadingHTTPServer\(\('127\.0\.0\.1', port\)/u);
+  assert.match(server, /LoopbackServer\(\('127\.0\.0\.1', port\)/u);
   assert.deepEqual(readdirSync(path.join(root, "ui")).sort(), [
     "app.js",
     "grouping.css",
