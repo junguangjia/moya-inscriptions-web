@@ -499,17 +499,26 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
         : null;
     }
     if (target.type === "thread") {
+      // contextual-publish-entry-v1: a member's Thread names its proposer as
+      // the affected user while the account is active, so warn, restrict and
+      // suspend apply as for Works. The snapshot never carries the proposer,
+      // and no block check runs: no public surface names a proposer, so a
+      // refusal must not reveal one.
       const t = (
-        await db.query<{ title: string; description: string }>(
-          "SELECT title,description FROM community.threads WHERE id=$1 AND hidden_at IS NULL FOR SHARE",
+        await db.query<{
+          title: string;
+          description: string;
+          proposer_id: string | null;
+        }>(
+          "SELECT t.title,t.description,CASE WHEN pu.status='active' THEN t.proposer_id END AS proposer_id FROM community.threads t LEFT JOIN community.public_users pu ON pu.id=t.proposer_id WHERE t.id=$1 AND t.hidden_at IS NULL FOR SHARE OF t",
           [id],
         )
       ).rows[0];
       return t
         ? {
             canonicalPath: `/?topic=${encodeURIComponent(id)}`,
-            affectedUserId: null,
-            snapshot: t,
+            affectedUserId: t.proposer_id,
+            snapshot: { title: t.title, description: t.description },
           }
         : null;
     }

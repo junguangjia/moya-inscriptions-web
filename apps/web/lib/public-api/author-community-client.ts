@@ -45,6 +45,24 @@ import {
 } from "@moya/contracts/schemas";
 /** The most gallery entries one card carries (`ContentCard.gallery`). */
 export { CARD_GALLERY_MAXIMUM } from "@moya/contracts/schemas";
+/**
+ * contextual-publish-entry-v1 (#390 r2): the shared Thread proposal text rule,
+ * so the 提出话题 composer checks text the way the contract does (UTF-16
+ * units, the same refused characters) before it sends. The Backend checks it
+ * again.
+ */
+export {
+  THREAD_DESCRIPTION_MAXIMUM,
+  THREAD_TITLE_MAXIMUM,
+  checkProposedThreadText,
+  proposedThreadDescriptionRule,
+  proposedThreadTitleRule,
+} from "@moya/contracts/schemas";
+export type {
+  ProposedThreadTextCheck,
+  ProposedThreadTextIssue,
+  ProposedThreadTextRule,
+} from "@moya/contracts/schemas";
 import type {
   ArticleListQuery,
   ContentIdentity,
@@ -52,6 +70,7 @@ import type {
   DiscussionTarget,
   MentionReference,
   CommentImageInput,
+  ProposeThreadCommand,
 } from "@moya/contracts";
 import { linkAbortSignals } from "../platform/abort-signals";
 interface Parser<T> {
@@ -451,6 +470,16 @@ export const authorClient = {
           body: {},
         },
       ),
+    /**
+     * contextual-publish-entry-v1 (#390 r2): the confirmed account proposes a
+     * Thread. Idempotent per requestId: re-sending the same command after a
+     * lost answer confirms the same Thread.
+     */
+    propose: (command: ProposeThreadCommand) =>
+      request("threads", threadSummarySchema, {
+        method: "POST",
+        body: command,
+      }),
   },
   // content-community-completion-v1: anonymous published editorial reads.
   editorial: {

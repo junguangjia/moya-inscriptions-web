@@ -127,6 +127,16 @@ Use the existing finite repair limits without an unbounded chase-main/retest
 loop. Missing or blocked checks and unresolved integration findings remain
 pending, not merge-ready.
 
+## Catalog photo intake uses one review tool
+
+Catalog photo intake has one review tool,
+[`scripts/intake/`](../../scripts/intake/README.md). An intake round produces a
+`manifest.json` that passes `python3 scripts/intake/intake.py validate <batch>`;
+the Owner reviews it with `python3 scripts/intake/intake.py review <batch>`. Do
+not build another review page, spreadsheet, archive or one-off review script for
+a round. A new need is a change to that tool and its tests, made once for every
+later round. Batch directories and photos stay outside the repository.
+
 ## Use the applicable local entry
 
 Run these commands from the task worktree root, replacing `<private-output>`

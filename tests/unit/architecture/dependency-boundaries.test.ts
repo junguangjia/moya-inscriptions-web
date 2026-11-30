@@ -547,6 +547,47 @@ describe("frontend and browser boundaries", () => {
       ).toBeGreaterThan(0);
   });
 
+  // contextual-publish-entry-v1 (#390 r2): the 提出话题 hook reaches the
+  // client and the shared text rule through the plain thread-data boundary.
+  it("admits the Thread proposal DTOs while keeping the operator command and private imports out", () => {
+    const file = path.join(
+      repositoryRoot,
+      "apps/web/features/threads/use-thread-proposal.ts",
+    );
+    const source = `
+      "use client";
+      import { authorClient, checkProposedThreadText } from "./thread-data";
+      import type {
+        ProposeThreadCommand,
+        ThreadProposalFailureCode,
+        ThreadSummary,
+      } from "@moya/contracts";
+    `;
+    expect(clientBoundaryViolations(file, source)).toEqual([]);
+    expect(
+      clientBoundaryViolations(
+        file,
+        '"use client";\nimport type { CreateThreadCommand } from "@moya/contracts";',
+      ),
+    ).toContain("CreateThreadCommand is not an approved public DTO type");
+    expect(
+      clientBoundaryViolations(
+        file,
+        '"use client";\nimport { authorClient } from "../../lib/public-api/author-community-client";',
+      ),
+    ).toContain(
+      "../../lib/public-api/author-community-client is server/runtime-only",
+    );
+    for (const bad of [
+      'import { checkProposedThreadText } from "@moya/contracts/schemas";',
+      'import { createThreadCommandSchema } from "@moya/contracts/internal/community-operator";',
+      'import { ProposeThreadCommand } from "@moya/contracts";',
+    ])
+      expect(
+        clientBoundaryViolations(file, '"use client";\n' + bad).length,
+      ).toBeGreaterThan(0);
+  });
+
   it("rejects internal contract types in Client Components", () => {
     const file = path.join(repositoryRoot, "apps", "web", "example.tsx");
     const source = `"use client";\nimport type { CatalogRecord } from "@moya/contracts";`;

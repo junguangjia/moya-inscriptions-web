@@ -300,9 +300,12 @@ GRANT UPDATE (generation,completed_generation,attempts,run_after,lease_owner,lea
 GRANT UPDATE (revision) ON community.notification_recipient_versions TO :"app_role";
 GRANT UPDATE (read_through) ON community.notification_groups TO :"app_role";
 -- content-community-completion-v1 (track C): Threads over Works. The App role
--- reads Threads, associates a Work in the submission transaction, keeps the
--- per-user observed marker, and applies the Owner's operator commands (which
--- run through the same Backend role). Nothing here deletes.
+-- reads Threads, inserts a Thread an operator creates or a signed-in member
+-- proposes (contextual-publish-entry-v1: proposer_id set, created_by 'user'),
+-- associates a Work in the submission transaction, keeps the per-user observed
+-- marker, and applies the Owner's operator commands (which run through the
+-- same Backend role). proposer_id is not in the UPDATE list, so a proposer is
+-- never rewritten. Nothing here deletes.
 GRANT SELECT, INSERT ON TABLE community.threads TO :"app_role";
 GRANT UPDATE (title, description, tags, status, hidden_at, position, version, updated_at)
 ON TABLE community.threads TO :"app_role";

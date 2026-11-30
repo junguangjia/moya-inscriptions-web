@@ -738,9 +738,9 @@ authorCommunityPaths["/v1/community/editorial/collections/{collectionId}"] = {
   ),
 };
 
-// content-community-completion-v1: Threads over Works (Development only).
+// content-community-completion-v1: Threads over Works.
 const threadDescription =
-  "Threads over Works, Development only; absent in Production. A Thread post is a Work published through the publishing submission with threadId. Lists are ranked at a server anchor instant (heat = Σ weight·2^(-age_days/7); work 1, comment/reply 2, active like 1; ties by latest activity then id) and only count publicly eligible activity; pass the returned anchor back for later pages. `unread` is null for anonymous readers. Responses are private, no-store.";
+  "Threads over Works. A Thread post is a Work published through the publishing submission with threadId. Lists are ranked at a server anchor instant (heat = Σ weight·2^(-age_days/7); work 1, comment/reply 2, active like 1; ties by latest activity then id) and only count publicly eligible activity; pass the returned anchor back for later pages. `unread` is null for anonymous readers. Responses are private, no-store.";
 const threadOperation = (
   name: string,
   path: string,
@@ -770,6 +770,41 @@ const threadOperation = (
     "503": failure("Service unavailable"),
   },
 });
+// contextual-publish-entry-v1 (Issue #390 r2): a member proposes a Thread.
+const proposeThreadOperation = {
+  operationId: "proposeThread",
+  description:
+    "Proposes a Thread as the session account, which is always the proposer (never a body field). The title is 1-120 UTF-16 code units on one line and the description 0-2,000, both after CRLF and CR become LF and outer whitespace is trimmed; NUL, lone surrogates, control characters other than the description's line breaks, the zero width space, direction marks, bidi controls and the line and paragraph separators are refused. Operator fields (tags, position, status, hidden) are refused. The Thread is public at once: open, at position 0, without tags, ranked by the existing heat rule with no boost; no public read names its proposer. There is no frequency limit. Idempotent per account and requestId: the same text answers the same Thread with 201, also once an operator has hidden it; other text answers 409. An operator withdraws a Thread by hiding it and may restore it; a report decision may also hide it, and only that case reverses it. Responses are private, no-store.",
+  security: [{ session: [] }],
+  parameters: [
+    {
+      name: "x-author-account",
+      in: "header",
+      required: false,
+      schema: { type: "string" },
+    },
+  ],
+  requestBody: {
+    required: true,
+    content: {
+      "application/json": { schema: reference("ProposeThreadCommand") },
+    },
+  },
+  responses: {
+    "201": response("ThreadSummary"),
+    "400": failure("Unexpected query parameters"),
+    "401": failure(
+      "A valid session is required, and x-author-account, when sent, must name its account",
+    ),
+    "403": failure("Product access restricted in closed beta"),
+    "404": failure("The session account is not active"),
+    "409": failure("Request identity reused with different content"),
+    "422": failure(
+      "Refused: thread_text_invalid (the title or the description breaks the text rule) or thread_proposal_restricted (the account's comments are restricted). Any other unusable body (not JSON, another content type, over the size bound, a bad requestId or an operator field) answers the generic INVALID_INPUT message",
+    ),
+    "503": failure("Service unavailable"),
+  },
+};
 authorCommunityPaths["/v1/community/threads"] = {
   get: threadOperation("listThreads", "/v1/community/threads", "ThreadPage", [
     {
@@ -788,6 +823,7 @@ authorCommunityPaths["/v1/community/threads"] = {
       schema: { type: "string", format: "date-time" },
     },
   ]),
+  post: proposeThreadOperation,
 };
 authorCommunityPaths["/v1/community/threads/{threadId}"] = {
   get: threadOperation(

@@ -301,6 +301,20 @@ describe("task routing follows the complete changed-path set", () => {
       ],
       {},
     ],
+    [
+      [
+        "scripts/intake/intake.py",
+        "scripts/intake/workbench.py",
+        "scripts/intake/README.md",
+        "scripts/intake/tests/test_manifest.py",
+        "scripts/intake/schema/manifest-v1.schema.json",
+        "scripts/intake/ui/app.js",
+        "scripts/intake/ui/style.css",
+        "scripts/intake/ui/index.html",
+        "scripts/intake-workbench.test.mjs",
+      ],
+      {},
+    ],
     [["turbo.json"], { web: true, cms: true, scope: "smoke" }],
     [["scripts/confidentiality-scan.mjs"], { web: true, scope: "smoke" }],
     [

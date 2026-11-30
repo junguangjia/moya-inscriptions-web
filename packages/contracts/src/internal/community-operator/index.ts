@@ -288,12 +288,15 @@ export {
   operatorThreadPageSchema,
   operatorThreadSchema,
   operatorThreadsQuerySchema,
+  // contextual-publish-entry-v1 (Issue #390 r2): the proposer of a member's Thread.
+  threadProposerSchema,
   updateThreadCommandSchema,
 } from "./content-schemas.js";
 export type {
   CreateThreadCommand,
   OperatorThread,
   OperatorThreadPage,
+  OperatorThreadProposer,
   UpdateThreadCommand,
 } from "./content-schemas.js";
 // home-timeline-v1 (Issue #384 r3): operator-managed timeline rows.

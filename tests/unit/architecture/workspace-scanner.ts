@@ -1120,6 +1120,10 @@ const allowedClientContractTypes = new Set([
   "DiscussionTarget",
   "ThreadId",
   "ThreadListQuery",
+  // contextual-publish-entry-v1 (#390 r2): a member's Thread proposal and its
+  // refusal codes. The operator's CreateThreadCommand stays unlisted.
+  "ProposeThreadCommand",
+  "ThreadProposalFailureCode",
   "ThreadPage",
   "ThreadReadResult",
   "ThreadStatus",

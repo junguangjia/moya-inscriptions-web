@@ -1,0 +1,322 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "artvenn-intake-manifest-v1",
+  "title": "Catalog photo intake manifest, version 1",
+  "description": "One batch of photos as the intake agent organized it. `python3 scripts/intake/intake.py validate <batch>` is the authority; it also checks references, cycles and the files on disk, which a schema cannot.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "batch", "photos", "objects"],
+  "properties": {
+    "format": {
+      "const": "artvenn-intake-manifest"
+    },
+    "version": {
+      "const": 1
+    },
+    "batch": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "title", "sourceRoot"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[^\\s/\\\\]{1,120}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "sourceRoot": {
+          "type": "string",
+          "description": "Directory of the source photos: absolute, or relative to the batch directory."
+        }
+      }
+    },
+    "photos": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/photo"
+      }
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/object"
+      }
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relation"
+      }
+    }
+  },
+  "$defs": {
+    "scope": {
+      "description": "拍摄范围: environment = 环境; whole = 整体; detail = 局部; label = 展签或说明牌; other = 其他",
+      "enum": ["detail", "environment", "label", "other", "whole"]
+    },
+    "certainty": {
+      "description": "Local review tier, never uploaded: confirmed = 身份已确定; probable = 大概确定 · 有候选; partial = 部分信息已定 · 尚有缺项; unknown = 具体身份未定",
+      "enum": ["confirmed", "partial", "probable", "unknown"]
+    },
+    "relationType": {
+      "description": "same-text-different-carrier = 同文异载体; rubbing-of = 是…的拓本; copy-of = 是…的摹刻或翻刻; part-of-same-work = 同一件的不同部分; same-site = 同处; related = 相关",
+      "enum": [
+        "copy-of",
+        "part-of-same-work",
+        "related",
+        "rubbing-of",
+        "same-site",
+        "same-text-different-carrier"
+      ]
+    },
+    "photo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "sha256", "path", "bytes"],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Unique within the batch; shown as #index."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Content hash of the source file."
+        },
+        "path": {
+          "type": "string",
+          "description": "Relative to batch.sourceRoot."
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "capturedAt": {
+          "type": ["string", "null"],
+          "description": "Local capture time, YYYY-MM-DDTHH:MM:SS."
+        },
+        "camera": {
+          "type": "string"
+        },
+        "lens": {
+          "type": "string"
+        },
+        "rotation": {
+          "enum": [0, 90, 180, 270],
+          "description": "Clockwise turn to apply after the EXIF orientation."
+        },
+        "duplicateOf": {
+          "type": ["integer", "null"],
+          "description": "Index of the photo this one repeats."
+        },
+        "livePairOf": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "candidate": {
+          "type": ["object", "null"],
+          "description": "Compressed copy proposed for upload; path relative to the batch directory.",
+          "additionalProperties": false,
+          "required": ["path", "bytes"],
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "width": {
+              "type": ["integer", "null"]
+            },
+            "height": {
+              "type": ["integer", "null"]
+            }
+          }
+        },
+        "upload": {
+          "enum": ["keep", "skip"]
+        },
+        "uploadNote": {
+          "type": "string"
+        },
+        "observation": {
+          "type": "string"
+        },
+        "visibleText": {
+          "type": "string"
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "object": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "title", "certainty", "photos"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^(?!user:)[^\\s/\\\\]{1,120}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "kind": {
+          "type": "string",
+          "description": "Free text, e.g. 碑刻, 摩崖, 法书, 拓本, 场所."
+        },
+        "catalogKind": {
+          "enum": ["calligraphy", "inscription", null]
+        },
+        "certainty": {
+          "$ref": "#/$defs/certainty"
+        },
+        "certaintyReason": {
+          "type": "string"
+        },
+        "isContext": {
+          "type": "boolean",
+          "description": "A site or surroundings group rather than one work."
+        },
+        "parent": {
+          "type": ["string", "null"]
+        },
+        "photos": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["index"],
+            "properties": {
+              "index": {
+                "type": "integer"
+              },
+              "scope": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/scope"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "parts": {
+                "type": "array",
+                "maxItems": 12,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "description": "物件部位, free tags such as 碑阳, 碑额, 志盖, 题跋."
+              }
+            }
+          }
+        },
+        "representatives": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "known": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Facts with direct evidence, label to text."
+        },
+        "candidates": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Inferred or candidate facts, label to text."
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Existing records this object corresponds to, e.g. timelineId, catalogId."
+        }
+      }
+    },
+    "relation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "type", "to"],
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/relationType"
+        },
+        "to": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
