@@ -36,6 +36,7 @@ import {
   readCatalogReadiness,
 } from "./catalog-delivery-backend";
 import {
+  assertPublishableKind,
   contentFingerprint,
   draftContent,
   requestFingerprint,
@@ -330,6 +331,8 @@ export const prepareCatalogDelivery = async (
     const policy = await readCatalogRecipePolicy();
     await lockEditorialKey(req, `document:${parsed.id}`);
     const latest = await latestDraft(req, parsed.id);
+    // A private object record (#438) is never rendered to the public store.
+    assertPublishableKind(latest);
     if (
       latest.revision !== parsed.expectedRevision ||
       contentFingerprint(latest) !== parsed.expectedFingerprint

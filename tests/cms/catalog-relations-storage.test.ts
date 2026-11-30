@@ -252,6 +252,20 @@ describe("filter metadata derived from structured fields", () => {
     });
   });
 
+  it("never derives a filter sentinel or a token longer than 80 UTF-16 units", async () => {
+    await pool.query(
+      `INSERT INTO catalogs_contributors (id, _parent_id, _order, name, role) VALUES
+        ('c1', 1, 1, '@unknown', 'calligrapher'),
+        ('c2', 1, 2, $1, 'calligrapher'),
+        ('c3', 1, 3, $2, 'calligrapher')`,
+      ["𠮷".repeat(41), "𠮷".repeat(40)],
+    );
+    expect((await discovery(1))?.calligrapher).toEqual({
+      state: "VALUE",
+      values: ["𠮷".repeat(40)],
+    });
+  });
+
   it("keeps a hand-filled dimension exactly as entered", async () => {
     await pool.query(
       `UPDATE catalogs SET

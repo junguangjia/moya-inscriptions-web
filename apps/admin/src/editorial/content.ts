@@ -57,6 +57,17 @@ export const payloadContentData = (document: object): Partial<Catalog> => {
   // content represents every dimension as UNSUPPLIED.
   snapshot.filterMetadata =
     content.filterMetadata ?? catalogFilterMetadataSchema.parse({});
+  // The content omits empty evidence and parts (#438) to keep fingerprints;
+  // the write must state them. Payload keeps a hasMany text value per path
+  // (`media.<n>.parts`) and rewrites only the paths a write names, and keeps
+  // an omitted top-level array, so an omission would leave stale tags on a
+  // reordered photo and old evidence on the record.
+  snapshot.evidence = content.evidence ?? [];
+  snapshot.media = content.media.map((item) => ({
+    ...item,
+    scope: item.scope ?? null,
+    parts: item.parts ?? [],
+  }));
   for (const key of ["title", "summary", "periodLabel", "ownerNote"] as const) {
     snapshot[key] = content[key] ?? null;
   }

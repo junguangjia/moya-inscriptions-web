@@ -51,20 +51,24 @@ const tag = (maximum: number) =>
       message: "One trimmed line",
     });
 
+/**
+ * Limits are UTF-16 units (zod, Payload) and at least twice the manifest's
+ * code-point limits, so every manifest that passes `validate` fits even when
+ * every character is outside the BMP. An empty list clears the field.
+ */
 /** 物件部位: free tags such as 碑阳, 碑阴, 碑额, 志盖, 卷首, 题跋, 印章. */
-export const CATALOG_PHOTO_PART_MAX_LENGTH = 40;
+export const CATALOG_PHOTO_PART_MAX_LENGTH = 80;
 export const CATALOG_PHOTO_PARTS_MAX = 20;
 export const catalogPhotoPartsSchema = z
   .array(tag(CATALOG_PHOTO_PART_MAX_LENGTH))
-  .min(1)
   .max(CATALOG_PHOTO_PARTS_MAX)
   .refine((parts) => new Set(parts).size === parts.length, {
     message: "Each part once",
   });
 
 /** 依据: private short texts per record, e.g. 「年代读自展签」. Never public. */
-export const CATALOG_EVIDENCE_MAX = 50;
-export const CATALOG_EVIDENCE_TEXT_MAX_LENGTH = 1_000;
+export const CATALOG_EVIDENCE_MAX = 200;
+export const CATALOG_EVIDENCE_TEXT_MAX_LENGTH = 8_000;
 export const catalogEvidenceSchema = z
   .array(
     z.strictObject({
@@ -77,7 +81,6 @@ export const catalogEvidenceSchema = z
         }),
     }),
   )
-  .min(1)
   .max(CATALOG_EVIDENCE_MAX);
 
 /**
@@ -118,7 +121,7 @@ export const SYMMETRIC_CATALOG_RELATION_TYPES =
   CATALOG_RELATION_TYPE_NAMES.filter(
     (type) => CATALOG_RELATION_TYPES[type].symmetric,
   );
-export const CATALOG_RELATION_NOTE_MAX_LENGTH = 1_000;
+export const CATALOG_RELATION_NOTE_MAX_LENGTH = 4_000;
 
 /**
  * The stored orientation of a relation. A symmetric pair is kept with the

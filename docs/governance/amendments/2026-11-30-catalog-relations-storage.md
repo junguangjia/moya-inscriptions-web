@@ -44,22 +44,29 @@ These are design choices, not the Owner's words.
 1. **Relations** are a new Admin-only Payload collection `catalog-relations`
    (table `catalog_relations`): `source` and `target` are foreign keys to two
    Catalog records, `type` is one of the six manifest types, `note` is optional
-   text (≤ 1,000). Both endpoints are indexed, so either record finds its
-   relations. Database constraints: no self relation; one row per (source, type,
-   target); the four symmetric types (同文异载体, 同一件的不同部分, 同处, 相关)
-   are stored once with the smaller record id first. A directed type reads
-   "source is the rubbing / copy of target". No relation is public in this step.
-   No further types are proposed now; a directed 子件→整体 or 志盖→志石 can be
-   added later by migration when a real case needs one.
+   text (≤ 4,000 UTF-16 units). Both endpoints are indexed, so either record
+   finds its relations. Database constraints: no self relation; one row per
+   (source, type, target); the four symmetric types
+   (同文异载体, 同一件的不同部分, 同处, 相关) are stored once with the smaller
+   record id first. A directed type reads "source is the rubbing / copy of
+   target". No relation is public in this step. No further types are proposed
+   now; a directed 子件→整体 or 志盖→志石 can be added later by migration when a
+   real case needs one.
 2. **Photo roles** are two optional fields on each image row of a record:
    `scope` (the five options) and `parts` (up to 20 tags, each one line of at
-   most 40 characters). They are part of the record's editorial content, so they
-   are versioned with the record. No public view, API or page reads them.
-3. **Evidence** is an optional list of up to 50 short texts (≤ 1,000 each) on
-   the record, next to the existing private 内部备注. No public view, API or
-   page reads it. An Admin MCP read (`admin_get`) shows it to the Owner and the
-   operator AI; text read that way reaches that AI client's model provider, as
-   the 2026-11-03 amendment states for MCP reads.
+   most 80 UTF-16 units; an empty list clears them). They are part of the
+   record's editorial content, so they are versioned with the record. No public
+   view, API or page reads them.
+3. **Evidence** is an optional list of up to 200 short texts (≤ 8,000 UTF-16
+   units each; an empty list clears it) on the record, next to the existing
+   private 内部备注. No public view, API or page reads it. An Admin MCP read
+   (`admin_get`) shows it to the Owner and the operator AI; text read that way
+   reaches that AI client's model provider, as the 2026-11-03 amendment states
+   for MCP reads. The text limits here are at least twice the manifest's
+   code-point limits, so every manifest that passes `intake.py validate` fits
+   even when every character is outside the BMP (common in inscription names); a
+   record holds at most 200 evidence items, so the upload refuses a longer list
+   rather than cut it.
 4. **Objects without a Catalog entry** are Catalog records of a new private kind
    `object` (物件，未入目录). Such a record has the same images, roles, evidence
    and relations as any record, so one table holds every node of the relation
@@ -116,9 +123,20 @@ The rationale for every MODERNIZE is section 1.
 
 ## 5. Release notes for the later Production step (not authorized here)
 
-The CMS migrations run before the Public API that reads 传; the Public API query
-also works before them (a missing column reads as no attribution). After the
-migrations, the CMS runtime grant script runs again for the new tables. Rolling
-back the second migration recreates `catalog_contributors`, so the grant scripts
-run again after a rollback. The `object` enum value stays after a rollback
-(PostgreSQL cannot drop one value); rollback refuses while a record uses it.
+1. Order: the CMS migrations, then the CMS runtime grant script for the new
+   tables, then Web, then Backend and Admin. Web goes no later than Backend and
+   Admin, because an older Web parses Detail strictly and would reject a
+   contributor that carries `attribution`; no contributor is marked 传 until
+   both are live. The Public API query works before the migrations (a missing
+   column reads as no attribution).
+2. Rollback of the second migration keeps `catalog_contributors` and its grants
+   (the column reads NULL); the new tables and their grants go away. The
+   `object` enum value stays after a rollback (PostgreSQL cannot drop one
+   value); rollback refuses while a record uses it.
+3. Open coordination with #355: Draft PR #413 adds a test that requires every
+   later migration to be plain extractable SQL with no `.json` snapshot. This
+   PR's second migration adds a Payload collection, which needs its `.json`
+   snapshot for later `migrate:create` diffs, and installs two views from shared
+   SQL constants. Whichever of the two PRs merges second must settle this (an
+   exemption for collection migrations, or inlined view SQL); it is not settled
+   here.

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   CATALOG_PHOTO_SCOPES,
   CATALOG_PHOTO_SCOPE_LABELS,
+  CATALOG_RELATION_NOTE_MAX_LENGTH,
   CATALOG_RELATION_TYPES,
   EDITORIAL_STATEFUL_FIELDS,
   PRIVATE_OBJECT_KIND,
@@ -159,12 +160,40 @@ describe("photo roles, evidence and the private object kind", () => {
       { scope: "overview" },
       { parts: ["碑阳", "碑阳"] },
       { parts: ["碑\n阳"] },
-      { parts: [] },
+      { parts: Array.from({ length: 21 }, (_, i) => `部位${i}`) },
     ])
       expect(
         editorialDraftSchema.safeParse(complete({ media: [media(extra)] }))
           .success,
       ).toBe(false);
+  });
+
+  it("accepts an empty list as clearing parts or evidence", () => {
+    expect(
+      editorialDraftSchema.safeParse(
+        complete({ media: [media({ parts: [] })], evidence: [] }),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("fits every manifest limit, counted in UTF-16 units", () => {
+    // manifest.py: 12 parts of 40 code points, evidence items and relation
+    // notes of 4,000 and 2,000 code points; 𠮷 is two UTF-16 units.
+    expect(
+      editorialDraftSchema.safeParse(
+        complete({
+          media: [
+            media({
+              parts: [..."甲乙丙丁戊己庚辛壬癸子丑"].map(
+                (head) => head + "𠮷".repeat(39),
+              ),
+            }),
+          ],
+          evidence: [{ text: "𠮷".repeat(4_000) }],
+        }),
+      ).success,
+    ).toBe(true);
+    expect(CATALOG_RELATION_NOTE_MAX_LENGTH).toBeGreaterThanOrEqual(2 * 2_000);
   });
 
   it("keeps evidence as short private texts", () => {

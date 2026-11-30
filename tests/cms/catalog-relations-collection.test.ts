@@ -10,7 +10,7 @@ import {
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { readDraft, saveDraft } from "admin/editorial";
+import { prepareCatalogDelivery, readDraft, saveDraft } from "admin/editorial";
 import { selectedMediaSnapshot } from "admin/media-snapshot";
 
 import { syntheticCatalogDraft } from "./admin-mcp-wire.js";
@@ -47,6 +47,36 @@ const create = async (
       ...extra,
     },
   });
+
+const syntheticMedia = async (name: string, owningCatalog: string) => {
+  const bytes = await sharp({
+    create: { width: 3, height: 2, channels: 3, background: "white" },
+  })
+    .png()
+    .toBuffer();
+  const media = await payload.create({
+    collection: "media",
+    req: await reqFor(owner),
+    overrideAccess: false,
+    data: {
+      mediaId: `relations-media-${name}-${run}`,
+      catalogId: owningCatalog,
+      origin: "upload",
+      objectKey: "",
+      sha256: "",
+      alt: "Synthetic original",
+      rights: "Synthetic fixture",
+      orderConfidence: "HIGH",
+    },
+    file: {
+      name: `synthetic-${name}.png`,
+      data: bytes,
+      mimetype: "image/png",
+      size: bytes.length,
+    },
+  });
+  return selectedMediaSnapshot({ ...media }, owningCatalog, [])!;
+};
 
 beforeAll(async () => {
   vi.stubEnv("COMMUNITY_OPERATOR_BASE_URL", "");
@@ -141,6 +171,117 @@ describe("new Catalog fields through Payload", () => {
   });
 });
 
+describe("clearing and reordering the new lists", () => {
+  it("moves tags with their photo and clears the last tag", async () => {
+    const id = catalogId("reorder");
+    const first = await syntheticMedia("reorder-1", id);
+    const second = await syntheticMedia("reorder-2", id);
+    const saved = await create("reorder", {
+      evidence: [{ text: "年代读自展签" }],
+      media: [
+        {
+          ...first,
+          position: 0,
+          isRepresentative: true,
+          parts: ["碑阳"],
+          scope: "whole",
+        },
+        { ...second, position: 1, isRepresentative: false },
+      ],
+    });
+    const swapped = await saveDraft(await reqFor(owner), {
+      id: saved.id,
+      expectedRevision: saved.revision,
+      idempotencyKey: `${run}:reorder:swap`,
+      content: {
+        ...syntheticCatalogDraft(id, `source-reorder-${run}`),
+        evidence: [],
+        media: [
+          { ...second, position: 0, isRepresentative: true },
+          {
+            ...first,
+            position: 1,
+            isRepresentative: false,
+            parts: ["碑阳"],
+            scope: "whole",
+          },
+        ],
+      },
+    });
+    let { content } = await readDraft(await reqFor(owner), { id: saved.id });
+    expect(
+      content.media.map(({ mediaId, parts, scope }) => ({
+        mediaId,
+        parts,
+        scope,
+      })),
+    ).toEqual([
+      { mediaId: second.mediaId, parts: undefined, scope: undefined },
+      { mediaId: first.mediaId, parts: ["碑阳"], scope: "whole" },
+    ]);
+    expect(content.evidence).toBeUndefined();
+    await saveDraft(await reqFor(owner), {
+      id: saved.id,
+      expectedRevision: swapped.revision,
+      idempotencyKey: `${run}:reorder:clear`,
+      content: {
+        ...syntheticCatalogDraft(id, `source-reorder-${run}`),
+        media: [
+          { ...second, position: 0, isRepresentative: true },
+          { ...first, position: 1, isRepresentative: false, parts: [] },
+        ],
+      },
+    });
+    ({ content } = await readDraft(await reqFor(owner), { id: saved.id }));
+    expect(content.media.map(({ parts }) => parts)).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("clears published evidence when the next publication has none", async () => {
+    const id = catalogId("evidence");
+    const saved = await create("evidence", {
+      evidence: [{ text: "年代读自展签" }],
+    });
+    const published = await payload.update({
+      collection: "catalogs",
+      id: saved.id,
+      data: { revision: saved.revision, _status: "published" },
+      req: await reqFor(owner),
+      user: owner,
+      overrideAccess: false,
+    });
+    expect(
+      await rowsOf(
+        sql`SELECT text FROM catalogs_evidence WHERE _parent_id = ${saved.id}`,
+      ),
+    ).toEqual([{ text: "年代读自展签" }]);
+    const cleared = await saveDraft(await reqFor(owner), {
+      id: saved.id,
+      expectedRevision: Number(published.revision),
+      idempotencyKey: `${run}:evidence:clear`,
+      content: {
+        ...syntheticCatalogDraft(id, `source-evidence-${run}`),
+        evidence: [],
+      },
+    });
+    await payload.update({
+      collection: "catalogs",
+      id: saved.id,
+      data: { revision: cleared.revision, _status: "published" },
+      req: await reqFor(owner),
+      user: owner,
+      overrideAccess: false,
+    });
+    expect(
+      await rowsOf(
+        sql`SELECT text FROM catalogs_evidence WHERE _parent_id = ${saved.id}`,
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("private object records", () => {
   it("saves as a draft and refuses publication", async () => {
     const saved = await create("object", { kind: "object" });
@@ -158,6 +299,18 @@ describe("private object records", () => {
       sql`SELECT _status::text AS status, kind::text AS kind FROM catalogs WHERE id = ${saved.id}`,
     );
     expect(row).toEqual({ status: "draft", kind: "object" });
+  });
+
+  it("is never prepared for public delivery", async () => {
+    const saved = await create("object-delivery", { kind: "object" });
+    await expect(
+      prepareCatalogDelivery(await reqFor(owner), {
+        id: saved.id,
+        expectedRevision: saved.revision,
+        expectedFingerprint: saved.fingerprint,
+        idempotencyKey: `${run}:object-delivery:prepare`,
+      }),
+    ).rejects.toMatchObject({ code: "OBJECT_NOT_PUBLISHABLE" });
   });
 });
 
