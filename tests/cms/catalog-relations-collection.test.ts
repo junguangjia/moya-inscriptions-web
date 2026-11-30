@@ -449,17 +449,35 @@ describe("migrations down and up (amendment §5.2)", () => {
   it("refuses the rollback before dropping anything while an object record exists", async () => {
     await create("rollback-object", { kind: "object" });
     const after = await inRolledBackTransaction(async (tx) => {
-      const before = await state(tx);
-      await tx.execute(sql`SAVEPOINT refused`);
-      const refusal = await (await migration(storage)).down({ db: tx }).then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-      await tx.execute(sql`ROLLBACK TO SAVEPOINT refused`);
-      return { before, refusal, now: await state(tx) };
+      // Count the statements each down sends: the refusal must be raised by
+      // the guard, before any statement that drops or replaces something.
+      const refused = async (name: string) => {
+        const sent: string[] = [];
+        const counting = {
+          execute: (query: Parameters<typeof tx.execute>[0]) => {
+            sent.push(
+              JSON.stringify(
+                (query as { queryChunks?: unknown }).queryChunks ?? query,
+              ),
+            );
+            return tx.execute(query);
+          },
+        };
+        await tx.execute(sql`SAVEPOINT refused`);
+        const error = await (await migration(name)).down({ db: counting }).then(
+          () => undefined,
+          (failure: unknown) => failure,
+        );
+        await tx.execute(sql`ROLLBACK TO SAVEPOINT refused`);
+        return { error: String(error), sent };
+      };
+      return { storage: await refused(storage), kind: await refused(kind) };
     });
-    expect(String(after.refusal)).toContain("CATALOG_OBJECT_KIND_IN_USE");
-    expect(after.now).toEqual(after.before);
+    expect(after.storage.error).toContain("CATALOG_OBJECT_KIND_IN_USE");
+    expect(after.storage.sent).toHaveLength(2);
+    expect(after.storage.sent[0]).toContain("lock_timeout");
+    expect(after.storage.sent[1]).toContain("CATALOG_OBJECT_KIND_IN_USE");
+    expect(after.kind.error).toContain("CATALOG_OBJECT_KIND_IN_USE");
   });
 
   it("runs down and up again, keeping the public views' grants", async () => {
@@ -470,6 +488,11 @@ describe("migrations down and up (amendment §5.2)", () => {
       await tx.execute(
         sql`UPDATE _catalogs_v SET version_kind = 'inscription' WHERE version_kind::text = 'object'`,
       );
+      // A fresh test database has no grants on these views; give them one so
+      // the comparison below checks that the grants survive, not NULL = NULL.
+      await tx.execute(
+        sql`GRANT SELECT ON catalog_contributors, catalog_discovery TO PUBLIC`,
+      );
       const before = await state(tx);
       await (await migration(storage)).down({ db: tx });
       await (await migration(kind)).down({ db: tx });
@@ -478,6 +501,8 @@ describe("migrations down and up (amendment §5.2)", () => {
       await (await migration(storage)).up({ db: tx });
       return { before, down, up: await state(tx) };
     });
+    expect(result.before.contributors_acl).toContain("=r/");
+    expect(result.before.discovery_acl).toContain("=r/");
     expect(result.before).toMatchObject({
       relations: true,
       evidence: true,
