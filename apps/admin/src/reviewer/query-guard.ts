@@ -1,5 +1,5 @@
 import {
-  APIError,
+  QueryError,
   type CollectionBeforeOperationHook,
   type Field,
   type SanitizedConfig,
@@ -61,7 +61,9 @@ export const wherePaths = (where: unknown, prefix = ""): string[] => {
     return where.flatMap((item) => wherePaths(item, prefix));
   const paths: string[] = [];
   for (const [key, value] of Object.entries(where)) {
-    if (key === "and" || key === "or") {
+    // Payload reads the conjunctions in any case (`AND`, `Or`) and applies them.
+    const conjunction = key.toLowerCase();
+    if (conjunction === "and" || conjunction === "or") {
       paths.push(...wherePaths(value, prefix));
       continue;
     }
@@ -83,7 +85,11 @@ const sortPaths = (sort: unknown): string[] =>
     .filter((item): item is string => typeof item === "string")
     .flatMap((item) => item.split(","));
 
-/** True when a path reads past an account relation to anything but its identity. */
+/**
+ * True when a path reads past an account relation to anything but its identity.
+ * The identity (`id`, or `value`/`relationTo` of a polymorphic relation) ends the
+ * path: `user.value.lockUntil` reads past it too.
+ */
 export const readsAccountFields = (
   path: string,
   relations: ReadonlySet<string>,
@@ -94,13 +100,28 @@ export const readsAccountFields = (
     .replaceAll("__", ".")
     .split(".")
     .filter(Boolean);
-  return segments.some(
-    (segment, index) =>
-      relations.has(segment) &&
-      index + 1 < segments.length &&
-      !IDENTITY.has(segments[index + 1]!),
-  );
+  return segments.some((segment, index) => {
+    if (!relations.has(segment)) return false;
+    const rest = segments.slice(index + 1);
+    return !(
+      rest.length === 0 ||
+      (rest.length === 1 && IDENTITY.has(rest[0]!))
+    );
+  });
 };
+
+/** The `where` and `sort` of every join a query asks for. */
+const joinPaths = (joins: unknown): string[] =>
+  joins && typeof joins === "object"
+    ? Object.values(joins).flatMap((join) =>
+        join && typeof join === "object"
+          ? [
+              ...wherePaths((join as { where?: unknown }).where),
+              ...sortPaths((join as { sort?: unknown }).sort),
+            ]
+          : [],
+      )
+    : [];
 
 /**
  * A reviewer's query may name an Admin account, never read one (Issue #441, I7).
@@ -122,18 +143,24 @@ export const guardReviewerQueries = (
     // the Local API sets it to true for its internal lookups.
     const { overrideAccess } = args as { overrideAccess?: boolean };
     if (overrideAccess === true || !isReviewerAccount(req)) return args;
-    const { where, sort, field } = args as {
+    const { where, sort, field, joins } = args as {
       where?: unknown;
       sort?: unknown;
       field?: unknown;
+      joins?: unknown;
     };
-    const paths = [
+    const refused = [
       ...wherePaths(where),
       ...sortPaths(sort),
       ...(typeof field === "string" ? [field] : []),
-    ];
-    if (paths.some((path) => readsAccountFields(path, relations)))
-      throw new APIError("REVIEWER_QUERY_REFUSED", 400);
+      ...joinPaths(joins),
+    ].filter((path) => readsAccountFields(path, relations));
+    // A QueryError (400), as for a field Payload itself refuses, so the Admin list
+    // degrades instead of failing on a crafted URL; the code names the rule.
+    if (refused.length > 0)
+      throw new QueryError(
+        refused.map((path) => ({ path: `${path} (REVIEWER_QUERY_REFUSED)` })),
+      );
     return args;
   };
   for (const collection of config.collections)

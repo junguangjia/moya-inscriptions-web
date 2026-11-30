@@ -11,6 +11,8 @@ import {
   handleEndpoints,
   type Payload,
   type SanitizedConfig,
+  type Field,
+  type ServerFunction,
   type TypedUser,
 } from "payload";
 import { reduceFieldsToValues } from "payload/shared";
@@ -21,6 +23,8 @@ import {
   saveDraft,
 } from "admin/editorial";
 import { saveArticleDraft } from "admin/editorial-content";
+import { accountRelationNames } from "admin/reviewer-query-guard";
+import { reviewerServerFunctions } from "admin/reviewer-server-functions";
 
 import { syntheticCatalogDraft } from "./admin-mcp-wire.js";
 
@@ -357,6 +361,11 @@ describe("other accounts behind a relationship", () => {
     `editorial-approvals?depth=0&where[automationUser.enableAPIKey][equals]=true`,
     `editorial-approvals?depth=0&sort=approvedBy.lockUntil`,
     `editorial-article-approvals?depth=0&where[approvedBy.email][exists]=true`,
+    // Payload reads the conjunctions in any case and applies what is inside.
+    `catalogs?draft=true&depth=0&where[AND][0][lastEditedBy.updatedAt][greater_than]=2000-01-01`,
+    `catalogs/count?draft=true&where[Or][0][lastEditedBy.createdAt][less_than]=2999-01-01`,
+    `catalogs?draft=true&depth=0&where[and][0][OR][0][lastEditedBy__updatedAt][exists]=true`,
+    `editorial-receipts?depth=0&where[aNd][0][actor.createdAt][greater_than]=2000-01-01`,
   ];
 
   it("answers the Owner for every probe, so each would leak if it were allowed", async () => {
@@ -385,15 +394,57 @@ describe("other accounts behind a relationship", () => {
   });
 
   it("refuses another account's fields on the accounts list itself", async () => {
-    for (const route of [
-      `users?where[email][like]=${prefix()}`,
-      `users?where[role][equals]=owner`,
-      `users?where[agentPrincipal][exists]=true`,
-      `users?where[apiKey][exists]=true`,
-    ]) {
+    for (const [route, field] of [
+      [`users?where[email][like]=${prefix()}`, "email"],
+      [`users?where[role][equals]=owner`, "role"],
+      [`users?where[agentPrincipal][exists]=true`, "agentPrincipal"],
+      [`users?where[apiKey][exists]=true`, "apiKey"],
+    ] as const) {
+      const control = await call(route, { headers: ownerBrowser() });
+      expect([route, control.status]).toEqual([route, 200]);
       const response = await call(route, { headers: browser() });
       expect([route, response.status]).toEqual([route, 400]);
+      expect([route, JSON.stringify(await response.json())]).toEqual([
+        route,
+        expect.stringContaining(field),
+      ]);
     }
+  });
+
+  it("guards only names that are account relations in every collection", () => {
+    // The guard decides by field name; a later non-account field reusing one of
+    // these names would make a reviewer's filters on it answer 400.
+    const relations = accountRelationNames(config);
+    const offenders: string[] = [];
+    const visit = (slug: string, fields: readonly Field[]) => {
+      for (const field of fields) {
+        if (
+          "name" in field &&
+          relations.has(field.name) &&
+          !(
+            (field.type === "relationship" || field.type === "upload") &&
+            (Array.isArray(field.relationTo)
+              ? field.relationTo.includes("users")
+              : field.relationTo === "users")
+          )
+        )
+          offenders.push(`${slug}.${field.name}`);
+        if ("fields" in field && Array.isArray(field.fields))
+          visit(slug, field.fields);
+        if (field.type === "tabs")
+          for (const tab of field.tabs) visit(slug, tab.fields);
+        if (field.type === "blocks")
+          for (const block of field.blocks)
+            if (typeof block === "object") visit(slug, block.fields);
+        if (field.type === "join")
+          offenders.push(`${slug}.${field.name} (join)`);
+      }
+    };
+    for (const collection of config.collections)
+      visit(collection.slug, collection.fields);
+    for (const global of config.globals) visit(global.slug, global.fields);
+    expect(relations.size).toBeGreaterThan(3);
+    expect(offenders).toEqual([]);
   });
 
   it("still lets a reviewer name an editor and sort by the record's own fields", async () => {
@@ -485,6 +536,99 @@ describe("what a reviewer cannot change", () => {
     expect(await count("media")).toBe(before);
   });
 
+  it("takes no document lock through the Admin's form state, which the Owner does", async () => {
+    // Payload's form-state handler writes locks without access checks; the
+    // layout replaces it with reviewerServerFunctions. The handler needs the
+    // Admin import map only to render components, so a stub stands in.
+    const adminRequire = createRequire(
+      path.join(import.meta.dirname, "../../apps/admin/"),
+    );
+    const { buildFormStateHandler } = (await import(
+      pathToFileURL(
+        realpathSync(
+          adminRequire.resolve("@payloadcms/ui/utilities/buildFormState"),
+        ),
+      ).href
+    )) as { buildFormStateHandler: ServerFunction };
+    const guarded = reviewerServerFunctions({
+      formState: buildFormStateHandler,
+      schedulePublish: async () => null,
+    });
+    const stub = new Proxy(
+      {},
+      { get: (_target, key) => (key === "then" ? undefined : () => null) },
+    );
+    const holder = payload as unknown as { importMap: unknown };
+    const importMap = holder.importMap;
+    holder.importMap = stub;
+    const browserReq = async (user: TypedUser, token: string) =>
+      createLocalReq(
+        {
+          user: { ...user, _strategy: "local-jwt" } as never,
+          req: {
+            headers: new Headers({ cookie: `payload-token=${token}` }),
+          } as never,
+        },
+        payload,
+      );
+    const args = {
+      id: draftId,
+      collectionSlug: "catalogs",
+      operation: "update",
+      schemaPath: "catalogs",
+      renderAllFields: false,
+      importMap: stub,
+      returnLockStatus: true,
+      updateLastEdited: true,
+      skipValidation: true,
+      docPermissions: true,
+      docPreferences: { fields: {} },
+      formState: {},
+      data: {},
+    };
+    // Payload's handler also clears expired locks of every document, so look at
+    // this document's lock rows only.
+    const locksHere = async () =>
+      (
+        await payload.find({
+          collection: "payload-locked-documents",
+          where: {
+            and: [
+              { "document.value": { equals: draftId } },
+              { "document.relationTo": { equals: "catalogs" } },
+            ],
+          },
+          depth: 0,
+          overrideAccess: true,
+        })
+      ).docs.map((lock) => (lock.user as { value: unknown }).value);
+    try {
+      await payload.delete({
+        collection: "payload-locked-documents",
+        where: { "document.value": { equals: draftId } },
+        overrideAccess: true,
+      });
+      await guarded["form-state"]({
+        ...args,
+        req: await browserReq(reviewer, reviewerToken),
+      } as never);
+      expect(await locksHere()).toEqual([]);
+      // Control: the same call for the Owner takes the lock.
+      await guarded["form-state"]({
+        ...args,
+        req: await browserReq(owner, ownerToken),
+      } as never);
+      expect(await locksHere()).toEqual([owner.id]);
+    } finally {
+      holder.importMap = importMap;
+      await payload.delete({
+        collection: "payload-locked-documents",
+        where: { "document.value": { equals: draftId } },
+        overrideAccess: true,
+      });
+    }
+  });
+
   it("cannot move or drop someone else's lock", async () => {
     const lock = await payload.create({
       collection: "payload-locked-documents",
@@ -563,6 +707,17 @@ describe("what a reviewer cannot change", () => {
     expect((state.role as { value?: unknown } | undefined)?.value).toBe(
       "reviewer",
     );
+    // Every field the reviewer rule covers is in its own form, or the Admin's
+    // client-side checks would block Save.
+    for (const key of [
+      "email",
+      "role",
+      "agentPrincipal",
+      "scopeCatalogIds",
+      "enableAPIKey",
+      "apiKey",
+    ])
+      expect([key, key in state]).toEqual([key, true]);
     const next = randomBytes(24).toString("hex");
     const response = await call(`users/${reviewer.id}`, {
       method: "PATCH",

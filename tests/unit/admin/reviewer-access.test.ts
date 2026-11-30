@@ -868,6 +868,18 @@ describe("reviewer queries that would read an account", () => {
         ],
       }).sort(),
     ).toEqual(["actor.email", "approvedBy.updatedAt", "title"]);
+    // Payload reads the conjunctions in any case and applies them.
+    expect(
+      wherePaths({
+        AND: [{ "lastEditedBy.updatedAt": { greater_than: "2000-01-01" } }],
+        Or: [{ OR: [{ lastEditedBy__createdAt: { less_than: "2021" } }] }],
+        aNd: [{ and: [{ "actor.updatedAt": { exists: true } }] }],
+      }).sort(),
+    ).toEqual([
+      "actor.updatedAt",
+      "lastEditedBy.updatedAt",
+      "lastEditedBy__createdAt",
+    ]);
   });
 
   it.each([
@@ -878,6 +890,8 @@ describe("reviewer queries that would read an account", () => {
     "items.catalog.lastEditedBy.email",
     "actor.createdAt",
     "approvedBy.updatedAt",
+    "user.value.lockUntil",
+    "lastEditedBy.id.apiKeyIndex",
   ])("refuses %s", (path) => {
     expect(readsAccountFields(path, relations)).toBe(true);
   });
@@ -912,10 +926,25 @@ describe("reviewer queries that would read an account", () => {
       { sort: ["title", "-lastEditedBy.lockUntil"] },
       { sort: "title,lastEditedBy.hash" },
       { where: { or: [{ "lastEditedBy.updatedAt": { exists: true } }] } },
+      { where: { AND: [{ "lastEditedBy.updatedAt": { exists: true } }] } },
+      { where: { Or: [{ "lastEditedBy.createdAt": { less_than: "2021" } }] } },
       { field: "lastEditedBy.email" },
+      { joins: { relations: { sort: "lastEditedBy.lockUntil" } } },
+      {
+        joins: {
+          relations: { where: { "lastEditedBy.email": { like: "a" } } },
+        },
+      },
     ])
       for (const req of [callers.browserReviewer, callers.reviewerJwtHeader])
-        expect(() => guard({ args, req })).toThrow("REVIEWER_QUERY_REFUSED");
+        expect(() => guard({ args, req })).toThrow(
+          expect.objectContaining({
+            // The Admin list view tolerates exactly this error by name.
+            name: "QueryError",
+            status: 400,
+            message: expect.stringContaining("REVIEWER_QUERY_REFUSED"),
+          }),
+        );
     const allowed = {
       sort: "-updatedAt",
       where: { lastEditedBy: { equals: 7 } },
