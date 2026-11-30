@@ -317,7 +317,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "/v1/community/editorial/articles/{articleId}": ["get"],
       "/v1/community/editorial/collections": ["get"],
       "/v1/community/editorial/collections/{collectionId}": ["get"],
-      "/v1/community/threads": ["get"],
+      "/v1/community/threads": ["get", "post"],
       "/v1/community/threads/{threadId}": ["get"],
       "/v1/community/threads/{threadId}/posts": ["get"],
       "/v1/community/threads/{threadId}/read": ["post"],
@@ -683,6 +683,60 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(JSON.stringify(schemas.AuthAccountDeletionResult)).not.toMatch(
       /token|session/iu,
     );
+  });
+
+  it("documents Thread proposal as a session command with its refusals", () => {
+    // contextual-publish-entry-v1 (Issue #390 r2): the proposer is the
+    // Session account; only title or description failures name
+    // thread_text_invalid, every other unusable body is the generic refusal.
+    const proposal = asObject(asObject(paths["/v1/community/threads"]).post);
+    expect(proposal.operationId).toBe("proposeThread");
+    expect(proposal.security).toEqual([{ session: [] }]);
+    expect(
+      ((proposal.parameters ?? []) as unknown[]).map(asObject),
+    ).toMatchObject([
+      { name: "x-author-account", in: "header", required: false },
+    ]);
+    expect(
+      asObject(
+        asObject(asObject(proposal.requestBody).content)["application/json"],
+      ).schema,
+    ).toEqual({ $ref: "#/components/schemas/ProposeThreadCommand" });
+    const responses = asObject(proposal.responses);
+    expect(Object.keys(responses).sort()).toEqual([
+      "201",
+      "400",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "503",
+    ]);
+    expect(
+      asObject(asObject(asObject(responses["201"]).content)["application/json"])
+        .schema,
+    ).toEqual({ $ref: "#/components/schemas/ThreadSummary" });
+    const refusals = String(asObject(responses["422"]).description);
+    expect(refusals).toContain("thread_text_invalid");
+    expect(refusals).toContain("thread_proposal_restricted");
+    expect(refusals).toContain("generic INVALID_INPUT message");
+    // r2 sets no frequency limit.
+    expect(refusals).not.toMatch(/limit/u);
+    expect(String(proposal.description)).toContain(
+      "There is no frequency limit",
+    );
+    expect(schemas.ProposeThreadCommand).toMatchObject({
+      additionalProperties: false,
+      required: ["requestId", "title"],
+    });
+    expect(
+      Object.keys(asObject(asObject(schemas.ProposeThreadCommand).properties)),
+    ).toEqual(["requestId", "title", "description"]);
+    // The Thread reads no longer claim to be Development only.
+    expect(
+      String(getOperation("/v1/community/threads").description),
+    ).not.toMatch(/Development only/u);
   });
 
   it("uses only contract-derived public components", () => {

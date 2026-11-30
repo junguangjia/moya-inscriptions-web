@@ -184,6 +184,17 @@ const threadId = z.string().regex(/^thread-[0-9a-f]{32}$/u);
 const threadTitle = z.string().trim().min(1).max(120);
 const threadDescription = z.string().max(2000);
 const threadTags = z.array(z.string().trim().min(1).max(24)).max(6);
+/**
+ * contextual-publish-entry-v1 (Issue #390 r2): the member who proposed a
+ * Thread, for operators only; no public response names a proposer. The
+ * fields read like `operatorUserSchema`; a deleted account keeps its row.
+ */
+export const threadProposerSchema = z.strictObject({
+  id: userId,
+  handle: z.string(),
+  displayName: z.string(),
+  status: z.enum(["active", "suspended", "deleted"]),
+});
 export const operatorThreadSchema = z.strictObject({
   id: threadId,
   title: threadTitle,
@@ -194,9 +205,15 @@ export const operatorThreadSchema = z.strictObject({
   position: z.number().int(),
   version,
   postCount: z.number().int().nonnegative(),
+  /** `owner` or `ai-admin` for an operator Thread; `user` for a proposed one. */
   createdBy: z.string(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  /**
+   * Only on a user-proposed Thread (`createdBy` `user`). Optional so a newer
+   * Admin still reads an older Backend.
+   */
+  proposer: threadProposerSchema.optional(),
 });
 export const operatorThreadPageSchema = z.strictObject({
   items: z.array(operatorThreadSchema).max(50),
@@ -216,6 +233,10 @@ export const operatorThreadsQuerySchema = z.strictObject({
     .default(true),
   search: z.string().trim().min(1).max(200).optional(),
   id: threadId.optional(),
+  /** `user`: proposed by a member; `operator`: created by an operator. */
+  origin: z.enum(["user", "operator"]).optional(),
+  /** Only the Threads this member proposed. */
+  proposerId: userId.optional(),
 });
 export const createThreadCommandSchema = z.strictObject({
   requestId: z.uuid(),
@@ -238,6 +259,7 @@ export const updateThreadCommandSchema = z.strictObject({
 export const adminUpdateThreadRequestSchema = updateThreadCommandSchema.extend({
   id: threadId,
 });
+export type OperatorThreadProposer = z.infer<typeof threadProposerSchema>;
 export type OperatorThread = z.infer<typeof operatorThreadSchema>;
 export type OperatorThreadPage = z.infer<typeof operatorThreadPageSchema>;
 export type CreateThreadCommand = z.infer<typeof createThreadCommandSchema>;

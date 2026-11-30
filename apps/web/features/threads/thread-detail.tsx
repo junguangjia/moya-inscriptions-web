@@ -14,6 +14,7 @@ import { Heat } from "../discussion-preview/discussion-icons";
 import { PostReader } from "../discussion-preview/article-reader";
 import { usePreviewNavigationHistory } from "../shell/use-preview-navigation-history";
 import styles from "../discussion-preview/discussion-preview.module.css";
+import detailStyles from "./thread-detail.module.css";
 import homeStyles from "../home/home-screen.module.css";
 import { formatEditorialTime } from "../editorial-content/format-time";
 import { authorClient } from "./thread-data";
@@ -154,6 +155,50 @@ const ThreadPost = ({
   </PostReader>
 );
 
+/** The collapsed description shows this many lines (the shared clamp). */
+const DESCRIPTION_LINES = 3;
+/** Past this length a description offers 展开 (the existing threshold). */
+const DESCRIPTION_CHARACTERS = 95;
+
+/**
+ * The text-only guess, used only while the paragraph has no layout box (a
+ * test DOM, or not displayed), when the clamp clips nothing: by length, or
+ * because a member's 说明 has more lines than the clamp shows.
+ */
+const descriptionMayOverflow = (description: string): boolean =>
+  description.length > DESCRIPTION_CHARACTERS ||
+  description.split("\n").length > DESCRIPTION_LINES;
+
+/**
+ * Whether the collapsed paragraph hides text, counting typed line breaks and
+ * wrapped lines alike; null while it has no layout box.
+ */
+const clampHidesText = (node: HTMLElement): boolean | null =>
+  node.clientHeight === 0 ? null : node.scrollHeight > node.clientHeight + 1;
+
+/**
+ * Measures the collapsed 说明 itself: before it paints, again when its size
+ * changes (a narrower column wraps more) and when its text changes. While it
+ * is expanded the clamp is off, so the last answer stands.
+ */
+const useDescriptionOverflow = (
+  node: HTMLElement | null,
+  text: string,
+  expanded: boolean,
+): boolean | null => {
+  const [overflow, setOverflow] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
+    if (node === null || expanded) return;
+    const measure = () => setOverflow(clampHidesText(node));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node, text, expanded]);
+  return overflow;
+};
+
 /**
  * One Thread: its description, ranking facts and its posts (Works), plus the
  * 参与话题 entry that opens the existing publishing editor in thread mode.
@@ -207,8 +252,26 @@ export function ThreadDetail({
   const { openEditor, checking } = usePublishingEntry();
   const submission = useSubmission();
   const [revision, setRevision] = useState(0);
-  const [expanded, setExpanded] = useState(false);
   const thread = useThread(id);
+  // Kept here, with the measurement, so a post opened and closed returns to
+  // the same layout (and scroll position). The paragraph is held in state:
+  // it mounts again on that return and when the Thread reloads.
+  const [expanded, setExpanded] = useState(false);
+  const [everExpanded, setEverExpanded] = useState(false);
+  const [descriptionNode, setDescriptionNode] =
+    useState<HTMLParagraphElement | null>(null);
+  const description =
+    thread.state.state === "populated" ? thread.state.thread.description : "";
+  const descriptionOverflow = useDescriptionOverflow(
+    descriptionNode,
+    description,
+    expanded,
+  );
+  // Once expanded the button stays, so 收起 (and focus) never vanishes.
+  const offersExpand =
+    description !== "" &&
+    (everExpanded ||
+      (descriptionOverflow ?? descriptionMayOverflow(description)));
   useEffect(() => {
     if (thread.state.state === "missing") onUnavailable?.();
   }, [thread.state.state, onUnavailable]);
@@ -318,20 +381,25 @@ export function ThreadDetail({
             <div className={styles.topicPage}>
               <section className={styles.topicIntro}>
                 <h2>{thread.state.thread.title}</h2>
-                {thread.state.thread.description && (
+                {description && (
                   <p
-                    className={styles.topicDescription}
+                    ref={setDescriptionNode}
+                    className={`${styles.topicDescription} ${detailStyles.description}`}
                     data-expanded={expanded}
+                    data-thread-description=""
                   >
-                    {thread.state.thread.description}
+                    {description}
                   </p>
                 )}
-                {thread.state.thread.description.length > 95 && (
+                {offersExpand && (
                   <button
                     type="button"
                     className={styles.expandDescription}
                     aria-expanded={expanded}
-                    onClick={() => setExpanded((value) => !value)}
+                    onClick={() => {
+                      setEverExpanded(true);
+                      setExpanded((value) => !value);
+                    }}
                   >
                     {expanded ? "收起" : "展开"}
                   </button>

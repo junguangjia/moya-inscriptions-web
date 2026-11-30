@@ -518,6 +518,11 @@ const USERS: CommunitySource = {
   count: "users",
 };
 
+/**
+ * contextual-publish-entry-v1 (Issue #390 r2): a member's Thread names its proposer by
+ * id in the row, and by handle, name and account state as fields; an operator's
+ * Thread has none of them. `origin` and `proposerId` reach the Backend as filters.
+ */
 const THREADS: CommunitySource = {
   route: "read-threads",
   row: (item) => ({
@@ -528,12 +533,16 @@ const THREADS: CommunitySource = {
     version: item.version,
     postCount: item.postCount,
     position: item.position,
+    ...(item.proposer ? { proposerId: nested(item, "proposer").id } : {}),
   }),
   fields: {
     description: long("description"),
     tags: plain("tags"),
     createdBy: plain("createdBy"),
     createdAt: plain("createdAt"),
+    proposerHandle: (item) => nested(item, "proposer").handle ?? null,
+    proposerName: (item) => nested(item, "proposer").displayName ?? null,
+    proposerStatus: (item) => nested(item, "proposer").status ?? null,
   },
 };
 

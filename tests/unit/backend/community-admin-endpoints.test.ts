@@ -637,6 +637,137 @@ describe("Production Thread and direct-message administration", () => {
       else expect(call).toHaveBeenCalledWith(method, path);
     },
   );
+
+  // contextual-publish-entry-v1 (Issue #390 r2): a member's Thread names its
+  // proposer for the Owner, and the list narrows by origin and by proposer.
+  const threadBase = {
+    description: "",
+    tags: [],
+    status: "open",
+    hidden: false,
+    position: 0,
+    version: 1,
+    postCount: 0,
+    createdAt: "2026-11-29T00:00:00.000Z",
+    updatedAt: "2026-11-29T00:00:00.000Z",
+  };
+  const proposedThread = {
+    ...threadBase,
+    id: `thread-${"d".repeat(32)}`,
+    title: "Synthetic proposed thread",
+    createdBy: "user",
+    proposer: {
+      id: userId,
+      handle: "synthetic-proposer",
+      displayName: "Synthetic proposer",
+      status: "active",
+    },
+  };
+  const operatorThread = {
+    ...threadBase,
+    id: `thread-${"e".repeat(32)}`,
+    title: "Synthetic operator thread",
+    createdBy: "owner",
+  };
+  const threadPage = (items: readonly object[]) => ({
+    items,
+    total: items.length,
+    page: 1,
+    pageSize: 20,
+  });
+
+  it.each([
+    [{ origin: "user" }, "&origin=user"],
+    [{ origin: "operator" }, "&origin=operator"],
+    [{ proposerId: userId }, `&proposerId=${userId}`],
+    [
+      { origin: "user", proposerId: userId, includeHidden: false },
+      `&origin=user&proposerId=${userId}`,
+    ],
+  ])(
+    "forwards the read-threads filters %j to the Backend",
+    async (input, filters) => {
+      vi.stubEnv("NODE_ENV", "production");
+      const call = vi.fn(async () =>
+        threadPage([proposedThread]),
+      ) as unknown as OperatorCall;
+      const endpoints = createCommunityEndpoints(call);
+      expect(await invoke(endpoints, "read-threads", request(input))).toEqual({
+        status: 200,
+        body: { ok: true, result: threadPage([proposedThread]) },
+      });
+      const hidden = "includeHidden" in input ? "false" : "true";
+      expect(call).toHaveBeenCalledWith(
+        "GET",
+        `threads?page=1&pageSize=20&includeHidden=${hidden}${filters}`,
+      );
+    },
+  );
+
+  it.each([
+    { origin: "member" },
+    { origin: "" },
+    { proposerId: "synthetic-proposer" },
+    { proposerId: `thread-${"d".repeat(32)}` },
+  ])("refuses the read-threads filter %j before any call", async (input) => {
+    vi.stubEnv("NODE_ENV", "production");
+    const call = vi.fn(async () => threadPage([])) as unknown as OperatorCall;
+    expect(
+      (
+        await invoke(
+          createCommunityEndpoints(call),
+          "read-threads",
+          request(input),
+        )
+      ).status,
+    ).toBe(400);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("reads a proposed Thread with its proposer, and an operator Thread without one", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const answer = threadPage([proposedThread, operatorThread]);
+    const call = vi.fn(async () => answer) as unknown as OperatorCall;
+    expect(
+      await invoke(createCommunityEndpoints(call), "read-threads", request({})),
+    ).toEqual({ status: 200, body: { ok: true, result: answer } });
+    // The same row answers update-thread, so a withdrawal reads back whole.
+    const updated = { ...proposedThread, hidden: true, version: 2 };
+    const update = vi.fn(async () => updated) as unknown as OperatorCall;
+    expect(
+      await invoke(
+        createCommunityEndpoints(update),
+        "update-thread",
+        request({
+          id: proposedThread.id,
+          requestId: "00000000-0000-4000-8000-0000000000bb",
+          expectedVersion: 1,
+          hidden: true,
+        }),
+      ),
+    ).toEqual({ status: 200, body: { ok: true, result: updated } });
+  });
+
+  it.each([
+    ["an unknown proposer key", { ...proposedThread.proposer, email: "x" }],
+    ["an unknown account state", { ...proposedThread.proposer, status: "x" }],
+    ["a proposer with no handle", { ...proposedThread.proposer, handle: 1 }],
+    [
+      "a proposer id that names no user",
+      { ...proposedThread.proposer, id: "x" },
+    ],
+  ])("never shows the Owner a Thread with %s", async (_label, proposer) => {
+    vi.stubEnv("NODE_ENV", "production");
+    const call = vi.fn(async () =>
+      threadPage([{ ...proposedThread, proposer }]),
+    ) as unknown as OperatorCall;
+    expect(
+      await invoke(createCommunityEndpoints(call), "read-threads", request({})),
+    ).toEqual({
+      status: 502,
+      body: { ok: false, error: { code: "OPERATOR_RESPONSE_INVALID" } },
+    });
+  });
 });
 
 // home-timeline-v1 (Issue #384 r3): the Owner's timeline routes are the same

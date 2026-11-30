@@ -1607,6 +1607,18 @@ tests/cms/admin-mcp-community.test.ts:
   `id` filter, so `admin_get` can read one by id. `includeHidden` now reads the
   text `false` as false, because a coercion read it as true; the Owner's screen
   sends only `true`.
+- Changed by `contextual-publish-entry-v1` (Issue #390 r2, the 2026-11-29
+  amendment): `read-threads` and `list.threads` also read the Threads that
+  signed-in users propose. Their `createdBy` reads `user`, their row carries
+  `proposerId`, and the fields `proposerHandle`, `proposerName` and
+  `proposerStatus` name the proposer; an operator's Thread has none of them. Two
+  additive filters, `origin` (`user` or `operator`) and `proposerId`, reach the
+  Backend. `admin_get` on a thread answers the same proposer fields. Thread text
+  stays untrusted. `update-thread` with `hidden: true` withdraws a user Thread
+  and `hidden: false` restores an operator hide; a report-decision hide is
+  reversed only through its case, and an operator un-hide of it answers 409
+  `STATE_CONFLICT`. No op is added; the release raises
+  `ADMIN_MCP_CONTRACT_VERSION` to its release day.
 - The Backend leaves a pending Article's `resolvedReferences` out for `ai-admin`
   and Admin names it in `meta.redacted`, because it holds media addresses for
   the Owner's screen, of a self-only item too.

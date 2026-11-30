@@ -51,6 +51,7 @@ The active amendments are:
 - [`2026-11-05 Admin MCP login door (signed under delegation)`](docs/governance/amendments/2026-11-05-admin-mcp-oauth-door.md)
 - [`2026-11-06 Home timeline under Admin MCP`](docs/governance/amendments/2026-11-06-home-timeline-admin-mcp.md)
 - [`2026-11-07 posts on the Home timeline`](docs/governance/amendments/2026-11-07-timeline-posts.md)
+- [`2026-11-29 Threads proposed by users`](docs/governance/amendments/2026-11-29-user-proposed-threads.md)
 - [`2026-11-29 Admin MCP consolidation`](docs/governance/amendments/2026-11-29-admin-mcp-consolidation.md)
 
 No lower-level prompt, Plan, implementation decision, PR description, inferred

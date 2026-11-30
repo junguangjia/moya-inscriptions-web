@@ -288,6 +288,34 @@ only, a file that drops a row holding attached posts. A rollback first takes
 that document's release section, because the previous Backend parses them
 strictly.
 
+Threads proposed by users (`contextual-publish-entry-v1`, Issue #390 r2,
+community migration `20261129010000`) add to `community.threads` a nullable
+`proposer_id` that references `community.public_users`, the check
+`threads_proposer_labelled` (set exactly when `created_by` is `user`), the
+partial index `threads_proposer_idx` and the `BEFORE INSERT` guard
+`reporting_thread_proposal_write`, which refuses a user Thread from an account
+whose comments are restricted. The migration takes SHARE ROW EXCLUSIVE on
+`community.public_users` and ACCESS EXCLUSIVE on `community.threads` under a
+five-second lock timeout, and its check reads every stored Thread, so first run
+the private boolean pre-check
+`SELECT NOT EXISTS (SELECT 1 FROM community.threads WHERE created_by = 'user')`
+and keep its answer in private evidence; it must be true. No grant changes: the
+App role's table-level `INSERT` covers the new column and its column `UPDATE`
+list leaves it out, so re-applying the runtime grants is not needed and changes
+nothing if done. The order is: the pre-check, apply the migration, run the
+App-role preflight in
+[`docs/community/contextual-publish-entry-v1.md`](../community/contextual-publish-entry-v1.md),
+then start the new builds: the Backend, the Admin and the Web, together; the
+media worker, the issuer and Payload stay on their builds. The Owner routes
+parse the operator Thread strictly, so the Backend and the Admin ship and roll
+back together. The commit merged for this release sets
+`ADMIN_MCP_CONTRACT_VERSION` to the planned release day (`YYYY-MM-DD`, or
+`YYYY-MM-DD.2` for a second release that day), re-dated if the release slips.
+The policy sentences, the registration agreement version and the notice to users
+are an Owner and Production action at the same release. A rollback returns the
+runtimes only; the column and the user Threads stay, and the previous Backend
+ignores `proposer_id`.
+
 ## Readiness and verification
 
 Community startup validates every required ledger filename/checksum read-only;

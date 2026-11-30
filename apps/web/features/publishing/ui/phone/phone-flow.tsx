@@ -410,11 +410,13 @@ export interface PhoneFlowProps {
   readonly checkResume?: boolean | undefined;
   readonly onResumeChecked?: (() => void) | undefined;
   /**
-   * 专题 and 草稿箱 on the start screen (r4 §3.1), for an untouched new
-   * work with 专题文章 on; null otherwise. While 专题 creates, the start
-   * screen's ‹ and Escape are held.
+   * 专题 or 时间轴, and 草稿箱, on the start screen (r4 §3.1, #390 r2 D2),
+   * for an untouched new work; null otherwise. While 专题 creates, the
+   * start screen's ‹ and Escape are held; 时间轴 holds neither.
    */
   readonly start?: StartOptions | null | undefined;
+  /** 时间轴's 关联词条 sheet opened or went (`SelectScreen`). */
+  readonly onEntrySheetChange?: ((open: boolean) => void) | undefined;
 }
 
 export const PhoneFlow = (props: PhoneFlowProps) => {
@@ -446,6 +448,7 @@ const PhoneFlowBody = ({
   checkResume = false,
   onResumeChecked,
   start = null,
+  onEntrySheetChange,
 }: PhoneFlowProps & { readonly editor: EditorSessionHandle }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const { state, actions } = editor;
@@ -622,7 +625,7 @@ const PhoneFlowBody = ({
    * 专题 creating its draft keeps the start screen (r4 D3): its ‹ is held
    * and Escape does nothing (the leave guard blocks the browser's Back).
    */
-  const holdStart = shown === "select" && start?.topic.busy === true;
+  const holdStart = shown === "select" && start?.topic?.busy === true;
   /**
    * One screen back, as the shown screen's ‹: 发布 → 编辑 (or the start
    * screen without photos), 编辑 → its back sheet for a work started here,
@@ -737,6 +740,7 @@ const PhoneFlowBody = ({
             writeNext.current = true;
             actions.setStep("text");
           }}
+          onEntrySheetChange={onEntrySheetChange}
           saveStatus={alert}
           start={start}
           title={title}

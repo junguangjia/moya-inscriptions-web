@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { useTimelineEntryName } from "../../../home/timeline/timeline-session";
 import editorStyles from "../editor/editor.module.css";
 import { indexOfKey } from "../media/media-order";
 import {
@@ -12,9 +13,10 @@ import {
 } from "./add-tiles";
 import { MediaNotice } from "./media-notice";
 import { PhoneBarCaption, PhoneScreen } from "./phone-screen";
+import { TimelineEntrySheet, timelineEntryText } from "./publish-options";
 import styles from "./select-screen.module.css";
 
-import type { StartOptions } from "./add-tiles";
+import type { StartOptions, StartTimelineEntry } from "./add-tiles";
 import type { FileOrigin } from "../../import-grouping";
 import type { EditorSessionHandle } from "../editor/editor-session-provider";
 import type { HeldRemoval } from "../media/media-ui-store";
@@ -23,15 +25,18 @@ import type { ReactNode, Ref, RefObject } from "react";
 
 /**
  * The start screen of the phone publishing flow (#244 r4, the old 选择照片
- * empty state, `data-editor-screen="select"`): 选择照片 · 拍照 · 专题 as
- * large tiles, 先写标题和正文 under them, 草稿箱 at the bar's end on an
- * untouched new work (ASK-2) and 原图画质 for the next photos in the bottom
- * bar. It shows exactly when no photo is visible (D4): the album is empty,
- * or every photo in it waits here for 撤销 (`heldRemoval`: 编辑's last
- * photo removed, or 重新选择照片). A pick goes straight on to 编辑 (D5),
- * which the flow does once the photos are in the album. Everything comes in
- * through props: the flow owns the one `useMediaActions` call, the
- * announcer and the re-selection input.
+ * empty state, `data-editor-screen="select"`): 选择照片 · 拍照 and 专题 or
+ * 时间轴 (#390 r2 D2) as large tiles, 先写标题和正文 under them, 草稿箱 at
+ * the bar's end on an untouched new work (ASK-2) and 原图画质 for the next
+ * photos in the bottom bar. 时间轴 opens 发布's 关联词条 sheet over the
+ * screen; a choice sets the work's entry, focus returns to the tile and the
+ * tile turns chosen and names the entry (no picker opens by itself, R14).
+ * It shows exactly when no photo is visible (D4): the album is empty, or
+ * every photo in it waits here for 撤销 (`heldRemoval`: 编辑's last photo
+ * removed, or 重新选择照片). A pick goes straight on to 编辑 (D5), which the
+ * flow does once the photos are in the album. Everything comes in through
+ * props: the flow owns the one `useMediaActions` call, the announcer and
+ * the re-selection input.
  */
 
 export interface SelectScreenProps {
@@ -72,11 +77,17 @@ export interface SelectScreenProps {
   /** The held photos were removed from the album: the record can go. */
   readonly onHeldCommitted?: (() => void) | undefined;
   /**
-   * 专题 and 草稿箱 (r4 §3.1), on an untouched new work with 专题文章 on;
-   * absent otherwise. While 专题 creates its draft, ‹ is held and every
-   * other control waits.
+   * 专题 or 时间轴, and 草稿箱 (r4 §3.1, #390 r2 D2), on an untouched new
+   * work; absent otherwise. While 专题 creates its draft, ‹ is held and
+   * every other control waits; 时间轴 holds nothing and waits only while
+   * photos are read.
    */
   readonly start?: StartOptions | null | undefined;
+  /**
+   * 时间轴's 关联词条 sheet opened (true) or went (false), so the editor's
+   * leave guard closes it first on a browser Back, as on 发布.
+   */
+  readonly onEntrySheetChange?: ((open: boolean) => void) | undefined;
   /**
    * Holds the commit of the held removals while the screen is mounted, so
    * the editor's leave guard can put them through before a browser Back
@@ -87,6 +98,10 @@ export interface SelectScreenProps {
 
 /** What takes focus on the start screen: 选择照片 (an emptied album, a hand-over). */
 export const START_FOCUS = "[data-media-picker] button";
+
+/** The row's third tile, 专题 or 时间轴 (#390 r2 D2). */
+const THIRD_TILE =
+  '[data-start-option="topic"], [data-start-option="timeline"]';
 
 /** How long a toast shows (B): a plain one, and one that offers 撤销. */
 export const TOAST_MS = 2200;
@@ -198,6 +213,7 @@ export const SelectScreen = ({
   onHeldUndo,
   onHeldCommitted,
   start = null,
+  onEntrySheetChange,
   commitRef,
 }: SelectScreenProps) => {
   const [toast, setToast] = useState<Toast | null>(null);
@@ -213,7 +229,57 @@ export const SelectScreen = ({
   const original = editor.state.originalNext;
   const reading = media.staging !== null;
   const held = heldRemoval !== null;
-  const topicBusy = start?.topic.busy === true;
+  const topicBusy = start?.topic?.busy === true;
+  // 时间轴 (#390 r2 D2): the chosen entry is named inside the tile, by its
+  // title or what is known of it; one that can no longer be chosen the tile
+  // marks 「词条已不可用」, being the remedy. With none chosen, nothing.
+  const timeline = start?.timeline ?? null;
+  const chosenEntry = timeline?.entryId ?? null;
+  const { name: entryName } = useTimelineEntryName(chosenEntry);
+  const timelineEntry: StartTimelineEntry | null =
+    chosenEntry === null
+      ? null
+      : entryName.state === "missing"
+        ? { unavailable: true }
+        : { caption: timelineEntryText(entryName), unavailable: false };
+  const [entryPickerOpen, setEntryPickerOpen] = useState(false);
+  const entrySheetShown = entryPickerOpen && timeline !== null;
+  const latestSheetChange = useRef(onEntrySheetChange);
+  latestSheetChange.current = onEntrySheetChange;
+  useEffect(() => {
+    if (!entrySheetShown) return undefined;
+    latestSheetChange.current?.(true);
+    return () => latestSheetChange.current?.(false);
+  }, [entrySheetShown]);
+  const entryPickerClosed = useRef(false);
+  const closeEntryPicker = () => {
+    entryPickerClosed.current = true;
+    setEntryPickerOpen(false);
+  };
+  /*
+   * The sheet hands focus back to the 时间轴 tile as it goes. 不关联词条 on a
+   * tab that offers 时间轴 only for a work with an entry (R15) turns that
+   * tile back into 专题, the same button (`EmptySelection`'s one slot), so
+   * focus stays on it. Should the choice take the tile away instead (专题文章
+   * off), focus would fall to the page: it moves to the row's third tile if
+   * one is there, else to 选择照片.
+   */
+  useEffect(() => {
+    if (entryPickerOpen || !entryPickerClosed.current) return;
+    entryPickerClosed.current = false;
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active.isConnected
+    )
+      return;
+    const body = bodyRef.current;
+    (
+      body?.querySelector<HTMLElement>(THIRD_TILE) ??
+      body?.querySelector<HTMLElement>(START_FOCUS)
+    )?.focus({ preventScroll: true });
+  }, [entryPickerOpen]);
 
   // Each batch resets 原图画质; the device's last choice is kept instead.
   useEffect(() => {
@@ -367,23 +433,32 @@ export const SelectScreen = ({
       footerLayout="toolbar"
       onBack={leaving(onClose)}
       overlay={
-        // Always mounted, so a new toast is announced (inserted regions often are not).
-        <div className={styles.toastHost} role="status">
-          {toast === null ? null : (
-            <ToastView
-              key={toast.id}
-              onExpire={() => {
-                if (toast.undo !== null) commitHeld(true);
-              }}
-              onGone={() =>
-                setToast((current) =>
-                  current?.id === toast.id ? null : current,
-                )
-              }
-              toast={toast}
+        <>
+          {/* Always mounted, so a new toast is announced (inserted regions often are not). */}
+          <div className={styles.toastHost} role="status">
+            {toast === null ? null : (
+              <ToastView
+                key={toast.id}
+                onExpire={() => {
+                  if (toast.undo !== null) commitHeld(true);
+                }}
+                onGone={() =>
+                  setToast((current) =>
+                    current?.id === toast.id ? null : current,
+                  )
+                }
+                toast={toast}
+              />
+            )}
+          </div>
+          {entrySheetShown ? (
+            <TimelineEntrySheet
+              onClose={closeEntryPicker}
+              state={editor.state}
+              store={editor.actions}
             />
-          )}
-        </div>
+          ) : null}
+        </>
       }
       screen="select"
       scroll="bleed"
@@ -409,6 +484,14 @@ export const SelectScreen = ({
           onSkip={reading ? null : leaving(onSkipToText)}
           reading={reading}
           start={start}
+          timeline={
+            timeline === null
+              ? null
+              : {
+                  entry: timelineEntry,
+                  onOpen: () => setEntryPickerOpen(true),
+                }
+          }
         />
       </div>
     </PhoneScreen>

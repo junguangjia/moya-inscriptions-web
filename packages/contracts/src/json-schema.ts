@@ -292,6 +292,7 @@ import {
   threadSummarySchema,
   threadPageSchema,
   threadReadResultSchema,
+  proposeThreadCommandSchema,
   directConversationSchema,
   directConversationPageSchema,
   directMessageSchema,
@@ -389,6 +390,8 @@ export const authorCommunityJsonSchemas = {
   ThreadSummary: toJsonSchema(threadSummarySchema),
   ThreadPage: toJsonSchema(threadPageSchema),
   ThreadReadResult: toJsonSchema(threadReadResultSchema),
+  // contextual-publish-entry-v1 (Issue #390 r2): a member's Thread proposal.
+  ProposeThreadCommand: toJsonSchema(proposeThreadCommandSchema),
   // content-community-completion-v1: direct messages.
   DirectConversation: toJsonSchema(directConversationSchema),
   DirectConversationPage: toJsonSchema(directConversationPageSchema),
