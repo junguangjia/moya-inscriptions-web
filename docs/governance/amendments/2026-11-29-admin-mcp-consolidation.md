@@ -95,8 +95,10 @@
 ## 4. Moved out of #355
 
 - Local organization and upload: Issue #429.
-- Storage of photo roles, object relations and field certainty, and the empty
-  `filterMetadata` problem: Issue #430. When its model is decided, MCP gains
-  read and write ops for it as registry entries under this amendment's item 1.
+- Storage of photo roles, object relations and private evidence (the Owner
+  decided on 2026-11-29 that certainty tiers stay local and are not stored), and
+  the empty `filterMetadata` problem: Issue #430. When its model is built, MCP
+  gains read and write ops for it as registry entries under this amendment's
+  item 1.
 - The catalog-import, P5 and pilot surfaces: retired by the 2026-11-29
   catalog-import retirement amendment (PR #427).
