@@ -128,14 +128,10 @@ vi.mock("../../../apps/admin/src/community/threads-client", () => ({
 vi.mock("../../../apps/admin/src/community/dm-moderation-client", () => ({
   DmModerationClient: () => "messages",
 }));
-vi.mock("../../../apps/admin/src/community/agent-operations-client", () => ({
-  AgentOperationsClient: () => "agent-operations",
-}));
 
 import {
   ArticleSubmissionsView,
   AccountCapacityView,
-  AgentOperationsView,
   CommunityContentView,
   CommunityFeedbackView,
   CommunityModerationView,
@@ -209,12 +205,6 @@ describe.each(["development", "production"])(
         expect(refused).toContain("此工作区仅限 Owner。");
         expect(refused).not.toContain(content);
       }
-      const agents = await renderReady(
-        createElement(AgentOperationsView, props("owner")),
-      );
-      expect(agents.includes("agent-operations")).toBe(
-        nodeEnv === "development",
-      );
     });
 
     it("keeps business links visible while restricting Agent and AI connection links", () => {
@@ -260,9 +250,10 @@ describe.each(["development", "production"])(
         "feedback",
       ])
         expect(markup).toContain(`/admin/community-moderation/${path}`);
-      expect(
-        markup.includes("/admin/community-moderation/agent-operations"),
-      ).toBe(nodeEnv === "development");
+      // Agent Administration V1 was retired on 2026-11-29: no environment links it.
+      expect(markup).not.toContain(
+        "/admin/community-moderation/agent-operations",
+      );
       expect(markup.includes("/admin/agent-connections")).toBe(
         nodeEnv === "development",
       );

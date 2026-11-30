@@ -205,7 +205,7 @@ invariants only, not every possible one.
 ### 6.2 What this hardening checkpoint changes on an active database
 
 Separate from any later agent-administration schema (Phase B, recorded in
-`agent-admin-v1.md` when it exists; not part of these plans):
+`agent-admin-v1.md`, retired on 2026-11-29; not part of these plans):
 
 - Forward community migrations `20260916010000_community_access_indexes.sql`
   (three indexes on `follows`, `publishing_jobs`, `discovery_sequences`) and

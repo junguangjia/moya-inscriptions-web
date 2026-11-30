@@ -1288,9 +1288,7 @@ export const isAuthorizedCmsServerFile = (
     // Backend operator client; the browser modules are listed with the
     // type-only exceptions below.
     /^src\/community\/(?:View|DashboardCard)\.tsx$/.test(relative) ||
-    /^src\/community\/(?:backend|endpoints|agent-operations)\.ts$/.test(
-      relative,
-    ) ||
+    /^src\/community\/(?:backend|endpoints)\.ts$/.test(relative) ||
     // admin-mcp-completion-v1: the server-side MCP path, named one by one like
     // the connection boundary below.
     /^src\/admin-mcp\/(?:actions-for|audit|budget|capabilities|dispatch|door|envelope|guard|index|locate|locate-reference|native|record-views|records|refusal|registry|settlement|surfaces|text-window)\.ts$/.test(
@@ -1358,7 +1356,6 @@ const isOwnerWorkflowTypes = (
         "src/community/users-client.tsx",
         "src/community/settings-client.tsx",
         "src/community/history-client.tsx",
-        "src/community/agent-operations-client.tsx",
         // content-community-completion-v1: Threads and DM moderation views.
         "src/community/threads-client.tsx",
         "src/community/dm-moderation-client.tsx",

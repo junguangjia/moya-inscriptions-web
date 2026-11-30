@@ -115,8 +115,8 @@ const communityWrite = (
 
 /**
  * Where an AI credential may go on the Backend (admin-mcp-completion-v1 section 2).
- * Default deny: a method and path with no row answers 403, binary routes included,
- * and so do `agent/*`, delegations and principals. The base credential's routes are
+ * Default deny: a method and path with no row answers 403, binary routes and
+ * retired paths included. The base credential's routes are
  * apart, so Catalog work and analytics never need the community token. The
  * irreversible community writes join with the run engine, which sets their header.
  */

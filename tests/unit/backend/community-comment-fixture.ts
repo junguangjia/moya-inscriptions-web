@@ -226,24 +226,11 @@ export class InMemoryCommunityCommentPort implements CommunityCommentPort {
   /** Ids whose next moderation write throws, to exercise the failed outcome. */
   failNextModeration = new Set<string>();
 
-  /** Execution receipts, keyed exactly as the store keys them. */
+  /** Command receipts, keyed exactly as the store keys them. */
   private readonly receipts = new Map<
     string,
     { readonly fingerprint: string; readonly result: ModeratedSubject }
   >();
-
-  /** Mirrors the adapter: the exact command's own result, or nothing. */
-  async findCommandReceipt(
-    operatorLabel: string,
-    receipt: CommandReceipt,
-  ): Promise<ModeratedSubject | null> {
-    const stored = this.receipts.get(
-      `${operatorLabel}\u0000${receipt.requestId}`,
-    );
-    return stored === undefined || stored.fingerprint !== receipt.fingerprint
-      ? null
-      : stored.result;
-  }
 
   /**
    * Mirrors the adapter: a row outside `from` matches nothing, and a command

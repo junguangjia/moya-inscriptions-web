@@ -3,8 +3,6 @@ import type {
   AdminOpName,
 } from "@moya/contracts/internal/admin-mcp";
 
-import { agentAdminOperationNames } from "../community/agent-operations";
-
 /**
  * Every Admin route, collection, view, page and operator command that no op is
  * named after, mapped to what covers it (admin-mcp-completion-v1 section 5). A route
@@ -51,12 +49,6 @@ const mediaAndFile: AdminSurface = {
 
 export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
   // Routes with no op of their own name.
-  ...Object.fromEntries(
-    agentAdminOperationNames.map((name) => [
-      `endpoint POST /community-moderation/${name}`,
-      devOnly("the agent boundary"),
-    ]),
-  ),
   "endpoint POST /community-moderation/moderate-comments": {
     op: ["community.moderate-comment"],
     note: "per-target outcomes need single calls",
@@ -175,7 +167,6 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
     "list.jobs",
     "community.retry-publishing-job",
   ),
-  "view communityAgentOperations": devOnly("AI operations"),
 
   // Workspace pages, by their href.
   "page /admin": op("list.overview"),
@@ -213,7 +204,6 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
     "list.article_approvals",
   ),
   "page /admin/community-moderation/publishing-jobs": op("list.jobs"),
-  "page /admin/community-moderation/agent-operations": devOnly("AI operations"),
   "page /admin/agent-connections": reserved("the AI connections page"),
   "page /admin/community-moderation/history": op("list.events"),
   "page /admin/collections/editorial-receipts": op("list.receipts"),

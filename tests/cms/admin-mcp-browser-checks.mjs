@@ -584,7 +584,11 @@ export const verifyAdminMcpSurfaces = async ({
     ["GET", "payload-mcp-api-keys?limit=1"],
     ["POST", "payload-mcp-api-keys", { user: automation.id, label: "refused" }],
     ["POST", "payload-mcp-api-keys/refresh-token"],
-    ["PATCH", `users/${automation.id}`, { agentPrincipal: "agent-refused" }],
+    [
+      "PATCH",
+      `users/${automation.id}`,
+      { scopeCatalogIds: [`mcp-browser-${run}`] },
+    ],
     ["GET", "mcp-audit-events?limit=1"],
     ["POST", "mcp-audit-events", { callId: run }],
     ["GET", "globals/mcp-control"],

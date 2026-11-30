@@ -34,6 +34,16 @@
   The ops that needed the companion, `media.register_upload`,
   `ops.master.attach` and `ops.account.provision`, are removed from the
   registry.
+- Agent Administration V1 retired on 2026-11-29 by the Owner's decision,
+  recorded in item 2 of the same consolidation amendment: its Development-only
+  code (the Backend agent boundary, `AgentAdministrationService`, the PostgreSQL
+  adapter and execution fence, the Admin "AI 操作" page and its operator
+  endpoints, `users.agentPrincipal` and their contracts and tests) is removed.
+  The community tables `agent_principals`, `agent_delegations` and
+  `agent_operations`, the `users.agent_principal` column and every migration
+  stay as history. Where this record says the agent boundary stays closed or
+  Development-only (section 2), read it as retired; `agent/*` still answers 403
+  by default deny.
 
 # Behavior Matrix
 

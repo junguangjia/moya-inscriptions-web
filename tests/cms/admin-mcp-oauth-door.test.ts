@@ -603,12 +603,7 @@ describe("what a connection can never reach", () => {
         },
         201,
       ],
-      [
-        "PATCH",
-        `users/${automation.id}`,
-        { agentPrincipal: "agent-matrix" },
-        200,
-      ],
+      ["PATCH", `users/${automation.id}`, { scopeCatalogIds: [] }, 200],
       ["POST", "users/unlock", { email: email("automation") }, 200],
       ["GET", "mcp-audit-events?limit=1", undefined, 200],
       ["GET", "globals/mcp-control", undefined, 200],

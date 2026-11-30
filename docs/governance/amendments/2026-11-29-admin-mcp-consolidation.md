@@ -6,11 +6,12 @@
 - Authority: the Owner's instructions of 2026-11-29, quoted in section 1,
   recorded on Issue #355 (comment of 2026-11-29) and in Issues #429 and #430.
 - Applies to: Admin, the authorization service (the Admin issuer,
-  `services/agent-authorization`), contracts, tests, CI and documentation, in
-  Development and Production. It authorizes code removal, one CMS migration in a
-  later release that drops the legacy plugin tool columns (item 1), and
-  documentation changes. Each Production deployment, migration and configuration
-  change stays a separate Owner approval under the 2026-08-24 amendment.
+  `services/agent-authorization`), the Backend and its community PostgreSQL
+  adapters (item 2 only), contracts, tests, CI and documentation, in Development
+  and Production. It authorizes code removal, one CMS migration in a later
+  release that drops the legacy plugin tool columns (item 1), and documentation
+  changes. Each Production deployment, migration and configuration change stays
+  a separate Owner approval under the 2026-08-24 amendment.
 - Record: `docs/development/admin-mcp-completion-v1.md`, whose header, Behavior
   Matrix, section 20 and section 22 note what this withdraws.
 
@@ -21,6 +22,10 @@
 > 那你就先负责任务B吧
 
 > 把上传任务和catalog的问题分别先放进issue。这个任务专注mcp
+
+On Agent Administration V1 (item 2):
+
+> 那就删掉吧，单独开PR
 
 ## 2. What changes
 
@@ -54,12 +59,22 @@
    Development acceptance (`scripts/editorial/verify-agent-connections.mjs`)
    runs the login door's sequence only.
 
-2. **Agent Administration V1 not changed here.** The Development-only
-   machine-principal boundary of the 2026-09-16 amendment (prepared operations,
-   delegations, the Admin "AI 操作" page and its operator endpoints) loses its
-   MCP tools and its connection presets under item 1, but its code, its Backend
-   boundary and its community tables stay until the Owner decides whether to
-   retire it; that decision is recorded separately.
+2. **Agent Administration V1 retired.** The Owner decided on 2026-11-29 to
+   delete it, in a PR of its own. The Development-only machine-principal
+   boundary of the 2026-09-16 amendment loses its MCP tools and its connection
+   presets under item 1, and its Development-only code is removed: the Backend
+   agent boundary (`/internal/community/agent/*`) and
+   `AgentAdministrationService`, the PostgreSQL adapter, the execution fence and
+   the ordered recommendation command only it called, the Admin "AI 操作" page
+   and its operator endpoints, the `users.agentPrincipal` field, their contracts
+   and their tests. Production never composed it, so nothing changes there. The
+   community tables `agent_principals`, `agent_delegations` and
+   `agent_operations`, the `users.agent_principal` column and every community
+   and Payload migration stay as history: migrations only add, and removing the
+   field needs no migration (`push:false`). A later `cms:migrate:create` must
+   not drop that column; dropping it needs its own Owner approval. The
+   2026-09-16 amendment is superseded by this item; its text stays as the
+   record. `agent/*` keeps answering 403 to an AI credential by default deny.
 3. **No local companion.** The 2026-11-03 amendment's transfer door
    `/api/mcp-transfer/*` and local companion `artvenn-files` (eight `files_*`
    tools: upload, download, import, status, render preview, master plan, master

@@ -147,11 +147,7 @@ describe("native editorial form presentation", () => {
         { label: "AI 操作账号", value: "ai_operator" },
       ],
     });
-    expect(paths(Users.fields)).toEqual([
-      "role",
-      "agentPrincipal",
-      "scopeCatalogIds",
-    ]);
+    expect(paths(Users.fields)).toEqual(["role", "scopeCatalogIds"]);
     expect(Users.access?.delete).toBeTypeOf("function");
   });
 });

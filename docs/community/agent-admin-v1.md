@@ -4,15 +4,16 @@ Issue #141 r3, Phase B of Draft PR #143; governance:
 `docs/governance/amendments/2026-09-16-agent-administration-v1.md`. Development
 and task-owned synthetic Owner QA only. Production composes none of it.
 
-> **MCP adapter withdrawn on 2026-11-29.** The
+> **Retired on 2026-11-29 (Owner decision).** Code, the Admin "AI 操作" page,
+> its operator endpoints, contracts and tests are removed; the community tables
+> `agent_principals`, `agent_delegations` and `agent_operations` and the
+> `users.agent_principal` column are kept as history, and migrations are
+> unchanged. Recorded in item 2 of the
 > [2026-11-29 Admin MCP consolidation amendment](../governance/amendments/2026-11-29-admin-mcp-consolidation.md)
-> (awaiting the Owner's signature) removed the plugin's ten `artvenn_*` tools
-> (`apps/admin/src/agent-admin/mcp-tools.ts`), their tests, the `artvenn-admin`
-> skill and the `read-only` and `management` connection presets. The Backend
-> agent boundary, the principal registry, delegations, operations, the Admin
-> "AI 操作" page and its operator endpoints stay, without an MCP caller, until
-> the Owner decides whether to retire them. The rest of this record describes
-> the design as it was built.
+> (awaiting the Owner's signature), which also removed the plugin's ten
+> `artvenn_*` tools, the `artvenn-admin` skill and the `read-only` and
+> `management` connection presets. The rest of this record describes the design
+> as it was built; the files it names no longer exist.
 
 ## 1. Shape
 

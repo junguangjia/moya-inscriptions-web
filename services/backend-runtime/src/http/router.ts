@@ -64,7 +64,6 @@ import type {
   CommunityAuthService,
   ArticlePublicationOperatorService,
   CommunitySessionService,
-  AgentAdministrationService,
   DirectMessageService,
   PublishingOperatorService,
   ThreadService,
@@ -114,8 +113,6 @@ export interface CommunityRouterDependencies {
   readonly publishingService?: WorkPublishingService;
   /** Work publishing operator routes behind the private operator boundary. */
   readonly publishingOperatorService?: PublishingOperatorService;
-  /** Agent administration routes; composed only in Development with a port. */
-  readonly agentAdministrationService?: AgentAdministrationService;
   readonly contentOperatorPort?: CommunityContentOperatorPort | undefined;
   readonly discussionPort?: DiscussionPort | undefined;
   /** Operator-managed Thread routes. */
@@ -555,7 +552,6 @@ export const createRouter =
           contentOperatorPort: community?.contentOperatorPort,
           discussionPort: community?.discussionPort,
           publishingOperatorService: community?.publishingOperatorService,
-          agentAdministrationService: community?.agentAdministrationService,
           threadService: community?.threadService,
           timelineService: community?.timelineService,
           feedbackService: community?.feedbackService,

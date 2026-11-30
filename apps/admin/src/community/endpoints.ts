@@ -94,10 +94,6 @@ import {
 
 import { isOwner } from "../editorial/access";
 import {
-  agentAdminOperationNames,
-  agentAdminOperations,
-} from "./agent-operations";
-import {
   callCommunityOperator,
   CommunityOperatorError,
   openCommunityOperatorMedia,
@@ -660,11 +656,6 @@ export const communityOperations = (
     ),
   );
 
-// Machine administration remains a separate Development-only boundary.
-const developmentOnlyOperations: ReadonlySet<string> = new Set(
-  agentAdminOperationNames,
-);
-
 /** A single well-formed byte range is relayed; anything else reads the whole derivative. */
 const byteRange = (value: string | null | undefined): string | null => {
   if (typeof value !== "string") return null;
@@ -701,11 +692,6 @@ const endpoint = (name: string, operation: CommunityOperation): Endpoint => ({
   handler: async (req) => {
     try {
       requireOwner(req);
-      if (
-        developmentOnlyOperations.has(name) &&
-        process.env.NODE_ENV !== "development"
-      )
-        throw new CommunityOperatorError("NOT_FOUND", 404);
       const input = await readJson(req);
       const result = await operation(req, input);
       const commentJson = name === "read-comments" || name === "read-comment";
@@ -979,10 +965,9 @@ export const createCommunityEndpoints = (
   openMedia: OperatorMediaCall = openCommunityOperatorMedia,
   openEvidence: OperatorMediaCall = openCommunityOperatorEvidence,
 ): Endpoint[] => [
-  ...Object.entries({
-    ...communityOperations(call),
-    ...agentAdminOperations(call),
-  }).map(([name, operation]) => endpoint(name, operation)),
+  ...Object.entries(communityOperations(call)).map(([name, operation]) =>
+    endpoint(name, operation),
+  ),
   workSubmissionMediaEndpoint(openMedia),
   articleSubmissionMediaEndpoint(openMedia),
   reportEvidenceEndpoint(openEvidence),

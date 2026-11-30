@@ -61,7 +61,6 @@ import { sendJson } from "../http/json-response.js";
 import { sendCommentJson } from "../http/comment-json-response.js";
 import { failureLabel } from "../http/request-boundary.js";
 import { collectTransportQuery } from "../http/transport-query.js";
-import { handleAgentRequest } from "./agent-handler.js";
 import { handlePublishingOperatorRequest } from "./work-publishing-handler.js";
 import {
   handleFeedbackOperatorRequest,
@@ -73,7 +72,6 @@ import { handleDirectMessageOperatorRequest } from "./direct-message-handler.js"
 import { handleArticlePublicationOperatorRequest } from "./article-publication-operator-handler.js";
 
 import type {
-  AgentAdministrationService,
   ArticlePublicationOperatorService,
   CommunityContentOperatorPort,
   DiscussionPort,
@@ -122,8 +120,6 @@ export interface OperatorRouteDependencies extends OperatorLabelledServices {
     (() => Promise<CatalogRenderBacklogReport>) | undefined;
   readonly contentOperatorPort?: CommunityContentOperatorPort | undefined;
   readonly discussionPort?: DiscussionPort | undefined;
-  /** Agent administration (Development only); absent leaves agent/* unrouted. */
-  readonly agentAdministrationService?: AgentAdministrationService | undefined;
   /** Threads (content-community-completion-v1, Development only); absent leaves threads/* unrouted. */
   readonly threadService?: ThreadService | undefined;
   /** Home timeline rows (home-timeline-v1); absent leaves timeline-* unrouted. */
@@ -188,8 +184,8 @@ export const resolveOperatorActor = (
 
 /**
  * What stands between an AI credential and a route. Default deny: only a row of
- * the route table naming this credential passes, so `agent/*` refuses on every AI
- * credential. No sensitive category is provisioned on this path yet, so a sensitive
+ * the route table naming this credential passes, so an unlisted or retired path
+ * refuses on every AI credential. No sensitive category is provisioned on this path yet, so a sensitive
  * row refuses, binary routes included.
  */
 export const aiOperatorRefusal = (
@@ -332,7 +328,6 @@ export const handleOperatorRequest = async (
     aiCredentials,
     contentOperatorPort,
     discussionPort,
-    agentAdministrationService,
     threadService,
     timelineService,
     feedbackService,
@@ -565,19 +560,9 @@ export const handleOperatorRequest = async (
       ))
     )
       return;
-    // Every operator route family, including the Agent, publishing, direct-
-    // message and Thread handlers, runs inside this boundary: an error they do
-    // not map themselves becomes a bounded operator failure for this request.
-    if (
-      agentAdministrationService !== undefined &&
-      (await handleAgentRequest(
-        request,
-        response,
-        pathname,
-        agentAdministrationService,
-      ))
-    )
-      return;
+    // Every operator route family, including the publishing, direct-message
+    // and Thread handlers, runs inside this boundary: an error they do not map
+    // themselves becomes a bounded operator failure for this request.
     if (
       publishingOperatorService !== undefined &&
       (await handlePublishingOperatorRequest(
