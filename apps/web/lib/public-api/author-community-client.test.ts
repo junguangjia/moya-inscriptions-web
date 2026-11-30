@@ -530,3 +530,110 @@ describe("timeline post reads", () => {
     ).rejects.toThrow();
   });
 });
+
+// contextual-publish-entry-v1 (#390 r2): a member's Thread proposal.
+describe("Thread proposals", () => {
+  const account = `user-${"a".repeat(32)}`;
+  const requestId = "0b0e4c58-7f0a-4c55-9a4b-6f1b3d2a9c11";
+  const summary = {
+    id: `thread-${"b".repeat(32)}`,
+    title: "临《张猛龙碑》的起笔",
+    description: "",
+    tags: [],
+    status: "open",
+    heat: 0,
+    postCount: 0,
+    latestActivityAt: null,
+    createdAt: "2026-11-29T00:00:00.000Z",
+    unread: false,
+  };
+
+  it("proposes as the confirmed account and parses the Thread", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    const fetch = vi.fn(async () => Response.json(summary, { status: 201 }));
+    vi.stubGlobal("fetch", fetch);
+    authorClient.setAccount(account);
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).resolves.toEqual(summary);
+    const [url, init] = (
+      fetch.mock.calls as unknown as [string, RequestInit][]
+    )[0]!;
+    expect(url).toBe("/api/community/threads");
+    expect(init).toMatchObject({
+      method: "POST",
+      cache: "no-store",
+      credentials: "same-origin",
+      redirect: "error",
+    });
+    expect(init.headers).toMatchObject({
+      "content-type": "application/json",
+      "x-author-account": account,
+    });
+    expect(JSON.parse(init.body as string)).toEqual({
+      requestId,
+      title: summary.title,
+    });
+    // A Thread that does not parse is not reported as published.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ ...summary, proposer: account }, { status: 201 }),
+      ),
+    );
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).rejects.toThrow();
+  });
+
+  it("is not sent before an account is confirmed", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps a 422 refusal code, announces a 403 and keeps a 409 for the caller to word", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    const dispatched = vi.fn();
+    vi.stubGlobal("dispatchEvent", dispatched);
+    authorClient.setAccount(account);
+    const refusing = (status: number, message: string) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json(
+            { error: { code: "INVALID_INPUT", message } },
+            { status },
+          ),
+        ),
+      );
+    refusing(422, "thread_proposal_restricted");
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).rejects.toMatchObject({
+      status: 422,
+      reason: "thread_proposal_restricted",
+    });
+    // Generic input failures carry no machine reason.
+    refusing(422, "Invalid community input");
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).rejects.toMatchObject({ status: 422, reason: null });
+    expect(dispatched).not.toHaveBeenCalled();
+    refusing(403, "Product access required");
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(dispatched).toHaveBeenCalledOnce();
+    expect((dispatched.mock.calls[0]![0] as Event).type).toBe(
+      PRODUCT_ACCESS_REFUSED_EVENT,
+    );
+    refusing(409, "Request identity was already used for different content");
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).rejects.toMatchObject({ status: 409, reason: null });
+  });
+});

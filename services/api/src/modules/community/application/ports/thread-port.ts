@@ -38,6 +38,21 @@ export interface ThreadPort {
   markThreadRead(id: ThreadId, actor: string): Promise<ThreadReadResult>;
   /** The Thread a Work belongs to, if any (public read; hidden Threads read as none). */
   threadOfWork(workId: string): Promise<ThreadId | null>;
+  /**
+   * contextual-publish-entry-v1 (Issue #390 r2): `actor` (the Session account)
+   * proposes a Thread, public at once, open, at position 0 and without tags.
+   * The text arrives Contract-valid (`proposeThreadCommandSchema`), an absent
+   * description as empty; the adapter stores and fingerprints it normalized
+   * (CRLF and CR→LF, trimmed). Idempotent per (actor, requestId): the same
+   * normalized text answers the same Thread, even after an operator hid it;
+   * other text is a conflict. The adapter refuses an account that is not
+   * active (not found) or whose comments are restricted
+   * (`thread_proposal_restricted`). r2 sets no frequency limit.
+   */
+  proposeThread(
+    actor: string,
+    command: { requestId: string; title: string; description: string },
+  ): Promise<ThreadSummary>;
   // Operator boundary (Owner): audited and receipted.
   operatorListThreads(query: {
     page: number;
@@ -45,6 +60,10 @@ export interface ThreadPort {
     includeHidden: boolean;
     search?: string | undefined;
     id?: string | undefined;
+    /** `user`: proposed by a member; `operator`: created by an operator. */
+    origin?: "user" | "operator" | undefined;
+    /** Only the Threads this member proposed. */
+    proposerId?: string | undefined;
   }): Promise<OperatorThreadPage>;
   operatorCreateThread(
     operator: string,

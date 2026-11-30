@@ -199,14 +199,15 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
       },
     },
   ),
-  "read-threads": readOp("Operator-managed Threads.", {
-    example: { includeHidden: true },
-  }),
+  "read-threads": readOp(
+    "Threads, operator-created or user-proposed; filter by origin or proposerId.",
+    { example: { includeHidden: true, origin: "user" } },
+  ),
   "create-thread": reversibleOp("Create a Thread.", "receipt", {
     example: { title: "Synthetic thread" },
   }),
   "update-thread": reversibleOp(
-    "Edit, close, hide or reorder a Thread.",
+    "Edit, close, hide or reorder a Thread; hiding a user Thread withdraws it.",
     "receipt",
     {
       example: {

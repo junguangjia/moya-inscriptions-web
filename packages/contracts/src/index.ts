@@ -200,6 +200,9 @@ export type {
   ThreadReadResult,
   ThreadStatus,
   ThreadSummary,
+  // contextual-publish-entry-v1 (Issue #390 r2): a member's Thread proposal.
+  ProposeThreadCommand,
+  ThreadProposalFailureCode,
 } from "./schemas.js";
 export type {
   DirectConversation,
