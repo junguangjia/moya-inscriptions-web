@@ -175,7 +175,7 @@ export interface PayloadMcpApiKeyAuthOperations {
  */
 export interface User {
   id: number;
-  role: "owner" | "automation" | "ai_operator";
+  role: "owner" | "automation" | "ai_operator" | "reviewer";
   agentPrincipal?: string | null;
   scopeCatalogIds?:
     | {

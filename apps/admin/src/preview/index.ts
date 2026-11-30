@@ -11,8 +11,8 @@ import {
 } from "@moya/contracts/schemas";
 import { APIError, type Endpoint, type PayloadRequest } from "payload";
 
-import { readDraft } from "../editorial/operations";
-import { requireActor } from "../editorial/access";
+import { readDraftForPreview } from "../editorial/operations";
+import { requireReader } from "../editorial/access";
 import { EditorialError } from "../editorial/errors";
 import { validateCatalogMedia } from "../media/validation";
 
@@ -85,8 +85,8 @@ export async function previewCatalogDetail(
   id: unknown,
   mediaBase: () => URL = () => configuredOrigin("CMS_PUBLIC_URL"),
 ) {
-  requireActor(req);
-  const { content } = await readDraft(req, { id });
+  requireReader(req);
+  const { content } = await readDraftForPreview(req, { id });
   if (content.title === undefined)
     throw new APIError("PREVIEW_INCOMPLETE", 422);
   await validateCatalogMedia(req, content, { publishing: false });

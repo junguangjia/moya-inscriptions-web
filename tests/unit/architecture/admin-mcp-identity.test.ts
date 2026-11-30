@@ -55,10 +55,13 @@ const ownerGates: Record<string, { count: number; why: string }> = {
     count: 1,
     why: "notices a person leaving role owner; grants nothing",
   },
-  "src/analytics/View.tsx": { count: 4, why: "human UI" },
+  "src/analytics/View.tsx": {
+    count: 2,
+    why: "human UI; Owner-only device exclusion (views use canViewAdmin, #441)",
+  },
   "src/analytics/endpoints.ts": {
-    count: 3,
-    why: "Owner analytics route; AI reads go through the analytics tools",
+    count: 2,
+    why: "Owner device exclusion; reads use canViewAdmin (#441); AI reads go through the analytics tools",
   },
   "src/analytics/proxy.ts": { count: 3, why: "Owner analytics proxy" },
   "src/community/DashboardCard.tsx": { count: 1, why: "human UI" },
@@ -68,14 +71,10 @@ const ownerGates: Record<string, { count: number; why: string }> = {
     why: "requireOwner of the HTTP wrapper; AI calls the operations directly",
   },
   "src/editorial/access.ts": {
-    count: 4,
-    why: "the definition, plus actsAsOwner and isHumanOwner",
+    count: 5,
+    why: "the definition, plus actsAsOwner, isHumanOwner and canViewAdmin (#441)",
   },
   "src/editorial/index.ts": { count: 1, why: "re-export" },
-  "src/media/thumbnail-endpoint.ts": {
-    count: 2,
-    why: "Owner thumbnail route; AI views use their own credential",
-  },
   "src/migration/run.ts": { count: 1, why: "operator CLI identity probe" },
   "src/owner-workflow/OwnerWithdrawButton.tsx": { count: 1, why: "human UI" },
   "src/owner-workflow/View.tsx": { count: 2, why: "human UI" },
@@ -86,7 +85,10 @@ const ownerGates: Record<string, { count: number; why: string }> = {
   "src/workspace/Navigation.tsx": { count: 3, why: "human UI" },
 };
 
-/** The gates converted to `actsAsOwner`, 39 references, import lists aside. */
+/**
+ * The gates converted to `actsAsOwner`, 40 references, import lists aside. The
+ * second in owner.ts keeps the automation account list off a reviewer's page (#441).
+ */
 const convertedGates: Record<string, number> = {
   "payload.config.ts": 1,
   "src/editorial-content/approvals.ts": 5,
@@ -96,7 +98,7 @@ const convertedGates: Record<string, number> = {
   "src/editorial/collections.ts": 6,
   "src/editorial/hooks.ts": 5,
   "src/editorial/operations.ts": 2,
-  "src/editorial/owner.ts": 1,
+  "src/editorial/owner.ts": 2,
   "src/media/catalog-ingest.ts": 1,
 };
 
@@ -137,7 +139,7 @@ describe("Admin MCP identity (admin-mcp-completion-v1, section 2)", () => {
     expect(access).not.toContain('["owner", "automation"]');
     expect(
       Object.values(convertedGates).reduce((sum, count) => sum + count, 4),
-    ).toBe(39);
+    ).toBe(40);
   });
 
   it("never lets a reserved surface import actsAsOwner", async () => {
@@ -346,7 +348,6 @@ describe("Admin MCP identity (admin-mcp-completion-v1, section 2)", () => {
     }
     expect(readers.sort()).toEqual([
       "apps/admin/src/editorial/provision-owner.ts",
-      "scripts/curation/bootstrap-development.mjs",
       "scripts/seed-phase4-acceptance.mjs",
     ]);
   });
@@ -374,7 +375,7 @@ describe("Admin MCP identity (admin-mcp-completion-v1, section 2)", () => {
       ).isFile(),
     ).toBe(true);
     expect(await read("src/payload-types.ts")).toContain(
-      'role: "owner" | "automation" | "ai_operator";',
+      'role: "owner" | "automation" | "ai_operator" | "reviewer";',
     );
   });
 

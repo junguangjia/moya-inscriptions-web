@@ -89,7 +89,7 @@ describe("the run state table", () => {
     const migration = await readFile(
       path.join(
         repositoryRoot,
-        "apps/admin/src/migrations/20261106_103000_mcp_runs.ts",
+        "apps/admin/src/migrations/20261130_130000_mcp_runs.ts",
       ),
       "utf8",
     );
