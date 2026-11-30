@@ -2958,6 +2958,139 @@ describe("admin_read on a queue", () => {
     expect(all.data.rows[0]).toMatchObject({ id: hidden, state: "hidden" });
   });
 
+  // contextual-publish-entry-v1 (Issue #390 r2): a member's Thread is listed by who
+  // started it and by its proposer, and names that account; its title is the
+  // member's own words, so it is marked like any other.
+  it("narrows threads by origin and proposer, and names the proposer", async () => {
+    const proposed = opaque("thread");
+    const operated = opaque("thread");
+    const tag = `Origin ${run}`;
+    await setup.query(
+      "INSERT INTO community.threads(id,title,description,created_by,proposer_id) VALUES($1,$2,$3,'user',$4)",
+      [
+        proposed,
+        `${tag} ${HOSTILE}`,
+        hostile("proposaldescription"),
+        ids.author,
+      ],
+    );
+    await setup.query(
+      "INSERT INTO community.threads(id,title,description,created_by) VALUES($1,$2,'x','owner')",
+      [operated, `${tag} operated`],
+    );
+    const ofIds = (envelope: Json) =>
+      envelope.data.rows.map(({ id }: Json) => id).sort();
+
+    const users = await ok("admin_read", {
+      op: "list.threads",
+      input: { search: tag, origin: "user" },
+    });
+    expect(users.data.total).toBe(1);
+    expect(users.data.rows).toEqual([
+      expect.objectContaining({ id: proposed, proposerId: ids.author }),
+    ]);
+    expect(users.data.filter).toMatchObject({ search: tag, origin: "user" });
+    expect(expectHostileMarked(users)).toBeGreaterThan(0);
+    const operators = await ok("admin_read", {
+      op: "list.threads",
+      input: { search: tag, origin: "operator" },
+    });
+    expect(ofIds(operators)).toEqual([operated]);
+    expect(operators.data.rows[0]).not.toHaveProperty("proposerId");
+    const both = await ok("admin_read", {
+      op: "list.threads",
+      input: { search: tag },
+    });
+    expect(both.data.total).toBe(2);
+    expect(ofIds(both)).toEqual([operated, proposed].sort());
+
+    // An account's Threads, from its id alone: this suite proposes no other.
+    const mine = await ok("admin_read", {
+      op: "list.threads",
+      input: { proposerId: ids.author },
+    });
+    expect(ofIds(mine)).toEqual([proposed]);
+    expect(mine.data.filter).toMatchObject({ proposerId: ids.author });
+    const nobody = await ok("admin_read", {
+      op: "list.threads",
+      input: { proposerId: ids.reporter },
+    });
+    expect(nobody.data.total).toBe(0);
+    const crossed = await ok("admin_read", {
+      op: "list.threads",
+      input: { proposerId: ids.author, origin: "operator" },
+    });
+    expect(crossed.data.total).toBe(0);
+    for (const [input, field] of [
+      [{ proposerId: handles.author }, "proposerId"],
+      [{ origin: "member" }, "origin"],
+    ] as const) {
+      const refused = await read({ op: "list.threads", input });
+      expect(refused).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+      expect(refused.issues[0].path).toEqual(["input", field]);
+    }
+
+    const full = await ok("admin_read", {
+      op: "list.threads",
+      view: "full",
+      input: { id: proposed },
+    });
+    expect(full.data.rows[0]).toMatchObject({
+      id: proposed,
+      proposerId: ids.author,
+      createdBy: "user",
+      proposerHandle: handles.author,
+      proposerName: hostile("authorname"),
+      proposerStatus: "active",
+      description: { state: "VALUE" },
+    });
+    expect(expectHostileMarked(full)).toBeGreaterThan(0);
+    const operatorFull = await ok("admin_read", {
+      op: "list.threads",
+      view: "full",
+      input: { id: operated },
+    });
+    expect(operatorFull.data.rows[0]).toMatchObject({
+      createdBy: "owner",
+      proposerHandle: null,
+      proposerName: null,
+      proposerStatus: null,
+    });
+    expect(operatorFull.data.rows[0]).not.toHaveProperty("proposerId");
+
+    const record = await ok("admin_get", { type: "thread", id: proposed });
+    const facts = Object.fromEntries(
+      record.data.fields.map(({ name, value }: Json) => [name, value]),
+    );
+    expect(facts).toMatchObject({
+      createdBy: "user",
+      proposerId: ids.author,
+      proposerHandle: handles.author,
+      proposerName: hostile("authorname"),
+      proposerStatus: "active",
+    });
+    expect(expectHostileMarked(record)).toBeGreaterThan(0);
+    const wholeRecord = await ok("admin_get", {
+      type: "thread",
+      id: proposed,
+      view: "full",
+    });
+    expectHostileMarked(wholeRecord);
+    const operatorRecord = await ok("admin_get", {
+      type: "thread",
+      id: operated,
+    });
+    const states = Object.fromEntries(
+      operatorRecord.data.fields.map(({ name, state }: Json) => [name, state]),
+    );
+    expect(states).toMatchObject({
+      proposerId: "ABSENT",
+      proposerHandle: "ABSENT",
+      proposerName: "ABSENT",
+      proposerStatus: "ABSENT",
+    });
+  });
+
   it("answers a named failure when the Backend is gone, and the token not being placed", async () => {
     vi.stubEnv("COMMUNITY_OPERATOR_BASE_URL", "http://127.0.0.1:9/");
     expect(await read({ op: "list.works" })).toMatchObject({

@@ -19,6 +19,13 @@ Root scripts会自行build contracts：
 services。它只生成已实现 importer 所使用的安全空白工作簿模板，不能被apps、services或production
 runtime依赖。
 
+## Catalog photo intake
+
+`scripts/intake/` is the one review tool for Catalog photo intake: `validate`,
+`review` (a loopback workbench) and `export` over one batch directory. See
+[its README](intake/README.md). `scripts/intake-workbench.test.mjs` runs its
+Python tests on a synthetic batch.
+
 ## Disposable test target
 
 `disposable-test-target.mjs`是纯函数模块：一次性测试库的标记常量、只读探测 SQL、标记 SQL 与断言，不依赖任何包。`test-target.mjs`是命令入口：

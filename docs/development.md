@@ -263,7 +263,14 @@ Development-only composition (`NODE_ENV=development`), recorded in
   `GET /api/community/threads` ranks by `Σ weight·2^(-age_days/7)` (Work 1,
   comment or reply 2, like 1) at one server anchor per browsing sequence;
   `POST …/threads/{id}/read` stores the per-user read marker. Article discussion
-  uses the existing discussion routes with the target kind `article`.
+  uses the existing discussion routes with the target kind `article`. Since
+  Issue #390 r2 (the 2026-11-29 amendment) a signed-in account whose comments
+  are not restricted can also propose a Thread from 讨论's ＋ (提出话题,
+  `POST /api/community/threads`, relayed to `/v1/community/threads`): a title
+  and a description only, public at once, with no frequency limit in r2.
+  Operators withdraw it by hiding it, see its proposer and filter by 来源 and by
+  proposer; no public read names the proposer. See
+  [docs/community/contextual-publish-entry-v1.md](community/contextual-publish-entry-v1.md).
 - **Direct messages.** `GET/POST /api/community/messages` and the
   per-conversation routes (`/with/{userId}`, `/{id}`,
   `/{id}/{hide|unhide| mute|unmute|read}`, `/unread`) relay to

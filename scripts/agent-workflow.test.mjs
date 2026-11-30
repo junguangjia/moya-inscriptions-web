@@ -162,10 +162,10 @@ describe("one canonical skill body per skill, one adapter per tool", () => {
     assert.match(agents, /## Task lifecycle skills/u);
     assert.match(agents, /When entering a task context/u);
     assert.match(agents, /delivery stop\s+is that task's authorization/u);
-    // 125 = 120 plus one registration line each for the 2026-10-04,
-    // 2026-11-03, 2026-11-05, 2026-11-06 and 2026-11-07 amendments, so that
-    // no other authority entry is rewritten to fit the cap.
-    assert.ok(agents.split("\n").length <= 125, "root instructions stay brief");
+    // 126 = 120 plus one registration line each for the 2026-10-04,
+    // 2026-11-03, 2026-11-05, 2026-11-06, 2026-11-07 and 2026-11-29
+    // amendments, so that no other authority entry is rewritten to fit the cap.
+    assert.ok(agents.split("\n").length <= 126, "root instructions stay brief");
   });
 });
 

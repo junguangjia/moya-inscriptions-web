@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ThreadPage, ThreadSummary, UserWork } from "@moya/contracts";
 import { useAuthors } from "../authors/author-context";
 import { authorClient, AuthorRequestError } from "./thread-data";
+import { THREADS_CHANGED_EVENT } from "./thread-events";
 
 export type ThreadsState =
   | { readonly state: "loading" }
@@ -70,6 +71,16 @@ export const useThreads = () => {
       epoch.current++;
     };
   }, [run, account, author.revision]);
+  // contextual-publish-entry-v1 (#390 r2): a member's new Thread re-reads the
+  // first page at a fresh anchor, so the list includes it.
+  useEffect(() => {
+    const reread = () => {
+      anchor.current = undefined;
+      void run(1);
+    };
+    window.addEventListener(THREADS_CHANGED_EVENT, reread);
+    return () => window.removeEventListener(THREADS_CHANGED_EVENT, reread);
+  }, [run]);
   return {
     state,
     busy,
