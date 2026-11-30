@@ -267,3 +267,34 @@ describe("传 on a public contributor", () => {
     ).toBe(false);
   });
 });
+
+describe("the Payload write snapshot (review N4′)", () => {
+  it("states empty evidence, parts and scope so Payload clears stale rows", async () => {
+    const { payloadContentData } = await import("admin/editorial");
+    const snapshot = payloadContentData(
+      complete({
+        media: [
+          media(),
+          media({
+            mediaId: "synthetic-media-439",
+            objectKey: "synthetic/439.webp",
+            position: 1,
+            isRepresentative: false,
+            parts: ["碑阴"],
+            scope: "detail",
+          }),
+        ],
+      }),
+    ) as unknown as {
+      evidence: unknown;
+      media: { parts: unknown; scope: unknown }[];
+    };
+    expect(snapshot.evidence).toEqual([]);
+    expect(
+      snapshot.media.map(({ parts, scope }) => ({ parts, scope })),
+    ).toEqual([
+      { parts: [], scope: null },
+      { parts: ["碑阴"], scope: "detail" },
+    ]);
+  });
+});

@@ -9,7 +9,7 @@ export {
   isOwner,
 } from "./access";
 export { EditorialApprovals, EditorialReceipts } from "./collections";
-export { contentFingerprint } from "./content";
+export { contentFingerprint, payloadContentData } from "./content";
 export { editorialEndpoints, editorialOperationDefinitions } from "./endpoints";
 export { EditorialError, safeEditorialFailure } from "./errors";
 export { catalogHooks } from "./hooks";
