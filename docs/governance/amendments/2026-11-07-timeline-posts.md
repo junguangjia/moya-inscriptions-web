@@ -16,9 +16,8 @@
   Scope and the frozen Behavior Matrix are in the `timeline-posts-v1` Issue.
 - Changed by the Owner on 2026-11-08: Catalog Detail shows no upload at any
   entry point (section 8).
-- Owner change of 2026-11-29 (section 9, approved that day), from the Owner's
-  decision of that day: on Home's 时间轴 tab the ＋ also starts a post for an
-  entry (section 9; approved by the Owner at the merge of the
+- Changed by the Owner on 2026-11-29: on Home's 时间轴 tab the ＋ also starts a
+  post for an entry (section 9, approved at the merge of the
   `contextual-publish-entry-v1` PR).
 
 ## 1. Owner decisions
@@ -271,9 +270,8 @@ existing 关联词条), the Owner answered on 2026-11-29:
 The option chosen
 read 「只有当前停在时间轴 tab 时才把专题换成时间轴，发现、碑刻、书帖 tab 仍显示专题。」
 
-So, once the Owner approves this section, from the merge of the
-`contextual-publish-entry-v1` PR, besides the deck's 「上传」 and the 词条卡 of
-section 8:
+So, from the merge of the `contextual-publish-entry-v1` PR, besides the
+deck's 「上传」 and the 词条卡 of section 8:
 
 - While the Home destination shows its 时间轴 tab, the ＋ is also a start point
   for a post for an entry:

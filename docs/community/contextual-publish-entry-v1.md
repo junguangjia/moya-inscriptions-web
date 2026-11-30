@@ -6,7 +6,7 @@ Task: `contextual-publish-entry-v1`, Issue
 it starts a post for a timeline entry, and on 讨论 it becomes a speech bubble
 that offers 提出话题 (a signed-in user proposes a Thread) and 写专题. Delivery
 stops at an independently reviewed Draft PR; Owner device acceptance, where the
-Owner is asked to confirm the frozen Behavior Matrix; the Owner's signature of
+Owner was asked to confirm the frozen Behavior Matrix; the Owner's signature of
 the
 [2026-11-29 amendment](../governance/amendments/2026-11-29-user-proposed-threads.md),
 approval of section 9 of the
@@ -56,8 +56,8 @@ given on 2026-11-29:
   approval of section 9 of the 2026-11-07 amendment and confirmation of the
   policy wording (Issue #390 r2, delivery stop 4).
 
-Implementer decisions, reported to the Owner and not asked; the Owner confirms
-them with the Behavior Matrix:
+Implementer decisions, reported to the Owner and not asked; the Owner confirmed
+them with the Behavior Matrix on 2026-11-29:
 
 | ID  | Decision                                                                                                                                                                                         |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -341,9 +341,9 @@ The same list as section 5 of the amendment:
 
 - The writer froze the Behavior Matrix in Issue #390 r2 from the Owner's
   decisions above, and implementation began without the Owner's approval of that
-  matrix (Constitution section 7). The Owner is asked to confirm it, with the
-  implementer decisions R2–R15, at device acceptance and before signing; until
-  then the matrix stands as the writer's freeze.
+  matrix (Constitution section 7). The Owner confirmed it, with the implementer
+  decisions R2–R15, on 2026-11-29 after device acceptance, with the signature
+  (「四项都确认，merge」).
 - `tests/unit/contracts/admin-mcp.test.ts` was outside the Approved module scope
   of Issue #390 r2 as first frozen. It changes only its sha256 pin of
   `apps/web/app/policies/content.ts`, with a comment naming the reason; the
@@ -362,8 +362,8 @@ The same list as section 5 of the amendment:
   "shows 「关联词条 · 题名」". After the visual review the tile draws the
   entry's title alone on its caption line, its name staying 时间轴, and screen
   readers hear 「关联词条 · 题名」 as its description; a gone entry
-  draws 「词条已不可用」. The Owner is asked to confirm this wording with the
-  matrix.
+  draws 「词条已不可用」. The Owner confirmed this wording with the matrix on
+  2026-11-29.
 - Only the Thread OpenAPI block's stale "Development only" text is corrected;
   other stale strings in `services/public-api/src/author-community-openapi.ts`,
   `apps/web/features/threads/threads-feed.tsx` and the header of the Content,

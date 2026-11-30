@@ -262,7 +262,7 @@ description in `services/public-api/src/author-community-openapi.ts`; the Thread
 comments in `grant-runtime.sql`, in the migration and in
 `services/community-postgres/src/publishing/account-purge.ts`; root `AGENTS.md`
 active list with its cap in `scripts/agent-workflow.test.mjs`. In the agent's
-draft wording until the Owner confirms it in the PR:
+drafted wording, confirmed by the Owner on 2026-11-29:
 `apps/web/app/policies/content.ts` (the AI list
 in 服务提供方 and 「注销后的数据」), the effects list of
 `apps/web/features/auth/account-deletion.tsx`, and the policy-text pin in
