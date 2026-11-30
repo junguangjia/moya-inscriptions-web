@@ -691,9 +691,11 @@ the increment-4 wording, for this slice only).
   thumb, cover, display and viewer keep coming from the approved image.
 - **The `catalog-master` command** (`node dist/catalog-master-cli.js` in
   `@moya/backend-production`) is the only way masters change: `candidates`,
-  `manifest` (on the Owner's Mac: drafts the approval document from the curation
-  lineage and the originals), `attach` / `attach-batch` (approval document with
-  each master's SHA-256, a private inbox, `--dry-run`),
+  `manifest` (on the Owner's Mac: drafts the approval document from a directory
+  of `lineage.json` records and the originals; the retired curation tool wrote
+  those records and, since #437, nothing in the repository does, so new photos
+  need existing records or a hand-written document), `attach` / `attach-batch`
+  (approval document with each master's SHA-256, a private inbox, `--dry-run`),
   `attach --existing-master` (re-attach without a second upload), `status`,
   `requeue`, `set-limit`, `detach`, `erase` and `guard`. Each Production run is
   an Owner run with the worker's environment. Attach refuses an image outside
