@@ -39,6 +39,7 @@ import { CommunityUsers } from "./users-client";
 import { contentTab } from "../workspace/routes";
 import { UiIcon } from "../workspace/Icon";
 import { useNavigationGuard } from "../workspace/use-navigation-guard";
+import { useReadOnly } from "../workspace/read-only";
 
 type Tab = "works" | "featured" | "users";
 type CandidatePage = {
@@ -99,6 +100,8 @@ const Pager = ({
 export const CommunityContentClient = () => {
   const params = useSearchParams();
   const authorFromURL = params.get("author");
+  // A reviewer (Issue #441) sees this page without any write control.
+  const readOnly = useReadOnly();
   const { openModal, closeModal } = useModal();
   const [selectedWork, setSelectedWork] = useState<OperatorWork | null>(null);
   const detailOpener = useRef<HTMLElement | null>(null);
@@ -291,7 +294,7 @@ export const CommunityContentClient = () => {
     };
   }, [load]);
   const run = async (op: Operation) => {
-    if (commandLock.current) return;
+    if (readOnly || commandLock.current) return;
     commandLock.current = true;
     setBusy(true);
     setNotice(null);
@@ -472,53 +475,58 @@ export const CommunityContentClient = () => {
         false,
       );
   }, [itemFromURL, tab, query.search, query.page, busy, retry, bulkPending]);
-  const workActions = (item: OperatorWork) => (
-    <div className={styles.actions}>
-      {(["visible", "hidden", "removed"] as const)
-        .filter((state) => state !== item.state)
-        .map((state) => (
-          <button
-            type="button"
-            className={styles.actionButton}
-            key={state}
-            disabled={disabled || item.authorDeleted}
-            onClick={() => confirmWork(item, state)}
-          >
-            {workActionPhrases[state]}
-          </button>
-        ))}
-      <button
-        className={styles.actionButton}
-        type="button"
-        aria-pressed={item.recommendation?.enabled ?? false}
-        disabled={
-          disabled ||
-          item.authorDeleted ||
-          (!item.recommendation?.enabled && item.publiclyVisible === false)
-        }
-        onClick={() =>
-          execute(
-            "set-featured",
-            {
-              target: { type: "work", id: item.id },
-              enabled: !item.recommendation?.enabled,
-              // A new explicit recommendation starts at 0; only an existing
-              // explicit row keeps its own position.
-              position:
-                item.recommendation?.source === "work"
-                  ? item.recommendation.position
-                  : 0,
-              expectedVersion: item.recommendation?.version ?? 0,
-            },
-            item.recommendation?.enabled ? "取消推荐" : "加入推荐",
-          )
-        }
-      >
-        {item.recommendation?.enabled ? "已推荐" : "加入推荐"}
-      </button>
-    </div>
-  );
-  const workReasonInput = (
+  const workActions = (item: OperatorWork) =>
+    readOnly ? (
+      <span className={styles.secondary}>
+        {item.recommendation?.enabled ? "已推荐" : "未推荐"}
+      </span>
+    ) : (
+      <div className={styles.actions}>
+        {(["visible", "hidden", "removed"] as const)
+          .filter((state) => state !== item.state)
+          .map((state) => (
+            <button
+              type="button"
+              className={styles.actionButton}
+              key={state}
+              disabled={disabled || item.authorDeleted}
+              onClick={() => confirmWork(item, state)}
+            >
+              {workActionPhrases[state]}
+            </button>
+          ))}
+        <button
+          className={styles.actionButton}
+          type="button"
+          aria-pressed={item.recommendation?.enabled ?? false}
+          disabled={
+            disabled ||
+            item.authorDeleted ||
+            (!item.recommendation?.enabled && item.publiclyVisible === false)
+          }
+          onClick={() =>
+            execute(
+              "set-featured",
+              {
+                target: { type: "work", id: item.id },
+                enabled: !item.recommendation?.enabled,
+                // A new explicit recommendation starts at 0; only an existing
+                // explicit row keeps its own position.
+                position:
+                  item.recommendation?.source === "work"
+                    ? item.recommendation.position
+                    : 0,
+                expectedVersion: item.recommendation?.version ?? 0,
+              },
+              item.recommendation?.enabled ? "取消推荐" : "加入推荐",
+            )
+          }
+        >
+          {item.recommendation?.enabled ? "已推荐" : "加入推荐"}
+        </button>
+      </div>
+    );
+  const workReasonInput = readOnly ? null : (
     <ModerationReasonInput
       label="作品处置理由（必填）"
       value={reasonDraft}
@@ -559,8 +567,12 @@ export const CommunityContentClient = () => {
             {tab === "users"
               ? "查看网站用户和已提交作品。"
               : tab === "featured"
-                ? "调整推荐内容与展示顺序。"
-                : "查看作品，管理可见性与推荐。"}
+                ? readOnly
+                  ? "查看推荐内容与展示顺序。"
+                  : "调整推荐内容与展示顺序。"
+                : readOnly
+                  ? "查看作品的可见性与推荐。"
+                  : "查看作品，管理可见性与推荐。"}
           </p>
         </div>
       </header>
@@ -646,7 +658,8 @@ export const CommunityContentClient = () => {
               <p>{activeUser.bio || "尚未填写简介"}</p>
               <p>
                 加入于 {formatTime(activeUser.createdAt)} ·{" "}
-                {activeUser.submittedWorks} 件可管理的已提交作品
+                {activeUser.submittedWorks}{" "}
+                {readOnly ? "件已提交作品" : "件可管理的已提交作品"}
               </p>
             </section>
           ) : null}
@@ -747,97 +760,103 @@ export const CommunityContentClient = () => {
               {selectedWork === null &&
                 (selectedIds.size === 0 || singleReasonRequested) &&
                 workReasonInput}
-              <BulkActions
-                key={activeUser?.id ?? "all-works"}
-                view="works"
-                count={selectedIds.size}
-                disabled={bulkGate}
-                skipped={skipped}
-                onBusy={bulkBusy}
-                onPending={setBulkPending}
-                onComplete={load}
-                choices={[
-                  { value: "feature", label: "批量推荐" },
-                  { value: "unfeature", label: "批量取消推荐" },
-                  {
-                    value: "hidden",
-                    label: "批量隐藏",
-                    confirm: workBulkConfirmText.hidden,
-                    requiresReason: true,
-                  },
-                  {
-                    value: "removed",
-                    label: "批量移除",
-                    confirm: workBulkConfirmText.removed,
-                    requiresReason: true,
-                  },
-                ]}
-                prepare={(action) => {
-                  const plan = planWorkOperations(
-                    action as WorkBulkAction,
-                    works.items,
-                    selectedIds,
-                  );
-                  setSkipped(plan.skipped);
-                  return plan.operations;
-                }}
-              />
+              {readOnly ? null : (
+                <BulkActions
+                  key={activeUser?.id ?? "all-works"}
+                  view="works"
+                  count={selectedIds.size}
+                  disabled={bulkGate}
+                  skipped={skipped}
+                  onBusy={bulkBusy}
+                  onPending={setBulkPending}
+                  onComplete={load}
+                  choices={[
+                    { value: "feature", label: "批量推荐" },
+                    { value: "unfeature", label: "批量取消推荐" },
+                    {
+                      value: "hidden",
+                      label: "批量隐藏",
+                      confirm: workBulkConfirmText.hidden,
+                      requiresReason: true,
+                    },
+                    {
+                      value: "removed",
+                      label: "批量移除",
+                      confirm: workBulkConfirmText.removed,
+                      requiresReason: true,
+                    },
+                  ]}
+                  prepare={(action) => {
+                    const plan = planWorkOperations(
+                      action as WorkBulkAction,
+                      works.items,
+                      selectedIds,
+                    );
+                    setSkipped(plan.skipped);
+                    return plan.operations;
+                  }}
+                />
+              )}
               <div className={styles.tableWrap}>
                 <table className={styles.table}>
                   <thead>
                     <tr>
-                      <th>
-                        <input
-                          type="checkbox"
-                          aria-label="选择本页所有作品"
-                          disabled={
-                            disabled ||
-                            !works.items.some((w) => !w.authorDeleted)
-                          }
-                          checked={
-                            works.items.some((w) => !w.authorDeleted) &&
-                            works.items
-                              .filter((w) => !w.authorDeleted)
-                              .every((w) => selectedIds.has(w.id))
-                          }
-                          onChange={(e) =>
-                            setSelectedIds(
-                              new Set(
-                                e.target.checked
-                                  ? works.items
-                                      .filter((w) => !w.authorDeleted)
-                                      .map((w) => w.id)
-                                  : [],
-                              ),
-                            )
-                          }
-                        />
-                      </th>
+                      {readOnly ? null : (
+                        <th>
+                          <input
+                            type="checkbox"
+                            aria-label="选择本页所有作品"
+                            disabled={
+                              disabled ||
+                              !works.items.some((w) => !w.authorDeleted)
+                            }
+                            checked={
+                              works.items.some((w) => !w.authorDeleted) &&
+                              works.items
+                                .filter((w) => !w.authorDeleted)
+                                .every((w) => selectedIds.has(w.id))
+                            }
+                            onChange={(e) =>
+                              setSelectedIds(
+                                new Set(
+                                  e.target.checked
+                                    ? works.items
+                                        .filter((w) => !w.authorDeleted)
+                                        .map((w) => w.id)
+                                    : [],
+                                ),
+                              )
+                            }
+                          />
+                        </th>
+                      )}
                       <th>作品</th>
                       <th>作者</th>
                       <th>状态</th>
-                      <th>操作</th>
+                      <th>{readOnly ? "推荐" : "操作"}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {works.items.map((item) => (
                       <tr key={item.id}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            aria-label={`选择作品：${workTitleOf(item)}`}
-                            disabled={disabled || item.authorDeleted}
-                            checked={selectedIds.has(item.id)}
-                            onChange={(e) =>
-                              setSelectedIds((old) => {
-                                const next = new Set(old);
-                                if (e.target.checked) next.add(item.id);
-                                else next.delete(item.id);
-                                return next;
-                              })
-                            }
-                          />
-                        </td>
+                        {readOnly ? null : (
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`选择作品：${workTitleOf(item)}`}
+                              disabled={disabled || item.authorDeleted}
+                              checked={selectedIds.has(item.id)}
+                              onChange={(e) =>
+                                setSelectedIds((old) => {
+                                  const next = new Set(old);
+                                  if (e.target.checked) next.add(item.id);
+                                  else next.delete(item.id);
+                                  return next;
+                                })
+                              }
+                            />
+                          </td>
+                        )}
                         <td>
                           <button
                             type="button"
@@ -944,47 +963,54 @@ export const CommunityContentClient = () => {
               </div>
               {featured ? (
                 <>
-                  <form
-                    className={styles.filters}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const value =
-                        quantity.trim() === "" ? null : Number(quantity);
-                      if (
-                        value !== null &&
-                        (!Number.isSafeInteger(value) || value < 0)
-                      ) {
-                        setNotice("推荐数量须为非负整数；留空表示不限。");
-                        return;
-                      }
-                      execute(
-                        "set-featured-quantity",
-                        {
-                          enabledQuantity: value,
-                          expectedVersion: featured.settingsVersion,
-                        },
-                        "推荐数量",
-                      );
-                    }}
-                  >
-                    <label>
-                      启用数量（留空不限，0 暂停推荐）
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={quantity}
-                        onChange={(e) => setQuantity(e.target.value)}
-                      />
-                    </label>
-                    <button
-                      type="submit"
-                      className={styles.actionButton}
-                      disabled={disabled}
+                  {readOnly ? (
+                    <p>
+                      启用数量（0 表示暂停推荐）：
+                      {featured.enabledQuantity ?? "不限"}
+                    </p>
+                  ) : (
+                    <form
+                      className={styles.filters}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const value =
+                          quantity.trim() === "" ? null : Number(quantity);
+                        if (
+                          value !== null &&
+                          (!Number.isSafeInteger(value) || value < 0)
+                        ) {
+                          setNotice("推荐数量须为非负整数；留空表示不限。");
+                          return;
+                        }
+                        execute(
+                          "set-featured-quantity",
+                          {
+                            enabledQuantity: value,
+                            expectedVersion: featured.settingsVersion,
+                          },
+                          "推荐数量",
+                        );
+                      }}
                     >
-                      保存数量
-                    </button>
-                  </form>
+                      <label>
+                        启用数量（留空不限，0 暂停推荐）
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={quantity}
+                          onChange={(e) => setQuantity(e.target.value)}
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        className={styles.actionButton}
+                        disabled={disabled}
+                      >
+                        保存数量
+                      </button>
+                    </form>
+                  )}
                   <p className={styles.secondary}>
                     按顺序值从小到大排列，同值按内容身份稳定排序。不可用内容保留配置但不展示；恢复后重新参与推荐。正在浏览的列表保持原有顺序，刷新后使用新配置。
                   </p>
@@ -1043,9 +1069,11 @@ export const CommunityContentClient = () => {
                   feature({ type: "catalog", id }, title)
                 }
               />
-              <p>
-                用户作品可在「用户作品」页加入推荐；已经加入的内容请在推荐列表中编辑。
-              </p>
+              {readOnly ? null : (
+                <p>
+                  用户作品可在「用户作品」页加入推荐；已经加入的内容请在推荐列表中编辑。
+                </p>
+              )}
             </>
           ) : null}
         </section>
@@ -1054,10 +1082,17 @@ export const CommunityContentClient = () => {
             key={selectedWork.id}
             item={selectedWork}
             actions={
-              <>
-                {workReasonInput}
-                {workActions(selectedWork)}
-              </>
+              readOnly ? (
+                <p>
+                  推荐：
+                  {selectedWork.recommendation?.enabled ? "已推荐" : "未推荐"}
+                </p>
+              ) : (
+                <>
+                  {workReasonInput}
+                  {workActions(selectedWork)}
+                </>
+              )
             }
             onClose={() => {
               detailRequest.current++;
@@ -1069,29 +1104,31 @@ export const CommunityContentClient = () => {
           />
         )}
       </div>
-      <ConfirmationModal
-        heading="确认作品管理状态变更"
-        modalSlug="community-work-confirm"
-        cancelLabel="取消"
-        confirmLabel="确认保存"
-        confirmingLabel="保存中…"
-        body={
-          <>
-            <p>
-              {confirmation?.label}
-              。隐藏或移除会限制访问；解除管理限制仍遵循作者的可见范围和当前审核结果，不会代替审核通过。原有身份、首次发布时间和审计记录保留。
-            </p>
-            <p className={styles.reportText}>
-              处置理由：{String(confirmation?.input.reason ?? "")}
-            </p>
-          </>
-        }
-        onConfirm={async () => {
-          closeModal("community-work-confirm");
-          if (confirmation) await run(confirmation);
-          setConfirmation(null);
-        }}
-      />
+      {readOnly ? null : (
+        <ConfirmationModal
+          heading="确认作品管理状态变更"
+          modalSlug="community-work-confirm"
+          cancelLabel="取消"
+          confirmLabel="确认保存"
+          confirmingLabel="保存中…"
+          body={
+            <>
+              <p>
+                {confirmation?.label}
+                。隐藏或移除会限制访问；解除管理限制仍遵循作者的可见范围和当前审核结果，不会代替审核通过。原有身份、首次发布时间和审计记录保留。
+              </p>
+              <p className={styles.reportText}>
+                处置理由：{String(confirmation?.input.reason ?? "")}
+              </p>
+            </>
+          }
+          onConfirm={async () => {
+            closeModal("community-work-confirm");
+            if (confirmation) await run(confirmation);
+            setConfirmation(null);
+          }}
+        />
+      )}
     </div>
   );
 };
@@ -1112,6 +1149,7 @@ const FeaturedRow = ({
   );
   const [enabled, setEnabled] = useState(item.enabled);
   const [error, setError] = useState(false);
+  const readOnly = useReadOnly();
   return (
     <tr>
       <td>
@@ -1132,54 +1170,61 @@ const FeaturedRow = ({
       </td>
       <td>{item.eligible ? "可展示" : "不可展示（配置保留）"}</td>
       <td>
-        <form
-          className={styles.filters}
-          onSubmit={(e) => {
-            e.preventDefault();
-            const automatic = item.version === 0 && position === "";
-            const value = automatic ? item.position : Number(position);
-            if (
-              !Number.isSafeInteger(value) ||
-              value < 0 ||
-              (position === "" && !automatic)
-            ) {
-              setError(true);
-              return;
-            }
-            setError(false);
-            onSave(value, enabled);
-          }}
-        >
-          <label>
-            顺序
-            <input
-              aria-label={`顺序：${item.title ?? item.target.id}`}
-              placeholder={item.version === 0 ? "自动" : undefined}
-              type="number"
-              min="0"
-              step="1"
-              value={position}
-              onChange={(e) => setPosition(e.target.value)}
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-            />
-            启用
-          </label>
-          <button
-            className={styles.actionButton}
-            type="submit"
-            // An ineligible row cannot be enabled; disabling or keeping it disabled is allowed.
-            disabled={disabled || (!item.eligible && enabled)}
+        {readOnly ? (
+          <span>
+            顺序 {item.version === 0 ? "自动" : item.position} ·{" "}
+            {item.enabled ? "已启用" : "未启用"}
+          </span>
+        ) : (
+          <form
+            className={styles.filters}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const automatic = item.version === 0 && position === "";
+              const value = automatic ? item.position : Number(position);
+              if (
+                !Number.isSafeInteger(value) ||
+                value < 0 ||
+                (position === "" && !automatic)
+              ) {
+                setError(true);
+                return;
+              }
+              setError(false);
+              onSave(value, enabled);
+            }}
           >
-            保存
-          </button>
-          {error ? <span role="alert">请输入非负整数顺序。</span> : null}
-        </form>
+            <label>
+              顺序
+              <input
+                aria-label={`顺序：${item.title ?? item.target.id}`}
+                placeholder={item.version === 0 ? "自动" : undefined}
+                type="number"
+                min="0"
+                step="1"
+                value={position}
+                onChange={(e) => setPosition(e.target.value)}
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+              />
+              启用
+            </label>
+            <button
+              className={styles.actionButton}
+              type="submit"
+              // An ineligible row cannot be enabled; disabling or keeping it disabled is allowed.
+              disabled={disabled || (!item.eligible && enabled)}
+            >
+              保存
+            </button>
+            {error ? <span role="alert">请输入非负整数顺序。</span> : null}
+          </form>
+        )}
       </td>
     </tr>
   );
@@ -1200,6 +1245,7 @@ const CatalogPicker = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sequence = useRef(0);
+  const readOnly = useReadOnly();
   const load = useCallback(async () => {
     if (!query) return;
     const epoch = ++sequence.current;
@@ -1225,7 +1271,7 @@ const CatalogPicker = ({
   }, [load]);
   return (
     <section className={styles.card}>
-      <h2>添加已公开资料</h2>
+      <h2>{readOnly ? "查找已公开资料" : "添加已公开资料"}</h2>
       <form
         className={styles.filters}
         onSubmit={(e) => {
@@ -1264,14 +1310,16 @@ const CatalogPicker = ({
             {data.items.map((item) => (
               <li key={item.id}>
                 {item.title}{" "}
-                <button
-                  type="button"
-                  className={styles.actionButton}
-                  disabled={disabled}
-                  onClick={() => onFeature(item.id, item.title)}
-                >
-                  加入推荐
-                </button>
+                {readOnly ? null : (
+                  <button
+                    type="button"
+                    className={styles.actionButton}
+                    disabled={disabled}
+                    onClick={() => onFeature(item.id, item.title)}
+                  >
+                    加入推荐
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -1297,6 +1345,7 @@ const WorkDetailPanel = ({
   actions: React.ReactNode;
   onClose: () => void;
 }) => {
+  const readOnly = useReadOnly();
   const panel = useRef<HTMLElement | null>(null);
   const [revision, setRevision] = useState(
     item.latestSubmission?.revisionId ?? item.publicRevisionId,
@@ -1332,7 +1381,7 @@ const WorkDetailPanel = ({
       className={styles.panel}
       ref={panel}
       tabIndex={-1}
-      aria-label="作品详情与管理"
+      aria-label={readOnly ? "作品详情" : "作品详情与管理"}
       data-work-management-detail=""
     >
       <div className={styles.panelHeader}>
@@ -1395,7 +1444,7 @@ const WorkDetailPanel = ({
             <Link
               href={`/admin/community-moderation/work-submissions?item=${encodeURIComponent(detail.revisionId)}`}
             >
-              打开提交审核与处理
+              {readOnly ? "打开提交详情" : "打开提交审核与处理"}
             </Link>
           }
         />

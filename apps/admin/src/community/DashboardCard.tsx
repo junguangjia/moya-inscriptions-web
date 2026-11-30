@@ -13,7 +13,12 @@ import { UiIcon } from "../workspace/Icon";
 
 /** Existing reads only. Unavailable totals are never represented as zero. */
 export const CommunityDashboardCard = async ({ user }: ServerProps) => {
-  if (user?.collection !== "users" || user.role !== "owner") return null;
+  // Rendered only by WorkspaceDashboard, after its own Owner or reviewer gate.
+  if (
+    user?.collection !== "users" ||
+    (user.role !== "owner" && user.role !== "reviewer")
+  )
+    return null;
   const [summaryResult, submissionsResult] = await Promise.allSettled([
     callCommunityOperator<ModerationSummary>("GET", "summary?range=7d"),
     callCommunityOperator<unknown>(

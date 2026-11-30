@@ -1,5 +1,6 @@
 "use client";
 
+import { useReadOnly } from "../workspace/read-only";
 import { workspacePageLabel } from "../workspace/routes";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -58,6 +59,8 @@ export const AccountCapacityClient = () => {
   const searchParams = useSearchParams();
   const account = useMemo(() => readAccount(searchParams), [searchParams]);
   const { openModal, closeModal } = useModal();
+  // A reviewer only reads: the class choice, the confirmation and its retry are not offered.
+  const readOnly = useReadOnly();
 
   const [draft, setDraft] = useState(account ?? "");
   const [draftError, setDraftError] = useState<string | null>(null);
@@ -268,7 +271,7 @@ export const AccountCapacityClient = () => {
       {receipt === null ? null : (
         <p className={styles.receipt} data-tone={receipt.tone} role="status">
           {receipt.text}
-          {retry === null ? null : (
+          {retry === null || readOnly ? null : (
             <>
               {" "}
               <button
@@ -353,132 +356,140 @@ export const AccountCapacityClient = () => {
             </p>
           ) : null}
 
-          <fieldset className={styles.fieldset}>
-            <legend>容量类别</legend>
-            <div
-              aria-label="容量类别"
-              className={styles.tabs}
-              role="radiogroup"
-            >
-              {classes.map((option) => (
+          {readOnly ? null : (
+            <>
+              <fieldset className={styles.fieldset}>
+                <legend>容量类别</legend>
+                <div
+                  aria-label="容量类别"
+                  className={styles.tabs}
+                  role="radiogroup"
+                >
+                  {classes.map((option) => (
+                    <button
+                      aria-checked={choice === option}
+                      className={styles.option}
+                      data-capacity-class-option={option}
+                      disabled={busy}
+                      key={option}
+                      onClick={() => {
+                        setChoice(option);
+                        setVerified(false);
+                      }}
+                      role="radio"
+                      type="button"
+                    >
+                      {capacityClassLabels[option]}
+                    </button>
+                  ))}
+                </div>
+                <p className={styles.secondary}>
+                  「Owner 账号」只用于真实的 Owner
+                  社区账号；普通账号使用普通容量。更改只影响之后的上传额度，不会删除或移动任何已保存的媒体。
+                </p>
+                {choice === "owner" && capacity.capacityClass !== "owner" ? (
+                  <label className={styles.summaryLine}>
+                    <input
+                      checked={verified}
+                      data-account-capacity-verified=""
+                      disabled={busy}
+                      onChange={(event) =>
+                        setVerified(event.currentTarget.checked)
+                      }
+                      type="checkbox"
+                    />
+                    我已核对上面的账号 ID，确认它是真实的 Owner 社区账号
+                  </label>
+                ) : null}
+              </fieldset>
+              <div className={styles.actions}>
                 <button
-                  aria-checked={choice === option}
-                  className={styles.option}
-                  data-capacity-class-option={option}
-                  disabled={busy}
-                  key={option}
+                  className={styles.actionButton}
+                  data-primary="true"
+                  disabled={
+                    !capacityDesignationAllowed({
+                      account,
+                      capacity,
+                      choice,
+                      verified,
+                      loading,
+                      busy,
+                      retryPending: retry !== null,
+                    })
+                  }
                   onClick={() => {
-                    setChoice(option);
-                    setVerified(false);
+                    if (
+                      choice === null ||
+                      !capacityDesignationAllowed({
+                        account,
+                        capacity,
+                        choice,
+                        verified,
+                        loading,
+                        busy,
+                        retryPending: retry !== null,
+                      })
+                    )
+                      return;
+                    setConfirmation({
+                      accountId: capacity.accountId,
+                      capacityClass: choice,
+                      expectedVersion: capacity.version,
+                      requestId: crypto.randomUUID(),
+                    });
+                    openModal(CONFIRM_SLUG);
                   }}
-                  role="radio"
                   type="button"
                 >
-                  {capacityClassLabels[option]}
+                  更改容量类别…
                 </button>
-              ))}
-            </div>
-            <p className={styles.secondary}>
-              「Owner 账号」只用于真实的 Owner
-              社区账号；普通账号使用普通容量。更改只影响之后的上传额度，不会删除或移动任何已保存的媒体。
-            </p>
-            {choice === "owner" && capacity.capacityClass !== "owner" ? (
-              <label className={styles.summaryLine}>
-                <input
-                  checked={verified}
-                  data-account-capacity-verified=""
-                  disabled={busy}
-                  onChange={(event) => setVerified(event.currentTarget.checked)}
-                  type="checkbox"
-                />
-                我已核对上面的账号 ID，确认它是真实的 Owner 社区账号
-              </label>
-            ) : null}
-          </fieldset>
-          <div className={styles.actions}>
-            <button
-              className={styles.actionButton}
-              data-primary="true"
-              disabled={
-                !capacityDesignationAllowed({
-                  account,
-                  capacity,
-                  choice,
-                  verified,
-                  loading,
-                  busy,
-                  retryPending: retry !== null,
-                })
-              }
-              onClick={() => {
-                if (
-                  choice === null ||
-                  !capacityDesignationAllowed({
-                    account,
-                    capacity,
-                    choice,
-                    verified,
-                    loading,
-                    busy,
-                    retryPending: retry !== null,
-                  })
-                )
-                  return;
-                setConfirmation({
-                  accountId: capacity.accountId,
-                  capacityClass: choice,
-                  expectedVersion: capacity.version,
-                  requestId: crypto.randomUUID(),
-                });
-                openModal(CONFIRM_SLUG);
-              }}
-              type="button"
-            >
-              更改容量类别…
-            </button>
-          </div>
+              </div>
+            </>
+          )}
         </section>
       )}
 
-      <ConfirmationModal
-        body={
-          confirmation === null ? (
-            <p />
-          ) : (
-            <div>
-              <p>
-                将账号{" "}
-                <span className={styles.mono}>{confirmation.accountId}</span>{" "}
-                设为「{capacityClassLabels[confirmation.capacityClass]}」。
-              </p>
-              <p>
-                {confirmation.capacityClass === "owner"
-                  ? "该账号将使用 Owner 发布额度。请确认这个账号 ID 属于真实的 Owner 社区账号，而不是按账号名或显示名推断。"
-                  : "该账号将使用普通发布额度。已占用超过普通容量时，新的媒体上传会被拒绝，已有内容不会被删除。"}
-              </p>
-              <p>
-                此次更改会记入操作记录。若账号设置已被更新，请刷新后重新核对。
-              </p>
-            </div>
-          )
-        }
-        cancelLabel="取消"
-        confirmLabel="确认更改"
-        confirmingLabel="处理中…"
-        heading="确认更改容量类别"
-        modalSlug={CONFIRM_SLUG}
-        onCancel={() => setConfirmation(null)}
-        onConfirm={async () => {
-          closeModal(CONFIRM_SLUG);
-          const target = confirmation;
-          setConfirmation(null);
-          if (target === null) return;
-          if (target.capacityClass === "owner" && !verified) return;
-          if (target.accountId !== accountRef.current) return;
-          await designate(target);
-          setVerified(false);
-        }}
-      />
+      {readOnly ? null : (
+        <ConfirmationModal
+          body={
+            confirmation === null ? (
+              <p />
+            ) : (
+              <div>
+                <p>
+                  将账号{" "}
+                  <span className={styles.mono}>{confirmation.accountId}</span>{" "}
+                  设为「{capacityClassLabels[confirmation.capacityClass]}」。
+                </p>
+                <p>
+                  {confirmation.capacityClass === "owner"
+                    ? "该账号将使用 Owner 发布额度。请确认这个账号 ID 属于真实的 Owner 社区账号，而不是按账号名或显示名推断。"
+                    : "该账号将使用普通发布额度。已占用超过普通容量时，新的媒体上传会被拒绝，已有内容不会被删除。"}
+                </p>
+                <p>
+                  此次更改会记入操作记录。若账号设置已被更新，请刷新后重新核对。
+                </p>
+              </div>
+            )
+          }
+          cancelLabel="取消"
+          confirmLabel="确认更改"
+          confirmingLabel="处理中…"
+          heading="确认更改容量类别"
+          modalSlug={CONFIRM_SLUG}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={async () => {
+            closeModal(CONFIRM_SLUG);
+            const target = confirmation;
+            setConfirmation(null);
+            if (target === null) return;
+            if (target.capacityClass === "owner" && !verified) return;
+            if (target.accountId !== accountRef.current) return;
+            await designate(target);
+            setVerified(false);
+          }}
+        />
+      )}
     </div>
   );
 };

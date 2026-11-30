@@ -302,7 +302,7 @@ describe("Admin accounts as a reserved surface", () => {
     expect(Users.disableBulkEdit).toBe(true);
   });
 
-  it("offers exactly three roles and keeps automation the default", () => {
+  it("offers exactly four roles and keeps automation the default", () => {
     const role = Users.fields[0] as {
       defaultValue: string;
       options: { value: string }[];
@@ -311,6 +311,7 @@ describe("Admin accounts as a reserved surface", () => {
       "owner",
       "automation",
       "ai_operator",
+      "reviewer",
     ]);
     expect(role.defaultValue).toBe("automation");
   });
@@ -326,6 +327,7 @@ describe("Admin accounts as a reserved surface", () => {
       owner: "full",
       automation: null,
       ai_operator: null,
+      reviewer: null,
     });
   });
 
