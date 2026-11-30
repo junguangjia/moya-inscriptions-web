@@ -15,7 +15,7 @@ import {
   noticeConnectionStop,
   stopConnections,
 } from "./agent-connections/account-hooks";
-import { isHumanOwner, isOwner } from "./editorial/access";
+import { isHumanOwner, isHumanReviewer, isOwner } from "./editorial/access";
 import { EditorialError } from "./editorial/errors";
 
 // Accounts are reserved to the Owner's browser session (amendment 2026-11-03,
@@ -25,7 +25,46 @@ const humanOwner: Access = ({ req }) => isHumanOwner(req);
 const humanOwnerField: FieldAccess = ({ req }) => isHumanOwner(req);
 const humanOwnerOrOwnRow: Access = ({ req }) => {
   if (isHumanOwner(req)) return true;
-  return isOwner(req) ? { id: { equals: req.user?.id } } : false;
+  return isOwner(req) || isHumanReviewer(req)
+    ? { id: { equals: req.user?.id } }
+    : false;
+};
+// A reviewer changes one thing: the password on their own row (Issue #441).
+const humanOwnerOrReviewerOwnRow: Access = ({ req }) => {
+  if (isHumanOwner(req)) return true;
+  return isHumanReviewer(req) ? { id: { equals: req.user?.id } } : false;
+};
+// Unset, empty and false read as the same "nothing" on both sides.
+const comparable = (value: unknown): string =>
+  value === undefined || value === null || value === "" || value === false
+    ? "null"
+    : JSON.stringify(value);
+// Payload's own bookkeeping, and the password Payload hashes after this hook.
+const reviewerWritable = new Set([
+  "password",
+  "updatedAt",
+  "createdAt",
+  "id",
+  "salt",
+  "hash",
+  "sessions",
+]);
+const reviewerPasswordOnly: CollectionBeforeChangeHook = ({
+  data,
+  operation,
+  originalDoc,
+  req,
+}) => {
+  if (!isHumanReviewer(req)) return data;
+  const own = operation === "update" && originalDoc?.id === req.user?.id;
+  const changed = Object.keys(data).filter(
+    (field) =>
+      !reviewerWritable.has(field) &&
+      comparable(data[field]) !== comparable(originalDoc?.[field]),
+  );
+  if (!own || changed.length > 0)
+    throw new EditorialError("REVIEWER_PASSWORD_ONLY", 403);
+  return data;
 };
 // An ai_operator row acts only through a door on /api/mcp: an MCP key, or for the one
 // seeded row a person's consented connection token. Never a password or REST key.
@@ -40,6 +79,10 @@ const refuseAiOperatorRestKey: CollectionBeforeChangeHook = ({
   const merged = { ...originalDoc, ...data };
   if (merged.role === "ai_operator" && merged.enableAPIKey)
     throw new EditorialError("AI_OPERATOR_REST_KEY_REFUSED", 400);
+  // A reviewer signs in with a browser and nothing else, so a row with an enabled
+  // key cannot become a reviewer either. Turning the key off clears its index.
+  if (merged.role === "reviewer" && merged.enableAPIKey)
+    throw new EditorialError("REVIEWER_REST_KEY_REFUSED", 400);
   return data;
 };
 export const initialUserEndpoints = (
@@ -79,16 +122,17 @@ export const Users: CollectionConfig = {
   },
   disableBulkEdit: true,
   access: {
-    admin: ({ req }) => isOwner(req),
+    admin: ({ req }) => isOwner(req) || isHumanReviewer(req),
     create: humanOwner,
     read: humanOwnerOrOwnRow,
-    update: humanOwner,
+    update: humanOwnerOrReviewerOwnRow,
     delete: () => false,
     unlock: humanOwner,
   },
   hooks: {
     beforeChange: [
       refuseAiOperatorRestKey,
+      reviewerPasswordOnly,
       noticePasswordChange,
       noticeConnectionStop,
     ],
@@ -107,6 +151,7 @@ export const Users: CollectionConfig = {
         { label: "管理员", value: "owner" },
         { label: "自动化账号", value: "automation" },
         { label: "AI 操作账号", value: "ai_operator" },
+        { label: "审核员（只读）", value: "reviewer" },
       ],
       access: { create: humanOwnerField, update: humanOwnerField },
     },

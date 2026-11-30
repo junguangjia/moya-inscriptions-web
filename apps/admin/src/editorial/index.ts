@@ -1,16 +1,24 @@
 export {
   actsAsOwner,
+  canViewAdmin,
   catalogAccess,
+  catalogReadAccess,
   catalogScopeAccess,
   canEditCatalog,
   isAiOperator,
   isAutomation,
   isHumanOwner,
+  isHumanReviewer,
+  isReviewerAccount,
   isOwner,
 } from "./access";
 export { EditorialApprovals, EditorialReceipts } from "./collections";
 export { contentFingerprint } from "./content";
-export { editorialEndpoints, editorialOperationDefinitions } from "./endpoints";
+export {
+  editorialEndpoints,
+  editorialOperationDefinitions,
+  REVIEWER_EDITORIAL_READS,
+} from "./endpoints";
 export { EditorialError, safeEditorialFailure } from "./errors";
 export { catalogHooks } from "./hooks";
 export {

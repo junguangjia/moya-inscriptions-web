@@ -14,7 +14,12 @@ const proxy = createAnalyticsProxy({
     const headers = new Headers(request.headers);
     headers.delete("authorization");
     const { user } = await payload.auth({ headers });
-    return user?.collection === "users" && user.role === "owner";
+    // The proxy only reads (proxy.ts), so a reviewer may use it too (Issue #441).
+    // With the header removed, only the browser session cookie can authenticate.
+    return (
+      user?.collection === "users" &&
+      (user.role === "owner" || user.role === "reviewer")
+    );
   },
 });
 

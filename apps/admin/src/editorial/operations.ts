@@ -18,6 +18,7 @@ import {
   isAutomation,
   actsAsOwner,
   requireActor,
+  requireReader,
 } from "./access";
 import { assertCatalogDeliveryPublication } from "./catalog-delivery";
 import { relationshipID } from "./collections";
@@ -54,8 +55,7 @@ const parse = <T>(
   return result.data;
 };
 
-const editableDocument = async (req: PayloadRequest, id: number | string) => {
-  requireActor(req);
+const findDraft = async (req: PayloadRequest, id: number | string) => {
   try {
     return await req.payload.findByID({
       collection: "catalogs",
@@ -71,6 +71,11 @@ const editableDocument = async (req: PayloadRequest, id: number | string) => {
       throw new EditorialError("RECORD_UNAVAILABLE", 404);
     throw error;
   }
+};
+
+const editableDocument = async (req: PayloadRequest, id: number | string) => {
+  requireActor(req);
+  return findDraft(req, id);
 };
 
 /**
@@ -239,6 +244,17 @@ const idempotentMutation = (
 export const readDraft = async (req: PayloadRequest, input: unknown) => {
   const { id } = parse(editorialReadDraftSchema, input);
   const document = await editableDocument(req, id);
+  return { ...documentResult(document), content: draftContent(document) };
+};
+
+/** The same answer for the draft preview, which a reviewer may also open (#441). */
+export const readDraftForPreview = async (
+  req: PayloadRequest,
+  input: unknown,
+) => {
+  requireReader(req);
+  const { id } = parse(editorialReadDraftSchema, input);
+  const document = await findDraft(req, id);
   return { ...documentResult(document), content: draftContent(document) };
 };
 

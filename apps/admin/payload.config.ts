@@ -34,10 +34,12 @@ import { createResumableMediaEndpoints } from "./src/media/resumable-upload";
 import { createEditorialStoragePlugin } from "./src/media/storage";
 import {
   canEditCatalog,
+  catalogReadAccess,
   catalogScopeAccess,
   actsAsOwner,
 } from "./src/editorial/access";
 import { adminPreviewURL, editorialPreviewEndpoint } from "./src/preview";
+import { reviewerLockGuard } from "./src/reviewer/lock-guard";
 import {
   cmsDatabasePool,
   assertCmsProductionEnvironment,
@@ -293,7 +295,8 @@ export default buildConfig({
       ],
     },
     createMediaCollection({
-      read: ({ req }) => catalogScopeAccess(req),
+      read: ({ req }) => catalogReadAccess(req),
+      update: ({ req }) => catalogScopeAccess(req),
       canWrite: canEditCatalog,
       canRegister: actsAsOwner,
       localDirectory: mediaDirectory,
@@ -342,6 +345,7 @@ export default buildConfig({
     createEditorialStoragePlugin(),
     editorialMcp(),
     adminMcpDispatchPlugin(),
+    reviewerLockGuard(),
   ],
   hooks: {
     // The one header a standards-based MCP client needs before it has a token.

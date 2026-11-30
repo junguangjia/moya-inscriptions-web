@@ -16,7 +16,12 @@ import type {
   PayloadRequest,
 } from "payload";
 
-import { isAutomation, actsAsOwner, requireActor } from "../editorial/access";
+import {
+  isAutomation,
+  actsAsOwner,
+  isHumanReviewer,
+  requireActor,
+} from "../editorial/access";
 import { EditorialError } from "../editorial/errors";
 import {
   clearMutationState,
@@ -252,15 +257,18 @@ export const createEditorialContentHooks = (
   };
 };
 
-/** Owner: everything except delete. Automation: read and draft writes only. */
+/**
+ * Owner: everything except delete. Automation: read and draft writes only.
+ * Reviewer: read only (Issue #441).
+ */
 export const editorialContentAccess = {
   create: ({ req }: { req: PayloadRequest }) =>
     actsAsOwner(req) || isAutomation(req),
   delete: () => false,
   read: ({ req }: { req: PayloadRequest }) =>
-    actsAsOwner(req) || isAutomation(req),
+    actsAsOwner(req) || isAutomation(req) || isHumanReviewer(req),
   readVersions: ({ req }: { req: PayloadRequest }) =>
-    actsAsOwner(req) || isAutomation(req),
+    actsAsOwner(req) || isAutomation(req) || isHumanReviewer(req),
   update: ({ req }: { req: PayloadRequest }) =>
     actsAsOwner(req) || isAutomation(req),
 };

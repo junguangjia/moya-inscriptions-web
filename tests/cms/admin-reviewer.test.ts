@@ -1,0 +1,490 @@
+import { randomBytes, randomUUID } from "node:crypto";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  createLocalReq,
+  getPayload,
+  handleEndpoints,
+  type Payload,
+  type SanitizedConfig,
+  type TypedUser,
+} from "payload";
+
+import { saveDraft } from "admin/editorial";
+import { saveArticleDraft } from "admin/editorial-content";
+
+import { syntheticCatalogDraft } from "./admin-mcp-wire.js";
+
+// Issue #441, Behavior Matrix: a reviewer signs in with a browser, reads Catalog
+// drafts, versions, the preview, articles, approvals and receipts, changes its own
+// password and nothing else, and leaves no lock or receipt behind. Driven through
+// Payload's real REST handler on the synthetic database.
+
+if (process.env.CMS_ENVIRONMENT !== "synthetic")
+  throw new Error("SYNTHETIC_CMS_TARGET_REQUIRED");
+
+const run = randomUUID();
+const email = (name: string) => `${name}-${run}@example.invalid`;
+const password = randomBytes(24).toString("hex");
+
+let config: SanitizedConfig;
+let payload: Payload;
+let owner: TypedUser;
+let reviewer: TypedUser;
+let reviewerToken: string;
+let draftId: number | string;
+let draftRevision: number;
+let articleId: number | string;
+
+const call = (
+  route: string,
+  init: { method?: string; headers?: HeadersInit; body?: unknown } = {},
+) =>
+  handleEndpoints({
+    config,
+    request: new Request(`http://localhost/api/${route}`, {
+      method: init.method ?? "GET",
+      headers: {
+        ...(init.body === undefined
+          ? {}
+          : { "content-type": "application/json" }),
+        ...Object.fromEntries(new Headers(init.headers)),
+      },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    }),
+  });
+
+const login = async (account: string, secret = password) => {
+  const response = await call("users/login", {
+    method: "POST",
+    body: { email: account, password: secret },
+  });
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { token: string }).token;
+};
+
+const browser = () => ({ cookie: `payload-token=${reviewerToken}` });
+const header = () => ({ authorization: `JWT ${reviewerToken}` });
+
+/**
+ * Payload's /api/access answer is sanitized: a granted operation is `true` or
+ * `{ permission: true }`, a whole entity may collapse to `true`, and anything
+ * refused is left out.
+ */
+const granted = (entity: unknown, op: string): boolean => {
+  if (entity === true) return true;
+  if (!entity || typeof entity !== "object") return false;
+  const value = (entity as Record<string, unknown>)[op];
+  return (
+    value === true ||
+    (typeof value === "object" &&
+      value !== null &&
+      (value as { permission?: unknown }).permission === true)
+  );
+};
+
+const count = async (collection: string) =>
+  (
+    await payload.count({
+      collection: collection as never,
+      overrideAccess: true,
+    })
+  ).totalDocs;
+
+beforeAll(async () => {
+  config = await (await import("admin/config")).default;
+  payload = await getPayload({ config });
+  const account = (name: string, role: string) =>
+    payload.create({
+      collection: "users",
+      overrideAccess: true,
+      data: {
+        email: email(name),
+        password,
+        role: role as never,
+        scopeCatalogIds: [],
+      },
+    });
+  owner = { ...(await account("owner", "owner")), collection: "users" };
+  reviewer = {
+    ...(await account("reviewer", "reviewer")),
+    collection: "users",
+  };
+  reviewerToken = await login(email("reviewer"));
+  const ownerReq = await createLocalReq({ user: owner }, payload);
+  const draft = await saveDraft(ownerReq, {
+    idempotencyKey: `${run}:reviewer-draft`,
+    content: syntheticCatalogDraft(`reviewer-${run}`, `reviewer-source-${run}`),
+  });
+  draftId = draft.id;
+  draftRevision = draft.revision;
+  const article = await saveArticleDraft(
+    await createLocalReq({ user: owner }, payload),
+    {
+      idempotencyKey: `${run}:reviewer-article`,
+      content: {
+        presentation: "news",
+        title: `Synthetic reviewer article ${run}`,
+        summary: "Synthetic summary",
+        section: "Synthetic",
+        byline: "Synthetic",
+        sections: [{ body: "Synthetic body" }],
+        citations: [],
+      },
+    },
+  );
+  articleId = article.id;
+});
+
+afterAll(async () => {
+  await payload?.db?.destroy?.();
+});
+
+describe("a reviewer's permissions", () => {
+  it("enters the Admin and reads, and may write nothing but its own row", async () => {
+    const response = await call("access", { headers: browser() });
+    expect(response.status).toBe(200);
+    const access = (await response.json()) as {
+      canAccessAdmin?: boolean;
+      collections?: Record<string, unknown>;
+      globals?: Record<string, unknown>;
+    };
+    expect(access.canAccessAdmin).toBe(true);
+    const can = (slug: string, op: string) =>
+      granted(access.collections?.[slug], op);
+    for (const slug of [
+      "catalogs",
+      "media",
+      "articles",
+      "article-collections",
+      "editorial-approvals",
+      "editorial-article-approvals",
+      "editorial-receipts",
+    ]) {
+      expect([slug, "read", can(slug, "read")]).toEqual([slug, "read", true]);
+      for (const op of ["create", "update", "delete"])
+        expect([slug, op, can(slug, op)]).toEqual([slug, op, false]);
+    }
+    for (const slug of ["payload-mcp-api-keys", "mcp-audit-events"])
+      for (const op of ["read", "create", "update", "delete"])
+        expect([slug, op, can(slug, op)]).toEqual([slug, op, false]);
+    expect(can("users", "create")).toBe(false);
+    expect(can("users", "unlock")).toBe(false);
+    for (const op of ["read", "update"])
+      expect(granted(access.globals?.["mcp-control"], op)).toBe(false);
+  });
+
+  it("grants nothing to the same token sent in a header", async () => {
+    const response = await call("access", { headers: header() });
+    expect(
+      ((await response.json()) as { canAccessAdmin?: boolean })
+        .canAccessAdmin ?? false,
+    ).toBe(false);
+    for (const route of [
+      "catalogs?draft=true",
+      "media",
+      "articles",
+      "editorial-receipts",
+    ])
+      expect([
+        route,
+        (await call(route, { headers: header() })).status,
+      ]).toEqual([route, 403]);
+    const preview = await call(`editorial/preview/${draftId}`, {
+      headers: header(),
+    });
+    expect(preview.status).toBe(403);
+  });
+});
+
+describe("what a reviewer reads", () => {
+  it("lists drafts and opens one with its versions", async () => {
+    const list = await call("catalogs?draft=true&limit=100", {
+      headers: browser(),
+    });
+    expect(list.status).toBe(200);
+    const ids = ((await list.json()) as { docs: { id: unknown }[] }).docs.map(
+      ({ id }) => id,
+    );
+    expect(ids).toContain(draftId);
+    const one = await call(`catalogs/${draftId}?draft=true`, {
+      headers: browser(),
+    });
+    expect(one.status).toBe(200);
+    expect(((await one.json()) as { title: string }).title).toBe(
+      "Synthetic record",
+    );
+    const versions = await call(
+      `catalogs/versions?where[parent][equals]=${draftId}`,
+      { headers: browser() },
+    );
+    expect(versions.status).toBe(200);
+    expect(
+      ((await versions.json()) as { totalDocs: number }).totalDocs,
+    ).toBeGreaterThan(0);
+  });
+
+  it("opens the draft preview", async () => {
+    const response = await call(`editorial/preview/${draftId}`, {
+      headers: browser(),
+    });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { title: string }).title).toBe(
+      "Synthetic record",
+    );
+    expect(response.headers.get("cache-control")).toContain("no-store");
+  });
+
+  it("reads media, articles, approvals and receipts", async () => {
+    for (const route of [
+      "media",
+      "articles?draft=true",
+      "article-collections",
+      "editorial-approvals",
+      "editorial-article-approvals",
+      "editorial-receipts",
+    ])
+      expect([
+        route,
+        (await call(route, { headers: browser() })).status,
+      ]).toEqual([route, 200]);
+  });
+
+  it("reads the batch review pages and no other editorial route", async () => {
+    const post = (name: string, body: unknown) =>
+      call(`editorial/${name}`, {
+        method: "POST",
+        headers: browser(),
+        body,
+      });
+    expect((await post("owner-drafts", { page: 1, pageSize: 20 })).status).toBe(
+      200,
+    );
+    expect((await post("owner-history", { id: draftId, page: 1 })).status).toBe(
+      200,
+    );
+    for (const name of [
+      "read-draft",
+      "save-draft",
+      "approve-batch",
+      "publish-approved",
+      "restore-draft",
+      "prepare-catalog-delivery",
+      "read-catalog-delivery",
+      "catalog-delivery-capabilities",
+      "catalog-render-backlog",
+      "save-article-draft",
+      "approve-article-batch",
+      "publish-approved-article",
+    ])
+      expect([name, (await post(name, { id: draftId })).status]).toEqual([
+        name,
+        403,
+      ]);
+  });
+
+  it("reads its own account and no other", async () => {
+    const me = await call("users/me", { headers: browser() });
+    expect(me.status).toBe(200);
+    const body = (await me.json()) as { user: Record<string, unknown> };
+    expect(body.user.id).toBe(reviewer.id);
+    expect(body.user.apiKey ?? null).toBeNull();
+    const list = await call("users?limit=100", { headers: browser() });
+    expect(list.status).toBe(200);
+    expect(
+      ((await list.json()) as { docs: { id: unknown }[] }).docs.map(
+        ({ id }) => id,
+      ),
+    ).toEqual([reviewer.id]);
+    expect(
+      [403, 404].includes(
+        (await call(`users/${owner.id}`, { headers: browser() })).status,
+      ),
+    ).toBe(true);
+    for (const route of ["payload-mcp-api-keys", "mcp-audit-events"])
+      expect([
+        route,
+        (await call(route, { headers: browser() })).status,
+      ]).toEqual([route, 403]);
+  });
+});
+
+describe("what a reviewer cannot change", () => {
+  it("writes nothing anywhere, and leaves no lock or receipt", async () => {
+    const before = {
+      locks: await count("payload-locked-documents"),
+      receipts: await count("editorial-receipts"),
+      approvals: await count("editorial-approvals"),
+      catalogs: await count("catalogs"),
+    };
+    const version = (
+      await payload.findVersions({
+        collection: "catalogs",
+        where: { parent: { equals: draftId } },
+        limit: 1,
+        overrideAccess: true,
+      })
+    ).docs[0]!;
+    const attempts: [string, string, unknown][] = [
+      ["POST", "catalogs", syntheticCatalogDraft(`r2-${run}`, `rs2-${run}`)],
+      ["PATCH", `catalogs/${draftId}?draft=true`, { title: "changed" }],
+      [
+        "PATCH",
+        `catalogs/${draftId}?draft=true&autosave=true`,
+        { title: "changed" },
+      ],
+      ["PATCH", `catalogs/${draftId}`, { _status: "published" }],
+      ["POST", `catalogs/${draftId}/duplicate`, {}],
+      ["POST", `catalogs/versions/${version.id}`, {}],
+      ["DELETE", `catalogs/${draftId}`, undefined],
+      ["POST", "media", { catalogId: `reviewer-${run}`, alt: "x" }],
+      ["POST", "articles", { title: "x" }],
+      ["POST", "editorial-approvals", { label: "x", items: [] }],
+      ["POST", "users", { email: email("new"), password, role: "owner" }],
+      ["PATCH", `users/${owner.id}`, { email: email("taken") }],
+      ["POST", "users/unlock", { email: email("owner") }],
+      ["POST", "payload-mcp-api-keys", { user: reviewer.id, label: "x" }],
+      ["POST", "globals/mcp-control", { paused: true }],
+      [
+        "POST",
+        "payload-locked-documents",
+        {
+          document: { relationTo: "catalogs", value: draftId },
+          user: { relationTo: "users", value: reviewer.id },
+        },
+      ],
+    ];
+    for (const [method, route, body] of attempts) {
+      const response = await call(route, {
+        method,
+        headers: browser(),
+        body,
+      });
+      expect([method, route, response.status < 400]).toEqual([
+        method,
+        route,
+        false,
+      ]);
+    }
+    const after = {
+      locks: await count("payload-locked-documents"),
+      receipts: await count("editorial-receipts"),
+      approvals: await count("editorial-approvals"),
+      catalogs: await count("catalogs"),
+    };
+    expect(after).toEqual(before);
+    const draft = await payload.findByID({
+      collection: "catalogs",
+      id: draftId,
+      draft: true,
+      overrideAccess: true,
+    });
+    expect(draft.title).toBe("Synthetic record");
+    expect(draft.revision).toBe(draftRevision);
+    expect(draft._status).not.toBe("published");
+  });
+
+  it("cannot move or drop someone else's lock", async () => {
+    const lock = await payload.create({
+      collection: "payload-locked-documents",
+      overrideAccess: true,
+      data: {
+        document: { relationTo: "catalogs", value: draftId },
+        user: { relationTo: "users", value: owner.id },
+      } as never,
+    });
+    try {
+      for (const method of ["PATCH", "DELETE"]) {
+        const response = await call(`payload-locked-documents/${lock.id}`, {
+          method,
+          headers: browser(),
+          body:
+            method === "PATCH"
+              ? { user: { relationTo: "users", value: reviewer.id } }
+              : undefined,
+        });
+        expect([method, response.status < 400]).toEqual([method, false]);
+      }
+      const kept = await payload.findByID({
+        collection: "payload-locked-documents",
+        id: lock.id,
+        overrideAccess: true,
+        depth: 0,
+      });
+      expect((kept.user as { value: unknown }).value).toBe(owner.id);
+    } finally {
+      await payload.delete({
+        collection: "payload-locked-documents",
+        id: lock.id,
+        overrideAccess: true,
+      });
+    }
+  });
+
+  it("changes its own password and nothing else on its row", async () => {
+    const refused = [
+      { email: email("renamed") },
+      { enableAPIKey: true },
+      { apiKey: randomBytes(16).toString("hex"), enableAPIKey: true },
+    ];
+    for (const body of refused) {
+      const response = await call(`users/${reviewer.id}`, {
+        method: "PATCH",
+        headers: browser(),
+        body,
+      });
+      expect([body, response.status < 400]).toEqual([body, false]);
+    }
+    // Field access drops a role change silently, as for every non-Owner.
+    await call(`users/${reviewer.id}`, {
+      method: "PATCH",
+      headers: browser(),
+      body: { role: "owner" },
+    });
+    const row = await payload.findByID({
+      collection: "users",
+      id: reviewer.id,
+      overrideAccess: true,
+    });
+    expect(row.role).toBe("reviewer");
+    expect(row.email).toBe(email("reviewer"));
+    expect(row.enableAPIKey ?? false).toBe(false);
+
+    const next = randomBytes(24).toString("hex");
+    const changed = await call(`users/${reviewer.id}`, {
+      method: "PATCH",
+      headers: browser(),
+      body: { password: next },
+    });
+    expect(changed.status).toBe(200);
+    reviewerToken = await login(email("reviewer"), next);
+    expect((await call("users/me", { headers: browser() })).status).toBe(200);
+  });
+
+  it("is refused a REST key on its row when the Owner saves one", async () => {
+    await expect(
+      payload.update({
+        collection: "users",
+        id: reviewer.id,
+        overrideAccess: true,
+        data: { enableAPIKey: true, apiKey: randomBytes(16).toString("hex") },
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("keeps the Article the Owner saved unchanged", async () => {
+    const response = await call(`articles/${articleId}?draft=true`, {
+      method: "PATCH",
+      headers: browser(),
+      body: { title: "changed" },
+    });
+    expect(response.status < 400).toBe(false);
+    const article = await payload.findByID({
+      collection: "articles",
+      id: articleId,
+      draft: true,
+      overrideAccess: true,
+    });
+    expect(article.title).toBe(`Synthetic reviewer article ${run}`);
+  });
+});
