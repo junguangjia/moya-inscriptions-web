@@ -16,9 +16,10 @@
   Scope and the frozen Behavior Matrix are in the `timeline-posts-v1` Issue.
 - Changed by the Owner on 2026-11-08: Catalog Detail shows no upload at any
   entry point (section 8).
-- Proposed change of 2026-11-29, from the Owner's decision of that day: on
-  Home's 时间轴 tab the ＋ also starts a post for an entry (section 9; Owner
-  approval requested at the merge of the `contextual-publish-entry-v1` PR).
+- Owner change of 2026-11-29 (section 9, approved that day), from the Owner's
+  decision of that day: on Home's 时间轴 tab the ＋ also starts a post for an
+  entry (section 9; approved by the Owner at the merge of the
+  `contextual-publish-entry-v1` PR).
 
 ## 1. Owner decisions
 
@@ -251,13 +252,13 @@ So, from the merge of the `timeline-deck-v1` PR:
 - Nothing else in this amendment changes: routes, the migration, grants, the
   operator ops and the counts stay as signed.
 
-## 9. Proposed change of 2026-11-29: the ＋ on Home's 时间轴 tab
+## 9. Owner change of 2026-11-29: the ＋ on Home's 时间轴 tab
 
-- Status: Proposed — Owner approval requested at the merge of the
-  `contextual-publish-entry-v1` PR (Issue #390 r2, delivery stop 4). Until then
-  this section authorizes nothing, and the sections above stand as signed.
-- Owner approval: pending. When given, the Owner's words and the date replace
-  this line, as the Status line at the top records the 2026-11-07 signature.
+- Status: Approved by the Owner on 2026-11-29 at the merge of the
+  `contextual-publish-entry-v1` PR (Issue #390 r2).
+- Owner approval: 「四项都确认，merge」, answering the request to sign the
+  2026-11-29 amendment, approve this section, confirm the policy wording and the
+  Behavior Matrix.
 
 Recorded as Issue #390 (`contextual-publish-entry-v1`), r2. Asked what
 the 时间轴 choice in Home's ＋ does, with the recommended
@@ -293,8 +294,8 @@ section 8:
   shows 时间轴 as chosen on its start screen, on every tab, so the entry is
   never dropped unseen. When 不关联词条 clears it on a tab that offers 专题, the
   tile turns back into 专题 and keeps the focus. This is an implementer decision
-  reported to the Owner (R15); the Owner's approval of this section would
-  confirm it (pending).
+  reported to the Owner (R15); the Owner's approval of this section on
+  2026-11-29 confirmed it.
 - An untouched new work with only an entry stays untouched: ‹ leaves without
   asking and no draft is created until there is real content.
 - 发现, 碑刻, 书帖 and 用户 keep their choices; 讨论 changes under Issue #390

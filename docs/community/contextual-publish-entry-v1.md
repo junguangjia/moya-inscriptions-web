@@ -11,12 +11,13 @@ the
 [2026-11-29 amendment](../governance/amendments/2026-11-29-user-proposed-threads.md),
 approval of section 9 of the
 [2026-11-07 amendment](../governance/amendments/2026-11-07-timeline-posts.md)
-and confirmation of the policy wording; then a pinned merge. Each of these Owner
-steps is pending. The Production release is a separate Owner gate.
+and confirmation of the policy wording; then a pinned merge. The Owner gave all
+of these on 2026-11-29 (「验证完毕」 after the phone check,
+then 「四项都确认，merge」). The Production release is a separate Owner gate.
 
-The Behavior Matrix frozen in Issue #390 r2 wins over tests and code; the
-Owner's confirmation of it is pending (see Decisions). This record states the
-decisions, what a user sees, the interface, the operator side and the release.
+The Behavior Matrix frozen in Issue #390 r2 wins over tests and code; the Owner
+confirmed it on 2026-11-29 (see Decisions). This record states the decisions,
+what a user sees, the interface, the operator side and the release.
 
 ## Decisions
 
@@ -37,17 +38,17 @@ verbatim in section 1 of the 2026-11-29 amendment):
 - **R7 policy.** 「保留话题，两处都加一句」: a proposer's Threads stay after
   account deletion; the policy's 「注销后的数据」 and the deletion screen each
   gain a sentence, and the policy's list of what AI tools read
-  gains 「话题的标题和说明」. The branch carries the agent's draft wording; the
-  Owner's confirmation of it in the PR is pending. The registration agreement
-  version rises and users are notified at the release.
+  gains 「话题的标题和说明」. The Owner confirmed the drafted wording on
+  2026-11-29. The registration agreement version rises and users are notified at
+  the release.
 - **R1 frequency.** 「暂不设上限」: no frequency limit in r2; the Owner may add
   one later.
 
 Issue #390 r2 froze the scope and the Behavior Matrix from these decisions
 before any code was written. The writer froze them; the Owner was not asked to
 approve the frozen Behavior Matrix before implementation began, as Constitution
-section 7 requires (see Recorded deviations). What the Owner is asked for, all
-pending:
+section 7 requires (see Recorded deviations). What the Owner was asked for, all
+given on 2026-11-29:
 
 - at device acceptance, confirmation of the whole frozen Behavior Matrix,
   together with the implementer decisions below (Issue #390 r2, change note 7);

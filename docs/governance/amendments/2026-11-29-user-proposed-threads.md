@@ -1,8 +1,10 @@
 # Owner Amendment — Threads proposed by users
 
-- Status: Proposed. The Owner is asked to sign it at the merge of the
-  `contextual-publish-entry-v1` PR (Issue #390 r2). Until then it authorizes
-  nothing.
+- Status: Signed by the Owner on 2026-11-29 (「四项都确认，merge」: the
+  signature, the approval of section 9 of the 2026-11-07 amendment, the policy
+  wording and the Behavior Matrix of Issue #390 r2, confirmed together after the
+  Owner's device acceptance on a phone and the request to merge). Production
+  release authority was not given with it.
 - Effective date: at the merge of the `contextual-publish-entry-v1` PR.
 - Authority: the Owner's decisions of 2026-11-29, quoted in section 1, recorded
   as Issue #390 r2 (`contextual-publish-entry-v1`).
@@ -14,8 +16,8 @@
   stay separate Owner approvals under the 2026-08-24 amendment.
 - Record: `docs/community/contextual-publish-entry-v1.md`. Scope and the
   Behavior Matrix, frozen by the writer from the decisions of section 1, are in
-  Issue #390 r2; the Owner is asked to confirm that matrix at device acceptance
-  (pending). The Web-only parts of #390 r2 (the contextual ＋, its 讨论 glyph,
+  Issue #390 r2; the Owner confirmed that matrix on 2026-11-29 with the
+  signature. The Web-only parts of #390 r2 (the contextual ＋, its 讨论 glyph,
   the 讨论 and desktop choices) need no amendment; the Home 时间轴 start point
   is section 9 of the 2026-11-07 amendment.
 
@@ -158,8 +160,8 @@ says "Development only".
 These rows join the frozen Behavior Matrix of Issue #390 r2, which wins over
 tests and code. The writer froze that matrix from the decisions of section 1
 before any code was written; the Owner was not asked to approve it before
-implementation began (Constitution section 7). The Owner is asked to confirm it
-at device acceptance, before signing (pending).
+implementation began (Constitution section 7). The Owner confirmed it on
+2026-11-29, after device acceptance, with the signature.
 
 | Scenario                        | Development                                                                                                                                                                                                                                                                | Production                                   | Must Preserve                                                     |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
@@ -220,8 +222,9 @@ Independent review of the exact HEAD, required CI green, Owner device acceptance
 of what no design drew together with the Owner's confirmation of the frozen
 Behavior Matrix, then, at the merge, this signature, the Owner's approval of
 section 9 of the 2026-11-07 amendment and confirmation of the policy wording in
-the PR, then a pinned merge. Each of these Owner steps is pending.
-PostgreSQL 16. No dependency is added or upgraded.
+the PR, then a pinned merge. The Owner gave device acceptance, the matrix
+confirmation, this signature, the section 9 approval and the policy wording on
+2026-11-29. PostgreSQL 16. No dependency is added or upgraded.
 
 The release carries the Backend, the Admin and the Web together; the media
 worker, the issuer and Payload/CMS are unchanged. Order: the private boolean
