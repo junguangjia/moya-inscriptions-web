@@ -366,6 +366,9 @@ describe("other accounts behind a relationship", () => {
     `catalogs/count?draft=true&where[Or][0][lastEditedBy.createdAt][less_than]=2999-01-01`,
     `catalogs?draft=true&depth=0&where[and][0][OR][0][lastEditedBy__updatedAt][exists]=true`,
     `editorial-receipts?depth=0&where[aNd][0][actor.createdAt][greater_than]=2000-01-01`,
+    // An identity ends a path, and a join's own sort is read too.
+    `payload-locked-documents?depth=0&sort=user.value.lockUntil`,
+    `catalogs?draft=true&depth=0&joins[relations][sort]=lastEditedBy.email`,
   ];
 
   it("answers the Owner for every probe, so each would leak if it were allowed", async () => {
@@ -433,11 +436,25 @@ describe("other accounts behind a relationship", () => {
           visit(slug, field.fields);
         if (field.type === "tabs")
           for (const tab of field.tabs) visit(slug, tab.fields);
-        if (field.type === "blocks")
+        if (field.type === "blocks") {
           for (const block of field.blocks)
             if (typeof block === "object") visit(slug, block.fields);
+            else offenders.push(`${slug}.${field.name} (block reference)`);
+          for (const block of field.blockReferences ?? [])
+            if (typeof block === "string")
+              offenders.push(`${slug}.${field.name} (block reference)`);
+        }
         if (field.type === "join")
           offenders.push(`${slug}.${field.name} (join)`);
+        // A virtual field that names a path can read through a relationship the
+        // guard does not see by name.
+        if (
+          "virtual" in field &&
+          typeof (field as { virtual?: unknown }).virtual === "string"
+        )
+          offenders.push(
+            `${slug}.${"name" in field ? field.name : "?"} (virtual)`,
+          );
       }
     };
     for (const collection of config.collections)
@@ -605,7 +622,12 @@ describe("what a reviewer cannot change", () => {
     try {
       await payload.delete({
         collection: "payload-locked-documents",
-        where: { "document.value": { equals: draftId } },
+        where: {
+          and: [
+            { "document.value": { equals: draftId } },
+            { "document.relationTo": { equals: "catalogs" } },
+          ],
+        },
         overrideAccess: true,
       });
       await guarded["form-state"]({
@@ -623,7 +645,12 @@ describe("what a reviewer cannot change", () => {
       holder.importMap = importMap;
       await payload.delete({
         collection: "payload-locked-documents",
-        where: { "document.value": { equals: draftId } },
+        where: {
+          and: [
+            { "document.value": { equals: draftId } },
+            { "document.relationTo": { equals: "catalogs" } },
+          ],
+        },
         overrideAccess: true,
       });
     }
