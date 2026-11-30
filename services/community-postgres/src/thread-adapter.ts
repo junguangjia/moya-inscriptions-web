@@ -7,6 +7,8 @@ import {
   CommunityNotFoundError,
 } from "@moya/api";
 import {
+  normalizePublishingBody,
+  normalizePublishingTitle,
   threadPageSchema,
   threadSummarySchema,
   threadReadResultSchema,
@@ -20,6 +22,7 @@ import {
 
 import { limitAiWrite } from "./ai-write-limit.js";
 import { asCommunityOperationError } from "./availability.js";
+import { authorCommand } from "./publishing/db.js";
 import { workColumns, workDtos, workVisibleTo } from "./work-dto.js";
 
 import type { WorkRow } from "./work-dto.js";
@@ -72,6 +75,14 @@ interface ThreadRow extends QueryResultRow {
   post_count: string | number;
   latest_activity_at: Date | null;
   observed_activity_at: Date | null;
+}
+
+/** An operator read adds the proposer of a user Thread (all null otherwise). */
+interface OperatorThreadRow extends ThreadRow {
+  proposer_id: string | null;
+  proposer_handle: string | null;
+  proposer_display_name: string | null;
+  proposer_status: "active" | "suspended" | "deleted" | null;
 }
 
 /** Publicly eligible works of a Thread (`tw` joins `w`/`u`); `$anchor` bounds first publication. */
@@ -139,6 +150,38 @@ const threadFrom = (anchor: string) => `
   LEFT JOIN (${threadMetrics(anchor)}) m ON m.thread_id = t.id
   LEFT JOIN (${postCounts(anchor)}) p ON p.thread_id = t.id
   LEFT JOIN community.thread_read_state rs ON rs.thread_id = t.id AND rs.user_id = $2`;
+
+/** Operators also see who proposed a user Thread; public reads never do. */
+const operatorThreadColumns = `${threadColumns},
+  t.proposer_id, pu.handle AS proposer_handle, pu.display_name AS proposer_display_name,
+  pu.status AS proposer_status`;
+
+const operatorThreadFrom = (anchor: string) =>
+  `${threadFrom(anchor)}
+  LEFT JOIN community.public_users pu ON pu.id = t.proposer_id`;
+
+/*
+ * contextual-publish-entry-v1 (Issue #390 r2): a member's Thread proposal is
+ * an author command (author_command_receipts, one author_events row). The
+ * receipt keeps only the new Thread's id, so no copy of the text lives in
+ * receipts; every answer, a replay included, reads the Thread again.
+ */
+const THREAD_PROPOSE_ACTION = "thread.propose";
+/** The fingerprinted subject: the id is made per call, so a retry's differs. */
+const THREAD_PROPOSE_SUBJECT = "new-thread";
+/** The database guard of 20261129010000 refusing a comment-restricted proposer. */
+const THREAD_PROPOSAL_RESTRICTED_CONSTRAINT =
+  "report_thread_proposal_restricted";
+
+interface ThreadProposalReceipt {
+  readonly id: string;
+}
+
+const isProposalRestriction = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "constraint" in error &&
+  error.constraint === THREAD_PROPOSAL_RESTRICTED_CONSTRAINT;
 
 const commandFingerprint = (action: string, subject: string, input: unknown) =>
   createHash("sha256")
@@ -340,9 +383,77 @@ export class PostgresThreadAdapter implements ThreadPort {
     }
   }
 
+  // -- member proposals (contextual-publish-entry-v1) -----------------------
+
+  /**
+   * A signed-in member's Thread: the actor lock, then the receipt (an exact
+   * replay answers the stored Thread; other text is a conflict), then the
+   * comment restriction under that lock, then the row: open, position 0, no
+   * tags, created_by 'user', proposer_id the actor. Suspended, deleted or
+   * unknown accounts are not found. The text is stored and fingerprinted
+   * normalized, so whitespace variants of one request replay instead of
+   * conflicting. r2 sets no frequency limit.
+   */
+  async proposeThread(
+    actor: string,
+    command: { requestId: string; title: string; description: string },
+  ): Promise<ThreadSummary> {
+    const title = normalizePublishingTitle(command.title);
+    const description = normalizePublishingBody(command.description);
+    let receipt: ThreadProposalReceipt;
+    try {
+      receipt = await authorCommand<ThreadProposalReceipt>(
+        this.pool,
+        {
+          actorId: actor,
+          requestId: command.requestId,
+          action: THREAD_PROPOSE_ACTION,
+          subjectId: THREAD_PROPOSE_SUBJECT,
+          input: { title, description },
+          now: new Date(),
+        },
+        async (db) => {
+          const restricted = (
+            await db.query<{ restricted: boolean }>(
+              "SELECT reporting_comments_restricted AS restricted FROM community.public_users WHERE id=$1",
+              [actor],
+            )
+          ).rows[0]?.restricted;
+          if (restricted === true)
+            throw new CommunityInputError("thread_proposal_restricted");
+          const id = `thread-${randomUUID().replaceAll("-", "")}`;
+          await db.query(
+            "INSERT INTO community.threads(id,title,description,created_by,proposer_id) VALUES($1,$2,$3,'user',$4)",
+            [id, title, description, actor],
+          );
+          return { id };
+        },
+        { auditSubject: (result) => result.id },
+      );
+    } catch (error) {
+      // The database guard says the same as the check above, should the two
+      // ever disagree.
+      if (isProposalRestriction(error))
+        throw new CommunityInputError("thread_proposal_restricted");
+      throw error;
+    }
+    // The proposer's own answer, a replay included, reads the Thread even
+    // after an operator hid it: the request did create it.
+    return this.run(false, async (db) => {
+      const row = (
+        await db.query<ThreadRow>(
+          `SELECT ${threadColumns} ${threadFrom("$1::timestamptz")} WHERE t.id = $3 AND t.proposer_id = $2`,
+          [new Date().toISOString(), actor, receipt.id],
+        )
+      ).rows[0];
+      if (!row) throw new CommunityNotFoundError();
+      return this.summary(row, actor);
+    });
+  }
+
   // -- operator boundary ---------------------------------------------------
 
-  private operatorThread(row: ThreadRow): OperatorThread {
+  private operatorThread(row: OperatorThreadRow): OperatorThread {
     return operatorThreadSchema.parse({
       id: row.id,
       title: row.title,
@@ -356,7 +467,30 @@ export class PostgresThreadAdapter implements ThreadPort {
       createdBy: row.created_by,
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
+      ...(row.proposer_id === null
+        ? {}
+        : {
+            proposer: {
+              id: row.proposer_id,
+              handle: row.proposer_handle,
+              displayName: row.proposer_display_name,
+              status: row.proposer_status,
+            },
+          }),
     });
+  }
+
+  /** One Thread as operators read it, hidden or not, on the given client. */
+  private async operatorThreadRow(
+    db: PoolClient,
+    id: string,
+  ): Promise<OperatorThreadRow> {
+    return (
+      await db.query<OperatorThreadRow>(
+        `SELECT ${operatorThreadColumns} ${operatorThreadFrom("$1::timestamptz")} WHERE t.id = $3`,
+        [new Date().toISOString(), null, id],
+      )
+    ).rows[0]!;
   }
 
   async operatorListThreads(query: {
@@ -365,22 +499,39 @@ export class PostgresThreadAdapter implements ThreadPort {
     includeHidden: boolean;
     search?: string | undefined;
     id?: string | undefined;
+    origin?: "user" | "operator" | undefined;
+    proposerId?: string | undefined;
   }): Promise<OperatorThreadPage> {
     return this.run(false, async (db) => {
       const where = query.includeHidden ? "TRUE" : "t.hidden_at IS NULL";
       const matches = (search: string) =>
         `position(lower(${search}) in lower(t.title||' '||t.description||' '||array_to_string(t.tags,' ')))>0`;
+      // A user Thread is exactly one with a proposer (threads_proposer_labelled).
+      const filters = (
+        search: string,
+        id: string,
+        origin: string,
+        proposer: string,
+      ) =>
+        `${where} AND (${search}::text IS NULL OR ${matches(search)}) AND (${id}::text IS NULL OR t.id=${id})
+         AND (${origin}::text IS NULL OR ((${origin}::text = 'user') = (t.proposer_id IS NOT NULL)))
+         AND (${proposer}::text IS NULL OR t.proposer_id=${proposer})`;
       const total = Number(
         (
           await db.query<{ total: string }>(
-            `SELECT count(*) AS total FROM community.threads t WHERE ${where} AND ($1::text IS NULL OR ${matches("$1")}) AND ($2::text IS NULL OR t.id=$2)`,
-            [query.search ?? null, query.id ?? null],
+            `SELECT count(*) AS total FROM community.threads t WHERE ${filters("$1", "$2", "$3", "$4")}`,
+            [
+              query.search ?? null,
+              query.id ?? null,
+              query.origin ?? null,
+              query.proposerId ?? null,
+            ],
           )
         ).rows[0]!.total,
       );
       const rows = (
-        await db.query<ThreadRow>(
-          `SELECT ${threadColumns} ${threadFrom("$1::timestamptz")} WHERE ${where} AND ($5::text IS NULL OR ${matches("$5")}) AND ($6::text IS NULL OR t.id=$6)
+        await db.query<OperatorThreadRow>(
+          `SELECT ${operatorThreadColumns} ${operatorThreadFrom("$1::timestamptz")} WHERE ${filters("$5", "$6", "$7", "$8")}
            ORDER BY t.position ASC, t.created_at DESC, t.id ASC LIMIT $3 OFFSET $4`,
           [
             new Date().toISOString(),
@@ -389,6 +540,8 @@ export class PostgresThreadAdapter implements ThreadPort {
             (query.page - 1) * query.pageSize,
             query.search ?? null,
             query.id ?? null,
+            query.origin ?? null,
+            query.proposerId ?? null,
           ],
         )
       ).rows;
@@ -472,14 +625,7 @@ export class PostgresThreadAdapter implements ThreadPort {
             operator,
           ],
         );
-        return this.operatorThread(
-          (
-            await db.query<ThreadRow>(
-              `SELECT ${threadColumns} ${threadFrom("$1::timestamptz")} WHERE t.id = $3`,
-              [new Date().toISOString(), null, id],
-            )
-          ).rows[0]!,
-        );
+        return this.operatorThread(await this.operatorThreadRow(db, id));
       },
       // The new id differs on every call, so a retry could never meet its own receipt.
       // The Owner's route keeps answering as it always has.
@@ -536,14 +682,7 @@ export class PostgresThreadAdapter implements ThreadPort {
           input.position ?? null,
         ],
       );
-      return this.operatorThread(
-        (
-          await db.query<ThreadRow>(
-            `SELECT ${threadColumns} ${threadFrom("$1::timestamptz")} WHERE t.id = $3`,
-            [new Date().toISOString(), null, id],
-          )
-        ).rows[0]!,
-      );
+      return this.operatorThread(await this.operatorThreadRow(db, id));
     });
   }
 }

@@ -137,6 +137,13 @@ purge jobs and is retried by an operator.
   carries `deleted: true` and Web shows 已注销用户 without a profile link.
 - Direct messages keep their text for the counterpart (decision); the
   conversation is unavailable for new messages.
+- Threads the account proposed (`contextual-publish-entry-v1`, Issue #390 r2)
+  keep their title, their description and other users' posts (Owner decision of
+  2026-11-29, matching the retained comments). No public read names a proposer,
+  so nothing public changes; operators see the proposer as 已注销. The purge
+  leaves `community.threads` alone, and each proposal's author command receipt
+  holds only the Thread id. The privacy policy's 注销后的数据 and the deletion
+  screen's list of effects say so, in the wording the Owner confirms in that PR.
 - Feedback and its images, reports, appeals, evidence, moderation and audit rows
   stay under their existing rules (reports and appeals three years after
   closure, sensitive attachments 180 days, legal hold).

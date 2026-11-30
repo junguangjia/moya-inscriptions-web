@@ -7,7 +7,9 @@ import {
 } from "@moya/api";
 import {
   authorListQuerySchema,
+  proposeThreadCommandSchema,
   threadListQuerySchema,
+  threadProposalFailureCodeSchema,
 } from "@moya/contracts/schemas";
 import { sendApiError } from "../http/api-error-response.js";
 import { JsonBodyError, readJsonBody } from "../http/json-body.js";
@@ -19,6 +21,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { decodePathSegment } from "../http/request-boundary.js";
 
 const noStore = { "cache-control": "private, no-store", vary: "Authorization" };
+/** A proposal is at most 120 + 2,000 UTF-16 units, four times over before trimming. */
+const PROPOSAL_BODY_MAXIMUM_BYTES = 64_000;
 
 const parsed = <T>(
   schema: {
@@ -30,15 +34,45 @@ const parsed = <T>(
   return result.success ? result.data : null;
 };
 
+/** The refusal of a proposal whose title or description breaks the text rule. */
+const THREAD_TEXT_INVALID =
+  threadProposalFailureCodeSchema.enum.thread_text_invalid;
+/** Any other unusable proposal body: no JSON, a bad requestId, an unknown key. */
+const INVALID_PROPOSAL = "Invalid community input";
+
+/**
+ * The message of a refused proposal body. Only a title or description failure
+ * names `thread_text_invalid` (the Contract gives every such issue that
+ * message); a body that also fails elsewhere answers the generic message.
+ */
+const proposalRefusal = (body: unknown): string => {
+  const result = proposeThreadCommandSchema.safeParse(body);
+  if (result.success) return INVALID_PROPOSAL;
+  return result.error.issues.every(
+    (issue) =>
+      issue.message === THREAD_TEXT_INVALID &&
+      (issue.path[0] === "title" || issue.path[0] === "description"),
+  )
+    ? THREAD_TEXT_INVALID
+    : INVALID_PROPOSAL;
+};
+
 /**
  * Public Thread reads and the per-user read marker under `/v1/community/threads/**`
  * (content-community-completion-v1). Thread posts are Works: a post is
  * published through the existing publishing submission with `threadId`.
  *
  *   GET  threads?page&pageSize&anchor      ranked list at a fixed anchor
+ *   POST threads                           propose a Thread (session; contextual-publish-entry-v1)
  *   GET  threads/{id}                      one Thread
  *   GET  threads/{id}/posts?page&pageSize  its eligible Works, newest first
  *   POST threads/{id}/read                 record the latest activity as seen (session)
+ *
+ * A proposal's proposer is the Session account, never a body field. Refusals
+ * ride INVALID_INPUT (422): `thread_text_invalid` for the title or the
+ * description, `thread_proposal_restricted` for a comment-restricted account,
+ * and the generic message for any other unusable body (no JSON, a wrong
+ * content type, an oversized body, a bad requestId or an operator field).
  */
 export const handleThreadRequest = async (
   request: IncomingMessage,
@@ -53,12 +87,28 @@ export const handleThreadRequest = async (
   const method = request.method ?? "GET";
   try {
     if (path.length === 0) {
+      if (method === "POST") {
+        // The session first: 401 before the body is read.
+        const actor = requireActor();
+        if (Object.keys(query).length > 0) {
+          sendApiError(response, "INVALID_QUERY", "Invalid thread query");
+          return;
+        }
+        const body = await readJsonBody(request, PROPOSAL_BODY_MAXIMUM_BYTES);
+        const input = parsed(proposeThreadCommandSchema, body);
+        if (input === null) {
+          sendApiError(response, "INVALID_INPUT", proposalRefusal(body));
+          return;
+        }
+        sendJson(response, 201, await service.propose(actor, input), noStore);
+        return;
+      }
       if (method !== "GET") {
         sendJson(
           response,
           405,
           { error: { status: 405, message: "Method Not Allowed" } },
-          { allow: "GET" },
+          { allow: "GET, POST" },
         );
         return;
       }
@@ -114,6 +164,10 @@ export const handleThreadRequest = async (
     }
     sendJson(response, 404, { error: { status: 404, message: "Not Found" } });
   } catch (error) {
+    if (error instanceof JsonBodyError) {
+      sendApiError(response, "INVALID_INPUT", INVALID_PROPOSAL);
+      return;
+    }
     if (isCommunityNotFoundError(error)) {
       sendApiError(response, "ITEM_NOT_FOUND", "Thread not found");
       return;

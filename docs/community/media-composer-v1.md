@@ -30,6 +30,17 @@ migration, creates no derivative and never changes content identity; see
 [Media composer tall-work framing V1](./media-composer-tall-work-framing-v1.md).
 The statement above describes #244 as delivered.
 
+Issue [#390](https://github.com/junguangjia/moya-inscriptions-web/issues/390) r2
+(`contextual-publish-entry-v1`) later made the dock **+** follow the page. On
+Home's 时间轴 tab the start screen's third tile is 时间轴 in place of 专题, and
+a new work that already carries a 关联词条 shows 时间轴 on every tab.
+On 讨论 the **+** becomes a speech bubble that
+offers 提出话题 and 写专题 instead of the start screen. The
+desktop 发布内容 dialog follows the same pages. 发现, 碑刻, 书帖 and 用户 keep
+the start screen below. See
+[Contextual publish entry V1](./contextual-publish-entry-v1.md); the rows below
+that #390 changed say so.
+
 The approved phone flow replaces the intermediate selected-photo grid and the
 old order rail. Avatar and profile-cover editors retain their accepted flows.
 Shared crop and preview helpers remain available to their existing consumers;
@@ -44,7 +55,11 @@ desktop 发布内容 chooser. The start screen offers:
   to编辑, with no additional grid or confirmation step.
 - **拍照**: opens the existing camera input when available on the device.
 - **专题**: uses the existing `academic-cap` icon and creates a 专题文章 draft
-  through the existing article capability when it is available.
+  through the existing article capability when it is available. On
+  Home's 时间轴 tab, and for a new work that already carries an entry, the same
+  place holds **时间轴** (the timeline icon) instead: it opens
+  the 关联词条 picker over the start screen and the screen names the chosen
+  entry; the system album does not open by itself afterwards (#390 r2).
 - **跳过，只发布文字**: opens 发布 for a work without photos.
 - **草稿箱**: at the top right of an untouched new work, using the existing
   draft entry.
@@ -246,7 +261,7 @@ the existing `coverRefId`; no article-cover crop field is introduced.
 
 | Scenario                          | Development                                                                        | Production                                                             | Must preserve                                                              |
 | --------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Phone dock +, new work            | Start screen directly; 专题 and 草稿箱 when available                              | Same presentation when the existing publishing capability is available | Authentication, account checks and desktop chooser                         |
+| Phone dock +, new work            | Start screen directly; 专题/时间轴 and 草稿箱 when available; 讨论 menu (#390)     | Same presentation when the existing publishing capability is available | Authentication, account checks; desktop 发布内容 dialog by page (#390)     |
 | Select or capture photos          | System picker/camera → 编辑 without a selected-photo grid                          | Same                                                                   | Accepted formats, quality choice, item limits and Live pairing             |
 | Crop one photo                    | Full-frame default; independent ratio, position and rotation                       | Same                                                                   | Non-destructive `MediaEdit`, stored crops and local recovery               |
 | Freeform crop (#341)              | Corner handles in a 60/16 px crop field; 自由; release re-centres and zooms        | Same                                                                   | Stored crops, 原始比例 = crop null, rotation in 90° steps                  |
@@ -260,7 +275,7 @@ the existing `coverRefId`; no article-cover crop field is introduced.
 | 封面构图                          | Separate first-photo card-cover screen, 完成 and dirty-cancel guard                | Same                                                                   | Existing cover model; photo crop and feed framing remain independent       |
 | 发布                              | Mockup A chips, visibility segment, reference sheet, menu and footer               | Same where available                                                   | Existing text rules, visibility semantics and submission readiness         |
 | Preview and media failures        | Feed geometry, gallery-limit note, truthful statuses and remedies                  | Same                                                                   | Existing resolved media sources; no synthetic fallback for real media      |
-| 专题 and article cover            | Existing article-draft entry and two cover-card previews                           | Existing capability gate retained                                      | Article editor, `coverRefId` and account isolation                         |
+| 专题 and article cover            | Article-draft entry (专题 tile; 讨论 写专题, #390) and two cover-card previews     | Existing capability gate retained                                      | Article editor, `coverRefId` and account isolation                         |
 | Keyboard, Back and layout swap    | Topmost sheet handling, keyboard-aware footer, session/crop/framing kept at 896 px | Same                                                                   | IME handling, focus restoration, reduced motion and one editor session     |
 | Desktop, avatar and profile cover | Existing workflows retained                                                        | Same                                                                   | Accepted desktop editor and profile image flows                            |
 
