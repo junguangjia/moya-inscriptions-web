@@ -127,6 +127,7 @@
     if (/RELATION_EXISTS/.test(code)) return "这两个物件之间已经有这条关系。";
     if (/READ_ONLY/.test(code)) return "当前是只读预览，修改不会保存。";
     if (/NOTHING_TO_UNDO/.test(code)) return "没有可以撤销的修改。";
+    if (/NO_CHANGE/.test(code)) return "内容和原来一样，没有需要保存的修改。";
     return "这次修改没有保存，请重试。（" + code + "）";
   }
 
@@ -183,7 +184,7 @@
       say(done + " 可点右上角“撤销上一次修改”。");
       return true;
     } catch (error) {
-      say(explain(error), true);
+      say(explain(error), !/NO_CHANGE/.test(error.message));
       if (/REVISION|SOURCE_EVIDENCE_CHANGED/.test(error.message))
         await reload();
       return false;
