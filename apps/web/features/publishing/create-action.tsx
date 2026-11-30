@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
+
 import searchStyles from "../search/search.module.css";
 import styles from "./create-action.module.css";
 import {
@@ -90,23 +92,107 @@ const resumeTarget = (
   return session.target;
 };
 
+/** Which glyph the action draws: ＋, or 讨论's speech bubble with a plus. */
+export type CreateActionGlyph = "plus" | "discussion";
+/** What a new-content tap opens: a dialog (or editor), or the 讨论 menu. */
+export type CreateActionPopup = "dialog" | "menu";
+
+/** One animation frame, or a macrotask where frames are unavailable. */
+const nextFrame = (callback: () => void): (() => void) => {
+  if (typeof window.requestAnimationFrame === "function") {
+    const frame = window.requestAnimationFrame(callback);
+    return () => window.cancelAnimationFrame(frame);
+  }
+  const timer = setTimeout(callback, 0);
+  return () => clearTimeout(timer);
+};
+
+/**
+ * Arms the glyph morph two frames after the product boot is ready
+ * (`html[data-yoyi-boot="ready"]`). A boot, reload or deep link into 讨论
+ * (a restored editor included) therefore shows the bubble at once: the
+ * restored destination and the boot-ready marker may land in one style
+ * change, which a CSS-only gate would still animate. A mount after the boot
+ * waits the same two frames. Without the marker it never arms (no motion).
+ */
+const useGlyphMotionReady = (): boolean => {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const root = document.documentElement;
+    let observer: MutationObserver | null = null;
+    let cancelFrame: (() => void) | null = null;
+    const arm = () => {
+      observer?.disconnect();
+      observer = null;
+      if (cancelFrame !== null) return;
+      cancelFrame = nextFrame(() => {
+        cancelFrame = nextFrame(() => {
+          cancelFrame = null;
+          setReady(true);
+        });
+      });
+    };
+    if (root.dataset.yoyiBoot === "ready") arm();
+    else if (typeof MutationObserver === "function") {
+      observer = new MutationObserver(() => {
+        if (root.dataset.yoyiBoot === "ready") arm();
+      });
+      observer.observe(root, {
+        attributes: true,
+        attributeFilter: ["data-yoyi-boot"],
+      });
+    }
+    return () => {
+      observer?.disconnect();
+      cancelFrame?.();
+    };
+  }, []);
+  return ready;
+};
+
 /**
  * The author composition's single floating dock action. While an editor
  * session still prepares, transfers or processes media, or holds unsaved
  * changes, the same action carries a progress ring and the unfinished item
  * count (§11 item 9). Whenever an editor session is kept, it returns to that
  * editor, also once its work has settled. There is no second button.
+ *
+ * The glyph follows the destination (#390 r2 D3, R12): ＋ on Home and 用户,
+ * a speech bubble with a plus inside on 讨论. Both are always drawn, stacked
+ * in one cell, and the stylesheet shows one: the ＋ shrinks (scale) at its
+ * own stroke weight onto the inner plus's place and becomes it, then the
+ * bubble's stroke draws in around it (stroke-dashoffset); leaving erases the
+ * bubble before the ＋ grows back. Under reduced motion the glyphs swap at
+ * once and the static inner plus stands in. The scale and the stroke draw
+ * both go beyond motion-and-accessibility.md's small opacity and 1–4px
+ * moves: they are the Owner-directed D3 motion exception, run only on token
+ * durations and easings and never under reduced motion
+ * (create-action.module.css). The ring and the count are drawn over
+ * whichever glyph shows. The ＋ stays the first `svg[data-create-work-icon]`
+ * with its exact path.
+ *
+ * `popup` names what a new-content tap opens (`aria-haspopup`); with "menu"
+ * the caller owns the menu and reports it through `expanded`. A kept session
+ * always resumes, so it is announced as a dialog without `aria-expanded`.
  */
 export const CreateWorkAction = ({
   onNew,
   newLabel = "发布作品",
+  glyph = "plus",
+  popup = "dialog",
+  expanded,
 }: {
   readonly onNew?: (opener: HTMLElement) => void;
   readonly newLabel?: string;
+  readonly glyph?: CreateActionGlyph;
+  readonly popup?: CreateActionPopup;
+  /** Whether the caller's menu is open; read only with `popup="menu"`. */
+  readonly expanded?: boolean | undefined;
 } = {}) => {
   const { checking, openEditor } = usePublishingEntry();
   const progress = useGlobalUploadProgress();
   const upload = useUploadSession();
+  const motionReady = useGlyphMotionReady();
   const draftId = upload.autosave?.draftId ?? upload.session?.draftId ?? null;
   const resume = resumeTarget(upload.session, draftId);
   const active = resume !== null && progress.active;
@@ -131,13 +217,17 @@ export const CreateWorkAction = ({
       : progress.backgroundPublication
         ? `查看后台发布进度${state !== null ? `：${state}` : ""}`
         : `返回正在编辑的作品${active && state !== null ? `：${state}` : ""}`;
+  const menu = resume === null && popup === "menu";
   return (
     <>
       <button
-        aria-haspopup="dialog"
+        aria-expanded={menu ? expanded === true : undefined}
+        aria-haspopup={menu ? "menu" : "dialog"}
         aria-label={label}
         className={`${searchStyles.trigger} ${styles.action}`}
         data-create-work-action=""
+        data-create-work-glyph={glyph}
+        data-create-work-morph={motionReady ? "ready" : undefined}
         data-create-work-progress={active ? "active" : undefined}
         data-create-work-publication={progress.publicationStatus}
         data-create-work-resume={resume === null ? undefined : resume.type}
@@ -158,7 +248,35 @@ export const CreateWorkAction = ({
           focusable="false"
           viewBox="0 0 24 24"
         >
-          <path d="M12 5v14m-7-7h14" />
+          <path
+            className={styles.plusStroke}
+            d="M12 5v14m-7-7h14"
+            data-create-work-glyph-part="plus"
+          />
+        </svg>
+        {/*
+          讨论's glyph: the bubble's path is one unit long so it can draw in.
+          The inner plus shows under reduced motion only; with motion the
+          shrunk ＋ above is the inner plus.
+        */}
+        <svg
+          aria-hidden="true"
+          className={styles.icon}
+          data-create-work-glyph-art="discussion"
+          focusable="false"
+          viewBox="0 0 24 24"
+        >
+          <path
+            className={styles.bubble}
+            d="M11.5 16.5H17a3 3 0 0 0 3-3v-6a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h.5V20Z"
+            data-create-work-glyph-part="bubble"
+            pathLength={1}
+          />
+          <path
+            className={styles.innerPlus}
+            d="M12 8v5m-2.5-2.5h5"
+            data-create-work-glyph-part="inner-plus"
+          />
         </svg>
         {ring === null ? null : (
           <svg

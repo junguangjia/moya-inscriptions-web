@@ -14,11 +14,14 @@ import type {
 import type {
   CreateArticleDraftCommand,
   CreatePublishingDraftCommand,
+  ProposeThreadCommand,
   SavePublishingDraftCommand,
   PublishingMediaItem,
   PublishingMediaProcessingProgress,
   PublishingReadinessCommand,
   RegisterMediaItemCommand,
+  ThreadSummary,
+  TimelineEntry,
   WorkSubmissionCommand,
 } from "@moya/contracts";
 
@@ -36,6 +39,10 @@ test.beforeAll(async ({ request }) => {
  * data; held registrations keep photos local and make upload waiting
  * deterministic. Every submission carries a title and a photo (#305).
  * Browser emulation complements the Owner's physical-device acceptance.
+ *
+ * #390 r2 adds the contextual entry: 讨论's ＋ (发起讨论) with 提出话题 ·
+ * 写专题, synthetic Thread routes, and Home 时间轴's 时间轴 choice over a
+ * synthetic timeline.
  */
 const authorId = `user-${"7".repeat(32)}`;
 const identity = {
@@ -46,7 +53,58 @@ const identity = {
 const DRAFT_ID = `work-draft-${"d".repeat(32)}`;
 const ARTICLE_ID = `article-${"a".repeat(32)}`;
 const SESSION_ID = `publishing-session-${"e".repeat(32)}`;
+/** The Thread a 提出话题 command creates (#390 r2). */
+const THREAD_ID = `thread-${"d".repeat(32)}`;
+/** What `requestIdentity` makes: a version 4 UUID. */
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const timestamp = "2026-10-10T11:00:00.000Z";
+/**
+ * The synthetic Home timeline (publish-screen.test.tsx's rows): enough for
+ * the feed and for 关联词条, which names an entry by its full title.
+ */
+const TIMELINE_ENTRY_ID = "row-yongping";
+const TIMELINE_ENTRY_NAME = "北魏虚构永平碑";
+const timelineEntries: readonly TimelineEntry[] = [
+  {
+    id: TIMELINE_ENTRY_ID,
+    title: "永平碑",
+    fullTitle: TIMELINE_ENTRY_NAME,
+    startYear: 511,
+    endYear: 511,
+    precision: "year",
+    dateLabel: "永平四年",
+    onAxis: true,
+    chapter: "南北朝",
+    polity: "北魏",
+    disputed: false,
+    groupId: null,
+    groupTitle: null,
+    province: "虚构东州",
+    holder: null,
+    catalogId: null,
+    media: null,
+  },
+  {
+    id: "row-east",
+    title: "虚构东碑",
+    fullTitle: "唐虚构东碑",
+    startYear: 700,
+    endYear: 700,
+    precision: "year",
+    dateLabel: null,
+    onAxis: true,
+    chapter: "唐",
+    polity: "唐",
+    disputed: false,
+    groupId: null,
+    groupTitle: null,
+    province: "虚构东州",
+    holder: null,
+    catalogId: null,
+    media: null,
+  },
+];
 const session = () => ({
   id: SESSION_ID,
   state: "active",
@@ -62,6 +120,8 @@ interface Fixture {
   readonly draft: () => CreatePublishingDraftCommand["content"] | null;
   readonly submitted: () => readonly WorkSubmissionCommand[];
   readonly articles: () => readonly CreateArticleDraftCommand[];
+  /** Every 提出话题 command received, one whose answer was lost included. */
+  readonly proposals: () => readonly ProposeThreadCommand[];
   readonly release: () => void;
   readonly uploadStarted: () => number;
   readonly uploaded: () => number;
@@ -83,6 +143,7 @@ const fixture = async (
   page: Page,
   successfulPhotos = false,
   listedDrafts = false,
+  threadAnswer?: "lost-once",
 ): Promise<Fixture> => {
   const items = new Map<string, PublishingMediaItem>();
   /** Each received photo's own size (`listedDrafts`): its derivatives keep that shape. */
@@ -261,6 +322,22 @@ const fixture = async (
   let article: ReturnType<typeof articleFrom> | null = null;
   const submitted: WorkSubmissionCommand[] = [];
   const articles: CreateArticleDraftCommand[] = [];
+  const proposals: ProposeThreadCommand[] = [];
+  /** The one proposed Thread: a replay of its command answers it again. */
+  let proposed: ThreadSummary | null = null;
+  let lostThreadAnswers = threadAnswer === "lost-once" ? 1 : 0;
+  const threadFrom = (command: ProposeThreadCommand): ThreadSummary => ({
+    id: THREAD_ID as ThreadSummary["id"],
+    title: command.title,
+    description: command.description ?? "",
+    tags: [],
+    status: "open",
+    heat: 0,
+    postCount: 0,
+    latestActivityAt: null,
+    createdAt: timestamp,
+    unread: false,
+  });
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -529,6 +606,42 @@ const fixture = async (
       path === "/api/community/article-authoring/media"
     )
       return route.fulfill({ json: { items: [], nextCursor: null } });
+    if (path === "/api/community/threads" && request.method() === "POST") {
+      const command = request.postDataJSON() as ProposeThreadCommand;
+      proposals.push(command);
+      proposed ??= threadFrom(command);
+      if (lostThreadAnswers > 0) {
+        // Committed, but the answer never reaches the browser.
+        lostThreadAnswers -= 1;
+        return route.abort("connectionreset");
+      }
+      return route.fulfill({ status: 201, json: proposed });
+    }
+    if (path === "/api/community/threads")
+      return route.fulfill({
+        json: {
+          items: proposed === null ? [] : [proposed],
+          total: proposed === null ? 0 : 1,
+          page: 1,
+          pageSize: 22,
+          totalPages: proposed === null ? 0 : 1,
+          anchor: timestamp,
+        },
+      });
+    if (path === `/api/community/threads/${THREAD_ID}`)
+      return proposed === null
+        ? route.fulfill({ status: 404, json: { error: {} } })
+        : route.fulfill({ json: proposed });
+    if (path === `/api/community/threads/${THREAD_ID}/posts`)
+      return route.fulfill({
+        json: { items: [], total: 0, page: 1, pageSize: 20 },
+      });
+    if (path === `/api/community/threads/${THREAD_ID}/read`)
+      return route.fulfill({ json: { observedActivityAt: null } });
+    if (path === "/api/community/timeline")
+      return route.fulfill({ json: { entries: timelineEntries } });
+    if (path === "/api/community/timeline/post-counts")
+      return route.fulfill({ json: { counts: {} } });
     if (path === "/api/community/notifications/stream") return route.abort();
     if (
       listedDrafts &&
@@ -579,6 +692,7 @@ const fixture = async (
     draft: () => draft?.content ?? null,
     submitted: () => submitted,
     articles: () => articles,
+    proposals: () => proposals,
     uploadStarted: () => uploadStarted,
     uploaded: () => uploaded,
     releaseUploads,
@@ -726,20 +840,29 @@ const chooseFiles = async (
   await selected.setFiles(files, { timeout: ACTION_TIMEOUT });
 };
 
-const openComposer = async (
+interface ProductOptions {
+  readonly desktop?: boolean;
+  readonly reducedMotion?: "reduce";
+  readonly successfulPhotos?: boolean;
+  /**
+   * With `successfulPhotos`: 草稿箱 lists the saved draft and reopens it
+   * with its photos, whose derivatives keep each photo's shape.
+   */
+  readonly listedDrafts?: boolean;
+  /** The page opened: `/` (Home's 发现) unless given, e.g. `/?feed=timeline`. */
+  readonly path?: string;
+  /** `lost-once`: the first 提出话题 commits, but its answer is lost. */
+  readonly threadAnswer?: "lost-once";
+  /** Runs once the routes are in place, before the first navigation. */
+  readonly beforeOpen?: (page: Page) => Promise<void>;
+}
+
+/** The signed-in product with the synthetic routes, booted on `options.path`. */
+const openProduct = async (
   browser: Browser,
   page: Page,
   testInfo: TestInfo,
-  options: {
-    readonly desktop?: boolean;
-    readonly reducedMotion?: "reduce";
-    readonly successfulPhotos?: boolean;
-    /**
-     * With `successfulPhotos`: 草稿箱 lists the saved draft and reopens it
-     * with its photos, whose derivatives keep each photo's shape.
-     */
-    readonly listedDrafts?: boolean;
-  } = {},
+  options: ProductOptions = {},
 ): Promise<Composer> => {
   let context: BrowserContext | null = null;
   let target = page;
@@ -761,6 +884,7 @@ const openComposer = async (
     target,
     options.successfulPhotos,
     options.listedDrafts,
+    options.threadAnswer,
   );
   const composer: Composer = {
     context,
@@ -776,11 +900,18 @@ const openComposer = async (
   // cookie: a wide screen shows the dock + once /me answers instead of
   // browse-only (pc-browse-only-v1). The emulated phone is never wide.
   if (context === null) await addSessionCookie(target.context(), baseURL);
-  const response = await target.goto("/", { timeout: 30_000 });
+  await options.beforeOpen?.(target);
+  const response = await target.goto(options.path ?? "/", { timeout: 30_000 });
   expect(response?.status()).toBe(200);
   await expect(target.locator("[data-product-boot]")).toHaveCount(0);
+  return composer;
+};
+
+/** Home's dock ＋ (发布内容): the phone start screen, or the desktop choice's 作品. */
+const startComposer = async (composer: Composer, desktop = false) => {
+  const target = composer.page;
   await click(target.getByRole("button", { name: "发布内容", exact: true }));
-  if (options.desktop) {
+  if (desktop) {
     const choice = target.getByRole("dialog", {
       name: "发布内容",
       exact: true,
@@ -797,6 +928,16 @@ const openComposer = async (
     await present(screen(composer, "select"));
   }
   await present(composer.editor);
+};
+
+const openComposer = async (
+  browser: Browser,
+  page: Page,
+  testInfo: TestInfo,
+  options: ProductOptions = {},
+): Promise<Composer> => {
+  const composer = await openProduct(browser, page, testInfo, options);
+  await startComposer(composer, options.desktop);
   return composer;
 };
 const pickPhotos = async (composer: Composer) => {
@@ -2436,4 +2577,515 @@ test("desktop preview-first processing allows confirmation and HD-only retry wit
     timeout: ACTION_TIMEOUT,
   });
   expect(composer.fixture.submitted()).toHaveLength(0);
+});
+
+/*
+ * #390 r2: the dock ＋ follows its destination. On 讨论 it is the speech
+ * bubble named 发起讨论, offering 提出话题 · 写专题 (a menu on the phone, a
+ * dialog on the desktop layout); on Home's 时间轴 tab 时间轴 takes 专题's place.
+ */
+const productShell = (composer: Composer) =>
+  composer.page.locator("[data-product-shell]");
+/** A primary destination chosen from the dock or the rail. */
+const selectDestination = async (
+  composer: Composer,
+  name: "首页" | "讨论",
+  destination: "home" | "discussion",
+) => {
+  await click(
+    composer.page
+      .getByRole("navigation", { name: "主要内容", exact: true })
+      .getByRole("button", { name, exact: true }),
+  );
+  await expect(productShell(composer)).toHaveAttribute(
+    "data-active-destination",
+    destination,
+  );
+};
+const discussionAction = (composer: Composer) =>
+  composer.page.getByRole("button", { name: "发起讨论", exact: true });
+const discussionMenu = (composer: Composer) =>
+  composer.page.getByRole("menu", { name: "发起讨论", exact: true });
+const proposalComposer = (composer: Composer) =>
+  composer.page.getByRole("dialog", { name: "提出话题", exact: true });
+const threadDetail = (composer: Composer) =>
+  composer.page.locator(`[data-thread-detail="${THREAD_ID}"]`);
+/** 讨论 from the booted Home: its ＋ is named 发起讨论. */
+const openDiscussionEntry = async (composer: Composer) => {
+  await selectDestination(composer, "讨论", "discussion");
+  return present(discussionAction(composer));
+};
+/**
+ * The phone 讨论 ＋'s menu, once the action offers it (a confirmed account
+ * with no kept session: `aria-haspopup="menu"`).
+ */
+const openDiscussionMenu = async (composer: Composer) => {
+  const action = await openDiscussionEntry(composer);
+  await expect(action).toHaveAttribute("aria-haspopup", "menu");
+  await click(action);
+  return present(discussionMenu(composer));
+};
+/** The phone 讨论 ＋ → 提出话题: the full-screen composer. */
+const openProposalComposer = async (composer: Composer) => {
+  const menu = await openDiscussionMenu(composer);
+  await click(menu.getByRole("menuitem", { name: "提出话题", exact: true }));
+  await expect(menu).toHaveCount(0);
+  return present(proposalComposer(composer));
+};
+
+test("phone 讨论 + is named 发起讨论 and opens the 提出话题 · 写专题 menu, and Escape returns focus", async ({
+  browser,
+  page,
+}, testInfo) => {
+  skipUnlessPhone(testInfo);
+  const composer = await openProduct(browser, page, testInfo);
+  const action = await openDiscussionEntry(composer);
+  await expect(action).toHaveAttribute("data-create-work-glyph", "discussion");
+  await expect(action).toHaveAttribute("aria-haspopup", "menu");
+  await expect(action).toHaveAttribute("aria-expanded", "false");
+  await click(action);
+  const menu = discussionMenu(composer);
+  await present(menu);
+  await expect(action).toHaveAttribute("aria-expanded", "true");
+  await expect(menu.getByRole("menuitem")).toHaveText(["提出话题", "写专题"]);
+  const propose = menu.getByRole("menuitem", { name: "提出话题", exact: true });
+  const write = menu.getByRole("menuitem", { name: "写专题", exact: true });
+  await expect(propose).toBeFocused();
+  await press(propose, "ArrowDown");
+  await expect(write).toBeFocused();
+  await press(write, "ArrowDown");
+  await expect(propose).toBeFocused();
+  // 讨论 has no start screen.
+  await expect(composer.editor).toHaveCount(0);
+  await press(propose, "Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(action).toBeFocused();
+  await expect(action).toHaveAttribute("aria-expanded", "false");
+  expect(composer.fixture.proposals()).toHaveLength(0);
+  expect(composer.fixture.articles()).toHaveLength(0);
+});
+
+test("phone 提出话题 publishes one trimmed command, opens the new Thread, and Back lands on 讨论 → 话题 with it", async ({
+  browser,
+  page,
+}, testInfo) => {
+  skipUnlessPhone(testInfo);
+  const composer = await openProduct(browser, page, testInfo);
+  const dialog = await openProposalComposer(composer);
+  await fill(
+    dialog.locator('[data-thread-proposal-input="title"]'),
+    "  合成新话题  ",
+  );
+  await fill(
+    dialog.locator('[data-thread-proposal-input="description"]'),
+    "  说明第一行\n说明第二行  ",
+  );
+  const submit = dialog.locator("[data-thread-proposal-submit]");
+  await expect(submit).toHaveText("发布");
+  await expect(submit).toBeEnabled();
+  await click(submit);
+  await expect.poll(() => composer.fixture.proposals().length).toBe(1);
+  const detail = threadDetail(composer);
+  await present(detail);
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    detail.getByRole("heading", { name: "合成新话题", exact: true }),
+  ).toBeVisible();
+  const command = composer.fixture.proposals()[0]!;
+  expect(Object.keys(command).sort()).toEqual([
+    "description",
+    "requestId",
+    "title",
+  ]);
+  expect(command.requestId).toMatch(UUID);
+  expect(command).toMatchObject({
+    title: "合成新话题",
+    description: "说明第一行\n说明第二行",
+  });
+  await click(detail.getByRole("button", { name: "返回讨论", exact: true }));
+  await expect(detail).toHaveCount(0);
+  await expect(productShell(composer)).toHaveAttribute(
+    "data-active-destination",
+    "discussion",
+  );
+  await expect(
+    composer.page.locator("[data-discussion-surface]"),
+  ).toHaveAttribute("data-active-discussion-feed", "threads");
+  const row = composer.page.locator(
+    `#discussion-panel-threads [data-topic-id="${THREAD_ID}"]`,
+  );
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("合成新话题");
+  expect(composer.fixture.proposals()).toHaveLength(1);
+});
+
+test("phone 提出话题 whose answer is lost is confirmed by 重试确认发布 with the same requestId", async ({
+  browser,
+  page,
+}, testInfo) => {
+  skipUnlessPhone(testInfo);
+  const composer = await openProduct(browser, page, testInfo, {
+    threadAnswer: "lost-once",
+  });
+  const dialog = await openProposalComposer(composer);
+  const title = dialog.locator('[data-thread-proposal-input="title"]');
+  await fill(title, "合成重试话题");
+  const submit = dialog.locator("[data-thread-proposal-submit]");
+  await click(submit);
+  await expect.poll(() => composer.fixture.proposals().length).toBe(1);
+  // Unknown outcome: the text is locked, and the retry confirms this proposal.
+  await expect(dialog.locator("[data-thread-proposal-notice]")).toHaveText(
+    "发布结果尚未确认，重试会确认同一次发布，不会重复发布。",
+  );
+  await expect(submit).toHaveText("重试确认发布");
+  await expect(title).toHaveAttribute("readonly", "");
+  await expect(
+    dialog.getByRole("button", { name: "放弃", exact: true }),
+  ).toBeVisible();
+  await expect(submit).toBeEnabled();
+  await click(submit);
+  await present(threadDetail(composer));
+  await expect(dialog).toHaveCount(0);
+  const [first, second] = composer.fixture.proposals();
+  expect(composer.fixture.proposals()).toHaveLength(2);
+  expect(first!.requestId).toMatch(UUID);
+  expect(second).toEqual(first);
+});
+
+test("phone 写专题 opens an article draft over 讨论 and Back returns to 讨论", async ({
+  browser,
+  page,
+}, testInfo) => {
+  skipUnlessPhone(testInfo);
+  const composer = await openProduct(browser, page, testInfo);
+  const menu = await openDiscussionMenu(composer);
+  await click(menu.getByRole("menuitem", { name: "写专题", exact: true }));
+  await expect
+    .poll(() => composer.fixture.articles().length, { timeout: ACTION_TIMEOUT })
+    .toBe(1);
+  await expect(composer.page.locator("[data-article-authoring]")).toBeVisible();
+  await expect(menu).toHaveCount(0);
+  await expect(composer.editor).toHaveCount(0);
+  await expect(
+    composer.page.getByRole("textbox", { name: "专题标题", exact: true }),
+  ).toHaveValue("");
+  expect(composer.fixture.articles()[0]).toMatchObject({
+    title: "",
+    coverRefId: null,
+  });
+  await click(
+    composer.page.getByRole("button", { name: "返回草稿箱", exact: true }),
+  );
+  await expect(
+    composer.page.locator("[data-article-authoring-host]"),
+  ).toHaveCount(0);
+  await expect(productShell(composer)).toHaveAttribute(
+    "data-active-destination",
+    "discussion",
+  );
+  await expect(
+    composer.page.getByRole("navigation", { name: "主要内容", exact: true }),
+  ).toBeVisible();
+  await expect(discussionAction(composer)).toBeVisible();
+});
+
+test("phone Home 时间轴: the start screen offers 时间轴 in 专题's place, and the chosen entry is submitted", async ({
+  browser,
+  page,
+}, testInfo) => {
+  skipUnlessPhone(testInfo);
+  const composer = await openProduct(browser, page, testInfo, {
+    path: "/?feed=timeline",
+    successfulPhotos: true,
+  });
+  await expect(composer.page.locator("[data-home-surface]")).toHaveAttribute(
+    "data-active-home-feed",
+    "timeline",
+  );
+  await startComposer(composer);
+  const start = screen(composer, "select");
+  for (const name of ["选择照片", "时间轴", "先写标题和正文", "草稿箱"])
+    await expect(
+      start.getByRole("button", { name, exact: true }),
+    ).toBeVisible();
+  await expect(
+    start.getByRole("button", { name: "专题", exact: true }),
+  ).toHaveCount(0);
+  const tile = start.locator('[data-start-option="timeline"]');
+  await expect(tile.locator('[data-icon="timeline"]')).toBeVisible();
+  // The photo tiles first, then the third tile.
+  const options = start.locator("[data-start-option]");
+  await expect(options).toHaveCount(3);
+  expect(
+    await options.evaluateAll((tiles) =>
+      tiles.map((t) => t.getAttribute("data-start-option")),
+    ),
+  ).toEqual(["photos", "camera", "timeline"]);
+  const entryLine = start.locator("[data-start-timeline-entry]");
+  await expect(entryLine).toHaveCount(0);
+
+  await click(tile);
+  const entrySheet = sheet(composer, "timeline-entry");
+  await present(entrySheet);
+  await fill(
+    entrySheet.getByRole("searchbox", { name: "搜索词条", exact: true }),
+    "永平",
+  );
+  await click(
+    entrySheet.locator(`[data-timeline-entry-option="${TIMELINE_ENTRY_ID}"]`),
+  );
+  await expect(entrySheet).toHaveCount(0);
+  await expect(tile).toBeFocused();
+  await expect(entryLine).toHaveText(`关联词条 · ${TIMELINE_ENTRY_NAME}`);
+  // That description is heard; the tile draws the title alone on its
+  // caption line.
+  const drawnEntry = tile.locator('[aria-hidden="true"]', {
+    hasText: TIMELINE_ENTRY_NAME,
+  });
+  await expect(drawnEntry).toBeVisible();
+  await expect(drawnEntry).toHaveText(TIMELINE_ENTRY_NAME);
+  // No picker opens by itself (R14): the start screen waits for 选择照片.
+  await expect(start).toBeVisible();
+
+  await pickPhotos(composer);
+  await expect.poll(composer.fixture.uploadStarted).toBe(2);
+  await publishScreen(composer);
+  const publish = screen(composer, "publish");
+  await expect(publish.locator("[data-publish-timeline-entry]")).toContainText(
+    TIMELINE_ENTRY_NAME,
+  );
+  await fill(publish.locator('[data-editor-input="title"]'), "合成时间轴作品");
+  await fill(publish.locator('[data-editor-input="body"]'), "关联词条回归");
+  await press(publish.locator('[data-editor-input="body"]'), "Tab");
+  await expect(publish.locator("[data-editor-submit]")).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await click(publish.locator("[data-editor-submit]"));
+  await expect(composer.editor).toHaveCount(0);
+  composer.fixture.releaseUploads();
+  await expect.poll(composer.fixture.uploaded).toBe(2);
+  composer.fixture.releaseReady();
+  await expect
+    .poll(() => composer.fixture.submitted().length, { timeout: 15_000 })
+    .toBe(1);
+  const command = composer.fixture.submitted()[0]!;
+  expect(command.timelineEntryId).toBe(TIMELINE_ENTRY_ID);
+  expect(command.content.title).toBe("合成时间轴作品");
+});
+
+test("desktop 讨论 offers 提出话题 · 写专题 in the 发起讨论 dialog under the bubble glyph", async ({
+  browser,
+  page,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "desktop-chromium",
+    "Desktop editor layout (#390 r2 W5).",
+  );
+  const composer = await openProduct(browser, page, testInfo, {
+    desktop: true,
+  });
+  const action = await openDiscussionEntry(composer);
+  await expect(action).toHaveAttribute("data-create-work-glyph", "discussion");
+  await expect(action).toHaveAttribute("aria-haspopup", "dialog");
+  await expect(action).not.toHaveAttribute("aria-expanded");
+  await click(action);
+  const choice = composer.page.getByRole("dialog", {
+    name: "发起讨论",
+    exact: true,
+  });
+  await present(choice);
+  await expect(
+    choice.getByRole("button", { name: /^(提出话题|写专题)$/u }),
+  ).toHaveText(["提出话题", "写专题"]);
+  await expect(discussionMenu(composer)).toHaveCount(0);
+  // 提出话题 is the same full-screen composer as on the phone.
+  await click(choice.getByRole("button", { name: "提出话题", exact: true }));
+  await expect(choice).toHaveCount(0);
+  const dialog = proposalComposer(composer);
+  await present(dialog);
+  await click(dialog.getByRole("button", { name: "返回", exact: true }));
+  await expect(dialog).toHaveCount(0);
+  await expect(productShell(composer)).toHaveAttribute(
+    "data-active-destination",
+    "discussion",
+  );
+  expect(composer.fixture.proposals()).toHaveLength(0);
+});
+
+test("desktop Home 时间轴: 发布内容 offers 作品 · 时间轴 · 草稿箱, and a chosen entry opens the editor with 关联词条", async ({
+  browser,
+  page,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "desktop-chromium",
+    "Desktop editor layout (#390 r2 W13).",
+  );
+  const composer = await openProduct(browser, page, testInfo, {
+    desktop: true,
+    path: "/?feed=timeline",
+  });
+  await expect(composer.page.locator("[data-home-surface]")).toHaveAttribute(
+    "data-active-home-feed",
+    "timeline",
+  );
+  await click(
+    composer.page.getByRole("button", { name: "发布内容", exact: true }),
+  );
+  const choice = composer.page.getByRole("dialog", {
+    name: "发布内容",
+    exact: true,
+  });
+  await present(choice);
+  await expect(
+    choice.getByRole("button", { name: /^(作品|时间轴|专题文章|草稿箱)$/u }),
+  ).toHaveText(["作品", "时间轴", "草稿箱"]);
+  await click(choice.getByRole("button", { name: "时间轴", exact: true }));
+  await expect(choice).toHaveCount(0);
+  const picker = composer.page.locator("[data-timeline-entry-picker-sheet]");
+  await present(picker);
+  await fill(
+    picker.getByRole("searchbox", { name: "搜索词条", exact: true }),
+    "永平",
+  );
+  await click(
+    picker.locator(`[data-timeline-entry-option="${TIMELINE_ENTRY_ID}"]`),
+  );
+  await expect(picker).toHaveCount(0);
+  const desktop = composer.editor.locator('[data-editor-layout="desktop"]');
+  await present(desktop);
+  await expect(
+    desktop.locator(
+      '[data-editor-field="timelineEntry"] [data-editor-timeline-entry]',
+    ),
+  ).toHaveText(TIMELINE_ENTRY_NAME);
+});
+
+/**
+ * Records each transition the dock glyph starts (#390 r2 m-13), from the
+ * document's start. The stylesheet's class names are module-scoped, so the
+ * local names are matched as substrings, beside the parts' data attributes,
+ * and only inside the action (the dock's own bubble moves on a switch).
+ */
+const watchGlyphTransitions = async (page: Page) => {
+  await page.addInitScript(() => {
+    const scope = window as unknown as { glyphTransitions?: string[] };
+    scope.glyphTransitions = [];
+    const glyph = [
+      "[data-create-work-glyph-part]",
+      "[data-create-work-icon]",
+      "[data-create-work-glyph-art]",
+      '[class*="plusStroke"]',
+      '[class*="bubble"]',
+      '[class*="innerPlus"]',
+    ]
+      .map((part) => `[data-create-work-action] ${part}`)
+      .join(", ");
+    document.addEventListener(
+      "transitionrun",
+      (event) => {
+        const target = event.target;
+        if (!(target instanceof Element) || !target.matches(glyph)) return;
+        scope.glyphTransitions?.push(
+          `${target.getAttribute("data-create-work-glyph-part") ?? target.tagName}:${(event as TransitionEvent).propertyName}`,
+        );
+      },
+      true,
+    );
+  });
+};
+const glyphTransitions = (page: Page) =>
+  page.evaluate(() => [
+    ...((window as unknown as { glyphTransitions?: string[] })
+      .glyphTransitions ?? []),
+  ]);
+const clearGlyphTransitions = (page: Page) =>
+  page.evaluate(() => {
+    (
+      window as unknown as { glyphTransitions?: string[] }
+    ).glyphTransitions?.splice(0);
+  });
+/** The glyph parts' running animations (reading them flushes styles). */
+const glyphAnimations = (action: Locator) =>
+  action.evaluate(
+    (node) =>
+      [...node.querySelectorAll("[data-create-work-glyph-part]")].flatMap(
+        (part) => part.getAnimations(),
+      ).length,
+    undefined,
+    { timeout: ACTION_TIMEOUT },
+  );
+/**
+ * The glyph's animations just after its last change; two frames later any
+ * transitionrun that change caused has been dispatched.
+ */
+const settledGlyphAnimations = (action: Locator) =>
+  action.evaluate(
+    (node) =>
+      new Promise<number>((resolve) => {
+        const count = [
+          ...node.querySelectorAll("[data-create-work-glyph-part]"),
+        ].flatMap((part) => part.getAnimations()).length;
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => resolve(count)),
+        );
+      }),
+    undefined,
+    { timeout: ACTION_TIMEOUT },
+  );
+
+test("the 讨论 glyph does not move on a reload into 讨论 or under reduced motion", async ({
+  browser,
+  page,
+}, testInfo) => {
+  skipUnlessPhone(testInfo);
+  const composer = await openProduct(browser, page, testInfo, {
+    beforeOpen: watchGlyphTransitions,
+  });
+  const action = await openDiscussionEntry(composer);
+  // A reload restores 讨论: the bubble shows at once, with no motion.
+  const response = await composer.page.reload({ timeout: 30_000 });
+  expect(response?.status()).toBe(200);
+  await expect(composer.page.locator("[data-product-boot]")).toHaveCount(0);
+  await expect(productShell(composer)).toHaveAttribute(
+    "data-active-destination",
+    "discussion",
+  );
+  await present(action);
+  await expect(action).toHaveAttribute("data-create-work-glyph", "discussion");
+  await expect(action).toHaveAttribute("data-create-work-morph", "ready");
+  expect(await settledGlyphAnimations(action)).toBe(0);
+  expect(await glyphTransitions(composer.page)).toEqual([]);
+
+  // Armed, a committed switch does morph, and the record sees it.
+  await selectDestination(composer, "首页", "home");
+  const home = composer.page.getByRole("button", {
+    name: "发布内容",
+    exact: true,
+  });
+  await expect(home).toHaveAttribute("data-create-work-glyph", "plus");
+  await expect
+    .poll(async () => (await glyphTransitions(composer.page)).length)
+    .toBeGreaterThan(0);
+  await expect.poll(() => glyphAnimations(home)).toBe(0);
+  await clearGlyphTransitions(composer.page);
+
+  // Reduced motion: 首页 → 讨论 swaps at once; the hidden ＋ is not transformed.
+  await composer.page.emulateMedia({ reducedMotion: "reduce" });
+  expect(
+    await composer.page.evaluate(
+      () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    ),
+  ).toBe(true);
+  await selectDestination(composer, "讨论", "discussion");
+  await present(action);
+  await expect(action).toHaveAttribute("data-create-work-glyph", "discussion");
+  expect(await settledGlyphAnimations(action)).toBe(0);
+  expect(await glyphTransitions(composer.page)).toEqual([]);
+  await expect(
+    action.locator('[data-create-work-glyph-part="plus"]'),
+  ).toHaveCSS("transform", "none");
+  await expect(
+    action.locator('[data-create-work-glyph-part="bubble"]'),
+  ).toHaveCSS("opacity", "1");
 });

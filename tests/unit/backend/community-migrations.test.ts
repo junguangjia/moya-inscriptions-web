@@ -115,6 +115,7 @@ describe("community migration family", () => {
         "20261105030000_agent_connection_resume_secret.sql",
         "20261105235900_timeline_entries.sql",
         "20261107010000_timeline_entry_posts.sql",
+        "20261129010000_user_proposed_threads.sql",
       ],
     );
     expect(files.every((file) => file.sql.includes("community."))).toBe(true);
@@ -142,6 +143,48 @@ describe("community migration family", () => {
     expect(listed("timeline_entries_chapter_valid")).toEqual(
       timelineChapterSchema.options,
     );
+  });
+
+  it("adds the Thread proposer additively, with its label check, index and restriction guard", async () => {
+    // contextual-publish-entry-v1 (Issue #390 r2, amendment 2026-11-29).
+    const files = await readCommunityMigrationFiles(
+      fileURLToPath(
+        new URL("../../../database/community-migrations", import.meta.url),
+      ),
+    );
+    const { sql } = files.find(
+      ({ filename }) => filename === "20261129010000_user_proposed_threads.sql",
+    )!;
+    const code = sql
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("--"))
+      .join("\n");
+    expect(code).toMatch(
+      /ADD COLUMN proposer_id text REFERENCES community\.public_users\(id\)/u,
+    );
+    expect(code).toMatch(
+      /ADD CONSTRAINT threads_proposer_labelled CHECK \(\s*\(proposer_id IS NOT NULL\) = \(created_by = 'user'\)\s*\)/u,
+    );
+    expect(code).toMatch(
+      /CREATE INDEX threads_proposer_idx\s+ON community\.threads \(proposer_id, created_at DESC\)\s+WHERE proposer_id IS NOT NULL;/u,
+    );
+    // The comment-restriction guard, as the comments trigger of 20261025010000.
+    expect(code).toMatch(
+      /CREATE TRIGGER reporting_thread_proposal_write\s+BEFORE INSERT ON community\.threads/u,
+    );
+    expect(code).toContain("NEW.created_by = 'user'");
+    expect(code).toContain("reporting_comments_restricted");
+    expect(code).toContain("CONSTRAINT = 'report_thread_proposal_restricted'");
+    // Locks first, under a timeout; nothing dropped, granted or revoked, and
+    // no frequency limit in r2.
+    expect(code.indexOf("SET LOCAL lock_timeout = '5s';")).toBeLessThan(
+      code.indexOf("ALTER TABLE"),
+    );
+    expect(code).toMatch(
+      /LOCK TABLE community\.public_users IN SHARE ROW EXCLUSIVE MODE;\s+LOCK TABLE community\.threads IN ACCESS EXCLUSIVE MODE;/u,
+    );
+    expect(code).not.toMatch(/\b(?:DROP|GRANT|REVOKE|DELETE|UPDATE)\b/u);
+    expect(code).not.toMatch(/limit/iu);
   });
 
   it("verifies the ledger read-only and releases the client", async () => {

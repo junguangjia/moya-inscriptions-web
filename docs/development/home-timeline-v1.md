@@ -334,6 +334,10 @@ stands:
   built).** A 年代不详 row shows its count like any row; group members still
   show none.
 
+Issue #390 r2 (`contextual-publish-entry-v1`, the 2026-11-07 amendment's
+section 9) changes no row above. It adds one start point for a post, the ＋ on
+Home's 时间轴 tab, whose rows are in Issue #390 r2. See **Home ＋**.
+
 ## Delivery
 
 r2 stopped at a local preview for Owner phone acceptance, because it is a
@@ -578,23 +582,40 @@ Owner direction (2026-11-07, Issue #422), after seeing the 词条卡:
   shows「还有一项编辑没有结束」, as any other open edit does: the author returns
   to that post as it was, or saves and ends it first. The entry is never dropped
   unseen.
+- **Home ＋.** While Home shows its 时间轴 tab, the ＋ also starts a post for an
+  entry (Issue #390 r2, the 2026-11-07 amendment's section 9). On the phone
+  editor layout the start screen's third tile reads 时间轴 in place of 专题: it
+  opens the 关联词条 picker over the start screen, the choice becomes the new
+  work's 关联词条 as an author edit, and the screen shows 「关联词条 · 题名」;
+  no photo picker opens by itself, so the author goes on
+  with 选择照片, 拍照 or 先写标题和正文. On the desktop editor
+  layout 发布内容 offers 作品 · 时间轴 · 草稿箱; 时间轴 opens the picker in the
+  timeline's sheet, and a choice opens a new-work editor on that entry exactly
+  as 上传新帖子 does. A new work that already carries an entry (上传新帖子,
+  the 词条卡) shows 时间轴 as chosen on every tab; when 不关联词条 clears it on
+  a tab that offers 专题, the tile turns back into 专题 and keeps the focus. An
+  entry alone is not content: ‹ leaves without asking and no draft is made. A
+  reload into the start screen offers 时间轴 only when the restored Home feed
+  is 时间轴 (`?feed=timeline`). 发现, 碑刻, 书帖 and 用户 keep 专题.
 - **Catalog Detail.** A row that links a record opens its deck, whose first card
   opens Detail. A record that a visible row links shows a 帖子 section in every
   Detail layout, loaded after the Detail has painted: its heading, the posts
   grid and 「全部 N 篇」, with no 「上传这件碑帖」, caption
   or「关联我发过的帖子」, because a card the deck opened shows no upload (Owner,
   Issue #422: 「点开某一个卡片后不要再显示上传」). A post starts from the
-  deck's「上传」 or the 词条卡. A record with no such row shows nothing, and
-  with nothing left to offer, neither does an entry with no posts: the section,
-  its heading and the desktop band are drawn only once posts are known (a failed
-  read still says so, with 重试).
+  deck's「上传」, the 词条卡 or the ＋ on Home's 时间轴 tab (see **Home ＋**). A
+  record with no such row shows nothing, and with nothing left to offer, neither
+  does an entry with no posts: the section, its heading and the desktop band are
+  drawn only once posts are known (a failed read still says so, with 重试).
 - **Publishing.** New works and their drafts get a 关联词条 row after 可见范围:
   on phone in the publish screen, on desktop in the text settings. Its picker
   searches the cached timeline locally (every word must match, 50 results at
-  most) and takes one entry; 不关联词条 clears it. The choice is saved,
-  autosaved and restored with the draft. Editing a published work shows no such
-  row, and neither does the Thread quick composer (参与话题): a post written
-  there never sends `timelineEntryId`.
+  most) and takes one entry; 不关联词条 clears it. The same picker opens from
+  the start screen's 时间轴 tile and the desktop 发布内容 dialog's 时间轴 on
+  Home's 时间轴 tab (see **Home ＋**). The choice is saved, autosaved and
+  restored with the draft. Editing a published work shows no such row, and
+  neither does the Thread quick composer (参与话题): a post written there never
+  sends `timelineEntryId`.
 - **Work Detail.** The author's management menu gains 关联词条, the same picker,
   which takes effect at once. A work on a visible entry
   shows 「收录于 · 题名」under its title for everyone, read after the Detail has

@@ -26,6 +26,7 @@ import type {
   ReferenceField,
 } from "../editor/editor-session-state";
 import type { EditorTextRule } from "../editor/editor-text";
+import type { TimelineEntryName } from "../../../home/timeline/timeline-session";
 import type { KeyboardEvent, RefObject } from "react";
 
 /**
@@ -533,6 +534,20 @@ export const hasReferences = isReferenceKind;
 export const TIMELINE_ENTRY_HINT = "发布后会出现在这个词条下。";
 
 /**
+ * How 关联词条 names the chosen entry: its full title once known, or what
+ * stands for it meanwhile. 发布's section and the start screen's 时间轴
+ * line (#390 r2 D2) say the same.
+ */
+export const timelineEntryText = (name: TimelineEntryName): string =>
+  name.state === "named"
+    ? name.name
+    : name.state === "missing"
+      ? "这个词条已不可用，请重新选择"
+      : name.state === "none"
+        ? "选择词条"
+        : "已选择词条";
+
+/**
  * 关联词条 (timeline-posts-v1 §2.3): new works and their drafts only, under
  * 可见范围. The line names the chosen entry by its full title and opens the
  * picker; 清除 takes the choice back. A published work attaches from its
@@ -552,14 +567,7 @@ export const TimelineEntrySection = ({
   const chosen = state.timelineEntryId ?? null;
   const { name } = useTimelineEntryName(chosen);
   if (!takesTimelineEntry(state)) return null;
-  const line =
-    name.state === "named"
-      ? name.name
-      : name.state === "missing"
-        ? "这个词条已不可用，请重新选择"
-        : name.state === "none"
-          ? "选择词条"
-          : "已选择词条";
+  const line = timelineEntryText(name);
   return (
     <section
       aria-labelledby={headingId}

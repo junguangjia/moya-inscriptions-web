@@ -31,6 +31,9 @@ import { eraseWork } from "./works.js";
  * Kept by decision: comments, replies and direct messages (anonymized by the
  * account status), feedback and its images, report evidence, and submitted
  * or published article revisions (immutable, hidden by the account status).
+ * Threads the account proposed (contextual-publish-entry-v1) keep their
+ * title, description, other people's posts and the proposer link, which
+ * only operators see.
  * Article drafts end as an author's draft deletion ends them, and their
  * title, document and cover are emptied in the same update; drafts the
  * author had already deleted, which kept their content, are emptied too.

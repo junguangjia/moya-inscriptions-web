@@ -13,6 +13,7 @@ import { parseThreadId } from "../mappers/thread-contract-mapper.js";
 import type { ThreadPort } from "../ports/thread-port.js";
 import type {
   AuthorListQuery,
+  ProposeThreadCommand,
   ThreadId,
   ThreadListQuery,
 } from "@moya/contracts";
@@ -56,6 +57,20 @@ export class ThreadService {
 
   threadOfWork(workId: string) {
     return this.port.threadOfWork(workId);
+  }
+
+  /**
+   * contextual-publish-entry-v1 (Issue #390 r2): the Session account proposes
+   * a Thread from a Contract-valid command; an absent description is empty.
+   * The adapter normalizes the text before the receipt fingerprint, so
+   * whitespace variants of one request replay instead of conflicting.
+   */
+  propose(actor: string, command: ProposeThreadCommand) {
+    return this.port.proposeThread(actor, {
+      requestId: command.requestId,
+      title: command.title,
+      description: command.description ?? "",
+    });
   }
 
   /** Operator inputs arrive untrusted; the Contracts decide what is a command. */
