@@ -309,8 +309,8 @@ export function classifyTask(paths, event = "pull_request") {
       /^scripts\/intake\/(?:[a-z_]+\.py|README\.md|tests\/[a-z_]+\.py|schema\/[a-z0-9.-]+\.json|ui\/[a-z]+\.(?:js|css|html))$/u.test(
         file,
       ) ||
-      // Local curation owns separate pinned native runtimes and Draft-only
-      // acceptance; it does not change CMS/public runtime implementation.
+      // Retired with Curation.app (Issue #437). Kept so a diff that deletes
+      // these paths still routes to the lightweight checks that covered them.
       file.startsWith("scripts/curation/") ||
       /^scripts\/[a-z-]+\.test\.mjs$/u.test(file) ||
       (/\.md$/u.test(file) &&

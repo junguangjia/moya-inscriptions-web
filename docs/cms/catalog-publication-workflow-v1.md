@@ -13,12 +13,12 @@ representative-image selection are separate. Credentials and arbitrary
 instruction fields are rejected.
 
 `checkpoint.mjs` strictly validates phase/action history on reload.
-`checkpoint-store.mjs` reuses the existing private JSON reader and atomic writer
-with copied serialized snapshots, an exclusive owned lock and directory fsync.
-Replaced locks are preserved; stale locks are never automatically stolen. Phase
-and transport journals share admission/ownership guards. Closing stops new work,
-drains in-flight HTTP and saves final accounting before releasing the lock,
-including when a caller did not await its request.
+`checkpoint-store.mjs` reuses the private JSON reader and atomic writer
+(`private-json.mjs`) with copied serialized snapshots, an exclusive owned lock
+and directory fsync. Replaced locks are preserved; stale locks are never
+automatically stolen. Phase and transport journals share admission/ownership
+guards. Closing stops new work, drains in-flight HTTP and saves final accounting
+before releasing the lock, including when a caller did not await its request.
 
 `workflow.mjs` composes draft operations and separately models a fake-only Owner
 CAS. `local-native-adapter.mjs` is a thin bridge from the draft engine to the
@@ -154,16 +154,16 @@ WebP or one with VP8L-compressed alpha) are not uploaded by this CLI. They go
 through the separate ingest path of catalog-scale-v1 increment 2: one signed PUT
 straight to private staging, then a server-verified copy and registration
 (`stageMediaUpload` with `uploadMode: "direct-cos-v1"` and the Codex CLI
-`scripts/editorial/direct-ingest.mjs`; see [operations](../cms/operations.md)).
-This CLI keeps the relay, its 40 MiB ceiling and its read schema: a registered
-media doc over 40 MiB fails that parse, so a run that meets one stops before it
-saves the draft or prepares a delivery (it fails closed). Reading and proving
-such originals here (a `NATIVE_INGEST` proof, the ingest routes and a direct
-byte budget in the authority) is a later, separately decided slice (S4b,
-decision D11). Until then a record holding one is prepared only by a direct
+`scripts/editorial/direct-ingest.mjs`; see [operations](operations.md)). This
+CLI keeps the relay, its 40 MiB ceiling and its read schema: a registered media
+doc over 40 MiB fails that parse, so a run that meets one stops before it saves
+the draft or prepares a delivery (it fails closed). Reading and proving such
+originals here (a `NATIVE_INGEST` proof, the ingest routes and a direct byte
+budget in the authority) is a later, separately decided slice (S4b, decision
+D11). Until then a record holding one is prepared only by a direct
 `POST /api/editorial/prepare-catalog-delivery` outside this CLI, which must read
 the pacing route below before each prepare and apply the same rule
-([operations](../cms/operations.md)).
+([operations](operations.md)).
 
 ## Ownership and validation
 
@@ -175,8 +175,10 @@ assignment recorded before writing additionally permits the new files
 exports in the existing editorial index. Resumable client/schema were copied
 from individually hash-verified intake sources. Native stream transport adds one
 observational request-close callback, which cannot authorize transmission, retry
-or publication. Existing batch/curation adapters and server source remain
-unchanged by this slice. Do not wholesale-copy another dirty worktree.
+or publication. Existing batch/curation adapters and server source remained
+unchanged by this slice (the curation adapter was later retired with
+Curation.app, #437; its two private JSON helpers now live in
+`private-json.mjs`). Do not wholesale-copy another dirty worktree.
 
 A subsequent explicit r1 handoff additionally permits the exact single-file
 `packages/contracts/src/internal/editorial/catalog-delivery.ts` copy and its

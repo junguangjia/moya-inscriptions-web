@@ -347,7 +347,6 @@ describe("Admin MCP identity (admin-mcp-completion-v1, section 2)", () => {
     }
     expect(readers.sort()).toEqual([
       "apps/admin/src/editorial/provision-owner.ts",
-      "scripts/curation/bootstrap-development.mjs",
       "scripts/seed-phase4-acceptance.mjs",
     ]);
   });
