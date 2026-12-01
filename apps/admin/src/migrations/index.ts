@@ -21,6 +21,7 @@ import * as migration_20261105_131739_mcp_connection_identity from "./20261105_1
 import * as migration_20261130_120000_reviewer_role from "./20261130_120000_reviewer_role";
 import * as migration_20261130_130000_catalog_object_kind from "./20261130_130000_catalog_object_kind";
 import * as migration_20261130_130022_catalog_relations_storage from "./20261130_130022_catalog_relations_storage";
+import * as migration_20261201_100000_mcp_runs from "./20261201_100000_mcp_runs";
 
 export const migrations = [
   {
@@ -137,5 +138,10 @@ export const migrations = [
     up: migration_20261130_130022_catalog_relations_storage.up,
     down: migration_20261130_130022_catalog_relations_storage.down,
     name: "20261130_130022_catalog_relations_storage",
+  },
+  {
+    up: migration_20261201_100000_mcp_runs.up,
+    down: migration_20261201_100000_mcp_runs.down,
+    name: "20261201_100000_mcp_runs",
   },
 ];

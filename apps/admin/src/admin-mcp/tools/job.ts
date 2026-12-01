@@ -10,15 +10,19 @@ import type { PayloadRequest } from "payload";
 import { z } from "zod";
 
 import { CommunityOperatorError } from "../../community/backend";
-import { BACKEND_CONTRACT_MISMATCH } from "../backend-answer";
 import { EXECUTE_BUDGET_MS } from "../budget";
 import { failedEnvelope, okEnvelope } from "../envelope";
 import { envelopeCodeOf } from "../refusal";
-import { JOB_TOOL_NAME, readSettlement, settlementNext } from "../settlement";
+import {
+  JOB_TOOL_NAME,
+  SETTLEMENT_FINAL,
+  readSettlement,
+  settlementNext,
+} from "../settlement";
 
 export { JOB_TOOL_NAME };
 
-export const JOB_DESCRIPTION = `How far the media work an op queued has got, without repeating the op. Copy {kind:"settlement",refs} from a QUEUED answer's next. ok:true once no job is open or failed; else QUEUED or MEDIA_JOB_FAILED.`;
+export const JOB_DESCRIPTION = `How far media work an op queued has got. Copy {kind:"settlement",refs} from a QUEUED answer's next. ok:true once no job is open or failed; else QUEUED or MEDIA_JOB_FAILED.`;
 
 // tools/list carries the shape and the runtime check the rest, as on admin_execute.
 export const jobListedInput = z.strictObject({
@@ -26,13 +30,14 @@ export const jobListedInput = z.strictObject({
   refs: z.array(z.looseObject({})).min(1).max(ADMIN_JOB_MAX_REFS),
 });
 
-/** Refusals a repeat cannot change. Anything else reads as not read, never as a miss. */
+/**
+ * Refusals a repeat cannot change, and a credential this Admin lacks: this one read
+ * answers it, and a later call can still read once it is placed, where a run would end.
+ * Anything else reads as not read, never as a miss.
+ */
 const REFUSED: ReadonlySet<string> = new Set([
-  "NOT_FOUND",
-  "SELF_ONLY_OWNER_REVIEW",
+  ...SETTLEMENT_FINAL,
   "AI_CREDENTIAL_NOT_CONFIGURED",
-  "AI_ROUTE_FORBIDDEN",
-  BACKEND_CONTRACT_MISMATCH,
 ]);
 
 interface Read {
