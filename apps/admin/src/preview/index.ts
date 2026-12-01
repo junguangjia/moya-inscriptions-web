@@ -9,6 +9,7 @@ import {
   catalogDetailSchema,
   publicMediaSchema,
 } from "@moya/contracts/schemas";
+import { PRIVATE_OBJECT_KIND } from "@moya/contracts/internal/editorial";
 import { APIError, type Endpoint, type PayloadRequest } from "payload";
 
 import { readDraftForPreview } from "../editorial/operations";
@@ -89,6 +90,10 @@ export async function previewCatalogDetail(
   const { content } = await readDraftForPreview(req, { id });
   if (content.title === undefined)
     throw new APIError("PREVIEW_INCOMPLETE", 422);
+  // A private object record (#438) has no public page to preview.
+  if (content.kind === PRIVATE_OBJECT_KIND)
+    throw new APIError("PREVIEW_OBJECT_NOT_PUBLIC", 422);
+  const kind = content.kind;
   await validateCatalogMedia(req, content, { publishing: false });
   const resolved = new Map<MediaId, ResolvedMediaUrl>();
   if (content.media.length > 0) {
@@ -144,7 +149,7 @@ export async function previewCatalogDetail(
     media[content.media.findIndex(({ isRepresentative }) => isRepresentative)];
   const projection: CatalogDetailProjection = {
     id: content.catalogId,
-    kind: content.kind,
+    kind,
     title: content.title,
     aliases: content.aliases.map(({ alias }) => alias),
     ...(content.summary === undefined ? {} : { summary: content.summary }),
@@ -177,7 +182,9 @@ export async function previewCatalogDetail(
     ...(content.scholarlyResearch === undefined
       ? {}
       : { scholarlyResearch: content.scholarlyResearch }),
-    contributors: content.contributors,
+    contributors: content.contributors.map(({ name, role, attribution }) =>
+      attribution === undefined ? { name, role } : { name, role, attribution },
+    ),
     sourceCitations: content.sourceCitations.map((citation) => ({
       label: citation.label,
       ...(citation.citation === undefined

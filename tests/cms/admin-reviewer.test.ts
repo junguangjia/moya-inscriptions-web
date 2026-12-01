@@ -186,6 +186,7 @@ describe("a reviewer's permissions", () => {
       "editorial-approvals",
       "editorial-article-approvals",
       "editorial-receipts",
+      "catalog-relations",
     ]) {
       expect([slug, "read", can(slug, "read")]).toEqual([slug, "read", true]);
       for (const op of ["create", "update", "delete"])
@@ -269,6 +270,7 @@ describe("what a reviewer reads", () => {
       "editorial-approvals",
       "editorial-article-approvals",
       "editorial-receipts",
+      "catalog-relations",
     ])
       expect([
         route,
@@ -527,6 +529,16 @@ describe("what a reviewer cannot change", () => {
         false,
       ]);
     }
+    // A relation write is refused by access, before the relation's own checks.
+    expect(
+      (
+        await call("catalog-relations", {
+          method: "POST",
+          headers: browser(),
+          body: { source: draftId, type: "related", target: draftId },
+        })
+      ).status,
+    ).toBe(403);
     // Since before the reads: browsing drafts, versions, the preview and the batch
     // review pages, then every refused write, left nothing behind.
     expect(await ledger()).toEqual(baseline);

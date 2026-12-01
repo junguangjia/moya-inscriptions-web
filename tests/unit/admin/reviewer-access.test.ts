@@ -18,6 +18,7 @@ import {
   catalogAccess,
   catalogReadAccess,
   catalogScopeAccess,
+  CatalogRelations,
   EditorialError,
   EditorialApprovals,
   EditorialReceipts,
@@ -221,6 +222,23 @@ describe("collection access for a reviewer", () => {
       expect(call(access.read, callers.reviewerJwtHeader)).toBe(false);
       expect(call(access.create, callers.browserReviewer)).toBe(false);
       expect(call(access.update, callers.browserReviewer)).toBe(false);
+    }
+  });
+
+  it("reads Catalog relations and writes none; automation does neither", () => {
+    const access = CatalogRelations.access!;
+    expect(call(access.read, callers.browserReviewer)).toBe(true);
+    for (const req of [
+      callers.reviewerJwtHeader,
+      callers.reviewerRestKey,
+      callers.reviewerMcpKey,
+      automation,
+    ])
+      expect(call(access.read, req)).toBe(false);
+    for (const op of ["create", "update", "delete"] as const) {
+      expect(call(access[op], callers.browserReviewer)).toBe(false);
+      expect(call(access[op], automation)).toBe(false);
+      expect(call(access[op], browserOwner)).toBe(true);
     }
   });
 

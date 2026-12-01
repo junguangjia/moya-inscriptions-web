@@ -11,6 +11,31 @@ export {
   editorialArticlePublishApprovedSchema,
   editorialArticleSaveDraftSchema,
 } from "./schemas.js";
+export {
+  CATALOG_EVIDENCE_MAX,
+  CATALOG_EVIDENCE_TEXT_MAX_LENGTH,
+  CATALOG_PHOTO_PARTS_MAX,
+  CATALOG_PHOTO_PART_MAX_LENGTH,
+  CATALOG_PHOTO_SCOPES,
+  CATALOG_PHOTO_SCOPE_LABELS,
+  CATALOG_RELATION_NOTE_MAX_LENGTH,
+  CATALOG_RELATION_TYPES,
+  CATALOG_RELATION_TYPE_NAMES,
+  PRIVATE_OBJECT_KIND,
+  SYMMETRIC_CATALOG_RELATION_TYPES,
+  canonicalRelationEndpoints,
+  catalogEvidenceSchema,
+  catalogPhotoPartsSchema,
+  catalogPhotoScopeSchema,
+  catalogRelationTypeSchema,
+  editorialCatalogKindSchema,
+  relationLabelFrom,
+} from "./catalog-model.js";
+export type {
+  CatalogPhotoScope,
+  CatalogRelationType,
+  EditorialCatalogKind,
+} from "./catalog-model.js";
 export type {
   EditorialDraft,
   EditorialMedia,

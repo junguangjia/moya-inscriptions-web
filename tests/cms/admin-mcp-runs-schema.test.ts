@@ -22,7 +22,7 @@ if (process.env.CMS_ENVIRONMENT !== "synthetic" || !connection)
   throw new Error("SYNTHETIC_CMS_TARGET_REQUIRED");
 assertSyntheticTestDatabaseUrl(connection, "CMS_TEST_DATABASE_URL");
 
-const MIGRATION = "20261130_130000_mcp_runs";
+const MIGRATION = "20261201_100000_mcp_runs";
 const pool = createPostgresPool(
   parsePostgresConfig({ DATABASE_URL: connection }),
 );

@@ -19,7 +19,9 @@ import * as migration_20261103_184050_editorial_receipts_document_refs from "./2
 import * as migration_20261104_114731_editorial_receipt_operations from "./20261104_114731_editorial_receipt_operations";
 import * as migration_20261105_131739_mcp_connection_identity from "./20261105_131739_mcp_connection_identity";
 import * as migration_20261130_120000_reviewer_role from "./20261130_120000_reviewer_role";
-import * as migration_20261130_130000_mcp_runs from "./20261130_130000_mcp_runs";
+import * as migration_20261130_130000_catalog_object_kind from "./20261130_130000_catalog_object_kind";
+import * as migration_20261130_130022_catalog_relations_storage from "./20261130_130022_catalog_relations_storage";
+import * as migration_20261201_100000_mcp_runs from "./20261201_100000_mcp_runs";
 
 export const migrations = [
   {
@@ -128,8 +130,18 @@ export const migrations = [
     name: "20261130_120000_reviewer_role",
   },
   {
-    up: migration_20261130_130000_mcp_runs.up,
-    down: migration_20261130_130000_mcp_runs.down,
-    name: "20261130_130000_mcp_runs",
+    up: migration_20261130_130000_catalog_object_kind.up,
+    down: migration_20261130_130000_catalog_object_kind.down,
+    name: "20261130_130000_catalog_object_kind",
+  },
+  {
+    up: migration_20261130_130022_catalog_relations_storage.up,
+    down: migration_20261130_130022_catalog_relations_storage.down,
+    name: "20261130_130022_catalog_relations_storage",
+  },
+  {
+    up: migration_20261201_100000_mcp_runs.up,
+    down: migration_20261201_100000_mcp_runs.down,
+    name: "20261201_100000_mcp_runs",
   },
 ];

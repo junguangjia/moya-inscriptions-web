@@ -13,7 +13,8 @@ export {
   isOwner,
 } from "./access";
 export { EditorialApprovals, EditorialReceipts } from "./collections";
-export { contentFingerprint } from "./content";
+export { CatalogRelations } from "./relations";
+export { contentFingerprint, payloadContentData } from "./content";
 export {
   editorialEndpoints,
   editorialOperationDefinitions,
