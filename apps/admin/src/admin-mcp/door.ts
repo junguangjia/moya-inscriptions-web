@@ -54,7 +54,11 @@ export interface AdminMcpKey {
   /** The Owner's pause, read for this request. Only admin_whoami stays. */
   readonly paused: boolean;
   readonly user: { readonly id: User["id"]; readonly role: User["role"] };
-  /** The stored ticks; the native path ignores them. */
+  /**
+   * The ticks the key row still stores. Nothing reads them for a decision: the
+   * plugin path holds admin_whoami alone (amendment 2026-11-29), and the native
+   * path never did.
+   */
   readonly pluginTools: Readonly<Record<string, boolean | null | undefined>>;
 }
 
@@ -261,9 +265,10 @@ const connectionRows = async (req: PayloadRequest, subject: string) => {
 };
 
 /**
- * Admits one consented token for one request, or answers null when this door has
- * no say: it is off, or the token is a Development read-only one for the plugin
- * path. Everything is read again for each request, so a disconnect, a tool off the
+ * Admits one consented token for one request, or answers null when this door is
+ * off. A token under a preset the 2026-11-29 amendment retired is refused like any
+ * other (admission names it CONNECTION_PRESET_RETIRED). Everything is read again
+ * for each request, so a disconnect, a tool off the
  * list, a demoted person or a changed operator row stops the next call. Every
  * refusal is one generic 401 with a bare code in the diagnostics, apart from the
  * 503 the key door also answers when it cannot read the pause.
@@ -300,7 +305,6 @@ export const admitConnection = async (
     );
   }
   const { connection, consent } = admitted;
-  if (consent.presetAtConsent !== "operator") return null;
 
   const client = clients.get(consent.oauthClientId);
   if (client === undefined) return refused("CONNECTION_CLIENT_NOT_LISTED");
@@ -350,11 +354,13 @@ export const admitConnection = async (
 };
 
 /**
- * The plugin path, as the `getDefaultMcpAccessSettings` argument of the existing
- * `connectionOverrideAuth`: the connection-token door is unchanged, and it never
- * asks for this resolver when a connection token was presented. The pause sits
- * outside it, so a connection token stops with every key; it has no admitted key
- * for admin_whoami to describe, so while paused it lists nothing.
+ * The plugin path, as the `getDefaultMcpAccessSettings` argument of
+ * `connectionOverrideAuth`, which refuses every connection token before it would
+ * ask for this resolver: a connection token is the login door's, and the plugin
+ * path admits none (amendment 2026-11-29). An admitted key is given admin_whoami,
+ * the one tool left on this path; a stored tick names a tool that no longer
+ * exists, so it grants nothing. The pause narrows the listing to admin_whoami for
+ * an admitted key, and to nothing otherwise.
  */
 export const withKeyDoor =
   (connectionAuth: OverrideAuth): OverrideAuth =>

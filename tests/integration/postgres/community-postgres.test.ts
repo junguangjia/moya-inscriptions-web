@@ -9,7 +9,6 @@ import { registerWorkPublishingMediaTests } from "./work-publishing-media-cases.
 import { registerUploadTimingReportTests } from "./upload-timing-report-cases.js";
 import { registerMediaDeliveryTests } from "./media-delivery-cases.js";
 import { registerAgentAdministrationTests } from "./agent-administration-cases.js";
-import { registerAgentAuthorizationFlowTests } from "./agent-authorization-flow-cases.js";
 import { registerAgentConnectionConsentTests } from "./agent-connection-consent-cases.js";
 import { registerAgentConnectionProviderTests } from "./agent-connection-provider-cases.js";
 import { registerAgentConnectionStoreTests } from "./agent-connection-store-cases.js";
@@ -1155,7 +1154,6 @@ registerAgentConnectionProviderTests(pool);
 registerAgentConnectionConsentTests(pool);
 registerAgentOperatorStoreTests(pool);
 registerAgentOperatorFlowTests(pool);
-registerAgentAuthorizationFlowTests(pool);
 
 registerWorkPublishingContentTests(pool);
 registerMediaDeliveryTests(pool);

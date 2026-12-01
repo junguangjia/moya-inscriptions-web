@@ -10,9 +10,7 @@ import {
   interactionUidSchema,
 } from "./consent";
 import { decideConsent } from "./decide";
-import { resolveConnection } from "./resolve";
-import { connectionsEnabled, oauthSurfaceEnabled } from "./composition";
-import { oauthClientIdSchema } from "./contracts";
+import { oauthSurfaceEnabled } from "./composition";
 import { consentRuntime } from "./runtime";
 
 import type { ConsentRuntime } from "./runtime";
@@ -186,57 +184,6 @@ const decideEndpoint: Endpoint = {
 };
 
 /**
- * The read-only page's data. Observations only: what the database recorded,
- * never a liveness claim. There is no "online" here because nothing observes one.
- */
-const readOnlyList = async (
-  runtime: ConsentRuntime,
-  humanAccountId: string,
-): Promise<unknown> => {
-  const connections = await runtime.connections.listForHuman(humanAccountId);
-  return {
-    // Narrowed on purpose. The registry entry also carries the callback
-    // policy and the redirect URIs, and the page has no use for either;
-    // shipping deployment configuration to a browser because it happened
-    // to be in the same object is how it ends up somewhere else.
-    clients: [...runtime.clients.values()].map((client) => ({
-      clientId: client.clientId,
-      family: client.family,
-      label: client.label,
-    })),
-    // What this deployment IS, so the page can say so rather than let a
-    // reader assume which environment they are looking at.
-    environment: runtime.environment,
-    issuer: runtime.issuer,
-    resource: runtime.resource,
-    // One method exists in this milestone. Named rather than implied.
-    authMethod: "oauth-browser-consent",
-    connections: connections.map((entry) => ({
-      id: entry.connection.id,
-      client: entry.connection.client,
-      // The EXACT identity this connection acts as: the registered OAuth
-      // client the Owner approved, and the machine principal the Backend
-      // authorizes. Shown because "which connection is this" must be
-      // answerable without a database.
-      principalLabel: entry.connection.principalLabel,
-      clientLabel:
-        runtime.clients.get(entry.connection.oauthClientId)?.label ?? null,
-      oauthClientId: entry.connection.oauthClientId,
-      environment: entry.connection.environment,
-      preset: entry.connection.preset,
-      status: entry.connection.status,
-      generation: entry.connection.generation,
-      consentedAt: entry.connection.consentedAt,
-      revokedAt: entry.connection.revokedAt,
-      // An observation of the last request that actually authenticated.
-      // Null means none has been seen, not that anything is offline.
-      lastVerifiedAt: entry.lastVerifiedAt,
-      hasCurrentGrant: entry.currentGrantId !== null,
-    })),
-  };
-};
-
-/**
  * The login door's page data: every live connection, whoever authorized it, because
  * any owner may see and disconnect any of them. The person is matched by the same
  * stamp the consent wrote, and an account gone from `users` reads as nobody rather
@@ -289,41 +236,7 @@ const listEndpoint: Endpoint = {
     try {
       const humanAccountId = requireHumanOwner(req);
       const runtime = runtimeOrRefuse();
-      return ok(
-        runtime.preset === "operator"
-          ? await operatorList(req, runtime, humanAccountId)
-          : await readOnlyList(runtime, humanAccountId),
-      );
-    } catch (error) {
-      return failure(error);
-    }
-  },
-};
-
-const startSchema = z.object({ clientId: oauthClientIdSchema }).strict();
-
-/**
- * Starts a connection. It grants nothing: a new record is
- * `awaiting-consent` at generation 0, and stays there until a human approves
- * in a browser. This exists so the Owner can see what they are about to
- * connect before a client ever asks. The Development page's alone: a tool starts
- * a login door connection by connecting.
- */
-const startEndpoint: Endpoint = {
-  path: "/agent-connections/start",
-  method: "post",
-  handler: async (req) => {
-    try {
-      const humanAccountId = requireHumanOwner(req);
-      requireSameOrigin(req);
-      const runtime = runtimeOrRefuse();
-      const body = parse(startSchema, await readJson(req));
-      const connection = await resolveConnection(
-        runtime,
-        humanAccountId,
-        body.clientId,
-      );
-      return ok({ id: connection.id, status: connection.status });
+      return ok(await operatorList(req, runtime, humanAccountId));
     } catch (error) {
       return failure(error);
     }
@@ -335,16 +248,13 @@ const connectionSchema = z
   .strict();
 
 /**
- * Disconnect, by any owner under `operator`: with equal power and a real risk of a
- * stolen tool account, limiting it to the person who connected would only delay the
- * response. The read-only profile stays scoped to the acting human.
+ * Disconnect, by any owner: with equal power and a real risk of a stolen tool
+ * account, limiting it to the person who connected would only delay the response.
  *
  * What this stores is the canonical deny, which the resource server reads on the
  * next request, so that token stops at once. It deletes nothing at the provider.
- * Under `operator` the token endpoint reads the same record, so a refresh answers
- * `invalid_grant`. Under read-only the provider still redeems a retained refresh
- * token, and whatever it mints carries the old generation and is refused. A
- * connection a replay already revoked at the provider is still listed until this
+ * The token endpoint reads the same record, so a refresh answers `invalid_grant`.
+ * A connection a replay already revoked at the provider is still listed until this
  * runs, because the consent role cannot see the provider's state.
  */
 const disconnectEndpoint: Endpoint = {
@@ -352,17 +262,13 @@ const disconnectEndpoint: Endpoint = {
   method: "post",
   handler: async (req) => {
     try {
-      const humanAccountId = requireHumanOwner(req);
+      requireHumanOwner(req);
       requireSameOrigin(req);
       const runtime = runtimeOrRefuse();
       const body = parse(connectionSchema, await readJson(req));
       const stored = await runtime.connections.read(body.id);
-      if (
-        stored === null ||
-        (runtime.preset !== "operator" &&
-          stored.connection.humanAccountId !== humanAccountId)
-      )
-        throw new ConsentError("CONNECTION_NOT_FOUND", 404);
+      // Any owner may stop any connection, so the person is not compared.
+      if (stored === null) throw new ConsentError("CONNECTION_NOT_FOUND", 404);
       const revoked = await withReservedAudit(
         req,
         "disconnect",
@@ -385,18 +291,14 @@ const disconnectEndpoint: Endpoint = {
  *
  * An empty array is the composition gate: where the door is off, these paths do
  * not exist, and a request for one gets Payload's own 404 rather than a handler
- * that has to remember to refuse. `/start` goes no further than Development.
+ * that has to remember to refuse. (`/start` belonged to the retired Development
+ * read-only page: a tool starts a connection by connecting.)
  */
 export const agentConnectionEndpoints = (
   environment: NodeJS.ProcessEnv = process.env,
 ): Endpoint[] =>
   oauthSurfaceEnabled(environment)
-    ? [
-        decideEndpoint,
-        listEndpoint,
-        disconnectEndpoint,
-        ...(connectionsEnabled(environment) ? [startEndpoint] : []),
-      ]
+    ? [decideEndpoint, listEndpoint, disconnectEndpoint]
     : [];
 
 /** Re-exported for the review page, which arms an interaction before it renders. */

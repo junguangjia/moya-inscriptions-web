@@ -10,8 +10,8 @@ import styles from "./connections.module.css";
 
 /**
  * The `AI 连接` page under the login door, for administrators who may know little
- * about computers, on a phone or a computer. The Development read-only profile keeps
- * its own page in `connections-client.tsx`.
+ * about computers, on a phone or a computer. It is the one page: the Development
+ * read-only page was retired by the 2026-11-29 Admin MCP consolidation amendment.
  *
  * It offers no key, because a person connects by signing in. It shows only what the
  * database recorded: "last used" is the last request that authenticated, never a

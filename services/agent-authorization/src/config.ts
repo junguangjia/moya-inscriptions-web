@@ -14,9 +14,12 @@
  * other's door, because a default that switches itself on is how a surface ends
  * up somewhere nobody chose.
  *
- * Production always runs the `operator` profile. Development reads
- * `AGENT_AUTHORIZATION_PROFILE` and defaults to `read-only`, so a Development
- * deployment means what it always meant unless it asks otherwise.
+ * There is one profile, `operator`: what an administrator grants by signing in.
+ * Production never reads `AGENT_AUTHORIZATION_PROFILE`. Development reads it only
+ * to refuse a value that no longer means anything: the `read-only` and
+ * `management` profiles of #141 were retired with the plugin's `artvenn_*` tools
+ * (the 2026-11-29 Admin MCP consolidation amendment), and a deployment still
+ * naming one is told so at startup rather than quietly given another profile.
  */
 
 import { parseRegisteredClients } from "@moya/community-postgres";
@@ -36,11 +39,14 @@ export const AUTHORIZATION_ENABLED_SETTING = "AGENT_AUTHORIZATION_ENABLED";
 export const OPERATOR_ENABLED_SETTING = "ADMIN_MCP_OAUTH_ENABLED";
 export const AUTHORIZATION_PROFILE_SETTING = "AGENT_AUTHORIZATION_PROFILE";
 
-/**
- * What a consent on this issuer can grant. `operator` is what an administrator
- * grants by signing in; `read-only` is the Development-only profile from #141.
- */
-export type AuthorizationProfile = "read-only" | "operator";
+/** What a consent on this issuer can grant: the one profile there is. */
+export type AuthorizationProfile = "operator";
+
+/** Profiles a Development setting may still name, each refused by name. */
+const RETIRED_PROFILES: ReadonlySet<string> = new Set([
+  "read-only",
+  "management",
+]);
 
 export interface AuthorizationConfig {
   readonly profile: AuthorizationProfile;
@@ -99,13 +105,11 @@ export const authorizationEnabled = (
 const profileFrom = (environment: NodeJS.ProcessEnv): AuthorizationProfile => {
   if (environment.NODE_ENV === "production") return "operator";
   const raw = environment[AUTHORIZATION_PROFILE_SETTING];
-  if (raw === undefined || raw === "") return "read-only";
-  if (raw !== "read-only" && raw !== "operator")
-    throw new AuthorizationConfigError(
-      "PROFILE_UNKNOWN",
-      AUTHORIZATION_PROFILE_SETTING,
-    );
-  return raw;
+  if (raw === undefined || raw === "" || raw === "operator") return "operator";
+  throw new AuthorizationConfigError(
+    RETIRED_PROFILES.has(raw) ? "PROFILE_RETIRED" : "PROFILE_UNKNOWN",
+    AUTHORIZATION_PROFILE_SETTING,
+  );
 };
 
 /**
@@ -116,14 +120,13 @@ const profileFrom = (environment: NodeJS.ProcessEnv): AuthorizationProfile => {
  */
 const registeredClients = (
   environment: NodeJS.ProcessEnv,
-  profile: AuthorizationProfile,
 ): ReadonlyMap<string, RegisteredClient> => {
   const raw = required(
     environment.AGENT_AUTHORIZATION_CLIENTS,
     "AGENT_AUTHORIZATION_CLIENTS",
   );
   try {
-    return parseRegisteredClients(raw, { allowHosted: profile === "operator" });
+    return parseRegisteredClients(raw, { allowHosted: true });
   } catch (error) {
     throw new AuthorizationConfigError(
       error instanceof Error && "code" in error
@@ -280,7 +283,7 @@ export const authorizationConfigFrom = (
     // assumed.
     host: "127.0.0.1",
     port,
-    clients: registeredClients(environment, profile),
+    clients: registeredClients(environment),
     environment: environmentName,
     databaseUrl: required(
       environment.AGENT_AUTHORIZATION_DATABASE_URL,

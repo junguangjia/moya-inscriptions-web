@@ -123,7 +123,7 @@ beforeAll(async () => {
   for (const profile of ADMIN_MCP_TOOL_PROFILES)
     await makeKey(profile, ai, { toolProfile: profile });
   await makeKey("automation", await account("automation"), {
-    "payload-mcp-tool": { editorialQuery: true },
+    "payload-mcp-tool": { artvennUsersFind: true },
   });
   server = await serveRoutes(config);
 });

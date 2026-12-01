@@ -175,8 +175,7 @@ const covers = (surface: AdminSurface): readonly [string, string] => {
   if ("excluded" in surface) return [surface.excluded, surface.why];
   const note = surface.note ?? "";
   if ("op" in surface) return [code(surface.op), note];
-  if ("tool" in surface) return [code(surface.tool), note];
-  return [code(surface.companion), note];
+  return [code(surface.tool), note];
 };
 
 /** The whole document, unformatted: the test runs it through the repo's Prettier. */

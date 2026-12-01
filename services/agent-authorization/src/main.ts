@@ -40,16 +40,14 @@ const main = async (): Promise<void> => {
   const adminConfig = adminEnabled
     ? authorizationConfigFrom(process.env)
     : null;
-  const adminOperator =
-    adminConfig?.profile === "operator" ? adminConfig : null;
   const adminKeys =
-    adminOperator === null
+    adminConfig === null
       ? undefined
-      : prepareAdminAuthorizationKeys(adminOperator, process.env);
+      : prepareAdminAuthorizationKeys(adminConfig, process.env);
   const adminPostgres =
-    adminOperator === null
+    adminConfig === null
       ? undefined
-      : adminAuthorizationPostgresFrom(adminOperator, process.env);
+      : adminAuthorizationPostgresFrom(adminConfig, process.env);
   const articleKeys =
     articleConfig === null
       ? undefined
@@ -90,7 +88,7 @@ const main = async (): Promise<void> => {
       pools.push(pool);
       // As the Backend does. A release run in the wrong order stops here, by
       // name, rather than on the page of a person who has just clicked allow.
-      if (adminOperator !== null) await verifyCommunityMigrationLedger(pool);
+      await verifyCommunityMigrationLedger(pool);
       const server = await startAuthorizationServer({
         config: adminConfig,
         pool,
@@ -100,13 +98,12 @@ const main = async (): Promise<void> => {
         recordFailure,
       });
       listeners.push(server);
-      if (adminOperator !== null)
-        reapers.push(
-          startArtifactReaper(
-            () => reapExpiredArtifacts(server.bundle),
-            recordFailure,
-          ),
-        );
+      reapers.push(
+        startArtifactReaper(
+          () => reapExpiredArtifacts(server.bundle),
+          recordFailure,
+        ),
+      );
     }
     if (
       articleConfig !== null &&

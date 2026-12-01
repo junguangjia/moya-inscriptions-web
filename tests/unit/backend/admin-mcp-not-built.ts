@@ -22,8 +22,6 @@ export const NOT_BUILT: Readonly<
     "article.duplicate",
     "collection.duplicate",
   ],
-  // The byte channel: a new mediaId is registered through it.
-  S9: ["media.register_upload"],
   // Masters, invitations and beta access, upload cleanup.
   S10: [
     "list.invitations",
@@ -36,7 +34,6 @@ export const NOT_BUILT: Readonly<
     "ops.master.candidates",
     "ops.master.status",
     "ops.master.guard",
-    "ops.master.attach",
     "ops.master.attach_existing",
     "ops.master.requeue",
     "ops.master.set_limit",
@@ -45,12 +42,8 @@ export const NOT_BUILT: Readonly<
     "ops.upload_gc.plan",
     "ops.upload_gc.run",
   ],
-  // Search rebuild and password account provisioning.
-  S11: [
-    "catalog_search.status",
-    "catalog_search.rebuild",
-    "ops.account.provision",
-  ],
+  // Search rebuild.
+  S11: ["catalog_search.status", "catalog_search.rebuild"],
   // Analytics writes.
   S12: [
     "analytics.definition.save",

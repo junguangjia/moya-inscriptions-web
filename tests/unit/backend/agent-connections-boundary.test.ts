@@ -18,21 +18,19 @@ import {
   CONNECTION_TOKEN_PREFIX,
   PRESET_CAPABILITY_SCOPES,
   PRESET_SCOPES,
-  PRESET_TOOLS,
-  canonicalScopes,
   connectionOverrideAuth,
   connectionPresetSchema,
   connectionsEnabled,
   oauthSurfaceEnabled,
+  storedConnectionPresetSchema,
 } from "admin/agent-connections";
 import {
-  connectionAuthDependencies,
   createResourceRuntime,
+  reportResourceRuntimeRefusal,
   resetResourceRuntime,
   resourceRuntime,
 } from "admin/agent-connections-resource";
 import { extractModuleReferences } from "../architecture/workspace-scanner.js";
-import { agentAdminTools } from "admin/agent-admin-mcp";
 import {
   afterAll,
   afterEach,
@@ -112,34 +110,29 @@ describe("F1: what the repository configuration actually says", () => {
     expect(template).toContain("catalog.example.invalid");
   });
 
-  it("keeps the Development-only gate on the artvenn_* tools", () => {
-    expect(read("apps/admin/src/agent-admin/mcp-tools.ts")).toContain(
-      'process.env.NODE_ENV !== "development"',
-    );
-  });
-
-  it("records that the editorial tools are a separate policy domain without a NODE_ENV gate", () => {
-    // Not a defect assertion: the Owner's decision is that authorized legacy
-    // editorial behaviour is preserved and NOT blanket-disabled. This pins the
-    // current truth so a future change to it is deliberate and reviewed,
-    // rather than silently acquired.
+  it("records that the plugin's editorial_* and artvenn_* tools are gone", () => {
+    // The 2026-11-29 Admin MCP consolidation amendment withdrew them: the native
+    // admin_* tools are the one Admin MCP surface, and editorial batches keep the
+    // REST key. This pins that so bringing them back is deliberate and reviewed.
     const mcp = read("apps/admin/src/mcp.ts");
-    expect(mcp).toContain("editorial_query");
-    expect(mcp).not.toMatch(/editorial_query[\s\S]{0,4000}?NODE_ENV/u);
+    expect(mcp).not.toMatch(/editorial_[a-z]/u);
+    expect(mcp).not.toMatch(/artvenn_[a-z]/u);
+    expect(existsSync(path.join(root, "apps/admin/src/agent-admin"))).toBe(
+      false,
+    );
   });
 });
 
 describe("F1: the NEW connection surface fails closed", () => {
-  it("keeps the closed door in the shipped plugin configuration, now behind the gate", () => {
-    // Until r15 this asserted the literal `connectionOverrideAuth(null)`,
-    // which was true because NOTHING was wired. The boundary is wired now, so
-    // the assertion moves to the property that mattered all along: the
-    // argument is the gated factory, and that factory answers `null` — the
-    // closed door — whenever the surface is not composed.
+  it("keeps the closed door in the shipped plugin configuration", () => {
+    // The plugin path admits no connection token since the retired presets went
+    // (amendment 2026-11-29): the door is closed whatever the settings say, and
+    // the login door's runtime is built only so a bad setting is named early.
     const mcp = read("apps/admin/src/mcp.ts");
     expect(mcp).toMatch(
-      /overrideAuth: withKeyDoor\(\s*connectionOverrideAuth\(connectionAuthDependencies\(\)\),?\s*\)/u,
+      /overrideAuth: withKeyDoor\(connectionOverrideAuth\(\)\)/u,
     );
+    expect(mcp).toContain("reportResourceRuntimeRefusal();");
     for (const environment of [
       {},
       { NODE_ENV: "development" },
@@ -152,7 +145,7 @@ describe("F1: the NEW connection surface fails closed", () => {
       ).toBeNull();
   });
 
-  it("refuses to compose a resource boundary it cannot configure exactly", () => {
+  it("refuses to compose a resource boundary it cannot configure exactly", async () => {
     // With the gate OPEN, every missing or unsafe setting is a refusal at
     // composition rather than a runtime branch inside a handler: the surface
     // is absent rather than present-and-hoping.
@@ -161,10 +154,25 @@ describe("F1: the NEW connection surface fails closed", () => {
       AGENT_CONNECTIONS_ENABLED: "true",
       AGENT_AUTHORIZATION_ISSUER: "http://auth.localhost:34620",
       AGENT_AUTHORIZATION_RESOURCE: "http://admin.localhost:3442/api/mcp",
+      AGENT_AUTHORIZATION_ENVIRONMENT: "development",
+      AGENT_AUTHORIZATION_CLIENTS: JSON.stringify([
+        {
+          clientId: "synthetic-loopback",
+          family: "codex",
+          label: "Local synthetic tool",
+          redirectUris: ["http://127.0.0.1:44563/callback"],
+        },
+      ]),
       AGENT_RESOURCE_DATABASE_URL: "postgresql://x@127.0.0.1:5432/synthetic",
       AGENT_CONNECTION_WRAPPER_INDEX_KEY: "A".repeat(43) + "=",
       AGENT_CONNECTION_WRAPPER_SEAL_KEY: "B".repeat(43) + "=",
     };
+    // The base composes, so each refusal below is its override's.
+    const composed = createResourceRuntime(
+      base as unknown as NodeJS.ProcessEnv,
+    );
+    expect(composed).not.toBeNull();
+    await composed?.close();
     for (const override of [
       { AGENT_RESOURCE_DATABASE_URL: undefined },
       // A resource server reaching a database somewhere else is the first
@@ -182,6 +190,10 @@ describe("F1: the NEW connection surface fails closed", () => {
       // A silently generated key would make every sealed wrapper unreadable,
       // which looks exactly like every connection being revoked at once.
       { AGENT_CONNECTION_WRAPPER_SEAL_KEY: undefined },
+      // The closed list is read in Development too, now that it is the door's.
+      { AGENT_AUTHORIZATION_CLIENTS: undefined },
+      // And the two environment names have to agree.
+      { AGENT_AUTHORIZATION_ENVIRONMENT: undefined },
     ])
       expect(() =>
         createResourceRuntime({
@@ -289,9 +301,10 @@ describe("F1: the NEW connection surface fails closed", () => {
 });
 
 /**
- * Issue #355, the login door (amendment 2026-11-05). In Production one setting
- * composes the operator surface and nothing beside it: the plugin path, the
- * `artvenn_*` tools and the read-only and management presets stay as they were.
+ * Issue #355, the login door (amendment 2026-11-05). One setting per environment
+ * composes it. Since the 2026-11-29 Admin MCP consolidation amendment it is the
+ * only connection surface: the `read-only` and `management` presets and the
+ * plugin's `artvenn_*` tools are retired, and the plugin path admits no token.
  */
 describe("the login door's gate", () => {
   const managed =
@@ -321,7 +334,7 @@ describe("the login door's gate", () => {
     ADMIN_MCP_OAUTH_ENABLED: undefined,
     AGENT_CONNECTIONS_ENABLED: "true",
     CMS_ENVIRONMENT: undefined,
-    AGENT_AUTHORIZATION_CLIENTS: undefined,
+    AGENT_AUTHORIZATION_ENVIRONMENT: "development",
     AGENT_RESOURCE_DATABASE_URL: "postgresql://x@127.0.0.1:5432/synthetic",
   };
   const compose = (
@@ -385,7 +398,7 @@ describe("the login door's gate", () => {
     resetResourceRuntime();
   };
 
-  it("holds the closed list under operator, hosted entries included, and refuses a bad one by name", () => {
+  it("holds the closed list, hosted entries included, and refuses a bad one by name", async () => {
     const listed = compose(productionDoor)!.clients;
     expect([...listed.keys()]).toEqual([
       "https://tool.artvenn.invalid/oauth/client.json",
@@ -402,27 +415,13 @@ describe("the login door's gate", () => {
       expect(
         refusalOf(productionDoor, { AGENT_AUTHORIZATION_CLIENTS: setting }),
       ).toBe(code);
-    const operator = {
-      AGENT_AUTHORIZATION_PROFILE: "operator",
-      CMS_ENVIRONMENT: "development",
-      AGENT_AUTHORIZATION_ENVIRONMENT: "development",
-    };
-    expect(refusalOf(developmentDoor, operator)).toBe("CLIENTS_MALFORMED");
+    // Development reads the same list: there is no profile without one any more.
     expect(
-      compose(developmentDoor, {
-        ...operator,
-        AGENT_AUTHORIZATION_CLIENTS: productionDoor.AGENT_AUTHORIZATION_CLIENTS,
-      })!.clients.size,
-    ).toBe(1);
-  });
-
-  it("starts the read-only profile with no list, as it always has", () => {
-    expect(compose(developmentDoor)!.clients.size).toBe(0);
-    expect(
-      compose(developmentDoor, {
-        AGENT_AUTHORIZATION_CLIENTS: "not json",
-      })!.clients.size,
-    ).toBe(0);
+      refusalOf(developmentDoor, { AGENT_AUTHORIZATION_CLIENTS: undefined }),
+    ).toBe("CLIENTS_MALFORMED");
+    const development = compose(developmentDoor);
+    expect(development!.clients.size).toBe(1);
+    await development?.close();
   });
 
   it("opens each environment on its own setting, and never on the other's", () => {
@@ -479,12 +478,12 @@ describe("the login door's gate", () => {
     const door = resourceRuntime();
     expect(door).not.toBeNull();
     const report = vi.fn();
-    expect(connectionAuthDependencies(report)).toBeNull();
+    reportResourceRuntimeRefusal(report);
     expect(report).not.toHaveBeenCalled();
     // Refused by the closed door, and never handed on as an API key.
     const legacy = vi.fn(async () => ({}) as never);
     await expect(
-      connectionOverrideAuth(connectionAuthDependencies(report))(
+      connectionOverrideAuth()(
         {
           headers: new Headers({
             Authorization: ["Bearer", `${CONNECTION_TOKEN_PREFIX}door`].join(
@@ -508,21 +507,38 @@ describe("the login door's gate", () => {
     expect(connectionsEnabled()).toBe(false);
     expect(oauthSurfaceEnabled()).toBe(false);
     expect(resourceRuntime()).toBeNull();
-    expect(connectionAuthDependencies(vi.fn())).toBeNull();
+    const report = vi.fn();
+    reportResourceRuntimeRefusal(report);
+    expect(report).not.toHaveBeenCalled();
   });
 
-  it("still hands the plugin path its runtime in Development", async () => {
+  it("closes the plugin path in Development too: the door alone admits a token", async () => {
     stubAll(developmentDoor);
-    const dependencies = connectionAuthDependencies();
-    expect(dependencies).not.toBeNull();
-    expect(dependencies).toBe(resourceRuntime());
+    const report = vi.fn();
+    reportResourceRuntimeRefusal(report);
+    expect(report).not.toHaveBeenCalled();
+    expect(resourceRuntime()).not.toBeNull();
+    const legacy = vi.fn(async () => ({}) as never);
+    await expect(
+      connectionOverrideAuth()(
+        {
+          headers: new Headers({
+            Authorization: ["Bearer", `${CONNECTION_TOKEN_PREFIX}dev`].join(
+              " ",
+            ),
+          }),
+        } as never,
+        legacy,
+      ),
+    ).rejects.toThrow();
+    expect(legacy).not.toHaveBeenCalled();
     await resourceRuntime()?.close();
   });
 
   it("reports a bad setting when the Payload config loads, and leaves the rest of it running", () => {
     stubAll({ ...productionDoor, AGENT_RESOURCE_DATABASE_URL: undefined });
     const report = vi.fn();
-    expect(connectionAuthDependencies(report)).toBeNull();
+    expect(reportResourceRuntimeRefusal(report)).toBeUndefined();
     expect(report.mock.calls).toEqual([["RESOURCE_DATABASE_REQUIRED"]]);
   });
 
@@ -547,47 +563,16 @@ describe("the login door's gate", () => {
     expect(pools.configs).toEqual([]);
   });
 
-  it("leaves artvenn_* answering NOT_FOUND in Production with the door on", async () => {
-    expect(read("apps/admin/src/agent-admin/mcp-tools.ts")).toContain(
-      'process.env.NODE_ENV !== "development"',
-    );
-    stubAll(productionDoor);
-    const callFor = vi.fn();
-    const tools = agentAdminTools(callFor as never);
-    expect(tools.length).toBeGreaterThan(0);
-    for (const tool of tools) {
-      const answer = (await tool.handler(
-        {},
-        {
-          headers: new Headers(),
-          user: {
-            collection: "users",
-            id: 1,
-            role: "automation",
-            agentPrincipal: "agent-reviewer",
-          },
-        } as never,
-        undefined,
-      )) as { content: { text: string }[] };
-      expect(JSON.parse(answer.content[0]!.text)).toEqual({
-        ok: false,
-        code: "NOT_FOUND",
-      });
-    }
-    expect(callFor).not.toHaveBeenCalled();
-  });
-
-  it("gives the operator preset its own scope and nothing on the plugin path", () => {
-    expect(PRESET_TOOLS.operator).toEqual([]);
+  it("gives the one preset its own scope, and no Backend scope", () => {
     expect(PRESET_SCOPES.operator).toEqual([]);
     expect(PRESET_CAPABILITY_SCOPES.operator).toEqual(["artvenn:admin"]);
-    expect(connectionPresetSchema.options).toEqual([
+    expect(connectionPresetSchema.options).toEqual(["operator"]);
+    // What a row may still say, read and refused, never granted.
+    expect(storedConnectionPresetSchema.options).toEqual([
       "read-only",
       "management",
       "operator",
     ]);
-    for (const preset of ["read-only", "management"] as const)
-      expect(PRESET_CAPABILITY_SCOPES[preset]).not.toContain("artvenn:admin");
   });
 
   it("drops the loopback refusal in Production and requires verify-full by its exact spelling", async () => {
@@ -679,7 +664,7 @@ describe("the login door's gate", () => {
       AGENT_CONNECTION_WRAPPER_INDEX_KEY: short,
     });
     const report = vi.fn();
-    expect(connectionAuthDependencies(report)).toBeNull();
+    reportResourceRuntimeRefusal(report);
     expect(report.mock.calls).toEqual([["WRAPPER_KEY_REFUSED"]]);
   });
 
@@ -716,7 +701,7 @@ describe("the login door's gate", () => {
     }
   }, 15_000);
 
-  it("compares the environment with the issuer's only where the two can differ", async () => {
+  it("forces the environment in Production, and compares it with the issuer's in Development", async () => {
     for (const [override, code] of [
       [{ CMS_ENVIRONMENT: undefined }, "ENVIRONMENT_DISAGREES_WITH_NODE_ENV"],
       [{ CMS_ENVIRONMENT: "synthetic" }, "ENVIRONMENT_DISAGREES_WITH_NODE_ENV"],
@@ -736,35 +721,21 @@ describe("the login door's gate", () => {
       await production?.close();
     }
 
-    const operator = { AGENT_AUTHORIZATION_PROFILE: "operator" };
     expect(
       refusalOf(developmentDoor, {
-        ...operator,
         CMS_ENVIRONMENT: "synthetic",
         AGENT_AUTHORIZATION_ENVIRONMENT: "development",
       }),
     ).toBe("ENVIRONMENT_DISAGREES_WITH_ISSUER");
     expect(
       refusalOf(developmentDoor, {
-        ...operator,
         CMS_ENVIRONMENT: "synthetic",
+        AGENT_AUTHORIZATION_ENVIRONMENT: undefined,
       }),
     ).toBe("ENVIRONMENT_DISAGREES_WITH_ISSUER");
-    const agreeing = compose(developmentDoor, {
-      ...operator,
-      AGENT_AUTHORIZATION_ENVIRONMENT: "development",
-      AGENT_AUTHORIZATION_CLIENTS: productionDoor.AGENT_AUTHORIZATION_CLIENTS,
-    });
+    const agreeing = compose(developmentDoor);
     expect(agreeing?.environment).toBe("development");
     await agreeing?.close();
-
-    // The read-only profile stays as #141 measured it, whatever the issuer says.
-    const readOnly = compose(developmentDoor, {
-      CMS_ENVIRONMENT: "synthetic",
-      AGENT_AUTHORIZATION_ENVIRONMENT: "development",
-    });
-    expect(readOnly?.environment).toBe("synthetic");
-    await readOnly?.close();
   });
 
   it("requires https on the issuer and the resource in Production only", async () => {
@@ -786,239 +757,5 @@ describe("the login door's gate", () => {
     });
     expect(local).not.toBeNull();
     await local?.close();
-  });
-});
-
-/**
- * r10 §3.4 — the read-only preset checked against the REAL tool registry and
- * the REAL adapter handlers, not against a copy of the tool names.
- *
- * The r9 bug this exists to prevent: a preset advertising a tool whose
- * complete Backend path needs a scope the preset does not hold, so the tool
- * appears in `tools/list` and is then refused when called.
- */
-describe("r10 §3.4: read-only advertises only genuinely read-only paths", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  const registry = agentAdminTools(
-    (() => (async () => ({ ok: true })) as never) as never,
-  );
-
-  const requestsOf = async (toolName: string) => {
-    const calls: { method: string; path: string }[] = [];
-    const tools = agentAdminTools(
-      () =>
-        (async (method: string, path: string) => {
-          calls.push({ method, path });
-          return { ok: true, result: {} };
-        }) as never,
-    );
-    const tool = tools.find((candidate) => candidate.name === toolName);
-    if (tool === undefined) throw new Error(`no tool ${toolName}`);
-    return { tool, calls };
-  };
-
-  it("advertises only tools that actually exist in the real registry", () => {
-    const names = new Set(registry.map((tool) => tool.name));
-    for (const preset of ["read-only", "management"] as const)
-      for (const advertised of PRESET_TOOLS[preset])
-        expect(names.has(advertised)).toBe(true);
-  });
-
-  /**
-   * The discriminator is the SCOPE the Backend enforces on the path, not the
-   * HTTP method: `artvenn_operations_get` is a GET too, so a method-only
-   * assertion could not catch the r9 defect it is named for. This table is the
-   * Backend's own enforcement, and the test below keeps it honest against the
-   * service source rather than trusting the copy.
-   */
-  const SCOPE_BY_PATH_PREFIX: readonly (readonly [string, string])[] = [
-    // Order matters: the two specific operation paths are enforced under
-    // different scopes from the rest of the family, and the r10 review caught
-    // this table mapping all of `agent/operations` to `operations:execute`.
-    ["agent/operations/prepare-comments", "comments:moderate"],
-    ["agent/operations/prepare-featured", "featured:write"],
-    ["agent/users", "users:read"],
-    ["agent/content", "content:read"],
-    ["agent/comments", "comments:read"],
-    ["agent/operations", "operations:execute"],
-  ];
-
-  /** `prepare-undo` is a suffix, not a prefix, so it needs its own rule. */
-  const scopeOverride = (path: string): string | null =>
-    path.endsWith("/prepare-undo") ? "operations:undo" : null;
-
-  const scopeForPath = (path: string): string => {
-    const override = scopeOverride(path);
-    if (override !== null) return override;
-    for (const [prefix, scope] of SCOPE_BY_PATH_PREFIX)
-      if (path.startsWith(prefix)) return scope;
-    throw new Error(`no scope mapped for Backend path ${path}`);
-  };
-
-  it("calls only Backend paths whose enforced scope the read-only preset actually holds", async () => {
-    vi.stubEnv("NODE_ENV", "development");
-    const held = new Set(canonicalScopes("read-only"));
-    const fixtures: Record<string, Record<string, unknown>> = {
-      artvenn_users_find: { handle: "someone", page: 1, pageSize: 20 },
-      artvenn_content_search: { search: "ink", page: 1, pageSize: 20 },
-      artvenn_comments_query: { page: 1, pageSize: 20 },
-      artvenn_comments_read: { id: `comment-${"a".repeat(32)}` },
-    };
-    for (const name of PRESET_TOOLS["read-only"]) {
-      const { tool, calls } = await requestsOf(name);
-      await tool.handler(
-        fixtures[name] ?? {},
-        {
-          user: { collection: "users", agentPrincipal: "agent-phone" },
-        } as never,
-        undefined,
-      );
-      expect(calls.length, `${name} made no Backend call`).toBeGreaterThan(0);
-      for (const call of calls) {
-        expect(call.method, `${name} mutates`).toBe("GET");
-        expect(
-          held.has(scopeForPath(call.path)),
-          `${name} calls ${call.path}, enforced under ${scopeForPath(call.path)}, which read-only does not hold`,
-        ).toBe(true);
-      }
-    }
-  });
-
-  it("has teeth: the tool r9 wrongly advertised is caught by that same rule", async () => {
-    vi.stubEnv("NODE_ENV", "development");
-    const held = new Set(canonicalScopes("read-only"));
-    const { tool, calls } = await requestsOf("artvenn_operations_get");
-    await tool.handler(
-      { operationId: "11111111-1111-4111-8111-111111111111" },
-      {
-        user: { collection: "users", agentPrincipal: "agent-phone" },
-      } as never,
-      undefined,
-    );
-    expect(calls.length).toBeGreaterThan(0);
-    // A GET, like the four allowed tools — which is exactly why the method is
-    // not the discriminator. The scope is.
-    expect(calls[0]!.method).toBe("GET");
-    expect(held.has(scopeForPath(calls[0]!.path))).toBe(false);
-  });
-
-  it("covers every management tool's Backend path in the scope table, and maps each to the scope the service really enforces", async () => {
-    vi.stubEnv("NODE_ENV", "development");
-    const held = new Set(canonicalScopes("management"));
-    const mapped: Record<string, string> = {};
-    const fixtures: Record<string, Record<string, unknown>> = {
-      artvenn_users_find: { handle: "someone", page: 1, pageSize: 20 },
-      artvenn_content_search: { search: "ink", page: 1, pageSize: 20 },
-      artvenn_comments_query: { page: 1, pageSize: 20 },
-      artvenn_comments_read: { id: `comment-${"a".repeat(32)}` },
-      artvenn_operations_get: {
-        operationId: "11111111-1111-4111-8111-111111111111",
-      },
-      artvenn_comments_prepare: {
-        requestId: "11111111-1111-4111-8111-111111111111",
-        action: "hide",
-        ids: [`comment-${"a".repeat(32)}`],
-      },
-      artvenn_featured_prepare: {
-        requestId: "11111111-1111-4111-8111-111111111111",
-        items: [
-          {
-            target: { type: "work", id: `work-${"a".repeat(32)}` },
-            enabled: true,
-            position: 0,
-          },
-        ],
-      },
-      artvenn_operations_execute: {
-        requestId: "11111111-1111-4111-8111-111111111111",
-        operationId: "11111111-1111-4111-8111-111111111111",
-      },
-      artvenn_operations_cancel: {
-        requestId: "11111111-1111-4111-8111-111111111111",
-        operationId: "11111111-1111-4111-8111-111111111111",
-      },
-      artvenn_operations_prepare_undo: {
-        requestId: "11111111-1111-4111-8111-111111111111",
-        operationId: "11111111-1111-4111-8111-111111111111",
-      },
-    };
-    for (const name of PRESET_TOOLS.management) {
-      const { tool, calls } = await requestsOf(name);
-      await tool.handler(
-        fixtures[name] ?? {},
-        {
-          user: { collection: "users", agentPrincipal: "agent-phone" },
-        } as never,
-        undefined,
-      );
-      expect(calls.length, `${name} made no Backend call`).toBeGreaterThan(0);
-      for (const call of calls) {
-        // `held` is every scope, because management holds all seven — so this
-        // alone cannot fail. The assertions that CAN fail are that the table
-        // covers the path at all (scopeForPath throws otherwise) and that the
-        // specific paths below map where the service actually enforces them.
-        expect(
-          held.has(scopeForPath(call.path)),
-          `${name} calls ${call.path} under ${scopeForPath(call.path)}`,
-        ).toBe(true);
-        mapped[name] = scopeForPath(call.path);
-      }
-    }
-    expect(mapped.artvenn_comments_prepare).toBe("comments:moderate");
-    expect(mapped.artvenn_featured_prepare).toBe("featured:write");
-    expect(mapped.artvenn_operations_prepare_undo).toBe("operations:undo");
-    expect(mapped.artvenn_operations_execute).toBe("operations:execute");
-  });
-
-  it("still finds each mapped scope enforced by the service under that exact name", async () => {
-    const source = read(
-      "services/api/src/modules/community/application/services/agent-administration-service.ts",
-    );
-    const mappedScopes = [
-      ...SCOPE_BY_PATH_PREFIX.map(([, scope]) => scope),
-      // The suffix override's scope, which iterating the prefix table alone
-      // would silently leave uncovered.
-      "operations:undo",
-    ];
-    for (const scope of new Set(mappedScopes))
-      expect(
-        source.includes(`authorize(principal, "${scope}")`),
-        `${scope} is no longer enforced by the service under that name`,
-      ).toBe(true);
-  });
-
-  it("records that prepare-comments enforces a second scope the one-per-path table cannot express", () => {
-    // Selector mode additionally authorizes comments:read
-    // (agent-administration-service.ts). The fixture above uses `ids` mode, so
-    // that branch is never walked — written down rather than left implied.
-    const source = read(
-      "services/api/src/modules/community/application/services/agent-administration-service.ts",
-    );
-    expect(source).toContain('authorize(principal, "comments:moderate")');
-    expect(source).toContain('authorize(principal, "comments:read")');
-    expect(PRESET_SCOPES.management).toContain("comments:read");
-    expect(PRESET_SCOPES.management).toContain("comments:moderate");
-  });
-
-  it("keeps every management-only tool out of the read-only grant map, so it is absent from tools/list", () => {
-    const readOnly = new Set(PRESET_TOOLS["read-only"]);
-    const managementOnly = PRESET_TOOLS.management.filter(
-      (name) => !readOnly.has(name),
-    );
-    expect(managementOnly.length).toBeGreaterThan(0);
-    // The specific r9 defect, pinned by name.
-    expect(managementOnly).toContain("artvenn_operations_get");
-  });
-
-  it("covers every tool in the real registry by exactly one preset decision", () => {
-    const names = registry.map((tool) => tool.name);
-    for (const name of names)
-      expect(
-        PRESET_TOOLS.management.includes(name),
-        `${name} is in the registry but no preset grants it`,
-      ).toBe(true);
   });
 });

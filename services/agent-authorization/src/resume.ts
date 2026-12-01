@@ -36,8 +36,8 @@ import type { ProviderBundle } from "./provider.js";
  * precisely how a token refreshed from an old grant came to resolve against
  * the current generation and be admitted.
  *
- * The `operator` profile needs one thing more (Issue #355, the Behavior Matrix's
- * Resume rows), because the clients on its list are public and have no secret
+ * One thing more is needed (Issue #355, the Behavior Matrix's Resume rows),
+ * because the clients on the closed list are public and have no secret
  * of their own. A stranger can start a real request in their own browser, send
  * the consent page to an administrator, wait for the click, and then finish the
  * interaction with the cookie they already hold. So approving also mints a
@@ -141,7 +141,6 @@ export const resumeInteraction = async (
   presentedSecret: string | null = null,
 ): Promise<ResumeOutcome> => {
   const { preset, capability } = PROFILE_GRANTS[bundle.config.profile];
-  const operator = bundle.config.profile === "operator";
   const digest = isResumeSecret(presentedSecret)
     ? digestResumeSecret(presentedSecret)
     : null;
@@ -149,7 +148,7 @@ export const resumeInteraction = async (
   // (1) The provider's own interaction, from the provider's own cookie. A uid
   // in a URL is a name; this is the only thing that makes it a session.
   const interaction = await interactionOf(bundle, request, response);
-  if (operator && (interaction === null || interaction.uid !== uid)) {
+  if (interaction === null || interaction.uid !== uid) {
     const voided =
       digest === null
         ? null
@@ -161,14 +160,10 @@ export const resumeInteraction = async (
       ? plainPage(response, "refused", "INTERACTION_NOT_RESUMABLE")
       : plainPage(response, "voided", "CONSENT_VOIDED");
   }
-  if (interaction === null)
-    return plainPage(response, "refused", "INTERACTION_NOT_RESUMABLE");
-  if (interaction.uid !== uid)
-    return deny(bundle, request, response, "INTERACTION_MISMATCH");
 
   // (2) The decision, as the control plane recorded it.
   const consent = await bundle.consents.read(uid);
-  if (operator && consent !== null && consent.decision !== "denied") {
+  if (consent !== null && consent.decision !== "denied") {
     const approved =
       digest !== null &&
       (await bundle.consents.resumeSecretMatches(uid, digest));
@@ -192,7 +187,7 @@ export const resumeInteraction = async (
   if (
     consent.oauthClientId !== (interaction.params.client_id ?? "") ||
     consent.preset !== preset ||
-    (operator && consent.resource !== bundle.config.resource)
+    consent.resource !== bundle.config.resource
   )
     return deny(bundle, request, response, "CONSENT_DOES_NOT_MATCH_REQUEST");
 
@@ -231,7 +226,7 @@ export const resumeInteraction = async (
   // The library accepts `openid` whatever we advertise, so a client that asks
   // for it anyway would bounce the same way. It is not recorded on the snapshot
   // below because it gains nothing: the door reads the frozen row, not this.
-  if (operator) grant.addOIDCScope("openid");
+  grant.addOIDCScope("openid");
   const grantId = await grant.save();
 
   // The immutable snapshot, with the generation the CONSENT froze.

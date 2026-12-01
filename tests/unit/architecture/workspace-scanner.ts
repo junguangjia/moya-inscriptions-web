@@ -1295,8 +1295,6 @@ export const isAuthorizedCmsServerFile = (
     /^src\/community\/(?:backend|endpoints|agent-operations)\.ts$/.test(
       relative,
     ) ||
-    // Agent Administration V1: the MCP tool adapter is a server module.
-    relative === "src/agent-admin/mcp-tools.ts" ||
     // admin-mcp-completion-v1: the server-side MCP path, named one by one like
     // the connection boundary below.
     /^src\/admin-mcp\/(?:actions-for|audit|budget|capabilities|dispatch|door|envelope|guard|index|locate|locate-reference|native|record-views|records|refusal|registry|settlement|surfaces|text-window)\.ts$/.test(

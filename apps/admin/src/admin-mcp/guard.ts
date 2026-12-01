@@ -103,68 +103,40 @@ export const guardCall = async <T>(
 };
 
 /** Everything else on the plugin path is a write, including any tool added later. */
-const PLUGIN_READ_TOOLS: ReadonlySet<string> = new Set([
-  WHOAMI_TOOL_NAME,
-  "editorial_query",
-  "editorial_read",
-  "editorial_batch_results",
-  "artvenn_users_find",
-  "artvenn_content_search",
-  "artvenn_comments_query",
-  "artvenn_comments_read",
-  "artvenn_operations_get",
-]);
+const PLUGIN_READ_TOOLS: ReadonlySet<string> = new Set([WHOAMI_TOOL_NAME]);
 
 /** References, never arguments: a caller's key that is not an id is left out. */
-const referencesOf = (
-  tool: string,
-  args: Readonly<Record<string, unknown>>,
-) => {
-  const { id, idempotencyKey, requestId } = args;
+const referencesOf = (args: Readonly<Record<string, unknown>>) => {
+  const { idempotencyKey, requestId } = args;
   const dedupeKey = idempotencyKey ?? requestId;
-  return {
-    ...(tool.startsWith("editorial_") &&
-    (typeof id === "string" || typeof id === "number")
-      ? { targetType: "catalogs", targetId: String(id) }
-      : {}),
-    ...(typeof dedupeKey === "string" && /^[\w.:-]{1,128}$/u.test(dedupeKey)
-      ? { requestId: dedupeKey }
-      : {}),
-  };
+  return typeof dedupeKey === "string" && /^[\w.:-]{1,128}$/u.test(dedupeKey)
+    ? { requestId: dedupeKey }
+    : {};
 };
 
-/**
- * Both plugin reply shapes carry `ok` and a fixed `code` in the text, when they fail.
- * A save with no id names the record it created only here, so the finish row takes
- * the id from the reply: the start row cannot know it.
- */
-const pluginOutcomeOf =
-  (tool: string) =>
-  (result: Awaited<ReturnType<PluginTool["handler"]>>): GuardOutcome => {
-    const text = result.content[0]?.text ?? "";
-    let reply: { ok?: unknown; code?: unknown; id?: unknown } = {};
-    try {
-      reply = JSON.parse(text) as typeof reply;
-    } catch {
-      // Not JSON: a success with nothing to read.
-    }
-    const ok = reply.ok !== false;
-    return {
-      ok,
-      code:
-        typeof reply.code === "string" && /^[A-Z0-9_]{1,64}$/u.test(reply.code)
-          ? reply.code
-          : ok
-            ? "OK"
-            : "OUTCOME_UNKNOWN",
-      responseBytes: Buffer.byteLength(text),
-      ...(tool.startsWith("editorial_") &&
-      ok &&
-      (typeof reply.id === "string" || typeof reply.id === "number")
-        ? { targetType: "catalogs", targetId: String(reply.id) }
-        : {}),
-    };
+/** A plugin reply carries `ok` and a fixed `code` in its text, when it fails. */
+const pluginOutcomeOf = (
+  result: Awaited<ReturnType<PluginTool["handler"]>>,
+): GuardOutcome => {
+  const text = result.content[0]?.text ?? "";
+  let reply: { ok?: unknown; code?: unknown } = {};
+  try {
+    reply = JSON.parse(text) as typeof reply;
+  } catch {
+    // Not JSON: a success with nothing to read.
+  }
+  const ok = reply.ok !== false;
+  return {
+    ok,
+    code:
+      typeof reply.code === "string" && /^[A-Z0-9_]{1,64}$/u.test(reply.code)
+        ? reply.code
+        : ok
+          ? "OK"
+          : "OUTCOME_UNKNOWN",
+    responseBytes: Buffer.byteLength(text),
   };
+};
 
 const chains = new WeakMap<PayloadRequest, Promise<unknown>>();
 
@@ -173,7 +145,7 @@ const chains = new WeakMap<PayloadRequest, Promise<unknown>>();
  * the plugin passes one `req` to all of them, and withEditorialTransaction sets and
  * deletes `req.transactionID` on it, so calls sharing a `req` run one at a time. The
  * native path refuses arrays instead. Inside that, each call runs under guardCall,
- * so editorial_* and artvenn_* gain pause and audit and nothing else.
+ * so a plugin tool gains pause and audit and nothing else.
  */
 export const withGuard = (tool: PluginTool): PluginTool => ({
   ...tool,
@@ -185,10 +157,10 @@ export const withGuard = (tool: PluginTool): PluginTool => ({
           req,
           tool: tool.name,
           klass: PLUGIN_READ_TOOLS.has(tool.name) ? "read" : "write",
-          ...referencesOf(tool.name, args),
+          ...referencesOf(args),
         },
         async () => tool.handler(args, req, extra),
-        pluginOutcomeOf(tool.name),
+        pluginOutcomeOf,
       );
       return "refused" in guarded
         ? {

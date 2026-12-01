@@ -563,7 +563,7 @@ export const pointerResolves = (
 };
 
 export const CUT_WITH_NO_WAY_ON =
-  "This result was cut at the size limit and cannot continue from here. Narrow the request, or read it through the companion.";
+  "This result was cut at the size limit and cannot continue from here. Narrow the request.";
 
 /**
  * How a cut answer goes on from what it kept. Undefined leaves the answer's own `next`

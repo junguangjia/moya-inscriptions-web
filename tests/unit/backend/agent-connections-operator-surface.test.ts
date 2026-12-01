@@ -103,18 +103,17 @@ const production: Record<string, string | undefined> = {
   AGENT_CONSENT_DATABASE_URL:
     "postgresql://x@db.example.invalid:5432/synthetic?sslmode=verify-full",
 };
-const readOnly: Record<string, string | undefined> = {
+/**
+ * Development, which serves the same one preset since the 2026-11-29 amendment
+ * retired `read-only` and `management`.
+ */
+const development: Record<string, string | undefined> = {
   NODE_ENV: "development",
   AGENT_CONNECTIONS_ENABLED: "true",
   AGENT_AUTHORIZATION_ISSUER: "http://127.0.0.1:44561",
   AGENT_AUTHORIZATION_RESOURCE: "http://app.localhost:44562/api/mcp",
-  AGENT_AUTHORIZATION_CLIENTS: LOOPBACK_LIST,
-  AGENT_CONSENT_DATABASE_URL: "postgresql://x@127.0.0.1:5432/synthetic",
-};
-const developmentOperator: Record<string, string | undefined> = {
-  ...readOnly,
-  AGENT_AUTHORIZATION_PROFILE: "operator",
   AGENT_AUTHORIZATION_CLIENTS: LIST,
+  AGENT_CONSENT_DATABASE_URL: "postgresql://x@127.0.0.1:5432/synthetic",
   CMS_ENVIRONMENT: "synthetic",
   AGENT_AUTHORIZATION_ENVIRONMENT: "synthetic",
 };
@@ -198,12 +197,12 @@ describe("the consent runtime", () => {
         }) !== null,
       ).toBe(built);
     expect(compose(production)).not.toBeNull();
-    expect(compose(readOnly)).not.toBeNull();
+    expect(compose(development)).not.toBeNull();
   });
 
   it("serves operator in Production, always, on verified TLS and a pool of 2", () => {
     const runtime = compose(production, {
-      // Production never reads the Development setting.
+      // Nothing on the Admin side reads the issuer's profile setting.
       AGENT_AUTHORIZATION_PROFILE: "read-only",
     });
     expect(runtime).toMatchObject({
@@ -290,33 +289,29 @@ describe("the consent runtime", () => {
       ]);
   });
 
-  it("stays on loopback in Development, under either profile", () => {
+  it("stays on loopback in Development", () => {
     const AGENT_CONSENT_DATABASE_URL =
       "postgresql://x@db.example.invalid:5432/synthetic?sslmode=verify-full";
-    for (const profile of [readOnly, developmentOperator])
-      expect(refusalOf(profile, { AGENT_CONSENT_DATABASE_URL })).toBe(
-        "CONSENT_DATABASE_NOT_LOOPBACK",
-      );
+    expect(refusalOf(development, { AGENT_CONSENT_DATABASE_URL })).toBe(
+      "CONSENT_DATABASE_NOT_LOOPBACK",
+    );
   });
 
-  it("leaves the read-only profile read-only, with no hosted entry", () => {
-    const runtime = compose(readOnly);
+  it("takes the closed list in Development too, hosted entries included", () => {
+    const runtime = compose(development);
     expect(runtime).toMatchObject({
-      preset: "read-only",
-      environment: "development",
+      preset: "operator",
+      environment: "synthetic",
     });
     expect(pools.configs.at(-1)).toMatchObject({ max: 2, ssl: false });
-    expect(refusalOf(readOnly, { AGENT_AUTHORIZATION_CLIENTS: LIST })).toBe(
-      "CLIENTS_HOSTED_NOT_ALLOWED",
-    );
-    // Nothing about this profile reads the issuer's environment name.
+    expect([...(runtime?.clients.keys() ?? [])]).toEqual([CLAUDE]);
     expect(
-      refusalOf(readOnly, { AGENT_AUTHORIZATION_ENVIRONMENT: "synthetic" }),
+      refusalOf(development, { AGENT_AUTHORIZATION_CLIENTS: LOOPBACK_LIST }),
     ).toBe("COMPOSED");
   });
 
-  it("holds Development's operator profile to the issuer's environment name", () => {
-    expect(compose(developmentOperator)).toMatchObject({
+  it("holds Development to the issuer's environment name", () => {
+    expect(compose(development)).toMatchObject({
       preset: "operator",
       environment: "synthetic",
     });
@@ -325,7 +320,7 @@ describe("the consent runtime", () => {
       { AGENT_AUTHORIZATION_ENVIRONMENT: "development" },
       { CMS_ENVIRONMENT: undefined },
     ])
-      expect(refusalOf(developmentOperator, override)).toBe(
+      expect(refusalOf(development, override)).toBe(
         "ENVIRONMENT_DISAGREES_WITH_ISSUER",
       );
   });
@@ -412,7 +407,7 @@ describe("discovery", () => {
   const POINTER =
     'resource_metadata="https://admin.artvenn.invalid/.well-known/oauth-protected-resource/api/mcp"';
 
-  it("publishes each profile's own scope, and only the header method", () => {
+  it("publishes the one preset's scope, and only the header method", () => {
     expect(protectedResourceMetadata(asEnvironment(production))).toEqual({
       resource: RESOURCE,
       authorization_servers: [ISSUER],
@@ -420,12 +415,8 @@ describe("discovery", () => {
       bearer_methods_supported: ["header"],
     });
     expect(
-      protectedResourceMetadata(asEnvironment(developmentOperator))
-        ?.scopes_supported,
+      protectedResourceMetadata(asEnvironment(development))?.scopes_supported,
     ).toEqual(["artvenn:admin"]);
-    expect(
-      protectedResourceMetadata(asEnvironment(readOnly))?.scopes_supported,
-    ).toEqual(["artvenn:read"]);
   });
 
   it("says nothing with the surface off, which is what the well-known paths' 404 reads", () => {
@@ -437,9 +428,9 @@ describe("discovery", () => {
         AGENT_CONNECTIONS_ENABLED: "true",
         ADMIN_MCP_OAUTH_ENABLED: undefined,
       },
-      { ...readOnly, AGENT_CONNECTIONS_ENABLED: undefined },
+      { ...development, AGENT_CONNECTIONS_ENABLED: undefined },
       {
-        ...readOnly,
+        ...development,
         AGENT_CONNECTIONS_ENABLED: undefined,
         ADMIN_MCP_OAUTH_ENABLED: "true",
       },
@@ -478,11 +469,8 @@ describe("discovery", () => {
     expect(wwwAuthenticate(asEnvironment(production))).toBe(
       `${["Bearer", POINTER].join(" ")}, scope="artvenn:admin"`,
     );
-    expect(wwwAuthenticate(asEnvironment(developmentOperator))).toContain(
+    expect(wwwAuthenticate(asEnvironment(development))).toContain(
       'scope="artvenn:admin"',
-    );
-    expect(wwwAuthenticate(asEnvironment(readOnly))).toContain(
-      'scope="artvenn:read"',
     );
     expect(wwwAuthenticate(asEnvironment(production))).not.toContain("error=");
   });
@@ -519,7 +507,7 @@ describe("the reserved routes", () => {
 
   /** A runtime that writes down what happened and when. */
   const stubRuntime = (
-    preset: "read-only" | "operator",
+    preset: "operator",
     events: string[],
     overrides: Record<string, unknown> = {},
   ) => {
@@ -735,7 +723,6 @@ describe("the reserved routes", () => {
       ["post", "/agent-connections/consent", decision],
       ["get", "/agent-connections", undefined],
       ["post", "/agent-connections/disconnect", { id: CONNECTION }],
-      ["post", "/agent-connections/start", { clientId: CLAUDE }],
     ] as const) {
       const { req, rows } = request(events, { ...options, body });
       expect([
@@ -773,7 +760,6 @@ describe("the reserved routes", () => {
     for (const [pathname, body] of [
       ["/agent-connections/consent", decision],
       ["/agent-connections/disconnect", { id: CONNECTION }],
-      ["/agent-connections/start", { clientId: CLAUDE }],
     ] as const) {
       const { req } = request(events, { headers, body });
       expect(await answerOf(await handlerOf("post", pathname)(req))).toEqual({
@@ -944,7 +930,7 @@ describe("the reserved routes", () => {
     expect(events).toEqual([]);
   });
 
-  it("lets any owner disconnect anyone's connection under operator, with the row first", async () => {
+  it("lets any owner disconnect anyone's connection, with the row first", async () => {
     vi.stubEnv("CMS_PUBLIC_URL", ADMIN_ORIGIN);
     const events: string[] = [];
     const runtime = stubRuntime("operator", events);
@@ -981,34 +967,7 @@ describe("the reserved routes", () => {
     });
   });
 
-  it("keeps the read-only profile to the acting person's own connection", async () => {
-    vi.stubEnv("CMS_PUBLIC_URL", ADMIN_ORIGIN);
-    const events: string[] = [];
-    const runtime = stubRuntime("read-only", events);
-    useRuntime({
-      ...runtime,
-      connections: {
-        ...runtime.connections,
-        read: async () => ({
-          connection: {
-            id: CONNECTION,
-            humanAccountId: "payload-user-8",
-            oauthClientId: CLAUDE,
-          },
-          version: 1,
-        }),
-      },
-    });
-    const { req } = request(events, { body: { id: CONNECTION } });
-    expect(
-      await answerOf(
-        await handlerOf("post", "/agent-connections/disconnect")(req),
-      ),
-    ).toMatchObject({ status: 404, body: { error: "CONNECTION_NOT_FOUND" } });
-    expect(events).toEqual([]);
-  });
-
-  it("lists every live connection under operator, with who authorized it", async () => {
+  it("lists every live connection, with who authorized it", async () => {
     const events: string[] = [];
     useRuntime(stubRuntime("operator", events));
     const { req } = request(events);
@@ -1075,24 +1034,6 @@ describe("the reserved routes", () => {
         consentedAt: "2026-11-05T00:00:00.000Z",
         lastVerifiedAt: "2026-11-05T01:00:00.000Z",
       },
-    ]);
-  });
-
-  it("gives the read-only page its own person's rows, in the shape it always had", async () => {
-    const events: string[] = [];
-    useRuntime(stubRuntime("read-only", events));
-    const { req } = request(events);
-    const { body } = await answerOf(
-      await handlerOf("get", "/agent-connections")(req),
-    );
-    expect(events).toEqual(["listForHuman"]);
-    expect(Object.keys(body.result ?? {}).sort()).toEqual([
-      "authMethod",
-      "clients",
-      "connections",
-      "environment",
-      "issuer",
-      "resource",
     ]);
   });
 
