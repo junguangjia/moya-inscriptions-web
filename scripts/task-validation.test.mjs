@@ -108,6 +108,7 @@ const flags = (plan) =>
       "cms",
       "contracts",
       "apple",
+      "android",
       "harmony",
       "harmonyNativeValidation",
       "lightweight",
@@ -119,6 +120,7 @@ const expectedFlags = (overrides = {}) => ({
   cms: false,
   contracts: false,
   apple: false,
+  android: false,
   harmony: false,
   harmonyNativeValidation: "none",
   lightweight: true,
@@ -691,6 +693,7 @@ const expectedNeeds = (plan) => ({
       cms: plan.cms,
       contracts: plan.contracts,
       apple: plan.apple,
+      android: plan.android,
     }).map(([job, applies]) => [
       job,
       { result: applies ? "success" : "skipped" },
@@ -703,6 +706,7 @@ describe("stable task and browser gates", () => {
     const plan = classifyTask([
       "apps/admin/src/action.ts",
       "apps/apple/App.swift",
+      "apps/android/ArtVenn/app/build.gradle.kts",
       "packages/contracts/src/catalog.ts",
     ]);
     const needs = expectedNeeds(plan);

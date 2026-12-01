@@ -17,6 +17,7 @@ prefixes do not select or waive checks.
 | Actual change                                                        | Applicable verification                                                                                                                                                      |
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Apple Swift, resources, project or native tests                      | One iOS Simulator build and relevant native tests                                                                                                                            |
+| Android Gradle, Kotlin, resources or native tests                    | Android debug build, JVM tests, lint and performance-module compilation. Android Markdown and parity-only changes run lightweight checks.                                    |
 | HarmonyOS ArkTS, ArkUI, Stage project or native tests                | Local Harmony validation once the bootstrap task defines it; hosted native CI remains `HARMONY_NATIVE_VALIDATION_NOT_YET_CONFIGURED` and must not invoke Apple/Web/CMS       |
 | Web/Admin/backend/database implementation or its JS/TS configuration | Applicable existing Web verification and affected domain tests                                                                                                               |
 | Public contracts, OpenAPI or authentication protocol                 | Focused existing contract, public backend HTTP and Web public-API client tests; add other platform/runtime checks only when its changed paths or real consumers require them |
@@ -205,6 +206,17 @@ task-owned iOS Simulator. Use `--build-only` only for a specifically build-only
 check and record that limitation. No project or compatible runtime means
 PENDING/NOT TESTED, not a fabricated pass. It does not block otherwise
 independent Web validation.
+
+Android preparation and validation are separate commands:
+
+```sh
+node scripts/verify-android.mjs --prepare --output <private-preparation-output>
+node scripts/verify-android.mjs --profile full --output <private-validation-output>
+```
+
+Android full has a 600-second ceiling and Android feedback has a 120-second
+ceiling. Install the approved toolchain before preparation. The timed profile
+uses the prepared distribution and dependencies.
 
 Each validation plan owns one deadline from the explicit profiles in the
 [2026-09-16 validation-profiles amendment](../governance/amendments/2026-09-16-validation-profiles.md):

@@ -40,6 +40,7 @@ export function assertTaskGate(plan, needs, expectedCumulative) {
     cms: plan.cms,
     contracts: plan.contracts,
     apple: plan.apple,
+    android: plan.android,
   };
   const lines = [];
   for (const [job, applies] of Object.entries(required)) {

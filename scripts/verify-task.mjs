@@ -219,6 +219,22 @@ export function taskChecks(plan, output) {
         ],
       ],
     });
+  if (plan.android)
+    checks.push({
+      name: "android",
+      ...declared(VALIDATION_PROFILES.androidFull),
+      commands: [
+        [
+          process.execPath,
+          "scripts/verify-android.mjs",
+          "--profile",
+          "full",
+          "--output",
+          join(output, "android"),
+          ...remainingArgs,
+        ],
+      ],
+    });
   return checks;
 }
 
@@ -486,6 +502,9 @@ export const FOCUSED_FEEDBACK = Object.freeze({
 });
 
 export function classifyFeedbackPath(file) {
+  if (file === "apps/android/parity/parity.json") return "android-parity";
+  if (file.startsWith("apps/android/"))
+    return file.endsWith(".md") ? "android-docs" : "android";
   if (
     isSecurityPath(file) &&
     !file.startsWith("docs/") &&
@@ -588,6 +607,9 @@ function feedbackUncheckedCoverage(kinds) {
     kinds.has("apple")
       ? "Apple native unit/UI tests (feedback build is build-only)"
       : "Apple",
+    kinds.has("android")
+      ? "Android full lint, JVM tests, and performance modules"
+      : "Android",
     "full acceptance / merge permission",
   ];
   if (!kinds.has("tooling"))
@@ -609,6 +631,8 @@ export function planFeedbackCommands(
     docs: [],
     focused: [],
     apple: [],
+    android: [],
+    "android-parity": [],
     unsupported: [],
   };
   const kinds = new Map();
@@ -718,6 +742,24 @@ export function planFeedbackCommands(
       join(output || "<output>", "apple"),
       ...remainingArgs,
     ]);
+
+  if (groups.android.length)
+    commands.push([
+      process.execPath,
+      "scripts/verify-android.mjs",
+      "--profile",
+      "feedback",
+      "--output",
+      join(output || "<output>", "android"),
+      ...remainingArgs,
+    ]);
+  else if (
+    groups["android-parity"].length &&
+    exists(join(root, "scripts/android-parity.mjs"))
+  )
+    commands.push([process.execPath, "scripts/android-parity.mjs"]);
+  else if (groups["android-parity"].length)
+    unsupportedCoverage.push("Android parity checker unavailable");
 
   let unresolved = null;
   if (paths.length === 0) {
@@ -900,6 +942,7 @@ const emptyLocalPlan = {
   cms: false,
   contracts: false,
   apple: false,
+  android: false,
   harmony: false,
   harmonyNativeValidation: "none",
   scope: "none",
