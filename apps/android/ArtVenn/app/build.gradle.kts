@@ -41,6 +41,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":design-system"))
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
     implementation(libs.compose.ui)
