@@ -984,7 +984,7 @@ export const prepareProductionBackend = async (
             new PostgresCommunityDiscoveryAdapter(communityPool, {
               catalogPool: pool,
             }),
-            ["browse", "collection", "card"],
+            ["browse", "collection", "card", "queuePage"],
             deliveryOptions,
           ),
           // Published editorial views through the public read role.

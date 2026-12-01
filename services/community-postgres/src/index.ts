@@ -289,3 +289,17 @@ export type { PostgresAnalyticsInsightsOptions } from "./analytics-insights.js";
 
 export { PostgresCommunityReportingAdapter } from "./reporting-adapter.js";
 export { PostgresFeedbackAdapter } from "./feedback-adapter.js";
+
+export {
+  fillWindow,
+  queueNoise,
+  selectNewPage,
+  rowKey,
+  servingScore,
+} from "./discover-ranking.js";
+export type { QueueCandidate } from "./discover-ranking.js";
+export {
+  resolveLabels,
+  hotScore,
+  effectiveInterests,
+} from "./discover-labels.js";
