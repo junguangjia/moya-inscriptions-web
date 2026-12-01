@@ -1,13 +1,13 @@
 # Owner Amendment — Personal Discover feed
 
-- Status: Draft for Owner signature.
+- Signed by the Owner on 2026-12-01 after phone acceptance and confirmation of
+  the Chinese privacy wording.
 - Task:
-  [discover-personal-feed-v1, Issue #445, revision r5](https://github.com/junguangjia/moya-inscriptions-web/issues/445).
+  [discover-personal-feed-v1, Issue #445, revision r6](https://github.com/junguangjia/moya-inscriptions-web/issues/445).
 - Applies to: stages 1 and 2 of the unfiltered Home Discover feed on the Web and
   its Backend in Development and Production. Production activation requires
   separate Owner approval.
-- Effective date: on merge after the Owner signs this amendment, confirms the
-  privacy wording and accepts the feature on a phone.
+- Effective date: on merge of PR #446.
 
 ## Authority and scope
 

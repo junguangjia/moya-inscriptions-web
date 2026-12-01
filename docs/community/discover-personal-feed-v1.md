@@ -2,7 +2,7 @@
 
 ## Task status
 
-Owner specification r5, recorded in
+The r5 algorithm and r6 acceptance update are recorded in
 [Task #445](https://github.com/junguangjia/moya-inscriptions-web/issues/445).
 Stages 1 and 2 are assigned to this task. Stages 3 and 4 are specified for later
 tasks and have not been built.
