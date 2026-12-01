@@ -1,23 +1,16 @@
 import {
   CONNECTION_TOKEN_PREFIX,
-  PRESET_CAPABILITY_SCOPES,
-  PRESET_TOOLS,
   admitGrant,
   admitScopeClaim,
   canonicalCapabilityScopes,
   canonicalScopes,
-  connectionAuth,
   isCimdClientId,
   isPreregisteredClientId,
   oauthClientIdSchema,
-  toolGrantKey,
   connectionOverrideAuth,
   connectionsEnabled,
   verifyConnection,
 } from "admin/agent-connections";
-import { createRequire } from "node:module";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -34,20 +27,19 @@ import type { PayloadRequest } from "payload";
  * browser-consented connection.
  *
  * These regressions exist because the dangerous failures here are all
- * "succeeds when it should not": a revoked token that still works, a
- * read-only connection that can write, a forged connection token that gets
- * retried as a legacy API key, or an OAuth failure that quietly lands on an
- * Owner session.
+ * "succeeds when it should not": a revoked token that still works, a token
+ * that widens or narrows its consent, a forged connection token that gets
+ * retried as an API key, or an OAuth failure that quietly lands on an Owner
+ * session. `operator` is the one preset (amendment 2026-11-29); a row under a
+ * retired preset is refused by name.
  */
 
 const ISSUER = "https://auth.artvenn.invalid";
 const RESOURCE = "https://admin.artvenn.invalid/api/mcp";
 const ENVIRONMENT = "development";
 const CLIENT_ID = "artvenn-claude-desktop-01";
-/** The canonical scope set a read-only token must carry. Nothing more, nothing less. */
-/** External capability scopes — the published OAuth contract, not the Backend's. */
-const READ_ONLY_SCOPES = ["artvenn:read"];
-const MANAGEMENT_SCOPES = ["artvenn:manage", "artvenn:read"];
+/** The canonical scope set an operator token must carry. Nothing more, nothing less. */
+const OPERATOR_SCOPES = ["artvenn:admin"];
 /** The Backend's internal seven, which a token must never name. */
 const INTERNAL_SCOPES = ["comments:read", "content:read", "users:read"];
 
@@ -61,7 +53,7 @@ const connection = (
   environment: ENVIRONMENT,
   oauthClientId: CLIENT_ID,
   consentedAt: "2026-09-18T00:00:00Z",
-  preset: "read-only",
+  preset: "operator",
   status: "authorized",
   generation: 3,
   revokedAt: null,
@@ -91,7 +83,7 @@ const consent = (
   presetAtConsent: from.preset,
   // Defaults to the canonical set for the preset, so a test wanting an
   // incoherent consent has to say so deliberately.
-  capabilityScopes: PRESET_CAPABILITY_SCOPES[from.preset],
+  capabilityScopes: OPERATOR_SCOPES,
   consentedAt: from.consentedAt ?? "2026-09-18T00:00:00Z",
   ...overrides,
 });
@@ -111,7 +103,7 @@ const grant = (overrides: Partial<VerifiedGrant> = {}): VerifiedGrant => ({
   clientId: CLIENT_ID,
   resource: RESOURCE,
   issuer: ISSUER,
-  scopes: READ_ONLY_SCOPES,
+  scopes: OPERATOR_SCOPES,
   generation: 3,
   expiresAt: "2099-01-01T00:00:00Z",
   ...overrides,
@@ -135,19 +127,16 @@ const token = (suffix = "good") => `${CONNECTION_TOKEN_PREFIX}${suffix}`;
 const header = (value: string) => ["Bearer", value].join(" ");
 const notOurs = ["ordinary", "payload", "api", "key"].join("-");
 
-const auth = (
-  over: {
-    verify?: (presented: string) => Promise<VerifiedGrant | null>;
-    read?: (id: string) => Promise<ConnectionRecord | null>;
-  } = {},
-) =>
-  connectionAuth({
-    verifyAccessToken: over.verify ?? (async () => grant()),
-    readConnection: over.read ?? (async () => record()),
-    issuer: ISSUER,
-    resource: RESOURCE,
-    environment: ENVIRONMENT,
-  });
+/** The door's rule for one presented token, with a verifier the test chooses. */
+const verify = (verified: unknown) =>
+  verifyConnection(
+    {
+      verifyAccessToken: async () => verified as VerifiedGrant,
+      readConnection: async () => record(),
+      ...expected,
+    },
+    "presented",
+  );
 
 describe("admitGrant", () => {
   it("admits a current grant whose issuer, resource, environment and generation all agree", () => {
@@ -231,148 +220,6 @@ describe("admitGrant", () => {
   });
 });
 
-describe("connectionAuth", () => {
-  it("leaves a request with no bearer to the legacy resolver, so existing API-key callers are untouched", async () => {
-    const legacy = vi.fn(async () => ({ user: { id: "legacy" } }) as never);
-    await auth()(request(), legacy);
-    expect(legacy).toHaveBeenCalledOnce();
-  });
-
-  it("leaves a legacy API key to the legacy resolver: a bearer that is not ours is not ours", async () => {
-    const legacy = vi.fn(async () => ({ user: { id: "legacy" } }) as never);
-    await auth()(request(header(notOurs)), legacy);
-    expect(legacy).toHaveBeenCalledOnce();
-  });
-
-  it("never falls back to the legacy resolver when OUR token fails, so a forged connection token cannot be retried as an API key", async () => {
-    const legacy = vi.fn(async () => ({ user: { id: "legacy" } }) as never);
-    await expect(
-      auth({ verify: async () => null })(
-        request(header(token("forged"))),
-        legacy,
-      ),
-    ).rejects.toThrow();
-    expect(legacy).not.toHaveBeenCalled();
-  });
-
-  it("never falls back when the connection is revoked", async () => {
-    const legacy = vi.fn(async () => ({ user: { id: "legacy" } }) as never);
-    await expect(
-      auth({ read: async () => record(connection({ status: "revoked" })) })(
-        request(header(token())),
-        legacy,
-      ),
-    ).rejects.toThrow();
-    expect(legacy).not.toHaveBeenCalled();
-  });
-
-  it("resolves a restricted principal the existing tools already understand, and never an Owner", async () => {
-    const settings = await auth()(
-      request(header(token())),
-      async () => ({}) as never,
-    );
-    const user = settings.user as unknown as Record<string, unknown>;
-    expect(user.agentPrincipal).toBe("agent-phone");
-    expect(user.role).not.toBe("owner");
-    expect(user._strategy).toBe("artvenn-connection");
-  });
-
-  it("grants a read-only connection exactly the four read tools, so management tools are absent from tools/list", async () => {
-    const settings = await auth()(
-      request(header(token())),
-      async () => ({}) as never,
-    );
-    const tools = settings["payload-mcp-tool"] ?? {};
-    expect(Object.keys(tools).sort()).toEqual(
-      [...PRESET_TOOLS["read-only"]].map(toolGrantKey).sort(),
-    );
-    expect(tools.artvennFeaturedPrepare).toBeUndefined();
-    expect(tools.artvennOperationsExecute).toBeUndefined();
-  });
-
-  it("grants a management connection the execute tools but still never an approval tool", async () => {
-    const settings = await auth({
-      read: async () => record(connection({ preset: "management" })),
-      verify: async () => grant({ scopes: MANAGEMENT_SCOPES }),
-    })(request(header(token())), async () => ({}) as never);
-    const tools = settings["payload-mcp-tool"] ?? {};
-    expect(tools.artvennOperationsExecute).toBe(true);
-    expect(tools.artvennFeaturedPrepare).toBe(true);
-    expect(Object.keys(tools).some((name) => /approve/iu.test(name))).toBe(
-      false,
-    );
-  });
-
-  it("refuses a token whose scope claim is wider than its connection's preset, instead of silently narrowing it", async () => {
-    await expect(
-      auth({ verify: async () => grant({ scopes: MANAGEMENT_SCOPES }) })(
-        request(header(token())),
-        async () => ({}) as never,
-      ),
-    ).rejects.toThrow();
-  });
-
-  it("grants no editorial tool to any connection: the editorial domain is not inherited", async () => {
-    for (const preset of ["read-only", "management"] as const) {
-      const settings = await auth({
-        read: async () => record(connection({ preset })),
-        verify: async () =>
-          grant({
-            scopes:
-              preset === "management" ? MANAGEMENT_SCOPES : READ_ONLY_SCOPES,
-          }),
-      })(request(header(token())), async () => ({}) as never);
-      const tools = settings["payload-mcp-tool"] ?? {};
-      expect(
-        Object.keys(tools).filter((name) => /^editorial/iu.test(name)),
-      ).toEqual([]);
-    }
-  });
-
-  it("turns off collection, global, config, job and auth capabilities for a connection", async () => {
-    const settings = await auth()(
-      request(header(token())),
-      async () => ({}) as never,
-    );
-    expect(settings.collections).toEqual({
-      create: false,
-      delete: false,
-      find: false,
-      update: false,
-    });
-    expect(settings.auth?.login).toBe(false);
-    expect(settings.jobs?.run).toBe(false);
-  });
-
-  it("re-reads the connection on every request, so a disconnect takes effect on the next call rather than the next handshake", async () => {
-    const read = vi.fn(async () => record());
-    const authorize = auth({ read });
-    await authorize(request(header(token())), async () => ({}) as never);
-    await authorize(request(header(token())), async () => ({}) as never);
-    expect(read).toHaveBeenCalledTimes(2);
-  });
-
-  it("answers one refusal shape, so a probe cannot tell a bad signature from a revoked connection", async () => {
-    const shapes = await Promise.all(
-      [
-        auth({ verify: async () => null }),
-        auth({ read: async () => null }),
-        auth({ read: async () => record(connection({ status: "revoked" })) }),
-        auth({ verify: async () => grant({ generation: 1 }) }),
-      ].map(async (authorize) => {
-        try {
-          await authorize(request(header(token())), async () => ({}) as never);
-          return "resolved";
-        } catch (error) {
-          return (error as Error).name;
-        }
-      }),
-    );
-    expect(new Set(shapes).size).toBe(1);
-    expect(shapes[0]).not.toBe("resolved");
-  });
-});
-
 describe("verifyConnection", () => {
   const OPERATOR_CLIENT = "https://claude.ai/oauth/mcp-oauth-client-metadata";
   const operator = connection({
@@ -437,6 +284,12 @@ describe("verifyConnection", () => {
       "CONNECTION_REVOKED",
     ],
     ["a missing connection", operatorGrant, null, "CONNECTION_NOT_FOUND"],
+    [
+      "a connection consented under a retired preset",
+      operatorGrant,
+      record({ ...operator, preset: "read-only" }),
+      "CONNECTION_PRESET_RETIRED",
+    ],
   ] as const)(
     "refuses %s with its own code",
     async (_, verified, stored, code) => {
@@ -452,27 +305,9 @@ describe("verifyConnection", () => {
     door.readConnection.mockRejectedValueOnce(outage);
     await expect(verifyConnection(door, "presented")).rejects.toBe(outage);
   });
-
-  it("is what the plugin path runs: an operator connection authenticates there and lists nothing", async () => {
-    const door = dependencies(operatorGrant);
-    const settings = await connectionAuth(door)(
-      request(header(token())),
-      vi.fn(),
-    );
-    expect(settings["payload-mcp-tool"]).toEqual({});
-    expect(door.recordVerified).toHaveBeenCalledWith("conn-1");
-    const refused = dependencies(null);
-    await expect(
-      connectionAuth(refused)(request(header(token())), vi.fn()),
-    ).rejects.toThrow();
-    expect(refused.recordRefusal).toHaveBeenCalledWith(
-      "CONNECTION_TOKEN_INVALID",
-    );
-    expect(refused.recordVerified).not.toHaveBeenCalled();
-  });
 });
 
-describe("connectionOverrideAuth composition gate", () => {
+describe("the plugin path's closed door", () => {
   it("is off unless BOTH development and the explicit opt-in hold", () => {
     expect(connectionsEnabled({ NODE_ENV: "development" } as never)).toBe(
       false,
@@ -494,26 +329,31 @@ describe("connectionOverrideAuth composition gate", () => {
     ).toBe(true);
   });
 
-  it("refuses a connection token outright when the surface is off, instead of quietly trying it as an API key", async () => {
-    const legacy = vi.fn(async () => ({ user: { id: "legacy" } }) as never);
-    await expect(
-      connectionOverrideAuth(null)(request(header(token())), legacy),
-    ).rejects.toThrow();
-    expect(legacy).not.toHaveBeenCalled();
+  // The plugin path admitted connection tokens for the retired `read-only` and
+  // `management` presets. It admits none now: a connection token is the login
+  // door's, which runs before the plugin.
+  it("refuses any connection token outright, instead of quietly trying it as an API key", async () => {
+    for (const presented of [token("forged"), token()]) {
+      const legacy = vi.fn(async () => ({ user: { id: "legacy" } }) as never);
+      await expect(
+        connectionOverrideAuth()(request(header(presented)), legacy),
+      ).rejects.toMatchObject({ name: "UnauthorizedError" });
+      expect(legacy).not.toHaveBeenCalled();
+    }
   });
 
-  it("leaves legacy API-key callers working when the surface is off", async () => {
+  it("leaves API-key callers working", async () => {
     const legacy = vi.fn(async () => ({ user: { id: "legacy" } }) as never);
-    await connectionOverrideAuth(null)(request(header(notOurs)), legacy);
+    await connectionOverrideAuth()(request(header(notOurs)), legacy);
     expect(legacy).toHaveBeenCalledOnce();
   });
 
-  it("leaves a request with no credential to the legacy resolver's own refusal when the surface is off", async () => {
+  it("leaves a request with no credential to the API-key resolver's own refusal", async () => {
     const legacy = vi.fn(async () => {
       throw new Error("UNAUTHORIZED");
     });
     await expect(
-      connectionOverrideAuth(null)(request(), legacy as never),
+      connectionOverrideAuth()(request(), legacy as never),
     ).rejects.toThrow("UNAUTHORIZED");
     expect(legacy).toHaveBeenCalledOnce();
   });
@@ -538,17 +378,6 @@ describe("r10 §3.1 — the token subject must be the consenting human", () => {
         expected,
       ),
     ).toThrow("CONNECTION_SUBJECT_MISMATCH");
-  });
-
-  it("gives that refusal the same external shape as every other failure", async () => {
-    const outcome = await auth({
-      verify: async () => grant({ subject: "user-someone-else" }),
-    })(request(header(token())), async () => ({}) as never).then(
-      () => "resolved",
-      (error: Error) => error.name,
-    );
-    expect(outcome).not.toBe("resolved");
-    expect(outcome).toBe("UnauthorizedError");
   });
 });
 
@@ -589,7 +418,7 @@ describe("r10 §3.3 — exact scope agreement", () => {
   it("accepts the canonical set for the preset", () => {
     expect(
       admitGrant(
-        grant({ scopes: READ_ONLY_SCOPES }),
+        grant({ scopes: OPERATOR_SCOPES }),
         record(connection()),
         expected,
       ).connection.id,
@@ -599,15 +428,15 @@ describe("r10 §3.3 — exact scope agreement", () => {
   it("accepts the canonical set in any order, because both sides normalize", () => {
     expect(
       admitGrant(
-        grant({ scopes: ["artvenn:manage", "artvenn:read"] }),
-        record(connection({ preset: "management" })),
+        grant({ scopes: ["offline_access", "artvenn:admin"] }),
+        record(connection()),
         expected,
       ).connection.id,
     ).toBe("conn-1");
   });
 
   it("refuses an extra capability scope", () => {
-    refuse([...READ_ONLY_SCOPES, "artvenn:manage"]);
+    refuse([...OPERATOR_SCOPES, "artvenn:manage"]);
   });
 
   it("refuses a missing capability scope", () => {
@@ -615,11 +444,11 @@ describe("r10 §3.3 — exact scope agreement", () => {
   });
 
   it("refuses a duplicated scope rather than collapsing it", () => {
-    refuse([...READ_ONLY_SCOPES, "artvenn:read"]);
+    refuse([...OPERATOR_SCOPES, "artvenn:admin"]);
   });
 
   it("refuses an unknown scope", () => {
-    refuse([...READ_ONLY_SCOPES, "admin:everything"]);
+    refuse([...OPERATOR_SCOPES, "admin:everything"]);
   });
 
   it("refuses an empty claim: absent scopes never inherit the preset", () => {
@@ -628,78 +457,14 @@ describe("r10 §3.3 — exact scope agreement", () => {
 
   it("refuses a malformed claim", () => {
     refuse(undefined);
-    refuse("artvenn:read");
-    refuse([" artvenn:read"]);
+    refuse("artvenn:admin");
+    refuse([" artvenn:admin"]);
     refuse([1, 2, 3]);
   });
 
-  it("requires the management capabilities for a management connection, and refuses the read-only set there", () => {
-    const managed = record(connection({ preset: "management" }));
-    expect(
-      admitGrant(grant({ scopes: MANAGEMENT_SCOPES }), managed, expected)
-        .connection.id,
-    ).toBe("conn-1");
-    expect(() =>
-      admitGrant(grant({ scopes: READ_ONLY_SCOPES }), managed, expected),
-    ).toThrow("CONNECTION_SCOPE_MISMATCH");
-  });
-});
-
-describe("r10 §3.4 — the read-only preset advertises only what its scopes authorize", () => {
-  it("does not advertise artvenn_operations_get, which the Backend gates on operations:execute", () => {
-    expect(PRESET_TOOLS["read-only"]).not.toContain("artvenn_operations_get");
-  });
-
-  it("advertises exactly the four tools covered by users:read, content:read and comments:read", () => {
-    expect([...PRESET_TOOLS["read-only"]].sort()).toEqual([
-      "artvenn_comments_query",
-      "artvenn_comments_read",
-      "artvenn_content_search",
-      "artvenn_users_find",
-    ]);
-  });
-
-  it("keeps artvenn_operations_get available to management, which does hold operations:execute", () => {
-    expect(PRESET_TOOLS.management).toContain("artvenn_operations_get");
-    expect(canonicalScopes("management")).toContain("operations:execute");
-  });
-
-  it("does not widen the read-only Backend scope set to keep a tool: no operations scope is present", () => {
-    expect(canonicalScopes("read-only")).toEqual(INTERNAL_SCOPES);
-  });
-});
-
-describe("r10 review blocker 1 — the grant map must use the key the plugin reads", () => {
-  it("matches the plugin's own toCamelCase for every tool in the real registry", async () => {
-    // Compared against the plugin's function, not against a second copy of the
-    // conversion, so the two cannot drift apart silently.
-    const require_ = createRequire(
-      path.join(
-        path.dirname(fileURLToPath(import.meta.url)),
-        "../../../apps/admin/package.json",
-      ),
-    );
-    const entry = require_.resolve("@payloadcms/plugin-mcp");
-    const camelCaseModule = (await import(
-      pathToFileURL(path.join(path.dirname(entry), "utils/camelCase.js")).href
-    )) as { toCamelCase: (value: string) => string };
-
-    for (const preset of ["read-only", "management"] as const)
-      for (const tool of PRESET_TOOLS[preset])
-        expect(toolGrantKey(tool), tool).toBe(
-          camelCaseModule.toCamelCase(tool),
-        );
-  });
-
-  it("emits keys a snake_case lookup would miss, which is the defect this guards", async () => {
-    const settings = await auth()(
-      request(header(token())),
-      async () => ({}) as never,
-    );
-    const tools = settings["payload-mcp-tool"] ?? {};
-    expect(tools.artvennUsersFind).toBe(true);
-    // The shape that silently disabled every tool.
-    expect(tools.artvenn_users_find).toBeUndefined();
+  it("refuses the retired read-only and management capability sets", () => {
+    refuse(["artvenn:read"]);
+    refuse(["artvenn:manage", "artvenn:read"]);
   });
 });
 
@@ -731,12 +496,9 @@ describe("r10 re-review blocker — an unreadable expiry is an expired token", (
     // The value a real verifier is most likely to produce: JWT `exp` is a
     // NumericDate, i.e. a number. Written as a bare `<=`, the check was
     // skipped entirely and the grant admitted.
-    await expect(
-      auth({
-        verify: async () =>
-          ({ ...grant(), expiresAt: 1789693200 }) as unknown as VerifiedGrant,
-      })(request(header(token())), async () => ({}) as never),
-    ).rejects.toThrow();
+    await expect(verify({ ...grant(), expiresAt: 1789693200 })).rejects.toThrow(
+      "CONNECTION_GRANT_MALFORMED",
+    );
   });
 
   it("refuses an unparseable expiry string", () => {
@@ -758,55 +520,9 @@ describe("r10 re-review blocker — an unreadable expiry is an expired token", (
   });
 
   it("refuses a grant whose shape the verifier got wrong, before any comparison", async () => {
-    await expect(
-      auth({
-        verify: async () =>
-          ({ connectionId: "conn-1" }) as unknown as VerifiedGrant,
-      })(request(header(token())), async () => ({}) as never),
-    ).rejects.toThrow();
-  });
-});
-
-describe("r10 re-review — diagnostics never change the answer", () => {
-  it("records the refusal code, and never the presented credential", async () => {
-    const codes: string[] = [];
-    const settings = connectionAuth({
-      verifyAccessToken: async () => null,
-      readConnection: async () => record(),
-      issuer: ISSUER,
-      resource: RESOURCE,
-      environment: ENVIRONMENT,
-      recordRefusal: (code) => codes.push(code),
-    });
-    await expect(
-      settings(
-        request(header(token("secret-value"))),
-        async () => ({}) as never,
-      ),
-    ).rejects.toThrow();
-    expect(codes).toEqual(["CONNECTION_TOKEN_INVALID"]);
-    expect(codes.join(" ")).not.toContain("secret-value");
-  });
-
-  it("still answers UnauthorizedError when the diagnostics sink itself throws", async () => {
-    const settings = connectionAuth({
-      verifyAccessToken: async () => null,
-      readConnection: async () => record(),
-      issuer: ISSUER,
-      resource: RESOURCE,
-      environment: ENVIRONMENT,
-      recordRefusal: () => {
-        throw new Error("logger transport down");
-      },
-    });
-    const outcome = await settings(
-      request(header(token())),
-      async () => ({}) as never,
-    ).then(
-      () => "resolved",
-      (error: Error) => error.name,
+    await expect(verify({ connectionId: "conn-1" })).rejects.toThrow(
+      "CONNECTION_GRANT_MALFORMED",
     );
-    expect(outcome).toBe("UnauthorizedError");
   });
 });
 
@@ -890,61 +606,57 @@ describe("r14 §4 — identity comes off the frozen consent, never off the conne
     ).toThrow("CONNECTION_CONSENT_MISMATCH");
   });
 
-  it("takes the tool map from the consented preset, so editing the connection widens nothing", async () => {
-    // A preset raised on the connection without a new consent must not widen
-    // a token that already exists. Narrowing is done by revoking, which bumps
-    // the generation and already has its own regressions.
-    const widened = connection({ preset: "management" });
-    const settings = await auth({
-      read: async () => ({
-        connection: widened,
-        grant: consent({ presetAtConsent: "read-only" }, connection()),
-      }),
-      verify: async () => grant({ scopes: READ_ONLY_SCOPES }),
-    })(request(header(token())), async () => ({}) as never);
-    const tools = settings["payload-mcp-tool"] ?? {};
-    expect(Object.keys(tools).sort()).toEqual(
-      [...PRESET_TOOLS["read-only"]].map(toolGrantKey).sort(),
-    );
-    expect(tools.artvennOperationsExecute).toBeUndefined();
+  it("takes the preset from the consent: an edited connection moves nothing, a retired grant admits nothing", () => {
+    // A preset edited on the connection without a new consent neither widens
+    // nor stops a token, as with identity; a grant frozen under a retired
+    // preset admits nothing at all.
+    expect(
+      admitGrant(
+        grant(),
+        {
+          connection: connection({ preset: "management" }),
+          grant: consent({}, connection()),
+        },
+        expected,
+      ).connection.id,
+    ).toBe("conn-1");
+    expect(() =>
+      admitGrant(
+        grant(),
+        {
+          connection: connection(),
+          grant: consent({ presetAtConsent: "read-only" }),
+        },
+        expected,
+      ),
+    ).toThrow("CONNECTION_PRESET_RETIRED");
   });
 });
 
 describe("r11 §3 — capability scopes, protocol scopes and Backend scopes are three vocabularies", () => {
-  const admit = (
-    scopes: unknown,
-    preset: AgentConnection["preset"] = "read-only",
-  ) =>
+  const admit = (scopes: unknown) =>
     admitGrant(
       grant({ scopes: scopes as string[] }),
-      record(connection({ preset })),
+      record(connection()),
       expected,
     );
 
   it("publishes a small external vocabulary, not the Backend's seven", () => {
-    expect(canonicalCapabilityScopes("read-only")).toEqual(["artvenn:read"]);
-    expect(canonicalCapabilityScopes("management")).toEqual([
-      "artvenn:manage",
-      "artvenn:read",
-    ]);
+    expect(canonicalCapabilityScopes("operator")).toEqual(["artvenn:admin"]);
   });
 
   it("refuses a token naming an internal Backend scope: those are not the external contract", () => {
     for (const internal of INTERNAL_SCOPES)
       expect(() => admit([internal])).toThrow("CONNECTION_SCOPE_MISMATCH");
-    expect(() => admit([...READ_ONLY_SCOPES, "operations:execute"])).toThrow(
+    expect(() => admit([...OPERATOR_SCOPES, "operations:execute"])).toThrow(
       "CONNECTION_SCOPE_MISMATCH",
     );
   });
 
   it("accepts offline_access alongside the capability set, for the refresh lifecycle", () => {
-    expect(admit(["artvenn:read", "offline_access"]).connection.id).toBe(
+    expect(admit(["artvenn:admin", "offline_access"]).connection.id).toBe(
       "conn-1",
     );
-    expect(
-      admit(["artvenn:read", "artvenn:manage", "offline_access"], "management")
-        .connection.id,
-    ).toBe("conn-1");
   });
 
   it("grants nothing for offline_access: it cannot stand in for a capability", () => {
@@ -953,48 +665,37 @@ describe("r11 §3 — capability scopes, protocol scopes and Backend scopes are 
     );
   });
 
-  it("does not let a protocol scope change the tool map", async () => {
-    const withProtocol = await auth({
-      verify: async () => grant({ scopes: ["artvenn:read", "offline_access"] }),
-    })(request(header(token())), async () => ({}) as never);
-    const without = await auth()(
-      request(header(token())),
-      async () => ({}) as never,
-    );
-    expect(Object.keys(withProtocol["payload-mcp-tool"] ?? {}).sort()).toEqual(
-      Object.keys(without["payload-mcp-tool"] ?? {}).sort(),
-    );
-  });
-
   it("refuses openid, which is not on the protocol allowlist", () => {
-    expect(() => admit(["artvenn:read", "openid"])).toThrow(
+    expect(() => admit(["artvenn:admin", "openid"])).toThrow(
       "CONNECTION_SCOPE_MISMATCH",
     );
-    expect(() => admit(["artvenn:read", "profile"])).toThrow(
+    expect(() => admit(["artvenn:admin", "profile"])).toThrow(
       "CONNECTION_SCOPE_MISMATCH",
     );
   });
 
   it("refuses a duplicated protocol scope on the same terms as a duplicated capability", () => {
     expect(() =>
-      admit(["artvenn:read", "offline_access", "offline_access"]),
+      admit(["artvenn:admin", "offline_access", "offline_access"]),
     ).toThrow("CONNECTION_SCOPE_MISMATCH");
   });
 
   it("classifies a claim into its two vocabularies, or refuses it whole", () => {
-    expect(admitScopeClaim(["artvenn:read", "offline_access"])).toEqual({
-      capabilities: ["artvenn:read"],
+    expect(admitScopeClaim(["artvenn:admin", "offline_access"])).toEqual({
+      capabilities: ["artvenn:admin"],
       protocol: ["offline_access"],
     });
-    expect(admitScopeClaim(["artvenn:read", "users:read"])).toBeNull();
+    expect(admitScopeClaim(["artvenn:admin", "users:read"])).toBeNull();
     expect(admitScopeClaim([])).toBeNull();
   });
 
   it("keeps the Backend scopes derived from the preset, never read off the token", () => {
-    // A management token on a read-only connection is refused, so there is no
-    // path by which a claim could reach the Backend scope derivation at all.
-    expect(() => admit(MANAGEMENT_SCOPES)).toThrow("CONNECTION_SCOPE_MISMATCH");
-    expect(canonicalScopes("management")).toHaveLength(7);
+    // A retired management claim is refused, so there is no path by which a
+    // claim could reach the Backend scope derivation; `operator` derives none.
+    expect(() => admit(["artvenn:manage", "artvenn:read"])).toThrow(
+      "CONNECTION_SCOPE_MISMATCH",
+    );
+    expect(canonicalScopes("operator")).toEqual([]);
   });
 });
 

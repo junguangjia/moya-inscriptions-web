@@ -4,6 +4,9 @@ import type {
   ContentIdentity,
   ContentState,
   DiscoveryQuery,
+  DiscoverQueuePage,
+  DiscoverInterestOptions,
+  DiscoverQueueRequest,
   InscriptionFilterOptions,
   MediaFeedFraming,
   MediaId,
@@ -86,7 +89,15 @@ export interface TimelineRecord {
   /** One card per linked entry, each without a gallery: rows show one image. */
   readonly cards: readonly DiscoveryCardRecord[];
 }
+export type DiscoverQueuePageRecord = Omit<DiscoverQueuePage, "items"> & {
+  items: readonly DiscoveryCardRecord[];
+};
 export interface CommunityDiscoveryPort {
+  queuePage(
+    viewer: string | null,
+    request: DiscoverQueueRequest,
+  ): Promise<DiscoverQueuePageRecord>;
+  interestOptions(viewer: string | null): Promise<DiscoverInterestOptions>;
   browse(
     viewer: string | null,
     query: DiscoveryQuery,

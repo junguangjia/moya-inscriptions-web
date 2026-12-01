@@ -17,18 +17,6 @@ export const ADMIN_MCP_NATIVE_TOOLS = [
   "admin_execute_irreversible",
 ] as const;
 
-/** The local stdio process beside the client. It never runs on the server. */
-export const ADMIN_MCP_COMPANION_TOOLS = [
-  "files_upload",
-  "files_download",
-  "files_import",
-  "files_status",
-  "files_render_preview",
-  "files_master_plan",
-  "files_master_attach",
-  "files_account_provision",
-] as const;
-
 /**
  * Every op an `ai_operator` key can name, as family plus existing endpoint name
  * (admin-mcp-completion-v1 section 5). adminOpMeta in apps/admin is a
@@ -152,7 +140,6 @@ export const ADMIN_OP_NAMES = [
   "collection.restore",
   "collection.duplicate",
   "media.register_existing",
-  "media.register_upload",
   "media.update_metadata",
   "document.lock_takeover",
   "document.lock_release",
@@ -164,11 +151,9 @@ export const ADMIN_OP_NAMES = [
   "ops.invitation.revoke",
   "ops.access.revoke",
   "ops.access.restore",
-  "ops.account.provision",
   "ops.master.candidates",
   "ops.master.status",
   "ops.master.guard",
-  "ops.master.attach",
   "ops.master.attach_existing",
   "ops.master.requeue",
   "ops.master.set_limit",
@@ -186,7 +171,6 @@ export const ADMIN_OP_NAMES = [
 
 export type AdminOpName = (typeof ADMIN_OP_NAMES)[number];
 export type AdminMcpNativeTool = (typeof ADMIN_MCP_NATIVE_TOOLS)[number];
-export type AdminMcpCompanionTool = (typeof ADMIN_MCP_COMPANION_TOOLS)[number];
 
 /** An op's earlier name, and the op that now answers it. Dates are UTC days. */
 export interface AdminOpAlias {

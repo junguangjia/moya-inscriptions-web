@@ -26,6 +26,7 @@ import type {
   AuthorListQuery,
   ContentCard,
   DiscoveryQuery,
+  DiscoverQueueRequest,
   CatalogId,
   ContentIdentity,
   ContentRelationUpdate,
@@ -187,6 +188,11 @@ export class AuthorCommunityService {
           : { gallery, mediaCount }),
       };
     });
+  }
+  async queuePage(viewer: string | null, request: DiscoverQueueRequest) {
+    if (!this.discovery) throw new CommunityNotFoundError();
+    const page = await this.discovery.queuePage(viewer, request);
+    return { ...page, items: await this.cards(page.items) };
   }
   async browse(viewer: string | null, query: DiscoveryQuery) {
     if (!this.discovery) throw new CommunityNotFoundError();

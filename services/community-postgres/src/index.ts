@@ -30,6 +30,8 @@ export { PostgresAuthorCommunityAdapter } from "./author-adapter.js";
 export { PostgresCommunityDiscoveryAdapter } from "./discovery-adapter.js";
 export { PostgresCommunityContentOperatorAdapter } from "./content-operator-adapter.js";
 export { PostgresAiOperatorReader } from "./ai-operator-queries.js";
+export { OPERATOR_SOURCES } from "./operator-filters.js";
+export type { SourceQuery, SourceSpec } from "./operator-filters.js";
 export { PostgresWorkPublishingAdapter } from "./work-publishing-adapter.js";
 export {
   synchronizeCatalogDeliveryIntents,
@@ -135,7 +137,6 @@ export {
   verifyCatalogDeliveryReadable,
 } from "./publishing/catalog-delivery.js";
 export { PostgresPublishingOperatorAdapter } from "./publishing-operator-adapter.js";
-export { PostgresAgentAdministrationAdapter } from "./agent-administration-adapter.js";
 export {
   PROVIDER_ARTIFACT_MODELS,
   ProviderAdapterKeyError,
@@ -287,3 +288,17 @@ export type { PostgresAnalyticsInsightsOptions } from "./analytics-insights.js";
 
 export { PostgresCommunityReportingAdapter } from "./reporting-adapter.js";
 export { PostgresFeedbackAdapter } from "./feedback-adapter.js";
+
+export {
+  fillWindow,
+  queueNoise,
+  selectNewPage,
+  rowKey,
+  servingScore,
+} from "./discover-ranking.js";
+export type { QueueCandidate } from "./discover-ranking.js";
+export {
+  resolveLabels,
+  hotScore,
+  effectiveInterests,
+} from "./discover-labels.js";

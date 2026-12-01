@@ -402,7 +402,6 @@ describe("other accounts behind a relationship", () => {
     for (const [route, field] of [
       [`users?where[email][like]=${prefix()}`, "email"],
       [`users?where[role][equals]=owner`, "role"],
-      [`users?where[agentPrincipal][exists]=true`, "agentPrincipal"],
       [`users?where[apiKey][exists]=true`, "apiKey"],
     ] as const) {
       const control = await call(route, { headers: ownerBrowser() });
@@ -751,7 +750,6 @@ describe("what a reviewer cannot change", () => {
     for (const key of [
       "email",
       "role",
-      "agentPrincipal",
       "scopeCatalogIds",
       "enableAPIKey",
       "apiKey",

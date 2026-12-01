@@ -6,7 +6,6 @@ import {
   providerResumeUrl,
 } from "./consent";
 import { authorizeConnection, reconnectConnection } from "./lifecycle";
-import { provisionPrincipal } from "./principal";
 
 import type { ConsentDecisionRequest } from "./consent";
 import type { ConsentRuntime } from "./runtime";
@@ -48,8 +47,8 @@ export interface ConsentOutcome {
  * fail-closed direction: an approval that grants nothing, never a grant
  * nobody approved.
  *
- * Under `operator` the same `decide` statement stores the digest of a one-time
- * secret, and only the answer to this request carries the secret itself. The
+ * The same `decide` statement stores the digest of a one-time secret, and only
+ * the answer to this request carries the secret itself. The
  * clients on that list are public, so a stranger can start a real request and
  * send the page to an administrator. The issuer finishes only with the secret and
  * its own cookie together, so the click reaches only a browser that holds both.
@@ -110,41 +109,20 @@ export const decideConsent = async (
       ? reconnectConnection(stored.connection, record)
       : authorizeConnection(stored.connection, record);
 
-  const resumeSecret =
-    runtime.preset === "operator" ? mintResumeSecret() : null;
+  const resumeSecret = mintResumeSecret();
   const decided = await runtime.consents.decide({
     interactionUid: body.interaction,
     ticketDigest: digest,
     humanAccountId,
     decision: "approved",
     grantedGeneration: next.generation,
-    resumeSecretDigest: resumeSecret?.digest ?? null,
+    resumeSecretDigest: resumeSecret.digest,
   });
   if (decided === null) throw new ConsentError("CONSENT_NOT_DECIDABLE");
 
-  // The machine principal, BETWEEN the decision and the connection write, and
-  // the position is the safety argument again.
-  //
-  // By here the ticket, the human and the deadline have all been checked by
-  // `decide`'s WHERE clause, so the consent is genuine and durable — this is
-  // not provisioning on an unapproved request. And the connection has not yet
-  // reached `next.generation`, so if this throws, the provider's resume finds
-  // a connection that never moved and refuses the grant with CONNECTION_MOVED.
-  // That is the same fail-closed direction the ordering above already argues
-  // for: an approval that grants nothing, never a grant nobody approved.
-  //
-  // Doing it AFTER the connection write would produce the exact bug this
-  // closes — an authorized connection whose every tool answers
-  // AGENT_FORBIDDEN — with extra steps.
-  //
-  // An operator connection acts as the one `ai_operator` row, with no principal.
-  if (runtime.preset === "read-only")
-    await provisionPrincipal(
-      runtime.principals,
-      stored.connection,
-      "read-only",
-    );
-
+  // An operator connection acts as the one `ai_operator` row, so nothing is
+  // provisioned between the decision and the connection write. (The retired
+  // `read-only` preset provisioned a machine principal here.)
   const written = await runtime.connections.compareAndSet(
     consent.connectionId,
     stored.version,
@@ -157,7 +135,7 @@ export const decideConsent = async (
     resume: providerResumeUrl(
       runtime.issuer,
       body.interaction,
-      resumeSecret?.secret ?? null,
+      resumeSecret.secret,
     ),
   };
 };

@@ -5,7 +5,6 @@ import {
 import {
   CONSENT_LANDING_PREFIX,
   ConsentError,
-  admitReadOnlyCapabilities,
   consentDecisionSchema,
   consentReviewPath,
   consentTicketsEqual,
@@ -28,60 +27,61 @@ import { describe, expect, it } from "vitest";
  * lane that pays for a database driver to check a URL rule stops being fast.
  */
 describe("consent rules", () => {
+  const listed = (family: string, label: string) =>
+    [
+      ...parseRegisteredClients(
+        JSON.stringify([
+          {
+            clientId: "https://tool.invalid/client.json",
+            family,
+            label,
+            callbackPolicy: "hosted-https",
+            redirectUris: ["https://callback.tool.invalid/oauth/return"],
+          },
+        ]),
+        { allowHosted: true },
+      ).values(),
+    ][0];
   const live = {
     interactionUid: "abc123_-XYZ",
     oauthClientId: "artvenn-claude-01",
     resource: "https://resource.invalid/api/mcp",
-    capabilityScopes: ["artvenn:read"],
+    capabilityScopes: ["artvenn:admin"],
     protocolScopes: ["offline_access"],
-    preset: "read-only" as const,
-    servedPreset: "read-only" as const,
-    registered: undefined,
+    preset: "operator",
+    registered: listed("claude", "Claude"),
     expiresAt: new Date("2026-09-20T12:05:00Z").toISOString(),
     environment: "development",
     now: new Date("2026-09-20T12:00:00Z"),
   };
 
-  describe("the milestone is read-only, and says so rather than narrowing", () => {
-    it("refuses management instead of quietly dropping it", () => {
-      // The direction matters. Narrowing would hand back a working token
-      // having ignored what was asked for: the caller would believe it had
-      // management and find out by being denied later, and the Owner would
-      // have approved a screen that never mentioned it.
-      expect(() =>
-        admitReadOnlyCapabilities(["artvenn:read", "artvenn:manage"]),
-      ).toThrow(ConsentError);
-      expect(() => admitReadOnlyCapabilities(["artvenn:manage"])).toThrow(
-        ConsentError,
-      );
-    });
-
-    it("refuses an unknown capability and an empty request", () => {
-      expect(() => admitReadOnlyCapabilities(["artvenn:everything"])).toThrow(
-        ConsentError,
-      );
-      expect(() => admitReadOnlyCapabilities([])).toThrow(ConsentError);
-      // `offline_access` grants no business authority, so a request carrying
-      // only it has asked for nothing.
-      expect(() => admitReadOnlyCapabilities(["offline_access"])).toThrow(
-        ConsentError,
-      );
+  // `operator` is the one preset (amendment 2026-11-29); the database still
+  // accepts the retired ones in rows written before it.
+  describe("operator is the one preset, and a request says so rather than narrowing", () => {
+    it("refuses a retired preset's row, whatever its scopes", () => {
+      for (const [preset, capabilityScopes] of [
+        ["read-only", ["artvenn:read"]],
+        ["management", ["artvenn:read", "artvenn:manage"]],
+        ["read-only", ["artvenn:admin"]],
+      ] as const)
+        expect(() =>
+          describeConsent({
+            ...live,
+            preset,
+            capabilityScopes: [...capabilityScopes],
+          }),
+        ).toThrow(
+          expect.objectContaining({ code: "PRESET_NOT_AVAILABLE" }) as Error,
+        );
     });
 
     it("keeps one canonical spelling of what was consented to", () => {
       expect(
-        admitReadOnlyCapabilities([
-          "offline_access",
-          "artvenn:read",
-          "artvenn:read",
-        ]),
-      ).toEqual(["artvenn:read"]);
-    });
-
-    it("refuses a management preset even when the scopes look read-only", () => {
-      expect(() =>
-        describeConsent({ ...live, preset: "management" as never }),
-      ).toThrow(ConsentError);
+        describeConsent({
+          ...live,
+          capabilityScopes: ["artvenn:admin", "artvenn:admin"],
+        }).capabilities,
+      ).toEqual(["artvenn:admin"]);
     });
   });
 
@@ -92,36 +92,23 @@ describe("consent rules", () => {
         client: "artvenn-claude-01",
         resource: "https://resource.invalid/api/mcp",
         environment: "development",
-        capabilities: ["artvenn:read"],
+        capabilities: ["artvenn:admin"],
         protocol: ["offline_access"],
-        preset: "read-only",
+        preset: "operator",
         expiresAt: "2026-09-20T12:05:00.000Z",
+        tool: {
+          label: "Claude",
+          vendor: "Anthropic",
+          callbackHosts: ["callback.tool.invalid"],
+          local: false,
+        },
       });
     });
 
-    describe("under operator, in the person's words and from the closed list", () => {
-      const listed = (family: string, label: string) =>
-        [
-          ...parseRegisteredClients(
-            JSON.stringify([
-              {
-                clientId: "https://tool.invalid/client.json",
-                family,
-                label,
-                callbackPolicy: "hosted-https",
-                redirectUris: ["https://callback.tool.invalid/oauth/return"],
-              },
-            ]),
-            { allowHosted: true },
-          ).values(),
-        ][0];
+    describe("in the person's words and from the closed list", () => {
       const operator = {
         ...live,
         oauthClientId: "https://tool.invalid/client.json",
-        capabilityScopes: ["artvenn:admin"],
-        preset: "operator" as const,
-        servedPreset: "operator" as const,
-        registered: listed("claude", "Claude"),
       };
 
       it("names the tool, its vendor and the callback host", () => {
@@ -219,24 +206,6 @@ describe("consent rules", () => {
         );
       });
 
-      it("refuses a row of a preset this deployment does not serve, either way", () => {
-        for (const [preset, servedPreset, capabilityScopes] of [
-          ["operator", "read-only", ["artvenn:admin"]],
-          ["read-only", "operator", ["artvenn:read"]],
-          ["management", "management", ["artvenn:read", "artvenn:manage"]],
-        ] as const)
-          expect(() =>
-            describeConsent({
-              ...operator,
-              preset,
-              servedPreset,
-              capabilityScopes,
-            }),
-          ).toThrow(
-            expect.objectContaining({ code: "PRESET_NOT_AVAILABLE" }) as Error,
-          );
-      });
-
       it("refuses any scope but its own, rather than narrowing", () => {
         for (const [capabilityScopes, code] of [
           [["artvenn:read"], "SCOPE_NOT_AVAILABLE"],
@@ -251,10 +220,6 @@ describe("consent rules", () => {
             }),
           ).toThrow(expect.objectContaining({ code }) as Error);
       });
-    });
-
-    it("gives a read-only display no tool, so its page reads as it always has", () => {
-      expect(describeConsent(live)).not.toHaveProperty("tool");
     });
 
     it("refuses an interaction that is already dead, rather than showing it as live", () => {

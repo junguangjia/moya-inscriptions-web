@@ -1,3 +1,4 @@
+import { fixtureQueuePage } from "./support/discover-queue";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
@@ -74,7 +75,10 @@ async function fixture(
       "/api/community/",
       "",
     );
-    if (route.request().method() !== "GET") {
+    if (
+      route.request().method() !== "GET" &&
+      !(route.request().method() === "POST" && path === "discover/queue")
+    ) {
       sends.push(path);
       return route.fulfill({ status: 400, json: { error: {} } });
     }
@@ -109,26 +113,32 @@ async function fixture(
       return route.fulfill({
         json: { items: [work], total: 1, page: 1, pageSize: 12 },
       });
-    if (path === "discover")
+    if (path === "discover" || path === "discover/queue") {
+      const items = [
+        {
+          target: { type: "work", id: workId },
+          title: "私信导航测试作品",
+          excerpt: "从作品详情打开作者主页，再发起私信。",
+          aliases: [],
+          kind: null,
+          authorId: participant.id,
+          firstPublishedAt: "2026-10-10T00:00:00.000Z",
+          media: null,
+        },
+      ];
+      if (path === "discover/queue")
+        return route.fulfill({
+          json: fixtureQueuePage(items, route.request().postDataJSON()),
+        });
       return route.fulfill({
         json: {
-          items: [
-            {
-              target: { type: "work", id: workId },
-              title: "私信导航测试作品",
-              excerpt: "从作品详情打开作者主页，再发起私信。",
-              aliases: [],
-              kind: null,
-              authorId: participant.id,
-              firstPublishedAt: "2026-10-10T00:00:00.000Z",
-              media: null,
-            },
-          ],
+          items,
           sequence: "11111111-1111-4111-8111-111111111111",
           nextAfter: 1,
           hasMore: false,
         },
       });
+    }
     if (path === "messages/unread")
       return route.fulfill({ json: { unreadConversations: 0 } });
     if (path === `messages/with/${participant.id}`) {

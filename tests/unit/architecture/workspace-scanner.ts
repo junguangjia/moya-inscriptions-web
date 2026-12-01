@@ -1025,6 +1025,11 @@ const isForbiddenServerReference = (specifier: string): boolean => {
 };
 
 const allowedClientContractTypes = new Set([
+  // Public personal Discover request and response types (Issue #445).
+  "DiscoverInterestOptions",
+  "DiscoverInterests",
+  "DiscoverQueuePage",
+  "DiscoverQueueRequest",
   // #358 canonical static image references, not provider/storage details.
   "CommentImage",
   "CommentImageInput",
@@ -1280,20 +1285,19 @@ export const isAuthorizedCmsServerFile = (
     // Backend operator client; the browser modules are listed with the
     // type-only exceptions below.
     /^src\/community\/(?:View|DashboardCard)\.tsx$/.test(relative) ||
-    /^src\/community\/(?:backend|endpoints|agent-operations)\.ts$/.test(
-      relative,
-    ) ||
-    // Agent Administration V1: the MCP tool adapter is a server module.
-    relative === "src/agent-admin/mcp-tools.ts" ||
+    /^src\/community\/(?:backend|endpoints)\.ts$/.test(relative) ||
     // admin-mcp-completion-v1: the server-side MCP path, named one by one like
     // the connection boundary below.
     /^src\/admin-mcp\/(?:actions-for|audit|budget|capabilities|dispatch|door|envelope|guard|index|locate|locate-reference|native|record-views|records|refusal|registry|settlement|surfaces|text-window)\.ts$/.test(
       relative,
     ) ||
-    /^src\/admin-mcp\/ops\/(?:cms|cms-writes|community|community-reads|community-writes|define|editorial|list|list-sources|locks|patch-text|saves|scripts)\.ts$/.test(
+    /^src\/admin-mcp\/ops\/(?:cms|cms-writes|community|community-reads|community-writes|define|editorial|list|list-sources|locks|patch-text|saves|scripts|target)\.ts$/.test(
       relative,
     ) ||
-    /^src\/admin-mcp\/tools\/(?:actions|analytics|execute|find|get|get-community|get-window|index|job|read|view-media|whoami)\.ts$/.test(
+    /^src\/admin-mcp\/runs\/(?:answer|executor|hash|keys|ledger|ops|preview|sources|state)\.ts$/.test(
+      relative,
+    ) ||
+    /^src\/admin-mcp\/tools\/(?:actions|analytics|examples|execute|execute-irreversible|find|get|get-community|get-window|index|job|preview|read|view-media|whoami)\.ts$/.test(
       relative,
     ) ||
     /^src\/admin-mcp\/analytics\/(?:cache|service|umami-guard)\.ts$/.test(
@@ -1354,7 +1358,6 @@ const isOwnerWorkflowTypes = (
         "src/community/users-client.tsx",
         "src/community/settings-client.tsx",
         "src/community/history-client.tsx",
-        "src/community/agent-operations-client.tsx",
         // content-community-completion-v1: Threads and DM moderation views.
         "src/community/threads-client.tsx",
         "src/community/dm-moderation-client.tsx",

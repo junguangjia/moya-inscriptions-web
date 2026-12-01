@@ -28,8 +28,7 @@ const ISSUER = "https://auth.artvenn.invalid";
 const RESOURCE = "https://admin.artvenn.invalid/api/mcp";
 const ENVIRONMENT = "development";
 const CLIENT_ID = "artvenn-claude-desktop-01";
-const READ_ONLY_SCOPES = ["artvenn:read"];
-const MANAGEMENT_SCOPES = ["artvenn:manage", "artvenn:read"];
+const OPERATOR_SCOPES = ["artvenn:admin"];
 const AT = "2026-09-18T01:00:00Z";
 
 const expected = {
@@ -55,10 +54,7 @@ const asRecord = (connection: AgentConnection): ConnectionRecord => ({
     issuer: ISSUER,
     resource: RESOURCE,
     presetAtConsent: connection.preset,
-    capabilityScopes:
-      connection.preset === "management"
-        ? ["artvenn:manage", "artvenn:read"]
-        : ["artvenn:read"],
+    capabilityScopes: OPERATOR_SCOPES,
     consentedAt: connection.consentedAt ?? AT,
   },
 });
@@ -76,12 +72,11 @@ const fresh = () =>
 const consent = (
   over: Partial<{
     humanAccountId: string;
-    preset: AgentConnection["preset"];
     at: string;
   }> = {},
 ) => ({
   humanAccountId: over.humanAccountId ?? "user-owner",
-  preset: over.preset ?? ("read-only" as const),
+  preset: "operator" as const,
   at: over.at ?? AT,
 });
 
@@ -92,25 +87,17 @@ const tokenFor = (connection: AgentConnection): VerifiedGrant => ({
   clientId: connection.oauthClientId,
   resource: RESOURCE,
   issuer: ISSUER,
-  scopes:
-    connection.preset === "management" ? MANAGEMENT_SCOPES : READ_ONLY_SCOPES,
+  scopes: OPERATOR_SCOPES,
   generation: connection.generation,
   expiresAt: "2099-01-01T00:00:00Z",
 });
 
 describe("opening and consenting", () => {
-  it("opens powerless: awaiting consent, read-only, and unable to mint anything", () => {
+  it("opens powerless: awaiting consent, at the one preset, and unable to mint anything", () => {
     const connection = fresh();
     expect(connection.status).toBe("awaiting-consent");
-    expect(connection.preset).toBe("read-only");
+    expect(connection.preset).toBe("operator");
     expect(connection.generation).toBe(0);
-  });
-
-  it("defaults to read-only rather than acquiring management by omission", () => {
-    expect(fresh().preset).toBe("read-only");
-    expect(openConnection({ ...fresh(), preset: "management" }).preset).toBe(
-      "management",
-    );
   });
 
   it("refuses consent from somebody other than the bound human instead of re-pointing the connection", () => {
@@ -127,21 +114,45 @@ describe("opening and consenting", () => {
   });
 });
 
-describe("raising permission is a new consent, not an edit", () => {
-  it("bumps the generation so tokens minted under the narrower preset stop working", () => {
-    const readOnly = authorizeConnection(fresh(), consent());
-    const narrowToken = tokenFor(readOnly);
-    const managed = reconsentConnection(
-      readOnly,
-      consent({ preset: "management" }),
-    );
-    expect(managed.preset).toBe("management");
-    expect(managed.generation).toBeGreaterThan(readOnly.generation);
-    // The live session does not silently widen; it stops.
-    expect(() => admitGrant(narrowToken, asRecord(managed), expected)).toThrow(
+describe("a fresh consent is a new consent, not an edit", () => {
+  it("bumps the generation so tokens minted before it stop working", () => {
+    const first = authorizeConnection(fresh(), consent());
+    const earlierToken = tokenFor(first);
+    const again = reconsentConnection(first, consent());
+    expect(again.generation).toBeGreaterThan(first.generation);
+    // The live session does not carry over; it stops.
+    expect(() => admitGrant(earlierToken, asRecord(again), expected)).toThrow(
       "CONNECTION_GENERATION_STALE",
     );
   });
+});
+
+describe("a preset the 2026-11-29 amendment retired", () => {
+  // The database still accepts `read-only` and `management` in rows written before
+  // the amendment, so admission names such a grant rather than looking it up. The
+  // frozen grant decides: the connection's own column moves nothing.
+  it.each(["read-only", "management"] as const)(
+    "refuses a %s grant by name, and ignores the same value on the connection",
+    (retired) => {
+      const authorized = authorizeConnection(fresh(), consent());
+      const token = tokenFor(authorized);
+      const record = asRecord(authorized);
+      expect(
+        admitGrant(
+          token,
+          { ...record, connection: { ...authorized, preset: retired } },
+          expected,
+        ).connection.id,
+      ).toBe("conn-1");
+      expect(() =>
+        admitGrant(
+          token,
+          { ...record, grant: { ...record.grant!, presetAtConsent: retired } },
+          expected,
+        ),
+      ).toThrow("CONNECTION_PRESET_RETIRED");
+    },
+  );
 });
 
 describe("disconnect", () => {
@@ -253,18 +264,6 @@ describe("reconnect is a fresh consent, not a restoration", () => {
     expect(() => authorizeConnection(revoked, consent())).toThrow(
       "CONNECTION_REVOKED",
     );
-  });
-
-  it("does not restore the previous preset by itself: the new consent decides", () => {
-    const managed = authorizeConnection(
-      fresh(),
-      consent({ preset: "management" }),
-    );
-    const reconnected = reconnectConnection(
-      revokeConnection(managed, AT),
-      consent({ preset: "read-only" }),
-    );
-    expect(reconnected.preset).toBe("read-only");
   });
 });
 

@@ -46,7 +46,6 @@ import {
 import {
   createWrapperStore,
   selectOwnArticleThumbnail,
-  PostgresAgentAdministrationAdapter,
   PostgresArticleAuthoringAdapter,
   PostgresAiOperatorReader,
   PostgresCommunityContentOperatorAdapter,
@@ -978,7 +977,7 @@ export const prepareProductionBackend = async (
             new PostgresCommunityDiscoveryAdapter(communityPool, {
               catalogPool: pool,
             }),
-            ["browse", "collection", "card"],
+            ["browse", "collection", "card", "queuePage"],
             deliveryOptions,
           ),
           // Published editorial views through the public read role.
@@ -1017,13 +1016,6 @@ export const prepareProductionBackend = async (
             communityPool,
             { publication: { allowPublish, isPublic } },
           ),
-          ...(runtimeConfig.nodeEnv === "development"
-            ? {
-                agentAdministrationPort: new PostgresAgentAdministrationAdapter(
-                  communityPool,
-                ),
-              }
-            : {}),
           ...(publishing
             ? {
                 publishingMediaStore: publishing.store,

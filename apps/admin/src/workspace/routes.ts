@@ -104,12 +104,6 @@ export const workspaces = [
         href: "/admin/community-moderation/publishing-jobs",
       },
       {
-        label: "AI 操作",
-        href: "/admin/community-moderation/agent-operations",
-        developmentOnly: true,
-        ownerOnly: true,
-      },
-      {
         label: "AI 连接",
         href: "/admin/agent-connections",
         // Development as ever, and Production once the login door is on.
@@ -174,9 +168,7 @@ export const workspacePages = (
   workspace.pages.filter(
     (page) =>
       !(reviewer && "ownerOnly" in page) &&
-      ("connectionsSurface" in page
-        ? development || connections
-        : !("developmentOnly" in page) || development),
+      (!("connectionsSurface" in page) || development || connections),
   );
 
 export function currentWorkspace(

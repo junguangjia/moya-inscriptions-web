@@ -152,7 +152,6 @@ describe("native editorial form presentation", () => {
     // add the reviewer read rule (Issue #441).
     expect(paths(Users.fields)).toEqual([
       "role",
-      "agentPrincipal",
       "scopeCatalogIds",
       "email",
       "enableAPIKey",

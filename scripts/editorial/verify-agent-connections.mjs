@@ -39,38 +39,19 @@ import {
  * the retained Development database, another task's container, or the shared
  * browser runner's configuration.
  *
- * It runs one profile at a time. Unset, the read-only one #141 measured. With
- * AGENT_AUTHORIZATION_PROFILE=operator, the login door (Issue #355): a real issuer,
- * a real consent in two browser engines, and the official SDK to a tool call on the
- * door, with every tool on the closed list under its real client id.
+ * It runs the login door (Issue #355): a real issuer, a real consent in two browser
+ * engines, and the official SDK to a tool call on the door, with every tool on the
+ * closed list under its real client id. The `read-only` profile #141 measured, with
+ * its business read through the plugin's `artvenn_*` tools and its callback-policy
+ * child, was retired with that preset by the 2026-11-29 Admin MCP consolidation
+ * amendment; `agent-operator-flow-cases.ts` drives each listed client's callbacks
+ * against the real provider.
  */
-
-const OPERATOR = process.env.AGENT_AUTHORIZATION_PROFILE === "operator";
 
 /** Cold `next dev` compiles on demand; bounded by the session regardless. */
 const ADMIN_START_MS = 120_000;
 const AUTH_START_MS = 20_000;
 const BACKEND_START_MS = 20_000;
-
-const expectedStages = [
-  "landing-is-unauthenticated",
-  "owner-continues-same-origin",
-  "review-shows-the-request",
-  "consent-approved",
-  "token-issued",
-  "mcp-initialize",
-  "mcp-tools-list-is-read-only",
-  // The three business-read stages. The list is compared EXACTLY, so a run
-  // that skipped one -- or that reordered the revocation around it -- fails
-  // here rather than reporting a shorter success.
-  "backend-read-returns-the-seeded-record",
-  "mcp-forbidden-tool-denied",
-  "revoked-token-denied",
-  "backend-read-denied-after-disconnect",
-  "reconnect-issues-new-access",
-  "old-token-still-denied",
-  "backend-read-restored-by-fresh-consent",
-];
 
 /**
  * The restart check is the ORCHESTRATOR's, not the browser's: only the
@@ -318,7 +299,7 @@ async function main() {
     budget.sessionBudgetMs,
   );
   console.log(
-    `Agent connections ${OPERATOR ? "operator" : "read-only"} profile ${budget.profile}: ceiling ${budget.ceilingMs}ms (${budget.ceilingSource}); session ${budget.sessionBudgetMs}ms`,
+    `Agent connections login door ${budget.profile}: ceiling ${budget.ceilingMs}ms (${budget.ceilingSource}); session ${budget.sessionBudgetMs}ms`,
   );
   let created = false;
   let control;
@@ -513,12 +494,6 @@ async function main() {
     );
     console.log("Agent connections bootstrap: PASS");
 
-    // The fixture the acceptance read asks for, by an exact handle nothing
-    // else uses. Seeded through the same synthetic account path the community
-    // suites use, in the harness's own database.
-    const seededHandle = `acc-${randomBytes(6).toString("hex")}`;
-    const seededUserId = `user-${randomBytes(16).toString("hex")}`;
-    const seededDisplayName = `Acceptance ${seededHandle}`;
     const operatorToken = randomBytes(32).toString("hex");
 
     const distDir = `.next-acceptance-${randomBytes(4).toString("hex")}`;
@@ -534,10 +509,8 @@ async function main() {
       adminPort,
       redirectPort,
       backendPort,
-      hostRedirectPort,
       genericRedirectPort,
     ] = await Promise.all([
-      freePort(),
       freePort(),
       freePort(),
       freePort(),
@@ -557,18 +530,8 @@ async function main() {
     // Loopback only, and its own port. The Admin reaches the Backend over
     // this and nothing else reaches it at all.
     const backendOrigin = `http://127.0.0.1:${backendPort}`;
-    const clientId = "artvenn-acceptance-client";
-    // A client whose family is in NONE of the three onboarding presets, and
-    // whose registration required no code change to exist. This is what the
-    // generic-SDK stage authorizes as, so "any authorized client" is a thing
-    // the acceptance actually does rather than a sentence in a document.
-    const genericClientId = "artvenn-acceptance-generic";
+    // The generic SDK client's own loopback callback.
     const genericRedirectUri = `http://127.0.0.1:${genericRedirectPort}/callback`;
-    // And one registered under the permissive callback policy, so the policy
-    // is exercised against the real provider rather than only against the
-    // registry parser.
-    const hostClientId = "artvenn-acceptance-hostname";
-    const hostRedirectUri = `http://localhost:${hostRedirectPort}/callback`;
     // The closed list as the record's section 22 has it, under the real client ids,
     // because a family off the consent page's map stops at its first refusal. Nothing
     // reaches a vendor: the provider never fetches one, and the browser side answers
@@ -620,27 +583,6 @@ async function main() {
         ],
       },
     ]);
-    const clients = JSON.stringify([
-      {
-        clientId,
-        family: "claude",
-        label: "Acceptance client",
-        redirectUris: [redirectUri],
-      },
-      {
-        clientId: genericClientId,
-        family: "acme-agent",
-        label: "ACME agent",
-        redirectUris: [genericRedirectUri],
-      },
-      {
-        clientId: hostClientId,
-        family: "cursor",
-        label: "Hostname callback client",
-        callbackPolicy: "loopback-host",
-        redirectUris: [hostRedirectUri],
-      },
-    ]);
     // Task-private synthetic keys, generated per run, never printed and never
     // written anywhere but this session's own environment.
     const keys = {
@@ -649,36 +591,6 @@ async function main() {
       AGENT_CONNECTION_WRAPPER_INDEX_KEY: randomBytes(32).toString("base64"),
       AGENT_CONNECTION_WRAPPER_SEAL_KEY: randomBytes(32).toString("base64"),
     };
-    // Seeding, all of it through this harness's own database and the
-    // supported adapters, before any service starts.
-    const seedPool = createPostgresPool(
-      parsePostgresConfig({ DATABASE_URL: target.href }),
-    );
-    try {
-      // One synthetic public user, by an exact handle nothing else uses.
-      await seedPool.query(
-        `INSERT INTO community.public_users (id, handle, display_name, status)
-         VALUES ($1,$2,$3,'active')`,
-        [seededUserId, seededHandle, seededDisplayName],
-      );
-      // NOTHING ELSE IS SEEDED, and the absence is the test.
-      //
-      // This block used to write the machine principal through the database
-      // owner and pre-create the connection row carrying its label, because
-      // consent registered no principal and a connection it created would
-      // have been refused by the Backend on every tool. That made the harness
-      // pass over a product that could not onboard anybody: the only working
-      // first connection was one a developer had built by hand.
-      //
-      // Consent now provisions the principal itself, so the harness creates
-      // NO principal and NO connection. What the acceptance exercises is the
-      // real first-connection path — `resolveConnection` opens the row,
-      // `decideConsent` provisions its identity, and the Backend authorizes
-      // against a registry row nobody seeded.
-    } finally {
-      await closePostgresPool(seedPool);
-    }
-
     const shared = {
       ...session.env,
       ...keys,
@@ -692,29 +604,19 @@ async function main() {
       AGENT_AUTHORIZATION_RESOURCE: resource,
       AGENT_AUTHORIZATION_CONSENT_URL: adminOrigin,
       AGENT_AUTHORIZATION_PORT: String(authPort),
-      AGENT_AUTHORIZATION_CLIENTS: OPERATOR ? operatorClients : clients,
-      // Under `operator` the Admin compares these two names, because a connection row
-      // carries one and the issuer reads it when a token refreshes. The read-only
-      // profile keeps the two names it has always run with.
-      AGENT_AUTHORIZATION_ENVIRONMENT: OPERATOR
-        ? session.env.CMS_ENVIRONMENT
-        : "development",
-      ...(OPERATOR
-        ? {
-            AGENT_AUTHORIZATION_PROFILE: "operator",
-            AGENT_AUTHORIZATION_COOKIE_KEY:
-              randomBytes(32).toString("base64url"),
-          }
-        : {}),
+      AGENT_AUTHORIZATION_CLIENTS: operatorClients,
+      // The Admin compares these two names, because a connection row carries one
+      // and the issuer reads it when a token refreshes.
+      AGENT_AUTHORIZATION_ENVIRONMENT: session.env.CMS_ENVIRONMENT,
+      // `operator` is the one profile, so the issuer's default is what runs here.
+      AGENT_AUTHORIZATION_COOKIE_KEY: randomBytes(32).toString("base64url"),
       // Each service authenticates as its OWN role, so the grant plan is the
       // thing under test rather than a paragraph about one.
       AGENT_AUTHORIZATION_DATABASE_URL: asRole("provider_role"),
       AGENT_CONSENT_DATABASE_URL: asRole("consent_role"),
       AGENT_RESOURCE_DATABASE_URL: asRole("resource_role"),
-      // The loopback operator channel the Admin's MCP tools forward over.
-      // Without these the tools answer OPERATOR_NOT_CONFIGURED and the
-      // acceptance read cannot happen, which is exactly the state this
-      // milestone's earlier `backendToolRead: NOT_RUN` recorded.
+      // The loopback operator channel the Admin's community operations forward
+      // over, so the Admin runs here as it does with its Backend beside it.
       COMMUNITY_OPERATOR_BASE_URL: backendOrigin,
       COMMUNITY_OPERATOR_TOKEN: operatorToken,
     };
@@ -795,11 +697,7 @@ async function main() {
         AGENT_ACCEPTANCE_ADMIN_ORIGIN: adminOrigin,
         AGENT_ACCEPTANCE_ISSUER: issuer,
         AGENT_ACCEPTANCE_RESOURCE: resource,
-        AGENT_ACCEPTANCE_CLIENT_ID: clientId,
         AGENT_ACCEPTANCE_REDIRECT_URI: redirectUri,
-        AGENT_ACCEPTANCE_SEEDED_HANDLE: seededHandle,
-        AGENT_ACCEPTANCE_SEEDED_USER_ID: seededUserId,
-        AGENT_ACCEPTANCE_SEEDED_DISPLAY_NAME: seededDisplayName,
         // The one thing the login door's sequence reads that no page shows: whether
         // a ticket was armed. As the owner, on this harness's own database.
         AGENT_ACCEPTANCE_DATABASE_URL: target.href,
@@ -829,21 +727,14 @@ async function main() {
           stage: /^[a-z][a-z-]{0,95}$/.test(summary?.stage ?? "")
             ? summary.stage
             : "unrecognized-browser-result",
-          completed: (OPERATOR ? operatorBrowserStages : expectedStages).filter(
-            (stage) => summary?.completed?.includes(stage),
+          completed: operatorBrowserStages.filter((stage) =>
+            summary?.completed?.includes(stage),
           ),
           // A bare refusal code names a rule, never a value.
           refusalCode: /^[A-Z][A-Z0-9_]{2,63}$/.test(summary?.refusalCode ?? "")
             ? summary.refusalCode
             : undefined,
-          // One of two fixed words. Without it a failing run says which stage
-          // stopped but not whether the business read ever happened, which is
-          // the single fact this milestone is judged on.
-          backendToolRead:
-            summary?.backendToolRead === "VERIFIED" ? "VERIFIED" : "NOT_RUN",
-          ...(OPERATOR
-            ? { consentClicks: consentClicksOf(summary?.consentClicks) }
-            : {}),
+          consentClicks: consentClicksOf(summary?.consentClicks),
         }),
       );
       throw new Error("AGENT_CONNECTIONS_CHECK_FAILED");
@@ -851,68 +742,9 @@ async function main() {
     if (
       !Array.isArray(summary.completed) ||
       JSON.stringify(summary.completed) !==
-        JSON.stringify(OPERATOR ? operatorBrowserStages : expectedStages)
+        JSON.stringify(operatorBrowserStages)
     )
       throw new Error("AGENT_CONNECTIONS_RESULT_INCOMPLETE");
-    // The acceptance gate for this milestone, checked BEFORE the restart work
-    // so no later success can stand in for it. A missing Backend, a skipped
-    // positive read or a setup refusal all arrive here as something other
-    // than VERIFIED, and all of them fail — the earlier authentication stages
-    // passing is exactly the situation this refuses to accept as evidence.
-    if (!OPERATOR && summary.backendToolRead !== "VERIFIED")
-      throw new Error("BACKEND_TOOL_READ_NOT_VERIFIED");
-    session.assertActive();
-
-    // What the REAL provider does with a callback, against the policy this
-    // repository records. A separate child because it drives the
-    // authorization service directly and completes no flow — the registry's
-    // unit tests decide what may be REGISTERED, and only this can say what
-    // the provider will REDEEM. Its clients are the read-only profile's;
-    // `agent-operator-flow-cases.ts` runs each listed client against the provider.
-    if (!OPERATOR) {
-      const policy = session.start(
-        ["tests/cms/agent-connections-callback-policy.mjs"],
-        root,
-        {
-          ...shared,
-          AGENT_ACCEPTANCE_ISSUER: issuer,
-          AGENT_ACCEPTANCE_RESOURCE: resource,
-          AGENT_ACCEPTANCE_CLIENT_ID: clientId,
-          AGENT_ACCEPTANCE_REDIRECT_URI: redirectUri,
-          AGENT_ACCEPTANCE_HOST_CLIENT_ID: hostClientId,
-          AGENT_ACCEPTANCE_HOST_REDIRECT: hostRedirectUri,
-        },
-      );
-      const policyCode = await policy.closed;
-      const policyResult = policy
-        .output()
-        .trim()
-        .split("\n")
-        .map((line) => {
-          try {
-            return JSON.parse(line);
-          } catch {
-            return null;
-          }
-        })
-        .filter((item) => item && typeof item.ok === "boolean")
-        .at(-1);
-      if (policyCode !== 0 || policyResult?.ok !== true) {
-        console.log(
-          JSON.stringify({
-            syntheticAgentConnections: "FAIL",
-            check: "callback-policy",
-            stage: /^[a-z][a-z-]{0,95}$/.test(policyResult?.stage ?? "")
-              ? policyResult.stage
-              : "unrecognized-policy-result",
-          }),
-        );
-        throw new Error("CALLBACK_POLICY_CHECK_FAILED");
-      }
-      summary.completed.push(...(policyResult.completed ?? []));
-      session.assertActive();
-    }
-
     // An UNFAMILIAR client, using the official MCP SDK, told nothing but the
     // server URL and its own registration. The browser acceptance above
     // proves the product works; only this proves it is DISCOVERABLE, because
@@ -925,11 +757,7 @@ async function main() {
         AGENT_ACCEPTANCE_ADMIN_ORIGIN: adminOrigin,
         AGENT_ACCEPTANCE_RESOURCE: resource,
         AGENT_ACCEPTANCE_ISSUER: issuer,
-        AGENT_ACCEPTANCE_GENERIC_CLIENT_ID: genericClientId,
         AGENT_ACCEPTANCE_GENERIC_REDIRECT: genericRedirectUri,
-        AGENT_ACCEPTANCE_SEEDED_HANDLE: seededHandle,
-        AGENT_ACCEPTANCE_SEEDED_USER_ID: seededUserId,
-        AGENT_ACCEPTANCE_SEEDED_DISPLAY_NAME: seededDisplayName,
       },
     );
     const genericCode = await generic.closed;
@@ -954,17 +782,14 @@ async function main() {
           stage: /^[a-z][a-z-]{0,95}$/.test(genericResult?.stage ?? "")
             ? genericResult.stage
             : "unrecognized-generic-result",
-          ...(OPERATOR
-            ? { consentClicks: consentClicksOf(genericResult?.consentClicks) }
-            : {}),
+          consentClicks: consentClicksOf(genericResult?.consentClicks),
         }),
       );
       throw new Error("GENERIC_CLIENT_CHECK_FAILED");
     }
     if (
-      OPERATOR &&
       JSON.stringify(genericResult.completed) !==
-        JSON.stringify(operatorClientStages)
+      JSON.stringify(operatorClientStages)
     )
       throw new Error("GENERIC_CLIENT_RESULT_INCOMPLETE");
     summary.completed.push(...(genericResult.completed ?? []));
@@ -1031,48 +856,9 @@ async function main() {
         },
       });
     /**
-     * The restart's own business read. Answers whether the EXACT seeded
-     * record came back, never merely whether the endpoint replied: the MCP
-     * adapter answers a forbidden principal and an unreachable Backend alike
-     * with HTTP 200 and `{ok:false, code}`, so a status check here would have
-     * called a dead operator channel a surviving authorization.
+     * The restart's own question, on the door, where a connection's tools are
+     * native: whether the EXACT tool answered, never merely the transport.
      */
-    const readsSeededUser = async (token, sessionId) => {
-      const answer = await call(
-        token,
-        {
-          method: "tools/call",
-          params: {
-            name: "artvenn_users_find",
-            arguments: { handle: seededHandle, page: 1, pageSize: 20 },
-          },
-        },
-        sessionId,
-      );
-      if (
-        answer.status !== 200 ||
-        answer.payload.error !== undefined ||
-        answer.payload.result?.isError === true
-      )
-        return false;
-      const text = answer.payload.result?.content?.[0]?.text;
-      if (typeof text !== "string") return false;
-      let parsed;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        return false;
-      }
-      if (parsed?.ok !== true) return false;
-      const user = parsed.result?.items?.[0];
-      return (
-        parsed.result?.total === 1 &&
-        parsed.result?.resolution?.userId === seededUserId &&
-        user?.id === seededUserId &&
-        user?.handle === seededHandle
-      );
-    };
-    /** The same question on the door, where a connection's tools are native. */
     const answersOnTheDoor = async (token, sessionId) => {
       const answer = await call(
         token,
@@ -1087,7 +873,7 @@ async function main() {
         answer.payload.result?.structuredContent?.ok === true
       );
     };
-    const reads = OPERATOR ? answersOnTheDoor : readsSeededUser;
+    const reads = answersOnTheDoor;
 
     const live = await probe(tokens.live);
     if (live.status !== 200) throw new Error("RESTART_LOST_LIVE_ACCESS");
@@ -1184,12 +970,8 @@ async function main() {
       elapsedMs: session.elapsed(),
       ceilingMs: budget.ceilingMs,
       profile: budget.profile,
-      // Recorded so the evidence cannot be read as more than it is. A PASS
-      // can only ever print VERIFIED here now; the value stays in the summary
-      // because a reader should not have to know that to trust it.
-      backendToolRead: summary.backendToolRead ?? "NOT_RUN",
-      agentProfile: OPERATOR ? "operator" : "read-only",
-      ...(OPERATOR ? { consentClicks: summary.consentClicks } : {}),
+      agentProfile: "operator",
+      consentClicks: summary.consentClicks,
     }),
   );
 }

@@ -6,7 +6,7 @@
  */
 
 /** The slices of Issue #355 still to come. Each removes its own rows when it lands. */
-export type AdminMcpSlice = "S8" | "S9" | "S10" | "S11" | "S12" | "S13" | "S14";
+export type AdminMcpSlice = "S8" | "S10" | "S11" | "S12" | "S13" | "S14";
 
 export interface NotBuilt {
   readonly notBuilt: AdminMcpSlice;

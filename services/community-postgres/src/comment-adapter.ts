@@ -4,7 +4,6 @@ import {
   type StaffReportingDb,
 } from "./staff-moderation-reporting.js";
 import { PostgresDiscussionStore } from "./discussion-store.js";
-import { assertExecutionFence } from "./execution-fence.js";
 import {
   CommunityIdempotencyConflictError,
   CommunityReadTimedOutError,
@@ -31,16 +30,15 @@ import {
   insertReplySql,
   listEmbeddedRepliesSql,
   listModerationEventsSql,
-  listOperatorCommentsNewestSql,
-  listOperatorCommentsOldestSql,
+  listOperatorCommentsSql,
   listVisibleCommentsSql,
   listVisibleRepliesSql,
   readPublicationSettingSql,
   recentModerationEventsSql,
   selectHotCommentsSql,
-  toSearchPattern,
   writePublicationSettingSql,
 } from "./comment-queries.js";
+import { OPERATOR_SOURCES } from "./operator-filters.js";
 import {
   mapCommentRow,
   mapModerationEventRow,
@@ -317,19 +315,9 @@ export class PostgresCommunityCommentAdapter
         ];
       };
       // The replay comes first: returning a receipt creates no effect, so
-      // an executor that lost its lease must still be able to read back
-      // what it already committed rather than have it reported as a
-      // conflict.
+      // a repeated identical command reads back what it already committed.
       const replay = await stored();
       if (replay !== null) return replay;
-      // Only a NEW transition needs the right to execute, and it is
-      // checked inside this transaction, which holds the operation row
-      // until it ends. An executor that lost its lease while stalled
-      // cannot commit behind a cancellation's back, and a cancellation
-      // arriving mid-flight waits for this transaction rather than
-      // racing it.
-      if (receipt?.fence !== undefined)
-        await assertExecutionFence(run, receipt.fence);
       const staffDb: StaffReportingDb = {
         query: async <Row extends QueryResultRow>(
           sql: string,
@@ -405,23 +393,6 @@ export class PostgresCommunityCommentAdapter
     };
   }
 
-  async findCommandReceipt(
-    operatorLabel: string,
-    receipt: CommandReceipt,
-  ): Promise<ModeratedSubject | null> {
-    // A plain read of the exact key. The fingerprint decides whether the stored
-    // result belongs to this command: a different command under the same
-    // identity is not this one's result and is not reported as applied.
-    const rows = await this.query<{
-      fingerprint: string;
-      result: ModeratedSubject;
-    }>(findCommandReceiptSql, [operatorLabel, receipt.requestId]);
-    const row = rows[0];
-    if (row === undefined || row.fingerprint !== receipt.fingerprint)
-      return null;
-    return row.result;
-  }
-
   /**
    * The review listing and its status counts from one snapshot, so the tab
    * numbers always describe the page beside them. Search is a bounded
@@ -431,16 +402,8 @@ export class PostgresCommunityCommentAdapter
     query: OperatorCommentQueryInput,
     scope?: OperatorReadScope,
   ): Promise<OperatorCommentListing> {
-    const filters = [
-      query.moderation ?? null,
-      query.kind ?? null,
-      query.catalogId ?? null,
-      query.search === undefined ? null : toSearchPattern(query.search),
-      query.authorId ?? null,
-      query.from ?? null,
-      query.to ?? null,
-      scope?.withholdSelfOnly === true,
-    ];
+    const comments = OPERATOR_SOURCES.comments;
+    const filters = comments.values(query, scope);
     return this.scopedSnapshot(scope, async (run) => {
       const totals = await run<{ total: unknown } & QueryResultRow>(
         countOperatorCommentsSql,
@@ -448,11 +411,12 @@ export class PostgresCommunityCommentAdapter
       );
       const byState = await run<
         { moderation: unknown; total: unknown } & QueryResultRow
-      >(countOperatorCommentsByStateSql, [null, ...filters.slice(1)]);
+      >(
+        countOperatorCommentsByStateSql,
+        comments.values({ ...query, moderation: undefined }, scope),
+      );
       const rows = await run<OperatorCommentRow>(
-        query.order === "oldest"
-          ? listOperatorCommentsOldestSql
-          : listOperatorCommentsNewestSql,
+        listOperatorCommentsSql(query.order, filters),
         [...filters, query.pageSize, offset(query.page, query.pageSize)],
       );
       return {
@@ -514,16 +478,10 @@ export class PostgresCommunityCommentAdapter
     return this.scopedSnapshot(scope, async (run) => {
       const byState = await run<
         { moderation: unknown; total: unknown } & QueryResultRow
-      >(countOperatorCommentsByStateSql, [
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        withhold,
-      ]);
+      >(
+        countOperatorCommentsByStateSql,
+        OPERATOR_SOURCES.comments.values({}, scope),
+      );
       const byAction = await run<
         { action: unknown; total: unknown } & QueryResultRow
       >(countModerationActionsInRangeSql, [range.from, range.to, withhold]);

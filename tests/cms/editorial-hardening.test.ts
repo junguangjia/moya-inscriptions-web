@@ -3,7 +3,6 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { sql, type PostgresAdapter } from "@payloadcms/db-postgres";
 import {
   createLocalReq,
-  Forbidden,
   getPayload,
   handleEndpoints,
   NotFound,
@@ -31,17 +30,14 @@ import {
 } from "admin/editorial-content";
 import { selectedMediaSnapshot } from "admin/media-snapshot";
 
-import {
-  connectClient,
-  serveRoutes,
-  syntheticCatalogDraft,
-} from "./admin-mcp-wire.js";
+import { serveRoutes, syntheticCatalogDraft } from "./admin-mcp-wire.js";
 
 // Behavior Matrix rows "Failed COMMIT", "Lost answer or timeout", "Document open by
-// the Owner", "Approval duplicate, bulk edit of accounts or keys" and "Automation
-// key", and the hardening list in section 10 of
-// docs/development/admin-mcp-completion-v1.md. Protocol answers go over real
-// JSON-RPC with the official client, and REST over a real socket.
+// the Owner" and "Approval duplicate, bulk edit of accounts or keys", and the
+// hardening list in section 10 of docs/development/admin-mcp-completion-v1.md.
+// REST answers go over a real socket. The plugin's editorial_* MCP tools, which this
+// file also drove over JSON-RPC, were withdrawn by the 2026-11-29 Admin MCP
+// consolidation amendment; the native admin_* ops are tested in admin-mcp-*.
 
 if (process.env.CMS_ENVIRONMENT !== "synthetic")
   throw new Error("SYNTHETIC_CMS_TARGET_REQUIRED");
@@ -50,7 +46,6 @@ const run = randomUUID();
 const password = randomBytes(24).toString("hex");
 const SCOPE_NAMES = [
   "commit",
-  "commit-wire",
   "commit-rest",
   "commit-approve",
   "no-key-approve",
@@ -70,13 +65,11 @@ const SCOPE_NAMES = [
   "already",
   "superseded",
   "superseded-media",
-  "no-approval",
   "existing",
   "existing-source",
   "existing-source-other",
   "field-refusal",
   "duplicate",
-  "fields",
 ];
 const catalogId = (name: string) => `hardening-${name}-${run}`;
 const draftFor = (name: string) =>
@@ -96,8 +89,6 @@ let payload: Payload;
 let server: Awaited<ReturnType<typeof serveRoutes>>;
 let owner: TypedUser;
 let automation: TypedUser;
-let automationSecret: string;
-let automationKeyId: number;
 let ownerToken: string;
 let automationToken: string;
 
@@ -117,31 +108,6 @@ const receiptCount = async () =>
       .total,
   );
 
-const replyOf = (result: unknown) =>
-  JSON.parse(
-    (result as { content: { text: string }[] }).content[0]!.text,
-  ) as Record<string, unknown>;
-
-const withClient = async <T>(
-  work: (
-    call: (
-      name: string,
-      args: Record<string, unknown>,
-    ) => Promise<Record<string, unknown>>,
-  ) => Promise<T>,
-): Promise<T> => {
-  const { client } = await connectClient(server.endpoint, {
-    authorization: ["Bearer", automationSecret].join(" "),
-  });
-  try {
-    return await work(async (name, args) =>
-      replyOf(await client.callTool({ name, arguments: args })),
-    );
-  } finally {
-    await client.close();
-  }
-};
-
 const restPost = (
   route: string,
   body: unknown,
@@ -155,6 +121,18 @@ const restPost = (
 const jwtHeader = (token: string) => ({
   authorization: ["JWT", token].join(" "),
 });
+/** The automation account on an editorial REST route, as the batch client calls it. */
+const editorialRest = async (route: string, body: unknown) => {
+  const answer = await restPost(
+    `editorial/${route}`,
+    body,
+    jwtHeader(automationToken),
+  );
+  return {
+    status: answer.status,
+    body: (await answer.json()) as Record<string, unknown>,
+  };
+};
 
 /**
  * A real failed COMMIT: PostgreSQL runs a deferred constraint trigger at COMMIT,
@@ -297,26 +275,6 @@ beforeAll(async () => {
     "automation",
     SCOPE_NAMES.map(catalogId),
   );
-  automationSecret = randomBytes(32).toString("hex");
-  automationKeyId = (
-    await payload.create({
-      collection: "payload-mcp-api-keys",
-      overrideAccess: true,
-      data: {
-        user: automation.id,
-        label: "synthetic-hardening",
-        enableAPIKey: true,
-        apiKey: automationSecret,
-        "payload-mcp-tool": {
-          editorialQuery: true,
-          editorialRead: true,
-          editorialSaveDraft: true,
-          editorialPublishApproved: true,
-          editorialBatchResults: true,
-        },
-      } as never,
-    })
-  ).id;
   const login = async (name: string) => {
     const answer = await handleEndpoints({
       config,
@@ -378,30 +336,6 @@ describe.sequential("commit truth in withEditorialTransaction", () => {
     expect(await saveDraft(await reqFor(automation), command)).toMatchObject({
       id: Number(row!.id),
       replayed: true,
-    });
-  });
-
-  it("says so over JSON-RPC, with no success and no rejection, and audits it", async () => {
-    await withClient(async (call) => {
-      const args = {
-        idempotencyKey: `${run}:commit-wire`,
-        content: draftFor("commit-wire"),
-      };
-      const failed = await withCommitFailure(() =>
-        call("editorial_save_draft", args),
-      );
-      expect(failed).toEqual({ ok: false, code: "OUTCOME_UNKNOWN" });
-      expect(await catalogRows("commit-wire")).toEqual([]);
-      const [finish] = await rowsOf(
-        sql`SELECT ok, code FROM mcp_audit_events
-            WHERE key_id = ${automationKeyId} AND phase = 'finish'
-            ORDER BY id DESC LIMIT 1`,
-      );
-      expect(finish).toEqual({ ok: false, code: "OUTCOME_UNKNOWN" });
-      expect(await call("editorial_save_draft", args)).toMatchObject({
-        revision: 1,
-        replayed: false,
-      });
     });
   });
 
@@ -844,28 +778,29 @@ describe.sequential("a refusal the Owner can lift", () => {
       content: draftFor(name),
     };
     const before = await receiptCount();
-    await withClient(async (call) => {
-      expect(await call("editorial_save_draft", args)).toEqual({
+    expect(await editorialRest("save-draft", args)).toEqual({
+      status: 403,
+      body: {
         ok: false,
-        code: "CATALOG_OUT_OF_SCOPE",
-      });
-      expect(await receiptCount()).toBe(before);
-      await payload.update({
-        collection: "users",
-        id: automation.id,
-        overrideAccess: true,
-        data: { scopeCatalogIds: [...SCOPE_NAMES, name].map(catalogId) },
-      });
-      expect(await call("editorial_save_draft", args)).toMatchObject({
-        revision: 1,
-        replayed: false,
-      });
+        error: { code: "CATALOG_OUT_OF_SCOPE", fields: [] },
+      },
+    });
+    expect(await receiptCount()).toBe(before);
+    await payload.update({
+      collection: "users",
+      id: automation.id,
+      overrideAccess: true,
+      data: { scopeCatalogIds: [...SCOPE_NAMES, name].map(catalogId) },
+    });
+    expect(await editorialRest("save-draft", args)).toMatchObject({
+      status: 200,
+      body: { ok: true, result: { revision: 1, replayed: false } },
     });
   });
 });
 
 describe.sequential("a rejection that stands", () => {
-  it("keeps its receipt, and a replay of it is marked on Local, REST and JSON-RPC", async () => {
+  it("keeps its receipt, and a replay of it is marked on Local and REST", async () => {
     const created = await saveDraft(await reqFor(automation), {
       idempotencyKey: `${run}:durable:create`,
       content: draftFor("durable"),
@@ -898,31 +833,13 @@ describe.sequential("a rejection that stands", () => {
       ok: false,
       error: { code: "REVISION_CONFLICT", fields: [], replayed: true },
     });
-    await withClient(async (call) => {
-      const fresh = {
-        ...stale,
-        idempotencyKey: `${run}:durable:wire`,
-      };
-      expect(await call("editorial_save_draft", fresh)).toEqual({
-        ok: false,
-        code: "REVISION_CONFLICT",
-      });
-      expect(await call("editorial_save_draft", fresh)).toEqual({
-        ok: false,
-        code: "REVISION_CONFLICT",
-        replayed: true,
-      });
-    });
     // One receipt per key, however many times it was asked.
     expect(
       await rowsOf(
         sql`SELECT status, error_code FROM editorial_receipts
             WHERE error_code = 'REVISION_CONFLICT' AND actor_id = ${automation.id}`,
       ),
-    ).toEqual([
-      { status: "rejected", error_code: "REVISION_CONFLICT" },
-      { status: "rejected", error_code: "REVISION_CONFLICT" },
-    ]);
+    ).toEqual([{ status: "rejected", error_code: "REVISION_CONFLICT" }]);
   });
 
   it("answers IDENTITY_ALREADY_BOUND to a new-key create of a record that exists, and keeps that receipt", async () => {
@@ -932,33 +849,26 @@ describe.sequential("a rejection that stands", () => {
       content,
     });
     const before = await receiptCount();
-    await withClient(async (call) => {
-      const retry = { idempotencyKey: `${run}:existing:wire`, content };
-      expect(await call("editorial_save_draft", retry)).toEqual({
+    const retry = { idempotencyKey: `${run}:existing:rest`, content };
+    expect(await editorialRest("save-draft", retry)).toEqual({
+      status: 409,
+      body: {
         ok: false,
-        code: "IDENTITY_ALREADY_BOUND",
-      });
-      // The record cannot be hard-deleted, so this refusal stands for its key.
-      expect(await call("editorial_save_draft", retry)).toEqual({
-        ok: false,
-        code: "IDENTITY_ALREADY_BOUND",
-        replayed: true,
-      });
-    });
-    const rest = await restPost(
-      "editorial/save-draft",
-      { idempotencyKey: `${run}:existing:rest`, content },
-      jwtHeader(automationToken),
-    );
-    expect(rest.status).toBe(409);
-    expect(await rest.json()).toEqual({
-      ok: false,
-      error: {
-        code: "IDENTITY_ALREADY_BOUND",
-        fields: ["catalogId", "sourceId"],
+        error: {
+          code: "IDENTITY_ALREADY_BOUND",
+          fields: ["catalogId", "sourceId"],
+        },
       },
     });
-    expect(await receiptCount()).toBe(before + 2);
+    // The record cannot be hard-deleted, so this refusal stands for its key.
+    expect(await editorialRest("save-draft", retry)).toMatchObject({
+      status: 409,
+      body: {
+        ok: false,
+        error: { code: "IDENTITY_ALREADY_BOUND", replayed: true },
+      },
+    });
+    expect(await receiptCount()).toBe(before + 1);
     expect(await catalogRows("existing")).toEqual([{ id: saved.id }]);
   });
 
@@ -972,47 +882,49 @@ describe.sequential("a rejection that stands", () => {
     await rowsOf(
       sql`DELETE FROM editorial_identities WHERE identity_value = ${source}`,
     );
-    await withClient(async (call) => {
-      expect(
-        await call("editorial_save_draft", {
-          idempotencyKey: `${run}:existing-source:other`,
-          content: syntheticCatalogDraft(
-            catalogId("existing-source-other"),
-            source,
-          ),
-        }),
-      ).toEqual({ ok: false, code: "IDENTITY_ALREADY_BOUND" });
+    expect(
+      await editorialRest("save-draft", {
+        idempotencyKey: `${run}:existing-source:other`,
+        content: syntheticCatalogDraft(
+          catalogId("existing-source-other"),
+          source,
+        ),
+      }),
+    ).toMatchObject({
+      status: 409,
+      body: { ok: false, error: { code: "IDENTITY_ALREADY_BOUND" } },
     });
     expect(await catalogRows("existing-source-other")).toEqual([]);
   });
 
-  it("leaves a Payload refusal of any other field as CONTENT_INVALID, with no receipt", async () => {
+  // The plugin's editorial_* tools named this CONTENT_INVALID; REST, the transport
+  // left, names any failure that is not an EditorialError OPERATION_FAILED (errors.ts).
+  it("does not call a Payload refusal of any other field IDENTITY_ALREADY_BOUND, and keeps no receipt", async () => {
     const args = {
       idempotencyKey: `${run}:field-refusal`,
       content: draftFor("field-refusal"),
     };
     const before = await receiptCount();
-    await withClient(async (call) => {
-      const create = failingOnce(
-        "create",
-        "catalogs",
-        () =>
-          new ValidationError({
-            errors: [{ path: "title", message: "invalid" }],
-          }),
-      );
-      try {
-        expect(await call("editorial_save_draft", args)).toEqual({
-          ok: false,
-          code: "CONTENT_INVALID",
-        });
-      } finally {
-        create.mockRestore();
-      }
-      expect(await receiptCount()).toBe(before);
-      expect(await call("editorial_save_draft", args)).toMatchObject({
-        replayed: false,
+    const create = failingOnce(
+      "create",
+      "catalogs",
+      () =>
+        new ValidationError({
+          errors: [{ path: "title", message: "invalid" }],
+        }),
+    );
+    try {
+      expect(await editorialRest("save-draft", args)).toEqual({
+        status: 500,
+        body: { ok: false, error: { code: "OPERATION_FAILED", fields: [] } },
       });
+    } finally {
+      create.mockRestore();
+    }
+    expect(await receiptCount()).toBe(before);
+    expect(await editorialRest("save-draft", args)).toMatchObject({
+      status: 200,
+      body: { ok: true, result: { replayed: false } },
     });
   });
 
@@ -1060,7 +972,7 @@ describe.sequential("a rejection that stands", () => {
   });
 });
 
-describe.sequential("truthful codes on the plugin path", () => {
+describe.sequential("truthful codes on REST", () => {
   const lockAsOwner = (documentId: number) =>
     payload.create({
       collection: "payload-locked-documents",
@@ -1084,107 +996,56 @@ describe.sequential("truthful codes on the plugin path", () => {
     };
     const lock = await lockAsOwner(created.id);
     const before = await receiptCount();
-    await withClient(async (call) => {
-      expect(await call("editorial_save_draft", args)).toEqual({
-        ok: false,
-        code: "DOCUMENT_LOCKED",
-      });
-      const rest = await restPost(
-        "editorial/save-draft",
-        args,
-        jwtHeader(automationToken),
-      );
-      expect(rest.status).toBe(423);
-      expect(await rest.json()).toEqual({
-        ok: false,
-        error: { code: "DOCUMENT_LOCKED", fields: [] },
-      });
-      expect(await receiptCount()).toBe(before);
-      await payload.delete({
-        collection: "payload-locked-documents",
-        id: lock.id,
-        overrideAccess: true,
-      });
-      expect(await call("editorial_save_draft", args)).toMatchObject({
-        revision: created.revision + 1,
-        replayed: false,
-      });
+    expect(await editorialRest("save-draft", args)).toEqual({
+      status: 423,
+      body: { ok: false, error: { code: "DOCUMENT_LOCKED", fields: [] } },
+    });
+    expect(await receiptCount()).toBe(before);
+    await payload.delete({
+      collection: "payload-locked-documents",
+      id: lock.id,
+      overrideAccess: true,
+    });
+    expect(await editorialRest("save-draft", args)).toMatchObject({
+      status: 200,
+      body: {
+        ok: true,
+        result: { revision: created.revision + 1, replayed: false },
+      },
     });
   });
 
-  it("says the outcome is unknown for an unclassified failure, never REJECTED, on a read and on a write", async () => {
+  // REST names an unclassified failure OPERATION_FAILED (errors.ts); the plugin's
+  // editorial_* tools that said OUTCOME_UNKNOWN for it are gone (amendment 2026-11-29).
+  it("writes no receipt for an unclassified failure, so the same key still does the work", async () => {
     const created = await saveDraft(await reqFor(automation), {
       idempotencyKey: `${run}:unclassified:create`,
       content: draftFor("unclassified"),
     });
-    await withClient(async (call) => {
-      const find = failingOnce(
-        "find",
-        "catalogs",
-        () => new Error("synthetic failure"),
-      );
-      try {
-        expect(await call("editorial_query", { page: 1 })).toEqual({
-          ok: false,
-          code: "OUTCOME_UNKNOWN",
-        });
-      } finally {
-        find.mockRestore();
-      }
-      const args = {
-        id: created.id,
-        expectedRevision: created.revision,
-        idempotencyKey: `${run}:unclassified:edit`,
-        content: draftFor("unclassified"),
-      };
-      const update = failingOnce(
-        "update",
-        "catalogs",
-        () => new Error("synthetic failure"),
-      );
-      try {
-        expect(await call("editorial_save_draft", args)).toEqual({
-          ok: false,
-          code: "OUTCOME_UNKNOWN",
-        });
-      } finally {
-        update.mockRestore();
-      }
-      const [finish] = await rowsOf(
-        sql`SELECT ok, code FROM mcp_audit_events
-            WHERE key_id = ${automationKeyId} AND phase = 'finish'
-            ORDER BY id DESC LIMIT 1`,
-      );
-      expect(finish).toEqual({ ok: false, code: "OUTCOME_UNKNOWN" });
-      // No receipt pinned it, so the same key still does the work.
-      expect(await call("editorial_save_draft", args)).toMatchObject({
-        replayed: false,
+    const args = {
+      id: created.id,
+      expectedRevision: created.revision,
+      idempotencyKey: `${run}:unclassified:edit`,
+      content: draftFor("unclassified"),
+    };
+    const before = await receiptCount();
+    const update = failingOnce(
+      "update",
+      "catalogs",
+      () => new Error("synthetic failure"),
+    );
+    try {
+      expect(await editorialRest("save-draft", args)).toEqual({
+        status: 500,
+        body: { ok: false, error: { code: "OPERATION_FAILED", fields: [] } },
       });
-    });
-  });
-
-  it.each([
-    ["a missing record", () => new NotFound(), "RECORD_UNAVAILABLE"],
-    ["an access refusal", () => new Forbidden(), "FORBIDDEN"],
-    [
-      "a field refusal",
-      () =>
-        new ValidationError({
-          errors: [{ path: "title", message: "invalid" }],
-        }),
-      "CONTENT_INVALID",
-    ],
-  ])("names %s rather than calling it unknown", async (_label, error, code) => {
-    await withClient(async (call) => {
-      const find = failingOnce("find", "catalogs", error);
-      try {
-        expect(await call("editorial_query", { page: 1 })).toEqual({
-          ok: false,
-          code,
-        });
-      } finally {
-        find.mockRestore();
-      }
+    } finally {
+      update.mockRestore();
+    }
+    expect(await receiptCount()).toBe(before);
+    expect(await editorialRest("save-draft", args)).toMatchObject({
+      status: 200,
+      body: { ok: true, result: { replayed: false } },
     });
   });
 
@@ -1194,7 +1055,7 @@ describe.sequential("truthful codes on the plugin path", () => {
     ["a fraction", "12.5"],
     ["not a number", "abc"],
   ])(
-    "answers RECORD_UNAVAILABLE, and 404 on REST, for an id that cannot exist: %s",
+    "answers RECORD_UNAVAILABLE with 404 on REST, and keeps no receipt, for an id that cannot exist: %s",
     async (_label, id) => {
       const before = await receiptCount();
       const rest = await restPost(
@@ -1238,23 +1099,6 @@ describe.sequential("truthful codes on the plugin path", () => {
         ok: false,
         error: { code: "OPERATION_FAILED", fields: [] },
       });
-      await withClient(async (call) => {
-        expect(await call("editorial_read", { id })).toEqual({
-          ok: false,
-          code: "RECORD_UNAVAILABLE",
-        });
-        expect(await call("editorial_save_draft", save)).toEqual({
-          ok: false,
-          code: "RECORD_UNAVAILABLE",
-        });
-        expect(
-          await call("editorial_publish_approved", {
-            approvalId: id,
-            id: 1,
-            idempotencyKey: `${run}:impossible:${String(id)}`,
-          }),
-        ).toEqual({ ok: false, code: "RECORD_UNAVAILABLE" });
-      });
       expect(await receiptCount()).toBe(before);
     },
   );
@@ -1264,17 +1108,6 @@ describe.sequential("truthful codes on the plugin path", () => {
       Object.assign(new Error("synthetic failure"), {
         cause: { code: "57P01" },
       });
-    await withClient(async (call) => {
-      const read = failingOnce("findByID", "catalogs", failure);
-      try {
-        expect(await call("editorial_read", { id: 1 })).toEqual({
-          ok: false,
-          code: "OUTCOME_UNKNOWN",
-        });
-      } finally {
-        read.mockRestore();
-      }
-    });
     const read = failingOnce("findByID", "catalogs", failure);
     try {
       const rest = await restPost(
@@ -1286,22 +1119,6 @@ describe.sequential("truthful codes on the plugin path", () => {
     } finally {
       read.mockRestore();
     }
-  });
-
-  it("answers RECORD_UNAVAILABLE for an approval that does not exist", async () => {
-    const created = await saveDraft(await reqFor(automation), {
-      idempotencyKey: `${run}:no-approval:create`,
-      content: draftFor("no-approval"),
-    });
-    await withClient(async (call) => {
-      expect(
-        await call("editorial_publish_approved", {
-          approvalId: 2_000_000_000,
-          id: created.id,
-          idempotencyKey: `${run}:no-approval`,
-        }),
-      ).toEqual({ ok: false, code: "RECORD_UNAVAILABLE" });
-    });
   });
 });
 
@@ -1378,7 +1195,7 @@ describe.sequential("receipts name their document", () => {
     ).toEqual({ ...published, replayed: true });
   });
 
-  it("keeps an Article collection on a receipt and answers it from editorial_batch_results", async () => {
+  it("keeps an Article collection on a receipt", async () => {
     const collection = await payload.create({
       collection: "article-collections",
       req: await reqFor(owner),
@@ -1402,14 +1219,6 @@ describe.sequential("receipts name their document", () => {
     expect(docs[0]).toMatchObject({ articleCollection: collection.id });
     expect(docs[0]?.catalog ?? null).toBeNull();
     expect(docs[0]?.article ?? null).toBeNull();
-    await withClient(async (call) => {
-      const results = (await call("editorial_batch_results", {
-        page: 1,
-      })) as unknown as { docs: Record<string, unknown>[] };
-      expect(results.docs).toContainEqual(
-        expect.objectContaining({ articleCollection: collection.id }),
-      );
-    });
   });
 });
 
@@ -1451,13 +1260,13 @@ describe.sequential("a publish retried under a new key", () => {
       ...published,
       replayed: true,
     });
-    await withClient(async (call) => {
-      expect(
-        await call("editorial_publish_approved", {
-          ...retried,
-          idempotencyKey: `${run}:already:publish-3`,
-        }),
-      ).toEqual({ ok: false, code: "ALREADY_PUBLISHED" });
+    expect(
+      await editorialRest("publish-approved", {
+        ...retried,
+        idempotencyKey: `${run}:already:publish-3`,
+      }),
+    ).toMatchObject({
+      body: { ok: false, error: { code: "ALREADY_PUBLISHED" } },
     });
     await saveDraft(await reqFor(automation), {
       id: saved.id,
@@ -1514,7 +1323,7 @@ describe.sequential("a publish retried under a new key", () => {
 });
 
 describe.sequential("a draft save reports what it superseded", () => {
-  it("names the prepared intent it ended, over JSON-RPC, and only that save does", async () => {
+  it("names the prepared intent it ended, over REST, and only that save does", async () => {
     const draft = await draftWithMedia("superseded");
     const { intentId } = await prepareCatalogDelivery(await reqFor(owner), {
       id: draft.id,
@@ -1526,35 +1335,37 @@ describe.sequential("a draft save reports what it superseded", () => {
       ...(await readDraft(await reqFor(automation), { id: draft.id })).content,
       title: "Edited after prepare",
     };
-    await withClient(async (call) => {
-      const args = {
-        id: draft.id,
-        expectedRevision: draft.revision,
-        idempotencyKey: `${run}:superseded:edit`,
-        content,
-      };
-      const saved = await call("editorial_save_draft", args);
-      expect(saved).toMatchObject({
-        revision: draft.revision + 1,
-        replayed: false,
-        supersededIntents: [intentId],
-      });
-      expect(
-        (await readCatalogDelivery(await reqFor(owner), { intentId })).state,
-      ).toBe("superseded");
-      // A receipt does not keep them, so a replay does not claim any.
-      const replayed = await call("editorial_save_draft", args);
-      expect(replayed).toMatchObject({ replayed: true });
-      expect(replayed).not.toHaveProperty("supersededIntents");
-      const next = await call("editorial_save_draft", {
-        id: draft.id,
-        expectedRevision: draft.revision + 1,
-        idempotencyKey: `${run}:superseded:edit-2`,
-        content: { ...content, title: "Edited again" },
-      });
-      expect(next).toMatchObject({ replayed: false });
-      expect(next).not.toHaveProperty("supersededIntents");
+    const resultOf = async (body: unknown) =>
+      (await editorialRest("save-draft", body)).body.result as Record<
+        string,
+        unknown
+      >;
+    const args = {
+      id: draft.id,
+      expectedRevision: draft.revision,
+      idempotencyKey: `${run}:superseded:edit`,
+      content,
+    };
+    expect(await resultOf(args)).toMatchObject({
+      revision: draft.revision + 1,
+      replayed: false,
+      supersededIntents: [intentId],
     });
+    expect(
+      (await readCatalogDelivery(await reqFor(owner), { intentId })).state,
+    ).toBe("superseded");
+    // A receipt does not keep them, so a replay does not claim any.
+    const replayed = await resultOf(args);
+    expect(replayed).toMatchObject({ replayed: true });
+    expect(replayed).not.toHaveProperty("supersededIntents");
+    const next = await resultOf({
+      id: draft.id,
+      expectedRevision: draft.revision + 1,
+      idempotencyKey: `${run}:superseded:edit-2`,
+      content: { ...content, title: "Edited again" },
+    });
+    expect(next).toMatchObject({ replayed: false });
+    expect(next).not.toHaveProperty("supersededIntents");
   });
 });
 
@@ -1649,83 +1460,5 @@ describe.sequential("duplicate over REST", () => {
       expect(await answer.text()).toContain("MEDIA_TRANSFORM_DISABLED");
     }
     expect(await mediaCount()).toBe(before);
-  });
-});
-
-describe.sequential("editorial_* keep their field names", () => {
-  it("answers the same fields on every tool, over JSON-RPC, with additions only on the receipts list", async () => {
-    await withClient(async (call) => {
-      const saved = await call("editorial_save_draft", {
-        idempotencyKey: `${run}:fields:create`,
-        content: draftFor("fields"),
-      });
-      expect(Object.keys(saved).sort()).toEqual([
-        "fingerprint",
-        "id",
-        "replayed",
-        "revision",
-      ]);
-      const documentId = saved.id as number;
-      const { docs } = (await call("editorial_query", {
-        page: 1,
-        catalogId: catalogId("fields"),
-      })) as unknown as { docs: Record<string, unknown>[] };
-      expect(Object.keys(docs[0]!).sort()).toEqual([
-        "catalogId",
-        "id",
-        "kind",
-        "mediaCount",
-        "revision",
-        "sourceId",
-        "status",
-        "title",
-      ]);
-      // A draft read has never carried a status: its value is absent, not renamed.
-      const read = await call("editorial_read", { id: documentId });
-      expect(Object.keys(read).sort()).toEqual([
-        "catalogId",
-        "id",
-        "kind",
-        "mediaCount",
-        "revision",
-        "sourceId",
-        "title",
-      ]);
-      const field = await call("editorial_read", {
-        id: documentId,
-        field: "transcription",
-      });
-      expect(Object.keys(field).sort()).toEqual(
-        [...Object.keys(read), "field", "offset", "text", "totalLength"].sort(),
-      );
-      const { approvalId } = await approveBatch(await reqFor(owner), {
-        automationUserId: automation.id,
-        items: [{ id: documentId, revision: Number(read.revision) }],
-      });
-      const published = await call("editorial_publish_approved", {
-        approvalId,
-        id: documentId,
-        idempotencyKey: `${run}:fields:publish`,
-      });
-      expect(Object.keys(published).sort()).toEqual([
-        "fingerprint",
-        "id",
-        "replayed",
-        "revision",
-      ]);
-      const results = (await call("editorial_batch_results", {
-        page: 1,
-      })) as unknown as { totalDocs: number; docs: Record<string, unknown>[] };
-      expect(results.totalDocs).toBeGreaterThan(0);
-      expect(Object.keys(results.docs[0]!).sort()).toEqual([
-        "article",
-        "articleCollection",
-        "catalog",
-        "id",
-        "operation",
-        "outcome",
-        "revision",
-      ]);
-    });
   });
 });

@@ -18,8 +18,8 @@ import type { AdminOpName } from "@moya/contracts/internal/admin-mcp";
 import {
   answerMediaRegistration,
   catalogWithdrawal,
-  classifyCollectionSave,
-  classifyMediaRegistration,
+  newIdentitiesOfCollectionSave,
+  newIdentitiesOfMediaRegistration,
   publishRecord,
   restoreRecord,
   revokeApproval,
@@ -28,7 +28,7 @@ import {
   withdrawRecord,
 } from "./cms-writes";
 import {
-  asynchronous,
+  bindingIdentities,
   example,
   irreversibleOp,
   onField,
@@ -153,7 +153,7 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
   "collection.save": reversibleOp("Create or edit one collection.", "receipt", {
     ...onRecord("collection"),
     risesWhen: "the save binds an identity not yet bound",
-    classify: classifyCollectionSave,
+    ...bindingIdentities(newIdentitiesOfCollectionSave),
     input: adminCollectionSaveInputSchema,
     run: saveCollection,
     example: { id: 7, expected, content: { title: "Synthetic title" } },
@@ -180,7 +180,7 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
     "state_idempotent",
     {
       risesWhen: "the media id is not yet registered",
-      classify: classifyMediaRegistration,
+      ...bindingIdentities(newIdentitiesOfMediaRegistration),
       input: adminMediaRegisterInputSchema,
       run: answerMediaRegistration,
       target: onField("media", "mediaId"),
@@ -197,11 +197,6 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
         alt: "Synthetic original",
       },
     },
-  ),
-  "media.register_upload": irreversibleOp(
-    "Register uploaded bytes under a new media id.",
-    "state_idempotent",
-    { completion: asynchronous },
   ),
   "media.update_metadata": reversibleOp(
     "Edit a media row's alt; a Catalog keeps its own copy until it is saved.",

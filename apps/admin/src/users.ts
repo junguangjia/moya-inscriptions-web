@@ -76,7 +76,6 @@ const reviewerGuarded = [
   "enableAPIKey",
   "apiKey",
   "apiKeyIndex",
-  "agentPrincipal",
   "scopeCatalogIds",
   "createdAt",
 ];
@@ -234,28 +233,6 @@ export const Users: CollectionConfig = {
       label: "自动化授权信息",
       admin: { initCollapsed: true },
       fields: [
-        {
-          // Agent Administration V1 (Issue #141 r3): the machine principal this
-          // operator identity's MCP API key acts as. The Backend holds the
-          // principal's scopes and revocation; this is only the binding, and it
-          // is never a public identity. Owner-only.
-          name: "agentPrincipal",
-          type: "text",
-          label: "AI 身份标识",
-          required: false,
-          access: {
-            read: reviewerOwnRowOnly,
-            create: humanOwnerField,
-            update: humanOwnerField,
-          },
-          validate: (value: unknown) =>
-            value === undefined ||
-            value === null ||
-            value === "" ||
-            (typeof value === "string" &&
-              /^agent-[a-z0-9-]{2,57}$/u.test(value)) ||
-            "代理主体标签形如 agent-xxx（小写字母、数字、连字符）",
-        },
         {
           name: "scopeCatalogIds",
           type: "json",

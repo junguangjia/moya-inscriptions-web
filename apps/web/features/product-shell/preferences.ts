@@ -139,3 +139,82 @@ export const applyFeedLayoutPreferenceToRoot = (
 ) => {
   root.dataset.homeLayout = preference;
 };
+
+export interface DiscoverPreferences {
+  enabled: boolean;
+  dismissed: boolean;
+  interests: import("@moya/contracts").DiscoverInterests;
+}
+const discoverStorageKey = "yoyi.discover.preferences.v1";
+const defaultDiscover: DiscoverPreferences = {
+  enabled: true,
+  dismissed: false,
+  interests: {},
+};
+let lastPreferenceText: string | null = null;
+let memoryOnly = false;
+let lastDiscover = defaultDiscover;
+const subscribers = new Set<() => void>();
+export function readDiscoverPreferences(): DiscoverPreferences {
+  if (typeof window === "undefined") return defaultDiscover;
+  if (memoryOnly) return lastDiscover;
+  try {
+    const raw = localStorage.getItem(discoverStorageKey);
+    if (raw === lastPreferenceText) return lastDiscover;
+    const data = raw ? JSON.parse(raw) : null;
+    const interests: DiscoverPreferences["interests"] = {};
+    let remaining = 12;
+    for (const d of ["category", "script", "era"] as const) {
+      const values: unknown = data?.interests?.[d];
+      if (Array.isArray(values)) {
+        const valid = [
+          ...new Set(
+            values.filter(
+              (s): s is string =>
+                typeof s === "string" && s.length > 0 && s.length <= 32,
+            ),
+          ),
+        ].slice(0, remaining);
+        if (valid.length) interests[d] = valid;
+        remaining -= valid.length;
+      }
+    }
+    lastDiscover = {
+      enabled: data?.enabled !== false,
+      dismissed: data?.dismissed === true,
+      interests,
+    };
+    lastPreferenceText = raw;
+  } catch {
+    /* Retain the user's choice in memory when storage is unavailable. */
+  }
+  return lastDiscover;
+}
+export const serverDiscoverPreferences = () => defaultDiscover;
+export function setDiscoverPreferences(patch: Partial<DiscoverPreferences>) {
+  lastDiscover = { ...readDiscoverPreferences(), ...patch };
+  lastPreferenceText = JSON.stringify(lastDiscover);
+  try {
+    localStorage.setItem(discoverStorageKey, lastPreferenceText);
+  } catch {
+    memoryOnly = true;
+  }
+  for (const callback of subscribers) callback();
+}
+export function subscribeDiscoverPreferences(listener: () => void) {
+  subscribers.add(listener);
+  const sync = (event: StorageEvent) => {
+    if (event.key === null || event.key === discoverStorageKey) listener();
+  };
+  window.addEventListener("storage", sync);
+  return () => {
+    subscribers.delete(listener);
+    window.removeEventListener("storage", sync);
+  };
+}
+export function discoverRequestPreferences() {
+  const p = readDiscoverPreferences();
+  return p.enabled
+    ? { interests: p.interests }
+    : { personalization: "off" as const };
+}

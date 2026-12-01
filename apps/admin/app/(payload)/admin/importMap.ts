@@ -28,7 +28,6 @@ import { AgentConnectionsView as AgentConnectionsView_3d1d3bf96b1194d419c311865c
 import { AgentConsentView as AgentConsentView_3d1d3bf96b1194d419c311865cb1d9cc } from "../../../src/agent-connections/View";
 import { AccountCapacityView as AccountCapacityView_86a1b3c9ec56e37b61bf12e13c3d66d2 } from "../../../src/community/View";
 import { PublishingJobsView as PublishingJobsView_86a1b3c9ec56e37b61bf12e13c3d66d2 } from "../../../src/community/View";
-import { AgentOperationsView as AgentOperationsView_86a1b3c9ec56e37b61bf12e13c3d66d2 } from "../../../src/community/View";
 import { CollectionCards as CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1 } from "@payloadcms/next/rsc";
 import {
   AnalyticsView,
@@ -103,8 +102,6 @@ export const importMap = {
     AccountCapacityView_86a1b3c9ec56e37b61bf12e13c3d66d2,
   "/src/community/View#PublishingJobsView":
     PublishingJobsView_86a1b3c9ec56e37b61bf12e13c3d66d2,
-  "/src/community/View#AgentOperationsView":
-    AgentOperationsView_86a1b3c9ec56e37b61bf12e13c3d66d2,
   "@payloadcms/next/rsc#CollectionCards":
     CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1,
 };

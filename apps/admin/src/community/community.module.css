@@ -821,109 +821,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Agent operations (Issue var(--yoyi-color-success) r4). Scoped to this view only: aligned label
-   and field rows, one control height, compact action groups and secondary
-   sections, in the Admin's existing monochrome language. */
-.agentSection {
-  border: 1px solid var(--yoyi-color-border-subtle);
-  border-radius: 6px;
-  background: var(--yoyi-color-background-surface);
-  padding: 0 16px;
-  margin-bottom: 16px;
-}
-.agentSection > summary {
-  cursor: pointer;
-  padding: 14px 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-.agentSection[open] > summary {
-  border-bottom: 1px solid var(--yoyi-color-background-muted);
-  margin-bottom: 12px;
-}
-.agentForm {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 0 18px;
-  max-width: 560px;
-}
-.agentForm h3 {
-  margin: 4px 0;
-  font-size: 14px;
-}
-.agentField {
-  display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  font-size: 13px;
-}
-.agentField > span {
-  color: var(--yoyi-color-text-secondary);
-}
-.agentField input,
-.agentField select {
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--yoyi-color-border-default);
-  border-radius: 4px;
-  background: var(--yoyi-color-background-surface);
-  font: inherit;
-  min-width: 0;
-}
-.agentField input:disabled {
-  background: var(--yoyi-color-background-muted);
-  color: var(--yoyi-color-text-tertiary);
-}
-.agentScopeGroup {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 8px 16px;
-  border: 1px solid var(--yoyi-color-background-elevated);
-  border-radius: 4px;
-  padding: 12px 14px;
-}
-.agentScopeGroup legend {
-  padding: 0 6px;
-  font-size: 13px;
-  color: var(--yoyi-color-text-secondary);
-}
-.agentCheckbox {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.agentCheckbox input {
-  margin-top: 3px;
-}
-.agentActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-.agentHint {
-  display: block;
-  margin-top: 2px;
-  color: var(--yoyi-color-text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-.agentError {
-  margin: 0 0 0 212px;
-  color: var(--yoyi-color-seal-red);
-  font-size: 12px;
-}
-.agentScopes {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 4px;
-}
+/* Definition rows of facts beside a record (the reports case detail). */
 .agentFacts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -943,57 +841,14 @@
   font-size: 13px;
   line-height: 1.6;
 }
-.agentManifest {
-  border: 1px solid var(--yoyi-color-background-elevated);
-  border-left: 3px solid var(--yoyi-color-text-primary);
-  border-radius: 4px;
-  padding: 12px 16px;
-  margin: 12px 0;
-}
-.agentManifest h4 {
-  margin: 8px 0 4px;
-  font-size: 13px;
-}
-.agentSample {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 8px;
-}
-.agentSample li {
-  display: grid;
-  gap: 2px;
-  padding: 8px 10px;
-  border: 1px solid var(--yoyi-color-background-muted);
-  border-radius: 4px;
-  font-size: 13px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 720px) {
-  .agentField {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
-  .agentError {
-    margin-left: 0;
-  }
-}
 
 /* The shared .panel is sticky because the other community views use it as a
-   side column. In the full-width agent operations view a positioned section
-   paints over the sections that follow it, so this view opts out and the
-   secondary sections keep their own stacking context. */
+   side column. A full-width view (Threads, direct-message moderation) opts out
+   so a positioned section never paints over the sections that follow it. */
 .agentPanel {
   position: static;
   max-height: none;
   overflow: visible;
-}
-.agentSection {
-  position: relative;
-  z-index: 1;
 }
 
 /* Cases use the existing queue shell; only the case detail has local geometry. */

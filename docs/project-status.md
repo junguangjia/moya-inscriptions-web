@@ -536,7 +536,8 @@ Active development tracks (independent of the parked cloud track):
      V1, Development only) adds machine principals, bounded delegations,
      prepared durable operations, ten `artvenn_*` MCP tools, an Owner-only
      operations view and the `artvenn-admin` skill; record in
-     [agent-admin-v1](community/agent-admin-v1.md).
+     [agent-admin-v1](community/agent-admin-v1.md). Retired on 2026-11-29 by
+     Owner decision (code removed; tables and migrations kept).
    - **Content, Threads and Direct Messages
      (`content-community-completion-v1`)** — Draft PR #163, Issue #160 (r1),
      from `0a55227`; track C of the three-track parallel plan (A
@@ -604,6 +605,15 @@ Its P5 software delivery is CLOSED / PASS:
 
 The Research export targeted `catalog-import/v1`, which was retired on
 2026-11-29. A future research delivery goes through the Admin or Admin MCP.
+
+## Discover personal feed
+
+[Issue #445](https://github.com/junguangjia/moya-inscriptions-web/issues/445)
+implements rotation and optional interests for the Web Discover tab in a
+separate Community track. Catalog records and posts share the feed. The
+[design record](community/discover-personal-feed-v1.md) specifies the two later
+tasks. Phone acceptance, policy confirmation, amendment signature and Production
+release are separate gates.
 
 ## Explicitly deferred
 

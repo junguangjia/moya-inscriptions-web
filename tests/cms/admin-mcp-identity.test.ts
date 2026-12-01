@@ -35,6 +35,12 @@ const staleRestKey = randomBytes(32).toString("hex");
 const aiMcpKey = randomBytes(32).toString("hex");
 const automationMcpKey = randomBytes(32).toString("hex");
 const ORIGIN = "http://localhost";
+// The automation row's own scope. A browser-Owner write of an Owner-gated field
+// sends it back unchanged, so the write proves the gate without narrowing the row.
+const automationScope = [
+  `identity-${run}-approve`,
+  `identity-${run}-owner-rest`,
+];
 
 let config: SanitizedConfig;
 let payload: Payload;
@@ -122,7 +128,7 @@ beforeAll(async () => {
   automation = await account("automation", "automation", {
     enableAPIKey: true,
     apiKey: automationRestKey,
-    scopeCatalogIds: [`identity-${run}-approve`, `identity-${run}-owner-rest`],
+    scopeCatalogIds: automationScope,
   });
   // Tokens outlive a role change, which is how a JWT can sit on this row.
   aiOperator = await account("ai", "automation");
@@ -273,7 +279,7 @@ describe("Admin accounts and keys as reserved surfaces", () => {
     const single = await call(`users/${automation.id}`, {
       method: "PATCH",
       headers: browser(),
-      body: { agentPrincipal: "agent-synthetic" },
+      body: { scopeCatalogIds: automationScope },
     });
     expect(single.status).toBe(200);
     const unlocked = await call("users/unlock", {
@@ -516,7 +522,7 @@ describe("the reserved surface matrix", () => {
       [
         "PATCH",
         `users/${automation.id}`,
-        { agentPrincipal: "agent-matrix" },
+        { scopeCatalogIds: automationScope },
         200,
       ],
       ["POST", "users/unlock", { email: email("automation") }, 200],

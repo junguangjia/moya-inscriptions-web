@@ -11,8 +11,8 @@ import type { AdminMcpSlice } from "admin/admin-mcp";
 export const NOT_BUILT: Readonly<
   Partial<Record<AdminMcpSlice, readonly AdminOpName[]>>
 > = {
-  // Preview and the run engine: every irreversible community write, the duplicates
-  // that bind a new identity, and the run ledger's own read and cancel.
+  // Preview and the run engine: every irreversible community write, and the duplicates
+  // that bind a new identity.
   S8: [
     "community.forward-report",
     "community.delete-body",
@@ -21,11 +21,7 @@ export const NOT_BUILT: Readonly<
     "catalog.duplicate",
     "article.duplicate",
     "collection.duplicate",
-    "list.runs",
-    "run.cancel",
   ],
-  // The byte channel: a new mediaId is registered through it.
-  S9: ["media.register_upload"],
   // Masters, invitations and beta access, upload cleanup.
   S10: [
     "list.invitations",
@@ -38,7 +34,6 @@ export const NOT_BUILT: Readonly<
     "ops.master.candidates",
     "ops.master.status",
     "ops.master.guard",
-    "ops.master.attach",
     "ops.master.attach_existing",
     "ops.master.requeue",
     "ops.master.set_limit",
@@ -47,12 +42,8 @@ export const NOT_BUILT: Readonly<
     "ops.upload_gc.plan",
     "ops.upload_gc.run",
   ],
-  // Search rebuild and password account provisioning.
-  S11: [
-    "catalog_search.status",
-    "catalog_search.rebuild",
-    "ops.account.provision",
-  ],
+  // Search rebuild.
+  S11: ["catalog_search.status", "catalog_search.rebuild"],
   // Analytics writes.
   S12: [
     "analytics.definition.save",

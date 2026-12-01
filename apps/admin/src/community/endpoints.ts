@@ -94,10 +94,6 @@ import {
 
 import { canViewAdmin, isHumanReviewer, isOwner } from "../editorial/access";
 import {
-  agentAdminOperationNames,
-  agentAdminOperations,
-} from "./agent-operations";
-import {
   callCommunityOperator,
   CommunityOperatorError,
   openCommunityOperatorMedia,
@@ -247,7 +243,10 @@ const parse = <Schema extends { parse: (input: unknown) => unknown }>(
   }
 };
 
-/** Validated query fields only, in a fixed order, each URL-encoded once. */
+/**
+ * The whole validated query, each field URL-encoded once. No field is named here, so a
+ * filter the schema takes always reaches the Backend, which refuses one it does not.
+ */
 const toQuery = (
   values: Readonly<Record<string, string | number | undefined>>,
 ): string => {
@@ -524,22 +523,7 @@ export const communityOperationDefinitions = {
     input: operatorCommentQuerySchema,
     output: { ai: operatorCommentPageSchema },
     body: "optional",
-    run: (query, call) =>
-      call(
-        "GET",
-        `comments${toQuery({
-          moderation: query.moderation,
-          kind: query.kind,
-          catalogId: query.catalogId,
-          search: query.search,
-          authorId: query.authorId,
-          from: query.from,
-          to: query.to,
-          order: query.order,
-          page: query.page,
-          pageSize: query.pageSize,
-        })}`,
-      ),
+    run: (query, call) => call("GET", `comments${toQuery(query)}`),
   }),
   "read-comment": define({
     input: adminReadCommentRequestSchema,
@@ -565,23 +549,13 @@ export const communityOperationDefinitions = {
     input: moderationEventQuerySchema,
     output: { ai: moderationEventPageSchema },
     body: "optional",
-    run: (query, call) =>
-      call(
-        "GET",
-        `moderation-events${toQuery({
-          subjectId: query.subjectId,
-          action: query.action,
-          page: query.page,
-          pageSize: query.pageSize,
-        })}`,
-      ),
+    run: (query, call) => call("GET", `moderation-events${toQuery(query)}`),
   }),
   "read-summary": define({
     input: moderationSummaryQuerySchema,
     output: { ai: moderationSummarySchema },
     body: "optional",
-    run: (query, call) =>
-      call("GET", `summary${toQuery({ range: query.range })}`),
+    run: (query, call) => call("GET", `summary${toQuery(query)}`),
   }),
   // Work publishing (Development): the independent work publication policy
   // and limits, explicit submissions, account capacity and job outcomes.
@@ -598,14 +572,7 @@ export const communityOperationDefinitions = {
   "read-article-submissions": define({
     input: articlePendingListQuerySchema,
     output: { owner: articlePendingPageSchema },
-    run: (query, call) =>
-      call(
-        "GET",
-        `articles/submissions${toQuery({
-          cursor: query.cursor,
-          pageSize: query.pageSize,
-        })}`,
-      ),
+    run: (query, call) => call("GET", `articles/submissions${toQuery(query)}`),
   }),
   "read-article-submission": define({
     input: adminReadArticleSubmissionRequestSchema,
@@ -625,16 +592,7 @@ export const communityOperationDefinitions = {
     input: operatorWorkSubmissionQuerySchema,
     output: { owner: operatorWorkSubmissionPageSchema },
     run: (query, call) =>
-      call(
-        "GET",
-        `publishing/submissions${toQuery({
-          state: query.state,
-          authorId: query.authorId,
-          workId: query.workId,
-          page: query.page,
-          pageSize: query.pageSize,
-        })}`,
-      ),
+      call("GET", `publishing/submissions${toQuery(query)}`),
   }),
   "read-work-submission": define({
     input: adminReadWorkSubmissionRequestSchema,
@@ -666,18 +624,7 @@ export const communityOperationDefinitions = {
   "read-publishing-jobs": define({
     input: operatorPublishingJobQuerySchema,
     output: { owner: operatorPublishingJobPageSchema },
-    run: (query, call) =>
-      call(
-        "GET",
-        `publishing/jobs${toQuery({
-          state: query.state,
-          kind: query.kind,
-          subjectId: query.subjectId,
-          id: query.id,
-          page: query.page,
-          pageSize: query.pageSize,
-        })}`,
-      ),
+    run: (query, call) => call("GET", `publishing/jobs${toQuery(query)}`),
   }),
   "retry-publishing-job": define({
     input: adminPublishingJobActionRequestSchema,
@@ -736,21 +683,7 @@ export const communityOperationDefinitions = {
   "read-timeline-posts": define({
     input: operatorTimelinePostQuerySchema,
     output: { owner: operatorTimelinePostPageSchema },
-    run: (query, call) =>
-      call(
-        "GET",
-        `timeline-posts${toQuery({
-          page: query.page,
-          pageSize: query.pageSize,
-          entryId: query.entryId,
-          workId: query.workId,
-          authorId: query.authorId,
-          state: query.state,
-          attachedBy: query.attachedBy,
-          from: query.from,
-          to: query.to,
-        })}`,
-      ),
+    run: (query, call) => call("GET", `timeline-posts${toQuery(query)}`),
   }),
   "set-timeline-post": define({
     input: adminSetTimelinePostRequestSchema,
@@ -785,11 +718,6 @@ export const communityOperations = (
       ],
     ),
   );
-
-// Machine administration remains a separate Development-only boundary.
-const developmentOnlyOperations: ReadonlySet<string> = new Set(
-  agentAdminOperationNames,
-);
 
 /** A single well-formed byte range is relayed; anything else reads the whole derivative. */
 const byteRange = (value: string | null | undefined): string | null => {
@@ -827,11 +755,6 @@ const endpoint = (name: string, operation: CommunityOperation): Endpoint => ({
   handler: async (req) => {
     try {
       requireOwnerOrReviewerRead(req, name);
-      if (
-        developmentOnlyOperations.has(name) &&
-        process.env.NODE_ENV !== "development"
-      )
-        throw new CommunityOperatorError("NOT_FOUND", 404);
       const body = await readJson(req);
       const input =
         isHumanReviewer(req) && REVIEWER_DM_READS.has(name)
@@ -1109,10 +1032,9 @@ export const createCommunityEndpoints = (
   openMedia: OperatorMediaCall = openCommunityOperatorMedia,
   openEvidence: OperatorMediaCall = openCommunityOperatorEvidence,
 ): Endpoint[] => [
-  ...Object.entries({
-    ...communityOperations(call),
-    ...agentAdminOperations(call),
-  }).map(([name, operation]) => endpoint(name, operation)),
+  ...Object.entries(communityOperations(call)).map(([name, operation]) =>
+    endpoint(name, operation),
+  ),
   workSubmissionMediaEndpoint(openMedia),
   articleSubmissionMediaEndpoint(openMedia),
   reportEvidenceEndpoint(openEvidence),

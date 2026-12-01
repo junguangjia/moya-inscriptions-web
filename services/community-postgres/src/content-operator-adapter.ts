@@ -14,29 +14,23 @@ import {
 } from "./featured-content.js";
 import { limitAiWrite } from "./ai-write-limit.js";
 import { asCommunityOperationError } from "./availability.js";
+import { OPERATOR_SOURCES, slotAfter } from "./operator-filters.js";
 import {
-  isSelfOnlyWorkInScanSql,
   isSelfOnlyWorkSql,
   reportIsSelfOnlySql,
   workIsSelfOnlySql,
 } from "./self-only.js";
-import { assertExecutionFence } from "./execution-fence.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   CommunityConflictError,
   CommunityIdempotencyConflictError,
   CommunityNotFoundError,
 } from "@moya/api";
-import type {
-  CommunityContentOperatorPort,
-  ExecutionFence,
-  PublicUserStatus,
-} from "@moya/api";
+import type { CommunityContentOperatorPort, PublicUserStatus } from "@moya/api";
 import {
   markForAiOperator,
   operatorWorkSchema,
   operatorWorkPageSchema,
-  featuredOrderResultSchema,
   featuredPageSchema,
   operatorUserAiPageSchema,
   operatorUserPageSchema,
@@ -52,9 +46,6 @@ import type {
   OperatorWorkPage,
   ModerateWorkCommand,
   FeaturedMutation,
-  FeaturedOrderCommand,
-  FeaturedOrderEntry,
-  FeaturedOrderResult,
   FeaturedSettingsMutation,
   FeaturedPage,
 } from "@moya/contracts/internal/community-operator";
@@ -114,21 +105,6 @@ const commandFingerprint = (
     .update(JSON.stringify([action, target, input]))
     .digest("hex");
 
-/**
- * `$1` search, `$2` author, `$3` work, `$4` and `$5` the time range, `$6` true to
- * leave self-only works out, so a search or a total cannot reveal their text.
- */
-export const operatorWorksWhere = ` LEFT JOIN community.work_revisions ar ON ar.id=w.author_revision_id AND ar.requested_visibility='public'
-  WHERE ($1='' OR position(lower($1) in lower(w.id||' '||w.title||' '||w.text||' '||COALESCE(ar.title,'')||' '||COALESCE(ar.body,'')||' '||u.display_name||' '||u.handle))>0)
-  AND ($2::text IS NULL OR (w.author_id=$2 AND w.deleted_at IS NULL AND EXISTS(SELECT 1 FROM community.work_revisions r WHERE r.work_id=w.id AND r.disposition<>'not_required')))
-  AND ($3::text IS NULL OR w.id=$3)
-  AND ($4::timestamptz IS NULL OR COALESCE(w.first_published_at,w.first_submitted_at,w.updated_at)>=$4::timestamptz)
-  AND ($5::timestamptz IS NULL OR COALESCE(w.first_published_at,w.first_submitted_at,w.updated_at)<=$5::timestamptz)
-  AND NOT ($6::boolean AND ${isSelfOnlyWorkInScanSql("w")})`;
-
-export const operatorUsersWhere = `WHERE ($1='' OR position(lower($1) in lower(u.id||' '||u.handle||' '||u.display_name))>0)
-  AND ($2::text IS NULL OR u.id=$2)`;
-
 export class PostgresCommunityContentOperatorAdapter implements CommunityContentOperatorPort {
   constructor(
     private readonly pool: Pool,
@@ -165,12 +141,6 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
     input: unknown,
     /** `unchanged()` tells the audit that the command found nothing to change; the receipt is still kept. */
     change: (db: PoolClient, unchanged: () => void) => Promise<T>,
-    /**
-     * The execution attempt this mutation belongs to, when it belongs to one.
-     * It is deliberately not part of `input`, so it never reaches the
-     * fingerprint and a legitimate retry keeps its own business identity.
-     */
-    fence?: ExecutionFence,
   ): Promise<T> {
     return this.transaction(async (db) => {
       await limitAiWrite(operator, (sql) => db.query(sql));
@@ -182,11 +152,9 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
         "SELECT fingerprint,result FROM community.content_operator_receipts WHERE operator_label=$1 AND request_id=$2",
         [operator, requestId],
       );
-      // The replay comes first, and deliberately before the fence: returning a
-      // receipt creates no effect, so losing the right to execute must not stop
-      // a caller reading back what it already committed. Refusing here would
-      // turn a committed command into a reported conflict, which is the very
-      // confusion this work exists to remove.
+      // The replay comes first, after the lock wait: returning a receipt
+      // creates no effect, so a repeated identical command reads back what it
+      // already committed instead of being reported as a conflict.
       if (old.rows[0]) {
         if (old.rows[0].fingerprint !== fingerprint)
           throw new CommunityIdempotencyConflictError(
@@ -196,16 +164,6 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
           throw new CommunityNotFoundError();
         return markForAiOperator(operator, old.rows[0].result as T, "replayed");
       }
-      // Only a NEW effect needs the right to execute, and it is checked after
-      // the lock wait, never before it: whoever waited here may have lost that
-      // right while waiting. The operation row stays locked until this
-      // transaction ends, so a cancellation or a take-over arriving now waits
-      // for the outcome instead of concluding there is none.
-      if (fence !== undefined)
-        await assertExecutionFence(
-          async (sql, values) => (await db.query(sql, [...values])).rows,
-          fence,
-        );
       let audit = true;
       const result = await change(db, () => {
         audit = false;
@@ -256,21 +214,15 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
     query: OperatorWorksQuery,
     scope?: OperatorReadScope,
   ): Promise<OperatorWorkPage> {
-    const filters = [
-      query.search,
-      query.authorId ?? null,
-      query.workId ?? null,
-      query.from ?? null,
-      query.to ?? null,
-      scope?.withholdSelfOnly === true,
-    ];
+    const works = OPERATOR_SOURCES.works;
+    const filters = works.values(query, scope);
     return this.transaction(async (db) => {
       const total = await db.query(
-        `SELECT COUNT(*)::integer AS total FROM community.works w JOIN community.public_users u ON u.id=w.author_id${operatorWorksWhere}`,
+        `SELECT COUNT(*)::integer AS total ${works.from} ${works.where()}`,
         filters,
       );
       const rows = await db.query<WorkRow>(
-        `${workProjection}${operatorWorksWhere} ORDER BY COALESCE(w.first_published_at,w.first_submitted_at,w.updated_at) DESC,w.id LIMIT $7 OFFSET $8`,
+        `${workProjection} ${works.where()} ORDER BY COALESCE(w.first_published_at,w.first_submitted_at,w.updated_at) DESC,w.id LIMIT ${slotAfter(filters, 1)} OFFSET ${slotAfter(filters, 2)}`,
         [...filters, query.pageSize, (query.page - 1) * query.pageSize],
       );
       return operatorWorkPageSchema.parse({
@@ -286,11 +238,12 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
     scope?: OperatorReadScope,
   ): Promise<OperatorUserPage> {
     const withhold = scope?.withholdSelfOnly === true;
+    const users = OPERATOR_SOURCES.users;
     return this.transaction(async (db) => {
-      const args = [query.search, query.userId ?? null];
+      const args = users.values(query);
       const total = (
         await db.query(
-          `SELECT COUNT(*)::integer AS total FROM community.public_users u ${operatorUsersWhere}`,
+          `SELECT COUNT(*)::integer AS total ${users.from} ${users.where()}`,
           args,
         )
       ).rows[0].total;
@@ -305,10 +258,10 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
         `SELECT u.id,u.handle,u.display_name,u.bio,u.status,u.created_at,
         COALESCE(f.enabled,FALSE) AS recommended,COALESCE(f.version,0) AS recommendation_version,
         (SELECT COUNT(*)::integer FROM community.works w WHERE w.author_id=u.id AND w.deleted_at IS NULL
-          AND NOT ($5::boolean AND ${isSelfOnlyWorkSql("w")})
+          AND NOT (${slotAfter(args, 3)}::boolean AND ${isSelfOnlyWorkSql("w")})
           AND EXISTS(SELECT 1 FROM community.work_revisions r WHERE r.work_id=w.id AND r.disposition<>'not_required')) AS submitted_works${counts}
-        FROM community.public_users u LEFT JOIN community.featured_users f ON f.user_id=u.id ${operatorUsersWhere}
-        ORDER BY u.created_at DESC,u.id LIMIT $3 OFFSET $4`,
+        FROM community.public_users u LEFT JOIN community.featured_users f ON f.user_id=u.id ${users.where()}
+        ORDER BY u.created_at DESC,u.id LIMIT ${slotAfter(args, 1)} OFFSET ${slotAfter(args, 2)}`,
         [...args, query.pageSize, (query.page - 1) * query.pageSize, withhold],
       );
       return (
@@ -553,144 +506,6 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
       },
     );
   }
-  /**
-   * One ordered recommendation command. `mutate` already gives this the only
-   * three things atomicity needs: one pooled connection, one transaction, and
-   * the content-operator advisory lock that every other command on this
-   * surface also takes — so two overlapping ordered commands serialize against
-   * each other instead of interleaving, and the loser sees the winner's
-   * versions and refuses whole. Inside it every requested row is re-checked
-   * against the version the caller froze and against the same eligibility rule
-   * a single write uses, then written; one audit event per target keeps the
-   * existing per-target trail, and `mutate` adds the command's own
-   * `featured.order` event and its authoritative receipt. Any refusal throws
-   * before COMMIT, so a partial order cannot survive.
-   */
-  async setFeaturedOrder(
-    operator: string,
-    input: FeaturedOrderCommand,
-    fence?: ExecutionFence,
-  ): Promise<FeaturedOrderResult> {
-    return this.mutate(
-      operator,
-      input.requestId,
-      "featured.order",
-      null,
-      input,
-      async (db) => {
-        const items: FeaturedOrderEntry[] = [];
-        for (const item of input.items) {
-          const row = (
-            await db.query<{
-              enabled: boolean;
-              position: string;
-              version: number;
-            }>(
-              "SELECT enabled,position,version FROM community.featured_content WHERE content_type=$1 AND content_id=$2 FOR UPDATE",
-              [item.target.type, item.target.id],
-            )
-          ).rows[0];
-          if ((row?.version ?? 0) !== item.expectedVersion)
-            throw new CommunityConflictError(
-              `Featured membership changed for ${item.target.type} ${item.target.id}`,
-            );
-          if (!row) {
-            const exists = await db.query(
-              item.target.type === "catalog"
-                ? "SELECT catalog_id FROM catalog_discovery WHERE catalog_id=$1"
-                : "SELECT id FROM community.works WHERE id=$1",
-              [item.target.id],
-            );
-            if (!exists.rows.length) throw new CommunityNotFoundError();
-          }
-          // Recommending is a public exposure and never a way to gain one: a
-          // work that is not effectively public cannot be enabled, and nothing
-          // here changes a work's publication or visibility to make it so.
-          if (
-            item.target.type === "work" &&
-            item.enabled &&
-            (
-              await db.query(
-                "SELECT 1 FROM community.works w JOIN community.public_users u ON u.id=w.author_id WHERE w.id=$1 AND community.work_is_public(w) AND u.status='active' FOR SHARE OF w",
-                [item.target.id],
-              )
-            ).rowCount !== 1
-          )
-            throw new CommunityConflictError(
-              `Only a public work can be featured: ${item.target.id}`,
-            );
-          const updated = await db.query<{ version: number }>(
-            "INSERT INTO community.featured_content(content_type,content_id,enabled,position) VALUES($1,$2,$3,$4) ON CONFLICT(content_type,content_id) DO UPDATE SET enabled=EXCLUDED.enabled,position=EXCLUDED.position,version=community.featured_content.version+1 RETURNING version",
-            [item.target.type, item.target.id, item.enabled, item.position],
-          );
-          await db.query(
-            "INSERT INTO community.content_operator_events(id,operator_label,action,content_type,content_id,detail) VALUES($1,$2,$3,$4,$5,$6)",
-            [
-              randomUUID(),
-              operator,
-              "featured.set",
-              item.target.type,
-              item.target.id,
-              JSON.stringify({
-                command: { ...item, requestId: input.requestId },
-                result: { version: updated.rows[0]!.version },
-              }),
-            ],
-          );
-          items.push({
-            target: item.target,
-            enabled: item.enabled,
-            position: item.position,
-            version: updated.rows[0]!.version,
-            prior:
-              row === undefined
-                ? null
-                : {
-                    enabled: row.enabled,
-                    position: Number(row.position),
-                    version: row.version,
-                  },
-          });
-        }
-        return { kind: "featured.order" as const, items };
-      },
-      fence,
-    );
-  }
-
-  /**
-   * The exact command's own receipt. It writes nothing, but it takes the same
-   * advisory lock the command takes, because the answer is only meaningful
-   * once no command is in flight: an unfenced read of an uncommitted
-   * transaction returns nothing, and a caller that treats nothing as proof
-   * that nothing committed would call a live command cancelled. Blocking here
-   * is the point.
-   */
-  async findFeaturedOrder(
-    operator: string,
-    input: FeaturedOrderCommand,
-  ): Promise<FeaturedOrderResult | null> {
-    const fingerprint = commandFingerprint("featured.order", null, input);
-    // READ COMMITTED on purpose: `transaction(..., true)` would open the
-    // snapshot before `pg_advisory_xact_lock` is granted, so the receipt SELECT
-    // would read the moment the reader arrived rather than the moment the
-    // command finished, and the fence below would be silently defeated.
-    return this.transaction(async (db) => {
-      await db.query(
-        "SELECT pg_advisory_xact_lock(hashtextextended('phase4-content-operator',0))",
-      );
-      const row = (
-        await db.query<{ fingerprint: string; result: unknown }>(
-          "SELECT fingerprint,result FROM community.content_operator_receipts WHERE operator_label=$1 AND request_id=$2",
-          [operator, input.requestId],
-        )
-      ).rows[0];
-      return row === undefined || row.fingerprint !== fingerprint
-        ? null
-        : featuredOrderResultSchema.parse(row.result);
-    });
-  }
-
   async setFeaturedQuantity(
     operator: string,
     input: FeaturedSettingsMutation,

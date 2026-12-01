@@ -13,7 +13,6 @@ import {
   mapReplyRow,
 } from "@moya/community-postgres";
 import {
-  agentUserCandidateSchema,
   operatorAuthorSchema,
   operatorDmConversationSchema,
   operatorUserSchema,
@@ -122,9 +121,6 @@ describe("account deletion contracts", () => {
     expect(operatorWorkSchema.shape.authorStatus.parse("deleted")).toBe(
       "deleted",
     );
-    expect(agentUserCandidateSchema.shape.status.parse("deleted")).toBe(
-      "deleted",
-    );
     expect(userModerationResultSchema.shape.status.parse("deleted")).toBe(
       "deleted",
     );
@@ -139,7 +135,6 @@ describe("account deletion contracts", () => {
     for (const schema of [
       operatorUserSchema.shape.status,
       operatorWorkSchema.shape.authorStatus,
-      agentUserCandidateSchema.shape.status,
     ])
       expect(schema.safeParse("closed").success).toBe(false);
   });

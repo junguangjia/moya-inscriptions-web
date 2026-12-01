@@ -751,7 +751,8 @@ describe("current repository truth and local configuration", () => {
       expect(name).not.toMatch(
         /^(?:ADMIN_MCP_|AGENT_(?!AUTHORIZATION_ENABLED$))/u,
       );
-    // The plugin connection path stays Development only.
+    // Development's opt-in, and the issuer's retired profile setting, name nothing
+    // in Production's files.
     for (const values of [issuer, admin, article]) {
       expect(values.AGENT_CONNECTIONS_ENABLED).toBeUndefined();
       expect(values.AGENT_AUTHORIZATION_PROFILE).toBeUndefined();
