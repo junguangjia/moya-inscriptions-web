@@ -89,8 +89,9 @@ image-checked audit.
 Site and context objects need care. A close or medium view of one niche, figure,
 stele or inscription inside a site is `detail` for the site, not `environment`.
 A wide view of a whole cliff or cave wall full of small inscriptions is
-`environment`. A photo filed under both a site and a work in it is judged
-separately for each.
+`environment` when the site is larger than that wall, and `whole` when the site
+object is that cliff or wall itself. A photo filed under both a site and a work
+in it is judged separately for each.
 
 A work photographed with its label in frame takes the scope of the work when the
 work is what the photo documents; it is `label` only when the label is the
@@ -106,8 +107,9 @@ subject.
   stay in the observation text.
 - Never furniture or displays (展柜, 锦旗, 灯箱) and never a sign (that is the
   `label` scope).
-- Keep one spelling per meaning (崖面, not also 崖壁 or 岩面), but do not merge
-  different parts: 碑首 (the carved crown) is not 碑额 (the inscribed panel).
+- Keep one spelling per meaning (崖面, not also 崖壁 or 岩面), after checking
+  that each affected use means the same thing, but do not merge different
+  parts: 碑首 (the carved crown) is not 碑额 (the inscribed panel).
 - Leave the list empty when no part is clear.
 
 Relations:
@@ -126,11 +128,14 @@ How to label:
 
 - Have two agents label every photo independently. Where they disagree, a third
   agent looks at the photo and decides.
+- For relations, one agent types each relation and a second agent tries to
+  refute it; keep only the ones it cannot refute.
 - Look at the photo whenever the recorded text does not settle the question; do
   not trust keyword guesses.
 - Before handing the batch over, audit a stratified random sample with an agent
   that did not label it and must look at every photo. Fix any systematic error
-  across the whole batch, not only in the sample.
+  across the whole batch, not only in the sample, by checking each affected
+  photo again rather than replacing labels by name.
 - Apply a tag rename or merge only to the objects whose examples justify it,
   never to the whole batch by name.
 
