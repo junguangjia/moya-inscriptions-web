@@ -25,6 +25,7 @@ import { analyticsEndpoints } from "./src/analytics/endpoints";
 import { editorialMcp } from "./src/mcp";
 import { adminMcpDispatchPlugin } from "./src/admin-mcp/dispatch";
 import { McpAuditEvents } from "./src/admin-mcp/audit";
+import { CatalogRelations } from "./src/editorial/relations";
 import { mcpControlEndpoints } from "./src/admin-mcp/control/endpoints";
 import { McpControl } from "./src/admin-mcp/control/global";
 import { createCatalogIngestEndpoints } from "./src/media/catalog-ingest";
@@ -307,6 +308,8 @@ export default buildConfig({
     EditorialIdentities,
     EditorialApprovals,
     EditorialReceipts,
+    // catalog-relations-storage-v1 (#438): typed relations between records.
+    CatalogRelations,
     // content-community-completion-v1: editorial content collections.
     Articles,
     ArticleCollections,

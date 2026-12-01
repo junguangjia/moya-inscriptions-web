@@ -14406,6 +14406,10 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "attribution": {
+            "enum": ["traditional"],
+            "type": "string"
+          },
           "name": {
             "maxLength": 500,
             "minLength": 1,
@@ -14440,6 +14444,10 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "attribution": {
+                  "enum": ["traditional"],
+                  "type": "string"
+                },
                 "name": {
                   "maxLength": 500,
                   "minLength": 1,

@@ -61,6 +61,7 @@
     "./media-image-header": "./src/media/image-header.ts",
     "./published": "./src/published/views.ts",
     "./published-search": "./src/published/search.ts",
+    "./published-discovery": "./src/published/discovery.ts",
     "./migration": "./src/migration/legacy.ts",
     "./preview": "./src/preview/index.ts",
     "./fields": "./src/fields/editorial-fields.ts",

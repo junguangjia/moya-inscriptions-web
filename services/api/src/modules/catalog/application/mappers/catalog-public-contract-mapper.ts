@@ -406,10 +406,13 @@ export const mapCatalogDetail = (
     projection.contributors !== undefined &&
     projection.contributors.length > 0
   ) {
-    detail.contributors = projection.contributors.map(({ name, role }) => ({
-      name,
-      role,
-    }));
+    detail.contributors = projection.contributors.map(
+      ({ name, role, attribution }) => ({
+        name,
+        role,
+        ...(attribution === undefined ? {} : { attribution }),
+      }),
+    );
   }
   const scriptStyle = projectPublicText(projection.scriptStyle);
   if (scriptStyle !== undefined) {

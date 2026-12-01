@@ -71,6 +71,7 @@ export interface CatalogContributorRow extends QueryResultRow {
   readonly position: unknown;
   readonly name: unknown;
   readonly role: unknown;
+  readonly attribution?: unknown;
 }
 
 export interface CatalogCitationScopeRow extends QueryResultRow {
@@ -317,7 +318,18 @@ const mapContributorRows = (
       throw new Error("Invalid PostgreSQL Catalog contributor identity");
     }
     identities.add(identity);
-    contributors.push({ name, role });
+    if (
+      row.attribution !== undefined &&
+      row.attribution !== null &&
+      row.attribution !== "traditional"
+    ) {
+      throw new Error("Invalid PostgreSQL Catalog contributor attribution");
+    }
+    contributors.push(
+      row.attribution === "traditional"
+        ? { name, role, attribution: "traditional" }
+        : { name, role },
+    );
   }
 
   return contributors;
