@@ -50,19 +50,9 @@ export const scriptOps: Readonly<Record<ScriptOpName, AdminOpEntry>> = {
     "state_idempotent",
     community,
   ),
-  "ops.account.provision": irreversibleOp(
-    "Provision one password account; the companion sends the password.",
-    "state_idempotent",
-    community,
-  ),
   "ops.master.candidates": readOp("A Catalog's master candidates.", base),
   "ops.master.status": readOp("A Catalog's masters and storage figures.", base),
   "ops.master.guard": readOp("Master guard counts.", base),
-  "ops.master.attach": reversibleOp(
-    "Attach a new deep zoom master through the companion.",
-    "state_idempotent",
-    { ...base, completion: asynchronous },
-  ),
   "ops.master.attach_existing": reversibleOp(
     "Attach a master from bytes already stored.",
     "state_idempotent",

@@ -861,25 +861,22 @@ describe("an account's connections, through the real users hook", () => {
     expect(await doorStatus(presented)).toBe(200);
   });
 
-  it.each([
-    ["with the door off", () => void (stores.runtimeState = "off")],
-    [
-      "under the Development read-only profile",
-      () => void (stores.runtime.preset = "read-only"),
-    ],
-  ])("revokes nothing %s", async (_case, arrange) => {
-    const person = await newPerson();
-    const { id } = connect(person.subject);
-    const logged = vi.spyOn(payload.logger, "error");
-    stores.listedFor.length = 0;
-    arrange();
+  it.each([["with the door off", () => void (stores.runtimeState = "off")]])(
+    "revokes nothing %s",
+    async (_case, arrange) => {
+      const person = await newPerson();
+      const { id } = connect(person.subject);
+      const logged = vi.spyOn(payload.logger, "error");
+      stores.listedFor.length = 0;
+      arrange();
 
-    const answer = await change(person.id, {
-      password: randomBytes(24).toString("hex"),
-    });
-    expect(answer.status).toBe(200);
-    expect(stores.listedFor).toEqual([]);
-    expect(statusOf(id)).toBe("authorized");
-    expect(logged).not.toHaveBeenCalled();
-  });
+      const answer = await change(person.id, {
+        password: randomBytes(24).toString("hex"),
+      });
+      expect(answer.status).toBe(200);
+      expect(stores.listedFor).toEqual([]);
+      expect(statusOf(id)).toBe("authorized");
+      expect(logged).not.toHaveBeenCalled();
+    },
+  );
 });

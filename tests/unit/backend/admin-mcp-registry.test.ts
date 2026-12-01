@@ -79,7 +79,7 @@ import { repositoryRoot } from "../architecture/workspace-scanner.js";
 // The registry's drift gate (admin-mcp-completion-v1 section 5). The Record type
 // catches an op with no row; this walks what the type cannot see, the real routes,
 // collections, views, pages and operator commands, and every one must map to an op,
-// a tool, a companion tool, or an exclusion with a reason.
+// a tool, or an exclusion with a reason.
 
 const read = (file: string) =>
   readFile(path.join(repositoryRoot, file), "utf8");
@@ -611,7 +611,7 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
       );
   });
 
-  it("keeps the AI connection surfaces reserved, and /start with the Development boundary", () => {
+  it("keeps the AI connection surfaces reserved", () => {
     for (const surface of [
       "endpoint POST /agent-connections/consent",
       "endpoint GET /agent-connections",
@@ -623,14 +623,15 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
       expect(ADMIN_SURFACES[surface], surface).toMatchObject({
         excluded: "reserved",
       });
-    expect(
-      ADMIN_SURFACES["endpoint POST /agent-connections/start"],
-    ).toMatchObject({ excluded: "dev-only" });
+    // `/start` belonged to the Development read-only page, retired on 2026-11-29.
+    expect(ADMIN_SURFACES).not.toHaveProperty(
+      "endpoint POST /agent-connections/start",
+    );
     for (const name of ADMIN_OP_NAMES)
       expect(name).not.toMatch(/connection|consent/u);
   });
 
-  it("composes the reserved routes in Production, without /start", () => {
+  it("composes the same reserved routes in either environment", () => {
     const paths = (settings: Record<string, string>) =>
       agentConnectionEndpoints(settings as NodeJS.ProcessEnv)
         .map(
@@ -648,7 +649,7 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
     ).toEqual(production);
     expect(
       paths({ NODE_ENV: "development", AGENT_CONNECTIONS_ENABLED: "true" }),
-    ).toEqual([...production, "endpoint POST /agent-connections/start"].sort());
+    ).toEqual(production);
     expect(paths({ NODE_ENV: "production" })).toEqual([]);
     expect(
       paths({ NODE_ENV: "production", AGENT_CONNECTIONS_ENABLED: "true" }),
@@ -732,10 +733,8 @@ describe("class decides the tool", () => {
         "ops.master.erase",
         "ops.invitation.revoke",
         "ops.upload_gc.run",
-        "ops.account.provision",
         "analytics.prune.run",
         "analytics.definition.delete",
-        "media.register_upload",
         // A duplicate always binds a new identity.
         "catalog.duplicate",
         "article.duplicate",
@@ -837,12 +836,10 @@ describe("class decides the tool", () => {
         "editorial.prepare-catalog-delivery",
         "editorial.request-catalog-release",
         "catalog.withdraw",
-        "ops.master.attach",
         "ops.master.attach_existing",
         "ops.master.set_limit",
         "ops.master.requeue",
         "analytics.prune.run",
-        "media.register_upload",
       ]),
     );
     expect(entryOf("editorial.release-catalog-delivery").completion.kind).toBe(

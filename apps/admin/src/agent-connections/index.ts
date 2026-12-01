@@ -4,11 +4,9 @@ export {
   PRESET_CAPABILITY_SCOPES,
   PRESET_SCOPES,
   PROTOCOL_ONLY_SCOPES,
-  PRESET_TOOLS,
   agentConnectionSchema,
   canonicalInstant,
   instantSchema,
-  toolGrantKey,
   admitScopeClaim,
   canonicalCapabilityScopes,
   canonicalScopes,
@@ -21,6 +19,7 @@ export {
   connectionClientSchema,
   connectionPresetSchema,
   connectionStatusSchema,
+  storedConnectionPresetSchema,
   isConnectionToken,
   verifiedGrantSchema,
 } from "./contracts";
@@ -33,11 +32,12 @@ export type {
   ConnectionClientPreset,
   ConnectionPreset,
   ConnectionStatus,
+  StoredConnectionPreset,
   VerifiedGrant,
 } from "./contracts";
 export { admitGrant } from "./admission";
 export type { AdmittedConnection } from "./admission";
-export { connectionAuth, verifyConnection } from "./authorization";
+export { verifyConnection } from "./authorization";
 export type {
   AccessTokenVerifier,
   ConnectionAuthDependencies,
@@ -49,9 +49,8 @@ export {
   connectionsEnabled,
   environmentRefusal,
   oauthSurfaceEnabled,
-  servedPreset,
 } from "./composition";
-export type { OverrideAuth, ServedPreset } from "./composition";
+export type { OverrideAuth } from "./composition";
 export {
   admitWrite,
   authorizeConnection,
@@ -70,7 +69,6 @@ export type {
 } from "./authority";
 export {
   ConsentError,
-  admitReadOnlyCapabilities,
   consentDecisionSchema,
   consentReviewPath,
   consentTicketsEqual,
@@ -111,8 +109,8 @@ export type { ConsentRuntime } from "./runtime";
 export {
   RESOURCE_DATABASE_SETTING,
   ResourceRuntimeError,
-  connectionAuthDependencies,
   createResourceRuntime,
+  reportResourceRuntimeRefusal,
   resetResourceRuntime,
   resourceRuntime,
 } from "./resource";

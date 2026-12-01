@@ -37,7 +37,7 @@ export const adminMcpDispatch =
     const connectionToken = connectionTokenOf(req);
     if (connectionToken !== null) {
       const connection = await admitConnection(req, connectionToken);
-      // The door is off, or a Development read-only token: the plugin path decides.
+      // The door is off: the plugin path refuses the token.
       if (connection === null) return pluginHandler(req);
       req.payloadAPI = "MCP";
       req.user = connection.user as unknown as TypedUser;

@@ -22,10 +22,11 @@ import type {
  */
 
 const AT = "2026-09-18T03:00:00Z";
-const consent = (
-  preset: AgentConnection["preset"] = "read-only",
-  humanAccountId = "user-owner",
-) => ({ humanAccountId, preset, at: AT });
+const consent = (humanAccountId = "user-owner") => ({
+  humanAccountId,
+  preset: "operator" as const,
+  at: AT,
+});
 
 const seed = (): AgentConnection =>
   openConnection({
@@ -107,13 +108,13 @@ describe("compare-and-set transitions", () => {
       },
     );
 
-    await expect(
-      authority.reconsent("conn-1", consent("management")),
-    ).rejects.toThrow("CONNECTION_NOT_AUTHORIZED");
+    await expect(authority.reconsent("conn-1", consent())).rejects.toThrow(
+      "CONNECTION_NOT_AUTHORIZED",
+    );
 
     const after = store.peek("conn-1")!.connection;
     expect(after.status).toBe("revoked");
-    expect(after.preset).toBe("read-only");
+    expect(after.preset).toBe("operator");
     expect(after.generation).toBeGreaterThan(authorizedGeneration);
     vi.restoreAllMocks();
   });
@@ -132,9 +133,7 @@ describe("generation is monotone under concurrent actions", () => {
 
     // A permission change arriving after the revocation is refused outright,
     // not applied on top of it.
-    await expect(
-      authority.reconsent("conn-1", consent("management")),
-    ).rejects.toThrow();
+    await expect(authority.reconsent("conn-1", consent())).rejects.toThrow();
     expect(store.peek("conn-1")!.connection.generation).toBe(
       afterRevoke.generation,
     );
@@ -302,8 +301,8 @@ describe("r10 review blocker 2 — every stored record satisfies its own schema"
 
     await authority.authorize("conn-1", consent());
     expect(parse().status).toBe("authorized");
-    await authority.reconsent("conn-1", consent("management"));
-    expect(parse().preset).toBe("management");
+    await authority.reconsent("conn-1", consent());
+    expect(parse().preset).toBe("operator");
     await authority.revoke("conn-1", AT);
     // The case that used to store a value its own schema rejects.
     expect(parse().revokedAt).toBe("2026-09-18T03:00:00.000Z");
@@ -339,7 +338,7 @@ describe("r10 re-review — the consent instant is stored, canonically", () => {
     const authority = new ConnectionAuthority({ store });
     await authority.authorize("conn-1", {
       humanAccountId: "user-owner",
-      preset: "read-only",
+      preset: "operator",
       at: "2026-09-18T05:00:00+02:00",
     });
     const parsed = agentConnectionSchema.parse(
@@ -354,7 +353,7 @@ describe("r10 re-review — the consent instant is stored, canonically", () => {
     await expect(
       authority.authorize("conn-1", {
         humanAccountId: "user-owner",
-        preset: "read-only",
+        preset: "operator",
         at: "2026-09-18T05:00:00",
       }),
     ).rejects.toThrow("CONNECTION_TIMESTAMP_INVALID");

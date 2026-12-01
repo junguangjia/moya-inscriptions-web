@@ -117,6 +117,15 @@ export const admitGrant = (
   // is refused here even though its own expiry has not arrived.
   if (connection.generation !== grant.generation)
     throw new ConnectionAuthError("CONNECTION_GENERATION_STALE");
+  // `operator` is the one preset (amendment 2026-11-29). A grant frozen under the
+  // retired `read-only` or `management` preset can still be in the database, which
+  // accepts those values; it is refused here by name, before the scope comparison
+  // below would look up a preset that no longer exists. The frozen grant decides,
+  // as it does for identity: the connection's own `preset` column stays writable,
+  // and moving it neither widens nor stops a token.
+  const preset = consent.presetAtConsent;
+  if (preset !== "operator")
+    throw new ConnectionAuthError("CONNECTION_PRESET_RETIRED");
   // Exact scope agreement, checked LAST so a scope mismatch cannot be used to
   // probe whether a connection exists. Extra, missing, unknown, duplicated or
   // malformed claims all fail, and an absent claim never inherits the preset.
@@ -125,9 +134,9 @@ export const admitGrant = (
   // grant whose stored capability set disagrees with its own preset is a
   // record of a consent that never coherently happened, and admitting on the
   // preset alone would never have surfaced it.
-  if (!scopesMatchPreset(consent.capabilityScopes, consent.presetAtConsent))
+  if (!scopesMatchPreset(consent.capabilityScopes, preset))
     throw new ConnectionAuthError("CONNECTION_CONSENT_INCOHERENT");
-  if (!scopesMatchPreset(grant.scopes, consent.presetAtConsent))
+  if (!scopesMatchPreset(grant.scopes, preset))
     throw new ConnectionAuthError("CONNECTION_SCOPE_MISMATCH");
   // Freshness is this boundary's business. Leaving it to whatever the verifier
   // happens to enforce is the easiest obligation for the next implementer to

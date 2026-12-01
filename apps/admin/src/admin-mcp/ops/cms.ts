@@ -28,7 +28,6 @@ import {
   withdrawRecord,
 } from "./cms-writes";
 import {
-  asynchronous,
   bindingIdentities,
   example,
   irreversibleOp,
@@ -198,11 +197,6 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
         alt: "Synthetic original",
       },
     },
-  ),
-  "media.register_upload": irreversibleOp(
-    "Register uploaded bytes under a new media id.",
-    "state_idempotent",
-    { completion: asynchronous },
   ),
   "media.update_metadata": reversibleOp(
     "Edit a media row's alt; a Catalog keeps its own copy until it is saved.",

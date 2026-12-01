@@ -1,48 +1,36 @@
-import { UnauthorizedError } from "payload";
-
 import { admitGrant } from "./admission";
 import type { AdmittedConnection } from "./admission";
 
-import {
-  ConnectionAuthError,
-  isConnectionToken,
-  toolGrants,
-  verifiedGrantSchema,
-} from "./contracts";
+import { ConnectionAuthError, verifiedGrantSchema } from "./contracts";
 
-import type {
-  AgentConnection,
-  ConnectionRecord,
-  VerifiedGrant,
-} from "./contracts";
-import type { MCPAccessSettings } from "@payloadcms/plugin-mcp";
-import type { PayloadRequest, TypedUser } from "payload";
+import type { ConnectionRecord, VerifiedGrant } from "./contracts";
 
 /**
  * Agent Connections V1 (Issue #141 r10) — authenticating one MCP request.
  *
- * This is the seam where a browser-consented connection becomes a restricted
- * principal. It runs on EVERY protected request, not only on initialize:
- * `resolveAccessSettings` is called per request by the plugin, so a token
- * revoked a second ago is refused on the next tool call rather than at the
- * next handshake.
+ * The login door calls `verifyConnection` on EVERY protected request, not only on
+ * initialize, so a token revoked a second ago is refused on the next tool call
+ * rather than at the next handshake.
  *
  * Four rules hold here and are each covered by a regression:
  *
  *  1. A credential that claims to be ours succeeds on its own terms or is
- *     refused. It never falls back to the legacy API-key resolver, to an
- *     Owner session cookie, or to anonymous access.
+ *     refused. It never falls back to the API-key resolver, to an Owner session
+ *     cookie, or to anonymous access.
  *  2. Every binding on the token is checked against the connection: the
  *     consenting human (`subject`), the exact registered OAuth client, the
  *     issuer, the resource, the environment and the scope set. A valid
  *     signature is not an authorization.
- *  3. What a connection may CALL is derived from its preset, never from the
- *     token's scope claim — the claim must equal the preset's canonical set,
- *     and the preset then decides the tools. A token can neither widen its
- *     connection nor silently narrow it.
+ *  3. The token's scope claim must equal its preset's canonical set; a token can
+ *     neither widen its connection nor silently narrow it. `operator` is the one
+ *     preset, and the door then serves the native tools at the person's ceiling.
  *  4. The connection's `generation` must match the token's. That is what
  *     makes disconnect effective against an unexpired token and a live
  *     session, without depending on a clock.
+ *
+ * Until the 2026-11-29 Admin MCP consolidation amendment this module also built
+ * the plugin path's `overrideAuth` for the retired `read-only` and `management`
+ * presets. That path is gone; the plugin refuses every connection token.
  */
 
 /** Verifies the presented token's signature/format and returns its claims. */
@@ -89,37 +77,11 @@ export interface ConnectionAuthDependencies {
   readonly recordVerified?: (connectionId: string) => void;
 }
 
-const BEARER = /^bearer[ \t]+/iu;
-
-const bearerOf = (req: PayloadRequest): string | null => {
-  const header = req.headers.get("Authorization");
-  if (header === null || !BEARER.test(header)) return null;
-  const presented = header.replace(BEARER, "").trim();
-  return presented === "" ? null : presented;
-};
-
 /**
- * The identity the existing tools already understand. `agentPrincipalOf`
- * reads `agentPrincipal` off `req.user`, so a connection reuses the whole
- * Backend path — scopes, approvals, delegations, fencing, receipts — with no
- * second copy of the business rules and no new trust in the adapter.
- */
-const connectionUser = (connection: AgentConnection): TypedUser =>
-  ({
-    id: connection.id,
-    collection: "users",
-    _strategy: "artvenn-connection",
-    agentPrincipal: connection.principalLabel,
-    // Deliberately NOT "owner": a connection is never a human Owner, whatever
-    // the human who consented to it can do in the Admin.
-    role: "agent-connection",
-  }) as unknown as TypedUser;
-
-/**
- * The rule both paths apply to a presented token: it resolves, its claims parse,
- * and the connection admits it. Throws on any refusal, a `ConnectionAuthError` with
- * a bare code or whatever the store threw. What a refusal looks like on the wire,
- * and recording that a request authenticated, are each caller's own.
+ * The rule applied to a presented token: it resolves, its claims parse, and the
+ * connection admits it. Throws on any refusal, a `ConnectionAuthError` with a bare
+ * code or whatever the store threw. What a refusal looks like on the wire, and
+ * recording that a request authenticated, are the caller's own.
  */
 export const verifyConnection = async (
   dependencies: ConnectionAuthDependencies,
@@ -146,82 +108,3 @@ export const verifyConnection = async (
     },
   );
 };
-
-/**
- * Builds the plugin's `overrideAuth`. Legacy API-key callers are untouched:
- * a request with no bearer, or a bearer that is not one of ours, goes to the
- * plugin's own resolver exactly as before.
- */
-export const connectionAuth =
-  (dependencies: ConnectionAuthDependencies) =>
-  async (
-    req: PayloadRequest,
-    getDefaultMcpAccessSettings: (
-      overrideApiKey?: null | string,
-    ) => Promise<MCPAccessSettings>,
-  ): Promise<MCPAccessSettings> => {
-    const presented = bearerOf(req);
-    // Not ours: the legacy editorial and Agent Administration API-key path is
-    // preserved verbatim, including its own refusals.
-    if (presented === null || !isConnectionToken(presented))
-      return getDefaultMcpAccessSettings();
-
-    // From here the caller has claimed to be an ArtVenn connection. There is
-    // no path back to the legacy resolver, so a forged or expired connection
-    // token cannot be retried as an API key.
-    try {
-      const { connection, consent } = await verifyConnection(
-        dependencies,
-        presented,
-      );
-      // Admission succeeded, so this request really did authenticate. After
-      // the decision, never before it.
-      try {
-        dependencies.recordVerified?.(connection.id);
-      } catch {
-        // An observation that throws must not refuse an admitted request.
-      }
-      return {
-        user: connectionUser(connection),
-        // Nothing but the agent tools. Collections, globals, config, jobs and
-        // the auth tools stay off for a connection, whatever the plugin's
-        // defaults become in a later version.
-        collections: {
-          create: false,
-          delete: false,
-          find: false,
-          update: false,
-        },
-        globals: { find: false, update: false },
-        config: { find: false, update: false },
-        jobs: { create: false, run: false, update: false },
-        auth: {
-          auth: false,
-          forgotPassword: false,
-          login: false,
-          resetPassword: false,
-          unlock: false,
-          verify: false,
-        },
-        "payload-mcp-tool": toolGrants(consent.presetAtConsent),
-      } satisfies MCPAccessSettings;
-    } catch (error) {
-      // One shape out, whatever went wrong, so a probe cannot tell a bad
-      // signature from a revoked connection by watching the response. The
-      // specific code is recorded server-side — a store outage, a forged
-      // signature and a revoked connection must be distinguishable to the
-      // operator even though they are identical on the wire. Never the token.
-      try {
-        dependencies.recordRefusal?.(
-          error instanceof ConnectionAuthError
-            ? error.code
-            : "CONNECTION_ERROR",
-        );
-      } catch {
-        // A diagnostics sink that throws must not replace the refusal with its
-        // own error — that is exactly the probe-distinguishable outcome the
-        // single external shape exists to prevent.
-      }
-      throw new UnauthorizedError();
-    }
-  };
