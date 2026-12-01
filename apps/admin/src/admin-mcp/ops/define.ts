@@ -3,6 +3,7 @@ import type {
   AdminOpClass,
   AdminOpMeta,
   AdminOpRecovery,
+  AdminPreviewIdentity,
   AdminReadInput,
 } from "@moya/contracts/internal/admin-mcp";
 import type { PayloadRequest } from "payload";
@@ -86,6 +87,57 @@ export type AdminOpEntry = AdminOpMeta<
   AdminMcpEnvelope,
   AdminOpContext
 >;
+
+/** What a target binds for good, read from what was sent. */
+export type IdentitiesOf = (
+  input: unknown,
+  context: AdminOpContext,
+) => Promise<readonly AdminPreviewIdentity[]>;
+
+/**
+ * A public id the server generates on create has no value before the record exists,
+ * so a preview names it by this word.
+ */
+export const GENERATED_IDENTITY = "server-generated";
+
+/**
+ * An op whose class rises with the identities it binds (S8 plan 2.5): its class and
+ * what its preview lists come from this one function, so the two never disagree. One
+ * that binds none is reversible and runs directly; one that binds any is irreversible,
+ * and only a run admits it. One target's call reads the list once, so its class and
+ * its preview read the same state.
+ */
+export const bindingIdentities = (
+  newIdentities: IdentitiesOf,
+): Required<Pick<AdminOpEntry, "classify" | "previewHooks">> => {
+  const read = new WeakMap<
+    AdminOpContext,
+    {
+      readonly input: unknown;
+      readonly identities: Promise<readonly AdminPreviewIdentity[]>;
+    }
+  >();
+  const identitiesOf: IdentitiesOf = (input, context) => {
+    const known = read.get(context);
+    if (known !== undefined && known.input === input) return known.identities;
+    const identities = newIdentities(input, context);
+    read.set(context, { input, identities });
+    return identities;
+  };
+  return {
+    classify: async (input, context) =>
+      (await identitiesOf(input, context)).length > 0
+        ? "irreversible"
+        : "reversible",
+    previewHooks: {
+      // A CMS record's state is the revision its input carries: nothing to stamp.
+      stampSource: "none",
+      // A preview names identity_bound_permanently itself wherever identities are listed.
+      consequences: () => [],
+      newIdentities: identitiesOf,
+    },
+  };
+};
 
 export const NUMBERED_PAGE_SIZE = 20;
 

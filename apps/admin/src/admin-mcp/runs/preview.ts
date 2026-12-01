@@ -98,12 +98,31 @@ const refusalEnvelope = ({ code, issues }: LedgerRefusal): AdminMcpEnvelope =>
         },
   );
 
-/** By code point, as the preview's schema counts it. */
-const shortened = (value: string) => Array.from(value).slice(0, 500).join("");
+const IDENTITY_SHOWN_UNITS = 500;
+
+/**
+ * At most 500 UTF-16 units, as the preview's schema counts a string, and never half
+ * of a surrogate pair: a cut that would split one ends before it.
+ */
+const shortened = (value: string) => {
+  if (value.length <= IDENTITY_SHOWN_UNITS) return value;
+  const last = value.charCodeAt(IDENTITY_SHOWN_UNITS - 1);
+  return value.slice(
+    0,
+    last >= 0xd800 && last <= 0xdbff
+      ? IDENTITY_SHOWN_UNITS - 1
+      : IDENTITY_SHOWN_UNITS,
+  );
+};
+
+const IDENTITY_VALUES = "/data/newIdentities/first/*/value";
 
 type Hooks = NonNullable<AdminOpEntry["previewHooks"]>;
 
-/** What a target's preview keeps on its row: content-free, but for identities it binds. */
+/**
+ * What a target's preview keeps on its row: content-free, but for identities it binds.
+ * A target that binds one says so among its consequences, whatever its op names.
+ */
 const factsOf = async (
   hooks: Hooks | undefined,
   command: Readonly<Record<string, unknown>>,
@@ -111,9 +130,16 @@ const factsOf = async (
   context: AdminOpContext,
 ): Promise<Record<string, unknown>> => {
   if (hooks === undefined) return {};
-  const consequences = [...new Set(hooks.consequences(command, item))];
-  const impact = hooks.impact?.(command, item) ?? {};
   const identities = (await hooks.newIdentities?.(command, context)) ?? [];
+  const consequences = [
+    ...new Set([
+      ...hooks.consequences(command, item),
+      ...(identities.length > 0
+        ? (["identity_bound_permanently"] as const)
+        : []),
+    ]),
+  ];
+  const impact = hooks.impact?.(command, item) ?? {};
   return {
     ...(hooks.notifiesSubject?.(command) === true ? { notifies: true } : {}),
     ...(consequences.length > 0 ? { consequences } : {}),
@@ -321,6 +347,9 @@ const answerOf = async (
       ? {}
       : { excluded: ["self_only"] }),
   };
+  // An identity is text a caller or an editor wrote, as an id is on every answer.
+  const untrusted =
+    (data.newIdentities?.first.length ?? 0) > 0 ? [IDENTITY_VALUES] : [];
   if (!sealed) {
     const answer = failedEnvelope("IN_PROGRESS", {
       data,
@@ -339,6 +368,7 @@ const answerOf = async (
     return {
       ...answer,
       hint: `${WAITING} ${run.lastChunkSeq + 1}.`,
+      untrusted,
       meta,
     };
   }
@@ -346,6 +376,7 @@ const answerOf = async (
     ...okEnvelope(data),
     runId: run.runId,
     state: run.state,
+    untrusted,
     meta,
   };
   // Running an irreversible run is a call of its own, never a way on from here.
