@@ -1,5 +1,6 @@
 "use client";
 
+import { useReadOnly } from "../workspace/read-only";
 import { workspacePageLabel } from "../workspace/routes";
 
 import { useEffect, useState } from "react";
@@ -37,6 +38,8 @@ export const CommunitySettingsClient = ({
 }: {
   readonly workPublishing?: boolean;
 }) => {
+  // A reviewer sees the current mode but is never offered a switch (#441).
+  const readOnly = useReadOnly();
   const [policy, setPolicy] = useState<PublicationPolicyState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,7 +58,7 @@ export const CommunitySettingsClient = ({
   }, []);
 
   const choose = async (next: PublicationPolicy) => {
-    if (policy?.policy === next || busy) return;
+    if (readOnly || policy?.policy === next || busy) return;
     setBusy(true);
     try {
       setPolicy(
@@ -106,7 +109,8 @@ export const CommunitySettingsClient = ({
         <h2 className={styles.sectionTitle}>评论与回复发布模式</h2>
       ) : null}
 
-      {/* Options are unavailable only until the current mode is known; while a
+      {/* Options are unavailable only until the current mode is known (and
+          always for a read-only reviewer, since a click saves at once); while a
           switch is in flight the group is busy and clicks are ignored. */}
       <div
         aria-busy={busy}
@@ -119,7 +123,7 @@ export const CommunitySettingsClient = ({
             aria-checked={policy?.policy === option}
             className={styles.option}
             data-policy-option={option}
-            disabled={policy === null}
+            disabled={readOnly || policy === null}
             key={option}
             onClick={() => void choose(option)}
             role="radio"

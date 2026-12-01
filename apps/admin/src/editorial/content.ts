@@ -6,11 +6,12 @@ import {
   editorialDraftSchema,
   editorialPublishSchema,
   catalogFilterMetadataSchema,
+  PRIVATE_OBJECT_KIND,
 } from "@moya/contracts/internal/editorial";
 
 import type { Catalog } from "../payload-types";
 
-import { validationError } from "./errors";
+import { EditorialError, validationError } from "./errors";
 
 export const draftContent = (document: object) => {
   const result = editorialDraftSchema.safeParse(
@@ -20,7 +21,14 @@ export const draftContent = (document: object) => {
   return result.data;
 };
 
+/** A private object record (#438) is never published or approved for it. */
+export const assertPublishableKind = (document: object): void => {
+  if ((document as { kind?: unknown }).kind === PRIVATE_OBJECT_KIND)
+    throw new EditorialError("OBJECT_NOT_PUBLISHABLE", 422, ["kind"]);
+};
+
 export const publishedContent = (document: object) => {
+  assertPublishableKind(document);
   const result = editorialPublishSchema.safeParse(
     editorialContentFromDocument(document as Record<string, unknown>),
   );
@@ -49,6 +57,17 @@ export const payloadContentData = (document: object): Partial<Catalog> => {
   // content represents every dimension as UNSUPPLIED.
   snapshot.filterMetadata =
     content.filterMetadata ?? catalogFilterMetadataSchema.parse({});
+  // The content omits empty evidence and parts (#438) to keep fingerprints;
+  // the write must state them. Payload keeps a hasMany text value per path
+  // (`media.<n>.parts`) and rewrites only the paths a write names, and keeps
+  // an omitted top-level array, so an omission would leave stale tags on a
+  // reordered photo and old evidence on the record.
+  snapshot.evidence = content.evidence ?? [];
+  snapshot.media = content.media.map((item) => ({
+    ...item,
+    scope: item.scope ?? null,
+    parts: item.parts ?? [],
+  }));
   for (const key of ["title", "summary", "periodLabel", "ownerNote"] as const) {
     snapshot[key] = content[key] ?? null;
   }

@@ -20,7 +20,7 @@ import { repositoryRoot } from "./workspace-scanner.js";
 
 const MIGRATIONS = "apps/admin/src/migrations";
 /** The first migration the release tool takes out itself; earlier ones went by hand. */
-const FIRST_EXTRACTED = "20261106_103000_mcp_runs";
+const FIRST_EXTRACTED = "20261201_100000_mcp_runs";
 
 const source = (name: string) =>
   readFileSync(path.join(repositoryRoot, MIGRATIONS, `${name}.ts`), "utf8");

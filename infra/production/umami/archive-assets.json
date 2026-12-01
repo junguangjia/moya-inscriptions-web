@@ -2,7 +2,7 @@
   "version": 1,
   "sources": {
     "packages/design-tokens/src/theme.css": "62c0496afbbd07112fce0fe8127a640665d33fe9468a2500930651bc27341478",
-    "apps/admin/src/workspace/routes.ts": "58338182f35a925e817da2f923b87d8be74a4dbaceda3b385797568342b9788a",
+    "apps/admin/src/workspace/routes.ts": "a81ee32e1254ff330d9af2d8647b8e744f834ceff226f76d8b6a7e3ac31085ff",
     "packages/ui/src/assets/icons/home.svg": "e9273d0ad3923611970593046872ef21439c8bd666a498179f09833d7019c5ec",
     "packages/ui/src/assets/icons/inscriptions.svg": "671209be8eeb555d45c39c202a0bc11b6104ee8a315211e0262e8b9fc7cc2b86",
     "packages/ui/src/assets/icons/discussion.svg": "3fad72aa0e3478b758a0c51a61f55aed6831e4e06c9b7a6373b9f2797df7ac45",

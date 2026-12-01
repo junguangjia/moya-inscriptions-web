@@ -63,8 +63,12 @@
 }
 
 .tab:hover,
-.option:hover {
+.option:hover:not(:disabled) {
   background: var(--yoyi-color-background-muted);
+}
+
+.option:disabled {
+  cursor: default;
 }
 
 .tab[aria-selected="true"],

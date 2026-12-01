@@ -813,7 +813,11 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     });
     expect(
       Object.keys(asObject(asObject(schemas.CatalogContributor).properties)),
-    ).toEqual(["name", "role"]);
+    ).toEqual(["name", "role", "attribution"]);
+    // 传 (catalog-relations-storage-v1, #438): optional, one value.
+    expect(
+      asObject(asObject(schemas.CatalogContributor).properties).attribution,
+    ).toEqual({ enum: ["traditional"], type: "string" });
     expect(schemas.CatalogCitationScope).toEqual({
       $schema: "https://json-schema.org/draft/2020-12/schema",
       enum: [

@@ -74,6 +74,7 @@ export interface Config {
     "editorial-identities": EditorialIdentity;
     "editorial-approvals": EditorialApproval;
     "editorial-receipts": EditorialReceipt;
+    "catalog-relations": CatalogRelation;
     articles: Article;
     "article-collections": ArticleCollection;
     "editorial-article-approvals": EditorialArticleApproval;
@@ -95,6 +96,8 @@ export interface Config {
       EditorialApprovalsSelect<false> | EditorialApprovalsSelect<true>;
     "editorial-receipts":
       EditorialReceiptsSelect<false> | EditorialReceiptsSelect<true>;
+    "catalog-relations":
+      CatalogRelationsSelect<false> | CatalogRelationsSelect<true>;
     articles: ArticlesSelect<false> | ArticlesSelect<true>;
     "article-collections":
       ArticleCollectionsSelect<false> | ArticleCollectionsSelect<true>;
@@ -175,7 +178,7 @@ export interface PayloadMcpApiKeyAuthOperations {
  */
 export interface User {
   id: number;
-  role: "owner" | "automation" | "ai_operator";
+  role: "owner" | "automation" | "ai_operator" | "reviewer";
   scopeCatalogIds?:
     | {
         [k: string]: unknown;
@@ -216,7 +219,7 @@ export interface Catalog {
   lastEditedBy?: (number | null) | User;
   revision?: number | null;
   /**
-   * 仅用于碑刻筛选，原始资料保持原文。原始地点不得填写现藏地；历史作者不是上传账号。未知和未提供须分别记录。
+   * 仅用于碑刻筛选，原始资料保持原文。某一项保持“未提供”时，网页筛选自动取自本条的朝代、撰文者、书写者（含“传”）、省级地域和书体；在这里填写的值优先。原始地点不得填写现藏地；历史作者不是上传账号。
    */
   filterMetadata?: {
     dynasty?: {
@@ -263,7 +266,10 @@ export interface Catalog {
    * 新建时独立生成，已有来源须沿用已保存的映射；不得由名称或 CatalogId 推导。
    */
   sourceId: string;
-  kind: "inscription" | "calligraphy";
+  /**
+   * 物件用于暂无目录条目的东西（环境、绘画、石兽等）：只在后台保存，不能发布。
+   */
+  kind: "inscription" | "calligraphy" | "object";
   /**
    * 草稿可暂缺；发布时必须填写。
    */
@@ -378,6 +384,10 @@ export interface Catalog {
     | {
         name: string;
         role: "textAuthor" | "calligrapher";
+        /**
+         * 选“传”时条目显示「传」加姓名，筛选按此人。姓名原文不要再写“传”。
+         */
+        attribution?: "traditional" | null;
         id?: string | null;
       }[]
     | null;
@@ -412,6 +422,14 @@ export interface Catalog {
         isRepresentative?: boolean | null;
         rights?: string | null;
         orderConfidence?: ("HIGH" | "LOW") | null;
+        /**
+         * 可留空（未指定）。不公开。
+         */
+        scope?: ("environment" | "whole" | "detail" | "label" | "other") | null;
+        /**
+         * 自由标签，如碑阳、碑阴、碑额、志盖、卷首、题跋、印章。可留空。不公开。
+         */
+        parts?: string[] | null;
         id?: string | null;
       }[]
     | null;
@@ -419,6 +437,15 @@ export interface Catalog {
    * 仅供内部编辑，不进入 Public API。
    */
   ownerNote?: string | null;
+  /**
+   * 例如「年代读自展签」。只供日后查证和整理，不进入 Public API。
+   */
+  evidence?:
+    | {
+        text: string;
+        id?: string | null;
+      }[]
+    | null;
   updatedAt: string;
   createdAt: string;
   _status?: ("draft" | "published") | null;
@@ -626,6 +653,27 @@ export interface ArticleCollection {
   _status?: ("draft" | "published") | null;
 }
 /**
+ * 两条资料之间的关系。对称关系（同文异载体、同一件的不同部分、同处、相关）只存一次，从哪一边看都一样。不公开。
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "catalog-relations".
+ */
+export interface CatalogRelation {
+  id: number;
+  source: number | Catalog;
+  type:
+    | "same-text-different-carrier"
+    | "rubbing-of"
+    | "copy-of"
+    | "part-of-same-work"
+    | "same-site"
+    | "related";
+  target: number | Catalog;
+  note?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * 批准所选文章版本供自动化账号发布。内容变动后该项需重新批准；可撤销尚未执行的批准。
  *
  * This interface was referenced by `Config`'s JSON-Schema
@@ -784,6 +832,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: "editorial-receipts";
         value: number | EditorialReceipt;
+      } | null)
+    | ({
+        relationTo: "catalog-relations";
+        value: number | CatalogRelation;
       } | null)
     | ({
         relationTo: "articles";
@@ -1025,6 +1077,7 @@ export interface CatalogsSelect<T extends boolean = true> {
     | {
         name?: T;
         role?: T;
+        attribution?: T;
         id?: T;
       };
   sourceCitations?:
@@ -1048,9 +1101,17 @@ export interface CatalogsSelect<T extends boolean = true> {
         isRepresentative?: T;
         rights?: T;
         orderConfidence?: T;
+        scope?: T;
+        parts?: T;
         id?: T;
       };
   ownerNote?: T;
+  evidence?:
+    | T
+    | {
+        text?: T;
+        id?: T;
+      };
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -1127,6 +1188,18 @@ export interface EditorialReceiptsSelect<T extends boolean = true> {
   revision?: T;
   fingerprint?: T;
   errorCode?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "catalog-relations_select".
+ */
+export interface CatalogRelationsSelect<T extends boolean = true> {
+  source?: T;
+  type?: T;
+  target?: T;
+  note?: T;
   updatedAt?: T;
   createdAt?: T;
 }

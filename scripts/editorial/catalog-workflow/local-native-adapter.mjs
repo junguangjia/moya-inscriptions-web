@@ -11,7 +11,7 @@ import {
   MEDIA_UPLOAD_CHUNK_BYTES,
 } from "../../../packages/contracts/dist/internal/editorial/index.js";
 import { stageMediaUpload } from "../resumable-upload.mjs";
-import { privateJSON } from "../../curation/adapter.mjs";
+import { privateJSON } from "./private-json.mjs";
 import { withLocalHTTPCheckpointStore } from "./checkpoint-store.mjs";
 import {
   createTransferBudget,

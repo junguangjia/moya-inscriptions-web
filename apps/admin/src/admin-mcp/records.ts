@@ -126,6 +126,7 @@ export const CMS_FAMILIES: Readonly<Record<AdminCmsRecordType, CmsFamily>> = {
         "contributors",
         "sourceCitations",
         "media",
+        "evidence",
       ),
       ...specs("group", "filterMetadata"),
       ...specs("text", "ownerNote"),

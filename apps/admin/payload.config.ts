@@ -25,6 +25,7 @@ import { analyticsEndpoints } from "./src/analytics/endpoints";
 import { editorialMcp } from "./src/mcp";
 import { adminMcpDispatchPlugin } from "./src/admin-mcp/dispatch";
 import { McpAuditEvents } from "./src/admin-mcp/audit";
+import { CatalogRelations } from "./src/editorial/relations";
 import { mcpControlEndpoints } from "./src/admin-mcp/control/endpoints";
 import { McpControl } from "./src/admin-mcp/control/global";
 import { createCatalogIngestEndpoints } from "./src/media/catalog-ingest";
@@ -34,10 +35,13 @@ import { createResumableMediaEndpoints } from "./src/media/resumable-upload";
 import { createEditorialStoragePlugin } from "./src/media/storage";
 import {
   canEditCatalog,
+  catalogReadAccess,
   catalogScopeAccess,
   actsAsOwner,
 } from "./src/editorial/access";
 import { adminPreviewURL, editorialPreviewEndpoint } from "./src/preview";
+import { guardReviewerWrites } from "./src/reviewer/lock-guard";
+import { guardReviewerQueries } from "./src/reviewer/query-guard";
 import {
   cmsDatabasePool,
   assertCmsProductionEnvironment,
@@ -54,6 +58,8 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
 // the Admin workspace the process starts in, exactly as Payload already reads
 // a relative upload directory. One absolute path serves every consumer.
 const mediaDirectory = path.resolve(requiredSetting("CMS_MEDIA_DIR"));
+// Reviewer rules that need the sanitized config (Issue #441): writes on two
+// collections Payload adds after plugins run, and queries that read accounts.
 export default buildConfig({
   secret: requiredSetting("CMS_SECRET"),
   admin: {
@@ -286,7 +292,8 @@ export default buildConfig({
       ],
     },
     createMediaCollection({
-      read: ({ req }) => catalogScopeAccess(req),
+      read: ({ req }) => catalogReadAccess(req),
+      update: ({ req }) => catalogScopeAccess(req),
       canWrite: canEditCatalog,
       canRegister: actsAsOwner,
       localDirectory: mediaDirectory,
@@ -294,6 +301,8 @@ export default buildConfig({
     EditorialIdentities,
     EditorialApprovals,
     EditorialReceipts,
+    // catalog-relations-storage-v1 (#438): typed relations between records.
+    CatalogRelations,
     // content-community-completion-v1: editorial content collections.
     Articles,
     ArticleCollections,
@@ -355,4 +364,6 @@ export default buildConfig({
     autoGenerate: false,
     outputFile: path.resolve(dirname, "src/payload-types.ts"),
   },
-});
+})
+  .then(guardReviewerWrites)
+  .then(guardReviewerQueries);

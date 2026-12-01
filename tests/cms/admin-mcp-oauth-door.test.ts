@@ -986,7 +986,7 @@ describe("a refusal at the door", () => {
   it("stops at the next call once the person leaves role owner, and resumes if they return", async () => {
     const { presented } = connect();
     await expectOpen(presented);
-    for (const role of ["automation", "ai_operator"]) {
+    for (const role of ["automation", "ai_operator", "reviewer"]) {
       await setRow(owner.id, { role });
       try {
         await expectRefused(presented, "CONNECTION_AUTHORIZER_REFUSED");

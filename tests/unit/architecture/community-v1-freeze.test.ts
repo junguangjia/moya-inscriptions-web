@@ -184,12 +184,12 @@ describe("Community V1 freeze (amendment 2026-09-11, section 9)", () => {
     ]);
   });
 
-  it("6. keeps Payload users limited to owner, automation and ai_operator roles (amendment 2026-11-03)", async () => {
+  it("6. keeps Payload users limited to owner, automation, ai_operator and reviewer roles (amendments 2026-11-03, 2026-11-30)", async () => {
     const users = await read("apps/admin/src/users.ts");
     // The underscore is in the class so a value like ai_operator is never skipped.
     expect(
       [...users.matchAll(/value: "([a-z_]+)"/gu)].map((m) => m[1]),
-    ).toEqual(["owner", "automation", "ai_operator"]);
+    ).toEqual(["owner", "automation", "ai_operator", "reviewer"]);
   });
 
   it("keeps Payload free of community collections and community database access (2B)", async () => {

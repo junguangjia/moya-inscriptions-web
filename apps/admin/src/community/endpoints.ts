@@ -92,7 +92,7 @@ import {
   commentImagePayloadFor,
 } from "@moya/contracts/comment-images-protocol";
 
-import { isOwner } from "../editorial/access";
+import { canViewAdmin, isHumanReviewer, isOwner } from "../editorial/access";
 import {
   callCommunityOperator,
   CommunityOperatorError,
@@ -152,12 +152,75 @@ export type OperatorCall = <Result>(
 ) => Promise<Result>;
 
 /**
- * These routes are the Owner's interface, and `automation` never moderates. AI runs
- * the same definitions through apps/admin/src/admin-mcp, on its own credential.
+ * What a reviewer may call (Issue #441): every read on the Owner route, named one
+ * by one, and nothing else. A new route is refused until it is added here. The
+ * Development-only agent routes stay the Owner's.
  */
-const requireOwner = (req: PayloadRequest): void => {
-  if (!isOwner(req))
+export const REVIEWER_COMMUNITY_READS: ReadonlySet<string> = new Set([
+  "read-reports",
+  "read-report",
+  "read-feedback",
+  "read-works",
+  "read-users",
+  "read-featured",
+  "read-dm-conversation",
+  "lookup-dm-conversation",
+  "read-threads",
+  "read-feature-catalogs",
+  "read-policy",
+  "read-comments",
+  "read-comment",
+  "read-events",
+  "read-summary",
+  "read-work-publishing-settings",
+  "read-article-submissions",
+  "read-article-submission",
+  "read-work-submissions",
+  "read-work-submission",
+  "read-account-capacity",
+  "read-publishing-jobs",
+  "read-timeline",
+  "read-timeline-summary",
+  "read-timeline-posts",
+]);
+
+/**
+ * These routes are the Owner's interface, and `automation` never moderates. AI runs
+ * the same definitions through apps/admin/src/admin-mcp, on its own credential. A
+ * reviewer only reads.
+ */
+const requireOwnerOrReviewerRead = (req: PayloadRequest, name: string) => {
+  if (isOwner(req)) return;
+  if (isHumanReviewer(req)) {
+    if (REVIEWER_COMMUNITY_READS.has(name)) return;
+    throw new CommunityOperatorError("REVIEWER_READ_ONLY", 403);
+  }
+  throw new CommunityOperatorError("COMMUNITY_OWNER_ONLY", 403);
+};
+
+/** The binary relays only read. */
+const requireViewer = (req: PayloadRequest): void => {
+  if (!canViewAdmin(req))
     throw new CommunityOperatorError("COMMUNITY_OWNER_ONLY", 403);
+};
+
+/**
+ * Each DM read writes a Backend audit row under the one operator label. A
+ * reviewer's purpose names the account, so the row says who read (Issue #441).
+ * Anything the schema would refuse is left for it to refuse.
+ */
+const REVIEWER_DM_READS: ReadonlySet<string> = new Set([
+  "read-dm-conversation",
+  "lookup-dm-conversation",
+]);
+const reviewerDmPurpose = (req: PayloadRequest, input: unknown): unknown => {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const { purpose } = input as { purpose?: unknown };
+  if (typeof purpose !== "string" || purpose.trim() === "") return input;
+  return {
+    ...input,
+    purpose: `审核员 #${String(req.user?.id)}：${purpose.trim()}`,
+  };
 };
 
 const readJson = async (req: PayloadRequest): Promise<unknown> => {
@@ -691,8 +754,12 @@ const endpoint = (name: string, operation: CommunityOperation): Endpoint => ({
   method: "post",
   handler: async (req) => {
     try {
-      requireOwner(req);
-      const input = await readJson(req);
+      requireOwnerOrReviewerRead(req, name);
+      const body = await readJson(req);
+      const input =
+        isHumanReviewer(req) && REVIEWER_DM_READS.has(name)
+          ? reviewerDmPurpose(req, body)
+          : body;
       const result = await operation(req, input);
       const commentJson = name === "read-comments" || name === "read-comment";
       return Response.json(
@@ -734,7 +801,7 @@ const workSubmissionMediaEndpoint = (
   method: "get",
   handler: async (req) => {
     try {
-      requireOwner(req);
+      requireViewer(req);
       const params = req.routeParams ?? {};
       const { revisionId, itemId, variant, editKey } = parse(
         workSubmissionMediaRequestSchema,
@@ -779,7 +846,7 @@ const articleSubmissionMediaEndpoint = (
   method: "get",
   handler: async (req) => {
     try {
-      requireOwner(req);
+      requireViewer(req);
       const { id } = parse(adminReadArticleSubmissionRequestSchema, {
         id: req.routeParams?.id,
       });
@@ -823,7 +890,7 @@ const reportEvidenceEndpoint = (openEvidence: OperatorMediaCall): Endpoint => ({
   method: "get",
   handler: async (req) => {
     try {
-      requireOwner(req);
+      requireViewer(req);
       const { id, evidenceId } = parse(reportEvidenceRequestSchema, {
         id: req.routeParams?.id,
         evidenceId: req.routeParams?.evidenceId,
@@ -861,7 +928,7 @@ const feedbackMediaEndpoint = (openMedia: OperatorMediaCall): Endpoint => ({
   method: "get",
   handler: async (req) => {
     try {
-      requireOwner(req);
+      requireViewer(req);
       const params = req.routeParams ?? {};
       const { feedbackId, itemId, variant } = parse(
         operatorFeedbackMediaRequestSchema,
@@ -909,7 +976,7 @@ const commentMediaEndpoint = (openMedia: OperatorMediaCall): Endpoint => ({
   method: "get",
   handler: async (req) => {
     try {
-      requireOwner(req);
+      requireViewer(req);
       const params = req.routeParams ?? {};
       const { commentId, itemId, variant } = parse(
         operatorCommentMediaRequestSchema,
