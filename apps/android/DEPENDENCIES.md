@@ -19,3 +19,5 @@ transitive dependencies from Google Maven and Maven Central.
 | Ktor Client Core | 3.6.2 | Apache-2.0 | Public API client configuration. Publishes iOS device and simulator artifacts. | [Ktor](https://github.com/ktorio/ktor/releases/tag/3.6.2) |
 | Ktor CIO | 3.6.2 | Apache-2.0 | Loopback HTTP test engine. Publishes iOS device and simulator artifacts. | [Ktor engines](https://ktor.io/docs/client-engines.html) |
 | Kotlin Test JUnit | 2.4.21 | Apache-2.0 | JVM test adapter. The platform-independent Kotlin test APIs publish iOS artifacts. | [Kotlin testing](https://kotlinlang.org/api/core/kotlin-test/) |
+| Compose Foundation | 1.13.0 | Apache-2.0 | Diagnostic layout and system dark-mode detection | [Compose Foundation](https://developer.android.com/jetpack/androidx/releases/compose-foundation) |
+| Compose Animation Core | 1.13.0 | Apache-2.0 | Canonical easing accessors | [Compose Animation](https://developer.android.com/jetpack/androidx/releases/compose-animation) |
