@@ -350,7 +350,7 @@ Canonical 以 `event_id` 去重。Umami v3.4.0 的 `/batch` 逐条处理，paylo
 是访客 distinct ID，不是可幂等的 event
 ID；网络超时或已接收但确认丢失后重试，可能使原生计数重复。原生看板采用至少一次投递口径，不能承诺 exactly-once 或强行与 canonical 条数相等；推荐导出与需要严格去重的产品统计以 canonical 为准。
 
-Umami 的路径由 surface/目标 ID 生成，是逻辑分析路径；不保存原始导航查询串、媒体能力链接、referrer 或 UTM。当前未提供访问来源归因与实际排序版本采集，不把原生界面中的所有高级菜单等同于已接入数据。
+Umami 的路径由 surface/目标 ID 生成，是逻辑分析路径；不保存原始导航查询串、媒体能力链接、referrer 或 UTM。当前未提供访问来源归因。发现页卡片事件的排序版本及采集条件见下文“本项目的采集边界与流量排除”。
 
 Canonical 默认 180 天（Backend 允许配置 7–730 天）；单独
 `analytics_ip_observations`
