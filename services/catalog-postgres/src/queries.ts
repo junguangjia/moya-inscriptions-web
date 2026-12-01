@@ -46,8 +46,12 @@ export const listCatalogCitationsSql = `
   ORDER BY position ASC
 `;
 
+// `attribution` (传, #438) is read through to_jsonb so the same query serves a
+// view or table without the column (the legacy read model, or a CMS database
+// before its migration ran); a missing column reads as no attribution.
 export const listCatalogContributorsSql = `
-  SELECT catalog_id, position, name, role
+  SELECT catalog_id, position, name, role,
+    to_jsonb(catalog_contributors) ->> 'attribution' AS attribution
   FROM catalog_contributors
   WHERE catalog_id = $1
   ORDER BY position ASC

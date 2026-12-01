@@ -149,10 +149,21 @@ import { CommunityNavGroups } from "admin/community-navigation";
 import { CommunityDashboardCard } from "admin/community-dashboard";
 import { WorkspaceTabs } from "admin/workspace-navigation";
 
-const props = (role: "owner" | "automation"): AdminViewServerProps =>
+const props = (
+  role: "owner" | "automation" | "reviewer",
+  { header = false }: { header?: boolean } = {},
+): AdminViewServerProps =>
   ({
     initPageResult: {
-      req: { user: { collection: "users", role } },
+      req: {
+        user: { collection: "users", role, _strategy: "local-jwt" },
+        // A reviewer counts only in a browser session (Issue #441).
+        headers: new Headers({
+          cookie: "payload-token=synthetic",
+          ...(header ? { authorization: "JWT synthetic" } : {}),
+        }),
+        payload: { config: { cookiePrefix: "payload" } },
+      },
       visibleEntities: {},
     },
   }) as unknown as AdminViewServerProps;
@@ -206,7 +217,7 @@ describe.each(["development", "production"])(
         const refused = await renderReady(
           createElement(View, props("automation")),
         );
-        expect(refused).toContain("此工作区仅限 Owner。");
+        expect(refused).toContain("此工作区仅限 Owner 和审核员。");
         expect(refused).not.toContain(content);
       }
       const agents = await renderReady(
@@ -215,6 +226,27 @@ describe.each(["development", "production"])(
       expect(agents.includes("agent-operations")).toBe(
         nodeEnv === "development",
       );
+    });
+
+    it("renders every business view read-only for a browser reviewer, and none for a header token", async () => {
+      vi.stubEnv("NODE_ENV", nodeEnv);
+      for (const [View, content] of businessViews) {
+        const seen = await renderReady(createElement(View, props("reviewer")));
+        expect(seen).toContain(content);
+        expect(seen).toContain("审核员只能查看，不能修改。");
+        const owner = await renderReady(createElement(View, props("owner")));
+        expect(owner).not.toContain("审核员只能查看");
+        const header = await renderReady(
+          createElement(View, props("reviewer", { header: true })),
+        );
+        expect(header).toContain("此工作区仅限 Owner 和审核员。");
+        expect(header).not.toContain(content);
+      }
+      const agents = await renderReady(
+        createElement(AgentOperationsView, props("reviewer")),
+      );
+      expect(agents).toContain("此工作区仅限 Owner。");
+      expect(agents).not.toContain("agent-operations");
     });
 
     it("keeps business links visible while restricting Agent and AI connection links", () => {

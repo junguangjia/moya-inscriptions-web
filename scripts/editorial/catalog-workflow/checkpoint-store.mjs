@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, unlink } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
-import { atomicPrivateJSON, privateJSON } from "../../curation/adapter.mjs";
+import { atomicPrivateJSON, privateJSON } from "./private-json.mjs";
 import { openCheckpoint } from "./checkpoint.mjs";
 import { fail } from "./identity.mjs";
 

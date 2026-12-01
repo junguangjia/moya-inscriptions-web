@@ -253,3 +253,33 @@ OFFSET 0;
 ALTER VIEW catalog_delivery_prepare_media RESET (security_barrier);
 DROP INDEX IF EXISTS catalog_delivery_intents_state_ended;
 `;
+
+/**
+ * catalog-relations-storage-v1 (#438): 传 on a published contributor. The new
+ * column is appended, so CREATE OR REPLACE keeps the view and its grants.
+ */
+export const contributorAttributionViewSql = `
+CREATE OR REPLACE VIEW catalog_contributors AS
+SELECT c.catalog_id, (a._order - 1)::integer AS position, a.name, a.role::text AS role,
+  a.attribution::text AS attribution
+FROM catalogs_contributors a
+JOIN catalogs c ON c.id = a._parent_id
+WHERE c._status = 'published'
+OFFSET 0;
+`;
+
+/**
+ * Rollback: CREATE OR REPLACE keeps the view's OID and grants (a DROP would
+ * cut every reader off until the grant scripts ran again). The column stays
+ * as NULL, which the Public read already treats as no attribution, so the
+ * base column can be dropped afterwards.
+ */
+export const contributorViewWithoutAttributionSql = `
+CREATE OR REPLACE VIEW catalog_contributors AS
+SELECT c.catalog_id, (a._order - 1)::integer AS position, a.name, a.role::text AS role,
+  NULL::text AS attribution
+FROM catalogs_contributors a
+JOIN catalogs c ON c.id = a._parent_id
+WHERE c._status = 'published'
+OFFSET 0;
+`;

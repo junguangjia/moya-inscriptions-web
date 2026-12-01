@@ -4,7 +4,7 @@ import {
 } from "@moya/contracts/analytics";
 import type { Endpoint } from "payload";
 
-import { isOwner } from "../editorial/access";
+import { canViewAdmin, isOwner } from "../editorial/access";
 import { callCommunityOperator } from "../community/backend";
 
 const privateHeaders = { "cache-control": "private, no-store" };
@@ -19,7 +19,9 @@ export const analyticsEndpoints: Endpoint[] = [
     path: `/analytics/${resource}`,
     method: "get",
     handler: async (req) => {
-      if (!isOwner(req))
+      // Reads: the Owner, or a reviewer (Issue #441). Device exclusion below
+      // stays the Owner's.
+      if (!canViewAdmin(req))
         return Response.json({ error: "OWNER_ONLY" }, { status: 403 });
       if (new URL(req.url ?? "http://invalid").search)
         return Response.json({ error: "INVALID_QUERY" }, { status: 400 });

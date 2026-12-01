@@ -1,5 +1,5 @@
 import path from "node:path";
-import { privateJSON } from "../../curation/adapter.mjs";
+import { privateJSON } from "./private-json.mjs";
 import { digest, fail, targetIdentity, validateManifest } from "./identity.mjs";
 import {
   normalizeProductionAuthority,
