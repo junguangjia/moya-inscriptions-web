@@ -137,7 +137,7 @@ describe("native editorial form presentation", () => {
     });
   });
 
-  it("keeps the two existing operator roles, plus ai_operator, while distinguishing them from website users", () => {
+  it("keeps the two existing operator roles, plus ai_operator and reviewer, while distinguishing them from website users", () => {
     expect(Users.labels).toEqual({ singular: "后台账号", plural: "后台账号" });
     expect(findField(Users.fields, "role")).toMatchObject({
       defaultValue: "automation",
@@ -145,12 +145,18 @@ describe("native editorial form presentation", () => {
         { label: "管理员", value: "owner" },
         { label: "自动化账号", value: "automation" },
         { label: "AI 操作账号", value: "ai_operator" },
+        { label: "审核员（只读）", value: "reviewer" },
       ],
     });
+    // email, enableAPIKey and apiKey are Payload's auth fields, declared only to
+    // add the reviewer read rule (Issue #441).
     expect(paths(Users.fields)).toEqual([
       "role",
       "agentPrincipal",
       "scopeCatalogIds",
+      "email",
+      "enableAPIKey",
+      "apiKey",
     ]);
     expect(Users.access?.delete).toBeTypeOf("function");
   });
