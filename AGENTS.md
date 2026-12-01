@@ -62,6 +62,10 @@ If a task conflicts with the current authority chain: STOP and report the
 conflict. Do not silently expand scope. Do not modify nested Owner-local
 instruction files unless explicitly authorized.
 
+Pending Owner signature:
+[Personal Discover feed](docs/governance/amendments/2026-12-01-discover-personal-feed.md),
+Issue #445. Its review and Production gates are recorded in the task.
+
 ## Task lifecycle skills
 
 Ordinary tasks run through three shared skills whose canonical bodies live in

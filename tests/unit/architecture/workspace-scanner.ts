@@ -1037,6 +1037,11 @@ const isForbiddenServerReference = (specifier: string): boolean => {
 };
 
 const allowedClientContractTypes = new Set([
+  // Public personal Discover request and response types (Issue #445).
+  "DiscoverInterestOptions",
+  "DiscoverInterests",
+  "DiscoverQueuePage",
+  "DiscoverQueueRequest",
   // #358 canonical static image references, not provider/storage details.
   "CommentImage",
   "CommentImageInput",

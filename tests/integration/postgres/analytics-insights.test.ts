@@ -1010,7 +1010,6 @@ describe("time zones, ranges and alignment", () => {
       "heatmap",
       "revenue",
       "performance",
-      "rankingVersion",
     ];
     const status = await ok("status");
     for (const name of names) {

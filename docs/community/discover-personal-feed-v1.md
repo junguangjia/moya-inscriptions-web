@@ -377,3 +377,28 @@ $(n_v, k_v) = (8, 2)$ gives $\ell_v = 1.55$; $(10, 0)$ gives 0.67.
 - Score: $s_i = \mathrm{clamp}(T_i + H_i + B_i + Q_i + F_i)$ with the same
   bounds. Turning personalization off also removes the stored marks. Stage 4
   changes section 4.9 and the privacy text.
+
+## Release and rollback
+
+Apply community migration `20261201010000_discover_queues.sql`, then apply the
+matching guarded Discover grants from
+`infra/development/work-publishing/grant-runtime.sql` for the actual runtime
+role. Both database arrangements use the same queue tables on the App role.
+Deploy the Backend before the Web; older clients continue calling GET. To roll
+back the Web behavior, restore the client that calls GET. The additive tables
+can remain while previously issued queues expire.
+
+Queue creation can insert up to 240 window rows and mark at most one page as
+delivered. Its sweep can additionally remove up to 5,000 rows and 20 expired
+parents. A per-client creation limit is advisable. Its key depends on the
+trusted real-client address at the site's ingress. Deployment, Production
+grants, rate limiting and configuration are separate release decisions.
+
+The feed checks live eligibility for every response. Fresh and editorial pins
+are served ahead of ordinary new rows subject to room and run constraints. The
+browser's saved list start also preserves its sparse exclusions throughout a
+sign-in restoration. Interest options count each eligible item once per value.
+
+Development acceptance uses disposable synthetic records. Real-data coverage of
+the dictionary and missing timeline links requires an authorized inventory of
+the intended data set.

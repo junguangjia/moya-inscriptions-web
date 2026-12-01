@@ -30,6 +30,7 @@ import {
 } from "@moya/catalog-postgres";
 import {
   PostgresAuthorCommunityAdapter,
+  PostgresCommunityDiscoveryAdapter,
   PostgresWorkPublishingAdapter,
   PostgresNotificationAdapter,
   PostgresCommunityReportingAdapter,
@@ -42,6 +43,7 @@ import {
   catalogDetailSchema,
   catalogPageSchema,
   discoveryPageSchema,
+  discoverQueuePageSchema,
 } from "@moya/contracts/schemas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -305,6 +307,61 @@ afterEach(async () => {
 });
 
 describe("non-Pilot production public media composition", () => {
+  it("projects queue and legacy cards with the same media through Production wiring", async () => {
+    const card: DiscoveryCardRecord = {
+      target: { type: "catalog", id: "catalog-unit-published" },
+      title: "Synthetic published projection",
+      aliases: [],
+      kind: "inscription",
+      authorId: null,
+      firstPublishedAt: null,
+      media: {
+        type: "catalog",
+        id: "media-unit-published" as MediaId,
+        objectKey: database.mediaKey,
+        width: 1200,
+        height: 800,
+      },
+    };
+    vi.spyOn(
+      PostgresCommunityDiscoveryAdapter.prototype,
+      "browse",
+    ).mockResolvedValue({
+      items: [card],
+      sequence: randomUUID(),
+      nextAfter: 1,
+      hasMore: false,
+    });
+    vi.spyOn(
+      PostgresCommunityDiscoveryAdapter.prototype,
+      "queuePage",
+    ).mockResolvedValue({
+      items: [card],
+      queue: randomUUID(),
+      ordinals: [1],
+      hasMore: false,
+      rankingVersion: "d1:open",
+    });
+    vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+    try {
+      const base = (await start()) + "/v1/community/discover";
+      const ordinary = await fetch(base),
+        queue = await fetch(base + "/queue", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ after: 0, passed: [] }),
+        });
+      expect([ordinary.status, queue.status]).toEqual([200, 200]);
+      const old = discoveryPageSchema.parse(await ordinary.json()),
+        next = discoverQueuePageSchema.parse(await queue.json());
+      expect(!!old.items[0]?.media).toBe(true);
+      expect(JSON.stringify(old.items) === JSON.stringify(next.items)).toBe(
+        true,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it.each([
     "COS_BUCKET",
     "COS_REGION",

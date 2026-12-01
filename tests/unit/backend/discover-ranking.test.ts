@@ -6,7 +6,7 @@ import {
   rowKey,
   servingScore,
   type QueueCandidate,
-} from "../../../services/community-postgres/src/discover-ranking.js";
+} from "@moya/community-postgres";
 const date = new Date("2026-12-01");
 function candidate(
   i: number,
@@ -29,7 +29,7 @@ import {
   resolveLabels,
   hotScore,
   effectiveInterests,
-} from "../../../services/community-postgres/src/discover-labels.js";
+} from "@moya/community-postgres";
 describe("Discover labels and weights", () => {
   it("keeps titles conservative and inherits attached fields first", () => {
     const rows = [

@@ -173,6 +173,7 @@ const protectedReads = [
   `/v1/catalog/${publishedCatalogId}/comments`,
   `/v1/community/content/catalog/${publishedCatalogId}/state`,
   "/v1/community/discover",
+  "/v1/community/discover/interests",
   "/v1/community/timeline",
   // timeline-posts-v1: per-viewer post reads behind the same gate.
   "/v1/community/timeline/post-counts",
@@ -193,6 +194,21 @@ const protectedReads = [
 ] as const;
 
 describe("product access gate", () => {
+  it("protects the Discover queue POST under closed beta before reading or writing a queue", async () => {
+    const backend = await start(closedBeta(fixtureUsers.active.id).policy);
+    const query = (token?: string) =>
+      backend.get("/v1/community/discover/queue", token, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ after: 0, passed: [] }),
+      });
+    await expectApiError(await query(), 401, "UNAUTHENTICATED");
+    await expectApiError(
+      await query(await backend.session("dev-user-02")),
+      403,
+      "ACCESS_RESTRICTED",
+    );
+  });
   it.each([undefined, { mode: "public", admits: async () => false } as Policy])(
     "adds no restriction in public mode",
     async (policy) => {

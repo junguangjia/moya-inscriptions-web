@@ -394,7 +394,7 @@ AI 运维通过 `admin_analytics`
 `/internal/analytics/insights/*`，使用
 `OPERATOR_AI_BASE_TOKEN`，只读快照；Umami 经 `umamiGuard`
 用 viewer 身份访问本机回环地址，走路由白名单，MCP 最多占用 2 个连接池连接。每个回答标明
-`source`、`range`、`asOf`、`quality`。未采集的 referrer、UTM、channel、replay、heatmap、revenue、performance 与 rankingVersion 回答
+`source`、`range`、`asOf`、`quality`。未采集的 referrer、UTM、channel、replay、heatmap、revenue 与 performance 回答
 `collected:false`，不返回 0 或空行。Umami 读不到时回答 `UMAMI_QUERY_TIMEOUT`
 或标明 `stale` 的上次结果，canonical 数字照常返回。设计与取舍见
 `docs/development/admin-mcp-completion-v1.md` 第 19 节。
@@ -430,8 +430,13 @@ Web 仅在正式环境且前后端开关都启用时采集；localhost、自动�
 Owner 与测试身份由 Backend 根据已验证会话的稳定账号 ID 排除，不接受浏览器声明账号或 IP。本机已登记的 19 个自用/测试账号已另存私有配置（2 个本人账号、17 个测试账号），部署时应用，不能提交本仓库。Owner 打开后台会自动写设备退出标记，使该浏览器后续未登录访问也排除。未知的新设备尚未建立退出标记时，不能仅靠共享出口 IP 识别本人。
 
 推荐原始数据记录曝光、打开、前台停留、搜索、搜索点击及成功交互的客户端事件，并保留目标 ID、surface、位置、序列/request
-ID 和事件 ID。它们是客户端行为证据；点赞等事件来自成功响应回调，不能替代业务数据库的最终状态。`rankingVersion`
-字段已预留，但当前 feed DTO 没有版本来源，不能宣称已经记录实际算法版本。
+ID 和事件 ID。它们是客户端行为证据；点赞等事件来自成功响应回调，不能替代业务数据库的最终状态。The
+rotating Discover client supplies `rankingVersion` on attributed card events
+(`d1:open` or `d1:tags`). The layout supplies the visible list position, and the
+queue UUID supplies the sequence. The resume token, interests and passed
+ordinals are excluded. Collection depends on release and the existing switches,
+exclusions and retention rules. Historical events retain the fields originally
+collected. This change does not add a ranking-version breakdown report.
 
 历史 41,324 次 HTTP 请求的旧日志缺少路径、IP 和 User-Agent，无法追溯为哪台设备或全部归于 Owner/AI。新增结构化 Nginx 日志只记录路由类别、客户端类别、状态、耗时、响应字节、退出标记和来源 IP，不记录查询串、完整 UA 或 Cookie；客户端类别是启发式线索。`summarize-traffic.mjs`
 流式汇总这些类别，也能读取旧日志并明确标记无法归因。产品事件与请求数分别统计，不把接口轮询当访问量。日志轮转模板保留约 7 天，需在批准部署时启用。

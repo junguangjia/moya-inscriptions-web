@@ -72,6 +72,43 @@ async function liveCards(
   for (const card of projected.rows) map.set(rowKey(card), card);
   return map;
 }
+/** A mixed page can exhaust one kind while many rows of the other remain. */
+async function lacksRoom(
+  db: PoolClient,
+  source: Source,
+  viewer: string | null,
+  queue: string,
+  live: Map<string, CardRow>,
+  need: number,
+) {
+  const target = Math.floor(need / rules.roomEvery);
+  if (!target) return false;
+  const catalogs = [...live.values()].filter(
+    (r) => r.content_type === "catalog",
+  ).length;
+  if (live.size - catalogs < target) {
+    const work = await db.query(
+      `${source.eligible} SELECT 1 FROM eligible e WHERE e.content_type='work' AND NOT EXISTS (
+     SELECT FROM community.discover_queue_rows r WHERE r.queue_id=$2 AND r.content_type='work' AND r.content_id=e.content_id) LIMIT 1`,
+      [viewer, queue],
+    );
+    if (work.rowCount) return true;
+  }
+  if (catalogs < target) {
+    const held = (
+      await db.query<{ content_id: string }>(
+        "SELECT content_id FROM community.discover_queue_rows WHERE queue_id=$1 AND content_type='catalog'",
+        [queue],
+      )
+    ).rows;
+    const catalog = await db.query(
+      "SELECT 1 FROM catalog_discovery WHERE catalog_id <> ALL($1::text[]) LIMIT 1",
+      [held.map((r) => r.content_id)],
+    );
+    if (catalog.rowCount) return true;
+  }
+  return false;
+}
 async function getReplay(
   db: PoolClient,
   source: Source,
@@ -205,7 +242,8 @@ export async function serveQueue(
     !q.queue ||
     visit ||
     retained.length < need + rules.refill ||
-    live.size < need;
+    live.size < need ||
+    (await lacksRoom(db, source, viewer, queue, live, need));
   if (fill) {
     await source.loadCatalog();
     // Number editorial pins against the whole eligible set before removing deliveries.
