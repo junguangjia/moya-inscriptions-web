@@ -105,25 +105,34 @@ const collectionMemberSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("catalog"), catalogId: wellFormed(160) }),
 ]);
 
-/** Field lengths and what must exist stay with the collection's own validation. */
-export const adminCollectionSaveInputSchema = z.strictObject({
-  id: recordId.optional(),
-  expected: adminExpectedSchema.optional(),
-  content: z
-    .strictObject({
-      title: wellFormed(120),
-      subtitle: collectionText(120),
-      summary: collectionText(1_000),
-      category: collectionText(60),
-      issue: collectionText(40),
-      coverCatalog: rowId.nullable(),
-      members: z.array(collectionMemberSchema).max(200),
-    })
-    .partial()
-    .refine((content) => Object.keys(content).length > 0, {
-      message: "A save names a field",
-    }),
-});
+/**
+ * Field lengths and what must exist stay with the collection's own validation. A new
+ * collection has no revision to expect, so `expected` comes only with `id`: refused
+ * here, a create that sends one never reaches a preview or a run.
+ */
+export const adminCollectionSaveInputSchema = z
+  .strictObject({
+    id: recordId.optional(),
+    expected: adminExpectedSchema.optional(),
+    content: z
+      .strictObject({
+        title: wellFormed(120),
+        subtitle: collectionText(120),
+        summary: collectionText(1_000),
+        category: collectionText(60),
+        issue: collectionText(40),
+        coverCatalog: rowId.nullable(),
+        members: z.array(collectionMemberSchema).max(200),
+      })
+      .partial()
+      .refine((content) => Object.keys(content).length > 0, {
+        message: "A save names a field",
+      }),
+  })
+  .refine(({ id, expected }) => id !== undefined || expected === undefined, {
+    path: ["expected"],
+    message: "Only an edit expects a revision",
+  });
 
 const articleText = z.string().refine(isWellFormedEditorialText).nullable();
 
