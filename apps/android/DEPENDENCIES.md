@@ -14,3 +14,8 @@ transitive dependencies from Google Maven and Maven Central.
 | Compose UI | 1.13.0 | Apache-2.0 | Native diagnostic UI | [Compose UI](https://developer.android.com/jetpack/androidx/releases/compose-ui) |
 | Material 3 | 1.5.0 | Apache-2.0 | Diagnostic shell surfaces | [Compose Material 3](https://developer.android.com/jetpack/androidx/releases/compose-material3) |
 | JUnit 4 | 4.13.2 | EPL-1.0 | Host-side debug identity smoke test | [JUnit 4](https://github.com/junit-team/junit4/releases/tag/r4.13.2) |
+| Kotlin serialization plugin | 2.4.21 | Apache-2.0 | DTO serializers | [Kotlin](https://kotlinlang.org/docs/serialization.html) |
+| kotlinx.serialization JSON | 1.13.0 | Apache-2.0 | Core DTO decoding. Publishes iOS device and simulator artifacts. | [Changelog](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md) |
+| Ktor Client Core | 3.6.2 | Apache-2.0 | Public API client configuration. Publishes iOS device and simulator artifacts. | [Ktor](https://github.com/ktorio/ktor/releases/tag/3.6.2) |
+| Ktor CIO | 3.6.2 | Apache-2.0 | Loopback HTTP test engine. Publishes iOS device and simulator artifacts. | [Ktor engines](https://ktor.io/docs/client-engines.html) |
+| Kotlin Test JUnit | 2.4.21 | Apache-2.0 | JVM test adapter. The platform-independent Kotlin test APIs publish iOS artifacts. | [Kotlin testing](https://kotlinlang.org/api/core/kotlin-test/) |

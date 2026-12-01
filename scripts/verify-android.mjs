@@ -161,7 +161,11 @@ function phaseCommands(mode, root, { project, wrapper, sdk }) {
     }
   }
   const assemble = ":app:assembleDebug";
-  const unit = ":app:testDebugUnitTest";
+  const unit = [
+    ":app:testDebugUnitTest",
+    ":core-model:test",
+    ":core-network:test",
+  ];
   const lint = ":app:lintDebug";
   const guard = [
     ":core-model:verifyJvmRuntime",
@@ -170,14 +174,14 @@ function phaseCommands(mode, root, { project, wrapper, sdk }) {
   if (mode === "prepare")
     checks.push([
       "gradle-preparation",
-      [...gradle, assemble, unit, lint, ...guard],
+      [...gradle, assemble, ...unit, lint, ...guard],
     ]);
   else if (mode === "feedback")
     checks.push(["debug-assemble", [...gradle, assemble]]);
   else
     checks.push(
       ["debug-assemble", [...gradle, assemble]],
-      ["jvm-tests", [...gradle, unit]],
+      ["jvm-tests", [...gradle, ...unit]],
       ["android-lint", [...gradle, lint]],
       ["jvm-runtime-boundary", [...gradle, ...guard]],
     );
