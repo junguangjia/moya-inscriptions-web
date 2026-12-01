@@ -1,0 +1,16 @@
+# Android dependency ledger
+
+The version catalog pins direct dependencies and Gradle plugins for this
+project. BOM-managed entries list their resolved versions. Gradle resolves
+transitive dependencies from Google Maven and Maven Central.
+
+| Dependency | Version | License | Purpose | Official source |
+| --- | --- | --- | --- | --- |
+| Gradle Wrapper and JVM build tool | 9.9.3 | Apache-2.0 | Reproducible build and validation | [Gradle](https://docs.gradle.org/9.9.3/release-notes.html) |
+| Android Gradle Plugin | 9.5.3 | Apache-2.0 | Android assembly and lint | [Android Developers](https://developer.android.com/reference/tools/gradle-api) |
+| Kotlin JVM and Compose compiler plugins | 2.4.21 | Apache-2.0 | Kotlin and Compose compilation | [Kotlin releases](https://kotlinlang.org/docs/releases.html) |
+| Activity Compose | 1.13.0 | Apache-2.0 | Diagnostic activity | [AndroidX Activity](https://developer.android.com/jetpack/androidx/releases/activity) |
+| Compose BOM | 2026.11.01 | Apache-2.0 | Aligned Compose versions | [Compose BOM](https://developer.android.com/develop/ui/compose/bom/bom-mapping) |
+| Compose UI | 1.13.0 | Apache-2.0 | Native diagnostic UI | [Compose UI](https://developer.android.com/jetpack/androidx/releases/compose-ui) |
+| Material 3 | 1.5.0 | Apache-2.0 | Diagnostic shell surfaces | [Compose Material 3](https://developer.android.com/jetpack/androidx/releases/compose-material3) |
+| JUnit 4 | 4.13.2 | EPL-1.0 | Host-side debug identity smoke test | [JUnit 4](https://github.com/junit-team/junit4/releases/tag/r4.13.2) |

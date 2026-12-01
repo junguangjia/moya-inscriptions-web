@@ -1,0 +1,34 @@
+# ArtVenn Android
+
+`ArtVenn/` is the native Android Gradle project. A0 builds one local
+diagnostic activity to verify the Android foundation. The
+[Android client plan](../../docs/development/android-native-client-v1.md)
+defines the delivery scope and platform boundaries.
+
+## Build
+
+Use JDK 21 with Android SDK Platform 37.2, Build Tools 37.0.0 and
+Platform Tools. Supply `JAVA_HOME` and `ANDROID_HOME` in the invocation
+environment. On a workstation using mise, use the installed JDK through
+`mise exec java@temurin-21 -- <command>`. Use a task-owned Gradle user home.
+
+From the repository root:
+
+```sh
+node scripts/verify-android.mjs --prepare --output <private-preparation-output>
+node scripts/verify-android.mjs --profile full --output <private-validation-output>
+```
+
+For an assemble-only compile, run
+`apps/android/ArtVenn/gradlew --project-dir apps/android/ArtVenn :app:assembleDebug`.
+The release variant is unsigned.
+
+## Development connection
+
+For an Owner-provided device or a task-owned emulator, see the approved
+[Development runtime](../../docs/development.md). Once API consumers land,
+`adb reverse tcp:3001 tcp:3001` maps device loopback to the Backend. Resolved
+Development media that use the Admin origin also need
+`adb reverse tcp:3002 tcp:3002`. Select the assigned device explicitly when
+multiple devices are available. Each client uses the shared Public API and
+owns its native rendering and platform validation.
