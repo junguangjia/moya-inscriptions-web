@@ -2,7 +2,7 @@
 
 ## Task status
 
-Owner specification r4, recorded in
+Owner specification r5, recorded in
 [Task #445](https://github.com/junguangjia/moya-inscriptions-web/issues/445).
 Stages 1 and 2 are assigned to this task. Stages 3 and 4 are specified for later
 tasks and have not been built.
@@ -160,8 +160,9 @@ What a fill does, in this order:
 
 1. Refresh. It removes the undelivered rows that are no longer eligible and
    recomputes the labels and the hot score of the other undelivered rows.
-2. Featured, in a new queue only. The featured rows are added and pinned exactly
-   as today (same table, quantity and order).
+2. Featured. Admit the next batch in the existing featured order and within the
+   configured quantity. Preserve the reserve for both kinds. Remaining featured
+   items are admitted on later fills.
 3. Fresh. Among the candidates first published within the last 14 days and, in a
    later fill, after the previous fill, it adds and pins the newest first: at
    most one per post author, at most 3.

@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import {
+  fillWindow,
+  queueNoise,
+  selectNewPage,
+  rowKey,
+  servingScore,
+  type QueueCandidate,
+} from "../../../services/community-postgres/src/discover-ranking.js";
+const date = new Date("2026-12-01");
+function candidate(
+  i: number,
+  kind: QueueCandidate["content_type"] = "catalog",
+): QueueCandidate {
+  return {
+    content_type: kind,
+    content_id: String(i),
+    author_id: null,
+    first_published_at: null,
+    featured_order: null,
+    fresh_at: null,
+    labels: {},
+    hot: 0,
+    noise: -i,
+    run_key: null,
+  };
+}
+describe("Discover rotation", () => {
+  it("samples reproducibly across 2000 fixed queue ids", () => {
+    const uniform = Array<number>(10).fill(0),
+      weighted = Array<number>(10).fill(0);
+    for (let q = 0; q < 2000; q++) {
+      const rows = Array.from({ length: 10 }, (_, i) => ({
+        ...candidate(i),
+        noise: queueNoise(String(q), "catalog", String(i)),
+        labels: i === 0 ? { category: ["inscription"], era: ["唐"] } : {},
+      }));
+      const first = (tags: boolean) =>
+        Number(
+          selectNewPage(
+            rows,
+            1,
+            tags ? { category: ["inscription"], era: ["唐"] } : {},
+            [],
+          )[0]!.content_id,
+        );
+      const plain = first(false),
+        tagged = first(true);
+      uniform[plain] = uniform[plain]! + 1;
+      weighted[tagged] = weighted[tagged]! + 1;
+    }
+    expect(uniform.every((n) => n >= 140 && n <= 260)).toBe(true);
+    expect(weighted[0]! / 2000).toBeGreaterThanOrEqual(0.268);
+    expect(weighted[0]! / 2000).toBeLessThanOrEqual(0.348);
+  });
+  it("reserves places for both kinds even with unlimited editorial pins", () => {
+    const rows = [
+      ...Array.from({ length: 300 }, (_, i) => ({
+        ...candidate(i),
+        featured_order: i + 1,
+      })),
+      ...Array.from({ length: 45 }, (_, i) => candidate(i, "work")),
+    ];
+    const first = fillWindow(rows, new Set(), date, null);
+    expect(
+      first
+        .filter((r) => r.content_type === "catalog")
+        .map((r) => r.featured_order),
+    ).toEqual(Array.from({ length: 200 }, (_, i) => i + 1));
+    expect(first.filter((r) => r.content_type === "work")).toHaveLength(40);
+    expect(
+      selectNewPage(first, 12, {}, []).filter((r) => r.content_type === "work"),
+    ).toHaveLength(2);
+  });
+  it("reserves fresh arrivals before ordinary admission and limits one per author", () => {
+    const old = Array.from({ length: 240 }, (_, i) => candidate(i));
+    const additions = Array.from({ length: 3 }, (_, i) => ({
+      ...candidate(i, "work"),
+      noise: -999,
+      author_id: "a",
+      run_key: "work:a",
+      first_published_at: date,
+    }));
+    const window = fillWindow(
+      [...old, ...additions],
+      new Set(old.map(rowKey)),
+      date,
+      new Date(+date - 600000),
+    );
+    expect(window).toHaveLength(240);
+    expect(window.filter((r) => r.fresh_at)).toHaveLength(1);
+    expect(selectNewPage(window, 12, {}, [])[0]?.fresh_at).toEqual(date);
+  });
+  it("continues a run across pages while room takes precedence", () => {
+    const rows = Array.from({ length: 5 }, (_, i) => ({
+      ...candidate(i, "work"),
+      run_key: i === 4 ? "work:b" : "work:a",
+    }));
+    expect(selectNewPage(rows, 1, {}, ["work:a", "work:a"])[0]?.run_key).toBe(
+      "work:b",
+    );
+    expect(Math.exp(servingScore(candidate(0), {}))).toBe(1);
+  });
+});

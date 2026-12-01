@@ -1,5 +1,6 @@
 import { asCommunityOperationError } from "./availability.js";
 import { effectiveFeatured } from "./featured-content.js";
+import { serveQueue, sweepQueues } from "./discover-queue.js";
 import { randomUUID } from "node:crypto";
 import { CommunityNotFoundError, CommunityConflictError } from "@moya/api";
 import type {
@@ -12,6 +13,8 @@ import type {
   CatalogId,
   ContentIdentity,
   DiscoveryQuery,
+  DiscoverQueueRequest,
+  DiscoverInterestOptions,
   InscriptionFilterOptions,
   MediaId,
   TimelineEntry,
@@ -90,7 +93,7 @@ const filter = `($2='all' OR e.kind=$2) AND ($3='' OR position(lower($3) IN lowe
  OR (f.value ? '@unknown' AND e.filter_metadata->f.key->>'state'='UNKNOWN')
  OR (f.value ? '@unsupplied' AND e.filter_metadata->f.key->>'state'='UNSUPPLIED')
  ))`;
-interface CardRow extends QueryResultRow {
+export interface CardRow extends QueryResultRow {
   content_type: "catalog" | "work";
   content_id: string;
   kind: "inscription" | "calligraphy" | null;
@@ -151,14 +154,21 @@ const queryIdentity = (q: DiscoveryQuery) => ({
 export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort {
   constructor(
     private readonly pool: Pool,
-    private readonly options: { catalogPool?: Pool } = {},
+    private readonly options: {
+      catalogPool?: Pool;
+      now?: () => Date;
+      queueId?: () => string;
+    } = {},
   ) {}
   private async run<T>(
     write: boolean,
-    fn: (db: PoolClient) => Promise<T>,
+    fn: (
+      db: PoolClient,
+      loadCatalog: (ids?: string[]) => Promise<void>,
+    ) => Promise<T>,
     // "linked" reads only exact Catalog rows and joins nothing across the two
     // connections, so it skips the complete discovery source and its bound.
-    scope: "catalog" | "linked" | "app" = "catalog",
+    scope: "catalog" | "linked" | "app" | "queue" = "catalog",
   ): Promise<T> {
     const db = await this.pool.connect().catch((error) => {
       throw asCommunityOperationError(error, "connect");
@@ -181,10 +191,31 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
             "Catalog discovery source exceeds its complete bound",
           );
       }
-      const sourceJson = JSON.stringify(source);
+      let sourceJson = JSON.stringify(source);
       if (Buffer.byteLength(sourceJson) > 8 * 1024 * 1024)
         throw new Error("Catalog discovery source byte bound exceeded");
       const reader = catalog;
+      let complete = false;
+      const loadCatalog = async (ids?: string[]) => {
+        if (!reader || complete) return;
+        const fields =
+          "SELECT catalog_id,kind,title,aliases,first_published_at,filter_metadata FROM public.catalog_discovery";
+        const result =
+          ids === undefined
+            ? await reader.query(fields + " ORDER BY catalog_id LIMIT 10001")
+            : await reader.query(fields + " WHERE catalog_id=ANY($1::text[])", [
+                ids,
+              ]);
+        sourceJson = JSON.stringify(result.rows);
+        if (
+          result.rows.length > 10000 ||
+          Buffer.byteLength(sourceJson) > 8 * 1024 * 1024
+        )
+          throw new Error(
+            "Catalog discovery source exceeds its complete bound",
+          );
+        complete = ids === undefined;
+      };
       const scoped = reader
         ? new Proxy(db, {
             get(target, key) {
@@ -216,11 +247,13 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
           })
         : db;
       await db.query(
-        write
-          ? "BEGIN ISOLATION LEVEL REPEATABLE READ"
-          : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+        scope === "queue"
+          ? "BEGIN ISOLATION LEVEL READ COMMITTED"
+          : write
+            ? "BEGIN ISOLATION LEVEL REPEATABLE READ"
+            : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
       );
-      const result = await fn(scoped);
+      const result = await fn(scoped, loadCatalog);
       await db.query("COMMIT");
       return result;
     } catch (error) {
@@ -393,6 +426,35 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
             }),
       };
     });
+  }
+  async queuePage(viewer: string | null, request: DiscoverQueueRequest) {
+    const now = this.options.now?.() ?? new Date();
+    const { page, sweep } = await this.run(
+      true,
+      async (db, loadCatalog) => {
+        const result = await serveQueue(
+          db,
+          viewer,
+          request,
+          now,
+          this.options.queueId ?? randomUUID,
+          { eligible, eligibleItem, loadCatalog },
+        );
+        return {
+          sweep: result.sweep,
+          page: {
+            ...result.page,
+            items: await this.project(db, result.cards, viewer),
+          },
+        };
+      },
+      "queue",
+    );
+    if (sweep) await sweepQueues(this.pool, now);
+    return page;
+  }
+  async interestOptions(): Promise<DiscoverInterestOptions> {
+    return { options: [] };
   }
   async browse(viewer: string | null, q: DiscoveryQuery) {
     // Bounded maintenance in its own READ COMMITTED statement. A concurrent

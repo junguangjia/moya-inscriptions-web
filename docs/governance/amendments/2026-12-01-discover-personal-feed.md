@@ -2,7 +2,7 @@
 
 - Status: Draft for Owner signature.
 - Task:
-  [discover-personal-feed-v1, Issue #445, revision r4](https://github.com/junguangjia/moya-inscriptions-web/issues/445).
+  [discover-personal-feed-v1, Issue #445, revision r5](https://github.com/junguangjia/moya-inscriptions-web/issues/445).
 - Applies to: stages 1 and 2 of the unfiltered Home Discover feed on the Web and
   its Backend in Development and Production. Production activation requires
   separate Owner approval.

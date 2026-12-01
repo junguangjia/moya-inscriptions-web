@@ -134,6 +134,10 @@ const discoveryParameters = [
 ];
 /** Routes served in Production too carry their own description. */
 const routeDescriptions: Readonly<Record<string, string>> = {
+  "/v1/community/discover/queue":
+    "Create or continue a private Discover queue. A continuation requires the original resume token in the JSON body and the same bound viewer. Unknown, expired or refused queues return the same 409. Off disables interest weighting.",
+  "/v1/community/discover/interests":
+    "Eligible interest options for this viewer. Private, no-store.",
   "/v1/community/timeline":
     "Read-only reference rows of the Home timeline, the same for every viewer; a row links a Catalog record and its image only while that record is published. Private and no-store.",
   // timeline-posts-v1: per-viewer reads of posts attached to timeline rows.
@@ -164,7 +168,7 @@ const operation = (
       required: true,
       schema: pathSchema(m[1]!),
     })),
-    ...(input
+    ...(input && path !== "/v1/community/discover/queue"
       ? [
           {
             name: "x-author-account",
@@ -230,6 +234,22 @@ const routes: readonly [
   boolean,
   (boolean | "collection" | "discussion" | "discovery")?,
 ][] = [
+  [
+    "/v1/community/discover/queue",
+    "post",
+    "serveDiscoverQueue",
+    "DiscoverQueuePage",
+    "DiscoverQueueRequest",
+    false,
+  ],
+  [
+    "/v1/community/discover/interests",
+    "get",
+    "getDiscoverInterestOptions",
+    "DiscoverInterestOptions",
+    null,
+    false,
+  ],
   [
     "/v1/community/discover",
     "get",
