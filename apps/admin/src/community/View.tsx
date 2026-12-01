@@ -8,7 +8,6 @@ import { CommunityDashboardCard } from "./DashboardCard";
 import {
   ArticleSubmissionsQueueClient,
   AccountCapacityClient,
-  AgentOperationsClient,
   CommunityContentClient,
   CommunityHistoryClient,
   CommunityFeedbackClient,
@@ -104,17 +103,6 @@ export const AccountCapacityView = (props: AdminViewServerProps) => (
 export const PublishingJobsView = (props: AdminViewServerProps) => (
   <OwnerOnly props={props}>
     <PublishingJobsClient />
-  </OwnerOnly>
-);
-
-/** Agent Administration V1 (Development): Owner-only registry, delegations and approvals. */
-export const AgentOperationsView = (props: AdminViewServerProps) => (
-  <OwnerOnly props={props} ownerOnly>
-    {process.env.NODE_ENV === "development" ? (
-      <AgentOperationsClient />
-    ) : (
-      <p role="alert">代理操作仅在开发环境可用。</p>
-    )}
   </OwnerOnly>
 );
 

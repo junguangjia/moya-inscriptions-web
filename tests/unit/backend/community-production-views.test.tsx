@@ -128,14 +128,10 @@ vi.mock("../../../apps/admin/src/community/threads-client", () => ({
 vi.mock("../../../apps/admin/src/community/dm-moderation-client", () => ({
   DmModerationClient: () => "messages",
 }));
-vi.mock("../../../apps/admin/src/community/agent-operations-client", () => ({
-  AgentOperationsClient: () => "agent-operations",
-}));
 
 import {
   ArticleSubmissionsView,
   AccountCapacityView,
-  AgentOperationsView,
   CommunityContentView,
   CommunityFeedbackView,
   CommunityModerationView,
@@ -220,12 +216,6 @@ describe.each(["development", "production"])(
         expect(refused).toContain("此工作区仅限 Owner 和审核员。");
         expect(refused).not.toContain(content);
       }
-      const agents = await renderReady(
-        createElement(AgentOperationsView, props("owner")),
-      );
-      expect(agents.includes("agent-operations")).toBe(
-        nodeEnv === "development",
-      );
     });
 
     it("renders every business view read-only for a browser reviewer, and none for a header token", async () => {
@@ -242,11 +232,6 @@ describe.each(["development", "production"])(
         expect(header).toContain("此工作区仅限 Owner 和审核员。");
         expect(header).not.toContain(content);
       }
-      const agents = await renderReady(
-        createElement(AgentOperationsView, props("reviewer")),
-      );
-      expect(agents).toContain("此工作区仅限 Owner。");
-      expect(agents).not.toContain("agent-operations");
     });
 
     it("keeps business links visible while restricting Agent and AI connection links", () => {
@@ -292,9 +277,10 @@ describe.each(["development", "production"])(
         "feedback",
       ])
         expect(markup).toContain(`/admin/community-moderation/${path}`);
-      expect(
-        markup.includes("/admin/community-moderation/agent-operations"),
-      ).toBe(nodeEnv === "development");
+      // Agent Administration V1 was retired on 2026-11-29: no environment links it.
+      expect(markup).not.toContain(
+        "/admin/community-moderation/agent-operations",
+      );
       expect(markup.includes("/admin/agent-connections")).toBe(
         nodeEnv === "development",
       );

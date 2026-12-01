@@ -289,7 +289,6 @@ describe("collection access for a reviewer", () => {
       };
     for (const name of [
       "role",
-      "agentPrincipal",
       "scopeCatalogIds",
       "email",
       "enableAPIKey",
@@ -732,7 +731,6 @@ describe("reviewer navigation", () => {
         "/admin/collections/mcp-audit-events",
         "/admin/collections/payload-mcp-api-keys",
         "/admin/collections/users",
-        "/admin/community-moderation/agent-operations",
         "/admin/mcp-control",
       ].sort(),
     );

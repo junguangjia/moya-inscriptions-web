@@ -174,7 +174,7 @@ const otherCommunityRoutes: readonly (readonly [string, string])[] = [
   ["HEAD", `comments/${id}/images/${id}/thumb`],
   ["GET", `comments/${id}/analysis`],
   ["GET", "analytics/status"],
-  // The agent boundary, delegations and principals.
+  // The retired agent boundary (2026-11-29): default deny still refuses it.
   ["GET", "agent/users"],
   ["GET", "agent/content"],
   ["GET", "agent/comments"],

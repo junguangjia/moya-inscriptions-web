@@ -1,4 +1,3 @@
-import { agentScopeSchema } from "@moya/contracts/internal/community-operator";
 import { z } from "zod";
 
 /**
@@ -71,12 +70,12 @@ export type StoredConnectionPreset = z.infer<
 >;
 
 /**
- * The Backend business scopes a preset consents to, in the Backend's own
- * vocabulary. `operator` holds none: it acts as the one `ai_operator` row, through
- * the native tools, and never as a machine principal.
+ * The internal Backend scopes a preset consents to. `operator` holds none: it
+ * acts as the one `ai_operator` row, through the native tools. No preset is left
+ * that holds any, since Agent Administration V1 was retired on 2026-11-29.
  */
 export const PRESET_SCOPES: Readonly<
-  Record<ConnectionPreset, readonly z.infer<typeof agentScopeSchema>[]>
+  Record<ConnectionPreset, readonly string[]>
 > = {
   operator: [],
 };
@@ -105,10 +104,9 @@ export const PRESET_SCOPES: Readonly<
  *    lifecycle. They are accepted from a fixed allowlist and grant no ArtVenn
  *    capability whatsoever — a token holding only `offline_access` can call
  *    nothing.
- *  - **Internal Backend scopes** are the seven the Backend enforces. They are
- *    derived from the connection's preset and never read off a token, so a
- *    client cannot name them and cannot widen them. The one preset left holds
- *    none of them.
+ *  - **Internal Backend scopes** are derived from the connection's preset and
+ *    never read off a token, so a client cannot name them and cannot widen
+ *    them. The one preset left holds none.
  *
  * `openid` is deliberately absent from the allowlist: this is OAuth
  * authorization for an MCP resource, not an identity-token product. Adding it

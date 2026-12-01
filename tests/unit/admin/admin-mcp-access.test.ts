@@ -266,7 +266,6 @@ describe("Admin accounts as a reserved surface", () => {
     }[];
     expect(fieldsWithAccess.map(({ name }) => name)).toEqual([
       "role",
-      "agentPrincipal",
       "scopeCatalogIds",
     ]);
     for (const field of fieldsWithAccess) {

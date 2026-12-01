@@ -248,13 +248,12 @@ export const registerAgentConnectionStoreTests = (
       });
 
       it("freezes the acting principal, which the consent grant cannot hold", async () => {
-        // The r14 review's deepest finding. `principal_label` becomes
-        // `req.user.agentPrincipal`, and the Backend derives scopes,
-        // delegations and fencing from it — but it is not on the grant, so
-        // moving r14's identity checks to the frozen snapshot did not cover
-        // it. Rewriting it re-points an existing unexpired token at a
-        // different, possibly more privileged principal, with no generation
-        // bump and no new consent.
+        // The r14 review's deepest finding. `principal_label` is the frozen
+        // label of the connection's acting identity, but it is not on the
+        // grant, so moving r14's identity checks to the frozen snapshot did
+        // not cover it. Rewriting it would re-point an existing unexpired
+        // token at a different identity, with no generation bump and no new
+        // consent.
         const fields = connectionFields({
           status: "authorized",
           generation: 1,

@@ -382,15 +382,6 @@ export const FOCUSED_FEEDBACK = Object.freeze({
         "unit/backend/community-http.test.ts",
       ],
     },
-  "services/api/src/modules/community/application/services/agent-administration-service.ts":
-    {
-      kind: "backend",
-      workspace: "@moya/api",
-      tests: [
-        "unit/backend/agent-administration-service.test.ts",
-        "unit/backend/agent-boundary-http.test.ts",
-      ],
-    },
   "apps/admin/src/community/endpoints.ts": {
     kind: "admin",
     workspace: "admin",

@@ -2411,7 +2411,7 @@ describe("Work publishing composition", () => {
     expect(application.authorCommunityPort).toBeDefined();
     expect(application.articleAuthoringPort).toBeDefined();
     expect(application.authService).toBeUndefined();
-    expect(application.agentAdministrationPort).toBeUndefined();
+    expect(application).not.toHaveProperty("agentAdministrationPort");
     expect(application.articleDelegation).toBeUndefined();
   });
 });

@@ -137,7 +137,6 @@ export {
   verifyCatalogDeliveryReadable,
 } from "./publishing/catalog-delivery.js";
 export { PostgresPublishingOperatorAdapter } from "./publishing-operator-adapter.js";
-export { PostgresAgentAdministrationAdapter } from "./agent-administration-adapter.js";
 export {
   PROVIDER_ARTIFACT_MODELS,
   ProviderAdapterKeyError,

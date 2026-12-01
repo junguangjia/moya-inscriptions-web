@@ -8,7 +8,6 @@ import { registerDirectMessageTests } from "./direct-message-cases.js";
 import { registerWorkPublishingMediaTests } from "./work-publishing-media-cases.js";
 import { registerUploadTimingReportTests } from "./upload-timing-report-cases.js";
 import { registerMediaDeliveryTests } from "./media-delivery-cases.js";
-import { registerAgentAdministrationTests } from "./agent-administration-cases.js";
 import { registerAgentConnectionConsentTests } from "./agent-connection-consent-cases.js";
 import { registerAgentConnectionProviderTests } from "./agent-connection-provider-cases.js";
 import { registerAgentConnectionStoreTests } from "./agent-connection-store-cases.js";
@@ -17,8 +16,6 @@ import { registerAgentOperatorStoreTests } from "./agent-operator-store-cases.js
 import { registerAgentConnectionTenStepTests } from "./agent-connection-ten-step-cases.js";
 import { registerAgentConnectionWrapperTests } from "./agent-connection-wrapper-cases.js";
 import { registerAgentConnectionTests } from "./agent-connections-cases.js";
-import { registerAgentFencingTests } from "./agent-fencing-cases.js";
-import { registerAgentRecommendationTests } from "./agent-recommendation-cases.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1143,9 +1140,6 @@ registerPhase4DiscoveryTests(pool);
 
 registerWorkPublishingMediaTests(pool);
 registerUploadTimingReportTests(pool);
-registerAgentAdministrationTests(pool);
-registerAgentRecommendationTests(pool);
-registerAgentFencingTests(pool);
 registerAgentConnectionTests(pool);
 registerAgentConnectionStoreTests(pool);
 registerAgentConnectionWrapperTests(pool);
