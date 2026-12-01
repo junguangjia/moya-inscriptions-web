@@ -14,7 +14,7 @@ The authority order is:
 4. approved Plan and implementation prompt;
 5. model, agent, or tool inference.
 
-The active amendments are:
+[Pending signature: Discover feed. Active amendments follow.](docs/governance/amendments/2026-12-01-discover-personal-feed.md)
 
 - [`2026-08-24 machine-verified review and merge`](docs/governance/amendments/2026-08-24-machine-verified-review-and-merge.md),
   which reserves Owner involvement for visual or real-device judgment,
@@ -61,10 +61,6 @@ best practice, or code comment may relax or override a higher authority.
 If a task conflicts with the current authority chain: STOP and report the
 conflict. Do not silently expand scope. Do not modify nested Owner-local
 instruction files unless explicitly authorized.
-
-Pending Owner signature:
-[Personal Discover feed](docs/governance/amendments/2026-12-01-discover-personal-feed.md),
-Issue #445. Its review and Production gates are recorded in the task.
 
 ## Task lifecycle skills
 

@@ -155,7 +155,10 @@ async function serveCommunity(page: Page): Promise<void> {
   await page.route("**/api/community/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (request.method() !== "GET")
+    if (
+      request.method() !== "GET" &&
+      !(request.method() === "POST" && path === "/api/community/discover/queue")
+    )
       return route.fulfill({ status: 409, json: {} });
     if (sources.has(path))
       return route.fulfill({ body: image, contentType: "image/png" });

@@ -252,7 +252,10 @@ async function serveCommunity(page: Page): Promise<Community> {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();
-    if (method !== "GET") {
+    if (
+      method !== "GET" &&
+      !(method === "POST" && path === "/api/community/discover/queue")
+    ) {
       commands.push(`${method} ${path}`);
       return route.fulfill({ status: 409, json: {} });
     }

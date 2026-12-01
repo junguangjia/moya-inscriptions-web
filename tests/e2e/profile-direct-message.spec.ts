@@ -75,7 +75,10 @@ async function fixture(
       "/api/community/",
       "",
     );
-    if (route.request().method() !== "GET") {
+    if (
+      route.request().method() !== "GET" &&
+      !(route.request().method() === "POST" && path === "discover/queue")
+    ) {
       sends.push(path);
       return route.fulfill({ status: 400, json: { error: {} } });
     }

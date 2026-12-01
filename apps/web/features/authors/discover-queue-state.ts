@@ -214,7 +214,6 @@ export async function loadDiscoverPage(options: {
   if (!current()) throw new Error("页面已切换");
   if (!continuing && device && !page.items.length && !page.hasMore) {
     start = initialProgress();
-    device = null;
     replace = true;
     page = await call(null, start, 0);
   }

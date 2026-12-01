@@ -1,7 +1,6 @@
 "use client";
 import {
   loadDiscoverPage,
-  initialProgress,
   savePassed,
   type ListStart,
 } from "./discover-queue-state";
