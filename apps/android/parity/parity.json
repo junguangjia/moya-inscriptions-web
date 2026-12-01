@@ -1,0 +1,2016 @@
+[
+  {
+    "id": "getHealth",
+    "kind": "api",
+    "source": "GET /health",
+    "summary": "Operational readiness",
+    "status": "not-applicable",
+    "increment": "A0",
+    "reason": "Backend liveness is a contract fixture in A0 with no Web product surface or Android runtime call.",
+    "decision": "D5"
+  },
+  {
+    "id": "collectProductAnalyticsBatch",
+    "kind": "api",
+    "source": "POST /v1/analytics/events",
+    "summary": "Bounded first-party product events through the trusted Web relay",
+    "status": "pending",
+    "increment": "S3",
+    "reason": "Pending S3 native analytics admission.",
+    "decision": "D3"
+  },
+  {
+    "id": "listCatalog",
+    "kind": "api",
+    "source": "GET /v1/catalog",
+    "summary": "List public Catalog entries",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "searchCatalog",
+    "kind": "api",
+    "source": "GET /v1/catalog-search",
+    "summary": "Search the public Catalog",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "getCatalogById",
+    "kind": "api",
+    "source": "GET /v1/catalog/{catalogId}",
+    "summary": "Get one public Catalog entry",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "listCatalogComments",
+    "kind": "api",
+    "source": "GET /v1/catalog/{catalogId}/comments",
+    "summary": "List visible comments on one Catalog record",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "createCatalogComment",
+    "kind": "api",
+    "source": "POST /v1/catalog/{catalogId}/comments",
+    "summary": "Create a comment on one Catalog record",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "listCatalogCommentReplies",
+    "kind": "api",
+    "source": "GET /v1/catalog/{catalogId}/comments/{commentId}/replies",
+    "summary": "List visible replies under one root comment",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "createCatalogCommentReply",
+    "kind": "api",
+    "source": "POST /v1/catalog/{catalogId}/comments/{commentId}/replies",
+    "summary": "Reply to one root comment",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "getCatalogMediaZoomBlocks",
+    "kind": "api",
+    "source": "GET /v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks",
+    "summary": "Get the deep-zoom blocks of one Catalog image",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "getProductAccess",
+    "kind": "api",
+    "source": "GET /v1/community/access",
+    "summary": "Product access for the presented session",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "listOwnedArticleDrafts",
+    "kind": "api",
+    "source": "GET /v1/community/article-authoring",
+    "summary": "List Owned Article Drafts",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "createOwnedArticleDraft",
+    "kind": "api",
+    "source": "POST /v1/community/article-authoring",
+    "summary": "Create Owned Article Draft",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "deleteOwnedArticleDraft",
+    "kind": "api",
+    "source": "DELETE /v1/community/article-authoring/{articleId}",
+    "summary": "Delete Owned Article Draft",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "readOwnedArticleDraft",
+    "kind": "api",
+    "source": "GET /v1/community/article-authoring/{articleId}",
+    "summary": "Read Owned Article Draft",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "saveOwnedArticleDraft",
+    "kind": "api",
+    "source": "PUT /v1/community/article-authoring/{articleId}",
+    "summary": "Save Owned Article Draft",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "editOwnedArticleBlocks",
+    "kind": "api",
+    "source": "POST /v1/community/article-authoring/{articleId}/blocks",
+    "summary": "Edit Owned Article Blocks",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "previewOwnedArticleCandidate",
+    "kind": "api",
+    "source": "POST /v1/community/article-authoring/{articleId}/preview",
+    "summary": "Preview Owned Article Candidate",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "publishOwnedArticleCandidate",
+    "kind": "api",
+    "source": "POST /v1/community/article-authoring/{articleId}/publish",
+    "summary": "Publish Owned Article Candidate",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "validateOwnedArticleCandidate",
+    "kind": "api",
+    "source": "POST /v1/community/article-authoring/{articleId}/validate",
+    "summary": "Validate Owned Article Candidate",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "withdrawOwnedArticle",
+    "kind": "api",
+    "source": "POST /v1/community/article-authoring/{articleId}/withdraw",
+    "summary": "Withdraw Owned Article",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "approveOwnArticleAgentCandidate",
+    "kind": "api",
+    "source": "POST /v1/community/article-authoring/approvals",
+    "summary": "Approve Own Article Agent Candidate",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "reviewOwnArticleAgentCandidate",
+    "kind": "api",
+    "source": "POST /v1/community/article-authoring/approvals/review",
+    "summary": "Review Own Article Agent Candidate",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "listOwnArticleAgentConnections",
+    "kind": "api",
+    "source": "GET /v1/community/article-authoring/connections",
+    "summary": "List Own Article Agent Connections",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "revokeOwnArticleAgentConnection",
+    "kind": "api",
+    "source": "POST /v1/community/article-authoring/connections/{connectionId}/revoke",
+    "summary": "Revoke Own Article Agent Connection",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "reviewOwnArticleAgentConsent",
+    "kind": "api",
+    "source": "GET /v1/community/article-authoring/consents/{uid}",
+    "summary": "Review Own Article Agent Consent",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "approveOwnArticleAgentConsent",
+    "kind": "api",
+    "source": "POST /v1/community/article-authoring/consents/{uid}/approve",
+    "summary": "Approve Own Article Agent Consent",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "denyOwnArticleAgentConsent",
+    "kind": "api",
+    "source": "POST /v1/community/article-authoring/consents/{uid}/deny",
+    "summary": "Deny Own Article Agent Consent",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "listOwnReadyArticleMedia",
+    "kind": "api",
+    "source": "GET /v1/community/article-authoring/media",
+    "summary": "List Own Ready Article Media",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "getAuthAccountSecurity",
+    "kind": "api",
+    "source": "GET /v1/community/auth/account",
+    "summary": "Masked login factors for the current account",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "deleteOwnAccount",
+    "kind": "api",
+    "source": "POST /v1/community/auth/account/deletion",
+    "summary": "Permanently delete the signed-in public account",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "createAppealSignInChallenge",
+    "kind": "api",
+    "source": "POST /v1/community/auth/appeals/challenges",
+    "summary": "Send an existing-account sign-in challenge without an ordinary session",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "signInForAppeal",
+    "kind": "api",
+    "source": "POST /v1/community/auth/appeals/login",
+    "summary": "Verify a password for restricted case access",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "readOwnAppealSession",
+    "kind": "api",
+    "source": "GET /v1/community/auth/appeals/session",
+    "summary": "Read the verified appeal session owner",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "signOutAppealSession",
+    "kind": "api",
+    "source": "POST /v1/community/auth/appeals/sign-out",
+    "summary": "Revoke the restricted session without changing ordinary login",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "verifyAppealSignInChallenge",
+    "kind": "api",
+    "source": "POST /v1/community/auth/appeals/verify",
+    "summary": "Verify a sign-in challenge for restricted case access",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "getAuthCapabilities",
+    "kind": "api",
+    "source": "GET /v1/community/auth/capabilities",
+    "summary": "Authentication channel capabilities",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "passwordSignIn",
+    "kind": "api",
+    "source": "POST /v1/community/auth/passwords/login",
+    "summary": "Password sign-in for an existing public account",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "resetPublicAccountPassword",
+    "kind": "api",
+    "source": "POST /v1/community/auth/passwords/reset",
+    "summary": "Consume a password_reset proof and replace an existing account's password",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readAuthor",
+    "kind": "api",
+    "source": "GET /v1/community/authors/{authorId}",
+    "summary": "Read Author",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readAuthorFavorites",
+    "kind": "api",
+    "source": "GET /v1/community/authors/{authorId}/favorites",
+    "summary": "Read Author Favorites",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readFollowers",
+    "kind": "api",
+    "source": "GET /v1/community/authors/{authorId}/followers",
+    "summary": "Read Followers",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readFollowing",
+    "kind": "api",
+    "source": "GET /v1/community/authors/{authorId}/following",
+    "summary": "Read Following",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readAuthorLikes",
+    "kind": "api",
+    "source": "GET /v1/community/authors/{authorId}/likes",
+    "summary": "Read Author Likes",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readAuthorWorks",
+    "kind": "api",
+    "source": "GET /v1/community/authors/{authorId}/works",
+    "summary": "Read Author Works",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readContentCard",
+    "kind": "api",
+    "source": "GET /v1/community/content/{type}/{id}/card",
+    "summary": "Read Content Card",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "readOwnContentState",
+    "kind": "api",
+    "source": "GET /v1/community/content/{type}/{id}/state",
+    "summary": "Read Own Content State",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readContentTimelineEntry",
+    "kind": "api",
+    "source": "GET /v1/community/content/{type}/{id}/timeline-entry",
+    "summary": "Read Content Timeline Entry",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "setContentFavorite",
+    "kind": "api",
+    "source": "POST /v1/community/content/favorite",
+    "summary": "Set Content Favorite",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "setContentLike",
+    "kind": "api",
+    "source": "POST /v1/community/content/like",
+    "summary": "Set Content Like",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "listOwnReportingDecisions",
+    "kind": "api",
+    "source": "GET /v1/community/decisions",
+    "summary": "List Own Reporting Decisions",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "appealReportingDecision",
+    "kind": "api",
+    "source": "POST /v1/community/decisions/{decisionId}/appeals",
+    "summary": "Appeal Reporting Decision",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "discoverContent",
+    "kind": "api",
+    "source": "GET /v1/community/discover",
+    "summary": "Discover Content",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "readDiscussion",
+    "kind": "api",
+    "source": "GET /v1/community/discussion/{type}/{id}",
+    "summary": "Read Discussion",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "submitDiscussion",
+    "kind": "api",
+    "source": "POST /v1/community/discussion/{type}/{id}",
+    "summary": "Submit Discussion",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "locateOwnDiscussion",
+    "kind": "api",
+    "source": "GET /v1/community/discussion/{type}/{id}/locate/{commentId}",
+    "summary": "Locate Own Discussion",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "readDiscussionReplies",
+    "kind": "api",
+    "source": "GET /v1/community/discussion/{type}/{id}/replies/{rootId}",
+    "summary": "Read Discussion Replies",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "submitDiscussionReply",
+    "kind": "api",
+    "source": "POST /v1/community/discussion/{type}/{id}/replies/{rootId}",
+    "summary": "Submit Discussion Reply",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "readDiscussionImage",
+    "kind": "api",
+    "source": "GET /v1/community/discussion/images/{commentId}/{itemId}/{variant}",
+    "summary": "Read Discussion Image",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "headDiscussionImage",
+    "kind": "api",
+    "source": "HEAD /v1/community/discussion/images/{commentId}/{itemId}/{variant}",
+    "summary": "Head Discussion Image",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "deleteOwnCommentBody",
+    "kind": "api",
+    "source": "DELETE /v1/community/discussion/items/{commentId}/body",
+    "summary": "Delete Own Comment Body",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "setCommentLike",
+    "kind": "api",
+    "source": "POST /v1/community/discussion/items/{commentId}/like",
+    "summary": "Set Comment Like",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "listPublishedArticles",
+    "kind": "api",
+    "source": "GET /v1/community/editorial/articles",
+    "summary": "List Published Articles",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "readPublishedArticle",
+    "kind": "api",
+    "source": "GET /v1/community/editorial/articles/{articleId}",
+    "summary": "Read Published Article",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "listPublishedArticleCollections",
+    "kind": "api",
+    "source": "GET /v1/community/editorial/collections",
+    "summary": "List Published Article Collections",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "readPublishedArticleCollection",
+    "kind": "api",
+    "source": "GET /v1/community/editorial/collections/{collectionId}",
+    "summary": "Read Published Article Collection",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "mergeGuestFavorites",
+    "kind": "api",
+    "source": "POST /v1/community/favorites/merge",
+    "summary": "Merge Guest Favorites",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "submitFeedback",
+    "kind": "api",
+    "source": "POST /v1/community/feedback",
+    "summary": "Submit private feedback from settings",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "readInscriptionFilterOptions",
+    "kind": "api",
+    "source": "GET /v1/community/filter-options",
+    "summary": "Read Inscription Filter Options",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "changeOwnAvatar",
+    "kind": "api",
+    "source": "POST /v1/community/me/avatar",
+    "summary": "Change Own Avatar",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "changeOwnBackground",
+    "kind": "api",
+    "source": "POST /v1/community/me/background",
+    "summary": "Change Own Background",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readOwnBlocks",
+    "kind": "api",
+    "source": "GET /v1/community/me/blocks",
+    "summary": "Read Own Blocks",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readOwnComments",
+    "kind": "api",
+    "source": "GET /v1/community/me/comments",
+    "summary": "Read Own Comments",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "updateOwnPrivacy",
+    "kind": "api",
+    "source": "POST /v1/community/me/privacy",
+    "summary": "Update Own Privacy",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "updateOwnProfile",
+    "kind": "api",
+    "source": "POST /v1/community/me/profile",
+    "summary": "Update Own Profile",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "uploadOwnedMedia",
+    "kind": "api",
+    "source": "POST /v1/community/media",
+    "summary": "Upload Owned Media",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readEligibleOwnedMedia",
+    "kind": "api",
+    "source": "GET /v1/community/media/{mediaId}",
+    "summary": "Read Eligible Owned Media",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readProfileMediaRendition",
+    "kind": "api",
+    "source": "GET /v1/community/media/{mediaId}/{rendition}",
+    "summary": "Read Profile Media Rendition",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "lookupMentionPeople",
+    "kind": "api",
+    "source": "GET /v1/community/mentions",
+    "summary": "Lookup Mention People",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "listDirectConversations",
+    "kind": "api",
+    "source": "GET /v1/community/messages",
+    "summary": "List Direct Conversations",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "sendDirectMessage",
+    "kind": "api",
+    "source": "POST /v1/community/messages",
+    "summary": "Send Direct Message",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "readDirectConversation",
+    "kind": "api",
+    "source": "GET /v1/community/messages/{conversationId}",
+    "summary": "Read Direct Conversation",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "hideDirectConversation",
+    "kind": "api",
+    "source": "POST /v1/community/messages/{conversationId}/hide",
+    "summary": "Hide Direct Conversation",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "muteDirectConversation",
+    "kind": "api",
+    "source": "POST /v1/community/messages/{conversationId}/mute",
+    "summary": "Mute Direct Conversation",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "readDirectMessagesUpTo",
+    "kind": "api",
+    "source": "POST /v1/community/messages/{conversationId}/read",
+    "summary": "Read Direct Messages Up To",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "unhideDirectConversation",
+    "kind": "api",
+    "source": "POST /v1/community/messages/{conversationId}/unhide",
+    "summary": "Unhide Direct Conversation",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "unmuteDirectConversation",
+    "kind": "api",
+    "source": "POST /v1/community/messages/{conversationId}/unmute",
+    "summary": "Unmute Direct Conversation",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "readDirectMessageUnread",
+    "kind": "api",
+    "source": "GET /v1/community/messages/unread",
+    "summary": "Read Direct Message Unread",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "findDirectConversationWith",
+    "kind": "api",
+    "source": "GET /v1/community/messages/with/{authorId}",
+    "summary": "Find Direct Conversation With",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "readNotifications",
+    "kind": "api",
+    "source": "GET /v1/community/notifications",
+    "summary": "Read Notifications",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "markObservedNotificationsRead",
+    "kind": "api",
+    "source": "POST /v1/community/notifications/read",
+    "summary": "Mark Observed Notifications Read",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "streamNotificationRefresh",
+    "kind": "api",
+    "source": "GET /v1/community/notifications/stream",
+    "summary": "Stream Notification Refresh",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "listPublishingDrafts",
+    "kind": "api",
+    "source": "GET /v1/community/publishing/drafts",
+    "summary": "List Publishing Drafts",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "createPublishingDraft",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/drafts",
+    "summary": "Create Publishing Draft",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "deletePublishingDraft",
+    "kind": "api",
+    "source": "DELETE /v1/community/publishing/drafts/{draftId}",
+    "summary": "Delete Publishing Draft",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "readPublishingDraft",
+    "kind": "api",
+    "source": "GET /v1/community/publishing/drafts/{draftId}",
+    "summary": "Read Publishing Draft",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "readPublishingDraftHistory",
+    "kind": "api",
+    "source": "GET /v1/community/publishing/drafts/{draftId}/history",
+    "summary": "Read Publishing Draft History",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "checkPublishingDraftReadiness",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/drafts/{draftId}/readiness",
+    "summary": "Check Publishing Draft Readiness",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "resolvePublishingConflict",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/drafts/{draftId}/resolve",
+    "summary": "Resolve Publishing Conflict",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "restorePublishingSnapshot",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/drafts/{draftId}/restore",
+    "summary": "Restore Publishing Snapshot",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "savePublishingDraft",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/drafts/{draftId}/save",
+    "summary": "Save Publishing Draft",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "savePublishingDraftNow",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/drafts/{draftId}/snapshot",
+    "summary": "Save Publishing Draft Now",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "registerMediaItem",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/items",
+    "summary": "Register Media Item",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "readMediaItem",
+    "kind": "api",
+    "source": "GET /v1/community/publishing/items/{itemId}",
+    "summary": "Read Media Item",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "cancelMediaItem",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/items/{itemId}/cancel",
+    "summary": "Cancel Media Item",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "resetMediaComponent",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/items/{itemId}/components/{role}/reset",
+    "summary": "Reset Media Component",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "retryMediaItemProcessing",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/items/{itemId}/processing/retry",
+    "summary": "Retry Media Item Processing",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "readMediaItemProgress",
+    "kind": "api",
+    "source": "GET /v1/community/publishing/items/{itemId}/progress",
+    "summary": "Read Media Item Progress",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "readPublishingLimits",
+    "kind": "api",
+    "source": "GET /v1/community/publishing/limits",
+    "summary": "Read Publishing Limits",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "readPublishingMedia",
+    "kind": "api",
+    "source": "GET /v1/community/publishing/media/{itemId}/{variant}/{editKey}",
+    "summary": "Read Publishing Media",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "createPublishingSession",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/sessions",
+    "summary": "Create Publishing Session",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "discardPublishingSession",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/sessions/{sessionId}/discard",
+    "summary": "Discard Publishing Session",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "renewPublishingSession",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/sessions/{sessionId}/heartbeat",
+    "summary": "Renew Publishing Session",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "checkPublishingSessionReadiness",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/sessions/{sessionId}/readiness",
+    "summary": "Check Publishing Session Readiness",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "submitWork",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/submissions",
+    "summary": "Submit Work",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "readWorkSubmissionReceipt",
+    "kind": "api",
+    "source": "GET /v1/community/publishing/submissions/{requestId}",
+    "summary": "Read Work Submission Receipt",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "uploadMediaComponent",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/uploads/{componentId}",
+    "summary": "Upload Media Component",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "openWorkEditDraft",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/works/{workId}/draft",
+    "summary": "Open Work Edit Draft",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "readEditableWork",
+    "kind": "api",
+    "source": "GET /v1/community/publishing/works/{workId}/editable",
+    "summary": "Read Editable Work",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "setWorkTimelineEntry",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/works/{workId}/timeline-entry",
+    "summary": "Set Work Timeline Entry",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "setWorkVisibility",
+    "kind": "api",
+    "source": "POST /v1/community/publishing/works/{workId}/visibility",
+    "summary": "Set Work Visibility",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "setBlocking",
+    "kind": "api",
+    "source": "POST /v1/community/relationships/block",
+    "summary": "Set Blocking",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "setFollowing",
+    "kind": "api",
+    "source": "POST /v1/community/relationships/follow",
+    "summary": "Set Following",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "readReportingInbox",
+    "kind": "api",
+    "source": "GET /v1/community/reporting-inbox",
+    "summary": "Read Reporting Inbox",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "markReportingMessageRead",
+    "kind": "api",
+    "source": "POST /v1/community/reporting-inbox/{messageId}/read",
+    "summary": "Mark Reporting Message Read",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "listOwnReports",
+    "kind": "api",
+    "source": "GET /v1/community/reports",
+    "summary": "List Own Reports",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "createReport",
+    "kind": "api",
+    "source": "POST /v1/community/reports",
+    "summary": "Create Report",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "readOwnReport",
+    "kind": "api",
+    "source": "GET /v1/community/reports/{caseId}",
+    "summary": "Read Own Report",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "uploadPrivateReportEvidence",
+    "kind": "api",
+    "source": "POST /v1/community/reports/{caseId}/evidence",
+    "summary": "Upload Private Report Evidence",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "readPrivateReportEvidence",
+    "kind": "api",
+    "source": "GET /v1/community/reports/{caseId}/evidence/{evidenceId}",
+    "summary": "Read Private Report Evidence",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "supplementOwnReport",
+    "kind": "api",
+    "source": "POST /v1/community/reports/{caseId}/materials",
+    "summary": "Supplement Own Report",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "submitRightsStatement",
+    "kind": "api",
+    "source": "POST /v1/community/reports/{caseId}/statements",
+    "summary": "Submit Rights Statement",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "listThreads",
+    "kind": "api",
+    "source": "GET /v1/community/threads",
+    "summary": "List Threads",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "proposeThread",
+    "kind": "api",
+    "source": "POST /v1/community/threads",
+    "summary": "Propose Thread",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "readThread",
+    "kind": "api",
+    "source": "GET /v1/community/threads/{threadId}",
+    "summary": "Read Thread",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "listThreadPosts",
+    "kind": "api",
+    "source": "GET /v1/community/threads/{threadId}/posts",
+    "summary": "List Thread Posts",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "markThreadRead",
+    "kind": "api",
+    "source": "POST /v1/community/threads/{threadId}/read",
+    "summary": "Mark Thread Read",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "readTimeline",
+    "kind": "api",
+    "source": "GET /v1/community/timeline",
+    "summary": "Read Timeline",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "readTimelineEntryPosts",
+    "kind": "api",
+    "source": "GET /v1/community/timeline/{entryId}/posts",
+    "summary": "Read Timeline Entry Posts",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "readTimelinePostCounts",
+    "kind": "api",
+    "source": "GET /v1/community/timeline/post-counts",
+    "summary": "Read Timeline Post Counts",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "deleteOwnWorkPermanently",
+    "kind": "api",
+    "source": "DELETE /v1/community/works/{workId}",
+    "summary": "Delete Own Work Permanently",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "readExistingWork",
+    "kind": "api",
+    "source": "GET /v1/community/works/{workId}",
+    "summary": "Read Existing Work",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "getCurrentUser",
+    "kind": "api",
+    "source": "GET /v1/me",
+    "summary": "Current public user",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-shell-bottom-navigation",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Expose 首页, 讨论 and 用户 as the phone bar's primary destinations.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-home-feeds",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Expose 发现, 时间轴, 碑刻 and 书帖 as Home feeds. The timeline experience is delivered in A5.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-discussion-tabs",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Expose 近闻, 话题 and 专题 as tabs under 讨论. Their data and behavior land with their respective increments.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-shell-navigation-history",
+    "kind": "behavior",
+    "source": "docs/project-status.md#product-shell",
+    "summary": "Restore destination scroll, Detail scroll, and opener focus when returning. Use Android back and predictive back.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-shell-modal-focus",
+    "kind": "behavior",
+    "source": "docs/project-status.md#product-shell",
+    "summary": "Coordinate mutually exclusive Topic, Detail, Viewer and Settings layers and restore focus to the opener.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-settings-panel",
+    "kind": "behavior",
+    "source": "docs/community/settings-ui-redesign-v1.md#behavior-matrix",
+    "summary": "Expose the settings panel and preserve its navigation and return behavior.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-theme-device-preference",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Persist light, dark or system on the device. Default to light.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-feed-layout-device-preference",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Persist single (书法模式) or double (正常模式) on the device. Default to single.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-formal-development-presentation",
+    "kind": "behavior",
+    "source": "docs/architecture.md#development-qa-prototype-and-legacy-static-code",
+    "summary": "Keep Development QA fixtures and missing-data presentation separate from formal Production data.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-discover-feed",
+    "kind": "behavior",
+    "source": "docs/architecture.md#formal-web-composition",
+    "summary": "Show Discover cards from the formal content feed with the current empty, loading and failure states.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-catalog-inscription-list",
+    "kind": "behavior",
+    "source": "docs/project-status.md#home-and-browse",
+    "summary": "Show the inscription list with kind-scoped records and keep loaded records during paging.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-catalog-calligraphy-list",
+    "kind": "behavior",
+    "source": "docs/project-status.md#home-and-browse",
+    "summary": "Show the calligraphy list and preserve the truthful 墨迹 and 拓本 unavailable states where no canonical classification exists.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-list-paging-and-retry",
+    "kind": "behavior",
+    "source": "docs/project-status.md#home-and-browse",
+    "summary": "Load later pages near the end. Keep existing records and retry the same failed page.",
+    "status": "pending",
+    "increment": "A1",
+    "reason": "Android uses near-end loading where the current Web exposes a continue-loading action.",
+    "decision": "D11"
+  },
+  {
+    "id": "behavior-catalog-search",
+    "kind": "behavior",
+    "source": "docs/project-status.md#p2-03--search-v1",
+    "summary": "Use fullscreen Catalog search with scoped results, truthful empty and failure states, and return from Detail.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-catalog-detail-states",
+    "kind": "behavior",
+    "source": "docs/project-status.md#detail-and-media",
+    "summary": "Show truthful loading, unavailable, not-found and unexpected-error states shared by Catalog detail.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-catalog-detail-content-v1",
+    "kind": "behavior",
+    "source": "docs/architecture.md#catalog-content-v1",
+    "summary": "Render Catalog Content V1 fields including contributors, script style, transcription, historical context, research and scoped citations.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-catalog-detail-media-states",
+    "kind": "behavior",
+    "source": "docs/project-status.md#detail-and-media",
+    "summary": "Preserve no-media, single-media, multi-media and failed-media presentation.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-catalog-carousel",
+    "kind": "behavior",
+    "source": "docs/project-status.md#detail-and-media",
+    "summary": "Preserve bounded carousel paging and the active media selection on Detail.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-catalog-viewer",
+    "kind": "behavior",
+    "source": "docs/project-status.md#detail-and-media",
+    "summary": "Support fit, zoom, pan, pinch, paging and returning to the same media and opener.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-catalog-media-renditions",
+    "kind": "behavior",
+    "source": "docs/development/unified-media-pipeline-v1.md#delivery-pr-1b",
+    "summary": "Use the smallest suitable listed image rendition and placeholder color. Fetch full only on Viewer zoom.",
+    "status": "pending",
+    "increment": "A1",
+    "reason": "Fetch opaque Backend-issued runtime URLs with the approved cache identity.",
+    "decision": "D3"
+  },
+  {
+    "id": "behavior-account-bounded-media-cache",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Use stable rendition cache identities and clear account-scoped caches on sign-out or switch.",
+    "status": "pending",
+    "increment": "A1",
+    "reason": "Resolved runtime URLs are treated as opaque.",
+    "decision": "D3"
+  },
+  {
+    "id": "behavior-primary-feed-cache",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Render the last successful primary page or opened Detail locally while refreshing.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-link-router",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Resolve shared Web URL shapes to the same content in the app. Host association is tracked separately.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-navigation-functional-glass",
+    "kind": "behavior",
+    "source": "docs/adr/0007-yoyi-progressive-web-glass.md#decision",
+    "summary": "Use regular Functional Glass only in the approved navigation surface.",
+    "status": "pending",
+    "increment": "A1",
+    "reason": "Use real blur on eligible devices and an opaque fallback for lower API, low RAM, high contrast or a missed budget.",
+    "decision": "D8"
+  },
+  {
+    "id": "behavior-opaque-paper-texture",
+    "kind": "behavior",
+    "source": "docs/design-system/visual-foundations.md#纸张纹理",
+    "summary": "Preserve the paper-and-ink treatment using canonical texture assets.",
+    "status": "pending",
+    "increment": "A1",
+    "reason": "Rasterize source tiles at build time and draw them into the opaque window background.",
+    "decision": "D8"
+  },
+  {
+    "id": "behavior-motion-and-hit-targets",
+    "kind": "behavior",
+    "source": "docs/design-system/motion-and-accessibility.md#无障碍约定",
+    "summary": "Preserve motion semantics and provide accessible touch targets and system reduced-motion support.",
+    "status": "pending",
+    "increment": "A1",
+    "reason": "Native transform and alpha motion follows the approved duration and easing tokens.",
+    "decision": "D8"
+  },
+  {
+    "id": "behavior-launcher-brand",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Use 由于艺 with the existing brand mark in the approved adaptive and monochrome layers.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-product-access",
+    "kind": "behavior",
+    "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
+    "summary": "Preserve closed-beta access, signed-out browse access and truthful locked actions.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-supported-sign-in",
+    "kind": "behavior",
+    "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
+    "summary": "Render the sign-in methods offered by the Backend with server limits and concise recovery states.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-password-sign-in",
+    "kind": "behavior",
+    "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
+    "summary": "Support the published password login and reset behavior with its existing validation.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-sign-in-challenge-start",
+    "kind": "behavior",
+    "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
+    "summary": "Send and resend the ordinary sign-in and registration challenge.",
+    "status": "pending",
+    "increment": "A2",
+    "reason": "Pending publication of POST /v1/community/auth/challenges.",
+    "decision": "D3"
+  },
+  {
+    "id": "behavior-sign-in-challenge-verify",
+    "kind": "behavior",
+    "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
+    "summary": "Verify an ordinary sign-in or registration challenge and honor the server's next step.",
+    "status": "pending",
+    "increment": "A2",
+    "reason": "Pending publication of POST /v1/community/auth/challenges/verify.",
+    "decision": "D3"
+  },
+  {
+    "id": "behavior-registration",
+    "kind": "behavior",
+    "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
+    "summary": "Complete explicit registration with studio name, agreement and the server-issued continuation.",
+    "status": "pending",
+    "increment": "A2",
+    "reason": "Pending publication of POST /v1/community/auth/registrations.",
+    "decision": "D3"
+  },
+  {
+    "id": "behavior-secure-session-and-account-isolation",
+    "kind": "behavior",
+    "source": "docs/community/account-switching-v1.md#session-storage",
+    "summary": "Keep opaque sessions protected per account and preserve active-account isolation.",
+    "status": "pending",
+    "increment": "A2",
+    "reason": "Android protects sessions with an app-local encrypted store and a Keystore-held key.",
+    "decision": "D3"
+  },
+  {
+    "id": "behavior-switch-and-add-account",
+    "kind": "behavior",
+    "source": "docs/community/account-switching-v1.md#behavior-matrix",
+    "summary": "Switch among up to three held accounts, preserving account isolation and refusal of a fourth account.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-reauthentication-required",
+    "kind": "behavior",
+    "source": "docs/community/account-switching-v1.md#behavior-matrix",
+    "summary": "Show 需重新登录 for expired, revoked or deleted held sessions without false success.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-sign-out-current",
+    "kind": "behavior",
+    "source": "docs/community/account-switching-v1.md#behavior-matrix",
+    "summary": "Sign out and revoke the active session while keeping other held accounts available.",
+    "status": "pending",
+    "increment": "A2",
+    "reason": "Pending publication of POST /v1/community/auth/sign-out.",
+    "decision": "D3"
+  },
+  {
+    "id": "behavior-remove-account-and-sign-out-all",
+    "kind": "behavior",
+    "source": "docs/community/account-switching-v1.md#behavior-matrix",
+    "summary": "Remove one held account or sign out all held accounts with per-session revocation and partial-failure handling.",
+    "status": "pending",
+    "increment": "A2",
+    "reason": "The Web cookie-management routes are Web-only. Native held-session revocation depends on publication of POST /v1/community/auth/sign-out.",
+    "decision": "D3"
+  },
+  {
+    "id": "behavior-account-security-factor-display",
+    "kind": "behavior",
+    "source": "docs/community/settings-ui-redesign-v1.md#behavior-matrix",
+    "summary": "Show the account security factors, their masked states and channel availability.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-account-security-factor-change",
+    "kind": "behavior",
+    "source": "docs/community/settings-ui-redesign-v1.md#behavior-matrix",
+    "summary": "Link or replace security factors with verified challenges and secure session reissue.",
+    "status": "pending",
+    "increment": "A2",
+    "reason": "Pending publication of POST /v1/community/auth/challenges, POST /v1/community/auth/challenges/verify and POST /v1/community/auth/factors/complete.",
+    "decision": "D3"
+  },
+  {
+    "id": "behavior-account-security-factor-unlink",
+    "kind": "behavior",
+    "source": "docs/community/settings-ui-redesign-v1.md#behavior-matrix",
+    "summary": "Unlink an eligible security factor after reauthentication.",
+    "status": "pending",
+    "increment": "A2",
+    "reason": "Pending publication of POST /v1/community/auth/challenges, POST /v1/community/auth/challenges/verify and POST /v1/community/auth/factors/unlink.",
+    "decision": "D3"
+  },
+  {
+    "id": "behavior-author-profile-and-grids",
+    "kind": "behavior",
+    "source": "docs/community/profile-hero-layout-v1.md#behavior-matrix",
+    "summary": "Show public author profile, authored works, favorites, likes and relationship lists subject to visibility.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-profile-edit",
+    "kind": "behavior",
+    "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
+    "summary": "Edit the current profile with the published constraints and feedback.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-profile-avatar-and-background",
+    "kind": "behavior",
+    "source": "docs/community/profile-cover-upload-redesign-v1.md#behavior-matrix",
+    "summary": "Select, crop, save and display avatar or profile background with the correct framing, privacy and fallback.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-profile-privacy",
+    "kind": "behavior",
+    "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
+    "summary": "Apply account privacy choices and honor their effects on exposed profile content and relationships.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-favorites-including-guest-merge",
+    "kind": "behavior",
+    "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
+    "summary": "Support favorites in signed-out and signed-in states and the existing guest-to-account merge behavior.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-likes",
+    "kind": "behavior",
+    "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
+    "summary": "Show like state and counts and apply the existing action and failure behavior.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-follow-and-block",
+    "kind": "behavior",
+    "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
+    "summary": "Follow, unfollow, block and unblock with the existing relationship and privacy constraints.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-catalog-comments",
+    "kind": "behavior",
+    "source": "docs/community/mission-2c-formal-comments.md#behavior-matrix-frozen-for-the-owners-acceptance-of-this-mission",
+    "summary": "Read and write Catalog comments and replies with the current guest, signed-in and failure states.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-community-discussions",
+    "kind": "behavior",
+    "source": "docs/community/discussion-frontend-v1.md#september-21-visual-and-chapter-navigation-follow-up",
+    "summary": "Show comment trees under supported Catalog, work and editorial targets with existing permissions and pagination.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-discussion-mode-and-composer",
+    "kind": "behavior",
+    "source": "docs/community/discussion-frontend-v1.md#september-21-visual-and-chapter-navigation-follow-up",
+    "summary": "Preserve the current Discussion reading and composition surfaces and their return context.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-comment-images",
+    "kind": "behavior",
+    "source": "docs/community/content-community-completion-v1.md#3-behavior-matrix",
+    "summary": "Compose and read permitted inline images with the shared upload rules and authorized renditions.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-mentions",
+    "kind": "behavior",
+    "source": "docs/community/messaging-notification-foundation-v1.md#mentions",
+    "summary": "Resolve mention suggestions and render author identity references in supported comments and messages.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-comment-likes-and-deletion",
+    "kind": "behavior",
+    "source": "docs/community/content-community-completion-v1.md#3-behavior-matrix",
+    "summary": "Apply comment action permissions, own-content deletion behavior and like state.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-locate-comment",
+    "kind": "behavior",
+    "source": "docs/community/message-center-frontend-v1.md#september-21-comment-location-follow-up",
+    "summary": "Open a notification's exact readable comment or reply with truthful unavailable behavior.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-message-center",
+    "kind": "behavior",
+    "source": "docs/community/message-center-frontend-v1.md#september-21-comment-location-follow-up",
+    "summary": "Expose the message center, category entries, pagination and the current read-state rules.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-notification-refresh",
+    "kind": "behavior",
+    "source": "docs/community/messaging-notification-foundation-v1.md#worker-stream-and-recovery",
+    "summary": "Use the existing foreground notification stream and refresh on resume.",
+    "status": "pending",
+    "increment": "A3",
+    "reason": "The Web has no system push.",
+    "decision": "D15"
+  },
+  {
+    "id": "behavior-direct-conversation-gate",
+    "kind": "behavior",
+    "source": "docs/community/content-community-completion-v1.md#3-behavior-matrix",
+    "summary": "Preserve the one-to-one message request gate, channel permissions and failure feedback.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-direct-messages",
+    "kind": "behavior",
+    "source": "docs/community/content-community-completion-v1.md#3-behavior-matrix",
+    "summary": "Compose text messages and preserve conversation paging, unread state, and hide and mute actions.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-thread-list-and-detail",
+    "kind": "behavior",
+    "source": "docs/community/content-community-completion-v1.md#12-later-change-threads-proposed-by-users-issue-390-r2",
+    "summary": "Read Threads, their posts and current unread and read state.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-thread-proposal",
+    "kind": "behavior",
+    "source": "docs/community/contextual-publish-entry-v1.md#提出话题",
+    "summary": "Allow eligible users to propose a Thread using the current review and lifecycle rules.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-moderation-and-reporting",
+    "kind": "behavior",
+    "source": "docs/community/community-reporting-appeals-v1.md#approved-behavior",
+    "summary": "Submit reports with authorized private evidence and track eligible cases, supplements and statements.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-reporting-inbox-and-decisions",
+    "kind": "behavior",
+    "source": "docs/community/community-reporting-appeals-v1.md#approved-behavior",
+    "summary": "Read reporting inbox entries and decisions and mark eligible messages read.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-appeals",
+    "kind": "behavior",
+    "source": "docs/community/community-reporting-appeals-v1.md#approved-behavior",
+    "summary": "Submit eligible appeals and preserve the separate, purpose-bound appeal sign-in and session.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-settings-feedback",
+    "kind": "behavior",
+    "source": "docs/community/settings-feedback-v1.md#owner-change-r2-optional-private-images",
+    "summary": "Submit optional private feedback images and text through the settings form and preserve error recovery.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-delete-account",
+    "kind": "behavior",
+    "source": "docs/community/account-deletion-v1.md#behavior-matrix",
+    "summary": "Show the account deletion flow, truthful result and preserved other-account state.",
+    "status": "pending",
+    "increment": "A3",
+    "reason": "The reauthentication path depends on publication of POST /v1/community/auth/challenges and POST /v1/community/auth/challenges/verify.",
+    "decision": "D3"
+  },
+  {
+    "id": "behavior-composer-entry",
+    "kind": "behavior",
+    "source": "docs/community/media-composer-v1.md#behavior-matrix",
+    "summary": "Open the composer and preserve source context, selected media, cancellation and save-and-leave behavior.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-composer-contextual-entry",
+    "kind": "behavior",
+    "source": "docs/community/contextual-publish-entry-v1.md#what-a-user-sees",
+    "summary": "Carry authorized contextual publish targets into the composer and preserve their source destinations.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-photo-selection",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#behavior-matrix",
+    "summary": "Select and preview supported static photos within the Web's batch limits.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-standard-preprocessing",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#behavior-matrix",
+    "summary": "Apply standard-image-v1 preparation, including bounded large and long-scroll decoding.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-original-upload-mode",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#behavior-matrix",
+    "summary": "Offer the Web Original source-quality mode when direct multipart upload is available.",
+    "status": "pending",
+    "increment": "A4",
+    "reason": "Pending direct multipart upload in #206 increment 3b. Android initially offers Standard.",
+    "decision": "D13"
+  },
+  {
+    "id": "behavior-media-order-actions",
+    "kind": "behavior",
+    "source": "docs/community/media-composer-v1.md#photo-order-and-actions",
+    "summary": "Preserve reorder, add and remove behavior and the selected-item context.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-crop-rotate-cover-intents",
+    "kind": "behavior",
+    "source": "docs/community/media-composer-v1.md#freeform-crop-341",
+    "summary": "Present crop, rotation and cover edits as intents while retaining server-rendered media and unchanged sources.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-cover-and-tall-work-framing",
+    "kind": "behavior",
+    "source": "docs/community/media-composer-v1.md#封面构图",
+    "summary": "Preserve cover framing and the distinct presentation of tall work in the feed and Viewer.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-composer-text",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#content-rules",
+    "summary": "Apply normalized code-point text limits, permitted mentions and editing operations.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-upload-transport",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#behavior-matrix",
+    "summary": "Transfer components through the existing bounded protocol with visible status and failure feedback.",
+    "status": "pending",
+    "increment": "A4",
+    "reason": "Only failed components are resent by user action. Preserve the bounded lost-answer recovery.",
+    "decision": "D12"
+  },
+  {
+    "id": "behavior-upload-lost-answer",
+    "kind": "behavior",
+    "source": "docs/project-status.md#upload-lost-answer-recovery--2026-10-18",
+    "summary": "Recover a bounded lost answer without resending accepted components.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-upload-queue-recovery",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#r6--explicit-draft-saving-and-interruption-recovery-2026-09-15",
+    "summary": "Preserve interrupted upload and editor recovery with account-bound task state.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-draft-save-and-recover",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#r6--explicit-draft-saving-and-interruption-recovery-2026-09-15",
+    "summary": "Save drafts explicitly and recover supported interrupted editor state.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-draft-history-and-conflicts",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#behavior-matrix",
+    "summary": "Preserve draft history, snapshot restoration and explicit conflict resolution.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-media-progress-and-retries",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#behavior-matrix",
+    "summary": "Show upload, processing and readiness changes and expose eligible retry actions.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-publish-and-submission-receipt",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#behavior-matrix",
+    "summary": "Submit eligible work and preserve uncertain-result recovery and publication-state feedback.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-work-edit-and-visibility",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#behavior-matrix",
+    "summary": "Edit existing work and manage its visibility with the current permissions.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-work-delete",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#frozen-functional-paths",
+    "summary": "Expose permanent deletion when the current published contract and permissions allow it.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-work-timeline-attachment",
+    "kind": "behavior",
+    "source": "docs/development/home-timeline-v1.md#what-a-user-sees",
+    "summary": "Attach or remove an eligible timeline entry from an authored work.",
+    "status": "pending",
+    "increment": "A4"
+  },
+  {
+    "id": "behavior-live-photo-playback",
+    "kind": "behavior",
+    "source": "docs/community/work-publishing-v1.md#behavior-matrix",
+    "summary": "Play existing Live Photo media where the work exposes motion.",
+    "status": "pending",
+    "increment": "A4",
+    "reason": "Playback only. New photo selection does not import Android Motion Photos.",
+    "decision": "D14"
+  },
+  {
+    "id": "behavior-timeline-home-feed",
+    "kind": "behavior",
+    "source": "docs/development/home-timeline-v1.md#behavior-matrix",
+    "summary": "Show the read-only timeline axis, undated rows, folds and truthful unavailable state.",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "behavior-timeline-card-deck",
+    "kind": "behavior",
+    "source": "docs/development/home-timeline-v1.md#what-a-user-sees",
+    "summary": "Open timeline entry cards in the full-window deck with the approved image framing and pagination.",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "behavior-timeline-deck-backdrop",
+    "kind": "behavior",
+    "source": "docs/development/home-timeline-v1.md#what-a-user-sees",
+    "summary": "Preserve the timeline veil and blurred context while the deck is open.",
+    "status": "pending",
+    "increment": "A5",
+    "reason": "Render a static backdrop once and use the opaque fallback when appropriate.",
+    "decision": "D8"
+  },
+  {
+    "id": "behavior-timeline-entry-posts",
+    "kind": "behavior",
+    "source": "docs/development/home-timeline-v1.md#what-a-user-sees",
+    "summary": "Read entry post counts and pages and preserve timeline-to-work navigation.",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "behavior-articles-and-collections",
+    "kind": "behavior",
+    "source": "docs/community/content-community-completion-v1.md#8-route-and-composition-matrix-as-built",
+    "summary": "Open published Articles and Collections in native reading surfaces.",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "behavior-article-reading-semantics",
+    "kind": "behavior",
+    "source": "docs/community/special-article-editor-v1.md#document-and-limits",
+    "summary": "Render supported Article blocks, inline content, nested lists, links and media consistently.",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "behavior-catalog-deep-zoom",
+    "kind": "behavior",
+    "source": "docs/development/unified-media-pipeline-v1.md#catalog-deep-zoom-increment-4-slice",
+    "summary": "Use the published Catalog zoom-block manifest and preserve request, decode and viewport bounds.",
+    "status": "pending",
+    "increment": "A5"
+  },
+  {
+    "id": "behavior-article-editor-embedding",
+    "kind": "behavior",
+    "source": "docs/community/special-article-editor-v1.md#behavior-matrix",
+    "summary": "Open the existing Web editor with its authoring behavior and phone toolbar.",
+    "status": "pending",
+    "increment": "A6",
+    "reason": "Pending S2's editor surface without shell chrome and same-origin cookie handoff.",
+    "decision": "D7"
+  },
+  {
+    "id": "behavior-article-draft-and-publish",
+    "kind": "behavior",
+    "source": "docs/community/special-article-editor-v1.md#behavior-matrix",
+    "summary": "Preserve owned Article drafting, preview, validation, publishing and withdrawal.",
+    "status": "pending",
+    "increment": "A6",
+    "reason": "Pending the approved embedded editor and S2.",
+    "decision": "D7"
+  },
+  {
+    "id": "behavior-article-image-editing",
+    "kind": "behavior",
+    "source": "docs/community/special-article-editor-v1.md#r10--precise-selection-popup-direct-crop-and-body-image-resizing",
+    "summary": "Preserve Article body-image placement, resizing and crop interactions.",
+    "status": "pending",
+    "increment": "A6",
+    "reason": "Delivered by the existing editor through S2.",
+    "decision": "D7"
+  },
+  {
+    "id": "behavior-article-agent-consent",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Present the Web Article agent connection consent, approval and revocation flows.",
+    "status": "pending",
+    "increment": "A6"
+  },
+  {
+    "id": "behavior-tablet-and-foldable-layout",
+    "kind": "behavior",
+    "source": "docs/design-system/visual-foundations.md#响应式",
+    "summary": "Adapt to the token breakpoints while preserving the current Web information architecture and reading behavior.",
+    "status": "pending",
+    "increment": "A7"
+  },
+  {
+    "id": "behavior-accessibility-pass",
+    "kind": "behavior",
+    "source": "docs/design-system/motion-and-accessibility.md#无障碍约定",
+    "summary": "Validate the platform equivalents of the Web's accessibility and motion conventions.",
+    "status": "pending",
+    "increment": "A7"
+  },
+  {
+    "id": "behavior-verified-link-association",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Support verified links where the system verifies them and an explicit open-in-app action otherwise.",
+    "status": "pending",
+    "increment": "A7",
+    "reason": "The host association file is a separate S4 prerequisite.",
+    "decision": "D21"
+  },
+  {
+    "id": "behavior-release-baseline-profiles",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Record baseline profiles for real release-like user journeys and perform release size and shrinking checks.",
+    "status": "pending",
+    "increment": "A7"
+  },
+  {
+    "id": "behavior-native-analytics-admission",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Use the established Web event semantics once S3 admits native clients.",
+    "status": "pending",
+    "increment": "S3",
+    "reason": "Pending S3. Android sends no analytics before it.",
+    "decision": "D3"
+  }
+]
