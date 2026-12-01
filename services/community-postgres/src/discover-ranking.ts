@@ -75,33 +75,44 @@ export function fillWindow(
   const { window: limit, reserve, freshCount, freshDays } = discoverRules;
   const sorted = [...all].sort(byAdmission);
   const selected = new Map<string, QueueCandidate>();
-  const total = { work: 0, catalog: 0 },
-    counts = { work: 0, catalog: 0 };
-  for (const r of all) total[r.content_type]++;
-  // Claims for the other kind have priority over any single-kind batch.
-  function admit(r: QueueCandidate) {
-    const key = rowKey(r),
-      kind = r.content_type,
-      other = kind === "work" ? "catalog" : "work";
+  const counts = { work: 0, catalog: 0 },
+    pins = { work: 0, catalog: 0 };
+  const pinned = (r: QueueCandidate) =>
+    r.featured_order !== null || r.fresh_at !== null;
+  function keep(row: QueueCandidate) {
+    selected.set(rowKey(row), row);
+    counts[row.content_type]++;
+    if (pinned(row)) pins[row.content_type]++;
+  }
+  for (const row of all) if (retained.has(rowKey(row))) keep(row);
+  function admit(row: QueueCandidate, mayEvict: boolean) {
+    if (selected.has(rowKey(row))) return false;
+    // Deferred editorial pins must leave places for the other kind even if
+    // it first becomes eligible during a later visit. Ordinary rows may use
+    // those slots in the meantime because they are eligible for eviction.
     if (
-      selected.has(key) ||
-      selected.size >= limit ||
-      counts[kind] >= limit - Math.min(reserve, total[other])
+      row.featured_order !== null &&
+      pins[row.content_type] >= limit - reserve
     )
       return false;
-    selected.set(key, r);
-    counts[kind]++;
+    if (selected.size >= limit) {
+      if (!mayEvict) return false;
+      let victim: QueueCandidate | undefined;
+      for (const held of selected.values()) {
+        if (pinned(held) || counts[held.content_type] <= reserve) continue;
+        if (!victim || byAdmission(held, victim) > 0) victim = held;
+      }
+      if (!victim) return false;
+      counts[victim.content_type]--;
+      selected.delete(rowKey(victim));
+    }
+    keep(row);
     return true;
   }
   const featured = all
     .filter((r) => r.featured_order !== null)
     .sort((a, b) => a.featured_order! - b.featured_order!);
-  const priorFresh = all
-    .filter((r) => r.fresh_at !== null)
-    .sort(
-      (a, b) => Number(b.fresh_at) - Number(a.fresh_at) || byAdmission(a, b),
-    );
-  // Keep space for the current fill's new pins even when editorial selection is unlimited.
+  for (const row of featured) admit(row, true);
   const cutoff = now.getTime() - freshDays * 86400000;
   const recent = all
     .filter(
@@ -119,20 +130,25 @@ export function fillWindow(
         compareText(rowKey(a), rowKey(b)),
     );
   const authors = new Set<string>();
-  let pins = 0;
+  let newPins = 0;
   for (const row of recent) {
-    if (pins === freshCount) break;
+    if (newPins === freshCount) break;
     if (row.author_id && authors.has(row.author_id)) continue;
-    if (admit(row)) {
-      row.fresh_at = row.first_published_at;
+    if (admit({ ...row, fresh_at: row.first_published_at }, true)) {
+      newPins++;
       if (row.author_id) authors.add(row.author_id);
-      pins++;
     }
   }
-  for (const row of featured) admit(row);
-  for (const row of priorFresh) admit(row);
-  for (const row of sorted) if (retained.has(rowKey(row))) admit(row);
-  for (const row of sorted) admit(row);
+  for (const kind of ["work", "catalog"] as const) {
+    for (const row of sorted) {
+      if (counts[kind] >= reserve) break;
+      if (row.content_type === kind) admit(row, true);
+    }
+  }
+  for (const row of sorted) {
+    if (selected.size === limit) break;
+    if (row.featured_order === null) admit(row, false);
+  }
   return [...selected.values()];
 }
 

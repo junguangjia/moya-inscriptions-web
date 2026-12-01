@@ -12,6 +12,7 @@ type Change = (old: DeviceQueue | null) => DeviceQueue | null;
 const storageKey = "artvenn.discover.queue.v1";
 let storage: Promise<IDBDatabase | null> | undefined;
 let transient: DeviceQueue | null = null;
+let storageWriteFailed = false;
 function database() {
   return (storage ??= new Promise<IDBDatabase | null>((resolve) => {
     try {
@@ -67,6 +68,10 @@ async function changeDevice(change: Change): Promise<DeviceQueue | null> {
     }
   }
   const update = () => {
+    if (storageWriteFailed) {
+      transient = change(transient);
+      return transient;
+    }
     let old = transient;
     try {
       const raw = localStorage.getItem(storageKey);
@@ -82,7 +87,7 @@ async function changeDevice(change: Change): Promise<DeviceQueue | null> {
         else localStorage.removeItem(storageKey);
       }
     } catch {
-      /* The next load starts fresh. */
+      storageWriteFailed = true;
     }
     return next;
   };

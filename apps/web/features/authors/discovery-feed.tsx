@@ -114,7 +114,7 @@ const ScopedDiscoveryFeed = ({
     loading = useRef(false),
     epoch = useRef(0),
     sentinel = useRef<HTMLDivElement>(null),
-    failed = useRef<{ reset: boolean } | null>(null);
+    failed = useRef<{ reset: boolean; confirmation: boolean } | null>(null);
   state.current = snapshot;
   returnCapture.current = {
     filters: snapshot.filters,
@@ -162,7 +162,7 @@ const ScopedDiscoveryFeed = ({
     snapshot,
     observePass,
   );
-  const load = async (reset = false) => {
+  const load = async (reset = false, confirmation = false) => {
     if (loading.current) return;
     loading.current = true;
     const run = ++epoch.current;
@@ -207,7 +207,8 @@ const ScopedDiscoveryFeed = ({
               page.ordinals.at(-1) ?? current.cursor?.nextAfter ?? start.after,
             hasMore: page.hasMore,
           },
-          ended: !replace && !page.hasMore && !page.items.length,
+          ended:
+            confirmation && !replace && !page.hasMore && !page.items.length,
         });
         if (personal.guestRecovery) void author.refresh();
       } else {
@@ -234,7 +235,7 @@ const ScopedDiscoveryFeed = ({
       if (run === epoch.current) {
         setRestart(e instanceof AuthorRequestError && e.status === 409);
         setError(e instanceof Error ? e.message : "内容加载失败");
-        failed.current = { reset };
+        failed.current = { reset, confirmation };
       }
     } finally {
       if (run === epoch.current) {
@@ -310,7 +311,7 @@ const ScopedDiscoveryFeed = ({
     const boundary = snapshot.cursor.sequence + ":" + snapshot.cursor.nextAfter;
     if (confirmed.current === boundary) return;
     confirmed.current = boundary;
-    void load();
+    void load(false, true);
   }, [kind, active, allPassed, busy, error, snapshot]);
   const readFilters = () =>
     authorClient
@@ -586,7 +587,12 @@ const ScopedDiscoveryFeed = ({
           <p>{error}</p>
           <button
             className="phase4-button"
-            onClick={() => void load(restart || failed.current?.reset || false)}
+            onClick={() =>
+              void load(
+                restart || failed.current?.reset || false,
+                !restart && Boolean(failed.current?.confirmation),
+              )
+            }
           >
             {restart ? "重新加载内容（顺序将更新）" : "重试"}
           </button>

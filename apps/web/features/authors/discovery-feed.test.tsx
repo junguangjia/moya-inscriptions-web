@@ -495,3 +495,114 @@ describe("Discover interests in the live list", () => {
     });
   });
 });
+
+describe("Discover end confirmations in the mounted feed", () => {
+  it("confirms exactly once after the final visible card and starts a round only on the end button", async () => {
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    const geometry = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.hasAttribute("data-card")
+          ? {
+              top: 0,
+              left: 0,
+              width: 80,
+              height: 80,
+              bottom: 80,
+              right: 80,
+              x: 0,
+              y: 0,
+              toJSON: () => ({}),
+            }
+          : rect.call(this);
+      });
+    const queue = "f0de661e-3527-4c37-8d46-af96c5e5cf74";
+    mocks.client.queuePage.mockImplementation(async (q) => ({
+      queue,
+      ...(q.queue ? {} : { token: makeFixtureResumeToken() }),
+      items: q.queue ? [] : [card(1)],
+      ordinals: q.queue ? [] : [1],
+      hasMore: false,
+      rankingVersion: "d1:open",
+    }));
+    try {
+      await act(async () => root.render(<DiscoveryFeed active kind="all" />));
+      await flush();
+      await flush();
+      const calls = () =>
+        mocks.client.queuePage.mock.calls.map(([q]) => ({
+          creation: !q.queue,
+          after: q.after,
+        }));
+      expect(calls()).toEqual([
+        { creation: true, after: 0 },
+        { creation: false, after: 1 },
+      ]);
+      const end = [
+        ...container.querySelectorAll<HTMLButtonElement>("button"),
+      ].find((b) => b.textContent === "再看一轮");
+      expect(end).toBeDefined();
+      expect(container.textContent).toContain("已看完全部内容");
+      await flush();
+      expect(calls()).toHaveLength(2);
+      await act(async () => end!.click());
+      await flush();
+      expect(calls().filter((c) => c.creation)).toHaveLength(2);
+    } finally {
+      geometry.mockRestore();
+    }
+  });
+  it("waits for unpassed cards when an ordinary load finds the remaining candidates withdrawn", async () => {
+    const queue = "f0de661e-3527-4c37-8d46-af96c5e5cf74";
+    mocks.client.queuePage.mockImplementation(async (q) => ({
+      queue,
+      ...(q.queue ? {} : { token: makeFixtureResumeToken() }),
+      items: q.queue ? [] : [card(1)],
+      ordinals: q.queue ? [] : [1],
+      hasMore: !q.queue,
+      rankingVersion: "d1:open",
+    }));
+    await act(async () => root.render(<DiscoveryFeed active kind="all" />));
+    await flush();
+    await act(async () => button()!.click());
+    await flush();
+    expect(mocks.client.queuePage).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain("已看完全部内容");
+    const element = container.querySelector<HTMLElement>("[data-card]")!;
+    element.getBoundingClientRect = () => ({
+      top: 0,
+      left: 0,
+      width: 60,
+      height: 60,
+      bottom: 60,
+      right: 60,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    await act(async () =>
+      root.render(<DiscoveryFeed active={false} kind="all" />),
+    );
+    await act(async () => root.render(<DiscoveryFeed active kind="all" />));
+    await flush();
+    await flush();
+    expect(mocks.client.queuePage).toHaveBeenCalledTimes(3);
+    expect(container.textContent).toContain("已看完全部内容");
+  });
+  it("shows the initial empty message without starting another round", async () => {
+    mocks.client.queuePage.mockResolvedValue({
+      queue: "f0de661e-3527-4c37-8d46-af96c5e5cf74",
+      token: makeFixtureResumeToken(),
+      items: [],
+      ordinals: [],
+      hasMore: false,
+      rankingVersion: "d1:open",
+    });
+    await act(async () => root.render(<DiscoveryFeed active kind="all" />));
+    await flush();
+    await flush();
+    expect(mocks.client.queuePage).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("没有符合条件的内容");
+    expect(container.textContent).not.toContain("再看一轮");
+  });
+});

@@ -260,11 +260,10 @@ describe("Admin MCP control constants", () => {
         ?.trim(),
     }).toEqual({
       disclosure: { dm: false, evidence: false, rawIp: false, selfOnly: false },
-      // contextual-publish-entry-v1 (Issue #390 r2): Thread titles and
-      // descriptions join the AI list, and 注销后的数据 names the kept Threads;
-      // no sensitive category changes, so the constant stays.
+      // Discover queues and post heat are disclosed in Issue #445. No new data
+      // category is shared with external policy providers.
       policyText:
-        "e550996d37ba8050839dfc2d9420a1922189f087561c214235e31e9a8b1e938e",
+        "eac30e721c12cd68877a21c5df352a1dd68df8598ae2b2305e58447ea888ef1c",
       vendorsMissingFromPolicy: [],
       selfOnlyPromise:
         '{ value: "self", label: "仅自己可见", description: "只有你能看到" },',

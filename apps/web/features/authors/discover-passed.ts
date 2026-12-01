@@ -27,7 +27,15 @@ export function useDiscoverPassed(
         if (seen.has(ordinal)) continue;
         const node = wrap.firstElementChild ?? wrap,
           box = node.getBoundingClientRect();
-        if (!box.width || !box.height) continue;
+        // Masonry mounts every card at the origin while measuring it. Those
+        // temporary boxes have real dimensions but have never been painted.
+        if (
+          !box.width ||
+          !box.height ||
+          wrap.closest('[data-layout-ready="false"]') ||
+          getComputedStyle(node).visibility !== "visible"
+        )
+          continue;
         const visible =
           Math.max(0, Math.min(box.right, innerWidth) - Math.max(box.left, 0)) *
           Math.max(0, Math.min(box.bottom, innerHeight) - Math.max(box.top, 0));
@@ -41,6 +49,19 @@ export function useDiscoverPassed(
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(measure);
     };
+    // A layout can settle without changing the outer feed's dimensions.
+    const layout = new MutationObserver(schedule);
+    layout.observe(feed, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        "style",
+        "data-layout-ready",
+        "hidden",
+        "inert",
+        "aria-hidden",
+      ],
+    });
     measure();
     window.addEventListener("scroll", schedule, true);
     window.addEventListener("resize", schedule);
@@ -56,6 +77,7 @@ export function useDiscoverPassed(
       window.removeEventListener("resize", schedule);
       document.removeEventListener("visibilitychange", schedule);
       observer?.disconnect();
+      layout.disconnect();
     };
   }, [root, active, content, onPassed]);
 }

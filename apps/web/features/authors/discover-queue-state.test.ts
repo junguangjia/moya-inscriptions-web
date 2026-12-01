@@ -121,4 +121,18 @@ describe("Discover list starts and shared passes", () => {
     expect(p.after).toBe(40);
     expect(mergePasses(p, [1, 2]).after).toBe(40);
   });
+  it("keeps paginating in memory if a readable storage refuses writes", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    });
+    const first = await loadDiscoverPage(load);
+    const next = await loadDiscoverPage({
+      ...load,
+      start: first.start,
+      cursor: { queue: first.page.queue, after: 12 },
+    });
+    expect(next.page.ordinals).toEqual([13]);
+    expect(next.replace).toBe(false);
+    expect(generation).toBe(1);
+  });
 });

@@ -161,6 +161,42 @@ describe("Discover rotation", () => {
     expect(window.filter((r) => r.fresh_at)).toHaveLength(1);
     expect(selectNewPage(window, 12, {}, [])[0]?.fresh_at).toEqual(date);
   });
+  it("admits a fresh record by replacing an ordinary row beside a full single-kind editorial batch", () => {
+    const old = Array.from({ length: 240 }, (_, i) => ({
+      ...candidate(i),
+      featured_order: i < 200 ? i + 1 : null,
+    }));
+    const fresh = { ...candidate(240), noise: -9999, first_published_at: date };
+    const window = fillWindow(
+      [...old, fresh],
+      new Set(old.map(rowKey)),
+      date,
+      new Date(+date - 600000),
+    );
+    expect(window).toHaveLength(240);
+    expect(window.filter((r) => r.featured_order !== null)).toHaveLength(200);
+    expect(window.find((r) => rowKey(r) === rowKey(fresh))?.fresh_at).toEqual(
+      date,
+    );
+  });
+  it("never evicts already pinned editorial rows for fresh candidates", () => {
+    const editorial = Array.from({ length: 240 }, (_, i) => ({
+      ...candidate(i, i % 2 ? "work" : "catalog"),
+      featured_order: i + 1,
+    }));
+    const news = Array.from({ length: 3 }, (_, i) => ({
+      ...candidate(240 + i),
+      first_published_at: date,
+    }));
+    const full = fillWindow(
+      [...editorial, ...news],
+      new Set(editorial.map(rowKey)),
+      date,
+      new Date(+date - 600000),
+    );
+    expect(full.filter((r) => r.featured_order !== null)).toHaveLength(240);
+    expect(full.filter((r) => r.fresh_at !== null)).toHaveLength(0);
+  });
   it("continues a run across pages while room takes precedence", () => {
     const rows = Array.from({ length: 5 }, (_, i) => ({
       ...candidate(i, "work"),

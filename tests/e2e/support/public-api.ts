@@ -1,4 +1,4 @@
-import { fixtureQueuePage } from "./discover-queue";
+import { fixtureQueuePage } from "./discover-queue.ts";
 import { createServer } from "node:http";
 
 import sharp from "sharp";
