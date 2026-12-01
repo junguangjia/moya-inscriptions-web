@@ -7,6 +7,7 @@ import type {
 } from "@moya/contracts";
 import type { Pool, PoolClient } from "pg";
 import type { CardRow } from "./discovery-adapter.js";
+import { readLabels, postHeat, effectiveInterests } from "./discover-labels.js";
 import { effectiveFeatured } from "./featured-content.js";
 import {
   discoverRules as rules,
@@ -209,18 +210,31 @@ export async function serveQueue(
     await source.loadCatalog();
     // Number editorial pins against the whole eligible set before removing deliveries.
     const all = (
-      await db.query<CardRow & { featured_order: string | null }>(
+      await db.query<
+        CardRow & { featured_order: string | null; delivered: boolean }
+      >(
         `${source.eligible}, ${effectiveFeatured},
       featured AS (SELECT f.content_type,f.content_id,row_number() OVER(ORDER BY f.position,f.content_type,f.content_id) AS featured_order
       FROM effective_featured f JOIN eligible e USING(content_type,content_id) WHERE f.enabled
       ORDER BY f.position,f.content_type,f.content_id LIMIT (SELECT enabled_quantity FROM community.featured_settings WHERE id=TRUE))
-      SELECT e.*,f.featured_order FROM eligible e LEFT JOIN featured f USING(content_type,content_id)
-      WHERE NOT EXISTS (SELECT FROM community.discover_queue_rows r WHERE r.queue_id=$2 AND r.ordinal IS NOT NULL AND r.content_type=e.content_type AND r.content_id=e.content_id)`,
+      SELECT e.*,f.featured_order, EXISTS (SELECT FROM community.discover_queue_rows r WHERE r.queue_id=$2 AND r.ordinal IS NOT NULL AND r.content_type=e.content_type AND r.content_id=e.content_id) AS delivered FROM eligible e LEFT JOIN featured f USING(content_type,content_id)`,
         [viewer, queue],
       )
     ).rows;
     live = new Map(all.map((r) => [rowKey(r), r]));
-    const candidates = all.map((card): QueueCandidate => {
+    const labelsByItem = await readLabels(db, all);
+    const available = all.filter((card) => !card.delivered);
+    const heat = await postHeat(
+      db,
+      available
+        .filter((c) => c.content_type === "work")
+        .map((c) => c.content_id),
+      now,
+    );
+    const candidates = available.map((card): QueueCandidate => {
+      const labels = labelsByItem.get(rowKey(card)) ?? {};
+      const artist =
+        labels.calligrapher?.length === 1 ? labels.calligrapher[0] : null;
       const old = prior.get(rowKey(card));
       return {
         ...card,
@@ -229,9 +243,14 @@ export async function serveQueue(
         fresh_at: old?.fresh_at ?? null,
         noise:
           old?.noise ?? queueNoise(queue, card.content_type, card.content_id),
-        hot: 0,
-        labels: {},
-        run_key: card.author_id ? "work:" + card.author_id : null,
+        hot:
+          card.content_type === "work" ? (heat.get(card.content_id) ?? 0) : 0,
+        labels,
+        run_key: card.author_id
+          ? "work:" + card.author_id
+          : artist
+            ? "calligrapher:" + artist
+            : null,
       };
     });
     window = fillWindow(candidates, new Set(prior.keys()), now, lastFill);
@@ -248,7 +267,7 @@ export async function serveQueue(
         });
     }
   }
-  const interests: DiscoverInterests = {};
+  const interests: DiscoverInterests = effectiveInterests(q);
   if (need && window.length) {
     const tail = (
       await db.query<{ ordinal: string; run_key: string | null }>(
@@ -294,7 +313,7 @@ export async function serveQueue(
     hasMore:
       replay.cards.length > q.pageSize ||
       (fill ? window.length : retained.length) > need,
-    rankingVersion: "d1:open",
+    rankingVersion: Object.keys(interests).length ? "d1:tags" : "d1:open",
   };
   return { cards, page, sweep: !q.queue || visit };
 }

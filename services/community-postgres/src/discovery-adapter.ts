@@ -1,5 +1,6 @@
 import { asCommunityOperationError } from "./availability.js";
 import { effectiveFeatured } from "./featured-content.js";
+import { readLabels, optionsFrom } from "./discover-labels.js";
 import { serveQueue, sweepQueues } from "./discover-queue.js";
 import { randomUUID } from "node:crypto";
 import { CommunityNotFoundError, CommunityConflictError } from "@moya/api";
@@ -453,8 +454,15 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
     if (sweep) await sweepQueues(this.pool, now);
     return page;
   }
-  async interestOptions(): Promise<DiscoverInterestOptions> {
-    return { options: [] };
+  async interestOptions(
+    viewer: string | null,
+  ): Promise<DiscoverInterestOptions> {
+    return this.run(false, async (db) => {
+      const cards = (
+        await db.query<CardRow>(eligible + " SELECT * FROM eligible", [viewer])
+      ).rows;
+      return optionsFrom(await readLabels(db, cards));
+    });
   }
   async browse(viewer: string | null, q: DiscoveryQuery) {
     // Bounded maintenance in its own READ COMMITTED statement. A concurrent

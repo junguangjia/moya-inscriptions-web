@@ -25,6 +25,76 @@ function candidate(
     run_key: null,
   };
 }
+import {
+  resolveLabels,
+  hotScore,
+  effectiveInterests,
+} from "../../../services/community-postgres/src/discover-labels.js";
+describe("Discover labels and weights", () => {
+  it("keeps titles conservative and inherits attached fields first", () => {
+    const rows = [
+      {
+        ...candidate(1),
+        content_type: "catalog" as const,
+        kind: "inscription" as const,
+        title: "碑",
+        aliases: [],
+        filter_metadata: {
+          calligrapher: { state: "VALUE", values: ["测试书家"] },
+        },
+      },
+    ];
+    const entries = [
+      { entry_id: "a", chapter: "唐", catalog_id: "1", title: "测试碑名" },
+      { entry_id: "b", chapter: "清", catalog_id: null, title: "测试帖名" },
+    ];
+    const post = (
+      id: string,
+      title: string,
+      entry_id: string | null = null,
+    ) => ({
+      id,
+      title,
+      entry_id,
+      original_author: null,
+      reference_title: null,
+    });
+    const result = resolveLabels(rows, entries, [
+      post("a", "唐寅与宋克"),
+      post("b", "测试碑名 测试帖名"),
+      post("c", "行草 测试书家"),
+      post("d", "测试帖名", "a"),
+    ]);
+    expect(result.get("work:a")?.era).toEqual([]);
+    expect(result.get("work:b")?.era).toEqual([]);
+    expect(result.get("work:c")).toMatchObject({
+      era: ["唐"],
+      script: ["行书", "草书"],
+      calligrapher: ["测试书家"],
+    });
+    expect(result.get("work:d")).toMatchObject({
+      era: ["唐"],
+      category: ["inscription"],
+    });
+    expect(effectiveInterests({ interests: { script: ["无此书体"] } })).toEqual(
+      {},
+    );
+  });
+  it("caps tag and hot weights and honors the thirty-day half-life", () => {
+    expect(
+      [0, 1, 3, 0.5].map((e) => Number(Math.exp(hotScore(e)).toFixed(2))),
+    ).toEqual([1, 1.41, 2, 1.22]);
+    const row = {
+      ...candidate(0),
+      labels: { category: ["inscription"], script: ["行书"], era: ["唐"] },
+    };
+    expect(Math.exp(servingScore(row, { era: ["唐"] }))).toBe(2);
+    expect(Math.exp(servingScore(row, row.labels))).toBe(4);
+    expect(
+      Math.exp(servingScore({ ...row, hot: hotScore(3) }, { era: ["唐"] })),
+    ).toBe(4);
+  });
+});
 describe("Discover rotation", () => {
   it("samples reproducibly across 2000 fixed queue ids", () => {
     const uniform = Array<number>(10).fill(0),

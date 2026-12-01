@@ -208,6 +208,161 @@ describe("Discover queue", () => {
       await handle.shutdown();
     }
   });
+  it("uses visible attachments and public engagement, filters option counts by viewer", async () => {
+    await seed(2);
+    const author = "user-" + "c".repeat(32),
+      work = "work-" + "c".repeat(32);
+    const db = fixture.setup;
+    await db.query(
+      "INSERT INTO community.public_users(id,handle,display_name) VALUES($1,'discover-artist','测试作者')",
+      [author],
+    );
+    await db.query("UPDATE public.catalog_discovery SET filter_metadata=$1", [
+      JSON.stringify({
+        script: { state: "VALUE", values: ["隶楷"] },
+        calligrapher: { state: "VALUE", values: ["合成书家"] },
+      }),
+    ]);
+    await db.query(
+      "INSERT INTO community.timeline_entries(entry_id,title,full_title,start_year,end_year,precision,on_axis,chapter,catalog_id,position,disputed) VALUES('fixture-tang','测试碑名','测试碑名',660,660,'year',TRUE,'唐','scale-catalog-1',1,false)",
+    );
+    await db.query(
+      "INSERT INTO community.works(id,author_id,title,text,synthetic_provenance) VALUES($1,$2,'测试作品','测试内容','discover-queue-test')",
+      [work, author],
+    );
+    await db.query(
+      "INSERT INTO community.timeline_entry_posts(work_id,entry_id,state,attached_by,updated_by) VALUES($1,'fixture-tang','attached','author','author')",
+      [work],
+    );
+    await db.query(
+      "INSERT INTO community.content_relations(user_id,content_type,content_id,relation,created_at) VALUES($1,'work',$2,'like',$3),($4,'work',$2,'favorite',$3)",
+      [actor, work, now, author],
+    );
+    const port = new PostgresCommunityDiscoveryAdapter(fixture.app, {
+      catalogPool: fixture.publicRead,
+      now: () => now,
+    });
+    const guest = await port.interestOptions(null);
+    expect(guest.options).toContainEqual({
+      dimension: "script",
+      value: "隶书",
+      label: "隶书",
+      count: 3,
+    });
+    await db.query(
+      "INSERT INTO community.blocks(blocker_id,blocked_id) VALUES($1,$2)",
+      [actor, author],
+    );
+    expect((await port.interestOptions(actor)).options).toEqual([]);
+    const result = await port.queuePage(null, {
+      ...read(1),
+      interests: { script: ["楷书"] },
+    });
+    expect(result.rankingVersion).toBe("d1:tags");
+    const row = (
+      await db.query(
+        "SELECT labels,hot FROM community.discover_queue_rows WHERE queue_id=$1 AND content_id=$2",
+        [result.queue, work],
+      )
+    ).rows[0];
+    expect(row?.labels).toEqual({
+      era: ["唐"],
+      category: ["inscription"],
+      script: ["隶书", "楷书"],
+      calligrapher: ["合成书家"],
+    });
+    expect(Math.exp(row?.hot)).toBeCloseTo(Math.sqrt(2), 5);
+    await db.query(
+      "UPDATE community.timeline_entry_posts SET state='detached',entry_id=NULL WHERE work_id=$1",
+      [work],
+    );
+    expect(
+      (await port.interestOptions(null)).options.find(
+        (o) => o.dimension === "script",
+      ),
+    ).toBeUndefined();
+    const off = await port.queuePage(null, {
+      ...read(1),
+      queue: result.queue,
+      token: result.token!,
+      after: 1,
+      personalization: "off",
+      interests: { era: ["唐"] },
+    });
+    expect(off.rankingVersion).toBe("d1:open");
+    await db.query("UPDATE community.works SET deleted_at=now() WHERE id=$1", [
+      work,
+    ]);
+  });
+  it("admits the same candidates across interest changes and gives the newest eligible row its next-visit pin", async () => {
+    await seed(500);
+    await fixture.setup.query(
+      "UPDATE catalog_discovery SET kind='calligraphy' WHERE substring(catalog_id from '[0-9]+$')::int % 2=0",
+    );
+    const queue = randomUUID(),
+      port = new PostgresCommunityDiscoveryAdapter(fixture.app, {
+        now: () => now,
+        queueId: () => queue,
+      });
+    const inventory = async () =>
+      (
+        await fixture.setup.query<{ content_id: string }>(
+          "SELECT content_id FROM community.discover_queue_rows WHERE queue_id=$1 ORDER BY content_id",
+          [queue],
+        )
+      ).rows.map((r) => r.content_id);
+    const first = await port.queuePage(null, read(24)),
+      admitted = await inventory();
+    const ordered = (
+      await fixture.setup.query(
+        "SELECT content_id FROM community.discover_queue_rows WHERE queue_id=$1 ORDER BY noise DESC,content_type,content_id LIMIT 24",
+        [queue],
+      )
+    ).rows;
+    expect(first.items.map((i) => i.target.id)).toEqual(
+      ordered.map((r) => r.content_id),
+    );
+    await fixture.setup.query(
+      "DELETE FROM community.discover_queues WHERE id=$1",
+      [queue],
+    );
+    const weighted = await port.queuePage(null, {
+      ...read(24),
+      interests: { category: ["calligraphy"] },
+    });
+    expect(await inventory()).toEqual(admitted);
+    expect(weighted.items.map((i) => i.target.id)).not.toEqual(
+      first.items.map((i) => i.target.id),
+    );
+    now = new Date(+now + 610000);
+    await fixture.setup.query(
+      "INSERT INTO catalog_discovery VALUES('fresh-fixture','inscription','新刊合成条目','{}',$1,'{}')",
+      [now],
+    );
+    const seen = new Set(weighted.items.map((i) => i.target.id));
+    let next = await port.queuePage(null, {
+      ...read(24),
+      queue,
+      token: weighted.token!,
+      after: 24,
+    });
+    expect(next.items[0]?.target.id).toBe("fresh-fixture");
+    for (;;) {
+      for (const card of next.items) {
+        expect(seen.has(card.target.id)).toBe(false);
+        seen.add(card.target.id);
+      }
+      if (!next.hasMore) break;
+      next = await port.queuePage(null, {
+        ...read(24),
+        queue,
+        token: weighted.token!,
+        after: next.ordinals.at(-1)!,
+        interests: { category: ["inscription"] },
+      });
+    }
+    expect(seen.size).toBe(501);
+  }, 60000);
   it("deletes 5001 expired deliveries in two sweeps", async () => {
     const port = new PostgresCommunityDiscoveryAdapter(fixture.app, {
       now: () => now,
