@@ -8,7 +8,6 @@ import com.sun.net.httpserver.HttpServer
 import io.ktor.client.engine.cio.CIO
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,7 +18,7 @@ class PublicApiClientTest {
     @Test
     fun usesScopedBearerAndQueriesAndMapsTheErrorEnvelope() = runBlocking<Unit> {
         val fixtureSession = "placeholder"
-        val requests = AtomicInteger()
+        val requests = FixtureRequestCounts()
         val catalogQuery = AtomicReference<String>()
         val hasFixtureAuth = AtomicReference(false)
         val server = HttpServer.create(
@@ -27,11 +26,11 @@ class PublicApiClientTest {
             0,
         )
         server.createContext("/health") { exchange ->
-            requests.incrementAndGet()
+            requests.observe(exchange)
             exchange.respond(200, """{"status":"ok"}""")
         }
         server.createContext("/v1/catalog") { exchange ->
-            requests.incrementAndGet()
+            requests.observe(exchange)
             catalogQuery.set(exchange.requestURI.rawQuery)
             hasFixtureAuth.set(exchange.requestHeaders.getFirst("Authorization") == "Bearer $fixtureSession")
             exchange.respond(400, """
@@ -50,7 +49,10 @@ class PublicApiClientTest {
                 assertEquals(ApiErrorCode.INVALID_QUERY, failure.error.code)
                 assertEquals(true, hasFixtureAuth.get())
                 assertEquals(setOf("kind=inscription", "page=2", "pageSize=12"), catalogQuery.get().split('&').toSet())
-                assertEquals(2, requests.get())
+                assertEquals(
+                    mapOf(("GET" to "/health") to 1, ("GET" to "/v1/catalog") to 1),
+                    requests.snapshot(),
+                )
             }
         } finally {
             server.stop(0)

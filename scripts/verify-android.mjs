@@ -156,8 +156,7 @@ function phaseCommands(mode, root, { project, wrapper, sdk }) {
   if (mode !== "prepare") {
     for (const name of ["tokens", "parity"]) {
       const script = join(root, `scripts/android-${name}.mjs`);
-      if (existsSync(script))
-        checks.push([name, [process.execPath, script, "--check"]]);
+      checks.push([name, [process.execPath, script, "--check"]]);
     }
   }
   const assemble = ":app:assembleDebug";
@@ -171,10 +170,15 @@ function phaseCommands(mode, root, { project, wrapper, sdk }) {
     ":core-model:verifyJvmRuntime",
     ":core-network:verifyJvmRuntime",
   ];
+  const performanceTasks = [
+    ":app:assembleBenchmarkRelease",
+    ":macrobenchmark:assembleBenchmarkRelease",
+    ":baselineprofile:assembleNonMinifiedRelease",
+  ];
   if (mode === "prepare")
     checks.push([
       "gradle-preparation",
-      [...gradle, assemble, ...unit, lint, ...guard],
+      [...gradle, assemble, ...unit, lint, ...guard, ...performanceTasks],
     ]);
   else if (mode === "feedback")
     checks.push(["debug-assemble", [...gradle, assemble]]);
@@ -184,6 +188,7 @@ function phaseCommands(mode, root, { project, wrapper, sdk }) {
       ["jvm-tests", [...gradle, ...unit]],
       ["android-lint", [...gradle, lint]],
       ["jvm-runtime-boundary", [...gradle, ...guard]],
+      ["performance-modules", [...gradle, ...performanceTasks]],
     );
   return checks;
 }

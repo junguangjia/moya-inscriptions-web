@@ -21,3 +21,9 @@ transitive dependencies from Google Maven and Maven Central.
 | Kotlin Test JUnit | 2.4.21 | Apache-2.0 | JVM test adapter. The platform-independent Kotlin test APIs publish iOS artifacts. | [Kotlin testing](https://kotlinlang.org/api/core/kotlin-test/) |
 | Compose Foundation | 1.13.0 | Apache-2.0 | Diagnostic layout and system dark-mode detection | [Compose Foundation](https://developer.android.com/jetpack/androidx/releases/compose-foundation) |
 | Compose Animation Core | 1.13.0 | Apache-2.0 | Canonical easing accessors | [Compose Animation](https://developer.android.com/jetpack/androidx/releases/compose-animation) |
+| AndroidX Baseline Profile Gradle plugin | 1.5.0 | Apache-2.0 | Profile producer and benchmark variants | [AndroidX Benchmark](https://developer.android.com/jetpack/androidx/releases/benchmark) |
+| Macrobenchmark JUnit 4 | 1.5.0 | Apache-2.0 | Startup and scroll benchmark harness | [AndroidX Benchmark](https://developer.android.com/jetpack/androidx/releases/benchmark) |
+| AndroidX Test JUnit extension | 1.3.0 | Apache-2.0 | Instrumented benchmark assertions | [AndroidX Test](https://developer.android.com/jetpack/androidx/releases/test) |
+| AndroidJUnitRunner | 1.7.0 | Apache-2.0 | Transitive instrumented test runner. Usage analytics disabled. | [AndroidX Test](https://developer.android.com/jetpack/androidx/releases/test) |
+| UI Automator | 2.4.1 | Apache-2.0 | Drives the diagnostic benchmark journeys | [UI Automator](https://developer.android.com/jetpack/androidx/releases/test-uiautomator) |
+| Profile Installer | 1.4.1 | Apache-2.0 | Applies packaged baseline profiles when future journeys produce them | [Profile Installer](https://developer.android.com/jetpack/androidx/releases/profileinstaller) |

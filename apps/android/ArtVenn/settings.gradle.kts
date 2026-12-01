@@ -15,5 +15,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "ArtVenn"
+include(":macrobenchmark", ":baselineprofile")
 include(":app")
 include(":design-system", ":core-model", ":core-network")
