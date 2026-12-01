@@ -41,7 +41,6 @@
         "@moya/api#build",
         "@moya/backend-production#build",
         "@moya/backend-runtime#build",
-        "@moya/catalog-importer#build",
         "@moya/catalog-postgres#build",
         "@moya/community-postgres#build",
         "@moya/contracts#build",

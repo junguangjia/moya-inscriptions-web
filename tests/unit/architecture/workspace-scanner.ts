@@ -166,9 +166,13 @@ export const declaredDependencies = (
   ...manifest.peerDependencies,
 });
 
-/** Both the reviewed package name and matching manifest capability are required. */
+/**
+ * Both the reviewed package name and matching manifest capability are required.
+ * No package holds the capability since the Catalog importer was retired
+ * (Issue #426).
+ */
 export const authorizedRawSourceImporterPackageNames: ReadonlySet<string> =
-  new Set(["@moya/catalog-importer"]);
+  new Set<string>();
 
 const permanentFrontendWorkspaceNames = new Set(["web", "admin", "@moya/ui"]);
 const browserRuntimeDependencies = new Set(["next", "react-dom"]);
@@ -930,21 +934,6 @@ const isRuntimeDatasetReference = (reference: string): boolean => {
   );
 };
 
-const catalogImportContractFileNames = new Set([
-  "00_manifest.csv",
-  "catalog.csv",
-  "aliases.csv",
-  "provenance.csv",
-]);
-
-const isCatalogImportContractMetadata = (
-  filePath: string,
-  reference: string,
-): boolean =>
-  normalizedReference(filePath).endsWith(
-    "/packages/contracts/src/internal/catalog-import/specification.ts",
-  ) && catalogImportContractFileNames.has(normalizedReference(reference));
-
 export const dataFileReferences = (
   filePath: string,
   source: string,
@@ -982,7 +971,6 @@ export const runtimeDatasetReferences = (
   const violations: string[] = [];
 
   for (const literal of stringLiterals(source)) {
-    if (isCatalogImportContractMetadata(filePath, literal)) continue;
     if (isRuntimeDatasetReference(literal)) violations.push(literal);
 
     if (literal.startsWith(".")) {

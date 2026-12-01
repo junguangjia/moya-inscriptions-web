@@ -418,7 +418,7 @@ SDK 的协议查询、草稿创建、必要字段读取和重放已经通过。�
 A 已完成受限工具调用验证。Stage A 完成不代表正式内容源切换、Stage
 B 或 Production 发布。
 
-最终锁文件审计仍有三个 moderate，high/critical 为零：
+当时的最终锁文件审计有三个 moderate，high/critical 为零：
 
 - Payload
   3.88.0 的账号 unlock 权限公告：目前注册表无可安装的 3.88.1；已显式限制 Users
@@ -426,7 +426,8 @@ B 或 Production 发布。
   key 禁止 unlock，并用真实数据库验证匿名/自动化/跨账号解锁拒绝。保留上游风险，更新可用后需独立评估补丁。
 - 旧 esbuild CLI
   loader 的开发服务器公告：来自官方迁移工具链，不作为公开开发服务器运行；不伪造不可安装的补丁版本。
-- 既有 ExcelJS 链路的 uuid 公告：保留旧入口直到批准切换，不跨范围升级依赖主版本。
+- 既有 ExcelJS 链路的 uuid@8.3.2 公告：该链路已随 2026-11-29 的 XLSX/CSV 导入退役（Issue
+  #426）移除；此后未重新审计其他 uuid 版本。
 
 官方 MCP 包与 mcp-handler 的 SDK
 peer 声明仍不完全匹配；锁定官方稳定版本后的构建和真实协议检查已通过，但 peer

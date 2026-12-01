@@ -264,13 +264,6 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
   "script scripts/analytics/seed-synthetic-umami.mjs":
     devOnly("synthetic data"),
   "script scripts/analytics/summarize-traffic.mjs": tool("admin_analytics"),
-  "cli catalog-importer catalog-import:validate-xlsx": LOCAL_CLI,
-  "cli catalog-importer p5:api-audit": LOCAL_CLI,
-  "cli catalog-importer p5:apply-validation": LOCAL_CLI,
-  "cli catalog-importer p5:validate": LOCAL_CLI,
-  "cli pilot prepare": LOCAL_CLI,
-  "cli pilot apply": LOCAL_CLI,
-  "cli pilot media": LOCAL_CLI,
   "cli admin cms:migrate": config("migrations"),
   "cli admin cms:migrate:create": config("migrations"),
   "cli admin cms:types": config("build"),

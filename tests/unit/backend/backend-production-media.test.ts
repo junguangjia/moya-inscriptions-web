@@ -1463,13 +1463,27 @@ describe("local development database boundary", () => {
         "postgresql://synthetic-payload@127.0.0.1:54330/yoyi_dev?options=-csearch_path%3Dother",
     },
     { MOYA_CONTENT_SOURCE: "legacy" },
-    { MOYA_PILOT_SCOPE_FILE: "unused-synthetic-path" },
   ])(
     "rejects mixed or nonlocal development configuration before opening a pool",
     async (invalid) => {
       await expect(
         prepareProductionBackend({ ...local, ...invalid }),
       ).rejects.toThrow(/^Local /);
+      expect(createPostgresPool).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { MOYA_PILOT_SCOPE_FILE: "unused-synthetic-path" },
+    { MOYA_PILOT_MEDIA_FILE: "unused-synthetic-path" },
+  ])(
+    "refuses the retired Pilot variables before opening a pool",
+    async (retired) => {
+      await expect(
+        prepareProductionBackend({ ...local, ...retired }),
+      ).rejects.toThrow(
+        "MOYA_PILOT_SCOPE_FILE and MOYA_PILOT_MEDIA_FILE are retired",
+      );
       expect(createPostgresPool).not.toHaveBeenCalled();
     },
   );

@@ -61,7 +61,10 @@ const webRoots = [
   "services/api/",
   "services/backend-production/",
   "services/backend-runtime/",
+  // Retired with the catalog-import protocol (Issue #426). Kept so a diff that
+  // deletes these paths still selects the checks that covered them.
   "services/catalog-importer/",
+  "docs/catalog-import/",
   "services/catalog-postgres/",
   "services/community-postgres/",
   "database/",

@@ -79,7 +79,6 @@ import { withPublishedReads } from "./publication/delivery.js";
 import { createPublicationWorkers } from "./publication/runtime.js";
 import { createCatalogZoomGate } from "./publication/worker.js";
 import { createLocalPublicationReadHandler } from "./publication/local-read.js";
-import { loadPilotConfiguration, openPilotPool } from "./pilot-config.js";
 import { articleBackendConfigurationFrom } from "./article-authoring/runtime-config.js";
 import { parseCommunityPostgresConfig } from "./community-postgres-config.js";
 import {
@@ -326,34 +325,31 @@ export const prepareProductionBackend = async (
   const contentSource = environment.MOYA_CONTENT_SOURCE ?? "legacy";
   if (contentSource !== "legacy" && contentSource !== "payload")
     throw new Error("MOYA_CONTENT_SOURCE must be legacy or payload");
-  const hasPilotConfiguration =
-    environment.MOYA_PILOT_SCOPE_FILE !== undefined ||
-    environment.MOYA_PILOT_MEDIA_FILE !== undefined;
+  // The Pilot was retired with the catalog-import protocol (Issue #426). A
+  // leftover Pilot variable is refused rather than silently ignored.
   if (
-    runtimeConfig.nodeEnv === "development" &&
-    (contentSource !== "payload" || hasPilotConfiguration)
+    environment.MOYA_PILOT_SCOPE_FILE !== undefined ||
+    environment.MOYA_PILOT_MEDIA_FILE !== undefined
   )
     throw new Error(
-      "Local development requires Payload without Pilot configuration",
+      "MOYA_PILOT_SCOPE_FILE and MOYA_PILOT_MEDIA_FILE are retired",
     );
+  if (runtimeConfig.nodeEnv === "development" && contentSource !== "payload")
+    throw new Error("Local development requires Payload");
   const postgresConfig = parsePostgresConfig(environment);
   const communityPostgresConfig = parseCommunityPostgresConfig(environment);
   if (runtimeConfig.nodeEnv === "development")
     assertLocalDevelopmentDatabase(environment, runtimeConfig.host);
-  const pilot = hasPilotConfiguration
-    ? await loadPilotConfiguration(environment)
-    : undefined;
   // Resolver configuration fails before opening the database pool. Only
   // published database projections can supply keys to the public read service.
   // Development names Catalog renditions on this Backend's own listener.
-  const storageUrlResolver = pilot
-    ? pilot.storage.createStorageUrlResolver()
-    : runtimeConfig.nodeEnv === "development"
+  const storageUrlResolver =
+    runtimeConfig.nodeEnv === "development"
       ? createLocalStorageUrlResolver(environment, runtimeConfig)
       : new ProductionCosStorageUrlResolver(productionCosOptions(environment));
   // CMS supplies only current published Catalog metadata. Rendition and block
   // facts stay on the separate App connection; no CMS/community cross-DB join
-  // or extra CMS grant is needed. The Pilot still delivers no renditions.
+  // or extra CMS grant is needed.
   const catalogReaders = { renditions: false };
   // Where media processing runs (W2): Production always leaves it to the
   // separate media worker and opens only the COS store; Development hosts it
@@ -445,9 +441,7 @@ export const prepareProductionBackend = async (
   const onUnexpectedIdleError = () => {
     console.error("[backend-production] unexpected PostgreSQL pool error");
   };
-  const pool = pilot
-    ? openPilotPool(environment, pilot.scope)
-    : createPostgresPool(postgresConfig, { onUnexpectedIdleError });
+  const pool = createPostgresPool(postgresConfig, { onUnexpectedIdleError });
 
   try {
     // Discovery reads the published Payload discovery view through this
@@ -799,7 +793,7 @@ export const prepareProductionBackend = async (
     : undefined;
   const catalogQueryPort = new PostgresCatalogQueryAdapter(pool, {
     ...catalogReaders,
-    ...(catalogZoomGate === undefined || pilot
+    ...(catalogZoomGate === undefined
       ? {}
       : { zoom: catalogZoomGate, zoomPool: communityPool }),
   });

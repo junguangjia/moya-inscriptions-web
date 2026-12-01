@@ -343,7 +343,7 @@ describe("task routing follows the complete changed-path set", () => {
       { web: true, contracts: true, cms: true, scope: "smoke" },
     ],
     [
-      ["packages/contracts/src/internal/catalog-import/index.ts"],
+      ["packages/contracts/src/internal/editorial/fields.ts"],
       { web: true, cms: true, scope: "smoke" },
     ],
     [
