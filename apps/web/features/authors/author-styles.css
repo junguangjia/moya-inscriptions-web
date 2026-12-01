@@ -422,3 +422,26 @@
   outline: 2px solid var(--yoyi-color-focus-ring);
   outline-offset: 2px;
 }
+
+.discover-interest-card {
+  padding: var(--yoyi-space-4);
+  border: 1px solid var(--yoyi-color-border-subtle);
+  background: var(--yoyi-color-background-surface);
+  border-radius: var(--yoyi-radius-lg);
+}
+.discover-choices fieldset {
+  border: 0;
+  padding: 0;
+  margin: var(--yoyi-space-2) 0;
+}
+.discover-choices button {
+  margin: 0 var(--yoyi-space-2) var(--yoyi-space-2) 0;
+}
+.discover-choices button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+.discover-choice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--yoyi-space-2);
+}

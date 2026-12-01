@@ -5,6 +5,12 @@ import {
   savePassed,
   type ListStart,
 } from "./discover-queue-state";
+import { DiscoverInterestCard } from "./discover-interest-card";
+import {
+  useDiscoverPreferences,
+  useInterestOptions,
+} from "../settings/discover-recommendations";
+import { discoverRequestPreferences } from "../product-shell/preferences";
 import { useDiscoverPassed } from "./discover-passed";
 import { useAuthReturnView } from "../auth/auth-return";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -38,7 +44,7 @@ const restoredSearch = (search: string | undefined) =>
   INSCRIPTION_FILTER_ENABLED ? (search ?? "") : "";
 const isUltraWideCard = (item: Card) =>
   isUltraWideCatalogMedia(item.media ?? undefined);
-const neverFullSpan = () => false;
+const interestEntry = { interestCard: true } as const;
 interface Snapshot {
   items: Card[];
   cursor: DiscoveryPage | null;
@@ -63,6 +69,18 @@ const ScopedDiscoveryFeed = ({
   const author = useAuthors(),
     shell = useProductShell(),
     key = `discovery:${author.viewer?.id ?? "guest"}:${kind}`;
+  const prefs = useDiscoverPreferences();
+  const offerInterests =
+    kind === "all" &&
+    active &&
+    !author.checking &&
+    prefs.enabled &&
+    !prefs.dismissed &&
+    !Object.values(prefs.interests).some((v) => v?.length);
+  const { options: interests } = useInterestOptions(
+    author.viewer?.id ?? null,
+    offerInterests,
+  );
   const returnCapture = useRef({
     filters: emptyFilters,
     search: "",
@@ -166,7 +184,7 @@ const ScopedDiscoveryFeed = ({
           restore: !!authReturnView && !restoreDone.current,
           reset,
           current: () => run === epoch.current,
-          preferences: () => ({}),
+          preferences: discoverRequestPreferences,
         });
         if (run !== epoch.current) return;
         const { page, start, replace } = personal;
@@ -395,6 +413,11 @@ const ScopedDiscoveryFeed = ({
     shell.activeContent,
     shell.activeProfile,
   ]);
+  const showInterestCard =
+    offerInterests && interests.length >= 4 && snapshot.items.length >= 6;
+  const rows: readonly (Card | typeof interestEntry)[] = showInterestCard
+    ? [...snapshot.items.slice(0, 6), interestEntry, ...snapshot.items.slice(6)]
+    : snapshot.items;
   const labels = {
     dynasty: "朝代",
     textAuthor: "撰文者",
@@ -516,10 +539,15 @@ const ScopedDiscoveryFeed = ({
         single-column setting says.
       */}
       <CatalogMasonry
-        items={snapshot.items}
-        getKey={(i) => `${i.target.type}:${i.target.id}`}
+        items={rows}
+        getKey={(i) =>
+          "target" in i ? i.target.type + ":" + i.target.id : "interest-card"
+        }
         spanAtAlignedRows={kind === "all"}
-        isFullSpan={kind === "inscription" ? isUltraWideCard : neverFullSpan}
+        isFullSpan={(item) =>
+          !("target" in item) ||
+          (kind === "inscription" && isUltraWideCard(item))
+        }
         feedLayout={
           kind === "all" || shell.platform === "pc"
             ? shell.feedLayout
@@ -527,6 +555,8 @@ const ScopedDiscoveryFeed = ({
         }
         platform={shell.platform}
         renderItem={(item, onMediaSettled, index) => {
+          if (!("target" in item))
+            return <DiscoverInterestCard options={interests} />;
           const placement =
             snapshot.ordering?.[item.target.type + ":" + item.target.id];
           const card = (

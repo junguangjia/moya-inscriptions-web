@@ -111,6 +111,9 @@ vi.mock("../home/catalog-masonry", () => ({
 }));
 
 import { DiscoveryFeed } from "./discovery-feed";
+import { DiscoverRecommendationSettings } from "../settings/discover-recommendations";
+import { readDiscoverPreferences } from "../product-shell/preferences";
+import { readAnalyticsContext } from "../analytics/client";
 
 import type { ContentCard, DiscoveryPage } from "@moya/contracts";
 import type { Root } from "react-dom/client";
@@ -408,5 +411,87 @@ describe("Inscription discovery tab", () => {
         search: "",
       }),
     );
+  });
+});
+
+describe("Discover interests in the live list", () => {
+  const choices = {
+    options: [
+      { dimension: "category", value: "inscription", label: "碑刻", count: 9 },
+      { dimension: "script", value: "楷书", label: "楷书", count: 6 },
+      { dimension: "script", value: "隶书", label: "隶书", count: 4 },
+      { dimension: "era", value: "唐", label: "唐", count: 3 },
+    ],
+  };
+  const named = (text: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (node) => node.textContent === text,
+    )!;
+  const show = async () => {
+    mocks.client.discoverInterests.mockResolvedValue(choices);
+    mocks.client.discovery.mockResolvedValue({
+      ...page(1, true),
+      items: Array.from({ length: 12 }, (_, i) => card(i + 1)),
+    });
+    await act(async () =>
+      root.render(
+        <>
+          <DiscoveryFeed active kind="all" />
+          <DiscoverRecommendationSettings viewer={null} />
+        </>,
+      ),
+    );
+    await flush();
+  };
+  it("saves after card six, applies choices on the next request and omits them once switched off", async () => {
+    await show();
+    const nodes = container.querySelectorAll(
+      "[data-card],.discover-interest-card",
+    );
+    expect(nodes[6]?.getAttribute("aria-label")).toBe("兴趣方向");
+    const form = container.querySelector(".discover-interest-card")!;
+    expect(form.querySelector("a")?.getAttribute("href")).toBe(
+      "/policies/privacy",
+    );
+    expect(named("完成").disabled).toBe(true);
+    await act(async () => named("唐").click());
+    await act(async () => named("完成").click());
+    expect(container.querySelector(".discover-interest-card")).toBeNull();
+    await act(async () => button()!.click());
+    await flush();
+    expect(mocks.client.queuePage.mock.calls.at(-1)?.[0].interests).toEqual({
+      era: ["唐"],
+    });
+    await act(async () =>
+      container.querySelector<HTMLInputElement>("[role=switch]")!.click(),
+    );
+    await act(async () => button()!.click());
+    await flush();
+    const request = mocks.client.queuePage.mock.calls.at(-1)?.[0];
+    expect(request.personalization).toBe("off");
+    expect(request).not.toHaveProperty("interests");
+    expect(readDiscoverPreferences().interests).toEqual({ era: ["唐"] });
+    const analytics = readAnalyticsContext(
+      container.querySelector("[data-card]")!,
+    );
+    expect(analytics.rankingVersion).toBe("d1:open");
+    for (const key of ["token", "passed", "interests"])
+      expect(analytics).not.toHaveProperty(key);
+  });
+  it("dismisses the card and keeps the Settings editor available", async () => {
+    await show();
+    await act(async () => named("跳过").click());
+    expect(container.querySelector(".discover-interest-card")).toBeNull();
+    await act(async () => named("兴趣方向").click());
+    await flush();
+    await act(async () => named("楷书").click());
+    await act(async () => named("完成").click());
+    await act(async () => named("兴趣方向").click());
+    await flush();
+    await act(async () => named("清空").click());
+    expect(readDiscoverPreferences()).toMatchObject({
+      dismissed: true,
+      interests: {},
+    });
   });
 });
