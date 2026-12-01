@@ -54,6 +54,7 @@ The active amendments are:
 - [`2026-11-29 Threads proposed by users`](docs/governance/amendments/2026-11-29-user-proposed-threads.md)
 - [`2026-11-30 read-only Admin reviewer`](docs/governance/amendments/2026-11-30-admin-reviewer-role.md)
 - [`2026-11-30 Catalog relations, photo roles, evidence and private objects`](docs/governance/amendments/2026-11-30-catalog-relations-storage.md)
+- [`2026-12-01 Android native client`](docs/governance/amendments/2026-12-01-android-native-client.md)
 
 No lower-level prompt, Plan, implementation decision, PR description, inferred
 best practice, or code comment may relax or override a higher authority.
@@ -94,9 +95,10 @@ the shared task, verification, review and handoff convention for every tool. For
 an Apple task, also read [`apps/apple/AGENTS.md`](apps/apple/AGENTS.md), even
 when the session starts at the repository root. For a HarmonyOS task, also read
 [`apps/harmony/AGENTS.md`](apps/harmony/AGENTS.md), even when the session starts
-at the repository root. For other affected directories, read their applicable
-existing local instructions. Reading another platform's instructions or
-interfaces does not grant write authority there.
+at the repository root. For Android tasks, read `apps/android/AGENTS.md`. For
+other affected directories, read their applicable existing local instructions.
+Reading another platform's instructions or interfaces does not grant write
+authority there.
 
 Scope follows the current task, actual changed paths and necessary dependencies.
 It does not follow the model, tool, author account or branch prefix. Codex and

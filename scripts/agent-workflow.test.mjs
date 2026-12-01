@@ -166,8 +166,8 @@ describe("one canonical skill body per skill, one adapter per tool", () => {
     // 2026-11-03, 2026-11-05, 2026-11-06, 2026-11-07, 2026-11-29 and
     // 2026-11-30 (read-only Admin reviewer; Catalog relations storage)
     // amendments, so that no other authority entry is rewritten to fit the
-    // cap.
-    assert.ok(agents.split("\n").length <= 128, "root instructions stay brief");
+    // cap. 130 adds the 2026-12-01 Android registration and routing lines.
+    assert.ok(agents.split("\n").length <= 130, "root instructions stay brief");
   });
 });
 
