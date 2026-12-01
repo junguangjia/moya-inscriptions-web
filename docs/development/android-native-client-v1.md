@@ -3,7 +3,7 @@
 ArtVenn Android uses native Kotlin and Jetpack Compose. The existing Backend
 Public API owns contracts and formal data. The
 [Android native client amendment](../governance/amendments/2026-12-01-android-native-client.md)
-records the Owner decisions referenced as D1–D20.
+records the Owner decisions referenced as D1–D23.
 
 A0 covers governance, an isolated Gradle project, two contract fixtures, token
 generation, parity evidence, a diagnostic screen, and the verification and
@@ -24,9 +24,10 @@ ingress, embedded editor integration, analytics admission and link association.
   `baselineprofile`. Create a module only in the increment that needs it. Core
   modules never depend on Android modules.
 - **Networking.** One HTTP stack shared by API calls and image loading, with one
-  connection pool. JSON through kotlinx.serialization. DTOs are generated from
-  `openapi.json` or hand-written and pinned by a contract test; never
-  hand-copied without that test.
+  connection pool. Use opaque Backend-resolved runtime URLs under D3. JSON
+  through kotlinx.serialization. DTOs are generated from `openapi.json` or
+  hand-written and pinned by a contract test; never hand-copied without that
+  test.
 - **Sessions.** The Bearer credential is stored encrypted with a Keystore-held
   key, excluded from backups and never logged. Multi-account storage mirrors the
   Web's account-switching limits.
@@ -51,7 +52,7 @@ ingress, embedded editor integration, analytics admission and link association.
   ledger. No dynamic versions and no snapshot repositories.
 - **Hygiene.** No process outlives a full verification run. Never run a global
   daemon stop that could end another task's work. No build scans and no
-  telemetry upload.
+  telemetry upload. Disable usage metrics for Android tooling locally and in CI.
 
 ## 5. Consistency model and design mapping
 
@@ -80,8 +81,13 @@ Mapping rules:
   line heights stay multiples.
 - **Type.** `interface` maps to the platform default sans-serif and `editorial`
   to the platform serif. Respect the system font scale.
-- **Navigation.** Bottom Tab Bar with the Web's destinations and assets;
-  minimize-on-scroll uses transform and alpha only.
+- **Navigation.** Bottom Tab Bar with 首页, 讨论 and 用户. Home feeds
+  are 发现, 时间轴, 碑刻 and 书帖. Discussion tabs are 近闻, 话题 and 专题.
+  Minimize on scroll with transform and alpha only. These are the r2 Web
+  references.
+- **Preferences.** Save theme and feed layout on the device. Theme supports
+  light, dark and system and defaults to light. Feed layout supports single
+  (书法模式) and double (正常模式) and defaults to single.
 - **Glass, texture, motion.** Per D8, with values from the tokens.
 - **Touch targets.** At least 48 dp.
 - **Images.** Aspect ratios, framing and placeholder colors come from the API;
@@ -115,15 +121,16 @@ transcodes, metadata stripping, publication and withdrawal, moderation, Article
 schema validation, search and ranking.
 
 Never on the phone: producing bytes other readers will see; trusting a
-client-declared type or dimension; storage keys or provider URLs; moderation
-decisions.
+client-declared type or dimension, handling storage keys or bucket names, or
+making moderation decisions.
 
 Request frugality (these protect the server budget):
 
 - Image cache keys derive from stable identity (the URL without its query, or
-  media id plus rendition), never from a signed URL. Published versioned URLs
-  are treated as immutable. Relay-era caches are per account and are cleared on
-  sign-out and on account switch.
+  media id plus rendition), excluding volatile signatures. Use the original
+  opaque URL for each fetch. Published versioned URLs are treated as immutable.
+  Relay-era caches are per account and are cleared on sign-out and on account
+  switch.
 - Request the smallest listed rendition that covers the slot in physical pixels.
   Request `full` only from the Viewer on zoom.
 - No speculative prefetch of detail renditions. List prefetch is limited to the
@@ -133,9 +140,10 @@ Request frugality (these protect the server budget):
 
 ## 7. Performance gate
 
-Budgets, measured on the acceptance device (an Owner-chosen mid-range phone with
-4 to 6 GB of RAM, release-like benchmark build with its baseline profile).
-Emulator numbers are never acceptance.
+Measure these budgets with the release-like, baseline-profiled build on the
+phone the Owner connects over adb. Record the model, Android version and RAM
+privately. Report if it falls outside 4 to 6 GB and continue. With no phone,
+device gates remain pending. Emulator measurements are development evidence.
 
 - **P1 Cold start.** First frame showing cached content within 1200 ms (median
   of 10 cold starts).
@@ -154,9 +162,8 @@ Emulator numbers are never acceptance.
   out-of-memory failure, and no decode allocates above the profile ceiling in
   force for the device.
 
-The values are Owner-set proposals. They are calibrated once on the acceptance
-device at the end of A1, and any change is an Owner decision recorded by
-revision.
+Measure P1–P6 on the acceptance device at the end of A1 and report the results.
+Budget changes require an Owner revision.
 
 Fallback rule: when a feature still misses a budget after the finite repair
 rounds, deliver its documented fallback form (opaque surface, cross-fade,
@@ -179,9 +186,10 @@ everything the Web product does and where Android stands.
   0007, `docs/design-system/*.md`, `docs/community/*.md`,
   `docs/development/home-timeline-v1.md`, the viewer, delivery and zoom sections
   of `unified-media-pipeline-v1.md`, and the publishing records. Every row cites
-  its source. Do not invent a behavior. Where sources conflict or are stale, put
-  the item on a "needs Owner ruling" list in the task record instead of
-  guessing.
+  its source. Use the Web code at the freeze under D21. Record discrepancies and
+  continue. Keep rows pending where the corresponding Web operation is absent
+  from the published API. Name that operation in the reason. List questions the
+  Web code cannot settle at delivery.
 - **Checker.** `scripts/android-parity.mjs` with
   `scripts/android-parity.test.mjs`, dependency-free. It fails when an operation
   has no row, a row names an unknown operation, a status is invalid, a required
@@ -194,13 +202,15 @@ everything the Web product does and where Android stands.
 
 ## 9. Increment roadmap (semantic level)
 
-Before an increment starts, `$yoyi-task change` records a revision that freezes
-its Behavior Matrix (`| Scenario | Development | Production | Must Preserve |`),
-allowed paths, acceptance criteria and budgets. Every user-visible increment
-needs Owner real-device acceptance, and delivers side-by-side evidence for it:
-the Web's phone presentation at 390 px beside the Android screen, one pair per
-frozen Behavior Matrix row. JVM screenshot tests guard against regression; they
-are not acceptance. The Owner may reorder increments by revision.
+The Owner starts each increment with its Behavior Matrix or asks for a draft
+from the Web code under D21. Present any draft once for approval before
+implementation. `$yoyi-task change` freezes the approved Behavior Matrix
+(`| Scenario | Development | Production | Must Preserve |`), allowed paths,
+acceptance criteria and budgets. Every user-visible increment needs Owner
+real-device acceptance, and delivers side-by-side evidence for it: the Web's
+phone presentation at 390 px beside the Android screen, one pair per frozen
+Behavior Matrix row. JVM screenshot tests guard against regression; they are not
+acceptance. The Owner may reorder increments by revision.
 
 - **A0 Foundation.** The foundation task described above.
 - **A1 Shell and reading.** App shell and navigation; theme and feed-layout
@@ -209,19 +219,25 @@ are not acceptance. The Owner may reorder increments by revision.
   paging, restoration, progressive display to `viewer` and `full` with local
   sub-sampling); Catalog Search; the image pipeline and cache rules; cache-first
   cold start; the link router; navigation glass with its fallback and the paper
-  texture. Gates P1 to P5.
+  texture. Gates P1 to P5. Launcher label 由于艺 uses the existing brand mark in
+  its approved colorless debossed treatment centered in the adaptive-icon safe
+  zone on the light page token. Use the silhouette for monochrome and rasterize
+  the effect at build time if needed. Measure P1–P6 at the end of A1. After A1
+  begins, public-contract changes select hosted Android CI. Report the measured
+  cost. Local Android selection remains based on Android paths.
 - **A2 Accounts and social state.** The sign-in methods the Backend reports;
   session storage; account switching; closed-beta access states; sign-out;
   profile editing including avatar and background with crop; privacy settings;
   likes; favorites including the signed-out merge; follow; block; author
-  profiles; preference sync.
+  profiles.
 - **A3 Discussion and messaging.** Catalog comments and community discussions
   with replies, inline images, mentions and likes; notifications and the message
   center; direct messages with the Web's limits and cadence; Threads; reports,
   appeals, decisions, feedback and account deletion.
 - **A4 Publishing.** The composer per section 6; drafts; submissions;
   visibility; editing existing works; timeline-entry attachment; Live Photo
-  playback; processing progress and retry. Standard only (D13). Gate P6.
+  playback; processing progress and retry. Standard only, using
+  `standard-image-v1` under D13. Gate P6.
 - **A5 Timeline, editorial reading and deep zoom.** Home 时间轴 with the card
   deck; native reading of editorial Articles and Collections; Catalog zoom
   blocks.
@@ -229,42 +245,65 @@ are not acceptance. The Owner may reorder increments by revision.
   agent-connection consent flows as Web flows.
 - **A7 Large screens and release hardening.** Tablet and foldable layouts on the
   token breakpoints; an accessibility pass; baseline profiles from real
-  journeys; code shrinking; size tracking; a release checklist. No store
-  submission.
+  journeys; code shrinking; size tracking; host association; a release
+  checklist. Store submission is outside scope.
 
 ## 10. Shared prerequisite tasks
 
-When an Android increment reaches one of these, run `$yoyi-task plan` for it and
-stop for its own Owner decision. Never edit Backend, Web, contracts, infra or
-Production as a convenience inside an Android increment.
+Finish the independent Android work when a Shared prerequisite is reached. Leave
+dependent rows pending and present the Shared plan read-only at delivery.
+Backend, Web, contracts, infrastructure and Production edits belong to their own
+tasks. Use Development over adb reverse for Android implementation and
+acceptance.
 
 - **S1 Native API ingress.** A Production path to the Backend Public API for
   native clients on the existing host: Bearer session, the trusted client-source
   assertion for auth rate limits, body-size and streaming limits equal to
   today's, the closed-beta gate unchanged, no new instance or product. The
-  hostname, its relation to the existing edge subscription and its request quota
-  are Owner decisions.
-- **S2 Embedded Article editor.** A Web editor route without page chrome and a
-  session handoff from the native Bearer session to the WebView that puts no
-  credential in a URL or a log. The minimum WebView version is the Web's browser
-  baseline.
+  hostname and edge routing are Owner decisions. S1 is needed for Production
+  release only.
+- **S2 Embedded Article editor.** The Web adds the existing editor without shell
+  chrome. Android hands off the active Backend session through the WebView
+  cookie store for the Web origin using the Web session cookie attributes.
+  Restrict the WebView to that origin and clear the cookie at sign-out or
+  account switch. Keep credentials out of URLs and logs. The Web browser
+  baseline applies. The proposed change uses the existing Backend and contract.
 - **S3 Native analytics admission.** The Web's event semantics for native
   clients. Until it exists, Android sends no analytics.
-- **S4 Link association.** The association file on the Web host and its behavior
-  on devices without Google Play services.
+- **S4 Link association.** Host association is planned in A7. Use verified links
+  where the system verifies them and an explicit open-in-app action elsewhere.
+  The in-app router belongs to A1.
 - **External dependency.** #206 increment 3b (direct multipart upload) unlocks
   Original on Android.
 
-## Owner decisions for later increments
+## A0 execution rules
 
-- Select the launcher label and icon, and the Android phone for visual and
-  performance acceptance. Calibrate P1–P6 at the end of A1.
-- Decide whether Public Contract changes should trigger Android builds after the
-  first API consumer is introduced. Use measured cost from that increment.
-- Record the S1 hostname and edge routing, and resolve Catalog media transport
-  against D3. The same boundary applies to any Android Original upload transport
-  enabled after multipart upload lands.
-- Choose the S2 editor-session handoff and S4 link association behavior on
-  devices without Google Play services.
-- Decide whether the Backend needs an Android-specific Standard profile name and
-  approve Android-only system copy as its increments require it.
+Compare canonical TypeScript and CSS tokens semantically. The rendered CSS wins
+when they differ. Report differences and omit and list CSS values that cannot be
+evaluated deterministically. Reuse repository tooling when an import needs a
+loader. Component-local geometry follows Constitution section 19.
+
+D16 covers Gradle, AGP, Kotlin, Compose and KSP Gradle plugins, benchmark and
+baseline-profile plugins, a JDK resolver and the permitted OpenAPI generator.
+Shipped dependencies use Apache-2.0, MIT, BSD or ISC. Build and test tools can
+use other open-source licenses. Choose an in-scope alternative or record the
+affected row as pending. Report local Web checks blocked by environment as NOT
+TESTED and use hosted evidence on the exact head.
+
+Keep the Constitution and workflow STOP conditions, finite repair rounds and
+Draft delivery stop. Stop on a needed scope extension, Production or cloud
+operation, spending, store, signing or publication operation, system-wide
+installation or global Git or shell change, or a warm Android full run that
+cannot fit its profile. Ordinary Draft delivery and A0 disposable debug signing
+for the benchmark variant follow the existing task authorization.
+
+## Decision log
+
+Record each D22 choice with its reason and reversal in this section.
+
+## Remaining Owner decisions
+
+- S1 hostname and edge routing.
+- Start a separate Shared task to document operations missing from the Public
+  API.
+- Review the measured P1–P6 budgets.

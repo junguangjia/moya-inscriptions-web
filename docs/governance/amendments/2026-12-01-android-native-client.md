@@ -2,7 +2,8 @@
 
 - Status: Proposed for Owner wording approval
 - Effective date: 2026-12-01
-- Authority: Owner instruction: Android native client, 2026-12-01
+- Authority: Owner instruction: Android native client, 2026-12-01, and Owner
+  instruction: Android native client, r2 (2026-12-01)
 - Applies to: A0–A7
 - Record:
   [Android native client v1](../../development/android-native-client-v1.md)
@@ -36,6 +37,7 @@ changes.
 | Web continue-loading control                                                                                                                                                | PRESERVE  | The Web keeps its explicit continue-loading action.                                                                                                      |
 | Android list paging                                                                                                                                                         | MODERNIZE | D11 permits near-end loading on Android with the existing page sizes and same-page retry behavior.                                                       |
 | [Unified media pipeline](2026-10-04-unified-media-pipeline.md)                                                                                                              | PRESERVE  | Shared media scope and existing delivery exceptions retain their authority. Multipart increment 3b remains in its own task.                              |
+| Constitution §§1, 9 and 17                                                                                                                                                  | PRESERVE  | D21 is the Owner’s advance ruling under §17 item 10 for this program. D22 covers decisions outside all STOP conditions and retains the frozen scope.     |
 
 ## 3. Owner decisions recorded
 
@@ -45,10 +47,13 @@ changes.
 2. **D2. Identity.** Namespace and application ID `com.artvenn.app`, debug
    suffix `.dev`, minSdk 29, current stable compile and target API. Phone first.
    Devices without Google Play services have full access to critical paths.
-3. **D3. Backend boundary.** The Backend Public API is the Android interface and
-   issues opaque Bearer sessions. Android receives no storage credentials,
-   object keys, buckets or provider URLs, and makes no provider or database
-   calls. Development uses local loopback through adb reverse. S1 owns
+3. **D3. Backend boundary.** The published Backend Public API is the Android
+   interface and issues opaque Bearer sessions. Android fetches opaque
+   Backend-resolved runtime URLs on the hosts they name. It may use them to
+   identify cached content under section 6. Future multipart uploads use only
+   Backend-issued presigned part URLs. Provider SDKs, credentials, object keys,
+   bucket names, and client-side URL construction, rewriting or signing are
+   outside scope. Development uses local loopback through adb reverse. S1 owns
    production ingress.
 4. **D4. Future reuse.** Keep reusable non-UI code in Kotlin/JVM modules with no
    Android SDK. Core dependencies publish iOS artifacts. The iOS kickoff owns
@@ -75,8 +80,7 @@ changes.
 12. **D12. Uploads.** Preserve the Web transport and user-driven
     failed-component retries, with the existing bounded lost-answer recovery.
 13. **D13. Original.** Standard is the initial Android upload option. Original
-    is pending the direct multipart increment and an Android-compatible
-    transport.
+    is pending the direct multipart increment.
 14. **D14. Live Photo.** Playback only.
 15. **D15. Notifications.** Use the existing foreground stream and resume
     refresh. System push is outside scope.
@@ -93,12 +97,29 @@ changes.
 18. **D18. Release boundaries.** Production ingress and deployment, store and
     release-signing work, filings, and cloud and provider operations require
     separate authority.
-19. **D19. Toolchain.** Inspect available tools before installation and obtain
-    Owner approval for missing packages and SDK license acceptance. Follow the
-    local version manager and keep Git and shell configuration untouched.
+19. **D19. Toolchain.** The Owner authorizes Android SDK components, Gradle
+    distributions, a JDK through the workstation version manager, and one
+    emulator system image in user-level locations, with required SDK licenses.
+    Report installed packages, locations and sizes. Disable tool statistics and
+    analytics locally and in CI. System-wide installation and global Git or
+    shell changes require separate authority.
 20. **D20. Product copy.** Reuse the Web's zh-Hans copy and settings.
-    Android-only system and permission copy requires Owner approval in its
-    increment.
+    Android-only system and permission text uses zh-Hans in the Web's tone. List
+    it in the PR for Owner review at acceptance.
+21. **D21. Web reference.** Use the merged Web implementation at increment
+    freeze, followed by task records and older documents. Correct descriptions
+    that differ from the current code. Keep D7, D8, D11, D13 and the native
+    mapping rules. This supplies the Owner ruling for Constitution section 17
+    item 10.
+22. **D22. Decide and record.** Within the frozen scope and outside STOP
+    conditions, follow Web behavior, then the Android convention that best
+    serves the budgets, then the easiest reversible choice. Record the choice,
+    rationale and reversal. The Constitution, active amendments and the Behavior
+    Matrix retain authority.
+23. **D23. Questions.** Continue independent work and group outstanding
+    questions at the Draft delivery stop. Record discrepancies affecting later
+    increments. When an applicable STOP condition arises, report all outstanding
+    questions together.
 
 ## 4. What stays as it was
 
