@@ -8,7 +8,12 @@ export const adminMcpToolProfileSchema = z.enum(ADMIN_MCP_TOOL_PROFILES);
 export type AdminMcpToolProfile = z.infer<typeof adminMcpToolProfileSchema>;
 
 /** The values of the Admin's `users.role`. */
-export const ADMIN_USER_ROLES = ["owner", "automation", "ai_operator"] as const;
+export const ADMIN_USER_ROLES = [
+  "owner",
+  "automation",
+  "ai_operator",
+  "reviewer",
+] as const;
 
 export type AdminUserRole = (typeof ADMIN_USER_ROLES)[number];
 
@@ -20,7 +25,7 @@ export type AdminUserRole = (typeof ADMIN_USER_ROLES)[number];
  */
 export const ADMIN_MCP_AUTHORIZE_CEILING: Readonly<
   Record<AdminUserRole, AdminMcpToolProfile | null>
-> = { owner: "full", automation: null, ai_operator: null };
+> = { owner: "full", automation: null, ai_operator: null, reviewer: null };
 
 /** The one `users` row every operator connection acts as, seeded with no password. */
 export const ADMIN_MCP_OPERATOR_ROW_EMAIL = "ai-connection@operator.invalid";

@@ -123,6 +123,11 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
   "collection editorial-identities": op("editorial.save-draft"),
   "collection editorial-approvals": op("list.approvals", "approval.revoke"),
   "collection editorial-receipts": op("list.receipts"),
+  // catalog-relations-storage-v1 (#438): storage first; its ops are #355's.
+  "collection catalog-relations": {
+    excluded: "outside-parity",
+    why: "relation ops come later (#355)",
+  },
   "collection articles": op("list.articles", "editorial.save-article-draft"),
   "collection article-collections": op("list.collections", "collection.save"),
   "collection editorial-article-approvals": op(

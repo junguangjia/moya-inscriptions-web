@@ -35,12 +35,31 @@ const nativePreview = (
   }
 };
 
-export const MediaSnapshotPicker: UIFieldClientComponent = () => {
+export const MediaSnapshotPicker: UIFieldClientComponent = ({
+  readOnly: fieldReadOnly,
+}) => {
   const { config } = useConfig();
-  const { id: catalogDocumentId } = useDocumentInfo();
-  const { value: catalogId } = useField<string>({ path: "catalogId" });
+  const { id: catalogDocumentId, hasSavePermission } = useDocumentInfo();
+  const {
+    value: catalogId,
+    formInitializing,
+    formProcessing,
+  } = useField<string>({ path: "catalogId" });
+  const form = useForm();
   const { addFieldRow, getDataByPath, getFields, dispatchFields, setModified } =
-    useForm();
+    form;
+  // Payload also disables the Form while it saves or initializes; a disabled Form outside
+  // those phases means read-only for this user (e.g. another user took over the lock after
+  // the server rendered this field). The context object is updated in place, so the write
+  // handlers re-check it when they run.
+  const formLocked = () =>
+    form.disabled === true &&
+    formProcessing !== true &&
+    formInitializing !== true;
+  // A reviewer (Issue #441) opens Catalogs without save permission; a UI field's own
+  // readOnly prop reflects a locked or trashed document at render. Either way, no edits.
+  const readOnly =
+    fieldReadOnly === true || hasSavePermission === false || formLocked();
   const fields = useFormFields(([current]) => current);
   const mediaRows = fields.media?.rows;
   const pictures = (mediaRows ?? []).map((row, index) => ({
@@ -132,6 +151,7 @@ export const MediaSnapshotPicker: UIFieldClientComponent = () => {
   }, [catalogId, config.routes.api, mediaIdentity]);
 
   const attach = (document: Record<string, unknown>) => {
+    if (readOnly || formLocked()) return;
     const existing =
       getDataByPath<Partial<EditorialMedia>[] | undefined>("media") ?? [];
     const snapshot = selectedMediaSnapshot(document, catalogId, existing);
@@ -180,6 +200,7 @@ export const MediaSnapshotPicker: UIFieldClientComponent = () => {
   };
 
   const synchronizeOrder = () => {
+    if (readOnly || formLocked()) return;
     const values =
       getDataByPath<Partial<EditorialMedia>[] | undefined>("media") ?? [];
     const current = getFields();
@@ -196,6 +217,7 @@ export const MediaSnapshotPicker: UIFieldClientComponent = () => {
   };
 
   const selectRepresentative = (selectedIndex: number) => {
+    if (readOnly || formLocked()) return;
     const current = getFields();
     const formState: FormState = {};
     pictures.forEach(({ index }) => {
@@ -213,33 +235,35 @@ export const MediaSnapshotPicker: UIFieldClientComponent = () => {
 
   return (
     <div className="field-type ui" data-editorial-media-picker="">
-      {!catalogDocumentId && <p>请先保存草稿，再添加图片。</p>}
-      <div className="editorial-media-toolbar">
-        <Button
-          type="button"
-          buttonStyle="secondary"
-          disabled={!catalogId || !catalogDocumentId || busy}
-          onClick={openList}
-        >
-          <span aria-hidden="true">＋</span> 选择已有图片
-        </Button>
-        <Button
-          type="button"
-          buttonStyle="secondary"
-          disabled={!catalogId || !catalogDocumentId || busy}
-          onClick={openUpload}
-        >
-          <span aria-hidden="true">↑</span> 上传原图
-        </Button>
-        <Button
-          type="button"
-          buttonStyle="secondary"
-          disabled={!mediaRows?.length || busy}
-          onClick={synchronizeOrder}
-        >
-          <span aria-hidden="true">↕</span> 同步图片顺序
-        </Button>
-      </div>
+      {!readOnly && !catalogDocumentId && <p>请先保存草稿，再添加图片。</p>}
+      {!readOnly && (
+        <div className="editorial-media-toolbar">
+          <Button
+            type="button"
+            buttonStyle="secondary"
+            disabled={!catalogId || !catalogDocumentId || busy}
+            onClick={openList}
+          >
+            <span aria-hidden="true">＋</span> 选择已有图片
+          </Button>
+          <Button
+            type="button"
+            buttonStyle="secondary"
+            disabled={!catalogId || !catalogDocumentId || busy}
+            onClick={openUpload}
+          >
+            <span aria-hidden="true">↑</span> 上传原图
+          </Button>
+          <Button
+            type="button"
+            buttonStyle="secondary"
+            disabled={!mediaRows?.length || busy}
+            onClick={synchronizeOrder}
+          >
+            <span aria-hidden="true">↕</span> 同步图片顺序
+          </Button>
+        </div>
+      )}
       {pictures.length > 0 && (
         <ol className="editorial-media-previews" aria-label="已选图片">
           {pictures.map((picture) => {
@@ -283,8 +307,12 @@ export const MediaSnapshotPicker: UIFieldClientComponent = () => {
                   type="button"
                   className="editorial-media-preview__representative"
                   aria-pressed={picture.representative}
-                  aria-label={`${picture.representative ? "当前代表图" : "设为代表图"}：${picture.alt || `图片 ${picture.index + 1}`}`}
-                  disabled={busy}
+                  aria-label={
+                    readOnly
+                      ? `${picture.representative ? "当前代表图" : "非代表图"}：${picture.alt || `图片 ${picture.index + 1}`}`
+                      : `${picture.representative ? "当前代表图" : "设为代表图"}：${picture.alt || `图片 ${picture.index + 1}`}`
+                  }
+                  disabled={busy || readOnly}
                   onClick={() => selectRepresentative(picture.index)}
                 >
                   <span aria-hidden="true">
@@ -298,29 +326,37 @@ export const MediaSnapshotPicker: UIFieldClientComponent = () => {
         </ol>
       )}
       {previewUnavailable && (
-        <p role="status">图片预览暂不可用，可继续编辑下方图片信息。</p>
+        <p role="status">
+          {readOnly
+            ? "图片预览暂不可用。"
+            : "图片预览暂不可用，可继续编辑下方图片信息。"}
+        </p>
       )}
       {message && <p role="status">{message}</p>}
-      <ListDrawer
-        allowCreate={false}
-        enableRowSelections={false}
-        onSelect={({ doc }) => {
-          void selectExisting(doc.id);
-        }}
-      />
-      <UploadDrawer
-        initialData={{ catalogId, origin: "upload" }}
-        onSave={({ doc }) => {
-          try {
-            attach(doc);
-            closeUpload();
-          } catch {
-            setMessage(
-              "原图已保存到媒体库，但未能关联当前草稿。请核对媒体资料后从媒体库重选。",
-            );
-          }
-        }}
-      />
+      {!readOnly && (
+        <ListDrawer
+          allowCreate={false}
+          enableRowSelections={false}
+          onSelect={({ doc }) => {
+            void selectExisting(doc.id);
+          }}
+        />
+      )}
+      {!readOnly && (
+        <UploadDrawer
+          initialData={{ catalogId, origin: "upload" }}
+          onSave={({ doc }) => {
+            try {
+              attach(doc);
+              closeUpload();
+            } catch {
+              setMessage(
+                "原图已保存到媒体库，但未能关联当前草稿。请核对媒体资料后从媒体库重选。",
+              );
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

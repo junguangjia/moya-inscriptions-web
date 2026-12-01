@@ -1,6 +1,6 @@
 import { catalogThumbnailRequestSchema } from "@moya/contracts/internal/editorial";
 import type { Endpoint } from "payload";
-import { isOwner } from "../editorial/access";
+import { canViewAdmin } from "../editorial/access";
 import {
   CommunityOperatorError,
   openCatalogOperatorThumbnail,
@@ -21,7 +21,7 @@ export const createCatalogThumbnailEndpoint = (
   path: "/catalog-media-thumbnail",
   method: "get",
   handler: async (req) => {
-    if (!isOwner(req)) return new Response(null, { status: 403, headers });
+    if (!canViewAdmin(req)) return new Response(null, { status: 403, headers });
     const values: Record<string, string | string[]> = {};
     for (const [key, value] of new URL(req.url ?? "http://invalid")
       .searchParams) {

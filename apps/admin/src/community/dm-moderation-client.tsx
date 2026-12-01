@@ -1,5 +1,6 @@
 "use client";
 
+import { useReadOnly } from "../workspace/read-only";
 import { workspacePageLabel } from "../workspace/routes";
 
 import { useState } from "react";
@@ -19,13 +20,18 @@ import type {
 } from "@moya/contracts/internal/community-operator";
 
 /**
- * content-community-completion-v1: the smallest Owner-only view over private
- * messages. The Owner names one conversation (by id, or by both participant
- * ids) and a purpose; the Backend records every access and removal
- * content-free. There is no browsing, search or export of private messages,
- * and nothing here is reachable by automation or agent principals.
+ * content-community-completion-v1: the smallest view over private messages,
+ * for the Owner, and read-only for a reviewer (Issue #441). The Owner names
+ * one conversation (by id, or by both participant ids) and a purpose; the
+ * Backend records every access and removal content-free. There is no
+ * browsing, search or export of private messages, and nothing here is
+ * reachable by automation or agent principals.
  */
 export const DmModerationClient = () => {
+  // A reviewer (Issue #441) may read a named conversation with a purpose, but
+  // is offered no removal; the Admin endpoint prefixes the purpose with their
+  // account id, so the Backend's audit row names them.
+  const readOnly = useReadOnly();
   const [conversationId, setConversationId] = useState("");
   const [userA, setUserA] = useState("");
   const [userB, setUserB] = useState("");
@@ -152,11 +158,24 @@ export const DmModerationClient = () => {
             目的（必填，将被记录）
             <input
               value={purpose}
-              maxLength={500}
+              // The Admin endpoint adds 「审核员 #<id>：」 to a reviewer's purpose
+              // before the 500-character check, so leave it room.
+              maxLength={readOnly ? 450 : 500}
               required
+              aria-describedby={
+                readOnly ? "dm-purpose-reviewer-note" : undefined
+              }
               onChange={(event) => setPurpose(event.target.value)}
             />
           </label>
+          {readOnly ? (
+            <p
+              id="dm-purpose-reviewer-note"
+              data-dm-moderation-reviewer-note=""
+            >
+              查看记录会注明审核员身份。
+            </p>
+          ) : null}
           <div className={styles.actions}>
             <button
               type="submit"
@@ -215,7 +234,7 @@ export const DmModerationClient = () => {
                     message.text
                   )}
                 </p>
-                {!message.removed && (
+                {!readOnly && !message.removed && (
                   <div className={styles.actions}>
                     <button
                       type="button"

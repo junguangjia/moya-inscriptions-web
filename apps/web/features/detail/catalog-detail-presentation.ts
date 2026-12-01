@@ -264,7 +264,11 @@ export const toCatalogDetailPresentation = (
   for (const contributor of detail.contributors ?? []) {
     facts.push({
       label: contributorRoleLabels[contributor.role],
-      value: contributor.name,
+      // 传 (#438): traditionally attributed to this person.
+      value:
+        contributor.attribution === "traditional"
+          ? `传${contributor.name}`
+          : contributor.name,
     });
   }
   for (const [label, value] of [
