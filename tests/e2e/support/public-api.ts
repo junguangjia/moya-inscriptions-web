@@ -1,3 +1,4 @@
+import { fixtureQueuePage } from "./discover-queue";
 import { createServer } from "node:http";
 
 import sharp from "sharp";
@@ -568,10 +569,13 @@ const sendSvg = (response: ServerResponse, color: string) => {
   );
 };
 
-const server = createServer((request, response) => {
+const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", baseUrl);
 
-  if (request.method !== "GET") {
+  const queueRead =
+    request.method === "POST" &&
+    url.pathname.replace(/^\/paging\//, "/") === "/v1/community/discover/queue";
+  if (request.method !== "GET" && !queueRead) {
     response.writeHead(405, { Allow: "GET" });
     response.end();
     return;
@@ -683,6 +687,23 @@ const server = createServer((request, response) => {
         }
       : {}),
   });
+  if (queueRead) {
+    const parts: Buffer[] = [];
+    for await (const part of request) parts.push(Buffer.from(part));
+    sendJson(
+      response,
+      200,
+      fixtureQueuePage(
+        summaries.map(card),
+        JSON.parse(Buffer.concat(parts).toString("utf8")),
+      ),
+    );
+    return;
+  }
+  if (communityPath === "/v1/community/discover/interests") {
+    sendJson(response, 200, { options: [] });
+    return;
+  }
   if (communityPath === "/v1/community/discover") {
     const kind = url.searchParams.get("kind") ?? "all";
     const items = summaries.filter(

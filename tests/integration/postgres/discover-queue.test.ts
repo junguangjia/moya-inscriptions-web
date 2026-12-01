@@ -5,6 +5,22 @@ import {
   parsePostgresConfig,
 } from "@moya/catalog-postgres";
 import { PostgresCommunityDiscoveryAdapter } from "@moya/community-postgres";
+import {
+  createBackendApplication,
+  startBackendProcess,
+} from "@moya/backend-runtime";
+import {
+  PostgresCommunityIdentityAdapter,
+  PostgresAuthorCommunityAdapter,
+} from "@moya/community-postgres";
+import {
+  loadDiscoverPage,
+  savePassed,
+} from "../../../apps/web/features/authors/discover-queue-state.js";
+import { authorClient } from "../../../apps/web/lib/public-api/author-community-client.js";
+import { relayServerAuthorCommunity } from "../../../apps/web/lib/public-api/server.js";
+import { vi } from "vitest";
+vi.mock("../../../apps/web/node_modules/server-only/index.js", () => ({}));
 import { CommunityConflictError } from "@moya/api";
 import { discoverQueueRequestSchema } from "@moya/contracts/schemas";
 import {
@@ -124,6 +140,73 @@ describe("Discover queue", () => {
     await expect(port.queuePage(actor, bound)).rejects.toBeInstanceOf(
       CommunityConflictError,
     );
+  });
+  it("connects the browser queue client, cookie relay and real handler for guest reads and session expiry", async () => {
+    await seed(30);
+    const discovery = new PostgresCommunityDiscoveryAdapter(fixture.app);
+    const handle = await startBackendProcess({
+      listen: { host: "127.0.0.1", port: 0 },
+      requestListener: createBackendApplication({
+        nodeEnv: "development",
+        communityIdentityPort: new PostgresCommunityIdentityAdapter(
+          fixture.app,
+        ),
+        authorCommunityPort: new PostgresAuthorCommunityAdapter(fixture.app),
+        discoveryPort: discovery,
+      }),
+    });
+    const upstream = globalThis.fetch;
+    const base = "http://127.0.0.1:" + handle.address.port;
+    vi.stubEnv("MOYA_PUBLIC_API_BASE_URL", base);
+    const statuses: number[] = [];
+    let refusedCookie = false;
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (typeof input !== "string" || !input.startsWith("/api/community/"))
+          return upstream(input, init);
+        const headers = new Headers(init?.headers);
+        expect(headers.has("x-author-account")).toBe(false);
+        expect(input.includes("?")).toBe(false);
+        if (refusedCookie)
+          headers.set("cookie", "yoyi-session=" + "x".repeat(43));
+        const result = await relayServerAuthorCommunity(
+          new Request("https://fixture.invalid" + input, { ...init, headers }),
+        );
+        if (result.headers.has("set-cookie")) refusedCookie = false;
+        statuses.push(result.status);
+        return result;
+      },
+    );
+    const load = {
+      owner: null,
+      cursor: null,
+      start: null,
+      restore: false,
+      reset: false,
+      current: () => true,
+      preferences: () => ({}),
+    };
+    try {
+      const first = await loadDiscoverPage(load);
+      expect(first.page.items).toHaveLength(12);
+      await savePassed(first.page.queue, [1, 3]);
+      const resumed = await loadDiscoverPage(load);
+      expect(resumed.page.ordinals.slice(0, 3)).toEqual([2, 4, 5]);
+      expect(resumed.page.queue).toBe(first.page.queue);
+      refusedCookie = true;
+      const statusesBefore = statuses.length;
+      const recovered = await loadDiscoverPage({ ...load, owner: actor });
+      expect(statuses.slice(statusesBefore)).toEqual([401, 200]);
+      expect(recovered.guestRecovery).toBe(true);
+      expect(recovered.page.queue).not.toBe(first.page.queue);
+      expect(recovered.page.ordinals[0]).toBe(1);
+      expect(authorClient.account()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await handle.shutdown();
+    }
   });
   it("deletes 5001 expired deliveries in two sweeps", async () => {
     const port = new PostgresCommunityDiscoveryAdapter(fixture.app, {

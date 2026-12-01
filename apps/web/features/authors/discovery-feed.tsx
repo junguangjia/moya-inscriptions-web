@@ -1,6 +1,13 @@
 "use client";
+import {
+  loadDiscoverPage,
+  initialProgress,
+  savePassed,
+  type ListStart,
+} from "./discover-queue-state";
+import { useDiscoverPassed } from "./discover-passed";
 import { useAuthReturnView } from "../auth/auth-return";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ContentCard as Card,
   DiscoveryPage,
@@ -35,6 +42,9 @@ const neverFullSpan = () => false;
 interface Snapshot {
   items: Card[];
   cursor: DiscoveryPage | null;
+  start?: ListStart;
+  ordering?: Record<string, { ordinal: number; version: string }>;
+  ended?: boolean;
   filters: InscriptionFilters;
   search: string;
 }
@@ -56,6 +66,7 @@ const ScopedDiscoveryFeed = ({
   const returnCapture = useRef({
     filters: emptyFilters,
     search: "",
+    start: null as ListStart | null,
     count: 0,
     top: 0,
     anchor: null as string | null,
@@ -91,6 +102,7 @@ const ScopedDiscoveryFeed = ({
   returnCapture.current = {
     filters: snapshot.filters,
     search: snapshot.search,
+    start: snapshot.start ?? null,
     count: snapshot.items.length,
     top: returnCapture.current.top,
     anchor: shell.activeContent?.id ?? null,
@@ -98,6 +110,41 @@ const ScopedDiscoveryFeed = ({
   useEffect(() => {
     author.cache.set(key, snapshot);
   }, [key, snapshot, author.cache]);
+  const feed = useRef<HTMLElement>(null);
+  const [allPassed, setAllPassed] = useState(false);
+  const confirmed = useRef("");
+  const observePass = useCallback((ordinals: number[]) => {
+    const current = state.current,
+      queue = current.start?.queue;
+    if (!queue) return;
+    void savePassed(queue, ordinals).then((progress) => {
+      if (!progress || progress.queue !== queue || state.current !== current)
+        return;
+      const passed = new Set(progress.passed);
+      setAllPassed(
+        current.items.length > 0 &&
+          current.items.every((item) => {
+            const ordinal =
+              current.ordering?.[item.target.type + ":" + item.target.id]
+                ?.ordinal;
+            return (
+              ordinal !== undefined &&
+              (ordinal <= progress.after || passed.has(ordinal))
+            );
+          }),
+      );
+    });
+  }, []);
+  useDiscoverPassed(
+    feed,
+    kind === "all" &&
+      active &&
+      !shell.activeContent &&
+      !shell.activeProfile &&
+      !shell.settingsOpen,
+    snapshot,
+    observePass,
+  );
   const load = async (reset = false) => {
     if (loading.current) return;
     loading.current = true;
@@ -106,22 +153,64 @@ const ScopedDiscoveryFeed = ({
     setError("");
     const current = state.current;
     try {
-      const result = await authorClient.discovery({
-        kind,
-        pageSize: 12,
-        filters: current.filters,
-        search: current.search,
-        after: reset ? 0 : (current.cursor?.nextAfter ?? 0),
-        ...(!reset && current.cursor
-          ? { sequence: current.cursor.sequence }
-          : {}),
-      });
-      if (run !== epoch.current) return;
-      setSnapshot((old) => ({
-        ...old,
-        items: reset ? result.items : [...old.items, ...result.items],
-        cursor: result,
-      }));
+      if (kind === "all") {
+        const personal = await loadDiscoverPage({
+          owner: author.viewer?.id ?? null,
+          cursor: current.cursor
+            ? {
+                queue: current.cursor.sequence,
+                after: current.cursor.nextAfter,
+              }
+            : null,
+          start: current.start ?? authReturnView?.start ?? null,
+          restore: !!authReturnView && !restoreDone.current,
+          reset,
+          current: () => run === epoch.current,
+          preferences: () => ({}),
+        });
+        if (run !== epoch.current) return;
+        const { page, start, replace } = personal;
+        const ordering = { ...(replace ? {} : current.ordering) };
+        page.items.forEach((item, index) => {
+          ordering[item.target.type + ":" + item.target.id] = {
+            ordinal: page.ordinals[index]!,
+            version: page.rankingVersion,
+          };
+        });
+        setAllPassed(false);
+        setSnapshot({
+          ...current,
+          items: replace ? page.items : [...current.items, ...page.items],
+          start,
+          ordering,
+          cursor: {
+            items: [],
+            sequence: page.queue,
+            nextAfter:
+              page.ordinals.at(-1) ?? current.cursor?.nextAfter ?? start.after,
+            hasMore: page.hasMore,
+          },
+          ended: !replace && !page.hasMore && !page.items.length,
+        });
+        if (personal.guestRecovery) void author.refresh();
+      } else {
+        const result = await authorClient.discovery({
+          kind,
+          pageSize: 12,
+          filters: current.filters,
+          search: current.search,
+          after: reset ? 0 : (current.cursor?.nextAfter ?? 0),
+          ...(!reset && current.cursor
+            ? { sequence: current.cursor.sequence }
+            : {}),
+        });
+        if (run !== epoch.current) return;
+        setSnapshot((old) => ({
+          ...old,
+          items: reset ? result.items : [...old.items, ...result.items],
+          cursor: result,
+        }));
+      }
       failed.current = null;
       setRestart(false);
     } catch (e) {
@@ -189,6 +278,23 @@ const ScopedDiscoveryFeed = ({
       card?.scrollIntoView?.({ block: "nearest" });
     }
   }, [active, authReturnView, author.checking, busy, error, snapshot]);
+  useEffect(() => {
+    if (
+      kind !== "all" ||
+      !active ||
+      !allPassed ||
+      busy ||
+      error ||
+      !snapshot.cursor ||
+      snapshot.cursor.hasMore ||
+      snapshot.ended
+    )
+      return;
+    const boundary = snapshot.cursor.sequence + ":" + snapshot.cursor.nextAfter;
+    if (confirmed.current === boundary) return;
+    confirmed.current = boundary;
+    void load();
+  }, [kind, active, allPassed, busy, error, snapshot]);
   const readFilters = () =>
     authorClient
       .filters()
@@ -298,6 +404,7 @@ const ScopedDiscoveryFeed = ({
   } as const;
   return (
     <section
+      ref={feed}
       aria-label={kind === "all" ? "发现内容" : "碑刻筛选结果"}
       data-analytics-sequence={snapshot.cursor?.sequence}
     >
@@ -419,13 +526,28 @@ const ScopedDiscoveryFeed = ({
             : "double"
         }
         platform={shell.platform}
-        renderItem={(item, onMediaSettled, index) => (
-          <ContentCard
-            item={item}
-            onMediaSettled={onMediaSettled}
-            priority={active ? listMediaPriority(index) : undefined}
-          />
-        )}
+        renderItem={(item, onMediaSettled, index) => {
+          const placement =
+            snapshot.ordering?.[item.target.type + ":" + item.target.id];
+          const card = (
+            <ContentCard
+              item={item}
+              onMediaSettled={onMediaSettled}
+              priority={active ? listMediaPriority(index) : undefined}
+            />
+          );
+          return placement ? (
+            <div
+              style={{ display: "contents" }}
+              data-discover-ordinal={placement.ordinal}
+              data-discover-version={placement.version}
+            >
+              {card}
+            </div>
+          ) : (
+            card
+          );
+        }}
       />
       {!busy && !error && snapshot.cursor && !snapshot.items.length && (
         <p role="status">没有符合条件的内容</p>
@@ -460,6 +582,18 @@ const ScopedDiscoveryFeed = ({
             加载更多
           </button>
         ) : null}
+        {snapshot.ended && (
+          <>
+            <span role="status">已看完全部内容</span>
+            <button
+              className="phase4-button"
+              type="button"
+              onClick={() => void load(true)}
+            >
+              再看一轮
+            </button>
+          </>
+        )}
         {busy ? <span role="status">正在加载…</span> : null}
       </div>
     </section>

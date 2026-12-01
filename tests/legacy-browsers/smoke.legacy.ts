@@ -46,14 +46,14 @@ test.afterEach(async () => {
   expect(pageErrors, "uncaught page errors").toEqual([]);
 });
 
-test("enters the site and the home feed reads /api/community/discover", async ({
+test("enters the site and the home feed reads /api/community/discover/queue", async ({
   page,
   browser,
   browserName,
 }) => {
   const discover: number[] = [];
   page.on("response", (response) => {
-    if (new URL(response.url()).pathname === "/api/community/discover")
+    if (new URL(response.url()).pathname === "/api/community/discover/queue")
       discover.push(response.status());
   });
   const response = await page.goto("/");

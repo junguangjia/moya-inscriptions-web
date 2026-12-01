@@ -1,3 +1,4 @@
+import { fixtureQueuePage } from "./support/discover-queue";
 import { devices, expect, test } from "@playwright/test";
 import sharp from "sharp";
 import type {
@@ -290,6 +291,10 @@ async function serveCommunity(page: Page): Promise<Community> {
     const works = /^\/api\/community\/authors\/([^/]+)\/works$/u.exec(path);
     if (works)
       return route.fulfill({ json: worksOf(decodeURIComponent(works[1]!)) });
+    if (path === "/api/community/discover/queue")
+      return route.fulfill({
+        json: fixtureQueuePage(discover.items, route.request().postDataJSON()),
+      });
     if (path === "/api/community/discover")
       return route.fulfill({ json: discover });
     if (path.startsWith("/api/community/discussion/work/"))

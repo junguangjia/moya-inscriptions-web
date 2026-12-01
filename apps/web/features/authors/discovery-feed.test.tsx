@@ -31,7 +31,13 @@ const mocks = vi.hoisted(() => {
       readActiveScrollTop: () => 0,
       restoreActiveScrollTop: vi.fn(),
     },
-    client: { discovery: vi.fn(), card: vi.fn(), filters: vi.fn() },
+    client: {
+      queuePage: vi.fn(),
+      discoverInterests: vi.fn(),
+      discovery: vi.fn(),
+      card: vi.fn(),
+      filters: vi.fn(),
+    },
     returnView: undefined as unknown,
   };
 });
@@ -113,6 +119,11 @@ import type { Root } from "react-dom/client";
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+const makeFixtureResumeToken = () =>
+  btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/u, "");
 const card = (n: number): ContentCard => ({
   aliases: [],
   target: { type: "work", id: `work-${String(n).padStart(32, "0")}` },
@@ -173,6 +184,22 @@ beforeEach(() => {
   mocks.shell.feedLayout = "single";
   mocks.shell.platform = "phone";
   mocks.returnView = undefined;
+  localStorage.clear();
+  mocks.client.queuePage.mockReset();
+  mocks.client.discoverInterests.mockResolvedValue({ options: [] });
+  mocks.client.queuePage.mockImplementation(
+    async (q: { queue?: string; after: number }) => {
+      const reply: DiscoveryPage = await mocks.client.discovery(q);
+      return {
+        queue: reply.sequence,
+        ...(q.queue ? {} : { token: makeFixtureResumeToken() }),
+        rankingVersion: "d1:open",
+        items: reply.items,
+        ordinals: reply.items.map((_, i) => q.after + i + 1),
+        hasMore: reply.hasMore,
+      };
+    },
+  );
   mocks.client.discovery.mockReset();
   mocks.client.card.mockReset();
   mocks.client.filters.mockReset();
