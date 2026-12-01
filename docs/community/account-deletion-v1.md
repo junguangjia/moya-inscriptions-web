@@ -28,6 +28,13 @@ grant change is part of this task.
 | Others viewing the user's content        | Works gone; comments show 已注销用户; DM history kept    | Same                                     | Others' replies, threads, counts     |
 | Admin                                    | 已注销 shown; no reinstate, suspend or recommend         | Same                                     | Moderation of other accounts         |
 
+## Discover queue erasure
+
+Issue #445 adds removal of the account's bound Discover queues to the same
+deletion transaction. Their candidate and delivery rows cascade. Guest queues
+and queues bound to other accounts retain their own lifetimes. Interest choices
+and passed state are device data; the queue tables do not hold them.
+
 ## Interface
 
 `POST /v1/community/auth/account/deletion`, reached through the existing

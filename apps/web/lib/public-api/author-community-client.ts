@@ -23,6 +23,8 @@ import {
   productAccessSchema,
   contentCardSchema,
   discoveryPageSchema,
+  discoverQueuePageSchema,
+  discoverInterestOptionsSchema,
   contentCollectionPageSchema,
   inscriptionFilterOptionsSchema,
   timelineSchema,
@@ -67,6 +69,7 @@ import type {
   ArticleListQuery,
   ContentIdentity,
   DiscoveryQuery,
+  DiscoverQueueRequest,
   DiscussionTarget,
   MentionReference,
   CommentImageInput,
@@ -150,15 +153,20 @@ const request = async <T>(
 ): Promise<T> => {
   const epoch = accountEpoch;
   const method = options.method ?? "GET";
-  if ((method !== "GET" || options.accountScoped) && expectedAccount === null)
+  const queueRead = method === "POST" && path === "discover/queue";
+  if (
+    !queueRead &&
+    (method !== "GET" || options.accountScoped) &&
+    expectedAccount === null
+  )
     throw new AuthorRequestError(401, "请先确认当前账户");
   const identityHeaders =
-    method === "GET" && !options.accountScoped
+    queueRead || (method === "GET" && !options.accountScoped)
       ? {}
       : { "x-author-account": expectedAccount! };
   const signals = [AbortSignal.timeout(15000)];
   if (options.signal) signals.push(options.signal);
-  if (method === "GET") {
+  if (method === "GET" || queueRead) {
     const documentSignal = documentReadSignal();
     if (documentSignal) signals.push(documentSignal);
   }
@@ -229,13 +237,23 @@ const request = async <T>(
       } catch {
         /* Preserve the transport failure. */
       }
+      if (queueRead && epoch !== accountEpoch)
+        throw new AuthorRequestError(
+          401,
+          "账户状态已变化，请重试读取",
+          "account_changed",
+        );
       throw new AuthorRequestError(response.status, message, reason);
     }
     const result = schema.parse(
       response.status === 204 ? null : await response.json(),
     );
     if (epoch !== accountEpoch)
-      throw new AuthorRequestError(401, "账户状态已变化，请重试读取");
+      throw new AuthorRequestError(
+        401,
+        "账户状态已变化，请重试读取",
+        "account_changed",
+      );
     return result;
   } finally {
     link.dispose();
@@ -341,6 +359,18 @@ export const authorClient = {
       method: "POST",
       body,
     }),
+  queuePage: (q: DiscoverQueueRequest, signal?: AbortSignal) =>
+    request("discover/queue", discoverQueuePageSchema, {
+      method: "POST",
+      body: q,
+      ...(signal ? { signal } : {}),
+    }),
+  discoverInterests: (signal?: AbortSignal) =>
+    request(
+      "discover/interests",
+      discoverInterestOptionsSchema,
+      signal ? { signal } : {},
+    ),
   discovery: (q: DiscoveryQuery, signal?: AbortSignal) =>
     request(
       `discover?${query({ kind: q.kind, pageSize: q.pageSize, filters: JSON.stringify(q.filters), sequence: q.sequence, after: q.after, search: q.search })}`,

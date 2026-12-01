@@ -14,8 +14,6 @@ The authority order is:
 4. approved Plan and implementation prompt;
 5. model, agent, or tool inference.
 
-The active amendments are:
-
 - [`2026-08-24 machine-verified review and merge`](docs/governance/amendments/2026-08-24-machine-verified-review-and-merge.md),
   which reserves Owner involvement for visual or real-device judgment,
   major-direction decisions, production authority, and unresolved STOP gates;
@@ -55,6 +53,7 @@ The active amendments are:
 - [`2026-11-29 Admin MCP consolidation`](docs/governance/amendments/2026-11-29-admin-mcp-consolidation.md)
 - [`2026-11-30 read-only Admin reviewer`](docs/governance/amendments/2026-11-30-admin-reviewer-role.md)
 - [`2026-11-30 Catalog relations, photo roles, evidence and private objects`](docs/governance/amendments/2026-11-30-catalog-relations-storage.md)
+- [`2026-12-01 Personal Discover feed`](docs/governance/amendments/2026-12-01-discover-personal-feed.md)
 
 No lower-level prompt, Plan, implementation decision, PR description, inferred
 best practice, or code comment may relax or override a higher authority.

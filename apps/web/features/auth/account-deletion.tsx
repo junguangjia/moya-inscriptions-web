@@ -31,6 +31,7 @@ const labels = { email: "邮箱", phone: "手机号" } as const;
 
 /** Everything deletion does, stated before anything is irreversible. */
 const effects = [
+  "与此账号绑定的发现页队列会一并删除。",
   "账号立即注销，不能撤销，也不能恢复。",
   "所有设备上的登录立即失效。",
   "作品、作品草稿和专题文章草稿（含标题、正文和封面）及其图片，以及头像和背景图会被永久删除。删除在后台进行，可能需要一段时间。",

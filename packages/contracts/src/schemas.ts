@@ -1464,6 +1464,69 @@ export const discoveryQuerySchema = z
       Object.values(q.filters).every((v) => v.length === 0),
     { message: "Advanced filters are inscription-only" },
   );
+const discoverValues = z.array(z.string().min(1).max(32)).max(12);
+export const discoverInterestsSchema = z
+  .strictObject({
+    category: discoverValues.optional(),
+    script: discoverValues.optional(),
+    era: discoverValues.optional(),
+  })
+  .refine(
+    (set) =>
+      Object.values(set).reduce(
+        (sum, values) => sum + (values?.length ?? 0),
+        0,
+      ) <= 12,
+  );
+export const discoverQueueRequestSchema = z
+  .strictObject({
+    queue: z.uuid().optional(),
+    token: z.string().optional(),
+    after: z.number().int().nonnegative(),
+    passed: z.array(z.number().int().positive()).max(200),
+    pageSize: z.number().int().min(1).max(24).default(12),
+    interests: discoverInterestsSchema.optional(),
+    personalization: z.literal("off").optional(),
+  })
+  .refine((q) => new Set(q.passed).size === q.passed.length)
+  .refine(
+    (q) =>
+      q.queue !== undefined ||
+      (q.token === undefined && q.after === 0 && q.passed.length === 0),
+  );
+export const discoverQueuePageSchema = z
+  .strictObject({
+    queue: z.uuid(),
+    token: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{43}$/u)
+      .optional(),
+    items: z.array(contentCardSchema).max(24),
+    ordinals: z.array(z.number().int().positive()).max(24),
+    hasMore: z.boolean(),
+    rankingVersion: z.enum(["d1:open", "d1:tags"]),
+  })
+  .refine(
+    (page) =>
+      page.items.length === page.ordinals.length &&
+      page.ordinals.every((n, i, a) => i === 0 || n > a[i - 1]!),
+  );
+export const discoverInterestOptionsSchema = z.strictObject({
+  options: z.array(
+    z.strictObject({
+      dimension: z.enum(["category", "script", "era"]),
+      value: z.string().min(1).max(32),
+      label: z.string().min(1),
+      count: z.number().int().min(3),
+    }),
+  ),
+});
+export type DiscoverInterests = z.infer<typeof discoverInterestsSchema>;
+export type DiscoverQueueRequest = z.infer<typeof discoverQueueRequestSchema>;
+export type DiscoverQueuePage = z.infer<typeof discoverQueuePageSchema>;
+export type DiscoverInterestOptions = z.infer<
+  typeof discoverInterestOptionsSchema
+>;
 export const discoveryPageSchema = z.strictObject({
   items: z.array(contentCardSchema).max(50),
   sequence: z.string().uuid(),

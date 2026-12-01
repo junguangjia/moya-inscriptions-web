@@ -606,6 +606,15 @@ The current Research export target remains `catalog-import/v1`. A future
 separately scoped research delivery is required to produce approved Content V1
 data through `catalog-import/v2`.
 
+## Discover personal feed
+
+[Issue #445](https://github.com/junguangjia/moya-inscriptions-web/issues/445)
+implements rotation and optional interests for the Web Discover tab in a
+separate Community track. Catalog records and posts share the feed. The
+[design record](community/discover-personal-feed-v1.md) specifies the two later
+tasks. Phone acceptance, policy confirmation, amendment signature and Production
+release are separate gates.
+
 ## Explicitly deferred
 
 Phase 2 Production-release critical path excludes:
