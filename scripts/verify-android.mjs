@@ -222,6 +222,9 @@ export async function verifyAndroid(
   const summary = {
     platform: "android",
     mode,
+    ...(/^[a-f0-9]{40}$/u.test(process.env.ANDROID_SOURCE_SHA ?? "")
+      ? { sourceSha: process.env.ANDROID_SOURCE_SHA }
+      : {}),
     budget,
     result: "RUNNING",
     code: 1,

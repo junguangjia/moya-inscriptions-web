@@ -120,9 +120,9 @@ quotas, limits, readiness, validation of every upload, all renditions and motion
 transcodes, metadata stripping, publication and withdrawal, moderation, Article
 schema validation, search and ranking.
 
-Never on the phone: producing bytes other readers will see; trusting a
-client-declared type or dimension, handling storage keys or bucket names, or
-making moderation decisions.
+The phone never produces bytes for other readers, trusts a client-declared type
+or dimension, handles storage keys or bucket names, or makes moderation
+decisions.
 
 Request frugality (these protect the server budget):
 
@@ -299,7 +299,15 @@ for the benchmark variant follow the existing task authorization.
 
 ## Decision log
 
-Record each D22 choice with its reason and reversal in this section.
+| Choice                                                                                                          | Reason                                                                                                                                                          | How to reverse                                                                                            |
+| --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Pin hand-written Health and Catalog DTOs with a JVM schema test.                                                | The [evaluated Kotlin generator](https://openapi-generator.tech/docs/generators/kotlin/) does not model the OpenAPI 3.1 composition used by Catalog media URLs. | Regenerate these DTOs once a generator reproduces the two pinned shapes and passes the existing fixtures. |
+| Configure Ktor Client Core with an injected engine and run the test client against a synthetic loopback server. | One connection pool is available for a future shared client, while the current diagnostic app has no network path.                                              | Replace the engine or client inside the JVM module behind the two contract tests.                         |
+| Use generated palettes for a single scrollable diagnostic screen and a synthetic request counter.               | The screen and local fixture exercise the same compile paths used by the performance harness without introducing product behavior.                              | Replace the diagnostic journeys and synthetic routes with frozen product journeys in their increments.    |
+
+At A0, Web calls for sending and verifying sign-in challenges, registration,
+sign-out, and completing and unlinking authentication factors lack published
+operations. The parity matrix records the six paths and the affected rows.
 
 ## Remaining Owner decisions
 

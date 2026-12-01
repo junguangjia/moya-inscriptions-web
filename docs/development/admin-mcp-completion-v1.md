@@ -145,6 +145,18 @@ with O2 and O3, and one about the issuer host with O4.
 | Public policy pages                                                                                    | Current text until P1                                                                                                                                           | Wording as merged in P1, confirmed by the Owner on 2026-11-03 and live with the first batch before any AI credential is placed, with the AI vendor sentence the Owner approved on 2026-11-06 | Exact wording as merged in P1, with the AI vendor sentence the Owner approved on 2026-11-06; no sentence offering review by an administrator                       |
 | Public site, registration, access mode                                                                 | Unchanged                                                                                                                                                       | Unchanged, except that the first batch raises the registration agreement version and notifies existing users                                                                                 | No release changes the access mode                                                                                                                                 |
 
+Note on the row "Reversible op on more than 100 targets or by selector": the
+four timeline writes (`community.create-timeline-entry`,
+`community.update-timeline-entry`, `community.reorder-timeline`,
+`community.set-timeline-post`) run only as plain admin_execute calls of up to
+100 targets, and a longer list is split by the caller; admin_preview refuses
+them. The
+[2026-11-06 amendment](../governance/amendments/2026-11-06-home-timeline-admin-mcp.md)
+traces a timeline write by `requestKeyFor(requestId, index, connection id)`, and
+a run would key each target by its own id instead. This exception is to be
+confirmed by the Owner in the task-B amendment (pending); the row itself is
+unchanged.
+
 # Technical design
 
 Basis: read-only review of source snapshot 91c56311 and pinned dependencies
@@ -1666,7 +1678,11 @@ Batch outcomes are grouped by state,
 object per target.
 
 Over 100 targets answers USE_PREVIEW. This is routing, not a limit: the run
-engine has no quantity cap for reversible ops.
+engine has no quantity cap for reversible ops. The exception is the four
+timeline writes, which run only as plain admin_execute calls of up to 100
+targets (a longer list is split), because the 2026-11-06 amendment traces them
+by `requestKeyFor(requestId, index, connection id)`. This exception is to be
+confirmed by the Owner in the task-B amendment (pending).
 
 Every save echoes id, catalogId, title, revision, fingerprint, changedFields and
 removedItems, and says no re-read is needed unless warnings are present. The

@@ -484,6 +484,9 @@ jobs:
     if: needs.classify_e2e.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      ANDROID_SOURCE_SHA:
+        ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -494,6 +497,9 @@ jobs:
         run: |
           test -x "$JAVA_HOME_21_X64/bin/java"
           export JAVA_HOME="$JAVA_HOME_21_X64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir -p "$ANDROID_USER_HOME"
+          printf 'ANDROID_USER_HOME=%s\n' "$ANDROID_USER_HOME" >> "$GITHUB_ENV"
           android_cli="$ANDROID_HOME/cmdline-tools/latest/bin/android"
           if test -x "$android_cli"; then
             "$android_cli" --no-metrics --sdk="$ANDROID_HOME" sdk install 'platforms/android-37.2' 'build-tools/37.0.0' platform-tools
