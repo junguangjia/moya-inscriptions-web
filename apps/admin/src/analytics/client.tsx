@@ -20,9 +20,12 @@ import styles from "./analytics.module.css";
 export const AnalyticsClient = ({
   mode,
   workspacePath,
+  excludeDevice,
 }: {
   readonly mode: "open" | "board" | "ips" | "status";
   readonly workspacePath?: string | null;
+  /** True only for the Owner: a reviewer's device is never excluded (Issue #441). */
+  readonly excludeDevice: boolean;
 }) => {
   const isEntry = mode === "open" || mode === "board";
   const [ips, setIps] = useState<AnalyticsIpObservations | null>(null);
@@ -41,16 +44,18 @@ export const AnalyticsClient = ({
   useEffect(() => {
     const controller = new AbortController();
     void (
-      isEntry
-        ? prepareOwnerAnalyticsEntry(controller.signal)
-        : excludeOwnerAnalyticsDevice(controller.signal)
+      !excludeDevice
+        ? Promise.resolve(false)
+        : isEntry
+          ? prepareOwnerAnalyticsEntry(controller.signal)
+          : excludeOwnerAnalyticsDevice(controller.signal)
     ).then(() => {
       // Finish the bounded exclusion attempts before crossing documents.
       if (!controller.signal.aborted && isEntry && workspacePath)
         window.location.replace(workspacePath);
     });
     return () => controller.abort();
-  }, [isEntry, workspacePath]);
+  }, [excludeDevice, isEntry, workspacePath]);
   useEffect(() => {
     if (isEntry) return;
     const controller = new AbortController();
@@ -85,7 +90,9 @@ export const AnalyticsClient = ({
           <h1>{title}</h1>
           <p>
             {mode === "ips"
-              ? "最近7天最新50批访问的可信来源IP，仅限管理员。"
+              ? excludeDevice
+                ? "最近7天最新50批访问的可信来源IP，仅限管理员。"
+                : "最近7天最新50批访问的可信来源IP，仅限管理员和审核员。"
               : mode === "status"
                 ? "查看采集、同步、排除规则和数据保留状态。"
                 : "完整的网站分析、筛选和访问详情。"}

@@ -9,9 +9,13 @@ import type {
 } from "@moya/contracts";
 import type { ArticlePendingPreview } from "./api";
 import { articleLineHeight, lightTheme } from "@moya/ui";
+import { useReadOnly } from "../workspace/read-only";
 import styles from "./community.module.css";
 
-/** Never render managed public DTO URLs: pending bytes use the Owner-only relay. */
+/**
+ * Never render managed public DTO URLs: pending bytes go through the operator media
+ * relay (the Owner and read-only reviewers; see requireViewer in endpoints.ts).
+ */
 export const articleSubmissionMediaSrc = (
   candidate: ArticlePendingPreview,
   refId: string,
@@ -181,6 +185,8 @@ export const ArticleSubmissionPreview = ({
   readonly candidate: ArticlePendingPreview;
   readonly onAvailabilityChange?: (ready: boolean) => void;
 }) => {
+  // A reviewer cannot approve or reject, so the hint below names neither.
+  const readOnly = useReadOnly();
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(() => new Set());
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
   // The shared preview schema requires exactly the used document/cover refs.
@@ -386,7 +392,9 @@ export const ArticleSubmissionPreview = ({
       {sequence(candidate.document.blocks)}
       {!available && required.length > 0 ? (
         <p role="status">
-          图片尚未全部可见，暂不能通过。可刷新详情或拒绝本次提交。
+          {readOnly
+            ? "图片尚未全部可见。可刷新详情。"
+            : "图片尚未全部可见，暂不能通过。可刷新详情或拒绝本次提交。"}
         </p>
       ) : null}
     </section>

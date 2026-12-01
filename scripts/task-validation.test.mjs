@@ -315,6 +315,16 @@ describe("task routing follows the complete changed-path set", () => {
       ],
       {},
     ],
+    [
+      [
+        "scripts/curation/app.py",
+        "scripts/curation/model/requirements.lock",
+        "scripts/curation/templates/group.xml",
+        "scripts/curation.test.mjs",
+        "docs/curation/README.md",
+      ],
+      {},
+    ],
     [["turbo.json"], { web: true, cms: true, scope: "smoke" }],
     [["scripts/confidentiality-scan.mjs"], { web: true, scope: "smoke" }],
     [

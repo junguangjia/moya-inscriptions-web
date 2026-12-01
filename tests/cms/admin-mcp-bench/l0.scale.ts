@@ -133,7 +133,11 @@ const STATEMENTS = {
   aggregate: 10,
   // The hooks, the receipt and the echo. A publish costs about the same per target.
   single_write: 51,
-  batch_write_30: 1_425,
+  // catalog-relations-storage-v1 (#438): +27, one array-replace DELETE per
+  // published target (C3 publishes 27 of its 30) for the new private
+  // `evidence` array, as every other array of the record already has. No read
+  // was added.
+  batch_write_30: 1_452,
   // The Admin's door and audit row, and the Backend's own transaction beside them.
   m1_count: 10,
   u1_find: 10,

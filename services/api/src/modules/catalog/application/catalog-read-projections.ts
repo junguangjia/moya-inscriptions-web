@@ -82,6 +82,8 @@ export interface CatalogListItemProjection {
 export interface CatalogContributorProjection {
   readonly name: string;
   readonly role: CatalogContributorRole;
+  /** 传: shown before the name; absent for a plain credit. */
+  readonly attribution?: "traditional";
 }
 
 export interface CatalogSourceCitationProjection {

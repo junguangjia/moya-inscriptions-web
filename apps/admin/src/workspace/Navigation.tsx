@@ -67,7 +67,10 @@ export const WorkspaceNavigation = ({
     void excludeOwnerAnalyticsDevice(controller.signal);
     return () => controller.abort();
   }, [user?.collection, user?.role]);
-  if (user?.collection !== "users" || user.role !== "owner") return null;
+  // A reviewer gets the same navigation without the Owner-only pages (Issue #441).
+  const reviewer = user?.collection === "users" && user.role === "reviewer";
+  if (user?.collection !== "users" || (user.role !== "owner" && !reviewer))
+    return null;
   const closeOnMobile = () => {
     if (window.matchMedia("(max-width: 1024px)").matches) setNavOpen(false);
   };
@@ -109,6 +112,7 @@ export const WorkspaceNavigation = ({
                     workspace,
                     developmentAgentsEnabled,
                     agentConnectionsEnabled,
+                    reviewer,
                   )[0] ?? workspace.pages[0]
                 ).href
               }
@@ -176,15 +180,19 @@ export const WorkspaceTabs = ({
   useEffect(() => {
     activeLink.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [pathname, params]);
-  if (user?.collection !== "users" || user.role !== "owner") return null;
+  const reviewer = user?.collection === "users" && user.role === "reviewer";
+  if (user?.collection !== "users" || (user.role !== "owner" && !reviewer))
+    return null;
   // Here because this is the one slot on every page, the dashboard included,
-  // and the importMap needs no entry for it.
-  const notice = agentConnectionsEnabled ? <NewConnectionNotice /> : null;
+  // and the importMap needs no entry for it. AI connections are the Owner's.
+  const notice =
+    agentConnectionsEnabled && !reviewer ? <NewConnectionNotice /> : null;
   if (!current || current.workspace.id === "home") return notice;
   const pages = workspacePages(
     current.workspace,
     developmentAgentsEnabled,
     agentConnectionsEnabled,
+    reviewer,
   );
   return (
     <>

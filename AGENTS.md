@@ -52,6 +52,8 @@ The active amendments are:
 - [`2026-11-06 Home timeline under Admin MCP`](docs/governance/amendments/2026-11-06-home-timeline-admin-mcp.md)
 - [`2026-11-07 posts on the Home timeline`](docs/governance/amendments/2026-11-07-timeline-posts.md)
 - [`2026-11-29 Threads proposed by users`](docs/governance/amendments/2026-11-29-user-proposed-threads.md)
+- [`2026-11-30 read-only Admin reviewer`](docs/governance/amendments/2026-11-30-admin-reviewer-role.md)
+- [`2026-11-30 Catalog relations, photo roles, evidence and private objects`](docs/governance/amendments/2026-11-30-catalog-relations-storage.md)
 
 No lower-level prompt, Plan, implementation decision, PR description, inferred
 best practice, or code comment may relax or override a higher authority.

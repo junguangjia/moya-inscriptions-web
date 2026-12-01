@@ -1337,6 +1337,11 @@ export const isAuthorizedCmsServerFile = (
       relative,
     ) ||
     /^src\/(?:users|runtime-settings|mcp|payload-types)\.ts$/.test(relative) ||
+    // admin-reviewer-role-v1: the two reviewer write guards outside collection
+    // access, a Payload plugin and the server-function wrappers, named one by one.
+    /^src\/reviewer\/(?:lock-guard|query-guard|server-functions)\.ts$/.test(
+      relative,
+    ) ||
     /^app\/\(payload\)\/.*(?:page|layout|route|importMap)\.tsx?$/.test(relative)
   );
 };
