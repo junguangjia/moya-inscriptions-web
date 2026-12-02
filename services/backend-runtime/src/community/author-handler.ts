@@ -12,6 +12,7 @@ import {
 import {
   authorListQuerySchema,
   discoveryQuerySchema,
+  discoverQueueRequestSchema,
   contentIdentitySchema,
   discussionTargetSchema,
   commentLikeUpdateSchema,
@@ -196,6 +197,20 @@ export const handleAuthorRequest = async (
       if (url.search) throw new InvalidInput();
       return readJsonBody(request, 100000);
     };
+    if (method === "POST" && path.join("/") === "discover/queue") {
+      const input = parsed(discoverQueueRequestSchema, await body());
+      reply(await service.queuePage(viewer, input));
+      return;
+    }
+    if (
+      method === "GET" &&
+      path.join("/") === "discover/interests" &&
+      service.discovery
+    ) {
+      if (url.search) throw new InvalidInput();
+      reply(await service.discovery.interestOptions(viewer));
+      return;
+    }
     if (method === "GET" && path.join("/") === "discover") {
       const raw = collectTransportQuery(url.searchParams),
         keys = ["kind", "pageSize", "filters", "sequence", "after", "search"];

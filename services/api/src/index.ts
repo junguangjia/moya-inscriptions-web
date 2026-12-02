@@ -35,13 +35,11 @@ export {
 export {
   CommunityInputError,
   CommunityConflictError,
-  ExecutionFenceLostError,
   CommunityIdempotencyConflictError,
   CommunityNamedConflictError,
   CommunityNotFoundError,
   CommunityReadTimedOutError,
   isCommunityConflictError,
-  isExecutionFenceLostError,
   isCommunityIdempotencyConflictError,
   isCommunityNamedConflictError,
   isCommunityInputError,
@@ -134,7 +132,6 @@ export type {
   CommentInsert,
   CommentPageQuery,
   CommandReceipt,
-  ExecutionFence,
   CommunityCommentPort,
   ModeratedSubject,
   ModerationEvent,
@@ -203,6 +200,7 @@ export type {
   DiscoveryCardMediaRecord,
   DiscoveryCardRecord,
   DiscoveryPageRecord,
+  DiscoverQueuePageRecord,
   TimelineRecord,
 } from "./modules/community/application/ports/community-discovery-port.js";
 export type { CommunityContentOperatorPort } from "./modules/community/application/ports/community-content-operator-port.js";
@@ -351,25 +349,6 @@ export type {
 export type { PublishingOperatorServiceOptions } from "./modules/community/application/services/publishing-operator-service.js";
 
 export { CommunityContentOperatorService } from "./modules/community/application/services/community-content-operator-service.js";
-
-export {
-  AgentAdministrationService,
-  AgentForbiddenError,
-  isAgentForbiddenError,
-  targetRequestId,
-} from "./modules/community/application/services/agent-administration-service.js";
-export type { AgentAdministrationServiceOptions } from "./modules/community/application/services/agent-administration-service.js";
-export {
-  AgentManifestError,
-  isAgentManifestError,
-} from "./modules/community/application/ports/agent-administration-port.js";
-export type {
-  AgentAdministrationPort,
-  AgentFeaturedState,
-  AgentManifestQuery,
-  AgentManifestSelection,
-  AgentOperationDraft,
-} from "./modules/community/application/ports/agent-administration-port.js";
 
 // messaging-notification-foundation-v1
 export type {

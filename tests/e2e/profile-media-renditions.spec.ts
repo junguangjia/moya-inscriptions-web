@@ -1,3 +1,4 @@
+import { fixtureQueuePage } from "./support/discover-queue";
 import { createHash } from "node:crypto";
 
 import { devices, expect, test } from "@playwright/test";
@@ -303,6 +304,10 @@ async function fixture(page: Page, options: Options) {
     if (shown) return route.fulfill({ json: profile(shown) });
     if (/^\/api\/community\/authors\/[^/]+\/followers$/u.test(path))
       return route.fulfill({ json: people });
+    if (path === "/api/community/discover/queue")
+      return route.fulfill({
+        json: fixtureQueuePage(discover.items, route.request().postDataJSON()),
+      });
     if (path === "/api/community/discover")
       return route.fulfill({ json: discover });
     for (const work of Object.values(works))

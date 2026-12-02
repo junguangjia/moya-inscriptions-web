@@ -303,9 +303,9 @@ beforeAll(async () => {
   ownerToken = ((await login.json()) as { token: string }).token;
 
   await makeKey("ai", aiOperator, { toolProfile: "full" });
-  await makeKey("automation", automation, {
-    "payload-mcp-tool": { editorialQuery: true, editorialSaveDraft: true },
-  });
+  // The plugin path holds admin_whoami alone since the 2026-11-29 amendment, so an
+  // automation key needs no tick; a write there is the guard unit tests' to drive.
+  await makeKey("automation", automation);
 
   server = await serveRoutes(config);
   endpoint = server.endpoint;
@@ -326,11 +326,8 @@ afterAll(async () => {
 
 describe("the pause", () => {
   it("leaves only admin_whoami for every key from the next request, and comes back", async () => {
-    expect(await listed("automation")).toEqual([
-      "admin_whoami",
-      "editorial_query",
-      "editorial_save_draft",
-    ]);
+    expect(await listed("ai")).not.toEqual(["admin_whoami"]);
+    expect(await listed("automation")).toEqual(["admin_whoami"]);
     expect((await saveControl({ pause: true })).status).toBe(200);
 
     expect(await listed("ai")).toEqual(["admin_whoami"]);
@@ -350,11 +347,7 @@ describe("the pause", () => {
     });
 
     expect((await saveControl({ pause: false })).status).toBe(200);
-    expect(await listed("automation")).toEqual([
-      "admin_whoami",
-      "editorial_query",
-      "editorial_save_draft",
-    ]);
+    expect(await listed("ai")).not.toEqual(["admin_whoami"]);
     expect(replyOf(await callTool("ai", "admin_whoami"))).toMatchObject({
       data: { paused: false },
     });
@@ -368,7 +361,9 @@ describe("the pause", () => {
       authorization: `Bearer ${secrets.automation}`,
     });
     try {
-      expect((await keyed.listTools()).tools).toHaveLength(3);
+      const unpaused = (await ai.listTools()).tools.length;
+      expect(unpaused).toBeGreaterThan(1);
+      expect((await keyed.listTools()).tools).toHaveLength(1);
       await saveControl({ pause: true });
       expect((await ai.listTools()).tools.map(({ name }) => name)).toEqual([
         "admin_whoami",
@@ -377,25 +372,12 @@ describe("the pause", () => {
         "admin_whoami",
       ]);
       await saveControl({ pause: false });
-      expect((await keyed.listTools()).tools).toHaveLength(3);
+      expect((await ai.listTools()).tools).toHaveLength(unpaused);
+      expect((await keyed.listTools()).tools).toHaveLength(1);
     } finally {
       await ai.close();
       await keyed.close();
     }
-  });
-
-  it("refuses editorial_* over the wire while paused, and it runs again after", async () => {
-    await saveControl({ pause: true });
-    const refused = await callTool("automation", "editorial_query", {});
-    expect(
-      refused.error !== undefined || refused.result?.isError === true,
-    ).toBe(true);
-    expect(JSON.stringify(refused)).not.toContain("docs");
-
-    await saveControl({ pause: false });
-    const answer = await callTool("automation", "editorial_query", {});
-    expect(answer.result?.isError).toBeFalsy();
-    expect(replyOf(answer)).toHaveProperty("docs");
   });
 
   it("refuses a tool at the guard for a request no door has read control for", async () => {
@@ -404,7 +386,7 @@ describe("the pause", () => {
     // Nothing read control on this request, so the guard's read is the first one.
     await saveControl({ pause: true });
     const answer = await withGuard({
-      name: "editorial_save_draft",
+      name: "synthetic_write",
       description: "",
       parameters: {},
       handler: () => {
@@ -429,7 +411,7 @@ describe("the pause", () => {
     await saveControl({ pause: true });
     expect((await readMcpControl(payload)).pause).toBe(true);
     const answer = await withGuard({
-      name: "editorial_save_draft",
+      name: "synthetic_write",
       description: "",
       parameters: {},
       handler: () => {
@@ -887,32 +869,6 @@ describe("the audit ledger", () => {
     expect(JSON.stringify(row)).not.toContain("synthetic-canary-value");
   });
 
-  it("records a plugin save with no id as a start and a finish with one callId, the created target on the finish and no content", async () => {
-    const before = (await auditRowsForKey("automation")).length;
-    const content = catalogDraft("write");
-    const answer = await callTool("automation", "editorial_save_draft", {
-      idempotencyKey: `control-${randomUUID()}`,
-      content,
-    });
-    const created = replyOf(answer).id;
-    expect(created).toBeDefined();
-    const rows = (await auditRowsForKey("automation")).slice(before);
-    expect(rows.map(({ phase }) => phase)).toEqual(["start", "finish"]);
-    expect(rows[1]?.call_id).toBe(rows[0]?.call_id);
-    expect(rows[0]).toMatchObject({
-      class: "write",
-      ok: null,
-      target_id: null,
-    });
-    expect(rows[1]).toMatchObject({
-      ok: true,
-      code: "OK",
-      target_type: "catalogs",
-      target_id: String(created),
-    });
-    expect(JSON.stringify(rows)).not.toContain(content.catalogId);
-  });
-
   it("keeps the start row when the business transaction rolls back", async () => {
     const callCode = `ROLLED_BACK_${run.replaceAll("-", "_").toUpperCase()}`;
     const req = await createLocalReq({}, payload);
@@ -920,7 +876,7 @@ describe("the audit ledger", () => {
     if (tx === null || tx === undefined) throw new Error("NO_TRANSACTION");
     req.transactionID = tx;
     const answer = await withGuard({
-      name: "editorial_save_draft",
+      name: "synthetic_write",
       description: "",
       parameters: {},
       handler: () => ({
@@ -940,7 +896,7 @@ describe("the audit ledger", () => {
     expect(rows.map(({ phase }) => phase)).toEqual(["start", "finish"]);
   });
 
-  it("refuses a native read and a plugin write when the audit write fails", async () => {
+  it("refuses a read on either path when the audit write fails", async () => {
     await withFailingAudit(
       `NEW.key_id IN (${keyIds.ai}, ${keyIds.automation})`,
       async () => {
@@ -953,21 +909,10 @@ describe("the audit ledger", () => {
         });
         expect(JSON.stringify(read)).not.toContain("expiresAt");
 
-        const content = catalogDraft("refused");
-        const write = replyOf(
-          await callTool("automation", "editorial_save_draft", {
-            idempotencyKey: `control-${randomUUID()}`,
-            content,
-          }),
-        );
-        expect(write).toMatchObject({ ok: false, code: "AUDIT_UNAVAILABLE" });
-        const { totalDocs } = await payload.find({
-          collection: "catalogs",
-          overrideAccess: true,
-          draft: true,
-          where: { catalogId: { equals: content.catalogId } },
-        });
-        expect(totalDocs).toBe(0);
+        // admin_whoami is the one tool on the plugin path, and a read there that
+        // could not be recorded delivers nothing either.
+        const plugin = replyOf(await callTool("automation", "admin_whoami"));
+        expect(plugin).toMatchObject({ ok: false, code: "AUDIT_UNAVAILABLE" });
       },
     );
     expect(replyOf(await callTool("ai", "admin_whoami")).ok).toBe(true);

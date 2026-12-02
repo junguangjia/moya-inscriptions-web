@@ -31,7 +31,13 @@ const mocks = vi.hoisted(() => {
       readActiveScrollTop: () => 0,
       restoreActiveScrollTop: vi.fn(),
     },
-    client: { discovery: vi.fn(), card: vi.fn(), filters: vi.fn() },
+    client: {
+      queuePage: vi.fn(),
+      discoverInterests: vi.fn(),
+      discovery: vi.fn(),
+      card: vi.fn(),
+      filters: vi.fn(),
+    },
     returnView: undefined as unknown,
   };
 });
@@ -105,6 +111,9 @@ vi.mock("../home/catalog-masonry", () => ({
 }));
 
 import { DiscoveryFeed } from "./discovery-feed";
+import { DiscoverRecommendationSettings } from "../settings/discover-recommendations";
+import { readDiscoverPreferences } from "../product-shell/preferences";
+import { readAnalyticsContext } from "../analytics/client";
 
 import type { ContentCard, DiscoveryPage } from "@moya/contracts";
 import type { Root } from "react-dom/client";
@@ -113,6 +122,11 @@ import type { Root } from "react-dom/client";
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+const makeFixtureResumeToken = () =>
+  btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/u, "");
 const card = (n: number): ContentCard => ({
   aliases: [],
   target: { type: "work", id: `work-${String(n).padStart(32, "0")}` },
@@ -173,6 +187,22 @@ beforeEach(() => {
   mocks.shell.feedLayout = "single";
   mocks.shell.platform = "phone";
   mocks.returnView = undefined;
+  localStorage.clear();
+  mocks.client.queuePage.mockReset();
+  mocks.client.discoverInterests.mockResolvedValue({ options: [] });
+  mocks.client.queuePage.mockImplementation(
+    async (q: { queue?: string; after: number }) => {
+      const reply: DiscoveryPage = await mocks.client.discovery(q);
+      return {
+        queue: reply.sequence,
+        ...(q.queue ? {} : { token: makeFixtureResumeToken() }),
+        rankingVersion: "d1:open",
+        items: reply.items,
+        ordinals: reply.items.map((_, i) => q.after + i + 1),
+        hasMore: reply.hasMore,
+      };
+    },
+  );
   mocks.client.discovery.mockReset();
   mocks.client.card.mockReset();
   mocks.client.filters.mockReset();
@@ -381,5 +411,198 @@ describe("Inscription discovery tab", () => {
         search: "",
       }),
     );
+  });
+});
+
+describe("Discover interests in the live list", () => {
+  const choices = {
+    options: [
+      { dimension: "category", value: "inscription", label: "碑刻", count: 9 },
+      { dimension: "script", value: "楷书", label: "楷书", count: 6 },
+      { dimension: "script", value: "隶书", label: "隶书", count: 4 },
+      { dimension: "era", value: "唐", label: "唐", count: 3 },
+    ],
+  };
+  const named = (text: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (node) => node.textContent === text,
+    )!;
+  const show = async () => {
+    mocks.client.discoverInterests.mockResolvedValue(choices);
+    mocks.client.discovery.mockResolvedValue({
+      ...page(1, true),
+      items: Array.from({ length: 12 }, (_, i) => card(i + 1)),
+    });
+    await act(async () =>
+      root.render(
+        <>
+          <DiscoveryFeed active kind="all" />
+          <DiscoverRecommendationSettings viewer={null} />
+        </>,
+      ),
+    );
+    await flush();
+  };
+  it("saves after card six, applies choices on the next request and omits them once switched off", async () => {
+    await show();
+    const nodes = container.querySelectorAll(
+      "[data-card],.discover-interest-card",
+    );
+    expect(nodes[6]?.getAttribute("aria-label")).toBe("兴趣方向");
+    const form = container.querySelector(".discover-interest-card")!;
+    expect(form.querySelector("a")?.getAttribute("href")).toBe(
+      "/policies/privacy",
+    );
+    expect(named("完成").disabled).toBe(true);
+    await act(async () => named("唐").click());
+    await act(async () => named("完成").click());
+    expect(container.querySelector(".discover-interest-card")).toBeNull();
+    await act(async () => button()!.click());
+    await flush();
+    expect(mocks.client.queuePage.mock.calls.at(-1)?.[0].interests).toEqual({
+      era: ["唐"],
+    });
+    await act(async () =>
+      container.querySelector<HTMLInputElement>("[role=switch]")!.click(),
+    );
+    await act(async () => button()!.click());
+    await flush();
+    const request = mocks.client.queuePage.mock.calls.at(-1)?.[0];
+    expect(request.personalization).toBe("off");
+    expect(request).not.toHaveProperty("interests");
+    expect(readDiscoverPreferences().interests).toEqual({ era: ["唐"] });
+    const analytics = readAnalyticsContext(
+      container.querySelector("[data-card]")!,
+    );
+    expect(analytics.rankingVersion).toBe("d1:open");
+    for (const key of ["token", "passed", "interests"])
+      expect(analytics).not.toHaveProperty(key);
+  });
+  it("dismisses the card and keeps the Settings editor available", async () => {
+    await show();
+    await act(async () => named("跳过").click());
+    expect(container.querySelector(".discover-interest-card")).toBeNull();
+    await act(async () => named("兴趣方向").click());
+    await flush();
+    await act(async () => named("楷书").click());
+    await act(async () => named("完成").click());
+    await act(async () => named("兴趣方向").click());
+    await flush();
+    await act(async () => named("清空").click());
+    expect(readDiscoverPreferences()).toMatchObject({
+      dismissed: true,
+      interests: {},
+    });
+  });
+});
+
+describe("Discover end confirmations in the mounted feed", () => {
+  it("confirms exactly once after the final visible card and starts a round only on the end button", async () => {
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    const geometry = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.hasAttribute("data-card")
+          ? {
+              top: 0,
+              left: 0,
+              width: 80,
+              height: 80,
+              bottom: 80,
+              right: 80,
+              x: 0,
+              y: 0,
+              toJSON: () => ({}),
+            }
+          : rect.call(this);
+      });
+    const queue = "f0de661e-3527-4c37-8d46-af96c5e5cf74";
+    mocks.client.queuePage.mockImplementation(async (q) => ({
+      queue,
+      ...(q.queue ? {} : { token: makeFixtureResumeToken() }),
+      items: q.queue ? [] : [card(1)],
+      ordinals: q.queue ? [] : [1],
+      hasMore: false,
+      rankingVersion: "d1:open",
+    }));
+    try {
+      await act(async () => root.render(<DiscoveryFeed active kind="all" />));
+      await flush();
+      await flush();
+      const calls = () =>
+        mocks.client.queuePage.mock.calls.map(([q]) => ({
+          creation: !q.queue,
+          after: q.after,
+        }));
+      expect(calls()).toEqual([
+        { creation: true, after: 0 },
+        { creation: false, after: 1 },
+      ]);
+      const end = [
+        ...container.querySelectorAll<HTMLButtonElement>("button"),
+      ].find((b) => b.textContent === "再看一轮");
+      expect(end).toBeDefined();
+      expect(container.textContent).toContain("已看完全部内容");
+      await flush();
+      expect(calls()).toHaveLength(2);
+      await act(async () => end!.click());
+      await flush();
+      expect(calls().filter((c) => c.creation)).toHaveLength(2);
+    } finally {
+      geometry.mockRestore();
+    }
+  });
+  it("waits for unpassed cards when an ordinary load finds the remaining candidates withdrawn", async () => {
+    const queue = "f0de661e-3527-4c37-8d46-af96c5e5cf74";
+    mocks.client.queuePage.mockImplementation(async (q) => ({
+      queue,
+      ...(q.queue ? {} : { token: makeFixtureResumeToken() }),
+      items: q.queue ? [] : [card(1)],
+      ordinals: q.queue ? [] : [1],
+      hasMore: !q.queue,
+      rankingVersion: "d1:open",
+    }));
+    await act(async () => root.render(<DiscoveryFeed active kind="all" />));
+    await flush();
+    await act(async () => button()!.click());
+    await flush();
+    expect(mocks.client.queuePage).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain("已看完全部内容");
+    const element = container.querySelector<HTMLElement>("[data-card]")!;
+    element.getBoundingClientRect = () => ({
+      top: 0,
+      left: 0,
+      width: 60,
+      height: 60,
+      bottom: 60,
+      right: 60,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    await act(async () =>
+      root.render(<DiscoveryFeed active={false} kind="all" />),
+    );
+    await act(async () => root.render(<DiscoveryFeed active kind="all" />));
+    await flush();
+    await flush();
+    expect(mocks.client.queuePage).toHaveBeenCalledTimes(3);
+    expect(container.textContent).toContain("已看完全部内容");
+  });
+  it("shows the initial empty message without starting another round", async () => {
+    mocks.client.queuePage.mockResolvedValue({
+      queue: "f0de661e-3527-4c37-8d46-af96c5e5cf74",
+      token: makeFixtureResumeToken(),
+      items: [],
+      ordinals: [],
+      hasMore: false,
+      rankingVersion: "d1:open",
+    });
+    await act(async () => root.render(<DiscoveryFeed active kind="all" />));
+    await flush();
+    await flush();
+    expect(mocks.client.queuePage).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("没有符合条件的内容");
+    expect(container.textContent).not.toContain("再看一轮");
   });
 });

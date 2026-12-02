@@ -43,14 +43,11 @@ key。
   service 与 explicit Public mapper。
 - `services/catalog-postgres`：private PostgreSQL adapter、queries、migration
   runner 与 required-ledger/readiness validation。
-- `services/catalog-importer`：private controlled importer；执行 strict
-  CSV 与 bounded XLSX parsing、canonical
-  convergence、diagnostics、dry-run、hash-bound approval 和 transactional
-  apply。
 - `services/public-api`：Public OpenAPI contract 与 deterministic
   generator；不启动 HTTP listener。
 - `packages/contracts`：Public DTO/query/error/ID/runtime
-  schema 的唯一来源，并隔离 server-only Catalog Import contracts。
+  schema 的唯一来源，并在 `internal/*` 隔离 server-only
+  editorial、community-operator 与 Admin MCP contracts。
 - `packages/image`：backend-only `StorageUrlResolver`
   implementations；不拥有 provider credential、upload 或 transport policy。
 - `packages/ui`、`packages/design-tokens`：共享 semantic
@@ -108,8 +105,7 @@ canonical Formal root query/history journey.
 
 Development may combine truthful runtime records with explicit synthetic QA
 records. Their identities and media origins remain distinct. QA values never
-enter PostgreSQL, Public API, Contracts, importer, workbook, or Production
-runtime data.
+enter PostgreSQL, Public API, Contracts, or Production runtime data.
 
 - `/dev/t02p` and `/dev/t02p/qa` are Development-only React acceptance surfaces;
   Production returns 404. `/dev/community` (Development sign-in) and
@@ -177,8 +173,8 @@ Zod
 ```
 
 PostgreSQL persistence, read projection, explicit Public mapping, API
-population, `catalog-import/v2`, and the bounded T09-F1 React Detail
-presentation of every Content V1 field (PR #89) are implemented.
+population, and the bounded T09-F1 React Detail presentation of every Content V1
+field (PR #89) are implemented.
 
 ## Media boundary
 
@@ -229,21 +225,12 @@ Production major) and 18. CI runs 16.15; its 18.4 steps are paused behind
 `CI_POSTGRES_18` in `.github/workflows/ci.yml` since 2026-11-05. Local Compose
 uses 18.4.
 
-The controlled write path is:
-
-```text
-Owner XLSX or strict CSV
-  → versioned parse
-  → canonical envelope and hash
-  → validation and duplicate/diff dry-run
-  → hash-bound approval
-  → one PostgreSQL transaction
-  → operation audit
-```
-
-`catalog-import/v1` remains compatible. `catalog-import/v2` adds Content V1
-fields, ordered contributors, curated citations, citation scopes, and explicit
-`PRESERVE | REPLACE | CLEAR` collection semantics. Import is not publication.
+Catalog content is written only through Payload: the Admin, the editorial API
+(`/api/editorial/*`) and the Admin MCP. They share one validation contract
+(`@moya/contracts/internal/editorial`) and atomic stale-revision checks; saving
+a draft is not publication. The earlier CSV/XLSX `catalog-import` protocol and
+its importer were retired on 2026-11-29
+([amendment](governance/amendments/2026-11-29-catalog-import-retirement.md)).
 
 ## Production status and deployment authority
 

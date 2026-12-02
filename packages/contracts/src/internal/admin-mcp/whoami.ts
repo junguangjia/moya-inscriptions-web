@@ -12,10 +12,10 @@ export const ADMIN_MCP_DOOR_REFUSALS = [
 ] as const;
 
 /**
- * The work that goes through the companion, so a client with no local process cannot
- * do it (the record's section 20): bytes and a password never travel in a tool result.
- * Each is a Behavior Matrix row, and `download` is any other file to disk. Image views
- * and every other HTTP tool stay.
+ * The work no MCP tool does: bytes and a password never travel in a tool result. Files
+ * go through the local organization and its upload command (amendment 2026-11-29,
+ * Issue #429), and the rest through the existing CLIs. Each is a Behavior Matrix row,
+ * and `download` is any other file to disk. Image views and every HTTP tool stay.
  */
 export const ADMIN_MCP_BYTE_WORK = [
   "upload",
@@ -45,7 +45,10 @@ export const adminWhoamiDataSchema = z.strictObject({
     label: z.string().optional(),
     expiresAt: z.iso.datetime(),
     lastUsedAt: z.iso.datetime().optional(),
-    /** Present on ai_operator keys; automation keys keep their stored ticks. */
+    /**
+     * Present on ai_operator keys. An automation key has no profile: on the plugin
+     * path it reaches admin_whoami alone (amendment 2026-11-29).
+     */
     toolProfile: adminMcpToolProfileSchema.optional(),
     /** On a connection, the account that authorized it. An id, so never an email. */
     authorizedBy: z.number().int().positive().optional(),
@@ -55,7 +58,7 @@ export const adminWhoamiDataSchema = z.strictObject({
   /** Tools this key can call on this request, in listing order. */
   tools: z.array(z.string().min(1)),
   playbook: z.array(z.string().min(1)),
-  /** On a connection, which has no local process, so it never fails silently. */
+  /** On a connection: no byte channel exists, so it never fails silently. */
   byteChannel: z
     .strictObject({
       available: z.literal(false),

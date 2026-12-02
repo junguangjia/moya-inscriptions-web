@@ -18,7 +18,6 @@ import { consentRuntime } from "./runtime";
  *
  * Never a reason to refuse the change: a revoke that fails logs a category, and the
  * connection stays until someone disconnects it, as section 22 of the record says.
- * The Development read-only profile stays as #141 measured it, and has no such rule.
  */
 
 // Payload removes the password before the document hook can see it, so what this
@@ -67,7 +66,7 @@ export const stopConnections: CollectionAfterChangeHook = async ({
     return doc;
   try {
     const runtime = consentRuntime();
-    if (runtime?.preset === "operator")
+    if (runtime !== null)
       await revokeConnectionsOf(runtime, `payload-user-${String(account)}`);
   } catch {
     req.payload.logger.error({ category: "AGENT_CONNECTION_REVOKE_FAILED" });

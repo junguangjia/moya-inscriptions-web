@@ -26,12 +26,14 @@ import {
   ConnectionAuthority,
   ConsentError,
   authorizeConnection,
+  createResourceRuntime,
   decideConsent,
   describeConsent,
   mintConsentTicket,
   parseRegisteredClients,
   resolveConnection,
   revokeConnectionsOf,
+  verifyConnection,
 } from "admin/agent-connections";
 import {
   afterAll,
@@ -234,13 +236,11 @@ export const registerAgentOperatorFlowTests = (
     let server: AuthorizationServer;
     const failures: string[] = [];
     const resumes: string[] = [];
-    /** What the Admin holds. No operator consent provisions a machine principal. */
+    /**
+     * What the Admin holds. An operator consent provisions no machine principal,
+     * and since the 2026-11-29 amendment the runtime has no registry to reach.
+     */
     let admin: ConsentRuntime;
-    const noPrincipal = async (): Promise<never> => {
-      throw new Error(
-        "an operator consent must not touch the principal registry",
-      );
-    };
 
     const issuerKeys = {
       AGENT_AUTHORIZATION_COOKIE_KEY: randomBytes(32).toString("base64url"),
@@ -330,7 +330,6 @@ export const registerAgentOperatorFlowTests = (
         }),
         connections: control,
         preset: "operator",
-        principals: { findPrincipal: noPrincipal, writePrincipal: noPrincipal },
         authority: new ConnectionAuthority({ store: control as never }),
         issuer,
         resource: RESOURCE,
@@ -1735,6 +1734,61 @@ export const registerAgentOperatorFlowTests = (
         }
       });
 
+      // Carried over from the read-only flow cases this replaced (amendment
+      // 2026-11-29): the door's own admission rule, on the token a tool holds,
+      // against the real stores. Nothing is deleted and no clock is read.
+      it("admits the issued token at the door, refuses it after a disconnect, and admits only the fresh one after", async () => {
+        const door = createResourceRuntime({
+          NODE_ENV: "development",
+          AGENT_CONNECTIONS_ENABLED: "true",
+          AGENT_RESOURCE_DATABASE_URL: process.env.TEST_DATABASE_URL,
+          AGENT_AUTHORIZATION_ISSUER: issuer,
+          AGENT_AUTHORIZATION_RESOURCE: RESOURCE,
+          AGENT_AUTHORIZATION_CLIENTS: JSON.stringify(CLIENTS),
+          AGENT_AUTHORIZATION_ENVIRONMENT: "development",
+          AGENT_CONNECTION_WRAPPER_INDEX_KEY:
+            issuerKeys.AGENT_CONNECTION_WRAPPER_INDEX_KEY,
+          AGENT_CONNECTION_WRAPPER_SEAL_KEY:
+            issuerKeys.AGENT_CONNECTION_WRAPPER_SEAL_KEY,
+        } as unknown as NodeJS.ProcessEnv);
+        expect(door).not.toBeNull();
+        try {
+          const human = person();
+          const jar = newJar();
+          const first = await connect(CLAUDE, CLAUDE_CALLBACK, human, { jar });
+          const held = first.tokens.access_token ?? "";
+          expect(held).toMatch(/^artvenn_ct_/u);
+          const admitted = await verifyConnection(door!, held);
+          expect(admitted.connection.id).toBe(first.connectionId);
+          expect(admitted.consent.presetAtConsent).toBe("operator");
+
+          await disconnect(first.connectionId);
+          await expect(verifyConnection(door!, held)).rejects.toMatchObject({
+            code: "CONNECTION_REVOKED",
+          });
+
+          // A reconnect is a fresh consent, not a restoration.
+          const again = await begin(CLAUDE, CLAUDE_CALLBACK, { jar });
+          const { secret } = await approve(again.uid, human);
+          const back = await follow(jar, resumeUrl(again.uid, secret));
+          const tokens = await exchange(
+            again,
+            back.arrived?.searchParams.get("code") ?? "",
+          );
+          const fresh = tokens.access_token ?? "";
+          expect(fresh).not.toBe(held);
+          expect((await verifyConnection(door!, fresh)).connection.id).toBe(
+            first.connectionId,
+          );
+          // And the token from before the disconnect stays out.
+          await expect(verifyConnection(door!, held)).rejects.toMatchObject({
+            code: "CONNECTION_GENERATION_STALE",
+          });
+        } finally {
+          await door?.close();
+        }
+      });
+
       it("ends the first computer when the same person connects from a second", async () => {
         const human = person();
         const first = await connect(
@@ -2232,7 +2286,6 @@ export const registerAgentOperatorFlowTests = (
               capabilityScopes: consent!.capabilityScopes,
               protocolScopes: consent!.protocolScopes,
               preset: consent!.preset,
-              servedPreset: admin.preset,
               registered: admin.clients.get(consent!.oauthClientId),
               expiresAt: consent!.expiresAt,
               environment: admin.environment,
@@ -2368,17 +2421,34 @@ export const registerAgentOperatorFlowTests = (
         ).rejects.toMatchObject({ code: "CLIENT_NOT_REGISTERED" });
       });
 
-      it("will not decide a row of another preset or resource", async () => {
+      it("will not decide a row of a retired preset or another resource", async () => {
         const human = person();
-        const { uid } = await begin(CLAUDE, CLAUDE_CALLBACK);
-        const { ticket } = await arm(uid, human);
+        // A row under the retired read-only preset is only reachable past the
+        // provider, which writes operator, so the owner writes it here.
+        const retired = await begin(CLAUDE, CLAUDE_CALLBACK);
+        await pool.query(
+          "DELETE FROM community.agent_connection_consents WHERE interaction_uid=$1",
+          [retired.uid],
+        );
+        await pool.query(
+          `INSERT INTO community.agent_connection_consents
+           (interaction_uid, oauth_client_id, resource, capability_scopes,
+            protocol_scopes, preset, expires_at)
+         VALUES ($1,$2,$3,ARRAY['artvenn:read'],ARRAY['offline_access'],
+                 'read-only', CURRENT_TIMESTAMP + interval '5 min')`,
+          [retired.uid, CLAUDE, RESOURCE],
+        );
+        const armed = await arm(retired.uid, human);
         await expect(
-          decideConsent({ ...admin, preset: "read-only" }, human, {
-            interaction: uid,
-            ticket,
+          decideConsent(admin, human, {
+            interaction: retired.uid,
+            ticket: armed.ticket,
             decision: "approve",
           }),
         ).rejects.toMatchObject({ code: "PRESET_NOT_AVAILABLE" });
+        expect((await decisions.read(retired.uid))?.decision).toBeNull();
+        const { uid } = await begin(CLAUDE, CLAUDE_CALLBACK);
+        const { ticket } = await arm(uid, human);
         await expect(
           decideConsent(
             { ...admin, resource: "https://other.invalid/api/mcp" },

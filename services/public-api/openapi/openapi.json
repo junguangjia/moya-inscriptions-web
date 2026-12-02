@@ -20225,6 +20225,593 @@
         "required": ["discarded"],
         "type": "object"
       },
+      "DiscoverInterestOptions": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "options": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "count": {
+                  "maximum": 9007199254740991,
+                  "minimum": 3,
+                  "type": "integer"
+                },
+                "dimension": {
+                  "enum": ["category", "script", "era"],
+                  "type": "string"
+                },
+                "label": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "value": {
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": ["dimension", "value", "label", "count"],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["options"],
+        "type": "object"
+      },
+      "DiscoverQueuePage": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "hasMore": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "aliases": {
+                  "items": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "authorId": {
+                  "anyOf": [
+                    {
+                      "pattern": "^user-[0-9a-f]{32}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "excerpt": {
+                  "maxLength": 320,
+                  "type": "string"
+                },
+                "firstPublishedAt": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "gallery": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "feed": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "fit": {
+                                "const": "contain",
+                                "type": "string"
+                              }
+                            },
+                            "required": ["fit"],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "fit": {
+                                "const": "cover",
+                                "type": "string"
+                              },
+                              "y": {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              }
+                            },
+                            "required": ["fit", "y"],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "height": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "live": {
+                        "type": "boolean"
+                      },
+                      "placeholderColor": {
+                        "pattern": "^#[0-9a-f]{6}$",
+                        "type": "string"
+                      },
+                      "renditions": {
+                        "anyOf": [
+                          {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "contentType": {
+                                  "enum": ["image/webp", "image/jpeg"],
+                                  "type": "string"
+                                },
+                                "height": {
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 65535,
+                                  "type": "integer"
+                                },
+                                "src": {
+                                  "allOf": [
+                                    {
+                                      "format": "uri",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "width": {
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 65535,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "src",
+                                "width",
+                                "height",
+                                "contentType"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "contentType": {
+                                  "enum": ["image/webp", "image/jpeg"],
+                                  "type": "string"
+                                },
+                                "height": {
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 65535,
+                                  "type": "integer"
+                                },
+                                "src": {
+                                  "anyOf": [
+                                    {
+                                      "allOf": [
+                                        {
+                                          "format": "uri",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/\\\\?#@]+\\/[^\\s\\\\?#]*$",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|cover|display|viewer|full)\\/(base|[0-9a-f]{32})$",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "width": {
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 65535,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "src",
+                                "width",
+                                "height",
+                                "contentType"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          }
+                        ]
+                      },
+                      "src": {
+                        "type": "string"
+                      },
+                      "width": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      }
+                    },
+                    "required": ["id", "src", "width", "height"],
+                    "type": "object"
+                  },
+                  "maxItems": 10,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "kind": {
+                  "anyOf": [
+                    {
+                      "enum": ["inscription", "calligraphy"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "live": {
+                  "type": "boolean"
+                },
+                "media": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "feed": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "fit": {
+                                  "const": "contain",
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["fit"],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "fit": {
+                                  "const": "cover",
+                                  "type": "string"
+                                },
+                                "y": {
+                                  "maximum": 1,
+                                  "minimum": 0,
+                                  "type": "number"
+                                }
+                              },
+                              "required": ["fit", "y"],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "height": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "placeholderColor": {
+                          "pattern": "^#[0-9a-f]{6}$",
+                          "type": "string"
+                        },
+                        "renditions": {
+                          "anyOf": [
+                            {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "contentType": {
+                                    "enum": ["image/webp", "image/jpeg"],
+                                    "type": "string"
+                                  },
+                                  "height": {
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 65535,
+                                    "type": "integer"
+                                  },
+                                  "src": {
+                                    "allOf": [
+                                      {
+                                        "format": "uri",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "width": {
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 65535,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "src",
+                                  "width",
+                                  "height",
+                                  "contentType"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "contentType": {
+                                    "enum": ["image/webp", "image/jpeg"],
+                                    "type": "string"
+                                  },
+                                  "height": {
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 65535,
+                                    "type": "integer"
+                                  },
+                                  "src": {
+                                    "anyOf": [
+                                      {
+                                        "allOf": [
+                                          {
+                                            "format": "uri",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/\\\\?#@]+\\/[^\\s\\\\?#]*$",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|cover|display|viewer|full)\\/(base|[0-9a-f]{32})$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "width": {
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 65535,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "src",
+                                  "width",
+                                  "height",
+                                  "contentType"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            }
+                          ]
+                        },
+                        "src": {
+                          "type": "string"
+                        },
+                        "width": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["id", "src", "width", "height"],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "mediaCount": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                },
+                "province": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "target": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "pattern": "^\\S+$",
+                          "type": "string"
+                        },
+                        "type": {
+                          "const": "catalog",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["type", "id"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "pattern": "^work-[0-9a-f]{32}$",
+                          "type": "string"
+                        },
+                        "type": {
+                          "const": "work",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["type", "id"],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "title": {
+                  "maxLength": 500,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "aliases",
+                "target",
+                "title",
+                "kind",
+                "authorId",
+                "firstPublishedAt",
+                "media"
+              ],
+              "type": "object"
+            },
+            "maxItems": 24,
+            "type": "array"
+          },
+          "ordinals": {
+            "items": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            "maxItems": 24,
+            "type": "array"
+          },
+          "queue": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "rankingVersion": {
+            "enum": ["d1:open", "d1:tags"],
+            "type": "string"
+          },
+          "token": {
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "type": "string"
+          }
+        },
+        "required": ["queue", "items", "ordinals", "hasMore", "rankingVersion"],
+        "type": "object"
+      },
+      "DiscoverQueueRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "interests": {
+            "additionalProperties": false,
+            "properties": {
+              "category": {
+                "items": {
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              "era": {
+                "items": {
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              "script": {
+                "items": {
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "pageSize": {
+            "default": 12,
+            "maximum": 24,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "passed": {
+            "items": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "personalization": {
+            "const": "off",
+            "type": "string"
+          },
+          "queue": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": ["after", "passed", "pageSize"],
+        "type": "object"
+      },
       "DiscoveryPage": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -40644,6 +41231,166 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DiscoveryPage"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A valid session is required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unavailable or private subject"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Version or request identity conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Strict input validation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service unavailable; no success is claimed"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/community/discover/interests": {
+      "get": {
+        "description": "Eligible interest options for this viewer. Private, no-store.",
+        "operationId": "getDiscoverInterestOptions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverInterestOptions"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A valid session is required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unavailable or private subject"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Version or request identity conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Strict input validation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service unavailable; no success is claimed"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/community/discover/queue": {
+      "post": {
+        "description": "Create or continue a private Discover queue. A continuation requires the original resume token in the JSON body and the same bound viewer. Unknown, expired or refused queues return the same 409. Off disables interest weighting.",
+        "operationId": "serveDiscoverQueue",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoverQueueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverQueuePage"
                 }
               }
             },

@@ -15,9 +15,9 @@ import { fileURLToPath, URL } from "node:url";
  * and the milestone could not claim a business read.
  *
  * So this composes the SAME `createBackendApplication` the repository's own
- * PostgreSQL integration suite composes, with the real router, the real
- * `AgentAdministrationService` and the real PostgreSQL adapter — no mock port,
- * no duplicated handler, no SQL standing in for MCP. What it adds is a
+ * PostgreSQL integration suite composes, with the real router and the real
+ * PostgreSQL adapters — no mock port, no duplicated handler, no SQL standing
+ * in for MCP. What it adds is a
  * narrower gate of its own, because a disposable target needs MORE proof than
  * a fixed name, not less:
  *
@@ -125,13 +125,8 @@ const main = async () => {
   const { createPostgresPool, parsePostgresConfig } = await import(
     path.join(root, "services/catalog-postgres/dist/index.js")
   );
-  const {
-    PostgresAgentAdministrationAdapter,
-    PostgresCommunityCommentAdapter,
-    PostgresCommunityIdentityAdapter,
-  } = await import(
-    path.join(root, "services/community-postgres/dist/index.js")
-  );
+  const { PostgresCommunityCommentAdapter, PostgresCommunityIdentityAdapter } =
+    await import(path.join(root, "services/community-postgres/dist/index.js"));
   const { createBackendApplication, startBackendProcess } = await import(
     path.join(root, "services/backend-runtime/dist/index.js")
   );
@@ -211,20 +206,17 @@ const main = async () => {
     listen: { host: "127.0.0.1", port },
     requestListener: createBackendApplication({
       nodeEnv: "development",
-      // The real service, the real adapters, the real router. The agent user
-      // lookup reads `community.public_users` through the same PostgreSQL
-      // adapter the Production composition root wires, which is what makes
-      // the acceptance read a business read rather than a fixture.
+      // The real adapters and the real router, the same PostgreSQL adapters
+      // the Production composition root wires.
       //
       // The identity and comment ports are not decoration: `resolveCommunity`
       // composes no community router at all without an identity port, and
-      // `agentAdministrationService` is composed only when a comment port is
-      // present too. Without both, the agent boundary this acceptance depends
-      // on would simply not be mounted, and every call would 404 — which is
-      // how a "Backend started" line can be true while the read is impossible.
+      // comment moderation needs the comment port. Without them the operator
+      // routes the Admin forwards to would simply not be mounted, and every
+      // call would 404 — which is how a "Backend started" line can be true
+      // while the read is impossible.
       communityIdentityPort: new PostgresCommunityIdentityAdapter(pool),
       communityCommentPort: new PostgresCommunityCommentAdapter(pool),
-      agentAdministrationPort: new PostgresAgentAdministrationAdapter(pool),
       communityOperatorCredential: credential,
     }),
   });

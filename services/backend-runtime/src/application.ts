@@ -22,7 +22,6 @@ import {
 import { createRouter } from "./http/router.js";
 
 import {
-  AgentAdministrationService,
   AnalyticsService,
   ArticleAuthoringService,
   ArticlePublicationOperatorService,
@@ -44,7 +43,6 @@ import {
 import { MappedStorageUrlResolver } from "@moya/image";
 
 import type {
-  AgentAdministrationPort,
   AnalyticsPort,
   AnalyticsPolicy,
   ArticleAuthoringPort,
@@ -160,8 +158,6 @@ export interface BackendApplicationOptions {
   readonly articlePublicationOperatorPort?: ArticlePublicationOperatorPort;
   /** Owner work publishing operations behind the private operator boundary. */
   readonly publishingOperatorPort?: PublishingOperatorPort;
-  /** Agent administration persistence; composed only under NODE_ENV=development. */
-  readonly agentAdministrationPort?: AgentAdministrationPort;
   /** Private media bytes; without it uploads and media reads answer 503. */
   readonly publishingMediaStore?: PublishingMediaStorePort;
   /** Derivative processing; without it no media item is accepted (503). */
@@ -508,24 +504,6 @@ const resolveCommunity = (
               : {},
           ),
         }),
-    // Agent administration shares the moderation and content operator ports;
-    // it remains Development-only, separately from human operator services.
-    ...(nodeEnv === "development" &&
-    communityCommentPort !== undefined &&
-    options.agentAdministrationPort !== undefined
-      ? {
-          agentAdministrationService: new AgentAdministrationService(
-            options.agentAdministrationPort,
-            {
-              commentPort: communityCommentPort,
-              identityPort: communityIdentityPort,
-              catalogPort: catalogPublicationPort,
-              contentOperatorPort: options.contentOperatorPort,
-              discussionPort: options.discussionPort,
-            },
-          ),
-        }
-      : {}),
     catalogRecipePolicy: options.catalogRecipePolicy,
     catalogDeliveryReadiness: options.catalogDeliveryReadiness,
     catalogPublishedRenditions: options.catalogPublishedRenditions,

@@ -19,11 +19,9 @@ import styles from "./connections.module.css";
  *
  * The Owner's cookie never travels to the provider. `credentials:
  * "same-origin"` keeps it on this origin, and the navigation afterwards
- * carries the interaction uid and, under `operator`, the one-time resume secret.
+ * carries the interaction uid and the one-time resume secret.
  *
- * Two pages share this form. The Development read-only profile keeps its own, which
- * its measured harness reads. Under `operator` the page speaks to an administrator
- * who may know little about computers: what the tool can do, what it cannot, who is
+ * The page speaks to an administrator who may know little about computers: what the tool can do, what it cannot, who is
  * named on the record and where the browser goes next, with no client id, URL or
  * scope on screen. Those stay in `data-*` attributes for tests. Every name on it
  * comes from the closed list, never from the request.
@@ -81,69 +79,15 @@ export const AgentConsentClient = ({
     }
   };
 
-  if (display.tool !== undefined)
-    return (
-      <OperatorConsent
-        code={code}
-        decide={decide}
-        display={display}
-        person={person}
-        state={state}
-        tool={display.tool}
-      />
-    );
-
   return (
-    <section data-agent-consent={display.interaction}>
-      <h2>确认 AI 连接</h2>
-      <dl>
-        <dt>应用</dt>
-        <dd data-agent-consent-client>{display.client}</dd>
-        <dt>访问对象</dt>
-        <dd data-agent-consent-resource>{display.resource}</dd>
-        <dt>环境</dt>
-        <dd data-agent-consent-environment>{display.environment}</dd>
-        <dt>权限</dt>
-        <dd data-agent-consent-scopes>
-          {display.capabilities.join(" ")}（只读）
-        </dd>
-        {display.protocol.length > 0 ? (
-          <>
-            <dt>协议</dt>
-            <dd data-agent-consent-protocol>{display.protocol.join(" ")}</dd>
-          </>
-        ) : null}
-        <dt>有效期至</dt>
-        <dd data-agent-consent-expires>{display.expiresAt}</dd>
-      </dl>
-      <p>
-        同意后，这个应用可以只读地访问上述范围。它不能修改、发布或删除任何内容，
-        也不能代你审批操作。你可以随时在「AI 连接」页面断开。
-      </p>
-      <p>
-        <button
-          data-agent-consent-approve
-          disabled={state === "sending"}
-          onClick={() => void decide("approve")}
-          type="button"
-        >
-          同意
-        </button>{" "}
-        <button
-          data-agent-consent-deny
-          disabled={state === "sending"}
-          onClick={() => void decide("deny")}
-          type="button"
-        >
-          拒绝
-        </button>
-      </p>
-      {state === "failed" ? (
-        <p data-agent-consent-error={code ?? "REFUSED"} role="alert">
-          这次授权没有完成：{code ?? "REFUSED"}。请回到应用重新发起。
-        </p>
-      ) : null}
-    </section>
+    <OperatorConsent
+      code={code}
+      decide={decide}
+      display={display}
+      person={person}
+      state={state}
+      tool={display.tool}
+    />
   );
 };
 

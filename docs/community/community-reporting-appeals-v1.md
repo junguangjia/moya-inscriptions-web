@@ -19,9 +19,8 @@ Moderation in the existing pending queues and content/account controls, by a
 person or by the operator AI (`ai_operator`, amendment 2026-11-03), must carry a
 reason and record a staff-origin decision, affected-user notification and
 appeal. Its record names `owner` or `ai-admin`, and nothing else differs. Staff
-records have no fabricated reporter. Automated prepared operations retain their
-separate authorization and receipt boundary. Overturning a rejected submission
-returns only the exact unchanged candidate to its native pending queue; it never
+records have no fabricated reporter. Overturning a rejected submission returns
+only the exact unchanged candidate to its native pending queue; it never
 publishes it. A later edit, new candidate, withdrawal, deletion or visibility
 change refuses restoration. Publication still requires the existing native
 approval and media checks. Existing operator body deletion is irreversible: a

@@ -10,6 +10,13 @@
   configuration change stays a separate Owner approval under the 2026-08-24
   amendment.
 - Record: `docs/development/admin-mcp-completion-v1.md`.
+- Partly withdrawn on 2026-11-29; the text below is kept as signed. The
+  [catalog-import retirement](2026-11-29-catalog-import-retirement.md) removes
+  Catalog import and validation and the P5 and pilot CLIs (sections 3 and 8).
+  The [Admin MCP consolidation](2026-11-29-admin-mcp-consolidation.md) withdraws
+  the transfer door `/api/mcp-transfer/*` and the local companion
+  `artvenn-files` with all its `files_*` tools, including the `files_import`
+  that the retirement amendment said would remain for `cms:legacy`.
 
 ## 1. Owner instruction
 

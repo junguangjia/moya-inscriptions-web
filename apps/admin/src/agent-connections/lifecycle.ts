@@ -17,21 +17,18 @@ import type { AgentConnection, ConnectionPreset } from "./contracts";
  * without trusting a clock.
  *
  * The refresh token is the exception, because it is redeemed AT THE PROVIDER,
- * which does not read this generation by itself. Two things answer that, and the
- * second differs by profile:
+ * which does not read this generation by itself. Two things answer that:
  *
  *  1. the generation is anchored to the provider GRANT at consent: `resume.ts`
  *     freezes the consent's generation on the grant row, and every wrapper is bound
  *     to it. So a token refreshed after a disconnect still carries the old
  *     generation and the door refuses it. That is what makes reconnecting a fresh
  *     consent rather than a resurrection;
- *  2. under `operator` the token endpoint also reads the connection and its grant,
- *     so a refresh after a disconnect answers `invalid_grant`. The Development
- *     read-only profile stays as #141 measured it: the provider still redeems the
- *     refresh token, and the door refuses what it mints.
+ *  2. the token endpoint also reads the connection and its grant, so a refresh
+ *     after a disconnect answers `invalid_grant`.
  *
- * Under neither profile does a disconnect delete the provider's own rows. This file
- * holds only the generation arithmetic.
+ * A disconnect never deletes the provider's own rows. This file holds only the
+ * generation arithmetic.
  */
 
 export interface ConsentRecord {
@@ -69,9 +66,8 @@ export const openConnection = (fields: {
   client: fields.client,
   oauthClientId: fields.oauthClientId,
   environment: fields.environment,
-  // Read-only unless the human deliberately chose otherwise. A connection
-  // never acquires management by default or by omission.
-  preset: fields.preset ?? "read-only",
+  // `operator`, the one preset (amendment 2026-11-29).
+  preset: fields.preset ?? "operator",
   status: "awaiting-consent",
   generation: 0,
   revokedAt: null,
@@ -107,10 +103,9 @@ export const authorizeConnection = (
 };
 
 /**
- * Raising a connection's permission is a NEW consent, never an edit. The
- * generation bump is deliberate: tokens minted under the narrower preset stop
- * working rather than silently widening, so what a live session can do never
- * changes underneath it.
+ * A fresh consent on an authorized connection is a NEW consent, never an edit.
+ * The generation bump is deliberate: tokens minted before it stop working, so
+ * what a live session can do never changes underneath it.
  */
 export const reconsentConnection = (
   connection: AgentConnection,
@@ -152,9 +147,8 @@ export const revokeConnection = (
  * session from before the disconnect is admitted, and anything the old refresh
  * token mints still carries the pre-disconnect generation and is refused.
  *
- * Under the read-only profile the refresh token ITSELF stays redeemable at the
- * provider, as the note at the top of this file says. Under `operator` the token
- * endpoint refuses it, because it reads this same generation.
+ * The token endpoint refuses the old refresh token itself, because it reads this
+ * same generation.
  */
 export const reconnectConnection = (
   connection: AgentConnection,

@@ -349,7 +349,7 @@ export const revokeUserSessionsSql = `
 `;
 
 /**
- * The execution receipt of one agent-operation target (Issue #141 r4). It is
+ * The receipt of one operator or AI command target. It is
  * written in the same transaction as the transition and its audit row, so a
  * committed moderation is always recoverable by its exact identity instead of
  * being inferred from the actor, the clock or the current state.

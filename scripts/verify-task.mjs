@@ -79,7 +79,6 @@ export const contractCommands = () => [
     "run",
     "build",
     "--filter=@moya/backend-production...",
-    "--filter=@moya/catalog-importer...",
     "--no-daemon",
     "--cache-dir=.turbo/library-cache",
   ],
@@ -396,15 +395,6 @@ export const FOCUSED_FEEDBACK = Object.freeze({
       tests: [
         "unit/backend/author-community-service.test.ts",
         "unit/backend/community-http.test.ts",
-      ],
-    },
-  "services/api/src/modules/community/application/services/agent-administration-service.ts":
-    {
-      kind: "backend",
-      workspace: "@moya/api",
-      tests: [
-        "unit/backend/agent-administration-service.test.ts",
-        "unit/backend/agent-boundary-http.test.ts",
       ],
     },
   "apps/admin/src/community/endpoints.ts": {

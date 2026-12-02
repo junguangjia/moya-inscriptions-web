@@ -1544,8 +1544,10 @@ describe("the modal", () => {
     await flush();
     expect(html.hasAttribute("data-floating-actions-hidden")).toBe(true);
     window.history.back();
-    await waitForHistory(() => expect(closed).toHaveBeenCalledOnce());
-    expect(html.hasAttribute("data-floating-actions-hidden")).toBe(false);
+    await waitForHistory(() => {
+      expect(closed).toHaveBeenCalledOnce();
+      expect(html.hasAttribute("data-floating-actions-hidden")).toBe(false);
+    });
     // The shell's stylesheet reads it: no second 「+」 through the blur.
     expect(dockCss as string).toMatch(
       /:global\(html\[data-floating-actions-hidden\]\) \.dock,\s*:global\(html\[data-floating-actions-hidden\]\) \.desktopAction \{\s*visibility: hidden;/u,

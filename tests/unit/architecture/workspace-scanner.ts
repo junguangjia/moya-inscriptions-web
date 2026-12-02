@@ -169,9 +169,13 @@ export const declaredDependencies = (
   ...manifest.peerDependencies,
 });
 
-/** Both the reviewed package name and matching manifest capability are required. */
+/**
+ * Both the reviewed package name and matching manifest capability are required.
+ * No package holds the capability since the Catalog importer was retired
+ * (Issue #426).
+ */
 export const authorizedRawSourceImporterPackageNames: ReadonlySet<string> =
-  new Set(["@moya/catalog-importer"]);
+  new Set<string>();
 
 const permanentFrontendWorkspaceNames = new Set(["web", "admin", "@moya/ui"]);
 const browserRuntimeDependencies = new Set(["next", "react-dom"]);
@@ -933,21 +937,6 @@ const isRuntimeDatasetReference = (reference: string): boolean => {
   );
 };
 
-const catalogImportContractFileNames = new Set([
-  "00_manifest.csv",
-  "catalog.csv",
-  "aliases.csv",
-  "provenance.csv",
-]);
-
-const isCatalogImportContractMetadata = (
-  filePath: string,
-  reference: string,
-): boolean =>
-  normalizedReference(filePath).endsWith(
-    "/packages/contracts/src/internal/catalog-import/specification.ts",
-  ) && catalogImportContractFileNames.has(normalizedReference(reference));
-
 export const dataFileReferences = (
   filePath: string,
   source: string,
@@ -985,7 +974,6 @@ export const runtimeDatasetReferences = (
   const violations: string[] = [];
 
   for (const literal of stringLiterals(source)) {
-    if (isCatalogImportContractMetadata(filePath, literal)) continue;
     if (isRuntimeDatasetReference(literal)) violations.push(literal);
 
     if (literal.startsWith(".")) {
@@ -1040,6 +1028,11 @@ const isForbiddenServerReference = (specifier: string): boolean => {
 };
 
 const allowedClientContractTypes = new Set([
+  // Public personal Discover request and response types (Issue #445).
+  "DiscoverInterestOptions",
+  "DiscoverInterests",
+  "DiscoverQueuePage",
+  "DiscoverQueueRequest",
   // #358 canonical static image references, not provider/storage details.
   "CommentImage",
   "CommentImageInput",
@@ -1295,11 +1288,7 @@ export const isAuthorizedCmsServerFile = (
     // Backend operator client; the browser modules are listed with the
     // type-only exceptions below.
     /^src\/community\/(?:View|DashboardCard)\.tsx$/.test(relative) ||
-    /^src\/community\/(?:backend|endpoints|agent-operations)\.ts$/.test(
-      relative,
-    ) ||
-    // Agent Administration V1: the MCP tool adapter is a server module.
-    relative === "src/agent-admin/mcp-tools.ts" ||
+    /^src\/community\/(?:backend|endpoints)\.ts$/.test(relative) ||
     // admin-mcp-completion-v1: the server-side MCP path, named one by one like
     // the connection boundary below.
     /^src\/admin-mcp\/(?:actions-for|audit|budget|capabilities|dispatch|door|envelope|guard|index|locate|locate-reference|native|record-views|records|refusal|registry|settlement|surfaces|text-window)\.ts$/.test(
@@ -1372,7 +1361,6 @@ const isOwnerWorkflowTypes = (
         "src/community/users-client.tsx",
         "src/community/settings-client.tsx",
         "src/community/history-client.tsx",
-        "src/community/agent-operations-client.tsx",
         // content-community-completion-v1: Threads and DM moderation views.
         "src/community/threads-client.tsx",
         "src/community/dm-moderation-client.tsx",

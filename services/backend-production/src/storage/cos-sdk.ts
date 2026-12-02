@@ -34,7 +34,7 @@ const requestFailure = () =>
   new Error("COS request failed; verify state before retrying");
 
 /** Tencent owns signing and all five COS APIs. The transport hook preserves the
- * Pilot's stricter byte/deadline bounds, TLS verification and single attempt.
+ * stricter byte/deadline bounds, TLS verification and single attempt.
  * SDK v3.0.0 base.js otherwise retries basic requests up to four times.
  */
 export const createCosSdk = (
@@ -228,8 +228,3 @@ export const createCosSdk = (
       }),
   };
 };
-
-// Compatibility for the guarded Pilot uploader; shared reads use provider names.
-export type PilotCosSdkClient = CosSdkClient;
-export type PilotCosSdkDependencies = CosSdkDependencies;
-export const createPilotCosSdk = createCosSdk;

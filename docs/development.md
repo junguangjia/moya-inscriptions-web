@@ -3,7 +3,7 @@
 P2-R2A prepares the existing Public Web, sole Backend composition and Payload
 Admin for ordinary PostgreSQL. This setup uses synthetic local content. It does
 not purchase cloud resources, deploy, migrate real data, switch the production
-content source, retire XLSX or implement public users/community/filtering.
+content source or implement public users/community/filtering.
 
 ## First run
 

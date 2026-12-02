@@ -60,10 +60,7 @@ import type {
 import type { CommunityIdentityPort } from "../ports/community-identity-port.js";
 import type { RandomBytes } from "../session-token.js";
 
-import type {
-  CommandReceipt,
-  ModeratedSubject,
-} from "../ports/community-comment-port.js";
+import type { CommandReceipt } from "../ports/community-comment-port.js";
 import type { CommunityContentOperatorPort } from "../ports/community-content-operator-port.js";
 export interface CommunityModerationServiceOptions {
   readonly contentOperatorPort?: CommunityContentOperatorPort;
@@ -288,17 +285,6 @@ export class CommunityModerationService {
   }
 
   /**
-   * The authoritative result this exact command already committed, or null.
-   * Read-only, so a caller deciding whether a target was applied can ask
-   * without acting: a cancelled chunk must not mutate to find out.
-   */
-  async findAppliedComment(
-    receipt: CommandReceipt,
-  ): Promise<ModeratedSubject | null> {
-    return this.commentPort.findCommandReceipt(this.operatorLabel, receipt);
-  }
-
-  /**
    * One transition. A subject in a state the edge cannot leave is a conflict
    * (409): nothing changes and nothing is recorded, so a stale queue can never
    * produce a misleading audit entry.
@@ -307,7 +293,7 @@ export class CommunityModerationService {
     id: CatalogCommentId,
     body: unknown,
     /**
-     * Optional execution receipt (Issue #141 r4). When present the store
+     * Optional command receipt, passed by the AI operator path. When present the store
      * writes it in the same transaction as the transition and its audit row,
      * so a repeated identical command returns its original result instead of
      * mutating again, and the same identity carrying a different command is a

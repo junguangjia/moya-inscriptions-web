@@ -34,9 +34,8 @@ import type { RegisteredClient } from "@moya/community-postgres";
  * produce the ticket did not come from a page this server rendered to this
  * human — which is the CSRF property, obtained without weakening a cookie.
  *
- * Under the Development read-only profile that step is the human's own click.
- * Under `operator` the landing takes it with a meta refresh, measured to carry
- * the session (the record's section 22), so a navigation started elsewhere can
+ * The landing takes that step with a meta refresh, measured to carry the session
+ * (the record's section 22), so a navigation started elsewhere can
  * reach the review and arm a ticket. That is harmless for the reasons above: the
  * ticket is readable only on this origin, the POST that spends it also needs a
  * click, a same-origin `Origin` and the Strict cookie, and the provider resumes
@@ -140,8 +139,8 @@ export interface ConsentDisplay {
   readonly protocol: readonly string[];
   readonly preset: ConnectionPreset;
   readonly expiresAt: string;
-  /** Under `operator`, what the page says in the person's words. */
-  readonly tool?: ConsentTool;
+  /** What the page says in the person's words. */
+  readonly tool: ConsentTool;
 }
 
 /**
@@ -211,11 +210,8 @@ const consentToolOf = (
 
 /**
  * A request that asks for more than its preset is REFUSED rather than quietly
- * narrowed, and this is where.
- *
- * Silently dropping `artvenn:manage` from a read-only request would hand back a
- * token that works, having ignored what was asked for — the caller would believe
- * it had management and find out by being denied later, and the Owner would have
+ * narrowed, and this is where. Silently dropping a capability would hand back a
+ * token that works, having ignored what was asked for, and the Owner would have
  * approved a screen that did not say so. An unsupported capability is an error,
  * exactly as an unsupported resource is.
  */
@@ -235,10 +231,6 @@ const admitCapabilities = (
   return [...new Set(capabilities)].sort();
 };
 
-export const admitReadOnlyCapabilities = (
-  requested: readonly string[],
-): readonly string[] => admitCapabilities("read-only", requested);
-
 /**
  * Builds the display from the stored interaction, refusing anything that does
  * not belong on a consent screen.
@@ -247,9 +239,9 @@ export const admitReadOnlyCapabilities = (
  * what "now" is; a page that renders an already-dead interaction as live is
  * the failure this prevents.
  *
- * `servedPreset` is what this deployment grants, and the row must say the same.
- * `registered` is the closed list's entry for the row's client, which only the
- * `operator` wording reads.
+ * `preset` is the row's, read from a database that still accepts the presets the
+ * 2026-11-29 amendment retired, so it is checked rather than assumed. `registered`
+ * is the closed list's entry for the row's client.
  */
 export const describeConsent = (input: {
   readonly interactionUid: string;
@@ -257,8 +249,7 @@ export const describeConsent = (input: {
   readonly resource: string;
   readonly capabilityScopes: readonly string[];
   readonly protocolScopes: readonly string[];
-  readonly preset: ConnectionPreset;
-  readonly servedPreset: ConnectionPreset;
+  readonly preset: string;
   readonly registered: RegisteredClient | undefined;
   readonly expiresAt: string;
   readonly environment: string;
@@ -272,10 +263,8 @@ export const describeConsent = (input: {
   if (!Number.isFinite(deadline)) throw new ConsentError("INTERACTION_EXPIRY");
   if (deadline <= input.now.getTime())
     throw new ConsentError("INTERACTION_EXPIRED", 410);
-  // The milestone gate, one layer above the CHECK constraint that also
-  // refuses it. Both exist because a UI that could offer management would be
-  // a defect even while the database refused to store it.
-  if (input.preset !== input.servedPreset || input.preset === "management")
+  // `operator` is the one preset a consent here grants.
+  if (input.preset !== "operator")
     throw new ConsentError("PRESET_NOT_AVAILABLE");
   return {
     interaction: interaction.data,
@@ -288,9 +277,7 @@ export const describeConsent = (input: {
       .sort(),
     preset: input.preset,
     expiresAt: new Date(deadline).toISOString(),
-    ...(input.preset === "operator"
-      ? { tool: consentToolOf(input.registered) }
-      : {}),
+    tool: consentToolOf(input.registered),
   };
 };
 

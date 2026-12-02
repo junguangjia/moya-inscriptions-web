@@ -31,10 +31,6 @@
       "types": "./src/internal/admin-mcp/index.ts",
       "import": "./dist/internal/admin-mcp/index.js"
     },
-    "./internal/catalog-import": {
-      "types": "./src/internal/catalog-import/index.ts",
-      "import": "./dist/internal/catalog-import/index.js"
-    },
     "./internal/community-operator": {
       "types": "./src/internal/community-operator/index.ts",
       "import": "./dist/internal/community-operator/index.js"

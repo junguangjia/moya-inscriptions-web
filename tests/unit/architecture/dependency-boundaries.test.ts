@@ -161,7 +161,6 @@ describe("workspace dependency boundaries", () => {
     expect(moyaDependencies("@moya/backend-production")).toEqual([
       "@moya/agent-authorization",
       "@moya/backend-runtime",
-      "@moya/catalog-importer",
       "@moya/catalog-postgres",
       "@moya/community-postgres",
       "@moya/image",
@@ -181,10 +180,6 @@ describe("workspace dependency boundaries", () => {
       "@moya/api",
       "@moya/contracts",
       "@moya/search",
-    ]);
-    expect(moyaDependencies("@moya/catalog-importer")).toEqual([
-      "@moya/catalog-postgres",
-      "@moya/contracts",
     ]);
     expect(moyaDependencies("@moya/image")).toEqual([
       "@moya/api",
@@ -381,7 +376,7 @@ describe("frontend and browser boundaries", () => {
     const forbidden = `
       "use client";
       import { catalogSummarySchema } from "@moya/contracts/schemas";
-      import { canonicalCatalogImportEnvelopeSchema } from "@moya/contracts/internal/catalog-import";
+      import { editorialDraftSchema } from "@moya/contracts/internal/editorial";
       import type { CatalogListQuery, CatalogQueryPort } from "@moya/api";
       import { startProductionBackend } from "@moya/backend-production";
       import { createPostgresPool } from "@moya/catalog-postgres";
@@ -394,7 +389,7 @@ describe("frontend and browser boundaries", () => {
     expect(clientBoundaryViolations(file, forbidden)).toEqual(
       expect.arrayContaining([
         "@moya/contracts/schemas is server/runtime-only",
-        "@moya/contracts/internal/catalog-import is server/runtime-only",
+        "@moya/contracts/internal/editorial is server/runtime-only",
         "@moya/api is server/runtime-only",
         "@moya/backend-production is server/runtime-only",
         "@moya/catalog-postgres is server/runtime-only",
@@ -630,7 +625,7 @@ describe("frontend and browser boundaries", () => {
       import { startProductionBackend } from "@moya/backend-production";
       import { createPostgresPool } from "@moya/catalog-postgres";
       import { MappedStorageUrlResolver } from "@moya/image";
-      import { canonicalCatalogImportEnvelopeSchema } from "@moya/contracts/internal/catalog-import";
+      import { editorialDraftSchema } from "@moya/contracts/internal/editorial";
       import records from "../../../../data/catalog.csv";
     `;
 
@@ -640,7 +635,7 @@ describe("frontend and browser boundaries", () => {
         "@moya/backend-production crosses the frontend boundary",
         "@moya/catalog-postgres crosses the frontend boundary",
         "@moya/image crosses the frontend boundary",
-        "@moya/contracts/internal/catalog-import crosses the frontend boundary",
+        "@moya/contracts/internal/editorial crosses the frontend boundary",
         "../../../../data/catalog.csv is a direct data-file reference",
       ]),
     );
@@ -1050,16 +1045,6 @@ describe("Development Catalog QA composition boundary", () => {
       "Public API",
       path.join(repositoryRoot, "services", "public-api", "src", "handler.ts"),
     ],
-    [
-      "database importer",
-      path.join(
-        repositoryRoot,
-        "services",
-        "catalog-importer",
-        "src",
-        "import.ts",
-      ),
-    ],
   ])("rejects %s imports from the Web QA source", (_boundary, file) => {
     expect(qaImportViolations(file, qaImport)).toHaveLength(1);
   });
@@ -1233,22 +1218,7 @@ describe("formal runtime dataset boundary", () => {
     expect(runtimeDatasetReferences(file, allowed)).toEqual([]);
   });
 
-  it("allows fixed interchange filenames only in the internal import specification", () => {
-    const specification = path.join(
-      repositoryRoot,
-      "packages",
-      "contracts",
-      "src",
-      "internal",
-      "catalog-import",
-      "specification.ts",
-    );
-    expect(
-      runtimeDatasetReferences(
-        specification,
-        'export const files = ["00_manifest.csv", "catalog.csv", "aliases.csv", "provenance.csv"];',
-      ),
-    ).toEqual([]);
+  it("flags interchange dataset filenames in runtime source", () => {
     expect(
       runtimeDatasetReferences(
         path.join(repositoryRoot, "services", "api", "src", "example.ts"),
@@ -1258,15 +1228,15 @@ describe("formal runtime dataset boundary", () => {
   });
 
   it("requires architecture allowlist and manifest capability together", () => {
-    const approved = new Set(["@moya/catalog-importer"]);
-    const importer = workspace("@moya/catalog-importer", {
+    const approved = new Set(["@moya/example-importer"]);
+    const importer = workspace("@moya/example-importer", {
       capability: "controlled-importer",
     });
 
     expect(isRawSourceAccessAuthorized(importer, approved)).toBe(true);
     expect(
       isRawSourceAccessAuthorized(
-        workspace("@moya/catalog-importer"),
+        workspace("@moya/example-importer"),
         approved,
       ),
     ).toBe(false);
@@ -1308,15 +1278,13 @@ describe("formal runtime dataset boundary", () => {
     }
   });
 
-  it("authorizes exactly the controlled Catalog importer", async () => {
-    expect([...authorizedRawSourceImporterPackageNames]).toEqual([
-      "@moya/catalog-importer",
-    ]);
+  it("authorizes no raw-source importer since the Catalog importer was retired", async () => {
+    expect([...authorizedRawSourceImporterPackageNames]).toEqual([]);
     const workspaces = await discoverWorkspaces();
     const authorized = workspaces
       .filter((candidate) => isRawSourceAccessAuthorized(candidate))
       .map(({ manifest }) => manifest.name);
-    expect(authorized).toEqual(["@moya/catalog-importer"]);
+    expect(authorized).toEqual([]);
   });
 
   it("keeps unapproved runtime workspaces independent of repository datasets", async () => {

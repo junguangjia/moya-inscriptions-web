@@ -47,10 +47,14 @@ API 只读身份与 COS 权限分别保持最小范围。
 
 ## Codex MCP 与批处理
 
-官方 MCP 路由为
-`/api/mcp`。自动化只授予查询、必要字段读取、草稿保存、批次结果及执行已有批准的工具权限；普通集合 CRUD 不暴露。原生 Users
-REST API key 用于确定性批处理，官方 MCP key 用于 MCP
-Bearer，两者与部署凭据分离。Owner 创建账号及工具范围，自动化不能解锁/管理其他账号。
+官方 MCP 路由为 `/api/mcp`。Admin MCP 只有一套界面：原生 `admin_*`
+工具，经登录门的 AI 连接或 `ai_operator`
+key 使用（修订 2026-11-29，Owner 已签署）。MCP 插件原有的五个 `editorial_*`
+工具已移除；读用 `admin_find`、`admin_get`、`admin_read`，写用
+`admin_execute`（如
+`editorial.save-draft`、`editorial.publish-approved`），`admin_actions`
+列出全部操作。原生 Users REST API
+key 用于确定性批处理，与部署凭据分离。Owner创建账号及工具范围，自动化不能解锁/管理其他账号。
 
 后台账号有四种角色：`owner`、`automation`、`ai_operator` 和
 `reviewer`（审核员，见下文）。`ai_operator` 只有经 MCP 门访问 `/api/mcp`
@@ -78,7 +82,10 @@ key（修订 2026-11-03、2026-11-05）。
   一键续期，或在密钥页修改，每次上限 30 天。伪造或已停用的 key 回答普通 401，不区分原因。
 - `ai_operator`
   key 走原生路径，工具由创建时选择的范围决定：只读、操作或全部。`automation`
-  key 走插件路径，保留已勾选的工具和资料范围，只增加到期、暂停、审计，没有新权限。
+  key 走插件路径；插件的 `editorial_*` 和 `artvenn_*`
+  工具移除后，它在 MCP 上只剩 `admin_whoami`，批处理改用自动化 REST key 和
+  `batch.mjs`。AI连接只有 `operator`
+  一种范围，经登录门使用原生工具；插件路径不接受连接令牌。
 - 暂停后，所有 key 只剩
   `admin_whoami`，从下一个请求生效。它不覆盖 Owner 和自动化 REST key 对
   `/api/editorial/*` 的调用。
@@ -91,16 +98,9 @@ key（修订 2026-11-03、2026-11-05）。
   等回答 404，因为 Nginx 的限流和请求体上限只设在这个精确路径上。
 - 插件路径上调用 `admin_whoami` 须带 `arguments: {}`，否则回答 `-32602`。
 
-客户端仅新增本任务服务器项；先核对并保留其他配置。模板：
-
-```toml
-[mcp_servers.yoyi_editorial]
-url = "<AUTHORIZED_MCP_ENDPOINT>"
-bearer_token_env_var = "YOYI_EDITORIAL_MCP_TOKEN"
-enabled_tools = ["editorial_query", "editorial_read", "editorial_save_draft", "editorial_publish_approved", "editorial_batch_results"]
-startup_timeout_sec = 45
-tool_timeout_sec = 30
-```
+客户端仅新增本任务服务器项；先核对并保留其他配置。Codex 经登录门连接（修订 2026-11-05）：`codex mcp add artvenn --url <AUTHORIZED_MCP_ENDPOINT>`，再
+`codex mcp login artvenn`，由一位 Owner 在浏览器里允许。不再有 `editorial_*`
+工具清单；工具由连接的范围决定。
 
 真实 URL/令牌不写入仓库；令牌由受控启动环境注入。持久客户端修改须有本任务的具体授权，修改后新开 Codex 会话/重启客户端，使服务器配置重新加载。工具许可提示仍须按当前客户端策略处理；不得用关闭审批绕过失败。MCP 初始化、REST 成功与 Codex 实际工具调用分别记录。
 
@@ -114,7 +114,9 @@ key 和放在请求头里的 JWT 在 `/api/*`
 上都依赖它，所以不能把透传限制在 MCP 调用上。发布时只读核实入口之前没有任何一层替浏览器加上这个请求头，例如 Basic 身份验证：只要带着它，已登录的 Owner 就不再算 Owner 浏览器会话，账号、密钥、审计和
 `/admin/mcp-control` 都会拒绝他，等于把 Owner 锁在这些受保护页面之外。
 
-`editorial_*` 与 `/api/editorial/*` 的写入回答规则：
+`/api/editorial/*` 的写入回答规则（插件的 `editorial_*`
+工具已于 2026-11-29 移除；原生 `admin_execute` 的回答见
+`docs/development/admin-mcp-completion-v1.md` 第 7 节）：
 
 - `OUTCOME_UNKNOWN`（REST
   503）：提交没有得到确认，写入可能生效也可能没有。用同一 `idempotencyKey`
@@ -139,14 +141,11 @@ key 和放在请求头里的 JWT 在 `/api/*`
   属于另一条记录时，内容就是错的，要先改正来源身份。记录不能硬删，同一命令会再次遇到这条拒绝，所以它写永久回执。
 - 保存草稿如果使已准备的交付意图失效，结果带
   `supersededIntents`（意图 id 列表）。没有失效的意图时不带此字段；回执不保存它，回放时也不带。
-- `editorial_*` 上没有代码的失败回答 `OUTCOME_UNKNOWN`，不再回答
-  `EDITORIAL_OPERATION_REJECTED`；Payload的明确拒绝分别回答
-  `RECORD_UNAVAILABLE`、`FORBIDDEN`、`CONTENT_INVALID`。REST 上没有代码的失败仍是 500
-  `OPERATION_FAILED`。
+- REST 上没有代码的失败是 500 `OPERATION_FAILED`。
 - integer 列放不下的 id（如
-  `3000000000`、`"12.5"`、`"abc"`）不可能对应任何记录，`editorial_*` 同样回答
-  `RECORD_UNAVAILABLE`，REST `read-draft` 回答 404，不写回执。REST `save-draft`
-  和 `publish-approved` 对这样的 id 仍回答 500 `OPERATION_FAILED`，`batch.mjs`
+  `3000000000`、`"12.5"`、`"abc"`）不可能对应任何记录，REST `read-draft`
+  回答404，不写回执。REST `save-draft` 和 `publish-approved`
+  对这样的 id 仍回答 500 `OPERATION_FAILED`，`batch.mjs`
   会把它当作可重试的失败（`SERVER_RETRYABLE`），默认尝试 3 次。
 - 批准批次不能复制：`POST /api/editorial-approvals/:id/duplicate` 和
   `POST /api/editorial-article-approvals/:id/duplicate` 回答 403
@@ -161,7 +160,7 @@ key 与业务身份分离；默认 2 并发、3 次尝试、30 秒请求超时�
 含 #320 及以后代码的 Admin 发布 Catalog 记录时会检查交付准备：只要有一张
 `editorial/`
 图还没有完整、当前 recipe、已发布的 rendition 集合，Publish 按钮、publish-approved 和 MCP
-`editorial_publish_approved` 都答 409
+`editorial.publish-approved` 都答 409
 `CATALOG_DELIVERY_PREPARATION_REQUIRED`。Admin 目前还没有 prepare/release 控件，因此
 `admin.env` 提供 `CMS_CATALOG_DIRECT_PUBLISH`：`off`（默认；未设置或为空同
 `off`）保留检查；`on`
@@ -419,7 +418,7 @@ SDK 的协议查询、草稿创建、必要字段读取和重放已经通过。�
 A 已完成受限工具调用验证。Stage A 完成不代表正式内容源切换、Stage
 B 或 Production 发布。
 
-最终锁文件审计仍有三个 moderate，high/critical 为零：
+当时的最终锁文件审计有三个 moderate，high/critical 为零：
 
 - Payload
   3.88.0 的账号 unlock 权限公告：目前注册表无可安装的 3.88.1；已显式限制 Users
@@ -427,7 +426,8 @@ B 或 Production 发布。
   key 禁止 unlock，并用真实数据库验证匿名/自动化/跨账号解锁拒绝。保留上游风险，更新可用后需独立评估补丁。
 - 旧 esbuild CLI
   loader 的开发服务器公告：来自官方迁移工具链，不作为公开开发服务器运行；不伪造不可安装的补丁版本。
-- 既有 ExcelJS 链路的 uuid 公告：保留旧入口直到批准切换，不跨范围升级依赖主版本。
+- 既有 ExcelJS 链路的 uuid@8.3.2 公告：该链路已随 2026-11-29 的 XLSX/CSV 导入退役（Issue
+  #426）移除；此后未重新审计其他 uuid 版本。
 
 官方 MCP 包与 mcp-handler 的 SDK
 peer 声明仍不完全匹配；锁定官方稳定版本后的构建和真实协议检查已通过，但 peer

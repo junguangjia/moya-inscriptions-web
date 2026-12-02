@@ -386,7 +386,6 @@ export function verificationCommands(
       "run",
       "build",
       "--filter=@moya/backend-production...",
-      "--filter=@moya/catalog-importer...",
       "--cache-dir",
       ".turbo/library-cache",
     ),

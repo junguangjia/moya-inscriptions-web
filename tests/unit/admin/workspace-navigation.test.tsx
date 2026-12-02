@@ -199,7 +199,7 @@ describe("flat Admin workspace navigation", () => {
     expect([...seen].sort()).toEqual([...canonicalRoutes].sort());
   });
 
-  it("shows AI tabs only in Development and never prefetches connection consent", () => {
+  it("shows AI 连接 only in Development, never AI 操作, and never prefetches connection consent", () => {
     location("/admin/agent-connections/consent");
     const view = render(createElement(WorkspaceTabs));
     expect(screen.queryByRole("link", { name: "AI 操作" })).toBeNull();
@@ -207,9 +207,8 @@ describe("flat Admin workspace navigation", () => {
     view.rerender(
       createElement(WorkspaceTabs, { developmentAgentsEnabled: true }),
     );
-    expect(
-      screen.getByRole("link", { name: "AI 操作" }).getAttribute("href"),
-    ).toBe("/admin/community-moderation/agent-operations");
+    // Agent Administration V1 was retired on 2026-11-29.
+    expect(screen.queryByRole("link", { name: "AI 操作" })).toBeNull();
     const connection = screen.getByRole("link", { name: "AI 连接" });
     expect(connection.getAttribute("aria-current")).toBe("page");
     expect(connection.getAttribute("data-prefetch")).toBe("false");

@@ -116,6 +116,7 @@ describe("community migration family", () => {
         "20261105235900_timeline_entries.sql",
         "20261107010000_timeline_entry_posts.sql",
         "20261129010000_user_proposed_threads.sql",
+        "20261201010000_discover_queues.sql",
       ],
     );
     expect(files.every((file) => file.sql.includes("community."))).toBe(true);

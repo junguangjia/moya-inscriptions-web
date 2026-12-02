@@ -4,25 +4,18 @@ import {
   parsePostgresConfig,
 } from "@moya/catalog-postgres";
 import {
-  PostgresAgentAdministrationAdapter,
   RegisteredClientError,
   createAgentConnectionStore,
   createConsentStore,
 } from "@moya/community-postgres";
 
 import { ConnectionAuthority } from "./authority";
-import {
-  environmentRefusal,
-  oauthSurfaceEnabled,
-  servedPreset,
-} from "./composition";
+import { environmentRefusal, oauthSurfaceEnabled } from "./composition";
 import { parseRegisteredClients } from "./consent";
 import { AGENT_DATABASE_CA_SETTING, withQueryTimeout } from "./resource";
 
-import type { ServedPreset } from "./composition";
 import type { RegisteredClient } from "./consent";
-
-import type { PrincipalRegistry } from "./principal";
+import type { ConnectionPreset } from "./contracts";
 
 import type { ConsentStore } from "@moya/community-postgres";
 
@@ -61,29 +54,12 @@ export interface ConsentRuntime {
   readonly clients: ReadonlyMap<string, RegisteredClient>;
   readonly authority: ConnectionAuthority;
   readonly connections: ReturnType<typeof createAgentConnectionStore>;
-  /** What a consent here grants. Every decision and new connection takes it. */
-  readonly preset: ServedPreset;
   /**
-   * The machine-principal registry a read-only consent provisions into. An
-   * operator connection acts as the one `ai_operator` row and provisions nothing,
-   * and Production's consent role holds no grant on this table.
-   *
-   * Under read-only it is REQUIRED, and a consent FAILS when the control-plane
-   * role cannot write it.
-   * An earlier version of this comment called it optional and claimed a
-   * deployment without the grant would keep today's behaviour; that was wrong
-   * in two ways, and running it proved both. The adapter is always
-   * constructed, so it was never actually absent — and degrading would be the
-   * wrong choice anyway: it would hand back a connection that authenticates
-   * and can read nothing, which is the exact defect this closes, now with a
-   * success message on top. The grant in
-   * The runtime grant plan is a prerequisite (named in prose rather than by
-   * filename: an Admin source file carrying a direct data-file reference is
-   * itself a boundary violation, and the architecture test is right to say
-   * so). A deployment missing it gets a loud 500 at consent rather than a
-   * quiet 403 at every later tool call.
+   * What a consent here grants: `operator`, the one preset. Every decision and new
+   * connection takes it. An operator connection acts as the one `ai_operator` row
+   * and provisions no machine principal.
    */
-  readonly principals: PrincipalRegistry;
+  readonly preset: ConnectionPreset;
   /** The frozen issuer origin. Never derived from a request. */
   readonly issuer: string;
   /** The frozen resource this Admin is the resource server for. */
@@ -146,7 +122,7 @@ export const createConsentRuntime = (
 ): ConsentRuntime | null => {
   if (!oauthSurfaceEnabled(environment)) return null;
   const production = environment.NODE_ENV === "production";
-  const preset = servedPreset(environment);
+  const preset: ConnectionPreset = "operator";
 
   const databaseUrl = environment[CONSENT_DATABASE_SETTING];
   if (!databaseUrl) throw new ConsentRuntimeError("CONSENT_DATABASE_REQUIRED");
@@ -188,12 +164,12 @@ export const createConsentRuntime = (
   if (refusedEnvironment !== null)
     throw new ConsentRuntimeError(refusedEnvironment);
 
-  // Only `operator` reads a hosted callback, and only because this list is closed.
+  // A hosted callback is read only because this list is closed.
   let clients: ReadonlyMap<string, RegisteredClient>;
   try {
     clients = parseRegisteredClients(
       environment[AUTHORIZATION_CLIENTS_SETTING] ?? "",
-      { allowHosted: preset === "operator" },
+      { allowHosted: true },
     );
   } catch (error) {
     throw new ConsentRuntimeError(
@@ -221,10 +197,6 @@ export const createConsentRuntime = (
     clients,
     connections,
     preset,
-    // The same control-plane pool, so provisioning authenticates as the
-    // consent role and is bounded by the grant that role holds — not by a
-    // second, wider connection opened for convenience.
-    principals: new PostgresAgentAdministrationAdapter(pool),
     authority: new ConnectionAuthority({ store: connections }),
     issuer,
     resource,

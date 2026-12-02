@@ -96,18 +96,13 @@ export const startAuthorizationServer = async (
     ...(options.recordFailure === undefined
       ? {}
       : { recordFailure: options.recordFailure }),
-    // The Development read-only profile is left as #141 measured it: its
-    // disconnect is enforced at the door, not at the token endpoint.
-    ...(config.profile === "operator"
-      ? { assertGrantCurrent: grantCurrent(pool, config) }
-      : {}),
+    assertGrantCurrent: grantCurrent(pool, config),
   });
-  if (config.profile === "operator")
-    installAccessTokenRevocation(bundle, {
-      ...(options.recordFailure === undefined
-        ? {}
-        : { recordFailure: options.recordFailure }),
-    });
+  installAccessTokenRevocation(bundle, {
+    ...(options.recordFailure === undefined
+      ? {}
+      : { recordFailure: options.recordFailure }),
+  });
 
   const callback = bundle.provider.callback();
   const issuer = new URL(config.issuer);

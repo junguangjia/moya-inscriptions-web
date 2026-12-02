@@ -439,4 +439,10 @@ export const requiredCommunityMigrations: readonly RequiredCommunityMigration[] 
       checksum:
         "be3332d3f3b8b9b51b3931b8274aae3df7607d16e31314f272a22bf764e091fd",
     }),
+    Object.freeze({
+      migrationId: "20261201010000",
+      filename: "20261201010000_discover_queues.sql",
+      checksum:
+        "58c647ea83a26403df071141af2f364a5db4c61b332b0978d27d5a45d3e0e954",
+    }),
   ]);

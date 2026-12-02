@@ -254,7 +254,6 @@ describe("contracts package surface", () => {
         "./analytics",
         "./comment-images-protocol",
         "./internal/admin-mcp",
-        "./internal/catalog-import",
         "./internal/community-operator",
         "./internal/editorial",
         "./json-schema",
@@ -325,25 +324,20 @@ describe("contracts package surface", () => {
     }
   });
 
-  it("keeps Catalog Import contracts on the explicit internal subpath", async () => {
+  it("keeps the editorial field rules on the explicit internal subpath", async () => {
     const publicDeclaration = await readFile(
       path.join(contractsRoot, "dist", "index.d.ts"),
       "utf8",
     );
-    const importDeclaration = await readFile(
-      path.join(
-        contractsRoot,
-        "dist",
-        "internal",
-        "catalog-import",
-        "index.d.ts",
-      ),
+    const editorialDeclaration = await readFile(
+      path.join(contractsRoot, "dist", "internal", "editorial", "index.d.ts"),
       "utf8",
     );
 
-    expect(publicDeclaration).not.toContain("CanonicalCatalogImportRow");
     expect(publicDeclaration).not.toContain("SourceId");
-    expect(importDeclaration).toContain("CATALOG_IMPORT_CONTRACT_VERSION");
-    expect(importDeclaration).toContain("CanonicalCatalogImportEnvelope");
+    expect(publicDeclaration).not.toContain("editorialFieldStateSchema");
+    expect(editorialDeclaration).toContain("sourceIdSchema");
+    expect(editorialDeclaration).toContain("editorialFieldStateSchema");
+    expect(editorialDeclaration).toContain("CATALOG_CITATION_SCOPE_ORDER");
   });
 });

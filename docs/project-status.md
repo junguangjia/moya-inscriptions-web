@@ -217,10 +217,8 @@ Completed foundation includes:
 - PostgreSQL adapter、queries、migrations and readiness ledger（18.4 local
   development；18.6 verified remote target）；
 - backend-owned `StorageUrlResolver` boundary；
-- controlled CSV/XLSX importer；
-- dry-run、hash-bound approval、transactional apply and idempotent replay；
-- `catalog-import/v1` backward compatibility；
-- `catalog-import/v2` Content V1 support；
+- the controlled CSV/XLSX importer and `catalog-import/v1`/`v2` were retired on
+  2026-11-29（[amendment](governance/amendments/2026-11-29-catalog-import-retirement.md)）；
 - Payload CMS editorial source（native draft/version/media、Owner
   approval、published-only public reads、editorial MCP automation）；
 - deterministic JSON Schema and OpenAPI generation；
@@ -237,7 +235,7 @@ T09-B1A: CLOSED / PASS
 PostgreSQL persistence, ordered contributors, citation scopes, read projection,
 explicit Public mapping and Detail API readback
 
-T09-B1B: CLOSED / PASS
+T09-B1B: CLOSED / PASS (retired 2026-11-29)
 catalog-import/v2 XLSX/CSV, canonical hash, dry-run, approval, transactional
 apply, rollback, replay and v1 compatibility
 
@@ -255,7 +253,8 @@ Current Content V1 fields are:
 - `scholarlyResearch`;
 - source-citation `appliesTo`.
 
-Backend、importer 与 React Detail 均已支持这些字段。P2-01 整体 CLOSED。
+Backend 与 React
+Detail 均已支持这些字段（importer 曾支持，已于 2026-11-29 退役）。P2-01 整体 CLOSED。
 
 ## Production gaps
 
@@ -322,7 +321,8 @@ ordinary public-user accounts or community features.
 Payload Admin、editorial MCP automation 与 published-only 数据读取已合入主干（PR
 #102、#104），Stage A 已完成。P2-R2B Stage
 B 已在目标环境执行正式 migrations、导入并发布 3 条资料，但正式内容源切换、traffic
-cutover 与 XLSX 写入口退役仍未执行；既有写入口继续保留。历史验证与实施过程见
+cutover 仍未执行；XLSX/CSV 导入入口已于 2026-11-29 退役（Issue
+#426）。历史验证与实施过程见
 [implementation and evidence](cms/p2-04-implementation.md) and the
 [single operations guide](cms/operations.md).
 
@@ -548,7 +548,8 @@ Active development tracks (independent of the parked cloud track):
      V1, Development only) adds machine principals, bounded delegations,
      prepared durable operations, ten `artvenn_*` MCP tools, an Owner-only
      operations view and the `artvenn-admin` skill; record in
-     [agent-admin-v1](community/agent-admin-v1.md).
+     [agent-admin-v1](community/agent-admin-v1.md). Retired on 2026-11-29 by
+     Owner decision (code removed; tables and migrations kept).
    - **Content, Threads and Direct Messages
      (`content-community-completion-v1`)** — Draft PR #163, Issue #160 (r1),
      from `0a55227`; track C of the three-track parallel plan (A
@@ -578,7 +579,8 @@ Active development tracks (independent of the parked cloud track):
 5. **Editorial hardening on the local P2-R2A environment** — NOT STARTED.
    Independent of Community work.
 6. **Content growth** — NOT STARTED. Separately scoped research delivery through
-   `catalog-import/v2`; parallel, non-blocking.
+   the Admin or Admin MCP (`catalog-import/v2` was retired on 2026-11-29);
+   parallel, non-blocking.
 
 ## Current remote lineage disposition
 
@@ -613,9 +615,17 @@ Its P5 software delivery is CLOSED / PASS:
 - 28 records passed disposable PostgreSQL import and Public API readback；
 - zero silent loss and zero silent invention were recorded。
 
-The current Research export target remains `catalog-import/v1`. A future
-separately scoped research delivery is required to produce approved Content V1
-data through `catalog-import/v2`.
+The Research export targeted `catalog-import/v1`, which was retired on
+2026-11-29. A future research delivery goes through the Admin or Admin MCP.
+
+## Discover personal feed
+
+[Issue #445](https://github.com/junguangjia/moya-inscriptions-web/issues/445)
+implements rotation and optional interests for the Web Discover tab in a
+separate Community track. Catalog records and posts share the feed. The
+[design record](community/discover-personal-feed-v1.md) specifies the two later
+tasks. Phone acceptance, policy confirmation, amendment signature and Production
+release are separate gates.
 
 ## Explicitly deferred
 

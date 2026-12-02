@@ -49,9 +49,6 @@ describe("@moya/api server-only surface", () => {
     });
     expect(manifest.sideEffects).toBe(false);
     expect(Object.keys(await import("@moya/api")).sort()).toEqual([
-      "AgentAdministrationService",
-      "AgentForbiddenError",
-      "AgentManifestError",
       "AnalyticsService",
       "ArticleAuthoringService",
       "ArticlePublicationOperatorService",
@@ -79,7 +76,6 @@ describe("@moya/api server-only surface", () => {
       "DirectMessageService",
       "DisabledCommentAnalysisPort",
       "EditorialContentReadService",
-      "ExecutionFenceLostError",
       "FeedbackService",
       "NotificationService",
       "PasswordHashBusyError",
@@ -101,8 +97,6 @@ describe("@moya/api server-only surface", () => {
       "interpretAliyunCheck",
       "interpretAliyunSend",
       "interpretTencentSendEmail",
-      "isAgentForbiddenError",
-      "isAgentManifestError",
       "isCatalogMediaResolutionError",
       "isCatalogQueryUnavailableError",
       "isCommunityConflictError",
@@ -112,7 +106,6 @@ describe("@moya/api server-only surface", () => {
       "isCommunityNotFoundError",
       "isCommunityReadTimedOutError",
       "isCommunityStoreUnavailableError",
-      "isExecutionFenceLostError",
       "isValidAuthPassword",
       "mapAliyunCheckSmsVerifyCode",
       "mapAliyunSendSmsVerifyCode",
@@ -149,7 +142,6 @@ describe("@moya/api server-only surface", () => {
       "productionAuthConfigurationFrom",
       "requireHumanModerationReason",
       "splitParagraphs",
-      "targetRequestId",
       "validPassword",
       "verifyPassword",
     ]);

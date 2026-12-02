@@ -1,4 +1,3 @@
-import { agentScopeSchema } from "@moya/contracts/internal/community-operator";
 import { z } from "zod";
 
 /**
@@ -6,9 +5,9 @@ import { z } from "zod";
  * connection is made of.
  *
  * A connection is NOT a credential. It is the record of one human's consent
- * binding one vendor client, in one environment, to one restricted machine
- * principal with one permission preset. Tokens are minted against it and are
- * revoked by bumping its generation; the connection outlives them.
+ * binding one vendor client, in one environment, to the one `operator` preset.
+ * Tokens are minted against it and are revoked by bumping its generation; the
+ * connection outlives them.
  */
 
 /**
@@ -46,90 +45,40 @@ export const oauthClientIdSchema = z.string().refine(isOauthClientId, {
 });
 
 /**
- * Three presets, and no fourth. `read-only` is the default for a new connection;
- * `management` still requires the Owner to approve every operation in the
- * Admin, so it grants the right to PREPARE and RUN an approved operation,
- * never the right to approve one. `operator` is what an administrator grants by
- * signing in; it holds no tool here, so the plugin path never serves it.
+ * One preset: `operator`, what an administrator grants by signing in. Its tools
+ * are the native `admin_*` tools the login door serves at the person's ceiling.
+ *
+ * The `read-only` and `management` presets of #141 were retired with the plugin's
+ * `artvenn_*` tools by the 2026-11-29 Admin MCP consolidation amendment. The
+ * database still accepts those values in rows written before then; admission
+ * refuses such a row by name (CONNECTION_PRESET_RETIRED), and nothing writes one.
  */
-export const connectionPresetSchema = z.enum([
+export const connectionPresetSchema = z.enum(["operator"]);
+export type ConnectionPreset = z.infer<typeof connectionPresetSchema>;
+
+/**
+ * What a stored row may say: the one preset, and the two retired ones a row written
+ * before 2026-11-29 can still carry. Read, never granted.
+ */
+export const storedConnectionPresetSchema = z.enum([
   "read-only",
   "management",
   "operator",
 ]);
-export type ConnectionPreset = z.infer<typeof connectionPresetSchema>;
+export type StoredConnectionPreset = z.infer<
+  typeof storedConnectionPresetSchema
+>;
 
 /**
- * The business scopes each preset consents to, expressed in the Backend's own
- * seven-scope vocabulary so the two can never drift into separate dialects.
- * A preset is a consent shorthand; the Backend still enforces the scope.
+ * The internal Backend scopes a preset consents to. `operator` holds none: it
+ * acts as the one `ai_operator` row, through the native tools. No preset is left
+ * that holds any, since Agent Administration V1 was retired on 2026-11-29.
  */
 export const PRESET_SCOPES: Readonly<
-  Record<ConnectionPreset, readonly z.infer<typeof agentScopeSchema>[]>
-> = {
-  "read-only": ["users:read", "content:read", "comments:read"],
-  management: [
-    "users:read",
-    "content:read",
-    "comments:read",
-    "comments:moderate",
-    "featured:write",
-    "operations:execute",
-    "operations:undo",
-  ],
-  operator: [],
-};
-
-/**
- * The MCP tools each preset may call. Derived from the preset rather than from
- * the token, so a token can never widen what its connection consented to.
- *
- * The five `editorial_*` tools are deliberately absent from every preset: a
- * connection is an Agent Administration identity and never inherits the
- * separate editorial domain, whatever its bearer presents. `operator` lists
- * nothing because this map is the plugin path's; the login door serves that preset
- * the native tools at profile full, and the plugin path never serves it.
- */
-export const PRESET_TOOLS: Readonly<
   Record<ConnectionPreset, readonly string[]>
 > = {
-  // `artvenn_operations_get` is deliberately ABSENT here. The Backend
-  // authorizes it under `operations:execute`
-  // (agent-administration-service.ts `get`), which the read-only preset does
-  // not hold, so advertising it would put a tool in `tools/list` that the
-  // Backend then refuses. The fix is to stop advertising it, not to widen the
-  // preset: a read-only connection must expose only tools whose COMPLETE
-  // Backend path is read-only under the scopes it actually consented to.
-  "read-only": [
-    "artvenn_users_find",
-    "artvenn_content_search",
-    "artvenn_comments_query",
-    "artvenn_comments_read",
-  ],
-  management: [
-    "artvenn_users_find",
-    "artvenn_content_search",
-    "artvenn_comments_query",
-    "artvenn_comments_read",
-    "artvenn_operations_get",
-    "artvenn_comments_prepare",
-    "artvenn_featured_prepare",
-    "artvenn_operations_execute",
-    "artvenn_operations_cancel",
-    "artvenn_operations_prepare_undo",
-  ],
   operator: [],
 };
-
-/**
- * The tool map the plugin gates on. Absent means absent from `tools/list` as
- * well as refused on call, so a read-only connection never even sees the
- * management tools.
- */
-export const toolGrants = (preset: ConnectionPreset): Record<string, boolean> =>
-  Object.fromEntries(
-    PRESET_TOOLS[preset].map((tool) => [toolGrantKey(tool), true]),
-  );
 
 /**
  * One canonical scope representation, so "the same scopes" never depends on
@@ -155,9 +104,9 @@ export const toolGrants = (preset: ConnectionPreset): Record<string, boolean> =>
  *    lifecycle. They are accepted from a fixed allowlist and grant no ArtVenn
  *    capability whatsoever — a token holding only `offline_access` can call
  *    nothing.
- *  - **Internal Backend scopes** are the seven the Backend enforces. They are
- *    derived from the connection's preset and never read off a token, so a
- *    client cannot name them and cannot widen them.
+ *  - **Internal Backend scopes** are derived from the connection's preset and
+ *    never read off a token, so a client cannot name them and cannot widen
+ *    them. The one preset left holds none.
  *
  * `openid` is deliberately absent from the allowlist: this is OAuth
  * authorization for an MCP resource, not an identity-token product. Adding it
@@ -175,12 +124,14 @@ export const PROTOCOL_ONLY_SCOPES: readonly string[] = Object.freeze([
   "offline_access",
 ]);
 
-/** The external capability scopes each preset consents to. */
+/**
+ * The external capability scopes each preset consents to. `artvenn:read` and
+ * `artvenn:manage` stay in the vocabulary so a token still claiming one is
+ * classified, and then refused, rather than read as malformed.
+ */
 export const PRESET_CAPABILITY_SCOPES: Readonly<
   Record<ConnectionPreset, readonly CapabilityScope[]>
 > = Object.freeze({
-  "read-only": Object.freeze(["artvenn:read"] as const),
-  management: Object.freeze(["artvenn:read", "artvenn:manage"] as const),
   operator: Object.freeze(["artvenn:admin"] as const),
 });
 
@@ -297,7 +248,7 @@ export const agentConnectionSchema = z.strictObject({
    */
   oauthClientId: oauthClientIdSchema,
   environment: z.string().min(1).max(64),
-  preset: connectionPresetSchema,
+  preset: storedConnectionPresetSchema,
   status: connectionStatusSchema,
   generation: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   /**
@@ -338,7 +289,7 @@ export interface ConsentSnapshot {
   readonly humanSubject: string;
   readonly issuer: string;
   readonly resource: string;
-  readonly presetAtConsent: ConnectionPreset;
+  readonly presetAtConsent: StoredConnectionPreset;
   /**
    * The capability scopes the human actually approved at the provider, frozen
    * with the rest of the snapshot. Until r14 this column existed and was never
@@ -393,24 +344,6 @@ export type VerifiedGrant = z.infer<typeof verifiedGrantSchema>;
  * or it is refused.
  */
 export const CONNECTION_TOKEN_PREFIX = "artvenn_ct_";
-
-/**
- * The plugin gates tools on a CAMEL-CASED key: `getMcpHandler` computes
- * `toCamelCase(tool.name)` and looks that up in `payload-mcp-tool`, defaulting
- * to `false` when it is absent. A grant map keyed by the raw snake_case tool
- * name therefore disables every tool silently — the r10 review caught exactly
- * that, after the map had been written, tested and shipped in the wrong shape.
- *
- * This mirrors the plugin's own conversion. The regression that guards it
- * imports the plugin's `toCamelCase` and compares, rather than trusting this
- * copy to stay in step.
- */
-export const toolGrantKey = (toolName: string): string =>
-  toolName
-    .replace(/[-_\s]+(.)?/gu, (_, character: string | undefined) =>
-      character ? character.toUpperCase() : "",
-    )
-    .replace(/^(.)/u, (_, character: string) => character.toLowerCase());
 
 export const isConnectionToken = (presented: string): boolean =>
   presented.startsWith(CONNECTION_TOKEN_PREFIX);
