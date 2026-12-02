@@ -104,6 +104,9 @@ private fun ForgetClosedLayers(holder: SaveableStateHolder, stores: LayerViewMod
 internal class LayerViewModelStores : ViewModel() {
     private val owners = HashMap<String, ViewModelStoreOwner>()
 
+    /** The identities of the layers that have a store (the P5 startup test reads it: none at launch). */
+    internal val storeIdentities: Set<String> get() = owners.keys.toSet()
+
     fun ownerFor(identity: String): ViewModelStoreOwner = owners.getOrPut(identity) {
         val store = ViewModelStore()
         object : ViewModelStoreOwner {

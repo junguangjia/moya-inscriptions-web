@@ -65,6 +65,7 @@ import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.MotionDuration
 import com.artvenn.designsystem.MotionEasing
+import com.artvenn.reading.FeedLayout
 
 // The Settings frame (M07): apps/web/features/authors/author-dialog.tsx and
 // apps/web/features/settings/settings-view.module.css (1 px = 1 dp). The header: min-height 60 px,
@@ -82,6 +83,12 @@ private val ContentMaxWidth = 560.dp
 val LocalSettingsSources = staticCompositionLocalOf<Lazy<SettingsSources>?> { null }
 
 internal const val SETTINGS_SCROLLER_TAG = "settings-scroller"
+
+/** The test tag of the 外观 row, which the benchmark journeys use to switch the feed layout. */
+internal const val SETTINGS_DISPLAY_TAG = "settings-display"
+
+/** The test tag of a 首页布局 choice: `feed-layout-single` (书法模式) or `feed-layout-double` (正常模式). */
+internal fun feedLayoutTag(layout: FeedLayout): String = "feed-layout-${layout.wireValue}"
 
 /**
  * The Settings layer of [layer] (M06, M07): its ViewModel lives in the layer's own store, so it

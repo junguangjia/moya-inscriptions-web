@@ -37,6 +37,10 @@ class QaSources(
     private val layout: () -> FeedLayout?,
     private val layoutFlow: () -> Flow<FeedLayout>,
 ) {
+    init {
+        QaCreations.record()
+    }
+
     private val data: QaCatalogScenarioData get() = fixtures.catalog(scenario)
 
     /**

@@ -232,6 +232,9 @@ class DiscoverViewModelTest {
         assertEquals("options are requested only once the card can be offered", 0, sources.optionRequests)
         model.setActive(true)
         advanceUntilIdle()
+        assertEquals("not requested at launch, only near the card's position", 0, sources.optionRequests)
+        model.reportInterestPositionNear()
+        advanceUntilIdle()
         assertEquals(1, sources.optionRequests)
         val card = model.state.value.interestCard!!
         assertEquals(listOf(InterestDimension.CATEGORY, InterestDimension.SCRIPT, InterestDimension.ERA), card.groups.map { it.first })
@@ -242,11 +245,13 @@ class DiscoverViewModelTest {
         val few = FakeDiscoverSources().apply { options = FOUR_OPTIONS.take(3) }
         val fewModel = model(few)
         fewModel.setActive(true)
+        fewModel.reportInterestPositionNear()
         advanceUntilIdle()
         assertNull(fewModel.state.value.interestCard)
         val short = FakeDiscoverSources(total = 5).apply { options = FOUR_OPTIONS }
         val shortModel = model(short)
         shortModel.setActive(true)
+        shortModel.reportInterestPositionNear()
         advanceUntilIdle()
         assertNull(shortModel.state.value.interestCard)
 
@@ -271,6 +276,7 @@ class DiscoverViewModelTest {
         sources.options = FOUR_OPTIONS
         val model = model()
         model.setActive(true)
+        model.reportInterestPositionNear()
         advanceUntilIdle()
         // 完成 is ignored until something is chosen.
         model.completeInterests()
@@ -294,6 +300,7 @@ class DiscoverViewModelTest {
         sources.options = FOUR_OPTIONS
         val model = model()
         model.setActive(true)
+        model.reportInterestPositionNear()
         advanceUntilIdle()
         model.skipInterests()
         advanceUntilIdle()

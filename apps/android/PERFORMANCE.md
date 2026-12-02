@@ -1,14 +1,48 @@
 # Android performance harness
 
-A0 builds two test APKs for the diagnostic screen. The Gradle Baseline Profile
-plugin derives a profileable benchmark variant and a profile-generation
-variant from the unsigned release build. Both test targets use Gradle's debug
-signing key. App launch and scrolling use local diagnostic content. The
-instrumentation runner has usage analytics disabled in both modules.
+A1 measures the product against the Development runtime. Two test modules
+drive the `benchmarkRelease` build of the app (Gradle's debug signing key,
+loopback origins, no Development link scheme):
+
+- `macrobenchmark` measures gates P1 to P3.
+- `baselineprofile` produces the Baseline Profile from the same journeys.
+
+Both modules compile the shared UiAutomator journeys in
+`ArtVenn/macrobenchmark/src/journeys/kotlin`. The journeys find screens by the
+app's test tags, which the shell root exposes as resource ids. Untagged
+design-system bars are found by their zh-Hans copy. The 首页布局 setting is
+changed through Settings, as a reader would. No test-only product setting
+exists. The instrumentation runner has usage analytics disabled.
+
+P4 and P5 are JVM tests and need no device.
+
+## Budgets and how each is measured
+
+The budgets are those of the
+[Android native client plan](../../docs/development/android-native-client-v1.md#7-performance-gate).
+r5 Part 7 fixes how A1 measures them. Measure on the acceptance device with the
+baseline-profiled benchmark build. Emulator numbers are development evidence
+only.
+
+| Gate | Budget | Measurement |
+| --- | --- | --- |
+| P1 Cold start | Median `timeToFullDisplayMs` at most 1200 ms over 10 cold starts with cached content | `StartupBenchmark.coldStartWithCachedDiscover` (`StartupTimingMetric`). The app reports fully drawn in the frame that first shows the cached 发现 cards. Before the first measured start, the journey launches the app once against the Development runtime to fill the cache, then kills the process. |
+| P2 Scrolling and paging | 99th percentile of `frameOverrunMs` at most 0 ms; on a device without overrun, 99th percentile of `frameDurationCpuMs` within the display's frame budget | `FrameTimingBenchmarks` (`FrameTimingMetric`), five iterations each: `discoverCalligraphyModeScroll` (发现 in 书法模式), `discoverNormalModeScroll` (发现 in 正常模式), `inscriptionsScroll` (碑刻), `calligraphyAllScroll` (书帖 全部), `viewerPaging` (feed Viewer over a 书法模式 post with several images). |
+| P3 Opening Detail | Median at most 150 ms from the tap to the Detail layer's first frame | `DetailOpenBenchmark.detailOpen` (`TraceSectionMetric` on the asynchronous `DetailOpen` section, `Mode.First`), 10 taps on the first 碑刻 card. The section begins in `ShellViewModel.dispatch` and ends in the Detail layer's first drawn frame (`detail/DetailOpenTrace.kt`). |
+| P4 Image requests | One rendition request per visible slot on first view, none on a warm revisit, `full` only from Viewer zoom | JVM tests on the request-counting hook: `ImageRequestCountTest` (all three cases), `ImageViewerTest.opensFittedWithoutFullAndAZoomThatNeedsItRequestsFullExactlyOnce`, `ImageViewerTest.peersLoadOnlyTheirFitCandidate`, `ImageSourcesTest.neverRequestsAZoomLevelInline`. |
+| P5 Startup isolation | Process start creates only what the first frame needs | JVM tests (Robolectric, `StartupTestApplication` with a request observer and a fake network): `StartupIsolationTest` checks two launches (a fresh reader, then the interest card settled). It also checks first use of Search, Settings with its interest options, Detail and the Viewer. `QaStartupIsolationTest` (debug unit tests) checks that no QA source is created. |
+
+P6 (memory while preparing a Standard batch) moves to A4, where its feature
+lands.
+
+`viewerPaging` needs a 书法模式 发现 post with two or more images within twelve
+scrolls of the top. It fails and says so when the Development data has none.
+`DetailOpenBenchmark` taps the first 碑刻 card. Its first tap opens the record
+fresh and later taps open it from the Detail cache. Both cases fall under P3.
 
 ## Compile on a prepared workstation
 
-From the Gradle project root:
+From the Gradle root `apps/android/ArtVenn`:
 
 ```sh
 ./gradlew --offline --no-scan --no-daemon \
@@ -17,45 +51,83 @@ From the Gradle project root:
     :baselineprofile:assembleNonMinifiedRelease
 ```
 
-Full Android validation also compiles these variants. Compilation requires no
-connected phone or emulator.
+Full Android validation also compiles these variants. Compilation needs no
+phone or emulator.
 
-## Measure on the assigned device
+## Device session
 
-Select the task's authorized USB device by setting `ANDROID_SERIAL` locally.
-Keep the device identity and the Gradle reports in the private evidence
-directory. Use a physical device for acceptance. Diagnostic benchmark tests
-launch the activity ten times for cold-start timing and record frame timing
-during five scroll iterations. The device commands can resolve additional
-Gradle dependencies on first use.
+Run everything below on the Owner's acceptance device. Select it with
+`ANDROID_SERIAL`. Keep the model, Android version, RAM and the Gradle reports in
+the private evidence directory. Device commands can resolve more Gradle
+dependencies on first use.
 
-```sh
-./gradlew --no-configuration-cache --no-scan --no-daemon \
-    :macrobenchmark:connectedBenchmarkReleaseAndroidTest
-```
+1. Start the Development runtime
+   ([docs/development.md](../../docs/development.md)). Map the device loopback
+   ports to it:
 
-Baseline Profile generation requires a compatible connected device, generally
-an unrooted Android 13 or newer device or a rooted Android 9 or newer test
-device. Use the task's assigned device only.
+   ```sh
+   adb reverse tcp:3001 tcp:3001   # Backend (Public API)
+   adb reverse tcp:3002 tcp:3002   # Admin-origin Development media
+   adb reverse tcp:3000 tcp:3000   # Web origin (policy links)
+   ```
 
-```sh
-./gradlew --no-configuration-cache --no-scan --no-daemon \
-    :app:generateReleaseBaselineProfile
-```
+2. Generate the Baseline Profile from the A1 journeys. `ArtVennProfile.startup`
+   is the startup profile. `ArtVennProfile.readingJourneys` covers 发现 in both
+   layouts, the feed Viewer, 碑刻 with Detail and 书帖 全部. It leaves 书法模式
+   selected.
 
-The generation test marks cold launch as a startup path and captures the
-diagnostic scroll as a separate compilation path. Explicit generation can
-write profile rules to the app sources. Run it in a task-owned checkout and
-keep A0 diagnostic rules private. A later accepted increment can promote
-profiles built from real user journeys. The benchmark uses the default compilation mode, which uses an
-installed profile when one is available.
+   ```sh
+   ./gradlew --no-configuration-cache --no-scan --no-daemon \
+       :app:generateReleaseBaselineProfile
+   ```
 
-## Acceptance gates
+   Generation needs a compatible device: generally an unrooted Android 13 or
+   newer device, or a rooted Android 9 or newer test device. The rules are
+   written into the app sources (`saveInSrc`) under
+   `app/src/release/generated/baselineProfiles/`. The benchmark build packages
+   them. Commit them only from the acceptance-device run. No profile is
+   committed before that run.
 
-Use the P1–P6 thresholds and evidence requirements in the
-[Android native client plan](../../docs/development/android-native-client-v1.md#7-performance-gate)
-once the corresponding product journeys are present. The A0 diagnostic
-benchmarks exercise the measurement infrastructure. Product performance,
-device runs and profile generation remain unmeasured until their evidence is
-recorded. Measure P4 from the synthetic transport's request count. Record
-method and fixture path only, with no session material or response data.
+3. Measure P1 to P3 with the profile in place:
+
+   ```sh
+   ./gradlew --no-configuration-cache --no-scan --no-daemon \
+       :macrobenchmark:connectedBenchmarkReleaseAndroidTest
+   ```
+
+   To run one class or method, add
+   `-Pandroid.testInstrumentationRunnerArguments.class=com.artvenn.macrobenchmark.StartupBenchmark`
+   (or `...FrameTimingBenchmarks#viewerPaging`). Measured runs require the
+   Baseline Profile (`BaselineProfileMode.Require`). A development run without
+   one adds
+   `-Pandroid.testInstrumentationRunnerArguments.artvenn.baselineProfile=optional`.
+   Its numbers are not evidence. Results are written under
+   `macrobenchmark/build/outputs/connected_android_test_additional_output/`.
+   Copy them to the private evidence directory and record method and fixture
+   only, with no session material or response data.
+
+4. Decide blur against the opaque fallback (M30). `ArtVennTheme(glassBlurAllowed
+   = …)` is the single switch. The product passes `BuildConfig.GLASS_BLUR_ALLOWED`,
+   which is `true` in every variant, so eligible devices blur: API 31 and above,
+   not low-RAM, high-contrast text off. Only the benchmark build can be made
+   with the fallback, through a Gradle property. Measure the 发现 scroll
+   journeys both ways on the same device:
+
+   ```sh
+   ./gradlew --no-configuration-cache --no-scan --no-daemon \
+       :macrobenchmark:connectedBenchmarkReleaseAndroidTest \
+       -Pandroid.testInstrumentationRunnerArguments.class=com.artvenn.macrobenchmark.FrameTimingBenchmarks#discoverCalligraphyModeScroll,com.artvenn.macrobenchmark.FrameTimingBenchmarks#discoverNormalModeScroll
+   ./gradlew --no-configuration-cache --no-scan --no-daemon \
+       :macrobenchmark:connectedBenchmarkReleaseAndroidTest \
+       -Partvenn.benchmarkGlassBlur=false \
+       -Pandroid.testInstrumentationRunnerArguments.class=com.artvenn.macrobenchmark.FrameTimingBenchmarks#discoverCalligraphyModeScroll,com.artvenn.macrobenchmark.FrameTimingBenchmarks#discoverNormalModeScroll
+   ```
+
+   If blur holds P2, blur stays. If blur misses P2 and the fallback holds it,
+   the device class gets the opaque fallback: the product passes
+   `glassBlurAllowed = false` there. Record that decision and its evidence. The
+   budget stays unchanged. Until a device run decides, eligible devices blur
+   and the decision stays open.
+
+P4 and P5 run with the JVM tests (`:app:testDebugUnitTest`); report them from
+that run.

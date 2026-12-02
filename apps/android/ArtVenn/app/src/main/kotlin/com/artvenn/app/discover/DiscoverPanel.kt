@@ -72,6 +72,9 @@ val LocalDiscoverSources = staticCompositionLocalOf<Lazy<DiscoverSources>?> { nu
 /** The test tag of the 书法模式 post list. */
 internal const val DISCOVER_POSTS_TAG = "discover-posts"
 
+/** The test tag of the 正常模式 card grid (around its masonry), for the P2 benchmark. */
+internal const val DISCOVER_CARDS_TAG = "discover-cards"
+
 private const val INTEREST_KEY = "interest-card"
 private const val FOOTER_KEY = "footer"
 
@@ -200,6 +203,7 @@ internal fun DiscoverContent(
             ListPositionEffect(listState, intents::reportPosition)
             ListNearEndEffect(listState, itemCount = rows.size + 1, armed = active && feed.canLoadMore, onNearEnd = intents::loadMore)
             PassedTrackingEffect(active, rows, feed.cursor, listState::passedFrame, intents::reportPassed)
+            InterestPositionEffect(active, { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, intents::reportInterestPositionNear)
             LazyColumn(
                 state = listState,
                 contentPadding = contentPadding,
@@ -228,6 +232,7 @@ internal fun DiscoverContent(
             ReaderPositionEffect(gridState, intents::reportPosition)
             NearEndEffect(gridState, armed = active && feed.canLoadMore, onNearEnd = intents::loadMore, itemCount = rows.size + 1)
             PassedTrackingEffect(active, rows, feed.cursor, gridState::passedFrame, intents::reportPassed)
+            InterestPositionEffect(active, { gridState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } }, intents::reportInterestPositionNear)
             CatalogMasonry(
                 items = rows,
                 key = ::rowKey,
@@ -236,7 +241,7 @@ internal fun DiscoverContent(
                 state = gridState,
                 contentPadding = contentPadding,
                 label = label,
-                modifier = modifier.fillMaxSize(),
+                modifier = modifier.fillMaxSize().testTag(DISCOVER_CARDS_TAG),
                 spanAtAlignedRows = true,
                 footer = footer,
             ) { row, slotWidthPx, span ->

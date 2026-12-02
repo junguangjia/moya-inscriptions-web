@@ -24,6 +24,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // The A1 journeys, shared with the macrobenchmarks (one source of the UiAutomator steps).
+    sourceSets.getByName("main").kotlin.directories.add("../macrobenchmark/src/journeys/kotlin")
 }
 
 baselineProfile {

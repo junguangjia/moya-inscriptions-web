@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -62,6 +63,9 @@ private val CounterInset = 12.dp
 private val CounterPaddingInline = 9.dp
 private val CounterPaddingBlock = 4.dp
 private val CounterHiddenShift = 4.dp
+
+/** The test tag (and UiAutomator resource id) of the Viewer's image pager, for the P2 benchmark. */
+internal const val VIEWER_PAGER_TAG = "viewer-pager"
 
 /** Test-only semantics: whether the `n / N` counter is visible (it stays in the tree, as on the Web). */
 val ViewerCounterVisibleKey = SemanticsPropertyKey<Boolean>("ArtVennViewerCounterVisible")
@@ -121,7 +125,7 @@ internal fun ImageViewer(
                     state = pager,
                     snapPositionalThreshold = ViewerGeometry.commitFraction(stageWidthDp).toFloat(),
                 ),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().testTag(VIEWER_PAGER_TAG),
             ) { page ->
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     val current = page == pager.settledPage

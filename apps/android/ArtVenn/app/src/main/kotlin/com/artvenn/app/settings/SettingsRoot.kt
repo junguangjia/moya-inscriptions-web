@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
@@ -79,7 +80,7 @@ internal fun SettingsRoot(
                 stringResource(preferences.theme.label),
                 stringResource(preferences.effectiveFeedLayout.label),
             )
-            SettingsRow(divided = false, onClick = { onOpenChild(SettingsChild.DISPLAY) }) {
+            SettingsRow(divided = false, onClick = { onOpenChild(SettingsChild.DISPLAY) }, modifier = Modifier.testTag(SETTINGS_DISPLAY_TAG)) {
                 Icon(ArtVennSettingsIcons.Palette, contentDescription = null, tint = ArtVennDesign.colors.getValue("text-secondary"), modifier = Modifier.size(RowIcon))
                 RowText(stringResource(R.string.settings_display), summary)
                 Icon(ArtVennSettingsIcons.ChevronRight, contentDescription = null, tint = ArtVennDesign.colors.getValue("text-tertiary"), modifier = Modifier.size(Chevron))

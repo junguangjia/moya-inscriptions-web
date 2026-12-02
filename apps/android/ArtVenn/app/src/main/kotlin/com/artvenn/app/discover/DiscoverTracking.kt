@@ -21,6 +21,7 @@ import com.artvenn.reading.DiscoverCursor
 import com.artvenn.reading.DiscoverEntry
 import com.artvenn.reading.DiscoverPassedRule
 import com.artvenn.reading.DiscoverRow
+import com.artvenn.reading.InterestCardRules
 import com.artvenn.reading.NearEnd
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -182,3 +183,19 @@ internal fun <T> KeepTopOnNewRows(rows: List<T>, atTop: () -> Boolean, scrollToT
 internal fun LazyListState.restsAtTop(): Boolean = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
 
 internal fun LazyStaggeredGridState.restsAtTop(): Boolean = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
+
+/**
+ * Reports once, while [armed], that the reader's view has come within two cards of the interest
+ * card's position, so its options are requested on first use (acceptance criterion 6) rather
+ * than at launch. [lastVisibleIndex] reads the highest laid-out row index.
+ */
+@Composable
+internal fun InterestPositionEffect(armed: Boolean, lastVisibleIndex: () -> Int?, onNear: () -> Unit) {
+    val callback by rememberUpdatedState(onNear)
+    val read by rememberUpdatedState(lastVisibleIndex)
+    LaunchedEffect(armed) {
+        if (!armed) return@LaunchedEffect
+        snapshotFlow { read() }.first { it != null && it >= InterestCardRules.POSITION - 2 }
+        callback()
+    }
+}

@@ -140,7 +140,9 @@ internal fun PreferenceTheme(preferences: Flow<DevicePreferences>, first: Device
     val current by preferences.collectAsStateWithLifecycle(initialValue = first)
     val appearance = current.theme.appearance
     SyncNightMode(appearance)
-    ArtVennTheme(appearance) {
+    // Eligible devices blur the navigation glass; only a benchmark build made for the M30 blur
+    // measurement turns it off (app/build.gradle.kts, apps/android/PERFORMANCE.md).
+    ArtVennTheme(appearance, glassBlurAllowed = BuildConfig.GLASS_BLUR_ALLOWED) {
         ArtVennWindowEffect(appearance)
         content()
     }

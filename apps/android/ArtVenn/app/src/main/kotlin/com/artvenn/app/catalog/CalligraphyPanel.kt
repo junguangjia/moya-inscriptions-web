@@ -83,6 +83,9 @@ internal enum class CalligraphyCategory(val label: Int, val classified: Calligra
 /** The test tag of the 书帖 category pager. */
 internal const val CALLIGRAPHY_PAGER_TAG = "calligraphy-pager"
 
+/** The test tag of the 书帖 全部 grid (around its masonry), for the P2 benchmark. */
+internal const val CALLIGRAPHY_ALL_GRID_TAG = "calligraphy-all-grid"
+
 /**
  * The 书帖 feed's slot in the Home pager (M19, M20, M28, M33): the 书帖分类 tabs 全部 / 墨迹 / 拓本
  * over the finger-following category pager. 全部 lists `kind=calligraphy` in pages of 24; 墨迹 and
@@ -234,7 +237,17 @@ private fun AllCalligraphy(
         CalligraphyContent.Empty -> StateBox(contentPadding) { CalligraphyEmptyMessage() }
         CalligraphyContent.Unavailable -> StateBox(contentPadding) { CalligraphyFailureMessage(unavailable = true, onRetry = onRetry) }
         CalligraphyContent.UnexpectedError -> StateBox(contentPadding) { CalligraphyFailureMessage(unavailable = false, onRetry = onRetry) }
-        is CalligraphyContent.Records -> CalligraphyRecords(content, active, contentPadding, onOpenDetail, onLoadNextPage, onRetry, onPosition, gridState)
+        is CalligraphyContent.Records -> CalligraphyRecords(
+            content = content,
+            active = active,
+            contentPadding = contentPadding,
+            onOpenDetail = onOpenDetail,
+            onLoadNextPage = onLoadNextPage,
+            onRetry = onRetry,
+            onPosition = onPosition,
+            gridState = gridState,
+            modifier = Modifier.testTag(CALLIGRAPHY_ALL_GRID_TAG),
+        )
     }
 }
 
@@ -281,6 +294,7 @@ internal fun CalligraphyRecords(
     onLoadNextPage: () -> Unit,
     onRetry: () -> Unit,
     onPosition: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
 ) {
     ReaderPositionEffect(gridState, onPosition)
@@ -298,7 +312,7 @@ internal fun CalligraphyRecords(
         state = gridState,
         contentPadding = contentPadding,
         label = null,
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         footer = {
             Column(Modifier.fillMaxWidth()) {
                 // Page 1 held records of another kind only: 暂无公开书帖 with the paging control.

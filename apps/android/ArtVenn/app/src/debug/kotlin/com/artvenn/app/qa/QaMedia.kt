@@ -47,15 +47,18 @@ object QaMedia {
     }
 
     /** The product [ImagePipeline] for the QA harness: the asset fetcher and SVG decoder, no network. */
-    fun pipeline(context: Context): ImagePipeline = ImagePipeline(
-        context = context,
-        readerIdentity = READER_IDENTITY,
-        backendOrigin = null,
-        allowCleartext = false,
-        httpClient = { refuseNetwork() },
-        fetchers = listOf(QaMediaFetcher.Factory(context.applicationContext)),
-        decoders = listOf(QaSvgDecoder.Factory()),
-    )
+    fun pipeline(context: Context): ImagePipeline {
+        QaCreations.record()
+        return ImagePipeline(
+            context = context,
+            readerIdentity = READER_IDENTITY,
+            backendOrigin = null,
+            allowCleartext = false,
+            httpClient = { refuseNetwork() },
+            fetchers = listOf(QaMediaFetcher.Factory(context.applicationContext)),
+            decoders = listOf(QaSvgDecoder.Factory()),
+        )
+    }
 
     @Volatile
     private var shared: Lazy<ImagePipeline>? = null

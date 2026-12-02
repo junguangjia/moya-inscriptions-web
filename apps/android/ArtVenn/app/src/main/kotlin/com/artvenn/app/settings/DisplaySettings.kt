@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -115,7 +116,7 @@ internal fun DisplaySettings(preferences: DevicePreferences, intents: SettingsIn
                 Choice(
                     selected = layout == value,
                     onClick = { intents.setFeedLayout(value) },
-                    modifier = Modifier.weight(1f).heightIn(min = LayoutChoiceMinHeight),
+                    modifier = Modifier.weight(1f).heightIn(min = LayoutChoiceMinHeight).testTag(feedLayoutTag(value)),
                     endPadding = ArtVennDesign.spacing.getValue(6),
                     centered = true,
                 ) { color -> ChoiceLabel(stringResource(value.label), color) }

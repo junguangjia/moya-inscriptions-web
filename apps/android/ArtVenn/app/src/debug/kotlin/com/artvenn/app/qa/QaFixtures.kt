@@ -140,6 +140,7 @@ object QaFixtureStore {
     val current: QaFixtures? get() = loaded
 
     suspend fun load(context: Context, io: CoroutineDispatcher = Dispatchers.IO): QaFixtures {
+        QaCreations.record()
         loaded?.let { return it }
         return mutex.withLock {
             loaded ?: withContext(io) {

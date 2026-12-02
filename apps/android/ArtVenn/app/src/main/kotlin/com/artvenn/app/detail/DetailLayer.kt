@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -93,6 +94,9 @@ private val SkeletonPadding = 16.dp
 /** The Detail reads and stores, as a lazy handle: nothing is built until a Detail opens. */
 val LocalDetailSources = staticCompositionLocalOf<Lazy<DetailSources>?> { null }
 
+/** The test tag (and UiAutomator resource id) of the Detail layer's root, for the P3 benchmark. */
+internal const val DETAIL_LAYER_TAG = "detail-layer"
+
 /**
  * The Detail layer of [layer] (M06, M22 to M24, M28, M33): its ViewModel lives in the layer's own
  * store, so it survives rotation and the Viewer above, and is cleared when the layer closes.
@@ -104,7 +108,7 @@ internal fun DetailLayer(layer: ShellLayer.Detail, viewerMediaId: String?, onAct
     val sources = LocalDetailSources.current
     val close = remember(layer.identity) { { onAction(ShellAction.CloseLayer(layer.identity)) } }
     val openViewer = remember(layer.catalogId) { { mediaId: String -> onAction(ShellAction.OpenDetailViewer(layer.catalogId, mediaId)) } }
-    val traced = Modifier.endTraceOnFirstFrame(layer.identity)
+    val traced = Modifier.testTag(DETAIL_LAYER_TAG).endTraceOnFirstFrame(layer.identity)
     if (sources == null) {
         DetailScreen(DetailUiState.Loading, FeedLayout.DEFAULT, viewerMediaId, close, openViewer, {}, traced)
         return

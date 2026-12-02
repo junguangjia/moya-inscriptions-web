@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -51,6 +52,9 @@ import kotlinx.coroutines.launch
 // 24 px, padding-top --yoyi-space-2). A1 ruling 1: no double-tap like, so a tap opens the Viewer
 // at once.
 private val DotsWebHeight = 28.dp
+
+/** The test tag of a post's paged gallery (several images), for the Viewer benchmark journey. */
+internal const val POST_GALLERY_TAG = "post-gallery"
 
 /**
  * The stage: one box, 1:1 to 4:5 from the first image, on background-page. Two or more images page
@@ -97,6 +101,7 @@ internal fun PostImageStage(
                         .semantics {
                             contentDescription = mediaLabel
                             isTraversalGroup = true
+                            testTag = POST_GALLERY_TAG
                         },
                 ) { page ->
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {

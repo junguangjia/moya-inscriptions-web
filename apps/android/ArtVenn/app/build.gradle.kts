@@ -21,6 +21,13 @@ fun origin(key: String, fallback: String): String =
     }
 val developmentBackend = origin("artvenn.backendOrigin", "http://127.0.0.1:3001")
 val developmentWeb = origin("artvenn.webOrigin", "http://127.0.0.1:3000")
+// M30: the benchmark build blurs the navigation glass on eligible devices unless built with
+// -Partvenn.benchmarkGlassBlur=false, which measures the opaque fallback on the same device
+// (apps/android/PERFORMANCE.md). Every other variant keeps blur allowed.
+val benchmarkGlassBlur = providers.gradleProperty("artvenn.benchmarkGlassBlur").orNull?.trim().let { value ->
+    require(value == null || value == "true" || value == "false") { "artvenn.benchmarkGlassBlur must be true or false" }
+    value != "false"
+}
 val releaseBackend = origin("artvenn.backendOrigin", "")
 val releaseWeb = origin("artvenn.webOrigin", "")
 require(!releaseBackend.startsWith("http:") && !releaseWeb.startsWith("http:")) {
@@ -53,6 +60,7 @@ android {
             // The Development-only link scheme (A1 ruling 7); its intent filter lives in
             // src/debug/AndroidManifest.xml. Every other variant routes no link.
             buildConfigField("String", "LINK_SCHEME", "\"artvenn-dev\"")
+            buildConfigField("boolean", "GLASS_BLUR_ALLOWED", "true")
         }
         release {
             signingConfig = null
@@ -60,6 +68,7 @@ android {
             buildConfigField("String", "WEB_ORIGIN", "\"$releaseWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "false")
             buildConfigField("String", "LINK_SCHEME", "\"\"")
+            buildConfigField("boolean", "GLASS_BLUR_ALLOWED", "true")
         }
         // The benchmark family measures the product against the Development runtime.
         create("benchmarkRelease") {
@@ -68,6 +77,7 @@ android {
             buildConfigField("String", "WEB_ORIGIN", "\"$developmentWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "true")
             buildConfigField("String", "LINK_SCHEME", "\"\"")
+            buildConfigField("boolean", "GLASS_BLUR_ALLOWED", "$benchmarkGlassBlur")
         }
         create("nonMinifiedRelease") {
             signingConfig = signingConfigs.getByName("debug")
@@ -75,6 +85,7 @@ android {
             buildConfigField("String", "WEB_ORIGIN", "\"$developmentWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "true")
             buildConfigField("String", "LINK_SCHEME", "\"\"")
+            buildConfigField("boolean", "GLASS_BLUR_ALLOWED", "true")
         }
     }
 

@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -38,6 +39,9 @@ import com.artvenn.reading.identityKey
  * line and sends nothing.
  */
 val LocalListSources = staticCompositionLocalOf<Lazy<ListSources>?> { null }
+
+/** The test tag of the 碑刻 grid (around its masonry), for the P2 and P3 benchmarks. */
+internal const val INSCRIPTIONS_GRID_TAG = "inscriptions-grid"
 
 /**
  * The 碑刻 feed's slot in the Home pager (M17, M18, M20, M28, M33). It is composed only once 碑刻
@@ -107,7 +111,7 @@ internal fun InscriptionsContent(
         state = gridState,
         contentPadding = contentPadding,
         label = stringResource(R.string.inscriptions_list_label),
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().testTag(INSCRIPTIONS_GRID_TAG),
         footer = { InscriptionsFooter(state, onLoadMore, onRetry) },
     ) { card, slotWidthPx, span ->
         val open = if (card.target.type == ContentTargetType.CATALOG) ({ onOpenDetail(card.target.id) }) else null

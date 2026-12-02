@@ -72,6 +72,9 @@ interface DiscoverIntents {
     /** Whether the reader has left the list untouched at its top (A1 ruling 6). */
     fun reportPosition(untouchedAtTop: Boolean) {}
 
+    /** The reader's view has come within two cards of the interest card's position. */
+    fun reportInterestPositionNear() {}
+
     fun toggleInterest(dimension: InterestDimension, value: String) {}
 
     fun completeInterests() {}
@@ -89,7 +92,8 @@ interface DiscoverIntents {
  *   reconciles the restored cards by identity. A later activation loads if a first load is still
  *   due, else re-reads the cards on screen (M17).
  * - Every change of the list is stored, off the main thread, for the next cold start.
- * - The interest options are requested only once the card can be offered (M16).
+ * - The interest options are requested only once the card can be offered (M16) and the reader's
+ *   view has come near its position, so launch sends only the queue request (M01, P5).
  *
  * [scope] replaces `viewModelScope` in tests.
  */
@@ -109,6 +113,7 @@ class DiscoverViewModel(
     private val draft = MutableStateFlow(InterestDraft(InterestChoices.EMPTY))
     private val everActive = MutableStateFlow(false)
     private val restored = MutableStateFlow(false)
+    private val nearInterestPosition = MutableStateFlow(false)
     private var optionsJob: Job? = null
 
     private val discoverPreferences: DiscoverPreferences
@@ -160,9 +165,11 @@ class DiscoverViewModel(
     init {
         work.launch { sources.preferences.collect { devicePreferences.value = it } }
         work.launch {
-            interest.map { it.first }.distinctUntilChanged().collect { offered ->
-                if (offered && options.value.isEmpty() && optionsJob?.isActive != true) optionsJob = launchOptions()
-            }
+            combine(interest.map { it.first }, nearInterestPosition) { offered, near -> offered && near }
+                .distinctUntilChanged()
+                .collect { due ->
+                    if (due && options.value.isEmpty() && optionsJob?.isActive != true) optionsJob = launchOptions()
+                }
         }
         work.launch { storeChanges() }
     }
@@ -206,6 +213,10 @@ class DiscoverViewModel(
 
     override fun reportPosition(untouchedAtTop: Boolean) {
         this.untouchedAtTop = untouchedAtTop
+    }
+
+    override fun reportInterestPositionNear() {
+        nearInterestPosition.value = true
     }
 
     override fun toggleInterest(dimension: InterestDimension, value: String) {
