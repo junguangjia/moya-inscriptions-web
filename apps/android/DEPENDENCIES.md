@@ -9,7 +9,7 @@ transitive dependencies from Google Maven and Maven Central.
 | Gradle Wrapper and JVM build tool | 9.9.3 | Apache-2.0 | Reproducible build and validation | [Gradle](https://docs.gradle.org/9.9.3/release-notes.html) |
 | Android Gradle Plugin | 9.5.3 | Apache-2.0 | Android assembly and lint | [Android Developers](https://developer.android.com/reference/tools/gradle-api) |
 | Kotlin JVM and Compose compiler plugins | 2.4.21 | Apache-2.0 | Kotlin and Compose compilation | [Kotlin releases](https://kotlinlang.org/docs/releases.html) |
-| Activity Compose | 1.13.0 | Apache-2.0 | Diagnostic activity | [AndroidX Activity](https://developer.android.com/jetpack/androidx/releases/activity) |
+| Activity Compose | 1.13.0 | Apache-2.0 | The single activity: edge-to-edge, back handling, fully-drawn reporting | [AndroidX Activity](https://developer.android.com/jetpack/androidx/releases/activity) |
 | Compose BOM | 2026.11.01 | Apache-2.0 | Aligned Compose versions | [Compose BOM](https://developer.android.com/develop/ui/compose/bom/bom-mapping) |
 | Compose UI | 1.13.0 | Apache-2.0 | Native diagnostic UI | [Compose UI](https://developer.android.com/jetpack/androidx/releases/compose-ui) |
 | Material 3 | 1.5.0 | Apache-2.0 | Diagnostic shell surfaces | [Compose Material 3](https://developer.android.com/jetpack/androidx/releases/compose-material3) |
@@ -29,8 +29,13 @@ transitive dependencies from Google Maven and Maven Central.
 | Profile Installer | 1.4.1 | Apache-2.0 | Applies packaged baseline profiles when future journeys produce them | [Profile Installer](https://developer.android.com/jetpack/androidx/releases/profileinstaller) |
 | Ktor Client Mock | 3.6.2 | Apache-2.0 | Hermetic JVM tests of the Public API client and its request counts. Publishes iOS device and simulator artifacts. | [Ktor testing](https://ktor.io/docs/client-testing.html) |
 | Haze | 2.2.0 | Apache-2.0 | Backdrop capture for the navigation glass blur (design-system; the blur itself is a RenderEffect on API 31+) | [Haze](https://github.com/chrisbanes/haze/releases) |
-| Lifecycle Runtime Compose | 2.11.1 | Apache-2.0 | Haze's lifecycle dependency, pinned to the catalog version in the design system | [AndroidX Lifecycle](https://developer.android.com/jetpack/androidx/releases/lifecycle) |
-| Robolectric | 4.18.1 | MIT | JVM Compose UI tests of the design system (`@Config(sdk = [35])`) | [Robolectric](https://github.com/robolectric/robolectric/releases/tag/robolectric-4.18.1) |
+| Lifecycle Runtime Compose | 2.11.1 | Apache-2.0 | Haze's lifecycle dependency, pinned to the catalog version in the design system; lifecycle-aware state collection in the app | [AndroidX Lifecycle](https://developer.android.com/jetpack/androidx/releases/lifecycle) |
+| Robolectric | 4.18.1 | MIT | JVM Compose UI tests of the design system and the app shell (`@Config(sdk = [35])`) | [Robolectric](https://github.com/robolectric/robolectric/releases/tag/robolectric-4.18.1) |
 | Robolectric Android runtime (android-all-instrumented) | 15-robolectric-14663667-2-i7 | Apache-2.0 | The API 35 framework Robolectric loads; resolved by Gradle and run offline | [Robolectric](https://robolectric.org/) |
 | AndroidX Test Core | 1.7.0 | Apache-2.0 | Application context in JVM tests | [AndroidX Test](https://developer.android.com/jetpack/androidx/releases/test) |
 | Compose UI Test JUnit 4 and test manifest | 1.13.0 | Apache-2.0 | Semantics-tree assertions in JVM tests | [Compose UI](https://developer.android.com/jetpack/androidx/releases/compose-ui) |
+| Kotlinx Coroutines Android | 1.11.0 | Apache-2.0 | Main dispatcher for the app's coroutines (preference reads and writes run on the IO dispatcher) | [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines/releases/tag/1.11.0) |
+| Lifecycle ViewModel Compose | 2.11.1 | Apache-2.0 | The shell ViewModel and its saved-state handle (rotation and process-death restoration) | [AndroidX Lifecycle](https://developer.android.com/jetpack/androidx/releases/lifecycle) |
+| Core SplashScreen | 1.2.0 | Apache-2.0 | System splash with the brand mark, held only until the stored preferences are read | [AndroidX Core](https://developer.android.com/jetpack/androidx/releases/core) |
+| DataStore Preferences | 1.3.0 | Apache-2.0 | The device preference file (theme, feed layout, recommendations) under the Web's keys | [AndroidX DataStore](https://developer.android.com/jetpack/androidx/releases/datastore) |
+| Kotlinx Coroutines Test | 1.11.0 | Apache-2.0 | Virtual-time JVM tests of the app's coroutines (bar idle timer, preference store) | [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines/releases/tag/1.11.0) |

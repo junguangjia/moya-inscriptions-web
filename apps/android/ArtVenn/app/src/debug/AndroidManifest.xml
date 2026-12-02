@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Development only (A1 ruling 7): the artvenn-dev scheme lets adb deliver links in tests,
+     for example `adb shell am start -a android.intent.action.VIEW -d
+     "artvenn-dev://open/?catalogId=<id>#detail"`. The release variant registers no link
+     intent filter. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="artvenn-dev" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

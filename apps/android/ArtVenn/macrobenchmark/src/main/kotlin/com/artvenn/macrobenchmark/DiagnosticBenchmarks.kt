@@ -28,8 +28,10 @@ class DiagnosticBenchmarks {
         startActivityAndWait()
     }
 
+    // A1 shell journey until slice 14 finalizes the journeys: page the Home feeds (the
+    // 发现 list is a placeholder until the Discover slice).
     @Test
-    fun diagnosticScroll() = benchmark.measureRepeated(
+    fun shellPagerScroll() = benchmark.measureRepeated(
         packageName = APP_PACKAGE,
         metrics = listOf(FrameTimingMetric()),
         iterations = 5,
@@ -38,18 +40,18 @@ class DiagnosticBenchmarks {
             startActivityAndWait()
         },
     ) {
-        val list = checkNotNull(
-            device.wait(Until.findObject(By.res(SCROLL_ID)), SCREEN_TIMEOUT_MS),
-        ) { "Diagnostic scroll content did not appear" }
-        check(list.isScrollable) { "Diagnostic content must scroll on the benchmark device" }
-        list.setGestureMargin(device.displayWidth / 5)
-        list.scroll(Direction.DOWN, 0.8f)
-        list.scroll(Direction.UP, 0.8f)
+        val pager = checkNotNull(
+            device.wait(Until.findObject(By.res(PAGER_ID)), SCREEN_TIMEOUT_MS),
+        ) { "The Home feed pager did not appear" }
+        check(pager.isScrollable) { "The Home feed pager must page on the benchmark device" }
+        pager.setGestureMargin(device.displayWidth / 5)
+        pager.scroll(Direction.RIGHT, 0.8f)
+        pager.scroll(Direction.LEFT, 0.8f)
     }
 
     private companion object {
         const val APP_PACKAGE = "com.artvenn.app"
-        const val SCROLL_ID = "diagnostic-scroll"
+        const val PAGER_ID = "home-pager"
         const val SCREEN_TIMEOUT_MS = 5_000L
     }
 }

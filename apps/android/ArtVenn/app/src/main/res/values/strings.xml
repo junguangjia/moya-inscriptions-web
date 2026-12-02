@@ -3,4 +3,48 @@
     <!-- Launcher label (M31): the brand name, packages/ui/src/assets/brand/yoyi-logo.svg <title>
          and packages/ui/src/components/brand.tsx (YoyiLogo aria-label). -->
     <string name="app_name">由于艺</string>
+
+    <!-- Shell: primary navigation. apps/web/features/shell/primary-bottom-navigation.tsx
+         (destination labels = aria-label = title; the nav's aria-label). -->
+    <string name="destination_home">首页</string>
+    <string name="destination_discussion">讨论</string>
+    <string name="destination_user">用户</string>
+    <string name="primary_navigation_label">主要内容</string>
+
+    <!-- Home feeds. apps/web/features/home/home-screen.tsx (tab labels, tablist aria-label). -->
+    <string name="home_tab_discover">发现</string>
+    <string name="home_tab_timeline">时间轴</string>
+    <string name="home_tab_inscriptions">碑刻</string>
+    <string name="home_tab_calligraphy">书帖</string>
+    <string name="home_tabs_label">首页内容范围</string>
+
+    <!-- 讨论 tabs. apps/web/features/home/discussion-screen.tsx (labels, tablist aria-label). -->
+    <string name="discussion_tab_news">近闻</string>
+    <string name="discussion_tab_threads">话题</string>
+    <string name="discussion_tab_topics">专题</string>
+    <string name="discussion_tabs_label">讨论内容范围</string>
+
+    <!-- Header actions. apps/web/features/search/search-presentation.tsx (SearchTrigger
+         aria-label); apps/web/features/authors/author-profile.tsx (主页管理 nav, 设置 button,
+         用户主页 region). -->
+    <string name="search_open">打开搜索</string>
+    <string name="user_actions_label">主页管理</string>
+    <string name="settings_open">设置</string>
+    <string name="user_region_label">用户主页</string>
+
+    <!-- Layer chrome (the layers' content lands in later slices).
+         apps/web/features/search/search-presentation.tsx (搜索, the Search dialog label);
+         apps/web/features/authors/profile-settings.tsx (设置, the root page title);
+         apps/web/features/detail/catalog-viewer.tsx (图像查看, the Viewer dialog label). -->
+    <string name="search_dialog_label">搜索</string>
+    <string name="settings_title">设置</string>
+    <string name="viewer_label">图像查看</string>
+
+    <!-- Loading line. apps/web/features/authors/discovery-feed.tsx and
+         apps/web/features/catalog-paging/catalog-paging-control.tsx. -->
+    <string name="loading">正在加载…</string>
+
+    <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
+    <string name="interim_title">尚未开放</string>
+    <string name="interim_text">这部分内容将在后续版本中提供。</string>
 </resources>

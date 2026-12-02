@@ -1,0 +1,165 @@
+package com.artvenn.app.shell
+
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
+import com.artvenn.reading.HomeFeed
+import com.artvenn.reading.LinkDestination
+import com.artvenn.reading.LinkLayer
+import com.artvenn.reading.PlatformIdentity
+
+/** Everything that changes the shell state. */
+sealed interface ShellAction {
+    /** A tap on a bottom bar entry (`navigatePrimary`). */
+    data class SelectDestination(val destination: Destination) : ShellAction
+
+    /** A Home tab tap or a settled page swipe. */
+    data class SelectHomeFeed(val feed: HomeFeed) : ShellAction
+
+    data class SelectDiscussionTab(val tab: DiscussionTab) : ShellAction
+
+    data object OpenSearch : ShellAction
+
+    data object OpenSettings : ShellAction
+
+    data class OpenSettingsChild(val child: SettingsChild) : ShellAction
+
+    data class OpenDetail(val catalogId: String) : ShellAction
+
+    /** The Viewer on [mediaId] over the open Detail of the same record. */
+    data class OpenDetailViewer(val catalogId: String, val mediaId: String) : ShellAction
+
+    /** The Viewer on [mediaId] of a post in 发现, over the feed. */
+    data class OpenFeedViewer(val target: ContentTarget, val mediaId: String) : ShellAction
+
+    /** Paging inside the open Viewer: one layer, the media changes in place. */
+    data class ChangeViewerMedia(val mediaId: String) : ShellAction
+
+    /** A layer's own close control: the top layer only. */
+    data class CloseLayer(val identity: String) : ShellAction
+
+    /** System or predictive back. */
+    data object Back : ShellAction
+
+    /** A routed link (M29). */
+    data class ApplyLink(val link: LinkDestination) : ShellAction
+}
+
+/**
+ * The pure shell reducer. Guards and Back order follow
+ * apps/web/features/product-shell/product-shell.tsx and docs history-router section 5,
+ * reduced to the A1 layers. A refused action returns the same state instance.
+ *
+ * - Destination and tab switches are refused under any layer (tabs add no Back entries).
+ * - Search and Settings open only from a bare destination.
+ * - Detail opens from a bare destination or from Search (Back returns to Search); the same
+ *   record already open is a no-op. A link opens it too.
+ * - The Viewer opens only over the Detail of its record, or over a 发现 post from bare 首页.
+ * - Back closes a Settings child view, then the top layer, then returns to 首页 from another
+ *   destination; on bare 首页 it is not handled and the app leaves.
+ */
+object ShellReducer {
+    fun reduce(state: ShellState, action: ShellAction): ShellState = when (action) {
+        is ShellAction.SelectDestination -> selectDestination(state, action.destination)
+        is ShellAction.SelectHomeFeed -> selectHomeFeed(state, action.feed)
+        is ShellAction.SelectDiscussionTab ->
+            if (state.layers.isNotEmpty() || state.discussionTab == action.tab) state
+            else state.copy(discussionTab = action.tab)
+        ShellAction.OpenSearch -> if (state.layers.isEmpty()) state.push(ShellLayer.Search) else state
+        ShellAction.OpenSettings -> if (state.layers.isEmpty()) state.push(ShellLayer.Settings()) else state
+        is ShellAction.OpenSettingsChild -> openSettingsChild(state, action.child)
+        is ShellAction.OpenDetail -> openDetail(state, action.catalogId)
+        is ShellAction.OpenDetailViewer -> openDetailViewer(state, action.catalogId, action.mediaId)
+        is ShellAction.OpenFeedViewer -> openFeedViewer(state, action.target, action.mediaId)
+        is ShellAction.ChangeViewerMedia -> changeViewerMedia(state, action.mediaId)
+        is ShellAction.CloseLayer ->
+            if (state.topLayer?.identity == action.identity) state.pop() else state
+        ShellAction.Back -> back(state)
+        is ShellAction.ApplyLink -> applyLink(state, action.link)
+    }
+
+    private fun selectDestination(state: ShellState, destination: Destination): ShellState =
+        if (state.layers.isNotEmpty() || state.destination == destination) {
+            state
+        } else {
+            state.copy(destination = destination)
+        }
+
+    private fun selectHomeFeed(state: ShellState, feed: HomeFeed): ShellState =
+        if (state.layers.isNotEmpty() || state.homeFeed == feed) {
+            state
+        } else {
+            state.copy(homeFeed = feed, openedHomeFeeds = state.openedHomeFeeds + feed)
+        }
+
+    private fun openSettingsChild(state: ShellState, child: SettingsChild): ShellState {
+        val top = state.topLayer as? ShellLayer.Settings ?: return state
+        if (top.child != null) return state
+        return state.copy(layers = state.layers.dropLast(1) + top.copy(child = child))
+    }
+
+    private fun openDetail(state: ShellState, catalogId: String): ShellState {
+        if (!PlatformIdentity.isValid(catalogId)) return state
+        return when (state.topLayer) {
+            null, ShellLayer.Search -> state.push(ShellLayer.Detail(catalogId))
+            else -> state
+        }
+    }
+
+    private fun openDetailViewer(state: ShellState, catalogId: String, mediaId: String): ShellState {
+        val top = state.topLayer as? ShellLayer.Detail ?: return state
+        if (top.catalogId != catalogId || !PlatformIdentity.isValid(mediaId)) return state
+        return state.push(ShellLayer.Viewer(ViewerOwner.Detail(catalogId), mediaId))
+    }
+
+    private fun openFeedViewer(state: ShellState, target: ContentTarget, mediaId: String): ShellState {
+        val valid = target.type != ContentTargetType.UNKNOWN &&
+            PlatformIdentity.isValid(target.id) &&
+            PlatformIdentity.isValid(mediaId)
+        if (!valid || state.layers.isNotEmpty() || state.destination != Destination.HOME) return state
+        return state.push(ShellLayer.Viewer(ViewerOwner.FeedPost(target), mediaId))
+    }
+
+    private fun changeViewerMedia(state: ShellState, mediaId: String): ShellState {
+        val top = state.topLayer as? ShellLayer.Viewer ?: return state
+        if (!PlatformIdentity.isValid(mediaId) || top.mediaId == mediaId) return state
+        return state.copy(layers = state.layers.dropLast(1) + top.copy(mediaId = mediaId))
+    }
+
+    private fun back(state: ShellState): ShellState {
+        val top = state.topLayer
+        return when {
+            top is ShellLayer.Settings && top.child != null ->
+                state.copy(layers = state.layers.dropLast(1) + top.copy(child = null))
+            top != null -> state.pop()
+            state.destination != Destination.HOME -> state.copy(destination = Destination.HOME)
+            else -> state
+        }
+    }
+
+    /**
+     * A link lands on 首页 with its feed selected and its layer above (the Web's cold-start
+     * order: Detail, then the Viewer over it). Layers already open are replaced, as a link
+     * is a new page on the Web. The 讨论 tab and the opened feeds are kept.
+     */
+    private fun applyLink(state: ShellState, link: LinkDestination): ShellState {
+        val layers = when (val layer = link.layer) {
+            LinkLayer.None -> emptyList()
+            LinkLayer.Settings -> listOf(ShellLayer.Settings())
+            is LinkLayer.Detail -> listOf(ShellLayer.Detail(layer.catalogId))
+            is LinkLayer.Viewer -> listOf(
+                ShellLayer.Detail(layer.catalogId),
+                ShellLayer.Viewer(ViewerOwner.Detail(layer.catalogId), layer.mediaId),
+            )
+        }
+        return state.copy(
+            destination = Destination.HOME,
+            homeFeed = link.feed,
+            layers = layers,
+            openedHomeFeeds = state.openedHomeFeeds + link.feed,
+        )
+    }
+
+    private fun ShellState.push(layer: ShellLayer): ShellState = copy(layers = layers + layer)
+
+    private fun ShellState.pop(): ShellState = copy(layers = layers.dropLast(1))
+}

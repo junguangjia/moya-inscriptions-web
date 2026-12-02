@@ -1,25 +1,132 @@
 package com.artvenn.app
 
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.StrictMode
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.artvenn.app.data.DevicePreferenceStore
+import com.artvenn.app.links.ShellLinks
+import com.artvenn.app.shell.ShellAction
+import com.artvenn.app.shell.ShellRoute
+import com.artvenn.app.shell.ShellViewModel
+import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
+import com.artvenn.designsystem.ArtVennWindowAppearance
+import com.artvenn.designsystem.ArtVennWindowEffect
+import com.artvenn.reading.DevicePreferences
+import com.artvenn.reading.ThemePreference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
-public class MainActivity : ComponentActivity() {
+/**
+ * The single activity (M01). The system splash shows the brand mark and stays only until
+ * the stored preferences are read off the main thread (bounded by [FIRST_FRAME_TIMEOUT_MS]);
+ * the theme and the opaque paper window background then apply before the first frame.
+ */
+class MainActivity : ComponentActivity() {
+    private lateinit var shell: ShellViewModel
+    private val links = ShellLinks(BuildConfig.LINK_SCHEME)
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         if (BuildConfig.DEBUG) {
-            StrictMode.setThreadPolicy(
-                StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build(),
-            )
-            StrictMode.setVmPolicy(
-                StrictMode.VmPolicy.Builder().detectAll().penaltyLog().build(),
-            )
+            StrictMode.setThreadPolicy(StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build())
+            StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().detectAll().penaltyLog().build())
         }
+        enableEdgeToEdge()
+        shell = ViewModelProvider(this, ShellFactory)[ShellViewModel::class.java]
+        // A recreated activity restores its shell; only a fresh launch follows its link (not
+        // a relaunch from Recents, which replays the original intent).
+        val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (savedInstanceState == null && !fromHistory) route(intent)
+
+        val store = (application as ArtVennApplication).graph.preferenceStore
+        val known = store.latest
+        if (known != null) {
+            show(store, known)
+            return
+        }
+        var ready = false
+        splash.setKeepOnScreenCondition { !ready }
+        lifecycleScope.launch {
+            val first = withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) { store.preferences.first() } ?: DevicePreferences()
+            show(store, first)
+            ready = true
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        route(intent)
+    }
+
+    private fun route(intent: Intent?) {
+        val destination = links.route(intent?.action, intent?.dataString) ?: return
+        shell.dispatch(ShellAction.ApplyLink(destination))
+    }
+
+    private fun show(store: DevicePreferenceStore, first: DevicePreferences) {
+        ArtVennWindowAppearance.apply(window, first.theme.appearance)
         setContent {
-            ArtVennTheme {
-                DiagnosticScreen()
+            val preferences by store.preferences.collectAsStateWithLifecycle(initialValue = first)
+            val appearance = preferences.theme.appearance
+            SyncNightMode(appearance)
+            ArtVennTheme(appearance) {
+                ArtVennWindowEffect(appearance)
+                ShellRoute(shell)
+            }
+        }
+    }
+
+    private companion object {
+        /** The longest the splash waits for the stored preferences before the defaults show. */
+        const val FIRST_FRAME_TIMEOUT_MS = 400L
+
+        val ShellFactory = viewModelFactory {
+            initializer { ShellViewModel(createSavedStateHandle()) }
+        }
+    }
+}
+
+private val ThemePreference.appearance: ArtVennAppearance
+    get() = when (this) {
+        ThemePreference.LIGHT -> ArtVennAppearance.LIGHT
+        ThemePreference.DARK -> ArtVennAppearance.DARK
+        ThemePreference.SYSTEM -> ArtVennAppearance.SYSTEM
+    }
+
+/**
+ * Keeps the app's night mode in step with the stored theme (API 31+), so the next cold
+ * start's splash and starting window already use it. The activity handles the resulting
+ * uiMode change itself (manifest `configChanges`), so nothing is recreated.
+ */
+@Composable
+private fun SyncNightMode(appearance: ArtVennAppearance) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val context = LocalContext.current.applicationContext
+    LaunchedEffect(appearance) {
+        withContext(Dispatchers.IO) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                ArtVennWindowAppearance.syncApplicationNightMode(context, appearance)
             }
         }
     }

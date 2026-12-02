@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.androidx.baselineprofile)
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // Origins come from untracked local configuration (apps/android/ArtVenn/local.properties):
@@ -48,12 +49,16 @@ android {
             buildConfigField("String", "BACKEND_ORIGIN", "\"$developmentBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$developmentWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "true")
+            // The Development-only link scheme (A1 ruling 7); its intent filter lives in
+            // src/debug/AndroidManifest.xml. Every other variant routes no link.
+            buildConfigField("String", "LINK_SCHEME", "\"artvenn-dev\"")
         }
         release {
             signingConfig = null
             buildConfigField("String", "BACKEND_ORIGIN", "\"$releaseBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$releaseWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "false")
+            buildConfigField("String", "LINK_SCHEME", "\"\"")
         }
         // The benchmark family measures the product against the Development runtime.
         create("benchmarkRelease") {
@@ -61,12 +66,14 @@ android {
             buildConfigField("String", "BACKEND_ORIGIN", "\"$developmentBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$developmentWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "true")
+            buildConfigField("String", "LINK_SCHEME", "\"\"")
         }
         create("nonMinifiedRelease") {
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("String", "BACKEND_ORIGIN", "\"$developmentBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$developmentWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "true")
+            buildConfigField("String", "LINK_SCHEME", "\"\"")
         }
     }
 
@@ -79,6 +86,27 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    testOptions.unitTests.isIncludeAndroidResources = true
+}
+
+// Robolectric runs offline (as in design-system/build.gradle.kts): the instrumented Android
+// 15 (API 35) runtime that Robolectric 4.18.1 loads for @Config(sdk = [35]) resolves through
+// Gradle into the task-owned Gradle home and reaches the tests as a local dependency
+// directory, so no test run fetches anything into a per-user Maven repository.
+val robolectricRuntime: Configuration = configurations.create("robolectricRuntime") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val syncRobolectricRuntime = tasks.register<Sync>("syncRobolectricRuntime") {
+    from(robolectricRuntime)
+    into(layout.buildDirectory.dir("robolectric-runtime"))
+}
+tasks.withType<Test>().configureEach {
+    val directory = syncRobolectricRuntime.map { it.destinationDir.absolutePath }
+    dependsOn(syncRobolectricRuntime)
+    systemProperty("robolectric.offline", "true")
+    jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Drobolectric.dependency.dir=${directory.get()}") })
 }
 
 baselineProfile {
@@ -91,10 +119,25 @@ dependencies {
     baselineProfile(project(":baselineprofile"))
     implementation(project(":design-system"))
     implementation(project(":core-model"))
+    implementation(project(":core-reading"))
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.core.splashscreen)
+    implementation(libs.datastore.preferences)
+
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+    robolectricRuntime(libs.robolectric.android.all)
 }

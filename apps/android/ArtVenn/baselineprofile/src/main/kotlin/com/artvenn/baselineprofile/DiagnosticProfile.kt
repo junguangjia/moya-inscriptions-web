@@ -15,7 +15,7 @@ class DiagnosticProfile {
     val baseline = BaselineProfileRule()
 
     @Test
-    fun diagnosticStartup() = baseline.collect(
+    fun shellStartup() = baseline.collect(
         packageName = APP_PACKAGE,
         includeInStartupProfile = true,
     ) {
@@ -23,21 +23,22 @@ class DiagnosticProfile {
         startActivityAndWait()
     }
 
+    // A1 shell journey until slice 14 finalizes the journeys: page the Home feeds.
     @Test
-    fun diagnosticScroll() = baseline.collect(packageName = APP_PACKAGE) {
+    fun shellPagerScroll() = baseline.collect(packageName = APP_PACKAGE) {
         pressHome()
         startActivityAndWait()
-        val list = checkNotNull(
-            device.wait(Until.findObject(By.res(SCROLL_ID)), SCREEN_TIMEOUT_MS),
-        ) { "Diagnostic scroll content did not appear" }
-        check(list.isScrollable) { "Diagnostic content must scroll on the profile device" }
-        list.setGestureMargin(device.displayWidth / 5)
-        list.scroll(Direction.DOWN, 0.8f)
+        val pager = checkNotNull(
+            device.wait(Until.findObject(By.res(PAGER_ID)), SCREEN_TIMEOUT_MS),
+        ) { "The Home feed pager did not appear" }
+        check(pager.isScrollable) { "The Home feed pager must page on the profile device" }
+        pager.setGestureMargin(device.displayWidth / 5)
+        pager.scroll(Direction.RIGHT, 0.8f)
     }
 
     private companion object {
         const val APP_PACKAGE = "com.artvenn.app"
-        const val SCROLL_ID = "diagnostic-scroll"
+        const val PAGER_ID = "home-pager"
         const val SCREEN_TIMEOUT_MS = 5_000L
     }
 }

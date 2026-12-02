@@ -1,0 +1,266 @@
+package com.artvenn.app.shell
+
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
+import com.artvenn.reading.HomeFeed
+import com.artvenn.reading.LinkDestination
+import com.artvenn.reading.LinkLayer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The shell reducer against the shell-relevant cases of
+ * apps/web/features/product-shell/product-shell.test.tsx and the open, close and Back rules
+ * of product-shell.tsx (history-router spec section 5), reduced to the A1 layers.
+ */
+class ShellReducerTest {
+    private val catalog = "catalog-one"
+    private val work = ContentTarget(ContentTargetType.WORK, "work-" + "a".repeat(32))
+
+    private fun ShellState.then(vararg actions: ShellAction): ShellState =
+        actions.fold(this) { state, action -> ShellReducer.reduce(state, action) }
+
+    private fun assertRefused(state: ShellState, action: ShellAction) =
+        assertSame(state, ShellReducer.reduce(state, action))
+
+    private val bare = ShellState()
+
+    @Test
+    fun opensOnHomeWithDiscoverAndNews() {
+        assertEquals(Destination.HOME, bare.destination)
+        assertEquals(HomeFeed.DISCOVER, bare.homeFeed)
+        assertEquals(DiscussionTab.NEWS, bare.discussionTab)
+        assertEquals(emptyList<ShellLayer>(), bare.layers)
+        assertEquals(setOf(HomeFeed.DISCOVER), bare.openedHomeFeeds)
+        assertFalse(bare.handlesBack)
+    }
+
+    // product-shell.test.tsx: "tap commits via one history replacement".
+    @Test
+    fun aDestinationTapSwitchesWithoutAddingBackEntries() {
+        val user = bare.then(ShellAction.SelectDestination(Destination.DISCUSSION), ShellAction.SelectDestination(Destination.USER))
+        assertEquals(Destination.USER, user.destination)
+        assertEquals(emptyList<ShellLayer>(), user.layers)
+        // Back never walks between destinations: it returns to 首页 at once.
+        assertEquals(Destination.HOME, user.then(ShellAction.Back).destination)
+    }
+
+    // product-shell.tsx commitDestination: tapping the active destination does nothing.
+    @Test
+    fun tappingTheActiveDestinationDoesNothing() {
+        assertRefused(bare, ShellAction.SelectDestination(Destination.HOME))
+        assertRefused(bare, ShellAction.SelectHomeFeed(HomeFeed.DISCOVER))
+        assertRefused(bare, ShellAction.SelectDiscussionTab(DiscussionTab.NEWS))
+    }
+
+    @Test
+    fun destinationsKeepTheirOwnTabs() {
+        val state = bare.then(
+            ShellAction.SelectHomeFeed(HomeFeed.INSCRIPTIONS),
+            ShellAction.SelectDestination(Destination.DISCUSSION),
+            ShellAction.SelectDiscussionTab(DiscussionTab.TOPICS),
+            ShellAction.SelectDestination(Destination.HOME),
+        )
+        assertEquals(HomeFeed.INSCRIPTIONS, state.homeFeed)
+        assertEquals(DiscussionTab.TOPICS, state.discussionTab)
+    }
+
+    @Test
+    fun aFeedCountsAsOpenedFromItsFirstSelection() {
+        val state = bare.then(ShellAction.SelectHomeFeed(HomeFeed.CALLIGRAPHY), ShellAction.SelectHomeFeed(HomeFeed.DISCOVER))
+        assertEquals(setOf(HomeFeed.DISCOVER, HomeFeed.CALLIGRAPHY), state.openedHomeFeeds)
+        assertFalse(HomeFeed.TIMELINE in state.openedHomeFeeds)
+    }
+
+    // product-shell.tsx navigatePrimary: refused while any layer is open.
+    @Test
+    fun destinationAndTabSwitchesAreRefusedUnderALayer() {
+        for (layered in listOf(
+            bare.then(ShellAction.OpenSearch),
+            bare.then(ShellAction.OpenSettings),
+            bare.then(ShellAction.OpenDetail(catalog)),
+            bare.then(ShellAction.OpenFeedViewer(work, "media-1")),
+        )) {
+            assertTrue(layered.layers.isNotEmpty())
+            assertRefused(layered, ShellAction.SelectDestination(Destination.USER))
+            assertRefused(layered, ShellAction.SelectHomeFeed(HomeFeed.TIMELINE))
+            assertRefused(layered, ShellAction.SelectDiscussionTab(DiscussionTab.TOPICS))
+        }
+    }
+
+    // product-shell.test.tsx: "settings from each destination".
+    @Test
+    fun settingsOpensFromEveryBareDestination() {
+        for (destination in Destination.entries) {
+            val state = bare.then(ShellAction.SelectDestination(destination), ShellAction.OpenSettings)
+            assertEquals(listOf<ShellLayer>(ShellLayer.Settings()), state.layers)
+            assertEquals(destination, state.destination)
+        }
+    }
+
+    @Test
+    fun searchSettingsAndDetailNeverOverlapExceptSearchThenDetail() {
+        val search = bare.then(ShellAction.OpenSearch)
+        assertRefused(search, ShellAction.OpenSettings)
+        assertRefused(search, ShellAction.OpenSearch)
+        val settings = bare.then(ShellAction.OpenSettings)
+        assertRefused(settings, ShellAction.OpenSearch)
+        assertRefused(settings, ShellAction.OpenDetail(catalog))
+        val detail = bare.then(ShellAction.OpenDetail(catalog))
+        assertRefused(detail, ShellAction.OpenSearch)
+        assertRefused(detail, ShellAction.OpenSettings)
+        // The same record already open is a no-op; another Detail does not stack in A1.
+        assertRefused(detail, ShellAction.OpenDetail(catalog))
+        assertRefused(detail, ShellAction.OpenDetail("catalog-two"))
+
+        val fromSearch = search.then(ShellAction.OpenDetail(catalog))
+        assertEquals(listOf(ShellLayer.Search, ShellLayer.Detail(catalog)), fromSearch.layers)
+        // Back returns to Search with its own state, then to the destination.
+        assertEquals(listOf<ShellLayer>(ShellLayer.Search), fromSearch.then(ShellAction.Back).layers)
+        assertEquals(bare, fromSearch.then(ShellAction.Back, ShellAction.Back))
+    }
+
+    // product-shell.tsx openContent and the open/change Viewer calls: identifier rules.
+    @Test
+    fun refusesInvalidIdentifiers() {
+        for (id in listOf("", "invalid id", "c".repeat(129), "a　b", "a b")) {
+            assertRefused(bare, ShellAction.OpenDetail(id))
+        }
+        val detail = bare.then(ShellAction.OpenDetail("c".repeat(128)))
+        assertEquals(listOf<ShellLayer>(ShellLayer.Detail("c".repeat(128))), detail.layers)
+        for (media in listOf("", "media 2", "m".repeat(129))) {
+            assertRefused(detail, ShellAction.OpenDetailViewer("c".repeat(128), media))
+            assertRefused(bare, ShellAction.OpenFeedViewer(work, media))
+        }
+        assertRefused(bare, ShellAction.OpenFeedViewer(ContentTarget(ContentTargetType.UNKNOWN, "x"), "media-1"))
+        assertRefused(bare, ShellAction.OpenFeedViewer(ContentTarget(ContentTargetType.CATALOG, ""), "media-1"))
+    }
+
+    @Test
+    fun theViewerOpensOnlyOverItsDetailOrAFeedPost() {
+        assertRefused(bare, ShellAction.OpenDetailViewer(catalog, "media-1"))
+        val detail = bare.then(ShellAction.OpenDetail(catalog))
+        assertRefused(detail, ShellAction.OpenDetailViewer("catalog-two", "media-1"))
+        assertRefused(detail, ShellAction.OpenFeedViewer(work, "media-1"))
+        val viewer = detail.then(ShellAction.OpenDetailViewer(catalog, "media-1"))
+        assertEquals(ShellLayer.Viewer(ViewerOwner.Detail(catalog), "media-1"), viewer.topLayer)
+        assertRefused(viewer, ShellAction.OpenDetailViewer(catalog, "media-2"))
+
+        // The feed Viewer opens only from bare 首页.
+        assertRefused(bare.then(ShellAction.SelectDestination(Destination.USER)), ShellAction.OpenFeedViewer(work, "media-1"))
+        assertRefused(bare.then(ShellAction.OpenSearch), ShellAction.OpenFeedViewer(work, "media-1"))
+        val feedViewer = bare.then(ShellAction.OpenFeedViewer(work, "media-1"))
+        assertEquals(listOf<ShellLayer>(ShellLayer.Viewer(ViewerOwner.FeedPost(work), "media-1")), feedViewer.layers)
+        assertRefused(feedViewer, ShellAction.OpenDetail(catalog))
+        assertEquals(bare, feedViewer.then(ShellAction.Back))
+    }
+
+    // product-history.test.ts: "keeps media navigation on one URL layer".
+    @Test
+    fun pagingTheViewerKeepsOneLayerAndItsIdentity() {
+        val viewer = bare.then(ShellAction.OpenDetail(catalog), ShellAction.OpenDetailViewer(catalog, "media-1"))
+        val paged = viewer.then(ShellAction.ChangeViewerMedia("media-2"))
+        assertEquals(2, paged.layers.size)
+        assertEquals("media-2", (paged.topLayer as ShellLayer.Viewer).mediaId)
+        assertEquals(viewer.topLayer?.identity, paged.topLayer?.identity)
+        assertRefused(paged, ShellAction.ChangeViewerMedia("media-2"))
+        assertRefused(paged, ShellAction.ChangeViewerMedia("bad id"))
+        assertRefused(bare.then(ShellAction.OpenDetail(catalog)), ShellAction.ChangeViewerMedia("media-2"))
+    }
+
+    @Test
+    fun backClosesTheTopLayerThenReturnsHomeThenLeaves() {
+        val stack = bare.then(
+            ShellAction.SelectHomeFeed(HomeFeed.INSCRIPTIONS),
+            ShellAction.OpenSearch,
+            ShellAction.OpenDetail(catalog),
+            ShellAction.OpenDetailViewer(catalog, "media-1"),
+        )
+        val afterViewer = stack.then(ShellAction.Back)
+        assertEquals(ShellLayer.Detail(catalog), afterViewer.topLayer)
+        val afterDetail = afterViewer.then(ShellAction.Back)
+        assertEquals(ShellLayer.Search, afterDetail.topLayer)
+        val bareHome = afterDetail.then(ShellAction.Back)
+        assertEquals(emptyList<ShellLayer>(), bareHome.layers)
+        assertEquals(HomeFeed.INSCRIPTIONS, bareHome.homeFeed)
+        assertFalse(bareHome.handlesBack)
+        assertRefused(bareHome, ShellAction.Back)
+
+        // From another destination: the layer first, then 首页.
+        val discussion = bare.then(ShellAction.SelectDestination(Destination.DISCUSSION), ShellAction.OpenSettings)
+        assertTrue(discussion.handlesBack)
+        val closed = discussion.then(ShellAction.Back)
+        assertEquals(Destination.DISCUSSION, closed.destination)
+        assertTrue(closed.handlesBack)
+        assertEquals(bare, closed.then(ShellAction.Back))
+    }
+
+    @Test
+    fun backLeavesASettingsChildBeforeSettings() {
+        val child = bare.then(ShellAction.OpenSettings, ShellAction.OpenSettingsChild(SettingsChild.DISPLAY))
+        assertEquals(ShellLayer.Settings(SettingsChild.DISPLAY), child.topLayer)
+        assertRefused(child, ShellAction.OpenSettingsChild(SettingsChild.RECOMMENDATIONS))
+        val root = child.then(ShellAction.Back)
+        assertEquals(ShellLayer.Settings(), root.topLayer)
+        assertEquals(child.topLayer?.identity, root.topLayer?.identity)
+        assertEquals(bare, root.then(ShellAction.Back))
+        assertRefused(bare, ShellAction.OpenSettingsChild(SettingsChild.DISPLAY))
+    }
+
+    @Test
+    fun aLayerCloseControlClosesOnlyTheTopLayer() {
+        val stack = bare.then(ShellAction.OpenSearch, ShellAction.OpenDetail(catalog))
+        assertRefused(stack, ShellAction.CloseLayer(ShellLayer.Search.identity))
+        assertEquals(listOf<ShellLayer>(ShellLayer.Search), stack.then(ShellAction.CloseLayer(ShellLayer.Detail(catalog).identity)).layers)
+    }
+
+    // Cold-start link order (product-shell.tsx): Primary(home) -> Detail -> Viewer.
+    @Test
+    fun aLinkOpensOnHomeWithItsFeedAndLayers() {
+        val viewer = bare.then(ShellAction.ApplyLink(LinkDestination(HomeFeed.TIMELINE, LinkLayer.Viewer(catalog, "media-1"))))
+        assertEquals(Destination.HOME, viewer.destination)
+        assertEquals(HomeFeed.TIMELINE, viewer.homeFeed)
+        assertTrue(HomeFeed.TIMELINE in viewer.openedHomeFeeds)
+        assertEquals(
+            listOf(ShellLayer.Detail(catalog), ShellLayer.Viewer(ViewerOwner.Detail(catalog), "media-1")),
+            viewer.layers,
+        )
+        // Back from the Viewer returns to the Detail, then to 首页.
+        assertEquals(listOf<ShellLayer>(ShellLayer.Detail(catalog)), viewer.then(ShellAction.Back).layers)
+        assertEquals(emptyList<ShellLayer>(), viewer.then(ShellAction.Back, ShellAction.Back).layers)
+
+        val settings = bare.then(ShellAction.ApplyLink(LinkDestination(layer = LinkLayer.Settings)))
+        assertEquals(listOf<ShellLayer>(ShellLayer.Settings()), settings.layers)
+    }
+
+    @Test
+    fun aLinkReplacesOpenLayersAndLandsOnHome() {
+        val busy = bare.then(
+            ShellAction.SelectDiscussionTab(DiscussionTab.THREADS),
+            ShellAction.SelectDestination(Destination.USER),
+            ShellAction.OpenSettings,
+            ShellAction.OpenSettingsChild(SettingsChild.DISPLAY),
+        )
+        val detail = busy.then(ShellAction.ApplyLink(LinkDestination(layer = LinkLayer.Detail(catalog))))
+        assertEquals(Destination.HOME, detail.destination)
+        assertEquals(HomeFeed.DISCOVER, detail.homeFeed)
+        assertEquals(listOf<ShellLayer>(ShellLayer.Detail(catalog)), detail.layers)
+        assertEquals(DiscussionTab.THREADS, detail.discussionTab)
+        // A later-increment shape opens bare 首页.
+        val home = busy.then(ShellAction.ApplyLink(LinkDestination.HOME))
+        assertEquals(Destination.HOME, home.destination)
+        assertEquals(emptyList<ShellLayer>(), home.layers)
+    }
+
+    @Test
+    fun layerIdentitiesAreStable() {
+        assertEquals("search", ShellLayer.Search.identity)
+        assertEquals("settings", ShellLayer.Settings(SettingsChild.DISPLAY).identity)
+        assertEquals("detail:catalog:catalog-one", ShellLayer.Detail(catalog).identity)
+        assertEquals("viewer:detail:catalog:catalog-one", ShellLayer.Viewer(ViewerOwner.Detail(catalog), "m").identity)
+        assertEquals("viewer:feed-post:work:${work.id}", ShellLayer.Viewer(ViewerOwner.FeedPost(work), "m").identity)
+    }
+}

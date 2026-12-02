@@ -1,0 +1,108 @@
+package com.artvenn.app.shell
+
+import androidx.compose.runtime.Immutable
+import com.artvenn.model.ContentTarget
+import com.artvenn.reading.HomeFeed
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+// The shell's single immutable state (M02 to M06), modeled on the Web's history states in
+// apps/web/features/product-shell/product-history.ts for the A1 subset: the primary
+// destination, the Home feed, the 讨论 tab and the stack of open layers.
+
+/** The primary destinations in the Web's order (primary-bottom-navigation.tsx). */
+@Serializable
+enum class Destination {
+    @SerialName("home") HOME,
+    @SerialName("discussion") DISCUSSION,
+    @SerialName("user") USER,
+}
+
+/** The 讨论 feeds in the Web's order (discussion-screen.tsx): 近闻, 话题, 专题. */
+@Serializable
+enum class DiscussionTab {
+    @SerialName("news") NEWS,
+    @SerialName("threads") THREADS,
+    @SerialName("topics") TOPICS,
+}
+
+/** A child view of the Settings layer (M07); filled by the Settings slice. */
+@Serializable
+enum class SettingsChild {
+    @SerialName("display") DISPLAY,
+    @SerialName("recommendations") RECOMMENDATIONS,
+}
+
+/** What a Viewer opens over: a Detail (its Carousel) or a feed post in 发现 (M25, M26). */
+@Serializable
+sealed interface ViewerOwner {
+    val identity: String
+
+    @Serializable
+    @SerialName("detail")
+    data class Detail(val catalogId: String) : ViewerOwner {
+        override val identity: String get() = "detail:catalog:$catalogId"
+    }
+
+    @Serializable
+    @SerialName("feed-post")
+    data class FeedPost(val target: ContentTarget) : ViewerOwner {
+        override val identity: String get() = "feed-post:${target.type.pathValue}:${target.id}"
+    }
+}
+
+/**
+ * A full-screen layer above the destinations. Each carries a stable [identity] (the
+ * Web's history entry identity), used as its composition key so that its own state and
+ * scroll survive changes beneath it and restoration.
+ */
+@Serializable
+sealed interface ShellLayer {
+    val identity: String
+
+    /** Search: a utility layer with no URL on the Web (utility-modal-isolation.ts). */
+    @Serializable
+    @SerialName("search")
+    data object Search : ShellLayer {
+        override val identity: String get() = "search"
+    }
+
+    /** 设置 with its open child view, if any. */
+    @Serializable
+    @SerialName("settings")
+    data class Settings(val child: SettingsChild? = null) : ShellLayer {
+        override val identity: String get() = "settings"
+    }
+
+    @Serializable
+    @SerialName("detail")
+    data class Detail(val catalogId: String) : ShellLayer {
+        override val identity: String get() = "detail:catalog:$catalogId"
+    }
+
+    @Serializable
+    @SerialName("viewer")
+    data class Viewer(val owner: ViewerOwner, val mediaId: String) : ShellLayer {
+        // One layer per Viewer: paging between images keeps the identity.
+        override val identity: String get() = "viewer:${owner.identity}"
+    }
+}
+
+/**
+ * The shell state. [openedHomeFeeds] records the Home feeds shown at least once: a feed
+ * other than 发现 is composed (and loads) only from its first opening (M03).
+ */
+@Immutable
+@Serializable
+data class ShellState(
+    val destination: Destination = Destination.HOME,
+    val homeFeed: HomeFeed = HomeFeed.DISCOVER,
+    val discussionTab: DiscussionTab = DiscussionTab.NEWS,
+    val layers: List<ShellLayer> = emptyList(),
+    val openedHomeFeeds: Set<HomeFeed> = setOf(HomeFeed.DISCOVER),
+) {
+    val topLayer: ShellLayer? get() = layers.lastOrNull()
+
+    /** True while Back has something to do inside the app (otherwise it leaves the app). */
+    val handlesBack: Boolean get() = layers.isNotEmpty() || destination != Destination.HOME
+}
