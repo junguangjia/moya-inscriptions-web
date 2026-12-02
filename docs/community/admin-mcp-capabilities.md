@@ -29,7 +29,7 @@ fails past 7200 bytes, 80% of the cap.
 | tools/list, profile `operate`                                         | 9819  | 12000   | 82%  | 2181 |
 | tools/list, profile `full`                                            | 10626 | 12000   | 89%  | 1374 |
 | tools/list, profile `full` on the wire, with room for 1 tools to come | 11670 | 12000   | 97%  | 330  |
-| `admin_actions` index                                                 | 5682  | 9000    | 63%  | 3318 |
+| `admin_actions` index                                                 | 5691  | 9000    | 63%  | 3309 |
 
 | Tool                         | Bytes listed |
 | ---------------------------- | ------------ |

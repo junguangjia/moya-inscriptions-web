@@ -257,8 +257,20 @@ export const adminRelationCreateInputSchema = z.strictObject({
   note: wellFormed(CATALOG_RELATION_NOTE_MAX_LENGTH).min(1).optional(),
 });
 
-/** By the relation's own row id, as list.relations answers it. */
-export const adminRelationDeleteInputSchema = z.strictObject({ id: rowId });
+/**
+ * By the relation's own row id, with what the caller read it to be (list.relations
+ * answers both). A row that now says something else is refused as moved; a relation
+ * no longer stored under the id or the triple is already deleted, so a repeat after a
+ * lost answer finds its effect in place.
+ */
+export const adminRelationDeleteInputSchema = z.strictObject({
+  id: rowId,
+  expected: z.strictObject({
+    source: recordId,
+    type: catalogRelationTypeSchema,
+    target: recordId,
+  }),
+});
 
 /** The most relations one page of list.relations holds. */
 export const ADMIN_RELATION_PAGE_MAX = 100;
@@ -328,6 +340,9 @@ export type AdminLockTakeoverInput = z.infer<
 export type AdminLockTakeoverEcho = z.infer<typeof adminLockTakeoverEchoSchema>;
 export type AdminRelationCreateInput = z.infer<
   typeof adminRelationCreateInputSchema
+>;
+export type AdminRelationDeleteInput = z.infer<
+  typeof adminRelationDeleteInputSchema
 >;
 export type AdminRelationListInput = z.infer<
   typeof adminRelationListInputSchema

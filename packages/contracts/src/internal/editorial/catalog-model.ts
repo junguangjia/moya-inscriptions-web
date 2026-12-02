@@ -128,7 +128,10 @@ export const SYMMETRIC_CATALOG_RELATION_TYPES =
 export const CATALOG_RELATION_NOTE_MAX_LENGTH = 4_000;
 /** The directed type whose target is the whole its source belongs to. */
 export const CATALOG_PART_OF_RELATION = "part-of" satisfies CatalogRelationType;
-/** How far a write walks up a chain of wholes before it refuses the chain. */
+/**
+ * The most `part-of` links one chain holds, from its deepest part to its top
+ * whole. A write that would make a longer chain is refused.
+ */
 export const CATALOG_PART_OF_DEPTH_MAX = 64;
 
 /**

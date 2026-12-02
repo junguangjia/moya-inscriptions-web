@@ -6,6 +6,7 @@ import {
   ADMIN_MCP_TEXT_CAP_BYTES,
   adminMcpEnvelopeSchema,
 } from "@moya/contracts/internal/admin-mcp";
+import { CATALOG_PART_OF_DEPTH_MAX } from "@moya/contracts/internal/editorial";
 import { sql, type PostgresAdapter } from "@payloadcms/db-postgres";
 import {
   createLocalReq,
@@ -280,6 +281,130 @@ describe("part-of through the collection", () => {
   });
 });
 
+describe("part-of under writes that run together", () => {
+  it("refuses a bulk update that would relink rows, and stores no loop", async () => {
+    const a = await seed("bulk-a");
+    const b = await seed("bulk-b");
+    const r1 = await relate(a.id, "rubbing-of", b.id);
+    const r2 = await relate(b.id, "copy-of", a.id);
+    const where = { id: { in: [r1.id, r2.id] } };
+    await expect(
+      payload.update({
+        collection: "catalog-relations",
+        where,
+        data: { type: "part-of" },
+        req: await reqFor(owner),
+        overrideAccess: false,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      payload.update({
+        collection: "catalog-relations",
+        where,
+        data: { type: "part-of" },
+        req: await reqFor(owner),
+        overrideAccess: true,
+      }),
+    ).rejects.toMatchObject({ data: { code: "RELATION_BULK_EDIT_REFUSED" } });
+    expect(
+      (await relationsBetween(a.id, b.id)).map(({ type }) => type),
+    ).toEqual(["rubbing-of", "copy-of"]);
+    // Notes alone may still be edited in bulk where the API allows it.
+    const notes = await payload.update({
+      collection: "catalog-relations",
+      where,
+      data: { note: "合成批量说明" },
+      req: await reqFor(owner),
+      overrideAccess: true,
+    });
+    expect(notes.errors).toEqual([]);
+  });
+
+  it("lets at most one of two writes at once close a loop, on either path", async () => {
+    const a = await seed("race-a");
+    const b = await seed("race-b");
+    const settled = await Promise.allSettled([
+      relate(a.id, "part-of", b.id),
+      relate(b.id, "part-of", a.id),
+    ]);
+    expect(settled.filter(({ status }) => status === "fulfilled")).toHaveLength(
+      1,
+    );
+    expect(
+      settled.flatMap((result) =>
+        result.status === "rejected"
+          ? [(result.reason as { data?: { code?: string } }).data?.code]
+          : [],
+      ),
+    ).toEqual(["RELATION_CYCLE"]);
+    expect(await relationsBetween(a.id, b.id)).toHaveLength(1);
+    const c = await seed("race-c");
+    const d = await seed("race-d");
+    const answers = await Promise.all([
+      execute("relation.create", {
+        source: c.catalogId,
+        type: "part-of",
+        target: d.catalogId,
+      }),
+      execute("relation.create", {
+        source: d.catalogId,
+        type: "part-of",
+        target: c.catalogId,
+      }),
+    ]);
+    expect(answers.map(({ ok }) => ok).sort()).toEqual([false, true]);
+    expect(refusalOf(answers.find(({ ok }) => !ok)!)).toMatchObject({
+      code: "RELATION_CYCLE",
+    });
+    expect(await relationsBetween(c.id, d.id)).toHaveLength(1);
+  });
+
+  it("bounds a chain at its link limit, joined chains included, and never refuses a note edit for it", async () => {
+    // 66 records; links 0→1 … 62→63 written straight to the table, as 63 links.
+    const chain = [];
+    for (let index = 0; index < CATALOG_PART_OF_DEPTH_MAX + 2; index += 1)
+      chain.push(await seed(`chain-${index}`));
+    for (let index = 0; index < CATALOG_PART_OF_DEPTH_MAX - 1; index += 1)
+      await adapter().drizzle.execute(sql`
+        INSERT INTO catalog_relations (source_id, type, target_id, updated_at, created_at)
+        VALUES (${chain[index]!.id}, 'part-of', ${chain[index + 1]!.id}, now(), now())`);
+    const top = CATALOG_PART_OF_DEPTH_MAX - 1;
+    // 63 parts below the source, nothing above the target: 64 links in all.
+    await relate(chain[top]!.id, "part-of", chain[top + 1]!.id);
+    // One more link on top makes 65.
+    await expect(
+      relate(chain[top + 1]!.id, "part-of", chain[top + 2]!.id),
+    ).rejects.toMatchObject({ data: { code: "RELATION_CHAIN_TOO_DEEP" } });
+    const [first] = await rowsOf(sql`
+      SELECT id FROM catalog_relations
+      WHERE source_id = ${chain[0]!.id} AND type::text = 'part-of'`);
+    const edited = await payload.update({
+      collection: "catalog-relations",
+      id: Number(first!.id),
+      req: await reqFor(owner),
+      overrideAccess: false,
+      depth: 0,
+      data: { note: "链底" },
+    });
+    expect(edited.note).toBe("链底");
+  });
+
+  it("offers no duplicate of a relation", async () => {
+    const a = await seed("duplicate-a");
+    const b = await seed("duplicate-b");
+    const stored = await relate(a.id, "related", b.id);
+    await expect(
+      payload.duplicate({
+        collection: "catalog-relations",
+        id: stored.id,
+        req: await reqFor(owner),
+        overrideAccess: false,
+      }),
+    ).rejects.toBeDefined();
+    expect(await relationsBetween(a.id, b.id)).toHaveLength(1);
+  });
+});
+
 describe("relation.create", () => {
   it("writes a part-of by catalogId and returns the same row for the same relation", async () => {
     const part = await seed("create-part");
@@ -452,16 +577,28 @@ describe("list.relations", () => {
 });
 
 describe("relation.delete", () => {
-  it("runs only after a preview, names what it loses, and deletes the one relation", async () => {
+  const previewDelete = (targets: readonly Json[]) =>
+    call("admin_preview", {
+      requestId: randomUUID(),
+      op: "relation.delete",
+      targets,
+    });
+  const executeRun = (previewId: string) =>
+    call("admin_execute_irreversible", { requestId: randomUUID(), previewId });
+
+  it("runs only after a preview, names what it loses and its type, and deletes the one relation", async () => {
     const a = await seed("delete-a");
     const b = await seed("delete-b");
     const stored = await relate(a.id, "part-of", b.id);
     const kept = await relate(a.id, "related", b.id);
-    const requestId = randomUUID();
+    const target = {
+      id: stored.id,
+      expected: { source: a.catalogId, type: "part-of", target: b.catalogId },
+    };
     const direct = await call("admin_execute", {
-      requestId,
+      requestId: randomUUID(),
       op: "relation.delete",
-      input: { id: stored.id },
+      input: target,
     });
     expect(direct).toMatchObject({ ok: false });
     expect([
@@ -470,11 +607,7 @@ describe("relation.delete", () => {
       "PREVIEW_REQUIRED",
     ]).toContain(direct.code);
     expect(await relationsBetween(a.id, b.id)).toHaveLength(2);
-    const preview = await call("admin_preview", {
-      requestId,
-      op: "relation.delete",
-      targets: [{ id: stored.id }],
-    });
+    const preview = await previewDelete([target]);
     expect(preview).toMatchObject({
       ok: true,
       data: {
@@ -483,14 +616,15 @@ describe("relation.delete", () => {
         count: 1,
         sealed: true,
         consequences: ["relation_deleted_permanently"],
+        impact: { "part-of": 1 },
       },
     });
     expect(await relationsBetween(a.id, b.id)).toHaveLength(2);
-    const done = await call("admin_execute_irreversible", {
-      requestId: randomUUID(),
-      previewId: preview.data.previewId,
+    expect(await executeRun(preview.data.previewId)).toMatchObject({
+      ok: true,
+      state: "succeeded",
+      done: 1,
     });
-    expect(done).toMatchObject({ ok: true, state: "succeeded", done: 1 });
     expect(await relationsBetween(a.id, b.id)).toEqual([
       { source_id: a.id, type: "related", target_id: b.id },
     ]);
@@ -498,18 +632,63 @@ describe("relation.delete", () => {
       (await rowsOf(sql`SELECT 1 FROM catalog_relations WHERE id = ${kept.id}`))
         .length,
     ).toBe(1);
-    // Gone is a miss for the next run, never a second deletion.
-    const again = await call("admin_preview", {
-      requestId: randomUUID(),
-      op: "relation.delete",
-      targets: [{ id: stored.id }],
+    // The same delete again, as a repeat after a lost answer sends it: its effect
+    // is already in place, so it lands as applied and deletes nothing else.
+    const again = await previewDelete([target]);
+    expect(await executeRun(again.data.previewId)).toMatchObject({
+      ok: true,
+      state: "succeeded",
+      done: 1,
     });
-    const missed = await call("admin_execute_irreversible", {
-      requestId: randomUUID(),
-      previewId: again.data.previewId,
-    });
-    expect(missed.ok).toBe(false);
-    expect(JSON.stringify(missed)).toContain("NOT_FOUND");
+    expect(await relationsBetween(a.id, b.id)).toHaveLength(1);
+  });
+
+  it("finds its own effect on a repeat of the same target after a lost answer", async () => {
+    const a = await seed("delete-repeat-a");
+    const b = await seed("delete-repeat-b");
+    const stored = await relate(b.id, "same-site", a.id);
+    const input = {
+      id: stored.id,
+      expected: { source: b.id, type: "same-site", target: a.catalogId },
+    };
+    const context = {
+      ...(await contextFor(owner)),
+      run: issueRunTicket(randomUUID()),
+    };
+    const first = await runTarget(
+      adminOpMeta["relation.delete"],
+      input,
+      0,
+      context,
+      "irreversible",
+    );
+    expect(first).toMatchObject({ state: "applied", id: stored.id });
+    const repeat = await runTarget(
+      adminOpMeta["relation.delete"],
+      input,
+      0,
+      { ...context, requestKey: `${run}:${randomUUID()}` },
+      "irreversible",
+    );
+    expect(repeat).toMatchObject({ state: "already_applied" });
+    expect(await relationsBetween(a.id, b.id)).toEqual([]);
+  });
+
+  it("refuses a row that no longer is the relation the caller read", async () => {
+    const a = await seed("delete-moved-a");
+    const b = await seed("delete-moved-b");
+    const c = await seed("delete-moved-c");
+    const stored = await relate(a.id, "rubbing-of", b.id);
+    const moved = await previewDelete([
+      {
+        id: stored.id,
+        expected: { source: a.id, type: "rubbing-of", target: c.id },
+      },
+    ]);
+    const answer = await executeRun(moved.data.previewId);
+    expect(answer.ok).toBe(false);
+    expect(JSON.stringify(answer)).toContain("STATE_CONFLICT");
+    expect(await relationsBetween(a.id, b.id)).toHaveLength(1);
   });
 });
 
@@ -532,7 +711,10 @@ describe("the relation ops refuse every role but the Owner's and the operator AI
       });
       const remove = await runTarget(
         adminOpMeta["relation.delete"],
-        { id: stored.id },
+        {
+          id: stored.id,
+          expected: { source: a.id, type: "related", target: b.id },
+        },
         0,
         {
           ...(await contextFor(user)),

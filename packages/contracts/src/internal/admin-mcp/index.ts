@@ -356,6 +356,7 @@ export type {
   AdminPatchTextInput,
   AdminPublicationInput,
   AdminRelationCreateInput,
+  AdminRelationDeleteInput,
   AdminRelationEcho,
   AdminRelationListData,
   AdminRelationListInput,

@@ -64,6 +64,12 @@ interface RelationRow {
   readonly note?: unknown;
 }
 
+/**
+ * A write refuses every role but the Owner's and the operator AI's as the editorial
+ * operations do (requireActor's AUTHORIZATION_REQUIRED). A read answers NOT_FOUND
+ * instead, as every admin_read does where a refusal reads as a miss
+ * (isMissingRecord), so it says nothing of what is there.
+ */
 const requireOwner = (req: PayloadRequest) => {
   if (!actsAsOwner(req))
     throw new EditorialError("AUTHORIZATION_REQUIRED", 403);
@@ -221,18 +227,46 @@ export const createRelation = async (raw: unknown, context: AdminOpContext) => {
   });
 };
 
+/** A row id or a catalogId to its row, or undefined where no record answers. */
+const rowOfRecord = async (
+  req: PayloadRequest,
+  ref: number | string,
+): Promise<number | undefined> => {
+  const row = await rowIdOf(req, CMS_FAMILIES.catalog, ref);
+  return row === undefined || !(await catalogsByRow(req, [row])).has(row)
+    ? undefined
+    : row;
+};
+
 /**
  * Irreversible: a relation keeps no versions, so its note goes with it. Only a run
- * admits it, after a preview. A relation already gone is a miss: the caller reads the
- * record's relations to see what holds.
+ * admits it, after a preview. State-idempotent through `expected`: the row the id
+ * names must still be that relation, or it is refused as moved (STATE_CONFLICT); a
+ * relation stored neither under the id nor under its triple is already deleted
+ * (ALREADY_DELETED, already applied), which is what a repeat after a lost answer
+ * meets. Nothing tells a relation deleted here from one deleted before: in both
+ * the state the caller asked for holds.
  */
 export const deleteRelation = async (raw: unknown, context: AdminOpContext) => {
   requireAdmission(context);
   const { req } = context;
   requireOwner(req);
-  const id = Number(adminRelationDeleteInputSchema.parse(raw).id);
+  const input = adminRelationDeleteInputSchema.parse(raw);
+  const id = Number(input.id);
+  const { type } = input.expected;
+  const source = await rowOfRecord(req, input.expected.source);
+  const target = await rowOfRecord(req, input.expected.target);
+  const ordered =
+    source === undefined || target === undefined
+      ? undefined
+      : canonicalRelationEndpoints(type, source, target);
   const removed = await withEditorialTransaction(req, async () => {
     await lockEditorialKey(req, `relation-row:${id}`);
+    if (ordered !== undefined)
+      await lockEditorialKey(
+        req,
+        `relation:${ordered.source}:${type}:${ordered.target}`,
+      );
     const row = (await req.payload.findByID({
       collection: SLUG,
       id,
@@ -242,8 +276,24 @@ export const deleteRelation = async (raw: unknown, context: AdminOpContext) => {
       req,
       user: req.user,
     })) as RelationRow | null;
-    if (row === null)
-      throw new EditorialError("RECORD_UNAVAILABLE", 404, ["id"]);
+    if (row === null) {
+      const elsewhere =
+        ordered === undefined
+          ? undefined
+          : await storedTriple(req, ordered.source, type, ordered.target);
+      throw new EditorialError(
+        elsewhere === undefined ? "ALREADY_DELETED" : "STATE_CONFLICT",
+        409,
+        ["id"],
+      );
+    }
+    if (
+      ordered === undefined ||
+      row.type !== type ||
+      rowOf(row.source) !== ordered.source ||
+      rowOf(row.target) !== ordered.target
+    )
+      throw new EditorialError("STATE_CONFLICT", 409, ["expected"]);
     await req.payload.delete({
       collection: SLUG,
       id,
@@ -260,6 +310,17 @@ export const deleteRelation = async (raw: unknown, context: AdminOpContext) => {
     rowOf(removed.target),
   ]);
   return okEnvelope({ ...echoOf(removed, ends), deleted: true });
+};
+
+/**
+ * What a delete preview counts, by relation type: a preview holds no content, so
+ * the endpoints stay in each target's frozen `expected`, which the run checks.
+ */
+export const relationDeleteImpact = (
+  input: unknown,
+): Readonly<Record<string, number>> => {
+  const parsed = adminRelationDeleteInputSchema.safeParse(input);
+  return parsed.success ? { [parsed.data.expected.type]: 1 } : {};
 };
 
 type Direction = AdminRelationListData["relations"][number]["direction"];

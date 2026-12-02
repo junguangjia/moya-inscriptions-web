@@ -45,6 +45,7 @@ import {
   RELATION_ECHO_UNTRUSTED,
   createRelation,
   deleteRelation,
+  relationDeleteImpact,
 } from "./relations";
 
 type CmsOpName = Extract<
@@ -254,8 +255,16 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
       previewHooks: {
         stampSource: "none",
         consequences: () => ["relation_deleted_permanently"],
+        impact: relationDeleteImpact,
       },
-      example: { id: 7 },
+      example: {
+        id: 7,
+        expected: {
+          source: "synthetic-part",
+          type: "part-of",
+          target: "synthetic-whole",
+        },
+      },
     },
   ),
   "document.lock_takeover": reversibleOp(

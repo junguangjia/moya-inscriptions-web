@@ -9,6 +9,7 @@ import {
 } from "@moya/contracts/internal/editorial";
 import { sql } from "@payloadcms/db-postgres";
 import type {
+  CollectionBeforeOperationHook,
   CollectionBeforeValidateHook,
   CollectionConfig,
   PayloadRequest,
@@ -33,9 +34,15 @@ import { editorialTransaction, lockEditorialKey } from "./transaction";
  *
  * catalog-intake-upload-v1 (#454): `part-of` reads "source is a part of target".
  * A record has at most one whole (RELATION_WHOLE_EXISTS; a partial unique index
- * is the second net) and a chain of wholes never loops back (RELATION_CYCLE).
- * Both are checked under one lock every `part-of` write takes, so two writes
- * that would close a loop between them cannot both pass.
+ * is the second net), a chain of wholes never loops back (RELATION_CYCLE), and a
+ * chain holds at most CATALOG_PART_OF_DEPTH_MAX links (RELATION_CHAIN_TOO_DEEP).
+ * Every `part-of` write checks these under one transaction-scoped advisory lock.
+ * That serializes separate transactions: the second waits for the first to
+ * commit, then reads its row. It does not serialize writes that run at once
+ * inside one transaction, which the lock admits again: Payload's bulk update
+ * runs its rows that way, so a bulk update that would change a relation's type
+ * or endpoints is refused (refuseBulkRelink, and disableBulkEdit on the API),
+ * and nothing else here writes relations in parallel on one transaction.
  */
 
 const endpointId = (value: unknown): number | undefined => {
@@ -69,19 +76,53 @@ export const canonicalizeRelation: CollectionBeforeValidateHook = async ({
   if (source === target)
     throw new EditorialError("RELATION_SELF", 400, ["target"]);
   const ordered = canonicalRelationEndpoints(type.data, source, target);
-  if (type.data === CATALOG_PART_OF_RELATION)
+  // A row already stored as this same part-of passed these checks when it was
+  // written: an edit of its note alone is never refused by them.
+  const unchanged =
+    originalDoc?.type === CATALOG_PART_OF_RELATION &&
+    endpointId(originalDoc.source) === ordered.source &&
+    endpointId(originalDoc.target) === ordered.target;
+  if (type.data === CATALOG_PART_OF_RELATION && !unchanged)
     await assertPartOfFits(req, ordered, endpointId(originalDoc?.id) ?? 0);
   return { ...data, type: type.data, ...ordered };
+};
+
+const LINK_FIELDS = ["source", "type", "target"] as const;
+
+/**
+ * A bulk update runs each row's hooks at once on one transaction, where the
+ * part-of lock serializes nothing, so it may not change what a relation links.
+ * A bulk edit of notes alone stays allowed. Payload names a bulk update
+ * `update` with a `where` and no `id`; an update by id carries its id.
+ */
+export const refuseBulkRelink: CollectionBeforeOperationHook = ({
+  args,
+  operation,
+}) => {
+  if (operation !== "update") return args;
+  const { id, where, data } = args as {
+    id?: unknown;
+    where?: unknown;
+    data?: Record<string, unknown>;
+  };
+  const touched = LINK_FIELDS.filter(
+    (name) => data !== undefined && Object.hasOwn(data, name),
+  );
+  if (id === undefined && where !== undefined && touched.length > 0)
+    throw new EditorialError("RELATION_BULK_EDIT_REFUSED", 400, touched);
+  return args;
 };
 
 /** Every `part-of` write takes this one key, so the checks below see a still graph. */
 const PART_OF_LOCK = "catalog-relations:part-of";
 
 /**
- * The source has no other whole, and the target's chain of wholes never reaches
- * the source. `self` is the row being edited (0 on create): its own link is not
- * another whole. The walk stops after CATALOG_PART_OF_DEPTH_MAX steps; a longer
- * chain is refused rather than read without end.
+ * The source has no other whole, the target's chain of wholes never reaches the
+ * source, and the chain this link joins stays within CATALOG_PART_OF_DEPTH_MAX
+ * links: the wholes above the target, plus the parts below the source at their
+ * deepest, plus this link. `self` is the row being edited (0 on create): its own
+ * link is neither another whole nor part of either walk. Both walks stop at the
+ * bound, so a chain is refused rather than read without end.
  */
 const assertPartOfFits = async (
   req: PayloadRequest,
@@ -109,9 +150,23 @@ const assertPartOfFits = async (
     SELECT coalesce(bool_or(id = ${source}), false) AS cycle,
       max(depth)::integer AS depth
     FROM chain`);
-  const { cycle, depth } = rows[0] as { cycle: boolean; depth: number };
+  const { cycle, depth: above } = rows[0] as {
+    cycle: boolean;
+    depth: number;
+  };
   if (cycle) throw new EditorialError("RELATION_CYCLE", 409, ["target"]);
-  if (depth >= CATALOG_PART_OF_DEPTH_MAX)
+  const { rows: parts } = await db.execute(sql`
+    WITH RECURSIVE parts (id, depth) AS (
+      SELECT ${source}::integer, 0
+      UNION ALL
+      SELECT r.source_id, p.depth + 1
+      FROM catalog_relations r JOIN parts p ON r.target_id = p.id
+      WHERE r.type::text = ${CATALOG_PART_OF_RELATION} AND r.id <> ${self}
+        AND p.depth < ${CATALOG_PART_OF_DEPTH_MAX}
+    )
+    SELECT max(depth)::integer AS depth FROM parts`);
+  const below = (parts[0] as { depth: number }).depth;
+  if (above + below + 1 > CATALOG_PART_OF_DEPTH_MAX)
     throw new EditorialError("RELATION_CHAIN_TOO_DEEP", 409, ["target"]);
 };
 
@@ -135,7 +190,14 @@ export const CatalogRelations: CollectionConfig = {
     update: ownerOnly,
     delete: ownerOnly,
   },
-  hooks: { beforeValidate: [canonicalizeRelation] },
+  // A bulk edit runs its rows in parallel on one transaction (refuseBulkRelink),
+  // and a duplicate would only meet the unique triple as a database error.
+  disableBulkEdit: true,
+  disableDuplicate: true,
+  hooks: {
+    beforeOperation: [refuseBulkRelink],
+    beforeValidate: [canonicalizeRelation],
+  },
   fields: [
     {
       name: "source",
