@@ -428,6 +428,22 @@
     "increment": "A1"
   },
   {
+    "id": "getDiscoverInterestOptions",
+    "kind": "api",
+    "source": "GET /v1/community/discover/interests",
+    "summary": "Get Discover Interest Options",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "serveDiscoverQueue",
+    "kind": "api",
+    "source": "POST /v1/community/discover/queue",
+    "summary": "Serve Discover Queue",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
     "id": "readDiscussion",
     "kind": "api",
     "source": "GET /v1/community/discussion/{type}/{id}",
@@ -1222,8 +1238,72 @@
   {
     "id": "behavior-discover-feed",
     "kind": "behavior",
-    "source": "docs/architecture.md#formal-web-composition",
-    "summary": "Show Discover cards from the formal content feed with the current empty, loading and failure states.",
+    "source": "docs/governance/amendments/2026-12-01-discover-personal-feed.md#authority-and-scope",
+    "summary": "Show unfiltered Home Discover from the Backend queue for guests and signed-in visitors, with mixed Catalog records and posts and the existing loading and empty states.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-discover-scoped-feed",
+    "kind": "behavior",
+    "source": "#445",
+    "summary": "Keep the existing GET path for scoped Discover. Preserve search, Catalog lists, Timeline, filters, profile lists, collections and fixed QA ordering.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-discover-ranked-page",
+    "kind": "behavior",
+    "source": "docs/community/discover-personal-feed-v1.md#46-serving-a-page-of-p-rows",
+    "summary": "Render the Backend's page order and ordinals, including featured and fresh placement, room for posts and Catalog records, and diversity. Preserve the same page on retry.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-discover-queue-resume",
+    "kind": "behavior",
+    "source": "docs/community/discover-personal-feed-v1.md#47-paging-resume-and-the-end",
+    "summary": "Persist the passed prefix and sparse ordinals on the device, resume with unpassed delivered cards first, and keep progress monotonic without analytics.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-discover-queue-recovery",
+    "kind": "behavior",
+    "source": "#445",
+    "summary": "Start a fresh queue when a stored queue is refused at load or device storage is unavailable. Offer the Web restart affordance on an in-session queue refusal.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-discover-queue-exhaustion",
+    "kind": "behavior",
+    "source": "docs/community/discover-personal-feed-v1.md#47-paging-resume-and-the-end",
+    "summary": "Confirm exhaustion once after the last cards pass, show the end state and allow a new round. At load restart an exhausted stored queue once and keep the empty state for an empty new queue.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-discover-interest-card",
+    "kind": "behavior",
+    "source": "#445",
+    "summary": "Offer interest chips after the sixth card with personalization enabled, at least four eligible options and no prior choice or dismissal. Preserve the save, skip and privacy-link actions.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-discover-recommendation-settings",
+    "kind": "behavior",
+    "source": "#445",
+    "summary": "Expose the Web recommendation switch and interest editor with clear and retry. Keep the choices on-device and stop sending interests from the next request after disabling personalization.",
+    "status": "pending",
+    "increment": "A1"
+  },
+  {
+    "id": "behavior-discover-queue-data-boundary",
+    "kind": "behavior",
+    "source": "docs/community/discover-personal-feed-v1.md#49-what-is-kept-where",
+    "summary": "Keep the resume credential, passed state, interests and dismissal on the device. Send the continuation credential only in the request body and explain the queue retention and personalization controls.",
     "status": "pending",
     "increment": "A1"
   },
@@ -1452,6 +1532,14 @@
     "kind": "behavior",
     "source": "docs/community/account-switching-v1.md#behavior-matrix",
     "summary": "Show 需重新登录 for expired, revoked or deleted held sessions without false success.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-discover-account-queue",
+    "kind": "behavior",
+    "source": "docs/community/discover-personal-feed-v1.md#48-ownership-lifetime-and-cleanup",
+    "summary": "Continue and restore an eligible guest queue after sign-in, start a fresh queue on sign-out or owner change, and recover as a guest on an expired session.",
     "status": "pending",
     "increment": "A2"
   },
@@ -1706,6 +1794,14 @@
     "increment": "A3",
     "reason": "The reauthentication path depends on publication of POST /v1/community/auth/challenges and POST /v1/community/auth/challenges/verify.",
     "decision": "D3"
+  },
+  {
+    "id": "behavior-discover-account-queue-erasure",
+    "kind": "behavior",
+    "source": "docs/community/account-deletion-v1.md#discover-queue-erasure",
+    "summary": "Preserve account deletion of bound Discover queues and their rows. Respect the existing lifetimes of guest and other-account queues.",
+    "status": "pending",
+    "increment": "A3"
   },
   {
     "id": "behavior-composer-entry",
@@ -2008,6 +2104,16 @@
     "kind": "behavior",
     "source": "#447",
     "summary": "Use the established Web event semantics once S3 admits native clients.",
+    "status": "pending",
+    "increment": "S3",
+    "reason": "Pending S3. Android sends no analytics before it.",
+    "decision": "D3"
+  },
+  {
+    "id": "behavior-discover-ranking-attribution",
+    "kind": "behavior",
+    "source": "docs/analytics/umami-integration.md#本项目的采集边界与流量排除",
+    "summary": "Once native analytics is admitted, preserve Discover ranking version, queue sequence and visible list position while excluding resume credentials, interest choices and passed ordinals.",
     "status": "pending",
     "increment": "S3",
     "reason": "Pending S3. Android sends no analytics before it.",
