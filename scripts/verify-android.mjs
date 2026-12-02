@@ -140,7 +140,11 @@ function inspectAndroid(root, mode, env = process.env) {
 
 // Plain Kotlin/JVM core modules: each runs its JVM tests and the runtime
 // boundary guard. Android modules list their JVM unit-test task explicitly.
-export const ANDROID_JVM_MODULES = ["core-model", "core-network"];
+export const ANDROID_JVM_MODULES = [
+  "core-model",
+  "core-network",
+  "core-reading",
+];
 export const ANDROID_UNIT_TASKS = [":app:testDebugUnitTest"];
 // Dependency-free generators under scripts/android-<name>.mjs with --check.
 export const ANDROID_GENERATORS = ["tokens", "parity"];
