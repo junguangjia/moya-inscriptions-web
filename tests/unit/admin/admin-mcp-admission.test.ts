@@ -109,13 +109,15 @@ describe("a CMS write that may bind an identity for good", () => {
   });
 
   // A new one is named here, and its run asks for its admission first.
-  it("is each save, the collection save and a media registration", () => {
+  it("is each save, the collection save, a media registration and a relation delete", () => {
     expect([...rising].sort()).toEqual(
       [
         "collection.save",
         "editorial.save-article-draft",
         "editorial.save-draft",
         "media.register_existing",
+        // Irreversible: a relation keeps no versions (#454).
+        "relation.delete",
       ].sort(),
     );
   });

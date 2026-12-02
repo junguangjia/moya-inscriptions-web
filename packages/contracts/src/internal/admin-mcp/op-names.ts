@@ -123,6 +123,7 @@ export const ADMIN_OP_NAMES = [
   "list.invitations",
   "list.masters",
   "list.runs",
+  "list.relations",
   // CMS, on the Local API.
   "catalog.publish",
   "catalog.withdraw",
@@ -141,6 +142,8 @@ export const ADMIN_OP_NAMES = [
   "collection.duplicate",
   "media.register_existing",
   "media.update_metadata",
+  "relation.create",
+  "relation.delete",
   "document.lock_takeover",
   "document.lock_release",
   "catalog_search.status",

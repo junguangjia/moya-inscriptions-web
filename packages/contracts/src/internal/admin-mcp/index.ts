@@ -324,6 +324,7 @@ export type {
 } from "./runs.js";
 export {
   ADMIN_PATCH_TEXT_FIELDS,
+  ADMIN_RELATION_PAGE_MAX,
   adminApprovalRevokeInputSchema,
   adminArticleContentSchema,
   adminCollectionSaveInputSchema,
@@ -337,6 +338,11 @@ export {
   adminPatchEchoSchema,
   adminPatchTextInputSchema,
   adminPublicationInputSchema,
+  adminRelationCreateInputSchema,
+  adminRelationDeleteInputSchema,
+  adminRelationEchoSchema,
+  adminRelationListDataSchema,
+  adminRelationListInputSchema,
   adminRestoreInputSchema,
 } from "./cms-ops.js";
 export type {
@@ -349,6 +355,11 @@ export type {
   AdminPatchEcho,
   AdminPatchTextInput,
   AdminPublicationInput,
+  AdminRelationCreateInput,
+  AdminRelationDeleteInput,
+  AdminRelationEcho,
+  AdminRelationListData,
+  AdminRelationListInput,
   AdminRestoreInput,
 } from "./cms-ops.js";
 export { ADMIN_OP_TOOLS } from "./op-meta.js";

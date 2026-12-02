@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
+  CATALOG_PART_OF_RELATION,
   CATALOG_PHOTO_SCOPES,
   CATALOG_PHOTO_SCOPE_LABELS,
   CATALOG_RELATION_NOTE_MAX_LENGTH,
@@ -36,7 +37,7 @@ const manifestVocabulary = JSON.parse(
         "import json, sys",
         "sys.path.insert(0, 'scripts/intake')",
         "import manifest",
-        "print(json.dumps({'scopes': manifest.SCOPES, 'relations': manifest.RELATIONS, 'kinds': sorted(manifest.CATALOG_KINDS)}, ensure_ascii=False))",
+        "print(json.dumps({'scopes': manifest.SCOPES, 'relations': manifest.RELATIONS, 'parent': manifest.PARENT_RELATION, 'kinds': sorted(manifest.CATALOG_KINDS)}, ensure_ascii=False))",
       ].join("\n"),
     ],
     { cwd: repository, encoding: "utf8" },
@@ -44,6 +45,10 @@ const manifestVocabulary = JSON.parse(
 ) as {
   scopes: Record<string, string>;
   relations: Record<
+    string,
+    { label: string; reverse: string; symmetric: boolean }
+  >;
+  parent: Record<
     string,
     { label: string; reverse: string; symmetric: boolean }
   >;
@@ -86,8 +91,34 @@ describe("vocabulary shared with the intake manifest", () => {
     ).toEqual(manifestVocabulary.scopes);
   });
 
-  it("has exactly the manifest's relation types, labels and symmetry", () => {
-    expect(CATALOG_RELATION_TYPES).toEqual(manifestVocabulary.relations);
+  it("has exactly the manifest's relation types and its parent relation, labels and symmetry", () => {
+    expect(CATALOG_RELATION_TYPES).toEqual({
+      ...manifestVocabulary.relations,
+      ...manifestVocabulary.parent,
+    });
+  });
+
+  // catalog-intake-upload-v1 (#454): a manifest's `parent` becomes one part-of
+  // relation, and `relations` never names it.
+  it("keeps part-of the manifest's parent relation alone, directed", () => {
+    expect(Object.keys(manifestVocabulary.parent)).toEqual([
+      CATALOG_PART_OF_RELATION,
+    ]);
+    expect(Object.keys(manifestVocabulary.relations)).not.toContain(
+      CATALOG_PART_OF_RELATION,
+    );
+    expect(CATALOG_RELATION_TYPES[CATALOG_PART_OF_RELATION]).toEqual({
+      label: "是…的一部分",
+      reverse: "有部分",
+      symmetric: false,
+    });
+    expect(canonicalRelationEndpoints(CATALOG_PART_OF_RELATION, 9, 3)).toEqual({
+      source: 9,
+      target: 3,
+    });
+    expect(relationLabelFrom(CATALOG_PART_OF_RELATION, "target")).toBe(
+      "有部分",
+    );
   });
 
   it("keeps the public kinds and adds only the private object kind", () => {

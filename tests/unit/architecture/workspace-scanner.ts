@@ -1294,7 +1294,7 @@ export const isAuthorizedCmsServerFile = (
     /^src\/admin-mcp\/(?:actions-for|audit|budget|capabilities|dispatch|door|envelope|guard|index|locate|locate-reference|native|record-views|records|refusal|registry|settlement|surfaces|text-window)\.ts$/.test(
       relative,
     ) ||
-    /^src\/admin-mcp\/ops\/(?:cms|cms-writes|community|community-reads|community-writes|define|editorial|list|list-sources|locks|patch-text|saves|scripts|target)\.ts$/.test(
+    /^src\/admin-mcp\/ops\/(?:cms|cms-writes|community|community-reads|community-writes|define|editorial|list|list-sources|locks|patch-text|relations|saves|scripts|target)\.ts$/.test(
       relative,
     ) ||
     /^src\/admin-mcp\/runs\/(?:answer|executor|hash|keys|ledger|ops|preview|sources|state)\.ts$/.test(

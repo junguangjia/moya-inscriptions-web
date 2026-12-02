@@ -653,7 +653,7 @@ export interface ArticleCollection {
   _status?: ("draft" | "published") | null;
 }
 /**
- * 两条资料之间的关系。对称关系（同文异载体、同一件的不同部分、同处、相关）只存一次，从哪一边看都一样。不公开。
+ * 两条资料之间的关系。对称关系（同文异载体、同一件的不同部分、同处、相关）只存一次，从哪一边看都一样。「是…的一部分」：一条资料最多属于一个整体，整体之间不能绕回自己。不公开。
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "catalog-relations".
@@ -667,7 +667,8 @@ export interface CatalogRelation {
     | "copy-of"
     | "part-of-same-work"
     | "same-site"
-    | "related";
+    | "related"
+    | "part-of";
   target: number | Catalog;
   note?: string | null;
   updatedAt: string;

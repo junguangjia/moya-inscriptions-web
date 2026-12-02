@@ -108,6 +108,10 @@ export const CATALOG_RELATION_TYPES = {
   },
   "same-site": { label: "同处", reverse: "同处", symmetric: true },
   related: { label: "相关", reverse: "相关", symmetric: true },
+  // catalog-intake-upload-v1 (#454): the source is a part of the target, such as
+  // one inscription on a cliff face. A record has at most one whole, and a chain
+  // of wholes never loops back (amendment 2026-12-02, section 2 item 1).
+  "part-of": { label: "是…的一部分", reverse: "有部分", symmetric: false },
 } as const satisfies Record<
   string,
   { label: string; reverse: string; symmetric: boolean }
@@ -122,6 +126,13 @@ export const SYMMETRIC_CATALOG_RELATION_TYPES =
     (type) => CATALOG_RELATION_TYPES[type].symmetric,
   );
 export const CATALOG_RELATION_NOTE_MAX_LENGTH = 4_000;
+/** The directed type whose target is the whole its source belongs to. */
+export const CATALOG_PART_OF_RELATION = "part-of" satisfies CatalogRelationType;
+/**
+ * The most `part-of` links one chain holds, from its deepest part to its top
+ * whole. A write that would make a longer chain is refused.
+ */
+export const CATALOG_PART_OF_DEPTH_MAX = 64;
 
 /**
  * The stored orientation of a relation. A symmetric pair is kept with the

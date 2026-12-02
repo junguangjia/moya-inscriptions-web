@@ -44,6 +44,11 @@ RELATIONS = {
     'same-site': {'label': '同处', 'reverse': '同处', 'symmetric': True},
     'related': {'label': '相关', 'reverse': '相关', 'symmetric': True},
 }
+# The server relation an object's `parent` becomes: the object is a part of its parent. It is never listed in
+# `relations`: `parent` stays the only way to name it, so a manifest names each object's whole once.
+PARENT_RELATION = {
+    'part-of': {'label': '是…的一部分', 'reverse': '有部分', 'symmetric': False},
+}
 CATALOG_KINDS = {'inscription', 'calligraphy'}
 ROTATIONS = {0, 90, 180, 270}
 UPLOAD = {'keep', 'skip'}
