@@ -13,19 +13,24 @@ import com.artvenn.reading.ThemePreference
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.scan
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
  * The device preferences (M08 to M10) in one DataStore Preferences file, under the Web's
  * own keys, read and written through [DevicePreferencesCodec]. Reading, parsing and writing
- * all run on [io]; a storage failure reads as the defaults and never throws.
+ * all run on [io]; a storage failure reads as the defaults and never throws. A write that device
+ * storage refuses still applies for the rest of the process (the Web keeps the session's choice
+ * when localStorage throws), until a later write of the same key is stored.
  */
 class DevicePreferenceStore(
     private val dataStore: DataStore<Preferences>,
@@ -39,6 +44,9 @@ class DevicePreferenceStore(
     var latest: DevicePreferences? = null
         private set
 
+    /** Entries whose write device storage refused, applied over the stored ones. */
+    private val unsaved = MutableStateFlow<Map<String, String>>(emptyMap())
+
     /** The current preferences, then every change. */
     val preferences: Flow<DevicePreferences> = dataStore.data
         .catch { failure -> if (failure is IOException) emit(emptyPreferences()) else throw failure }
@@ -49,6 +57,7 @@ class DevicePreferenceStore(
                 }
             }
         }
+        .combine(unsaved) { stored, memory -> stored + memory }
         // Text that is not JSON keeps the last Discover preferences, as on the Web.
         .scan(null as DevicePreferences?) { previous, values ->
             DevicePreferencesCodec.read(values, previous?.discover ?: DiscoverPreferences.DEFAULT)
@@ -65,12 +74,14 @@ class DevicePreferenceStore(
 
     suspend fun setDiscover(preferences: DiscoverPreferences) = put(DevicePreferencesCodec.writeDiscover(preferences))
 
-    /** Returns false when device storage is unavailable; the in-memory state then rules. */
+    /** Returns false when device storage is unavailable; the entry then applies in memory. */
     private suspend fun put(entry: Pair<String, String>): Boolean = withContext(io) {
         try {
             dataStore.edit { it[stringPreferencesKey(entry.first)] = entry.second }
+            unsaved.update { it - entry.first }
             true
         } catch (_: IOException) {
+            unsaved.update { it + entry }
             false
         }
     }

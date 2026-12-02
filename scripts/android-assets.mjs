@@ -25,10 +25,15 @@ export const SOURCES = {
   brand: "packages/ui/src/assets/brand/yoyi-logo.svg",
   colors: "packages/design-tokens/src/colors.ts",
   icons: "packages/ui/src/assets/icons",
+  settingsIcons: "apps/web/features/settings/settings-icons.tsx",
+  postActions: "apps/web/features/quick-actions/feed-post-actions.tsx",
+  postActionStyles:
+    "apps/web/features/quick-actions/feed-post-actions.module.css",
 };
 
 // The icons the native shell draws (bottom bar, top tabs, header buttons, the
-// missing and failed media boxes).
+// missing and failed media boxes, the layer back and close controls, the empty
+// Search state).
 export const ICONS = [
   "home",
   "discussion",
@@ -42,7 +47,27 @@ export const ICONS = [
   "academic-cap",
   "image",
   "error",
+  "back",
+  "close",
+  "empty",
 ];
+// The Lucide subset the Web vendors for Settings (row, chevron, checkmark and
+// theme preview icons), read from the glyph table of settings-icons.tsx with
+// the SettingsIcon <svg> presentation attributes.
+export const SETTINGS_ICONS = [
+  "palette",
+  "chevron-right",
+  "check",
+  "monitor",
+  "sun",
+  "moon",
+];
+// The 书法模式 post's trailing glyphs: path constants of feed-post-actions.tsx,
+// drawn with the `.action svg` stroke rule of its CSS module.
+export const POST_GLYPHS = {
+  "post-expand": "EXPAND_PATH",
+  "post-detail": "DETAIL_PATH",
+};
 // Icons whose absolute subpaths become separate parts (the timeline glyph
 // draws axis and branches one by one, as brand.tsx splits them).
 const SPLIT_SUBPATHS = new Set(["timeline"]);
@@ -844,12 +869,27 @@ function circlePath(cx, cy, r) {
   return `M${fmt(cx - r)} ${fmt(cy)}a${fmt(r)} ${fmt(r)} 0 1 0 ${fmt(2 * r)} 0a${fmt(r)} ${fmt(r)} 0 1 0 ${fmt(-2 * r)} 0Z`;
 }
 
+function rectPath(x, y, width, height, rx, ry) {
+  if (!(rx > 0 && ry > 0))
+    return `M${fmt(x)} ${fmt(y)}H${fmt(x + width)}V${fmt(y + height)}H${fmt(x)}Z`;
+  const arc = (dx, dy) => `A${fmt(rx)} ${fmt(ry)} 0 0 1 ${fmt(dx)} ${fmt(dy)}`;
+  return [
+    `M${fmt(x + rx)} ${fmt(y)}H${fmt(x + width - rx)}`,
+    `${arc(x + width, y + ry)}V${fmt(y + height - ry)}`,
+    `${arc(x + width - rx, y + height)}H${fmt(x + rx)}`,
+    `${arc(x, y + height - ry)}V${fmt(y + ry)}`,
+    `${arc(x + rx, y)}Z`,
+  ].join("");
+}
+
 export function readIcon(name, svg) {
   const rootAttributes = attributes(/<svg\b([^>]*)>/u.exec(svg)?.[1] ?? "");
   if (rootAttributes.viewBox !== "0 0 24 24")
     throw new Error(`Icon ${name} needs viewBox 0 0 24 24`);
   const parts = [];
-  for (const element of svg.matchAll(/<(path|circle)\b([^>]*?)\/?>/gu)) {
+  for (const element of svg.matchAll(
+    /<(path|circle|rect|line)\b([^>]*?)\/?>/gu,
+  )) {
     const own = attributes(element[2]);
     const value = (key) => own[key] ?? rootAttributes[key];
     const fill = value("fill") ?? "black";
@@ -862,9 +902,28 @@ export function readIcon(name, svg) {
       cap: value("stroke-linecap") ?? "butt",
       join: value("stroke-linejoin") ?? "miter",
     };
+    const number = (key, fallback) => Number(own[key] ?? fallback);
     if (element[1] === "circle") {
-      const [cx, cy, r] = ["cx", "cy", "r"].map((key) => Number(own[key]));
-      parts.push({ ...part, d: circlePath(cx, cy, r), pivot: [cx, cy] });
+      const [cx, cy, r] = ["cx", "cy", "r"].map((key) => number(key));
+      // Only a build-up glyph scales its nodes from their centers.
+      const pivot = SPLIT_SUBPATHS.has(name) ? { pivot: [cx, cy] } : {};
+      parts.push({ ...part, d: circlePath(cx, cy, r), ...pivot });
+    } else if (element[1] === "rect") {
+      const rx = number("rx", own.ry ?? "0");
+      const ry = number("ry", own.rx ?? "0");
+      const [x, y, width, height] = ["x", "y", "width", "height"].map((key) =>
+        number(key, "0"),
+      );
+      parts.push({ ...part, d: rectPath(x, y, width, height, rx, ry) });
+    } else if (element[1] === "line") {
+      const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((key) =>
+        number(key, "0"),
+      );
+      parts.push({
+        ...part,
+        filled: false,
+        d: `M${fmt(x1)} ${fmt(y1)}L${fmt(x2)} ${fmt(y2)}`,
+      });
     } else if (SPLIT_SUBPATHS.has(name)) {
       const subpaths = own.d.split(/(?=M)/u);
       if (subpaths.some((entry) => !entry.startsWith("M")))
@@ -873,7 +932,76 @@ export function readIcon(name, svg) {
     } else parts.push({ ...part, d: own.d });
   }
   if (!parts.length) throw new Error(`Icon ${name} has no shapes`);
+  if (parts.some((part) => /[^\d\s.,+eA-Za-z-]/u.test(part.d)))
+    throw new Error(`Icon ${name} has unsupported path data`);
   return parts;
+}
+
+// The JSX presentation attributes of the SettingsIcon <svg>, in SVG spelling.
+const JSX_STROKE_ATTRIBUTES = {
+  fill: "fill",
+  stroke: "stroke",
+  strokeWidth: "stroke-width",
+  strokeLinecap: "stroke-linecap",
+  strokeLinejoin: "stroke-linejoin",
+};
+
+function svgDocument(presentation, body) {
+  const rendered = Object.entries(presentation)
+    .map(([key, value]) => ` ${key}="${value}"`)
+    .join("");
+  return `<svg viewBox="0 0 24 24"${rendered}>${body}</svg>`;
+}
+
+/** One glyph of the Settings Lucide subset, as readIcon parts. */
+export function readSettingsIcon(name, tsx) {
+  const icon = /<svg\b([^>]*)>/u.exec(tsx.slice(tsx.indexOf("SettingsIcon")));
+  if (!icon) throw new Error("SettingsIcon has no <svg> element");
+  const own = attributes(icon[1]);
+  if (own.viewBox !== "0 0 24 24")
+    throw new Error("SettingsIcon needs viewBox 0 0 24 24");
+  const presentation = Object.fromEntries(
+    Object.entries(JSX_STROKE_ATTRIBUTES)
+      .filter(([key]) => own[key] !== undefined)
+      .map(([key, svgKey]) => [svgKey, own[key]]),
+  );
+  const key = /^[a-z]+$/u.test(name) ? name : `"${name}"`;
+  const start = tsx.indexOf(`\n  ${key}: (`);
+  const end = start < 0 ? -1 : tsx.indexOf("</>", start);
+  if (end < 0) throw new Error(`Settings icon ${name} is missing`);
+  return readIcon(name, svgDocument(presentation, tsx.slice(start, end)));
+}
+
+/** A path constant of feed-post-actions.tsx with the `.action svg` stroke rule. */
+export function readPostGlyph(name, constant, tsx, css) {
+  const d = new RegExp(`const ${constant} = "([^"]+)";`, "u").exec(tsx)?.[1];
+  const rule = /\.action svg\s*\{([^}]*)\}/u.exec(css)?.[1];
+  if (!d || !rule) throw new Error(`Post glyph ${name} is missing`);
+  const declaration = (property) =>
+    new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`, "u")
+      .exec(rule)?.[1]
+      .trim();
+  const presentation = Object.fromEntries(
+    ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin"]
+      .map((property) => [property, declaration(property)])
+      .filter(([, value]) => value !== undefined),
+  );
+  return readIcon(name, svgDocument(presentation, `<path d="${d}"/>`));
+}
+
+/** The leading license comment of the vendored Settings icons, as Kotlin line comments. */
+export function settingsIconNotice(tsx) {
+  const block = /\/\*\*([\s\S]*?)\*\//u.exec(tsx)?.[1];
+  if (!block || !block.includes("ISC License"))
+    throw new Error("settings-icons.tsx lost its license notice");
+  return block
+    .split("\n")
+    .map((line) => line.replace(/^\s*\* ?/u, "").trimEnd())
+    .join("\n")
+    .trim()
+    .split("\n")
+    .map((line) => (line ? `// ${line}` : "//"))
+    .join("\n");
 }
 
 const capNames = { butt: "Butt", round: "Round", square: "Square" };
@@ -882,8 +1010,8 @@ const camel = (name) =>
   name.replace(/-([a-z])/gu, (_, letter) => letter.toUpperCase());
 const float = (value) => `${fmt(value)}f`;
 
-export function generateIcons(icons) {
-  const entries = icons.map(({ name, parts }) => {
+export function generateIcons(icons, notice = "") {
+  const entries = icons.map(({ name, parts, source }) => {
     const rendered = parts.map((part) => {
       const cap = capNames[part.cap];
       const join = joinNames[part.join];
@@ -893,10 +1021,11 @@ export function generateIcons(icons) {
         : "";
       return `            GeneratedIconPart(${kotlinString(part.d)}, filled = ${part.filled}, strokeWidth = ${float(part.strokeWidth)}, cap = StrokeCap.${cap}, join = StrokeJoin.${join}${pivot}),`;
     });
-    return `    /** ${SOURCES.icons}/${name}.svg */\n    val ${camel(name)}: List<GeneratedIconPart> =\n        listOf(\n${rendered.join("\n")}\n        )`;
+    return `    /** ${source ?? `${SOURCES.icons}/${name}.svg`} */\n    val ${camel(name)}: List<GeneratedIconPart> =\n        listOf(\n${rendered.join("\n")}\n        )`;
   });
-  return `// ${MARKER} from ${SOURCES.icons}.
-// ${REGENERATE}
+  return `// ${MARKER} from ${SOURCES.icons},
+// ${SOURCES.settingsIcons} and ${SOURCES.postActions}.
+// ${REGENERATE}${notice ? `\n//\n// The Settings icons (${SETTINGS_ICONS.join(", ")}) carry the notice of their source:\n//\n${notice}` : ""}
 package com.artvenn.designsystem
 
 import androidx.compose.ui.graphics.StrokeCap
@@ -943,10 +1072,25 @@ export async function generateAssets(directory = root) {
   const lightTile = renderPaperTile(text(SOURCES.paperLight), pageLight);
   const darkTile = renderPaperTile(text(SOURCES.paperDark), pageDark);
   const brand = readBrand(text(SOURCES.brand));
-  const icons = ICONS.map((name) => ({
-    name,
-    parts: readIcon(name, text(`${SOURCES.icons}/${name}.svg`)),
-  }));
+  const settingsIcons = text(SOURCES.settingsIcons);
+  const postActions = text(SOURCES.postActions);
+  const postActionStyles = text(SOURCES.postActionStyles);
+  const icons = [
+    ...ICONS.map((name) => ({
+      name,
+      parts: readIcon(name, text(`${SOURCES.icons}/${name}.svg`)),
+    })),
+    ...SETTINGS_ICONS.map((name) => ({
+      name,
+      source: `${SOURCES.settingsIcons} (${name})`,
+      parts: readSettingsIcon(name, settingsIcons),
+    })),
+    ...Object.entries(POST_GLYPHS).map(([name, constant]) => ({
+      name,
+      source: `${SOURCES.postActions} (${constant})`,
+      parts: readPostGlyph(name, constant, postActions, postActionStyles),
+    })),
+  ];
 
   const sourceFiles = [
     SOURCES.paperLight,
@@ -954,6 +1098,9 @@ export async function generateAssets(directory = root) {
     SOURCES.brand,
     SOURCES.colors,
     ...ICONS.map((name) => `${SOURCES.icons}/${name}.svg`),
+    SOURCES.settingsIcons,
+    SOURCES.postActions,
+    SOURCES.postActionStyles,
   ];
   const manifest = {
     generatedBy: "scripts/android-assets.mjs",
@@ -994,7 +1141,7 @@ export async function generateAssets(directory = root) {
     ]),
     [OUTPUTS.colorsLight]: colorResources(pageLight),
     [OUTPUTS.colorsDark]: colorResources(pageDark),
-    [OUTPUTS.icons]: generateIcons(icons),
+    [OUTPUTS.icons]: generateIcons(icons, settingsIconNotice(settingsIcons)),
     [OUTPUTS.launcher]: adaptiveIcon,
     [OUTPUTS.launcherRound]: adaptiveIcon,
     [OUTPUTS.launcherBackground]: launcherBackground(light),

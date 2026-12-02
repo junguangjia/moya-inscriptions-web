@@ -26,6 +26,7 @@ import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.links.ShellLinks
 import com.artvenn.app.search.LocalSearchSources
+import com.artvenn.app.settings.LocalSettingsSources
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellRoute
 import com.artvenn.app.shell.ShellViewModel
@@ -37,6 +38,7 @@ import com.artvenn.reading.DevicePreferences
 import com.artvenn.reading.ThemePreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,17 +106,14 @@ class MainActivity : ComponentActivity() {
     private fun show(graph: AppGraph, first: DevicePreferences) {
         ArtVennWindowAppearance.apply(window, first.theme.appearance)
         setContent {
-            val preferences by graph.preferenceStore.preferences.collectAsStateWithLifecycle(initialValue = first)
-            val appearance = preferences.theme.appearance
-            SyncNightMode(appearance)
-            ArtVennTheme(appearance) {
-                ArtVennWindowEffect(appearance)
+            PreferenceTheme(graph.preferenceStore.preferences, first) {
                 CompositionLocalProvider(
                     LocalImagePipeline provides graph.imagePipelineHandle,
                     LocalListSources provides graph.listSourcesHandle,
                     LocalDiscoverSources provides graph.discoverSourcesHandle,
                     LocalDetailSources provides graph.detailSourcesHandle,
                     LocalSearchSources provides graph.catalogSearchHandle,
+                    LocalSettingsSources provides graph.settingsSourcesHandle,
                 ) {
                     ShellRoute(shell)
                 }
@@ -129,6 +128,21 @@ class MainActivity : ComponentActivity() {
         val ShellFactory = viewModelFactory {
             initializer { ShellViewModel(createSavedStateHandle()) }
         }
+    }
+}
+
+/**
+ * The app theme from the stored preferences (M08): a change of 主题 applies at once, without a
+ * restart, and 跟随系统 follows the system night mode live (through the configuration).
+ */
+@Composable
+internal fun PreferenceTheme(preferences: Flow<DevicePreferences>, first: DevicePreferences, content: @Composable () -> Unit) {
+    val current by preferences.collectAsStateWithLifecycle(initialValue = first)
+    val appearance = current.theme.appearance
+    SyncNightMode(appearance)
+    ArtVennTheme(appearance) {
+        ArtVennWindowEffect(appearance)
+        content()
     }
 }
 

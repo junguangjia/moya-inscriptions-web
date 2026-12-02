@@ -30,11 +30,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -65,6 +60,7 @@ import com.artvenn.app.viewer.ViewerResolution
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.reading.DetailFailure
 import com.artvenn.reading.FeedLayout
 
@@ -93,21 +89,6 @@ private const val SKELETON_TITLE_WIDTH = 0.62f
 private val SkeletonTitle = 34.dp
 private val SkeletonTitleGap = 12.dp
 private val SkeletonPadding = 16.dp
-
-// packages/ui/src/assets/icons/back.svg: one stroke, width 1.9, round caps and joins.
-private val BackGlyph: ImageVector by lazy {
-    ImageVector.Builder(name = "back", defaultWidth = BackIcon, defaultHeight = BackIcon, viewportWidth = 24f, viewportHeight = 24f)
-        .apply {
-            addPath(
-                pathData = addPathNodes("m14.8 4.8-7.2 7.2 7.2 7.2"),
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.9f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-        .build()
-}
 
 /** The Detail reads and stores, as a lazy handle: nothing is built until a Detail opens. */
 val LocalDetailSources = staticCompositionLocalOf<Lazy<DetailSources>?> { null }
@@ -251,7 +232,7 @@ private fun DetailHeader(onBack: () -> Unit) {
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(BackGlyph, contentDescription = null, tint = colors.getValue("text-primary"), modifier = Modifier.size(BackIcon))
+            Icon(ArtVennIcons.Back, contentDescription = null, tint = colors.getValue("text-primary"), modifier = Modifier.size(BackIcon))
         }
     }
 }

@@ -1,6 +1,9 @@
 package com.artvenn.app.data
 
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.artvenn.reading.DevicePreferences
@@ -10,13 +13,17 @@ import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.InterestChoices
 import com.artvenn.reading.ThemePreference
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -64,5 +71,20 @@ class DevicePreferenceStoreTest {
             it[stringPreferencesKey(DevicePreferencesCodec.DISCOVER_KEY)] = "{not json"
         }
         assertEquals(DevicePreferences(), store.preferences.first())
+    }
+
+    @Test
+    fun aWriteThatStorageRefusesStillAppliesForTheProcess() = runTest {
+        val refusing = object : DataStore<Preferences> {
+            override val data: Flow<Preferences> = flowOf(emptyPreferences())
+
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+                throw IOException("synthetic refusal")
+        }
+        val store = DevicePreferenceStore(refusing, StandardTestDispatcher(testScheduler))
+        assertEquals(DevicePreferences(), store.preferences.first())
+        assertFalse(store.setTheme(ThemePreference.DARK))
+        assertFalse(store.setFeedLayout(FeedLayout.DOUBLE))
+        assertEquals(DevicePreferences(ThemePreference.DARK, FeedLayout.DOUBLE), store.preferences.first())
     }
 }

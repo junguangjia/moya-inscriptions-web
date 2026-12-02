@@ -222,6 +222,41 @@
     <string name="search_match_structured">基本资料匹配</string>
     <string name="search_match_body">正文匹配</string>
 
+    <!-- Settings frame. apps/web/features/authors/author-dialog.tsx (返回, the header back control's
+         aria-label); apps/web/features/authors/profile-settings.tsx (group headings 偏好 and 帮助与规则,
+         the 外观 row and page title, its summary `${themeLabels[theme]} · ${feedLayoutLabels[feedLayout]}`,
+         the policy rows 服务条款与社区规则 and 举报与申诉说明). -->
+    <string name="settings_back">返回</string>
+    <string name="settings_group_preferences">偏好</string>
+    <string name="settings_display">外观</string>
+    <string name="settings_display_summary">%1$s · %2$s</string>
+    <string name="settings_group_help">帮助与规则</string>
+    <string name="settings_terms">服务条款与社区规则</string>
+    <string name="settings_reporting">举报与申诉说明</string>
+
+    <!-- 外观. apps/web/features/authors/profile-settings.tsx (主题, the theme labels 跟随系统, 浅色,
+         深色, 首页布局); apps/web/features/product-shell/preferences.ts (feedLayoutLabels 书法模式,
+         正常模式); apps/web/features/settings/feed-layout-preview.tsx (the figure label
+         `${feedLayoutLabels[value]}示意图`). The help line is the r5 approved Android copy (M09);
+         the Web reads 立即生效，保存在当前浏览器。. -->
+    <string name="settings_theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="settings_feed_layout">首页布局</string>
+    <string name="feed_layout_single">书法模式</string>
+    <string name="feed_layout_double">正常模式</string>
+    <string name="settings_layout_preview">%1$s示意图</string>
+    <string name="settings_display_help">立即生效，保存在当前设备。</string>
+
+    <!-- 推荐. apps/web/features/settings/discover-recommendations.tsx (the heading 推荐, the switch
+         个性化推荐, the 兴趣方向 expander and 清空; 完成, the dimension legends and 重试 are the
+         shared strings above). -->
+    <string name="settings_group_recommendations">推荐</string>
+    <string name="settings_personalization">个性化推荐</string>
+    <string name="settings_interests">兴趣方向</string>
+    <string name="interest_clear">清空</string>
+
     <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
     <string name="interim_title">尚未开放</string>
     <string name="interim_text">这部分内容将在后续版本中提供。</string>

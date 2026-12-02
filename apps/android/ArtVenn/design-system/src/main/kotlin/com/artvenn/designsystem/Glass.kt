@@ -214,6 +214,42 @@ internal fun glassLook(mode: GlassMode, border: Color? = null): GlassLook {
     }
 }
 
+/** The token shadow a functional-glass control casts: the glass shadow, or the dialog shadow. */
+public enum class GlassShadow { GLASS, DIALOG }
+
+/**
+ * The regular Functional Glass of a control (`.yoyi-functional-glass` in
+ * packages/ui/src/styles.css) resolved for a [GlassMode]: the tint, the border, the 135°
+ * highlight and the shadow, all from tokens. BLUR paints the regular tint, FALLBACK the opaque
+ * fallback over the paper, HIGH_CONTRAST the elevated surface with the strong border and no
+ * highlight. Controls sit over the opaque page, so the surface samples no backdrop: the regular
+ * tint over a flat page is what the blur would show (A1 keeps real blur to the bottom bar).
+ */
+@Immutable
+public class FunctionalGlass internal constructor(internal val look: GlassLook)
+
+/**
+ * [FunctionalGlass] for [mode]. [border] replaces the glass border (a control's own border
+ * color, as CSS modules override it) except in HIGH_CONTRAST, which keeps the strong border.
+ */
+@Composable
+public fun functionalGlass(
+    mode: GlassMode = rememberGlassMode(),
+    border: Color? = null,
+    shadow: GlassShadow = GlassShadow.GLASS,
+): FunctionalGlass {
+    val base = glassLook(mode, border)
+    val cast = when (shadow) {
+        GlassShadow.GLASS -> base.shadow
+        GlassShadow.DIALOG -> ArtVennDesign.shadows["shadow-dialog"]
+    }
+    return FunctionalGlass(GlassLook(base.background, base.border, base.highlight, cast, blur = false))
+}
+
+/** Paints [glass] as a pill (radius = half the height), clipping the content to it. */
+public fun Modifier.functionalGlassPill(glass: FunctionalGlass): Modifier =
+    cssShadow(glass.look.shadow, FullPill).glassBody(glass.look, FullPill, backdrop = null, blurRadius = 0.dp)
+
 /** A pill (radius = half height) inside a layer of [size]. */
 internal fun interface GlassGeometry {
     fun bounds(size: Size, density: Density): RoundRect

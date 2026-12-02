@@ -17,7 +17,13 @@
     "packages/ui/src/assets/icons/news.svg": "1cc60687044d3ec3ee689f98bbaf5ec3b26e504a49bd40bf65bddf5b3294e8b7",
     "packages/ui/src/assets/icons/academic-cap.svg": "92eee5a0b063991069b2f50412d1b603ad89b4e022ac0382d4bbe3a9969482e3",
     "packages/ui/src/assets/icons/image.svg": "1fbedc6c2c6fa9a308f644bff7a0a9c032f0c2d779f3137155221ca112018f61",
-    "packages/ui/src/assets/icons/error.svg": "6663e5d2bb5926dd697dfcedfb415ef4ac20c262c12318fc1ab963675be5da19"
+    "packages/ui/src/assets/icons/error.svg": "6663e5d2bb5926dd697dfcedfb415ef4ac20c262c12318fc1ab963675be5da19",
+    "packages/ui/src/assets/icons/back.svg": "a3c3c4caa65ef56dce6f4c4c7f6f9a38d907563b89fe1b3ce8fc895129c5b799",
+    "packages/ui/src/assets/icons/close.svg": "12f27442546b14fbb963a0dcc5fe3bad9830422fc9e858f71ceb1ce67b49173b",
+    "packages/ui/src/assets/icons/empty.svg": "b8599724d3a08f2e5a6572cbf1ca69289a99cbe49bc9927baa41c1f49dbadb00",
+    "apps/web/features/settings/settings-icons.tsx": "34301b84e3bf7cb3bfb72404603be5834311cee77703d267060305bb41dea703",
+    "apps/web/features/quick-actions/feed-post-actions.tsx": "9e863689a84bb6cf3845fe1e9b20c8d5048aa1f3aa80d26d32bca4d664d44f0f",
+    "apps/web/features/quick-actions/feed-post-actions.module.css": "54eb35ad32bba0ec8182ff3637281768a42cf9bc95191c5a16145be3634d129d"
   },
   "tiles": {
     "apps/android/ArtVenn/design-system/src/main/res/drawable-mdpi/artvenn_paper_light_tile.png": {

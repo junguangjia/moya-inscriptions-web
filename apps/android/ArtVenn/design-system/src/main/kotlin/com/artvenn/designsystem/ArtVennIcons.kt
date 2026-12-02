@@ -39,6 +39,31 @@ public object ArtVennIcons {
 
     /** The failed-media mark (apps/web/features/home/card-media-parts.tsx MediaFallback). */
     public val Error: ImageVector by lazy { vector("error", GeneratedArtVennIcons.error) }
+
+    /** The layer header's 返回 control (Detail, Settings). */
+    public val Back: ImageVector by lazy { vector("back", GeneratedArtVennIcons.back) }
+
+    /** The 关闭搜索 control. */
+    public val Close: ImageVector by lazy { vector("close", GeneratedArtVennIcons.close) }
+
+    /** The empty Search state. */
+    public val Empty: ImageVector by lazy { vector("empty", GeneratedArtVennIcons.empty) }
+
+    /** The 书法模式 post's 展开/收起 glyph (feed-post-actions.tsx EXPAND_PATH). */
+    public val PostExpand: ImageVector by lazy { vector("post-expand", GeneratedArtVennIcons.postExpand) }
+
+    /** The 书法模式 post's Detail glyph (feed-post-actions.tsx DETAIL_PATH). */
+    public val PostDetail: ImageVector by lazy { vector("post-detail", GeneratedArtVennIcons.postDetail) }
+}
+
+/** The Settings icons: the Lucide subset of apps/web/features/settings/settings-icons.tsx. */
+public object ArtVennSettingsIcons {
+    public val Palette: ImageVector by lazy { vector("palette", GeneratedArtVennIcons.palette) }
+    public val ChevronRight: ImageVector by lazy { vector("chevron-right", GeneratedArtVennIcons.chevronRight) }
+    public val Check: ImageVector by lazy { vector("check", GeneratedArtVennIcons.check) }
+    public val Monitor: ImageVector by lazy { vector("monitor", GeneratedArtVennIcons.monitor) }
+    public val Sun: ImageVector by lazy { vector("sun", GeneratedArtVennIcons.sun) }
+    public val Moon: ImageVector by lazy { vector("moon", GeneratedArtVennIcons.moon) }
 }
 
 // The mask paint; Icon(tint = ...) replaces it with the token color.

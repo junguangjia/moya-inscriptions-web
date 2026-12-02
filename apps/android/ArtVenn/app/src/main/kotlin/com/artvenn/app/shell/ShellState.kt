@@ -26,11 +26,10 @@ enum class DiscussionTab {
     @SerialName("topics") TOPICS,
 }
 
-/** A child view of the Settings layer (M07); filled by the Settings slice. */
+/** A child view of the Settings layer (M07): 外观. 推荐 expands inline on the root, as on the Web. */
 @Serializable
 enum class SettingsChild {
     @SerialName("display") DISPLAY,
-    @SerialName("recommendations") RECOMMENDATIONS,
 }
 
 /** What a Viewer opens over: a Detail (its Carousel) or a feed post in 发现 (M25, M26). */

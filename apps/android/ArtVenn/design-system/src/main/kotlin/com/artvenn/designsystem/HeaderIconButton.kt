@@ -55,13 +55,8 @@ public fun ArtVennHeaderIconButton(
         contentAlignment = Alignment.Center,
     ) {
         val face = when (style) {
-            HeaderIconButtonStyle.GLASS -> {
-                val base = glassLook(glassMode, border = colors.getValue("border-subtle"))
-                val look = GlassLook(base.background, base.border, base.highlight, base.shadow, blur = false)
-                Modifier
-                    .cssShadow(look.shadow, FullPill)
-                    .glassBody(look, FullPill, backdrop = null, blurRadius = 0.dp)
-            }
+            HeaderIconButtonStyle.GLASS ->
+                Modifier.functionalGlassPill(functionalGlass(glassMode, border = colors.getValue("border-subtle")))
             HeaderIconButtonStyle.TINTED -> Modifier.background(
                 colors.getValue("background-page").copy(alpha = TINTED_PAGE_ALPHA),
                 CircleShape,

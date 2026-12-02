@@ -40,7 +40,7 @@ class ShellRestorationTest {
         for (state in listOf(
             ShellState(),
             rich,
-            ShellState(destination = Destination.USER, layers = listOf(ShellLayer.Settings(SettingsChild.RECOMMENDATIONS))),
+            ShellState(destination = Destination.USER, layers = listOf(ShellLayer.Settings(SettingsChild.DISPLAY))),
             ShellState(layers = listOf(ShellLayer.Viewer(ViewerOwner.FeedPost(work), "media-1"))),
         )) {
             assertEquals(state, ShellStateCodec.decode(ShellStateCodec.encode(state)))

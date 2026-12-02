@@ -1,0 +1,286 @@
+package com.artvenn.app.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import com.artvenn.app.R
+import com.artvenn.app.discover.InterestChoiceButton
+import com.artvenn.app.discover.legend
+import com.artvenn.app.shell.SettingsChild
+import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.designsystem.ArtVennSettingsIcons
+import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.InterestDraft
+import com.artvenn.reading.ThemePreference
+
+// The Settings root and its rows: apps/web/features/authors/profile-settings.tsx and
+// apps/web/features/settings/discover-recommendations.tsx with the styles of
+// apps/web/features/settings/settings-view.module.css (1 px = 1 dp). Groups: margin-bottom 20 px,
+// the heading 13 px / 600 in text-secondary with 8 px below. A rows card: radius lg, the surface
+// background, clipped. A row: min-height 60 px, padding 12 px, gap 12 px, a 1 px border-subtle
+// rule between adjacent rows; the 20 px row icon in text-secondary and the 16 px chevron in
+// text-tertiary. The editor (fieldsets margin 4 px 0, the legend as a group heading) sits in the
+// card after 兴趣方向, flush with its edges as on the Web.
+private val RowMinHeight = 60.dp
+private val RowIcon = 20.dp
+private val Chevron = 16.dp
+private val Rule = 1.dp
+
+/**
+ * The root for a reader without an account (M07): 偏好 with 外观 and its summary; 推荐 with the
+ * 个性化推荐 switch and 兴趣方向 with its inline editor; 帮助与规则 with the two policy rows when a
+ * Web origin is configured (D26). Rows that need an account are absent in A1.
+ */
+@Composable
+internal fun SettingsRoot(
+    state: SettingsUiState,
+    intents: SettingsIntents,
+    onOpenChild: (SettingsChild) -> Unit,
+    openUrl: (String) -> Unit,
+) {
+    val preferences = state.preferences
+    SettingsGroup(stringResource(R.string.settings_group_preferences)) {
+        RowsCard {
+            val summary = stringResource(
+                R.string.settings_display_summary,
+                stringResource(preferences.theme.label),
+                stringResource(preferences.effectiveFeedLayout.label),
+            )
+            SettingsRow(divided = false, onClick = { onOpenChild(SettingsChild.DISPLAY) }) {
+                Icon(ArtVennSettingsIcons.Palette, contentDescription = null, tint = ArtVennDesign.colors.getValue("text-secondary"), modifier = Modifier.size(RowIcon))
+                RowText(stringResource(R.string.settings_display), summary)
+                Icon(ArtVennSettingsIcons.ChevronRight, contentDescription = null, tint = ArtVennDesign.colors.getValue("text-tertiary"), modifier = Modifier.size(Chevron))
+            }
+        }
+    }
+    SettingsGroup(stringResource(R.string.settings_group_recommendations)) {
+        RowsCard {
+            PersonalizationRow(preferences.discover.enabled, intents::setPersonalization)
+            InterestsRow(open = state.editor != null, onToggle = intents::toggleInterestEditor)
+            state.editor?.let { InterestEditor(it, intents) }
+        }
+    }
+    val links = state.policyLinks ?: return
+    SettingsGroup(stringResource(R.string.settings_group_help)) {
+        RowsCard {
+            SettingsRow(divided = false, onClick = { openUrl(links.terms) }) { RowLabel(stringResource(R.string.settings_terms)) }
+            SettingsRow(divided = true, onClick = { openUrl(links.reporting) }) { RowLabel(stringResource(R.string.settings_reporting)) }
+        }
+    }
+}
+
+internal val ThemePreference.label: Int
+    get() = when (this) {
+        ThemePreference.SYSTEM -> R.string.theme_system
+        ThemePreference.LIGHT -> R.string.theme_light
+        ThemePreference.DARK -> R.string.theme_dark
+    }
+
+internal val FeedLayout.label: Int
+    get() = when (this) {
+        FeedLayout.SINGLE -> R.string.feed_layout_single
+        FeedLayout.DOUBLE -> R.string.feed_layout_double
+    }
+
+/** `.group h3` / `legend`: 13 px, weight 600, text-secondary. */
+@Composable
+internal fun groupHeadingStyle(): TextStyle =
+    ArtVennDesign.type("body").copy(
+        fontSize = ArtVennDesign.type("label").fontSize,
+        fontWeight = FontWeight.SemiBold,
+        color = ArtVennDesign.colors.getValue("text-secondary"),
+    )
+
+/** A `section.group` with its heading; [heading] marks it for TalkBack (an `h3`, not a legend). */
+@Composable
+internal fun SettingsGroup(title: String, heading: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = ArtVennDesign.spacing.getValue(6))) {
+        Text(
+            text = title,
+            style = groupHeadingStyle(),
+            modifier = Modifier
+                .padding(bottom = ArtVennDesign.spacing.getValue(3))
+                .then(if (heading) Modifier.semantics { heading() } else Modifier),
+        )
+        content()
+    }
+}
+
+@Composable
+private fun RowsCard(content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(ArtVennDesign.radii.getValue("lg"))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(ArtVennDesign.colors.getValue("background-surface"), shape),
+        content = content,
+    )
+}
+
+/** The rule above a row that follows another row (`.row + .row`). */
+private fun Modifier.rowRule(divided: Boolean, rule: Color): Modifier =
+    if (!divided) {
+        this
+    } else {
+        drawBehind { drawLine(rule, Offset(0f, Rule.toPx() / 2f), Offset(size.width, Rule.toPx() / 2f), Rule.toPx()) }
+    }
+
+/** A `.row` button. */
+@Composable
+private fun SettingsRow(divided: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .rowRule(divided, ArtVennDesign.colors.getValue("border-subtle"))
+            .heightIn(min = RowMinHeight)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(ArtVennDesign.spacing.getValue(4)),
+        horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(4)),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+private fun RowLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text = text, color = ArtVennDesign.colors.getValue("text-primary"), style = ArtVennDesign.type("body"), modifier = modifier)
+}
+
+/** `.rowText`: the label and its `small` summary (14 px, line-height 1.6, text-secondary), gap 4 px. */
+@Composable
+private fun RowScope.RowText(label: String, summary: String?) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2))) {
+        RowLabel(label)
+        if (summary != null) {
+            Text(
+                text = summary,
+                color = ArtVennDesign.colors.getValue("text-secondary"),
+                style = ArtVennDesign.type("body-small").copy(lineHeight = 1.6.em),
+            )
+        }
+    }
+}
+
+/** 个性化推荐: the row is the switch (`<label class=row>` with `role=switch`). */
+@Composable
+private fun PersonalizationRow(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = ArtVennDesign.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = RowMinHeight)
+            .toggleable(value = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(ArtVennDesign.spacing.getValue(4)),
+        horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(4)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowText(stringResource(R.string.settings_personalization), summary = null)
+        Switch(
+            checked = enabled,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.getValue("background-surface"),
+                checkedTrackColor = colors.getValue("seal-red"),
+                checkedBorderColor = colors.getValue("seal-red"),
+                uncheckedThumbColor = colors.getValue("text-secondary"),
+                uncheckedTrackColor = colors.getValue("background-muted"),
+                uncheckedBorderColor = colors.getValue("border-default"),
+            ),
+        )
+    }
+}
+
+/** 兴趣方向: text only (no icon, no chevron), `aria-expanded` as TalkBack's expand and collapse. */
+@Composable
+private fun InterestsRow(open: Boolean, onToggle: () -> Unit) {
+    SettingsRow(
+        divided = true,
+        onClick = onToggle,
+        modifier = Modifier.semantics {
+            if (open) {
+                collapse { onToggle(); true }
+            } else {
+                expand { onToggle(); true }
+            }
+        },
+    ) {
+        RowLabel(stringResource(R.string.settings_interests))
+    }
+}
+
+/**
+ * The settings form of `InterestChoices`: 重试 alone when the options failed; otherwise the groups
+ * of options (at most 12 chosen in all), 完成 (always enabled here) and 清空.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InterestEditor(editor: InterestEditorState, intents: SettingsIntents) {
+    val gap = ArtVennDesign.spacing.getValue(2)
+    if (editor.failed) {
+        InterestChoiceButton(text = stringResource(R.string.retry), enabled = true, pressed = null, onClick = intents::retryInterestOptions)
+        return
+    }
+    val draft: InterestDraft = editor.draft
+    for ((dimension, options) in editor.groups) {
+        Column(Modifier.fillMaxWidth().padding(vertical = gap)) {
+            Text(
+                text = stringResource(dimension.legend),
+                style = groupHeadingStyle(),
+                modifier = Modifier.padding(bottom = ArtVennDesign.spacing.getValue(3)),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
+                for (option in options) {
+                    InterestChoiceButton(
+                        text = option.label,
+                        enabled = draft.isEnabled(dimension, option.value),
+                        pressed = draft.isSelected(dimension, option.value),
+                        onClick = { intents.toggleInterest(dimension, option.value) },
+                    )
+                }
+            }
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
+        InterestChoiceButton(
+            text = stringResource(R.string.interest_done),
+            enabled = draft.canComplete(onCard = false),
+            pressed = null,
+            onClick = intents::completeInterests,
+        )
+        InterestChoiceButton(text = stringResource(R.string.interest_clear), enabled = true, pressed = null, onClick = intents::clearInterests)
+    }
+}

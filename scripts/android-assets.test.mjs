@@ -15,12 +15,16 @@ import { fileURLToPath } from "node:url";
 import {
   ICONS,
   OUTPUTS,
+  POST_GLYPHS,
+  SETTINGS_ICONS,
   SOURCES,
   decodePng,
   encodePng,
   launcherForeground,
   readBrand,
   readIcon,
+  readPostGlyph,
+  readSettingsIcon,
   renderPaperTile,
   runAssets,
   turbulence,
@@ -137,6 +141,89 @@ test("icons keep the Web path data and split only the timeline glyph", () => {
   );
 });
 
+test("layer controls and the empty state draw the Web's back, close and empty icons", () => {
+  for (const name of ["back", "close", "empty"])
+    assert.ok(ICONS.includes(name));
+  const back = readIcon("back", read(`${SOURCES.icons}/back.svg`));
+  assert.deepEqual(
+    back.map(({ d, strokeWidth, cap, join }) => [d, strokeWidth, cap, join]),
+    [["m14.8 4.8-7.2 7.2 7.2 7.2", 1.9, "round", "round"]],
+  );
+  const close = readIcon("close", read(`${SOURCES.icons}/close.svg`));
+  assert.deepEqual(
+    [close[0].d, close[0].strokeWidth, close[0].cap, close[0].join],
+    ["m5.5 5.5 13 13m0-13-13 13", 1.8, "round", "miter"],
+  );
+});
+
+test("settings icons follow the vendored Lucide glyphs and the SettingsIcon stroke", () => {
+  const tsx = read(SOURCES.settingsIcons);
+  assert.deepEqual(SETTINGS_ICONS, [
+    "palette",
+    "chevron-right",
+    "check",
+    "monitor",
+    "sun",
+    "moon",
+  ]);
+  const chevron = readSettingsIcon("chevron-right", tsx);
+  assert.deepEqual(
+    chevron.map(({ d, filled, strokeWidth, cap, join }) => [
+      d,
+      filled,
+      strokeWidth,
+      cap,
+      join,
+    ]),
+    [["m9 18 6-6-6-6", false, 1.75, "round", "round"]],
+  );
+  // The palette's dots are filled and stroked circles without a build-up pivot.
+  const palette = readSettingsIcon("palette", tsx);
+  assert.equal(palette.length, 5);
+  assert.deepEqual(
+    palette
+      .slice(1)
+      .map(({ filled, strokeWidth, pivot }) => [filled, strokeWidth, pivot]),
+    Array(4).fill([true, 1.75, undefined]),
+  );
+  // Rectangles keep their corner radius; lines become two-point paths.
+  const monitor = readSettingsIcon("monitor", tsx);
+  assert.deepEqual(
+    monitor.map((part) => part.d),
+    [
+      "M4 3H20A2 2 0 0 1 22 5V15A2 2 0 0 1 20 17H4A2 2 0 0 1 2 15V5A2 2 0 0 1 4 3Z",
+      "M8 21L16 21",
+      "M12 17L12 21",
+    ],
+  );
+  assert.equal(readSettingsIcon("sun", tsx).length, 9);
+  assert.throws(() => readSettingsIcon("missing-icon", tsx), /missing/u);
+});
+
+test("the post's trailing glyphs keep the Web path constants and the action stroke", () => {
+  const tsx = read(SOURCES.postActions);
+  const css = read(SOURCES.postActionStyles);
+  assert.deepEqual(POST_GLYPHS, {
+    "post-expand": "EXPAND_PATH",
+    "post-detail": "DETAIL_PATH",
+  });
+  const expand = readPostGlyph("post-expand", "EXPAND_PATH", tsx, css);
+  assert.deepEqual(
+    expand.map(({ d, filled, strokeWidth, cap, join }) => [
+      d,
+      filled,
+      strokeWidth,
+      cap,
+      join,
+    ]),
+    [["m6 9 6 6 6-6", false, 1.75, "round", "round"]],
+  );
+  assert.equal(
+    readPostGlyph("post-detail", "DETAIL_PATH", tsx, css)[0].d,
+    "m9.5 5 7 7-7 7",
+  );
+});
+
 test("check rejects missing, stale or tampered assets without rewriting them", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "android-assets-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -147,6 +234,8 @@ test("check rejects missing, stale or tampered assets without rewriting them", a
   link("packages/design-tokens/src");
   link("packages/ui/src/assets/brand");
   link("packages/ui/src/assets/icons");
+  link("apps/web/features/settings");
+  link("apps/web/features/quick-actions");
   mkdirSync(join(directory, "packages/ui/src/assets/textures"), {
     recursive: true,
   });

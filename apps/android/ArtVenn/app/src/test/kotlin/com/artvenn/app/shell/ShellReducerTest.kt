@@ -202,7 +202,7 @@ class ShellReducerTest {
     fun backLeavesASettingsChildBeforeSettings() {
         val child = bare.then(ShellAction.OpenSettings, ShellAction.OpenSettingsChild(SettingsChild.DISPLAY))
         assertEquals(ShellLayer.Settings(SettingsChild.DISPLAY), child.topLayer)
-        assertRefused(child, ShellAction.OpenSettingsChild(SettingsChild.RECOMMENDATIONS))
+        assertRefused(child, ShellAction.OpenSettingsChild(SettingsChild.DISPLAY))
         val root = child.then(ShellAction.Back)
         assertEquals(ShellLayer.Settings(), root.topLayer)
         assertEquals(child.topLayer?.identity, root.topLayer?.identity)

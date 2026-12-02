@@ -1,14 +1,10 @@
 package com.artvenn.app.shell
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -16,17 +12,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -37,13 +30,11 @@ import com.artvenn.app.detail.DetailLayer
 import com.artvenn.app.detail.detailViewerResolution
 import com.artvenn.app.discover.feedViewerResolution
 import com.artvenn.app.search.SearchLayer
+import com.artvenn.app.settings.SettingsLayer
 import com.artvenn.app.viewer.ViewerLayer
 import com.artvenn.app.viewer.ViewerResolution
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.paperBackground
-
-// The Settings root title row: apps/web/features/authors/author-dialog.tsx header, 52 px.
-private val LayerHeaderMinHeight = 52.dp
 
 /**
  * The open layers, bottom to top, as full-screen state-driven surfaces above the shell.
@@ -70,7 +61,7 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
                         when (layer) {
                             // Search keeps its model in the shell's store: closing keeps its results.
                             ShellLayer.Search -> SearchLayer(top, shellOwner, onAction)
-                            is ShellLayer.Settings -> SettingsLayerPlaceholder(layer)
+                            is ShellLayer.Settings -> SettingsLayer(layer, onAction)
                             is ShellLayer.Detail -> DetailLayer(layer, viewerMediaId(layers, index, layer), onAction)
                             is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer.owner, shellOwner, stores), onAction)
                         }
@@ -167,21 +158,5 @@ private fun LayerSurface(layer: ShellLayer, top: Boolean, content: @Composable (
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         content()
-    }
-}
-
-// Settings lands in its own slice; until then it shows only its chrome.
-
-@Composable
-private fun SettingsLayerPlaceholder(layer: ShellLayer.Settings) {
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().heightIn(min = LayerHeaderMinHeight), contentAlignment = Alignment.Center) {
-            Text(
-                text = stringResource(R.string.settings_title),
-                style = ArtVennDesign.type("section-title"),
-                color = ArtVennDesign.colors.getValue("text-primary"),
-                modifier = Modifier.semantics { heading() },
-            )
-        }
     }
 }

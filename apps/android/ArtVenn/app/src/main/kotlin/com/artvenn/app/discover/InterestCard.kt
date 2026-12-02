@@ -94,7 +94,7 @@ internal fun InterestCard(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
                     for (option in options) {
                         val selected = state.draft.isSelected(dimension, option.value)
-                        ChoiceButton(
+                        InterestChoiceButton(
                             text = option.label,
                             enabled = state.draft.isEnabled(dimension, option.value),
                             pressed = selected,
@@ -105,28 +105,31 @@ internal fun InterestCard(
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
-            ChoiceButton(
+            InterestChoiceButton(
                 text = stringResource(R.string.interest_done),
                 enabled = state.draft.canComplete(onCard = true),
                 pressed = null,
                 onClick = intents::completeInterests,
             )
-            ChoiceButton(text = stringResource(R.string.interest_skip), enabled = true, pressed = null, onClick = intents::skipInterests)
+            InterestChoiceButton(text = stringResource(R.string.interest_skip), enabled = true, pressed = null, onClick = intents::skipInterests)
         }
         if (policyUrl != null) PolicyLink(policyUrl)
     }
 }
 
-private val InterestDimension.legend: Int
+internal val InterestDimension.legend: Int
     get() = when (this) {
         InterestDimension.CATEGORY -> R.string.interest_dimension_category
         InterestDimension.SCRIPT -> R.string.interest_dimension_script
         InterestDimension.ERA -> R.string.interest_dimension_era
     }
 
-/** A .phase4-button; [pressed] is null for an action, else the option's `aria-pressed`. */
+/**
+ * A .phase4-button (the interest options and actions here and in Settings); [pressed] is null
+ * for an action, else the option's `aria-pressed`.
+ */
 @Composable
-private fun ChoiceButton(text: String, enabled: Boolean, pressed: Boolean?, onClick: () -> Unit) {
+internal fun InterestChoiceButton(text: String, enabled: Boolean, pressed: Boolean?, onClick: () -> Unit) {
     val colors = ArtVennDesign.colors
     val shape = RoundedCornerShape(ArtVennDesign.radii.getValue("lg"))
     val content = colors.getValue(if (enabled) "text-primary" else "text-disabled")

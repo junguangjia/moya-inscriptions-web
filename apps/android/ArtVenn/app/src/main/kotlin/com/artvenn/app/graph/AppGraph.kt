@@ -17,8 +17,10 @@ import com.artvenn.app.data.PublicCatalogSearch
 import com.artvenn.app.data.PublicDetailSources
 import com.artvenn.app.data.PublicDiscoverSources
 import com.artvenn.app.data.PublicListSources
+import com.artvenn.app.data.PublicSettingsSources
 import com.artvenn.app.data.ReaderCaches
 import com.artvenn.app.data.ReaderSnapshotStore
+import com.artvenn.app.data.SettingsSources
 import com.artvenn.app.media.ImagePipeline
 import com.artvenn.reading.CatalogSearchApi
 import com.artvenn.reading.DiscoverProgressStore
@@ -133,6 +135,11 @@ class AppGraph(
         )
     }
     val discoverSources: DiscoverSources by discoverSourcesHandle
+
+    /** The preferences, interest options and policy links of Settings, created when Settings first opens. */
+    val settingsSourcesHandle: Lazy<SettingsSources> = lazy {
+        PublicSettingsSources(publicApi, { preferenceStore }, webOrigin, io)
+    }
 
     private companion object {
         const val PREFERENCES_FILE = "device_preferences"

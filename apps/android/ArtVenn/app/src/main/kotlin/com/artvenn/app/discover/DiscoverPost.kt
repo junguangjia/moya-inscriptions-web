@@ -24,11 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -47,6 +43,7 @@ import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.MediaFallback
 import com.artvenn.app.media.PostImageStage
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennMotion
 import com.artvenn.designsystem.ArtVennPostFrame
 import com.artvenn.designsystem.ArtVennProvinceBadge
@@ -77,25 +74,8 @@ import java.time.ZoneId
 private val ActionTarget = 48.dp
 private val GlyphSize = 24.dp
 
-// feed-post-actions.tsx: EXPAND_PATH (rotated 180° when expanded) and DETAIL_PATH, 24 px box.
-private val ExpandGlyph: ImageVector by lazy { glyph("expand", "m6 9 6 6 6-6") }
-private val DetailGlyph: ImageVector by lazy { glyph("detail", "m9.5 5 7 7-7 7") }
-
-private fun glyph(name: String, path: String): ImageVector = ImageVector.Builder(
-    name = name,
-    defaultWidth = GlyphSize,
-    defaultHeight = GlyphSize,
-    viewportWidth = 24f,
-    viewportHeight = 24f,
-).apply {
-    addPath(
-        pathData = addPathNodes(path),
-        stroke = SolidColor(Color.Black),
-        strokeLineWidth = 1.75f,
-        strokeLineCap = StrokeCap.Round,
-        strokeLineJoin = StrokeJoin.Round,
-    )
-}.build()
+// feed-post-actions.tsx: EXPAND_PATH (rotated 180° when expanded) and DETAIL_PATH, 24 px box,
+// generated into ArtVennIcons.PostExpand and ArtVennIcons.PostDetail.
 
 /**
  * One post. [onOpenDetail] is the Catalog opener (the title and 查看详情), null for a work;
@@ -140,14 +120,14 @@ internal fun DiscoverPost(
                     label = "expand",
                 )
                 TrailingButton(
-                    glyph = ExpandGlyph,
+                    glyph = ArtVennIcons.PostExpand,
                     label = stringResource(if (expanded) R.string.post_collapse else R.string.post_expand),
                     rotation = rotation,
                     onClick = { expanded = !expanded },
                 )
             }
             PostTrailing.DETAIL -> if (onOpenDetail != null) {
-                TrailingRow { TrailingButton(DetailGlyph, stringResource(R.string.post_detail), 0f, onOpenDetail) }
+                TrailingRow { TrailingButton(ArtVennIcons.PostDetail, stringResource(R.string.post_detail), 0f, onOpenDetail) }
             }
             PostTrailing.NONE -> Unit
         }

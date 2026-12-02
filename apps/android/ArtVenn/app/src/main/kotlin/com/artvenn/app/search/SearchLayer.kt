@@ -45,12 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -84,7 +79,9 @@ import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
-import com.artvenn.designsystem.GlassMode
+import com.artvenn.designsystem.GlassShadow
+import com.artvenn.designsystem.functionalGlass
+import com.artvenn.designsystem.functionalGlassPill
 import com.artvenn.designsystem.rememberGlassMode
 import com.artvenn.model.CatalogSearchItem
 import com.artvenn.reading.CatalogSearchApi
@@ -349,7 +346,7 @@ private fun SearchStateBlock(status: SearchStatus, onRetry: () -> Unit) {
     val (icon, title, text) = when (status) {
         SearchStatus.IDLE -> Triple(ArtVennIcons.Search, R.string.search_idle_title, R.string.search_idle_text)
         SearchStatus.LOADING -> Triple(ArtVennIcons.Search, R.string.search_loading_title, null)
-        SearchStatus.EMPTY -> Triple(EmptyGlyph, R.string.search_empty_title, R.string.search_empty_text)
+        SearchStatus.EMPTY -> Triple(ArtVennIcons.Empty, R.string.search_empty_title, R.string.search_empty_text)
         SearchStatus.INVALID_QUERY -> Triple(ArtVennIcons.Search, R.string.search_invalid_title, R.string.search_invalid_text)
         SearchStatus.ERROR, SearchStatus.RESULTS -> Triple(ArtVennIcons.Error, R.string.search_error_title, R.string.search_error_text)
     }
@@ -432,7 +429,7 @@ private fun SearchComposer(
     onFieldFocus: (Boolean) -> Unit,
 ) {
     val colors = ArtVennDesign.colors
-    val glass = composerGlass(rememberGlassMode())
+    val mode = rememberGlassMode()
     val gap = ArtVennDesign.spacing.getValue(3)
     var focused by remember { mutableStateOf(false) }
     val fieldLabel = stringResource(R.string.search_field_label)
@@ -449,8 +446,14 @@ private fun SearchComposer(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = PillMinHeight)
-                    .background(glass.background, CircleShape)
-                    .border(1.dp, if (focused) glass.focusBorder else glass.border, CircleShape)
+                    // .form: the glass with the dialog shadow, border-subtle, border-strong on focus.
+                    .functionalGlassPill(
+                        functionalGlass(
+                            mode,
+                            border = colors.getValue(if (focused) "border-strong" else "border-subtle"),
+                            shadow = GlassShadow.DIALOG,
+                        ),
+                    )
                     .padding(horizontal = PillInlinePadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -505,57 +508,14 @@ private fun SearchComposer(
             Box(
                 modifier = Modifier
                     .size(CloseSize)
-                    .clip(CircleShape)
-                    .background(glass.background)
-                    .border(1.dp, glass.border, CircleShape)
+                    // .close: the glass with its own shadow and border-subtle.
+                    .functionalGlassPill(functionalGlass(mode, border = colors.getValue("border-subtle")))
                     .clickable(role = Role.Button, onClick = onClose)
                     .semantics { contentDescription = closeLabel },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(CloseGlyph, contentDescription = null, tint = colors.getValue("text-primary"), modifier = Modifier.size(CloseIcon))
+                Icon(ArtVennIcons.Close, contentDescription = null, tint = colors.getValue("text-primary"), modifier = Modifier.size(CloseIcon))
             }
         }
     }
-}
-
-/** The composer's functional glass over the opaque page: the regular tint, or the opaque tiers. */
-private class ComposerGlass(val background: Color, val border: Color, val focusBorder: Color)
-
-@Composable
-private fun composerGlass(mode: GlassMode): ComposerGlass {
-    val colors = ArtVennDesign.colors
-    return when (mode) {
-        GlassMode.BLUR -> ComposerGlass(ArtVennDesign.glassColors.getValue("regular-background"), colors.getValue("border-subtle"), colors.getValue("border-strong"))
-        GlassMode.FALLBACK -> ComposerGlass(ArtVennDesign.opaqueGlassFallback, colors.getValue("border-subtle"), colors.getValue("border-strong"))
-        GlassMode.HIGH_CONTRAST -> ComposerGlass(ArtVennDesign.surfaces.getValue("elevated"), colors.getValue("border-strong"), colors.getValue("border-strong"))
-    }
-}
-
-// packages/ui/src/assets/icons/close.svg: one stroke, width 1.8, round caps.
-private val CloseGlyph: ImageVector by lazy {
-    ImageVector.Builder(name = "close", defaultWidth = CloseIcon, defaultHeight = CloseIcon, viewportWidth = 24f, viewportHeight = 24f)
-        .apply {
-            addPath(
-                pathData = addPathNodes("m5.5 5.5 13 13m0-13-13 13"),
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.8f,
-                strokeLineCap = StrokeCap.Round,
-            )
-        }
-        .build()
-}
-
-// packages/ui/src/assets/icons/empty.svg: one stroke, width 1.6, round caps and joins.
-private val EmptyGlyph: ImageVector by lazy {
-    ImageVector.Builder(name = "empty", defaultWidth = StateIcon, defaultHeight = StateIcon, viewportWidth = 24f, viewportHeight = 24f)
-        .apply {
-            addPath(
-                pathData = addPathNodes("M5 5.5h14v13H5v-13Zm3 4h8M8 13h5"),
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.6f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-        .build()
 }
