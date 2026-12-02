@@ -149,7 +149,7 @@ public data class PostDot(public val index: Int, public val edge: Boolean)
 /** The dot row under a post's stage (feed-post-dots.tsx, media-dot-window.ts), without the seal. */
 public object PostDots {
     /** `mediaDotWindow`: at most this many dots. */
-    public const val WINDOW: Int = 5
+    public const val WINDOW: Int = MediaDotWindow.MAXIMUM
 
     /**
      * Whether the row shows: from two images. Without colophons there is no seal, so a
@@ -162,17 +162,7 @@ public object PostDots {
         min(max(0, count - 1).toDouble(), max(0.0, jsRound(progress))).toInt()
 
     /** `mediaDotWindow`: five dots around [active], smaller at an edge where more images continue. */
-    public fun window(total: Int, active: Int): List<PostDot> {
-        val length = min(WINDOW, total)
-        val start = max(0, min(active - 2, total - length))
-        return List(max(0, length)) { offset ->
-            val index = start + offset
-            PostDot(
-                index = index,
-                edge = index != active && ((offset == 0 && start > 0) || (offset == length - 1 && index < total - 1)),
-            )
-        }
-    }
+    public fun window(total: Int, active: Int): List<PostDot> = MediaDotWindow.window(total, active)
 
     /** How near the swipe progress is to [index]: 1 on it, 0 a whole image or more away. */
     public fun nearness(progress: Double, index: Int): Double = max(0.0, 1 - abs(progress - index))

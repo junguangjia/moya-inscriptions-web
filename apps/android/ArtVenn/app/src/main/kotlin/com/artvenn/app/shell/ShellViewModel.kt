@@ -3,6 +3,7 @@ package com.artvenn.app.shell
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.artvenn.app.detail.DetailOpenTrace
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +82,9 @@ class ShellViewModel(
         val current = mutableState.value
         val next = ShellReducer.reduce(current, action)
         if (next == current) return
+        // P3: the DetailOpen trace runs from the opening action to the Detail's first frame.
+        val opened = next.topLayer
+        if (opened is ShellLayer.Detail && opened != current.topLayer) DetailOpenTrace.begin(opened.identity)
         mutableState.value = next
         handle[KEY] = ShellStateCodec.encode(next)
     }

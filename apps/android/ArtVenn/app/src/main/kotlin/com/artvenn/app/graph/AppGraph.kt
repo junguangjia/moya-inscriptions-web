@@ -8,10 +8,12 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import coil3.decode.Decoder
 import com.artvenn.app.data.DataStoreDiscoverProgressStore
 import com.artvenn.app.BuildConfig
+import com.artvenn.app.data.DetailSources
 import com.artvenn.app.data.DevicePreferenceStore
 import com.artvenn.app.data.DiscoverSources
 import com.artvenn.app.data.ListSources
 import com.artvenn.app.data.PublicApiAccess
+import com.artvenn.app.data.PublicDetailSources
 import com.artvenn.app.data.PublicDiscoverSources
 import com.artvenn.app.data.PublicListSources
 import com.artvenn.app.data.ReaderCaches
@@ -87,6 +89,11 @@ class AppGraph(
     /** The reads and first-page snapshots of 碑刻 and 书帖, created when one of them first opens. */
     val listSourcesHandle: Lazy<ListSources> = lazy { PublicListSources(publicApi, { snapshots }, io) }
     val listSources: ListSources by listSourcesHandle
+
+    /** The Detail read, the opened Details and the feed layout, created when a Detail first opens. */
+    val detailSourcesHandle: Lazy<DetailSources> = lazy {
+        PublicDetailSources(publicApi, { snapshots }, { preferenceStore }, io)
+    }
 
     val readerCaches: ReaderCaches by lazy {
         ReaderCaches(

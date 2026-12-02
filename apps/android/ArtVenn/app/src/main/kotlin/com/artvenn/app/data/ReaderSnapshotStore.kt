@@ -101,6 +101,15 @@ class ReaderSnapshotStore(
         true
     }
 
+    /** Remove the stored Detail of [catalogId] (the record answered 404). */
+    suspend fun removeDetail(catalogId: String): Boolean = locked {
+        val index = detailIndex()
+        val name = detailName(catalogId)
+        index.remove(name)
+        val file = File(root(), "$DETAILS_DIRECTORY/$name")
+        file.delete() || !file.exists()
+    }
+
     /** Remove every content snapshot of this identity. */
     suspend fun clear(): Boolean = locked {
         details = null

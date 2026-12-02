@@ -163,6 +163,17 @@ class ReaderSnapshotStoreTest {
     }
 
     @Test
+    fun aRemovedDetailIsGoneAndTheOthersStay() = runTest {
+        assertTrue(store.writeDetail(detail("catalog-a")))
+        assertTrue(store.writeDetail(detail("catalog-b")))
+        assertTrue(store.removeDetail("catalog-a"))
+        assertNull(store.readDetail("catalog-a"))
+        assertEquals("catalog-b", store.readDetail("catalog-b")?.id)
+        // Removing an absent Detail is not a failure.
+        assertTrue(store.removeDetail("catalog-never"))
+    }
+
+    @Test
     fun theDiscoverSnapshotKeepsItsEntryBound() = runTest {
         store.writeDiscover(snapshot(ReaderSnapshotStore.MAX_DISCOVER_ENTRIES + 10))
         val stored = store.readDiscover()!!

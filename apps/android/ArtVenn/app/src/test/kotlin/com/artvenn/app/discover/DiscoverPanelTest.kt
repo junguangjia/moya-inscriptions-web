@@ -11,6 +11,11 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -133,6 +138,26 @@ class DiscoverPanelTest {
         rule.waitForIdle()
         val target = ContentTarget(ContentTargetType.WORK, "work-1")
         assertEquals(listOf<ShellLayer>(ShellLayer.Viewer(ViewerOwner.FeedPost(target), "media-work-1-1")), shell.layers)
+    }
+
+    @Test
+    fun theDotsKeepTheirWebSizeWithFortyEightDpTouchTargets() {
+        shellWith(scripted(workItem("work-1", "合成作品一", images = 3)))
+        for (index in 1..3) {
+            rule.onNodeWithContentDescription("第 $index 张图像：合成作品一")
+                .assertTouchWidthIsEqualTo(48.dp)
+                .assertTouchHeightIsEqualTo(48.dp)
+                .assertWidthIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(48.dp)
+        }
+        // The visible dots keep the Web's 22 dp pitch: neighbouring targets overlap, and a tap
+        // selects the nearest dot.
+        val first = rule.onNodeWithContentDescription("第 1 张图像：合成作品一").getUnclippedBoundsInRoot()
+        val second = rule.onNodeWithContentDescription("第 2 张图像：合成作品一").getUnclippedBoundsInRoot()
+        assertEquals(22f, kotlin.math.abs(first.left.value - second.left.value), 0.5f)
+        rule.onNodeWithContentDescription("第 3 张图像：合成作品一").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("第 3 张图像：合成作品一").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
     }
 
     @Test

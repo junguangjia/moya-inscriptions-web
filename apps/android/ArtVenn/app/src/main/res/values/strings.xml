@@ -134,6 +134,57 @@
     <string name="calligraphy_mark_notice">!</string>
     <string name="calligraphy_mark_empty">空</string>
 
+    <!-- Catalog Detail frame and states. apps/web/features/detail/catalog-detail-screen.tsx (the
+         dialog's aria-label, the 返回 button, the skeleton's aria-label, the DetailMessage titles and
+         descriptions, the 又名 / 基本资料 / 资料来源 headings, 查看来源 and 适用于：). -->
+    <string name="detail_dialog_label">资料详情</string>
+    <string name="detail_back">返回</string>
+    <string name="detail_loading">正在加载资料</string>
+    <string name="detail_not_found_title">未找到这项资料</string>
+    <string name="detail_not_found_text">这项资料可能不存在，或已无法访问。</string>
+    <string name="detail_unavailable_title">暂时无法加载资料</string>
+    <string name="detail_unavailable_text">资料服务当前不可用，请返回后稍后再试。</string>
+    <string name="detail_error_title">暂时无法显示此页面</string>
+    <string name="detail_error_text">发生了未预期的错误，请返回上一页。</string>
+    <string name="detail_aliases">又名</string>
+    <string name="detail_facts">基本资料</string>
+    <string name="detail_sources">资料来源</string>
+    <string name="detail_source_link">查看来源</string>
+    <string name="detail_source_scope">适用于：%1$s</string>
+
+    <!-- Catalog Detail labels. apps/web/features/detail/catalog-detail-presentation.ts (the fact
+         labels, the 传 prefix of #438, the content section titles, the citation scope labels and
+         their 、 joiner). -->
+    <string name="detail_fact_dynasty">朝代</string>
+    <string name="detail_fact_date">年代</string>
+    <string name="detail_fact_text_author">撰文者</string>
+    <string name="detail_fact_calligrapher">书者</string>
+    <string name="detail_fact_script_style">书体</string>
+    <string name="detail_fact_region">地区</string>
+    <string name="detail_fact_location">现址</string>
+    <string name="detail_fact_custodian">现藏单位</string>
+    <string name="detail_traditional">传%1$s</string>
+    <string name="detail_section_description">简介</string>
+    <string name="detail_section_transcription">释文</string>
+    <string name="detail_section_historical_context">历史背景</string>
+    <string name="detail_section_scholarly_research">学术研究</string>
+    <string name="detail_scope_record">整体资料</string>
+    <string name="detail_scope_separator">、</string>
+
+    <!-- Calligraphy Detail. apps/web/features/detail/calligraphy-detail-layout.tsx (the 详情与评论
+         navigation and its 详情 button); catalog-detail-reading-strip.tsx (the strip's default
+         region label). The stage reuses the 书法模式 post strings above (feed-post-stage.tsx). -->
+    <string name="detail_reading_navigation">详情与评论</string>
+    <string name="detail_reading_information">详情</string>
+    <string name="detail_reading_strip">正文与题跋</string>
+
+    <!-- 正常模式 Detail Carousel. apps/web/features/detail/catalog-media-carousel.tsx (the section
+         labels 图像轮播 and 图像, the counter); its dots, image button and failed and missing texts
+         are the strings above (the same literals in that file). -->
+    <string name="detail_carousel_label">图像轮播</string>
+    <string name="detail_media_label">图像</string>
+    <string name="detail_carousel_counter">%1$d / %2$d</string>
+
     <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
     <string name="interim_title">尚未开放</string>
     <string name="interim_text">这部分内容将在后续版本中提供。</string>
