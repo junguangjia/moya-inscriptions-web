@@ -2050,7 +2050,10 @@ editorial.prepare-catalog-delivery, editorial.request-catalog-release,
 catalog.withdraw, ops.master.attach, ops.master.attach_existing,
 ops.master.set_limit, ops.master.requeue, analytics.prune.run,
 media.register_upload (settled target by target as each transfer completes).
-`ops.master.detach` joins this list if S10 finds it leaves worker work.
+`ops.master.detach` joins this list if S10 finds it leaves worker work. A master
+belongs to the image, which several records may list (amendment 2026-12-02,
+section 2 item 2), so the previews of `ops.master.detach` and `ops.master.erase`
+list every record that shows the image.
 
 Pinned as sync: editorial.release-catalog-delivery, which publishes before it
 answers or refuses with CATALOG_DELIVERY_PENDING

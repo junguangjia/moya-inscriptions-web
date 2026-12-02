@@ -689,6 +689,19 @@ the increment-4 wording, for this slice only).
   master scaled to min(master, the Owner's limit, 8192 px long edge), for every
   aspect, never upscaled; CHECKs enforce it. Masters drive only the blocks:
   thumb, cover, display and viewer keep coming from the approved image.
+- **Shared images.** Since the 2026-12-02 amendment (section 2 item 2) one image
+  may be listed by several Catalog records; its object key stays its home
+  record's, so every published record that lists it names the same asset. A
+  master therefore belongs to the image, not to a record: `candidates` and
+  `status --catalog` show the same master under every published record that
+  lists the image, its blocks appear on each of those records' Detail, and
+  `detach --media` and `erase --master` affect every record that shows the
+  image. Withdrawing one record leaves the master serving the others. Neither
+  command has a preview today and the Admin MCP `ops.master.*` ops are not built
+  yet (Issue #355 S10): before a detach or erase, list the records that show the
+  image (`SELECT catalog_id FROM catalog_media WHERE media_id = …` on the
+  Catalog read connection), and the S10 preview of `ops.master.detach` and
+  `ops.master.erase` must list those records.
 - **The `catalog-master` command** (`node dist/catalog-master-cli.js` in
   `@moya/backend-production`) is the only way masters change: `candidates`,
   `manifest` (on the Owner's Mac: drafts the approval document from a directory

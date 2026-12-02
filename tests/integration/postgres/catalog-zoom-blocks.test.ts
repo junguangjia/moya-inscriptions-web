@@ -2845,3 +2845,108 @@ describe("catalog-scale-v1: a block set's change marks its asset for the scoped 
     });
   });
 });
+
+describe("shared images: a display master belongs to the image (amendment 2026-12-02)", () => {
+  const as = (pool: () => Pool) =>
+    new Proxy({} as Pool, {
+      get: (_target, property) => Reflect.get(pool(), property, pool()),
+    });
+  const reader = () =>
+    new PostgresCatalogQueryAdapter(
+      as(() => publicRead),
+      { renditions: true, zoom: { isOpen: async () => true } },
+    );
+  const candidateOf = async (catalogId: string, mediaId: string) =>
+    (
+      (await masters.listCandidates(catalogId)) as readonly {
+        mediaId: string;
+        activeMasterId: string | null;
+      }[]
+    ).find((row) => row.mediaId === mediaId);
+  const statusIds = async (catalogId: string) =>
+    (
+      (await masters.status(catalogId)).masters as readonly {
+        masterId: string;
+      }[]
+    ).map((row) => row.masterId);
+
+  it("attaches once for an image two published records list; status, candidates, blocks, detach and erase reach every record that shows it", async () => {
+    // The home record publishes the image; a second published record lists the
+    // same image (the same key: the home's), as one more view row.
+    const image = await catalogImage();
+    const other = `catalog-${hex(8)}`;
+    await setup.query(
+      "INSERT INTO public.catalog_media(catalog_id,media_id,object_key,width,height,is_representative,position) VALUES($1,$2,$3,$4,$5,true,2)",
+      [other, image.mediaId, image.objectKey, image.width, image.height],
+    );
+    const master = await attached(image);
+    const frame = { width: master.frameWidth, height: master.frameHeight };
+    const keys = await insertBlocks(
+      image,
+      master.masterId!,
+      frame,
+      allCells(frame),
+    );
+    for (const record of [image.catalogId, other]) {
+      expect(await candidateOf(record, image.mediaId)).toMatchObject({
+        activeMasterId: master.masterId,
+      });
+      expect(await statusIds(record)).toEqual([master.masterId]);
+      expect([...(await reader().getZoomFrames(record as never))]).toEqual([
+        [image.mediaId, frame],
+      ]);
+      expect(
+        await reader().getZoomBlocks(record as never, image.mediaId as never),
+      ).toEqual({ ...frame, keys });
+    }
+    // Withdrawing the home leaves the master serving the other record.
+    await setup.query(
+      "DELETE FROM public.catalog_media WHERE catalog_id=$1 AND media_id=$2",
+      [image.catalogId, image.mediaId],
+    );
+    expect(await candidateOf(image.catalogId, image.mediaId)).toBeUndefined();
+    expect(await statusIds(image.catalogId)).toEqual([]);
+    expect([...(await reader().getZoomFrames(other as never))]).toEqual([
+      [image.mediaId, frame],
+    ]);
+    // A master is named by its image, so one detach ends it for every record
+    // that shows the image: no record keeps its blocks.
+    await setup.query(
+      "INSERT INTO public.catalog_media(catalog_id,media_id,object_key,width,height,is_representative,position) VALUES($1,$2,$3,$4,$5,false,0)",
+      [
+        image.catalogId,
+        image.mediaId,
+        image.objectKey,
+        image.width,
+        image.height,
+      ],
+    );
+    expect(await masters.detach({ mediaId: image.mediaId }, t0)).toEqual({
+      status: "done",
+      ended: 1,
+    });
+    for (const record of [image.catalogId, other]) {
+      expect(await candidateOf(record, image.mediaId)).toMatchObject({
+        activeMasterId: null,
+      });
+      expect(await statusIds(record)).toEqual([]);
+      expect((await reader().getZoomFrames(record as never)).size).toBe(0);
+    }
+    // Erase takes the detached master's bytes for every record at once: no
+    // record can re-attach from them.
+    expect(await masters.erase(master.masterId!, t0)).toEqual({
+      status: "done",
+      byteSize: 20_000_000,
+    });
+    expect(
+      codeOf(
+        await masters.attach(
+          attachInput(image, {
+            source: { kind: "existing", masterId: master.masterId! },
+          }),
+          t0,
+        ),
+      ),
+    ).toBe("master_not_held");
+  });
+});

@@ -1,12 +1,30 @@
 import type { EditorialDraft } from "@moya/contracts/internal/editorial";
 import { APIError, type PayloadRequest } from "payload";
 
-/** Catalog revisions embed metadata; only registered media owned by that Catalog may enter them. */
+import { canEditCatalog } from "../editorial/access";
+
+/**
+ * Catalog revisions embed metadata; only registered media may enter them, with the
+ * registered facts. A media row's `catalogId` is the image's home: the record it was
+ * first uploaded under, which its storage key, upload session and automation scope
+ * keep using. Another record may list the image (shared images, amendment
+ * 2026-12-02 section 2 item 2) when the actor may edit the home record: the Owner
+ * and the operator AI always, an automation account only inside its scope.
+ *
+ * `access: "read"` is for a view that changes nothing (the draft preview, which a
+ * reviewer may open): the lookup's read access alone decides there, so a reviewer
+ * sees a shared image and an automation account still only images whose home is
+ * inside its scope. Every save, publish and delivery step keeps the default.
+ */
 export async function validateCatalogMedia(
   req: PayloadRequest,
   candidate: EditorialDraft,
-  options: { publishing: boolean },
+  options: { publishing: boolean; access?: "write" | "read" },
 ): Promise<void> {
+  const homeAllowed = (home: string) =>
+    home === candidate.catalogId ||
+    options.access === "read" ||
+    canEditCatalog(req, home);
   const incoming = candidate.media;
   for (let offset = 0; offset < incoming.length; offset += 100) {
     const slice = incoming.slice(offset, offset + 100);
@@ -33,7 +51,7 @@ export async function validateCatalogMedia(
       const stored = registered.get(media.mediaId);
       if (
         !stored ||
-        stored.catalogId !== candidate.catalogId ||
+        !homeAllowed(stored.catalogId) ||
         stored.objectKey !== media.objectKey ||
         stored.width !== media.width ||
         stored.height !== media.height ||
