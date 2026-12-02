@@ -7,6 +7,7 @@ import java.security.MessageDigest
 import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -46,6 +47,42 @@ class PublicApiContractTest {
         val notes = compatibilityReport(contract)
         println("Unmodeled response properties and enum values: ${notes.size}")
         notes.forEach { println("  $it") }
+    }
+
+    @Test
+    fun everyOperationTheClientCanCallHasACompatibilityCheck() {
+        assertEquals(PublicApiOperation.entries.toSet(), compatibilityChecks(contract).checked)
+    }
+
+    @Test
+    fun queueRequestFieldsAndCommunityResponsesBreakWhenNarrowed() {
+        val request = "components/schemas/DiscoverQueueRequest"
+        val card = "components/schemas/ContentCard/properties"
+        val cases = listOf(
+            Triple("$request/properties/passed/maxItems", JsonPrimitive(100), ".passed: a value the client sends"),
+            Triple("$request/properties/token", null, ".token: no longer accepted"),
+            Triple("$request/required", JsonArray(listOf("after", "pageSize", "passed", "queue").map(::JsonPrimitive)), "requires queue"),
+            Triple("$request/properties/pageSize/maximum", JsonPrimitive(10), ".pageSize: a value the client sends"),
+            Triple("$card/target", null, ".target: missing response property"),
+            Triple("$card/live/type", JsonPrimitive("string"), ".live: incompatible response type"),
+            Triple("paths/~1v1~1community~1discover~1queue/post/responses/409", null, "response 409 is missing"),
+            Triple("paths/~1v1~1catalog-search/get/parameters", JsonArray(emptyList()), "request query q is missing"),
+            Triple(
+                "paths/~1v1~1community~1publishing~1media~1{itemId}~1{variant}~1{editKey}/get/responses/200/content",
+                JsonObject(mapOf("image/avif" to JsonObject(emptyMap()))),
+                "no image/webp content",
+            ),
+        )
+        for ((path, replacement, expected) in cases) {
+            val document = if (path.startsWith("paths/")) {
+                val pathKey = path.removePrefix("paths/").substringBefore('/')
+                val rest = path.removePrefix("paths/").substringAfter('/')
+                contract.edit("paths/$pathKey", contract.objectAt("paths").objectAt(unescape(pathKey)).edit(rest, replacement))
+            } else {
+                contract.edit(path, replacement)
+            }
+            assertContains(assertFailsWith<ContractBreak> { compatibilityReport(document) }.message.orEmpty(), expected)
+        }
     }
 
     @Test
@@ -145,23 +182,110 @@ class PublicApiContractTest {
 
 private class ContractBreak(message: String) : IllegalStateException(message)
 
-@OptIn(ExperimentalSerializationApi::class)
-private fun compatibilityReport(document: JsonObject): List<String> {
-    val check = PublicApiCompatibility(document)
-    check.get("/health", HealthResponse.serializer().descriptor, listOf("400", "503"))
-    check.get("/v1/catalog", CatalogPage.serializer().descriptor, listOf("400", "500", "503"), catalog = true)
-    return check.unmodeled.sorted()
+private val communityErrors = listOf("401", "404", "409", "422", "503")
+private const val MAX_SAFE = 9_007_199_254_740_991L
+
+/** What the client sends for each parameter, and whether it always sends it. */
+private sealed class Sent(val always: Boolean) {
+    class Strings(val values: List<String>, always: Boolean = false) : Sent(always)
+    class Lengths(val min: Int, val max: Int, val noWhitespace: Boolean, always: Boolean) : Sent(always)
+    class Integers(val min: Long, val max: Long, always: Boolean = false) : Sent(always)
+    class CatalogPage(always: Boolean = false) : Sent(always)
+    class Echo(always: Boolean = false) : Sent(always)
 }
+
+@OptIn(ExperimentalSerializationApi::class)
+private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
+    val check = PublicApiCompatibility(document)
+    val catalogKinds = CatalogKind.entries.map(CatalogKind::queryValue)
+    check.json(PublicApiOperation.GET_HEALTH, HealthResponse.serializer().descriptor, listOf("400", "503"))
+    check.json(
+        PublicApiOperation.LIST_CATALOG, CatalogPage.serializer().descriptor, listOf("400", "500", "503"),
+        query = mapOf(
+            "kind" to Sent.Strings(catalogKinds),
+            "page" to Sent.CatalogPage(),
+            "pageSize" to Sent.Strings((1..100).map(Int::toString)),
+        ),
+    )
+    check.json(
+        PublicApiOperation.SEARCH_CATALOG, CatalogSearchPage.serializer().descriptor, listOf("400", "500", "503"),
+        query = mapOf(
+            "q" to Sent.Lengths(1, 200, noWhitespace = false, always = true),
+            "page" to Sent.CatalogPage(always = true),
+            "pageSize" to Sent.Strings(listOf("20"), always = true),
+        ),
+    )
+    check.json(
+        PublicApiOperation.GET_CATALOG, CatalogDetail.serializer().descriptor, listOf("400", "404", "500", "503"),
+        path = mapOf("catalogId" to Sent.Lengths(1, 128, noWhitespace = true, always = true)),
+    )
+    check.json(
+        PublicApiOperation.READ_CONTENT_CARD, ContentCard.serializer().descriptor, communityErrors,
+        path = mapOf(
+            "type" to Sent.Strings(listOf("catalog", "work"), always = true),
+            "id" to Sent.Lengths(1, 128, noWhitespace = true, always = true),
+        ),
+    )
+    check.json(
+        PublicApiOperation.DISCOVER_CONTENT, DiscoveryPage.serializer().descriptor, communityErrors,
+        query = mapOf(
+            "kind" to Sent.Strings(listOf("inscription"), always = true),
+            "pageSize" to Sent.Integers(12, 12, always = true),
+            "sequence" to Sent.Echo(),
+            "after" to Sent.Integers(0, MAX_SAFE, always = true),
+        ),
+    )
+    check.json(
+        PublicApiOperation.GET_DISCOVER_INTEREST_OPTIONS,
+        DiscoverInterestOptions.serializer().descriptor,
+        communityErrors,
+    )
+    check.json(
+        PublicApiOperation.SERVE_DISCOVER_QUEUE, DiscoverQueuePage.serializer().descriptor, communityErrors,
+        body = DiscoverQueueRequest.serializer().descriptor,
+    )
+    check.image(
+        PublicApiOperation.READ_PUBLISHING_MEDIA, "image/webp", listOf("401", "404", "503"),
+        path = mapOf(
+            "itemId" to Regex("^media-item-[0-9a-f]{32}$"),
+            "variant" to Regex("^(?:thumb|display|full|cover|viewer)$"),
+            "editKey" to Regex("^(?:base|[0-9a-f]{32})$"),
+        ),
+    )
+    check.image(
+        PublicApiOperation.READ_ELIGIBLE_OWNED_MEDIA, "image/png", listOf("401", "404", "503"),
+        path = mapOf("mediaId" to null),
+    )
+    return check
+}
+
+private fun compatibilityReport(document: JsonObject): List<String> = compatibilityChecks(document).unmodeled.sorted()
 
 @OptIn(ExperimentalSerializationApi::class)
 private class PublicApiCompatibility(private val document: JsonObject) {
     val unmodeled = mutableSetOf<String>()
+    val checked = mutableSetOf<PublicApiOperation>()
 
-    fun get(path: String, success: SerialDescriptor, errors: List<String>, catalog: Boolean = false) {
-        val label = "GET $path"
-        val pathItem = document.objectAt("paths")[path]?.jsonObject ?: throw ContractBreak("$label is missing")
-        val operation = pathItem["get"]?.jsonObject ?: throw ContractBreak("$label is missing")
-        checkRequest(pathItem, operation, label, catalog)
+    private fun operation(op: PublicApiOperation): Pair<JsonObject, JsonObject> {
+        val label = "${op.method} ${op.pathTemplate}"
+        val pathItem = document.objectAt("paths")[op.pathTemplate]?.jsonObject ?: throw ContractBreak("$label is missing")
+        val operation = pathItem[op.method.lowercase()]?.jsonObject ?: throw ContractBreak("$label is missing")
+        compatible(operation.text("operationId") == op.operationId, "$label: operation id is no longer ${op.operationId}")
+        checked += op
+        return pathItem to operation
+    }
+
+    fun json(
+        op: PublicApiOperation,
+        success: SerialDescriptor,
+        errors: List<String>,
+        query: Map<String, Sent> = emptyMap(),
+        path: Map<String, Sent> = emptyMap(),
+        body: SerialDescriptor? = null,
+    ) {
+        val label = "${op.method} ${op.pathTemplate}"
+        val (pathItem, operation) = operation(op)
+        checkRequest(pathItem, operation, label, query, path, body)
 
         val responseTypes = listOf("200" to success) + errors.map { it to ApiErrorResponse.serializer().descriptor }
         val responses = operation.objectAt("responses")
@@ -174,33 +298,155 @@ private class PublicApiCompatibility(private val document: JsonObject) {
         }
     }
 
-    private fun checkRequest(pathItem: JsonObject, operation: JsonObject, label: String, catalog: Boolean) {
-        val schema = operation["requestBody"]?.jsonObject?.let(::resolveObject)
-        compatible(schema?.flag("required") != true, "$label now requires a request body")
-        val security = (operation["security"] ?: document["security"])?.jsonArray
-        compatible(security.isNullOrEmpty() || security.any { it.jsonObject.isEmpty() }, "$label now requires authentication")
-
-        val parameters = listOf(pathItem, operation).flatMap {
-            it["parameters"]?.jsonArray.orEmpty().map { item -> resolveObject(item.jsonObject) }
-        }.associateBy { it.text("in") to it.text("name") }
-        val sends = if (catalog) setOf("kind", "page", "pageSize") else emptySet()
+    /** Image reads: path parameters the client forwards, mapped statuses and content types. */
+    fun image(op: PublicApiOperation, contentType: String, errors: List<String>, path: Map<String, Regex?>) {
+        val label = "${op.method} ${op.pathTemplate}"
+        val (pathItem, operation) = operation(op)
+        val parameters = parameters(pathItem, operation)
         for ((key, parameter) in parameters) {
-            if (parameter.flag("required") && (key.first != "query" || key.second !in sends)) {
+            if (parameter.flag("required") && !(key.first == "path" && key.second in path)) {
                 throw ContractBreak("$label: unsent requirement ${key.first} ${key.second}")
             }
         }
-        for (name in sends) {
-            val query = "$label request query $name"
-            val parameter = parameters["query" to name] ?: throw ContractBreak("$query is missing")
-            compatible(!parameter.flag("required"), "$query is now required")
-            compatible(parameter.text("style") in setOf(null, "form"), "$query: incompatible query serialization")
-            val definition = parameter["schema"]?.jsonObject ?: throw ContractBreak("$query: request schema is missing")
-            val branches = branches(definition)
-            when (name) {
-                "kind" -> checkStringValues(branches, CatalogKind.entries.map(CatalogKind::queryValue), query)
-                "pageSize" -> checkStringValues(branches, (1..100).map(Int::toString), query)
-                "page" -> compatible(branches.any(::acceptsCatalogPageRange), "$query: maximum length or other restrictions exclude the client page range")
+        for ((name, published) in path) {
+            val parameter = parameters["path" to name] ?: throw ContractBreak("$label request path $name is missing")
+            val schema = parameter["schema"]?.jsonObject ?: throw ContractBreak("$label request path $name: schema is missing")
+            if (published != null) {
+                val samples = when (name) {
+                    "itemId" -> listOf("media-item-" + "0".repeat(32))
+                    "variant" -> listOf("thumb", "display", "full", "cover", "viewer")
+                    else -> listOf("base", "a".repeat(32))
+                }
+                for (value in samples) {
+                    check(published.matches(value))
+                    compatible(branches(schema).any { acceptsString(it, value) }, "$label request path $name: client value $value is no longer accepted")
+                }
+            } else {
+                compatible(branches(schema).any { acceptsString(it, "x") }, "$label request path $name: client values are no longer accepted")
             }
+        }
+        val responses = operation.objectAt("responses")
+        val ok = responses["200"]?.jsonObject?.let(::resolveObject) ?: throw ContractBreak("$label response 200 is missing")
+        compatible(ok["content"]?.jsonObject?.containsKey(contentType) == true, "$label response 200: no $contentType content")
+        for (status in errors) {
+            val response = responses[status]?.jsonObject ?: throw ContractBreak("$label response $status is missing")
+            val shape = resolveObject(response).objectAt("content").objectAt("application/json")["schema"]
+                ?.jsonObject ?: throw ContractBreak("$label response $status: response schema is missing")
+            checkResponse(ApiErrorResponse.serializer().descriptor, shape, "$label response $status")
+        }
+    }
+
+    private fun parameters(pathItem: JsonObject, operation: JsonObject): Map<Pair<String?, String?>, JsonObject> =
+        listOf(pathItem, operation).flatMap {
+            it["parameters"]?.jsonArray.orEmpty().map { item -> resolveObject(item.jsonObject) }
+        }.associateBy { it.text("in") to it.text("name") }
+
+    private fun checkRequest(
+        pathItem: JsonObject,
+        operation: JsonObject,
+        label: String,
+        query: Map<String, Sent>,
+        path: Map<String, Sent>,
+        body: SerialDescriptor?,
+    ) {
+        val requestBody = operation["requestBody"]?.jsonObject?.let(::resolveObject)
+        if (body == null) {
+            compatible(requestBody?.flag("required") != true, "$label now requires a request body")
+        } else {
+            val schema = requestBody?.get("content")?.jsonObject?.get("application/json")?.jsonObject?.get("schema")
+                ?.jsonObject ?: throw ContractBreak("$label request body is missing")
+            checkRequestBody(body, schema, "$label request body")
+        }
+        val security = (operation["security"] ?: document["security"])?.jsonArray
+        compatible(security.isNullOrEmpty() || security.any { it.jsonObject.isEmpty() }, "$label now requires authentication")
+
+        val parameters = parameters(pathItem, operation)
+        val sends = query.mapKeys { "query" to it.key } + path.mapKeys { "path" to it.key }
+        for ((key, parameter) in parameters) {
+            if (parameter.flag("required") && key !in sends) {
+                throw ContractBreak("$label: unsent requirement ${key.first} ${key.second}")
+            }
+        }
+        for ((key, sent) in sends) {
+            val (location, name) = key
+            val at = "$label request $location $name"
+            val parameter = parameters[key] ?: throw ContractBreak("$at is missing")
+            if (!sent.always) compatible(!parameter.flag("required"), "$at is now required")
+            if (location == "query") {
+                compatible(parameter.text("style") in setOf(null, "form"), "$at: incompatible query serialization")
+            }
+            val definition = parameter["schema"]?.jsonObject ?: throw ContractBreak("$at: request schema is missing")
+            val branches = branches(definition)
+            when (sent) {
+                is Sent.Strings -> checkStringValues(branches, sent.values, at)
+                is Sent.CatalogPage -> compatible(branches.any(::acceptsCatalogPageRange), "$at: maximum length or other restrictions exclude the client page range")
+                is Sent.Lengths -> compatible(
+                    branches.any { acceptsLengths(it, sent.min, sent.max, sent.noWhitespace) },
+                    "$at: the client's ${sent.min} to ${sent.max} characters are no longer accepted",
+                )
+                is Sent.Integers -> compatible(branches.any { acceptsIntegers(it, sent.min, sent.max) }, "$at: client integers ${sent.min} to ${sent.max} are no longer accepted")
+                is Sent.Echo -> compatible(branches.any { possibleTypes(it)?.contains("string") != false && allowedValues(it) == null }, "$at: no longer accepts the value the Backend issued")
+            }
+        }
+    }
+
+    /** The queue request: every field the client sends is accepted and nothing it omits is required. */
+    private fun checkRequestBody(type: SerialDescriptor, schema: JsonObject, at: String) {
+        for (parts in branches(schema)) {
+            compatible(possibleTypes(parts)?.contains("object") != false, "$at: no longer an object")
+            val properties = parts.mapNotNull { it["properties"] as? JsonObject }
+            val required = parts.flatMap { part -> part["required"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content } }.toSet()
+            val names = (0 until type.elementsCount).map(type::getElementName)
+            for (name in required) {
+                val index = names.indexOf(name)
+                compatible(index >= 0 && !type.isElementOptional(index), "$at: requires $name, which the client omits")
+            }
+            for (name in names) {
+                val definitions = properties.mapNotNull { it[name] as? JsonObject }
+                compatible(definitions.isNotEmpty(), "$at.$name: no longer accepted")
+                val property = definitions.map { branches(it) }.reduce { a, b -> a.flatMap { x -> b.map { y -> x + y } } }
+                val ok = when (name) {
+                    "after" -> property.any { acceptsIntegers(it, 0, MAX_SAFE) }
+                    "pageSize" -> property.any { acceptsIntegers(it, 12, 12) }
+                    "passed" -> property.any { arrayAccepts(it, 200) { item -> item.any { acceptsIntegers(it, 1, MAX_SAFE) } } }
+                    "queue", "token" -> property.any { possibleTypes(it)?.contains("string") != false && allowedValues(it) == null }
+                    "personalization" -> property.any { acceptsString(it, "off") }
+                    "interests" -> property.any { interests -> listOf("category", "script", "era").all { key ->
+                        val entry = interests.mapNotNull { (it["properties"] as? JsonObject)?.get(key) as? JsonObject }
+                        entry.isNotEmpty() && branches(intersect(entry)).any { arrayAccepts(it, 12) { item -> item.any { acceptsLengths(it, 1, 32, noWhitespace = false) } } }
+                    } && interests.none { part -> part["required"]?.jsonArray.orEmpty().isNotEmpty() } }
+                    else -> throw ContractBreak("$at.$name: unchecked request field")
+                }
+                compatible(ok, "$at.$name: a value the client sends is no longer accepted")
+            }
+        }
+    }
+
+    private fun arrayAccepts(parts: List<JsonObject>, size: Int, item: (List<List<JsonObject>>) -> Boolean): Boolean {
+        if (possibleTypes(parts)?.contains("array") == false) return false
+        if (parts.any { (it["maxItems"]?.jsonPrimitive?.intOrNull ?: Int.MAX_VALUE) < size }) return false
+        if (parts.any { (it["minItems"]?.jsonPrimitive?.intOrNull ?: 0) > 0 }) return false
+        val items = parts.mapNotNull { it["items"] as? JsonObject }
+        return items.isEmpty() || item(branches(intersect(items)))
+    }
+
+    private fun acceptsLengths(parts: List<JsonObject>, min: Int, max: Int, noWhitespace: Boolean): Boolean =
+        possibleTypes(parts)?.contains("string") != false && parts.all { part ->
+            !hasUnprovenRequestConstraint(part) && allowedValues(listOf(part)) == null &&
+                (part["minLength"]?.jsonPrimitive?.intOrNull ?: 0) <= min &&
+                (part["maxLength"]?.jsonPrimitive?.intOrNull ?: Int.MAX_VALUE) >= max &&
+                part.text("pattern").let { it == null || (noWhitespace && it in setOf("^\\S+$", "\\S+")) }
+        }
+
+    private fun acceptsIntegers(parts: List<JsonObject>, min: Long, max: Long): Boolean {
+        val types = possibleTypes(parts)
+        if (types != null && "integer" !in types && "number" !in types) return false
+        return parts.all { part ->
+            !hasUnprovenRequestConstraint(part) && allowedValues(listOf(part)) == null &&
+                (part.number("minimum") ?: BigDecimal.valueOf(Long.MIN_VALUE)) <= BigDecimal.valueOf(min) &&
+                (part.number("maximum") ?: BigDecimal.valueOf(Long.MAX_VALUE)) >= BigDecimal.valueOf(max) &&
+                (part.number("exclusiveMinimum")?.let { it < BigDecimal.valueOf(min) } ?: true) &&
+                (part.number("exclusiveMaximum")?.let { it > BigDecimal.valueOf(max) } ?: true)
         }
     }
 
@@ -248,17 +494,25 @@ private class PublicApiCompatibility(private val document: JsonObject) {
             StructureKind.CLASS -> "object"
             StructureKind.LIST -> "array"
             PrimitiveKind.INT, PrimitiveKind.LONG -> "integer"
+            PrimitiveKind.DOUBLE, PrimitiveKind.FLOAT -> "number"
+            PrimitiveKind.BOOLEAN -> "boolean"
             SerialKind.ENUM, PrimitiveKind.STRING -> "string"
             else -> throw ContractBreak("$at: unsupported DTO type ${type.kind}")
         }
-        for (parts in branches(schema)) {
-            val types = possibleTypes(parts)
+        val all = branches(schema)
+        // A property an optional DTO field reads may be absent in one oneOf/anyOf branch
+        // when a sibling branch publishes it.
+        val siblingNames = all.flatMap { parts -> parts.mapNotNull { it["properties"] as? JsonObject }.flatMap { it.keys } }.toSet()
+        for (parts in all) {
+            val types = possibleTypes(parts)?.let { found ->
+                if (expected == "number") found.map { if (it == "integer") "number" else it }.toSet() else found
+            }
             val accepted = if (type.isNullable || canOmit) setOf(expected, "null") else setOf(expected)
             compatible(!types.isNullOrEmpty() && types.all { it in accepted }, "$at: incompatible response type; expected $expected, found $types")
             if (expected !in requireNotNull(types)) continue
             if (requiresHttpUrl) checkHttpUrl(parts, at)
             when (type.kind) {
-                StructureKind.CLASS -> checkObject(type, parts, at)
+                StructureKind.CLASS -> checkObject(type, parts, at, siblingNames)
                 StructureKind.LIST -> {
                     val items = parts.mapNotNull { it["items"] as? JsonObject }
                     compatible(items.isNotEmpty(), "$at: no item schema")
@@ -279,15 +533,16 @@ private class PublicApiCompatibility(private val document: JsonObject) {
         }
     }
 
-    private fun checkObject(type: SerialDescriptor, parts: List<JsonObject>, at: String) {
+    private fun checkObject(type: SerialDescriptor, parts: List<JsonObject>, at: String, siblingNames: Set<String>) {
         val properties = parts.mapNotNull { it["properties"] as? JsonObject }
         val required = parts.flatMap { part -> part["required"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content } }.toSet()
         val names = (0 until type.elementsCount).map(type::getElementName)
         for ((index, name) in names.withIndex()) {
             val definitions = properties.mapNotNull { it[name] as? JsonObject }
             val property = "$at.$name"
-            compatible(definitions.isNotEmpty(), "$property: missing response property")
             val optional = type.isElementOptional(index)
+            if (definitions.isEmpty() && optional && name in siblingNames) continue
+            compatible(definitions.isNotEmpty(), "$property: missing response property")
             compatible(optional || name in required, "$property: DTO requires this property but the published schema does not")
             val requiresHttpUrl = name == "src" && type.serialName.removeSuffix("?") in httpUrlOwners
             checkResponse(type.getElementDescriptor(index), intersect(definitions), property, optional, requiresHttpUrl)
@@ -300,6 +555,7 @@ private class PublicApiCompatibility(private val document: JsonObject) {
     private val httpUrlOwners = setOf(
         CatalogMedia.serializer().descriptor.serialName,
         CatalogRendition.serializer().descriptor.serialName,
+        CatalogDetailMedia.serializer().descriptor.serialName,
     )
 
     private fun checkHttpUrl(parts: List<JsonObject>, at: String) {

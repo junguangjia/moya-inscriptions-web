@@ -27,3 +27,4 @@ transitive dependencies from Google Maven and Maven Central.
 | AndroidJUnitRunner | 1.7.0 | Apache-2.0 | Transitive instrumented test runner. Usage analytics disabled. | [AndroidX Test](https://developer.android.com/jetpack/androidx/releases/test) |
 | UI Automator | 2.4.1 | Apache-2.0 | Drives the diagnostic benchmark journeys | [UI Automator](https://developer.android.com/jetpack/androidx/releases/test-uiautomator) |
 | Profile Installer | 1.4.1 | Apache-2.0 | Applies packaged baseline profiles when future journeys produce them | [Profile Installer](https://developer.android.com/jetpack/androidx/releases/profileinstaller) |
+| Ktor Client Mock | 3.6.2 | Apache-2.0 | Hermetic JVM tests of the Public API client and its request counts. Publishes iOS device and simulator artifacts. | [Ktor testing](https://ktor.io/docs/client-testing.html) |

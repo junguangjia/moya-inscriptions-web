@@ -23,6 +23,15 @@ For an assemble-only compile, run
 `apps/android/ArtVenn/gradlew --project-dir apps/android/ArtVenn :app:assembleDebug`.
 The release variant is unsigned.
 
+## Runtime configuration
+
+The Backend and Web origins come from the untracked
+`apps/android/ArtVenn/local.properties`: `artvenn.backendOrigin` and
+`artvenn.webOrigin`. The debug and benchmark variants default to
+`http://127.0.0.1:3001` and `http://127.0.0.1:3000`. The release variant has no
+committed default and accepts HTTPS origins only. Cleartext traffic is allowed
+to loopback only, and only in the debug and benchmark variants.
+
 ## Development connection
 
 For an Owner-provided device or a task-owned emulator, see the approved

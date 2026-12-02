@@ -17,5 +17,6 @@ dependencies {
     api(project(":core-model"))
     api(libs.ktor.client.core)
     testImplementation(libs.ktor.client.cio)
+    testImplementation(libs.ktor.client.mock)
     testImplementation(libs.kotlin.test.junit)
 }

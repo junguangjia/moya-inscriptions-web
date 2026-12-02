@@ -2,6 +2,7 @@ package com.artvenn.model
 
 import java.net.URI
 import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerialInfo
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -19,6 +20,16 @@ import kotlinx.serialization.json.JsonPrimitive
 public object PublicApiContract {
     public const val version: String = "1.0.0"
 }
+
+/**
+ * Marks the property that decides whether a list item is readable. A list item
+ * whose marked enum value, or a marked object's marked value, is unfamiliar is
+ * omitted from its list (D24).
+ */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@SerialInfo
+@Target(AnnotationTarget.PROPERTY)
+public annotation class OmitItemWhenUnknown
 
 /** Preserve an unfamiliar health status without treating it as OK. */
 @Serializable
@@ -49,7 +60,7 @@ public data class CatalogPage(
 @Serializable
 public data class CatalogSummary(
     public val id: String,
-    public val kind: CatalogKind,
+    @OmitItemWhenUnknown public val kind: CatalogKind,
     public val title: String,
     public val aliases: List<String>,
     public val periodLabel: String? = null,
@@ -128,11 +139,32 @@ public data class ApiError(
 public class InvalidPublicApiPayload : IllegalArgumentException("Invalid Public API payload")
 
 public object PublicApiDtoCodec {
+    private val writer = Json { explicitNulls = false; encodeDefaults = true }
+
     public fun decodeHealth(body: String): HealthResponse = decode(body, HealthResponse.serializer())
 
     public fun decodeCatalog(body: String): CatalogPage = decode(body, CatalogPage.serializer())
 
+    public fun decodeCatalogSearch(body: String): CatalogSearchPage = decode(body, CatalogSearchPage.serializer())
+
+    public fun decodeCatalogDetail(body: String): CatalogDetail = decode(body, CatalogDetail.serializer())
+
+    public fun decodeContentCard(body: String): ContentCard = decode(body, ContentCard.serializer())
+
+    public fun decodeDiscovery(body: String): DiscoveryPage = decode(body, DiscoveryPage.serializer())
+
+    public fun decodeDiscoverQueue(body: String): DiscoverQueuePage = decode(body, DiscoverQueuePage.serializer())
+
+    public fun decodeInterestOptions(body: String): DiscoverInterestOptions =
+        decode(body, DiscoverInterestOptions.serializer())
+
     public fun decodeError(body: String): ApiErrorResponse = decode(body, ApiErrorResponse.serializer())
+
+    public fun encodeDiscoverQueueRequest(request: DiscoverQueueRequest): String =
+        writer.encodeToString(DiscoverQueueRequest.serializer(), request)
+
+    /** Decode any modeled type, for snapshots written by this client. */
+    public fun <T> decodeWith(body: String, type: DeserializationStrategy<T>): T = decode(body, type)
 
     private fun <T> decode(body: String, type: DeserializationStrategy<T>): T {
         try {
@@ -147,10 +179,7 @@ public object PublicApiDtoCodec {
 
 internal const val UNKNOWN_WIRE_VALUE = "__unknown"
 
-private val knownCatalogKinds = CatalogKind.entries.map(CatalogKind::queryValue).toSet()
-private val catalogSummaryShape = CatalogSummary.serializer().descriptor
-
-private fun String.requireHttpUri() {
+internal fun String.requireHttpUri() {
     val parsed = try {
         URI(this)
     } catch (_: java.net.URISyntaxException) {
@@ -187,12 +216,7 @@ private fun JsonElement.forReading(shape: SerialDescriptor): JsonElement {
         StructureKind.LIST -> {
             require(this is JsonArray)
             val itemShape = shape.getElementDescriptor(0)
-            val items = if (itemShape == catalogSummaryShape) {
-                filterNot(JsonElement::hasUnrecognizedCatalogKind)
-            } else {
-                this
-            }
-            JsonArray(items.map { it.forReading(itemShape) })
+            JsonArray(filterNot { it.hasUnfamiliarDiscriminator(itemShape) }.map { it.forReading(itemShape) })
         }
         SerialKind.ENUM -> {
             require(this is JsonPrimitive && isString)
@@ -208,14 +232,36 @@ private fun JsonElement.forReading(shape: SerialDescriptor): JsonElement {
             this
         }
         PrimitiveKind.INT, PrimitiveKind.LONG -> {
-            require(this is JsonPrimitive && !isString)
+            require(this is JsonPrimitive && !isString && content.toLongOrNull() != null)
+            this
+        }
+        PrimitiveKind.DOUBLE, PrimitiveKind.FLOAT -> {
+            require(this is JsonPrimitive && !isString && content.toDoubleOrNull()?.isFinite() == true)
+            this
+        }
+        PrimitiveKind.BOOLEAN -> {
+            require(this is JsonPrimitive && !isString && (content == "true" || content == "false"))
             this
         }
         else -> throw InvalidPublicApiPayload()
     }
 }
 
-private fun JsonElement.hasUnrecognizedCatalogKind(): Boolean {
-    val kind = (this as? JsonObject)?.get("kind") as? JsonPrimitive
-    return kind != null && kind.isString && kind.content !in knownCatalogKinds
+/** True when a marked discriminator holds a string value this client does not model. */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+private fun JsonElement.hasUnfamiliarDiscriminator(shape: SerialDescriptor): Boolean {
+    if (this !is JsonObject || shape.kind != StructureKind.CLASS) return false
+    for (index in 0 until shape.elementsCount) {
+        if (shape.getElementAnnotations(index).none { it is OmitItemWhenUnknown }) continue
+        val value = this[shape.getElementName(index)] ?: continue
+        val element = shape.getElementDescriptor(index)
+        val unfamiliar = when (element.kind) {
+            SerialKind.ENUM -> value is JsonPrimitive && value.isString &&
+                element.getElementIndex(value.content) == CompositeDecoder.UNKNOWN_NAME
+            StructureKind.CLASS -> value.hasUnfamiliarDiscriminator(element)
+            else -> false
+        }
+        if (unfamiliar) return true
+    }
+    return false
 }

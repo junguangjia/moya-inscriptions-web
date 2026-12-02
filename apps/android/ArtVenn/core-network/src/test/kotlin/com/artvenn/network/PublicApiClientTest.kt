@@ -46,7 +46,7 @@ class PublicApiClientTest {
                     api.catalog(CatalogKind.INSCRIPTION, page = 2, pageSize = 12)
                 }
                 assertEquals(400, failure.status)
-                assertEquals(ApiErrorCode.INVALID_QUERY, failure.error.code)
+                assertEquals(ApiErrorCode.INVALID_QUERY, failure.error?.code)
                 assertEquals(true, hasFixtureAuth.get())
                 assertEquals(setOf("kind=inscription", "page=2", "pageSize=12"), catalogQuery.get().split('&').toSet())
                 assertEquals(
