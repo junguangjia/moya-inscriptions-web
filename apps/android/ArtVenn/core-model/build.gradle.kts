@@ -22,6 +22,7 @@ dependencies {
 val publicOpenApi = rootProject.layout.projectDirectory.file("../../../services/public-api/openapi/openapi.json")
 val contractPin = layout.projectDirectory.file("public-api.properties")
 tasks.test {
+    testLogging.showStandardStreams = true
     inputs.files(publicOpenApi, contractPin)
     systemProperty("artvenn.openapi", publicOpenApi.asFile.absolutePath)
     systemProperty("artvenn.contractPin", contractPin.asFile.absolutePath)

@@ -4,24 +4,33 @@ import java.net.URI
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.SerialKind
+import kotlinx.serialization.descriptors.StructureKind
+import kotlinx.serialization.encoding.CompositeDecoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 public object PublicApiContract {
     public const val version: String = "1.0.0"
 }
 
+/** Preserve an unfamiliar health status without treating it as OK. */
 @Serializable
 public enum class HealthStatus {
     @SerialName("ok") OK,
+    @SerialName(UNKNOWN_WIRE_VALUE) UNKNOWN,
 }
 
 @Serializable
 public data class HealthResponse(public val status: HealthStatus)
 
+/** Omit Catalog items with unfamiliar kinds. Only known kinds may be sent as query filters. */
 @Serializable
 public enum class CatalogKind(public val queryValue: String) {
     @SerialName("inscription") INSCRIPTION("inscription"),
@@ -35,12 +44,7 @@ public data class CatalogPage(
     public val page: Long,
     public val pageSize: Int,
     public val totalPages: Long,
-) {
-    init {
-        require(total in 0..maxSafeInteger && totalPages in 0..maxSafeInteger)
-        require(page in 1..maxSafeInteger && pageSize in 1..100)
-    }
-}
+)
 
 @Serializable
 public data class CatalogSummary(
@@ -52,20 +56,13 @@ public data class CatalogSummary(
     public val province: String? = null,
     public val representativeMedia: CatalogMedia? = null,
     public val summary: String? = null,
-) {
-    init {
-        id.requireId()
-        title.requireLength(500)
-        aliases.forEach { it.requireLength(500) }
-        periodLabel?.requireLength(200)
-        province?.requireLength(500)
-        summary?.requireLength(2000)
-    }
-}
+)
 
+/** Expose an unfamiliar representative-media kind for generic presentation. */
 @Serializable
 public enum class MediaKind {
     @SerialName("image") IMAGE,
+    @SerialName(UNKNOWN_WIRE_VALUE) UNKNOWN,
 }
 
 @Serializable
@@ -80,19 +77,16 @@ public data class CatalogMedia(
     public val renditions: List<CatalogRendition>? = null,
 ) {
     init {
-        id.requireId()
         src.requireHttpUri()
-        alt.requireLength(2000)
-        require(width in 1..maxSafeInteger && height in 1..maxSafeInteger)
-        require(placeholderColor == null || placeholderPattern.matches(placeholderColor))
-        require(renditions == null || renditions.size in 1..8)
     }
 }
 
+/** Preserve the rendition when its format hint is unfamiliar. */
 @Serializable
 public enum class CatalogRenditionType {
     @SerialName("image/jpeg") JPEG,
     @SerialName("image/webp") WEBP,
+    @SerialName(UNKNOWN_WIRE_VALUE) UNKNOWN,
 }
 
 @Serializable
@@ -104,10 +98,10 @@ public data class CatalogRendition(
 ) {
     init {
         src.requireHttpUri()
-        require(width in 1..65535 && height in 1..65535)
     }
 }
 
+/** Route unrecognized codes to the generic error presentation. */
 @Serializable
 public enum class ApiErrorCode {
     CONFLICT,
@@ -118,6 +112,7 @@ public enum class ApiErrorCode {
     ACCESS_RESTRICTED,
     SERVICE_UNAVAILABLE,
     INTERNAL_ERROR,
+    @SerialName(UNKNOWN_WIRE_VALUE) UNKNOWN,
 }
 
 @Serializable
@@ -128,12 +123,7 @@ public data class ApiError(
     public val code: ApiErrorCode,
     public val message: String,
     public val requestId: String,
-) {
-    init {
-        message.requireLength(500)
-        requestId.requireLength(200)
-    }
-}
+)
 
 public class InvalidPublicApiPayload : IllegalArgumentException("Invalid Public API payload")
 
@@ -147,8 +137,7 @@ public object PublicApiDtoCodec {
     private fun <T> decode(body: String, type: DeserializationStrategy<T>): T {
         try {
             val json = Json.parseToJsonElement(body)
-            require(!json.hasExplicitNull())
-            return Json.decodeFromJsonElement(type, json)
+            return Json.decodeFromJsonElement(type, json.forReading(type.descriptor))
         } catch (_: IllegalArgumentException) {
             // Serialization failures can contain the original payload, including resolved media URLs.
             throw InvalidPublicApiPayload()
@@ -156,17 +145,10 @@ public object PublicApiDtoCodec {
     }
 }
 
-private const val maxSafeInteger = 9_007_199_254_740_991L
-private val placeholderPattern = Regex("#[0-9a-f]{6}")
+internal const val UNKNOWN_WIRE_VALUE = "__unknown"
 
-private fun String.requireId() {
-    requireLength(128)
-    require(none { it.isWhitespace() || it == '\uFEFF' })
-}
-
-private fun String.requireLength(maximum: Int) {
-    require(codePointCount(0, length) in 1..maximum)
-}
+private val knownCatalogKinds = CatalogKind.entries.map(CatalogKind::queryValue).toSet()
+private val catalogSummaryShape = CatalogSummary.serializer().descriptor
 
 private fun String.requireHttpUri() {
     val parsed = try {
@@ -178,9 +160,62 @@ private fun String.requireHttpUri() {
     require(parsed.rawAuthority?.isNotEmpty() == true)
 }
 
-private fun JsonElement.hasExplicitNull(): Boolean = when (this) {
-    JsonNull -> true
-    is JsonObject -> values.any { it.hasExplicitNull() }
-    is JsonArray -> any { it.hasExplicitNull() }
-    else -> false
+/**
+ * Project onto the DTO's wire shape before decoding. In particular, Kotlinx
+ * accepts some quoted numbers, so check the primitive token type here.
+ */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+private fun JsonElement.forReading(shape: SerialDescriptor): JsonElement {
+    if (this == JsonNull) {
+        require(shape.isNullable)
+        return this
+    }
+    return when (shape.kind) {
+        StructureKind.CLASS -> {
+            require(this is JsonObject)
+            JsonObject(buildMap {
+                for ((key, value) in this@forReading) {
+                    val index = shape.getElementIndex(key)
+                    if (index != CompositeDecoder.UNKNOWN_NAME &&
+                        !(value == JsonNull && shape.isElementOptional(index))
+                    ) {
+                        put(key, value.forReading(shape.getElementDescriptor(index)))
+                    }
+                }
+            })
+        }
+        StructureKind.LIST -> {
+            require(this is JsonArray)
+            val itemShape = shape.getElementDescriptor(0)
+            val items = if (itemShape == catalogSummaryShape) {
+                filterNot(JsonElement::hasUnrecognizedCatalogKind)
+            } else {
+                this
+            }
+            JsonArray(items.map { it.forReading(itemShape) })
+        }
+        SerialKind.ENUM -> {
+            require(this is JsonPrimitive && isString)
+            if (shape.getElementIndex(content) != CompositeDecoder.UNKNOWN_NAME) {
+                this
+            } else {
+                require(shape.getElementIndex(UNKNOWN_WIRE_VALUE) != CompositeDecoder.UNKNOWN_NAME)
+                JsonPrimitive(UNKNOWN_WIRE_VALUE)
+            }
+        }
+        PrimitiveKind.STRING -> {
+            require(this is JsonPrimitive && isString)
+            this
+        }
+        PrimitiveKind.INT, PrimitiveKind.LONG -> {
+            require(this is JsonPrimitive && !isString)
+            this
+        }
+        else -> throw InvalidPublicApiPayload()
+    }
+}
+
+private fun JsonElement.hasUnrecognizedCatalogKind(): Boolean {
+    val kind = (this as? JsonObject)?.get("kind") as? JsonPrimitive
+    return kind != null && kind.isString && kind.content !in knownCatalogKinds
 }
