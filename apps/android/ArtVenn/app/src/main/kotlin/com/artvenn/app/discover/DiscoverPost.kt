@@ -14,6 +14,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,7 +100,8 @@ private fun glyph(name: String, path: String): ImageVector = ImageVector.Builder
 /**
  * One post. [onOpenDetail] is the Catalog opener (the title and 查看详情), null for a work;
  * [onOpenViewer] opens the feed Viewer on the tapped image (its index and media id), at once:
- * there is no double-tap like to wait for in A1.
+ * there is no double-tap like to wait for in A1. [viewerMediaId] is the image of the feed Viewer
+ * open on this post, which the stage follows (M26: Back returns to the same image).
  */
 @Composable
 internal fun DiscoverPost(
@@ -107,6 +109,7 @@ internal fun DiscoverPost(
     onOpenDetail: (() -> Unit)?,
     onOpenViewer: (index: Int, mediaId: String) -> Unit,
     modifier: Modifier = Modifier,
+    viewerMediaId: String? = null,
 ) {
     val label = CardText.label(card) ?: stringResource(R.string.card_untitled_work)
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -114,7 +117,7 @@ internal fun DiscoverPost(
     val heading = remember(card) { FeedPostParts.heading(card) }
     ArtVennPostFrame(modifier) {
         when (FeedPostParts.stage(card)) {
-            PostStage.IMAGES -> PostImages(card, label, onOpenViewer)
+            PostStage.IMAGES -> PostImages(card, label, viewerMediaId, onOpenViewer)
             PostStage.MISSING -> Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
                 MediaFallback(ImageSlotState.MISSING, label, Modifier.fillMaxSize())
                 if (FeedPostParts.showsProvince(card)) ArtVennProvinceBadge(card.province)
@@ -272,12 +275,19 @@ private fun PostDay(value: String?) {
  * The image stage (the shared right-to-left stage): a work's image is cropped at its framing when
  * taller than the stage (centred otherwise), else whole on the page color. Not saveable: a post
  * that leaves the list returns on its first image (the Web's reset on exit). The province badge
- * sits on the stage of a Catalog item, the LIVE badge on the first image of a live item.
+ * sits on the stage of a Catalog item, the LIVE badge on the first image of a live item. While the
+ * feed Viewer is open on this post, the stage follows its image ([viewerMediaId]).
  */
 @Composable
-private fun PostImages(card: ContentCard, label: String, onOpenViewer: (Int, String) -> Unit) {
+private fun PostImages(card: ContentCard, label: String, viewerMediaId: String?, onOpenViewer: (Int, String) -> Unit) {
     val images = remember(card) { FeedPostMedia.images(card) }
     val pager = if (images.size > 1) remember(card.target, images.size) { PagerState(0, 0f) { images.size } } else null
+    if (pager != null) {
+        LaunchedEffect(viewerMediaId, images) {
+            val index = images.indexOfFirst { it.id == viewerMediaId }
+            if (index >= 0 && pager.currentPage != index) pager.scrollToPage(index)
+        }
+    }
     PostImageStage(
         images = images,
         pager = pager,

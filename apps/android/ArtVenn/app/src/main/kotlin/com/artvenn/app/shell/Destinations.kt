@@ -48,6 +48,7 @@ import com.artvenn.app.R
 import com.artvenn.app.catalog.CalligraphyPanel
 import com.artvenn.app.catalog.InscriptionsPanel
 import com.artvenn.app.discover.DiscoverPanel
+import com.artvenn.app.discover.ViewingImage
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennHeaderIconButton
 import com.artvenn.designsystem.ArtVennIcons
@@ -125,6 +126,10 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
     val openFeedViewer: (ContentTarget, String) -> Unit = remember {
         { target, mediaId -> onAction(ShellAction.OpenFeedViewer(target, mediaId)) }
     }
+    // The feed Viewer's image, which its post's stage follows (M26).
+    val viewing = (state.topLayer as? ShellLayer.Viewer)?.let { viewer ->
+        (viewer.owner as? ViewerOwner.FeedPost)?.let { ViewingImage(it.target, viewer.mediaId) }
+    }
     Column(modifier.fillMaxSize()) {
         DestinationHeader(
             start = { SearchAction(context) },
@@ -149,7 +154,7 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
             // A feed other than 发现 is composed, and so loads, only once it has been opened.
             if (feed in state.openedHomeFeeds) {
                 when (feed) {
-                    HomeFeed.DISCOVER -> DiscoverPanel(active, padding, openDetail, openFeedViewer)
+                    HomeFeed.DISCOVER -> DiscoverPanel(active, padding, openDetail, openFeedViewer, viewing = viewing)
                     HomeFeed.TIMELINE -> InterimPanel(padding)
                     HomeFeed.INSCRIPTIONS -> InscriptionsPanel(active, padding, openDetail)
                     HomeFeed.CALLIGRAPHY -> CalligraphyPanel(active, padding, openDetail)

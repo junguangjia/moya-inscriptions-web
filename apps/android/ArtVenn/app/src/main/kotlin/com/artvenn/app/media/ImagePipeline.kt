@@ -91,7 +91,11 @@ class ImagePipeline(
      * to request a rendition wider than the anchor (`full`), and only the Viewer calls it.
      */
     fun viewerRequest(media: ImageMedia, candidate: RenditionCandidate): ImageRequest? =
-        ImageSources.resolve(media, candidate, readerIdentity, backendOrigin, allowCleartext)?.let { request(it) }
+        viewerSource(media, candidate)?.let { request(it) }
+
+    /** The resolved Viewer source of [candidate] (its URL and cache identity), or null when unusable. */
+    fun viewerSource(media: ImageMedia, candidate: RenditionCandidate): ImageSource? =
+        ImageSources.resolve(media, candidate, readerIdentity, backendOrigin, allowCleartext)
 
     /** Remove every cached image of this identity (memory and disk). Call off the main thread. */
     fun clear() {

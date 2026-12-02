@@ -19,6 +19,13 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModelStoreOwner
+import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.viewer.ViewerContent
+import com.artvenn.app.viewer.ViewerImage
+import com.artvenn.app.viewer.ViewerResolution
+import com.artvenn.reading.FeedPostMedia
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -74,11 +81,16 @@ private fun rowKey(row: DiscoverRow<DiscoverEntry>): String = when (row) {
     DiscoverRow.InterestCard -> INTEREST_KEY
 }
 
+/** The image a feed Viewer shows of the post [target] (M26): that post's stage follows it. */
+@Immutable
+data class ViewingImage(val target: ContentTarget, val mediaId: String)
+
 /**
  * The 发现 feed's slot in the Home pager (M01, M09, M11 to M17, M28, M33). [active] is true while
  * 发现 is the selected feed of the visible 首页 with no layer above. A Catalog item opens its
- * Detail through [onOpenDetail]; a post image opens the feed Viewer through [onOpenViewer]. The
- * activity is reported fully drawn in the frame that first shows the restored cards, or the
+ * Detail through [onOpenDetail]; a post image opens the feed Viewer through [onOpenViewer], and
+ * while it is open ([viewing]) that post's stage follows the Viewer's image, so Back returns to it.
+ * The activity is reported fully drawn in the frame that first shows the restored cards, or the
  * loading state when there are none (M01, P1).
  */
 @Composable
@@ -88,6 +100,7 @@ fun DiscoverPanel(
     onOpenDetail: (String) -> Unit,
     onOpenViewer: (ContentTarget, String) -> Unit,
     modifier: Modifier = Modifier,
+    viewing: ViewingImage? = null,
 ) {
     val sources = LocalDiscoverSources.current
     if (sources == null) {
@@ -110,7 +123,42 @@ fun DiscoverPanel(
         onOpenDetail = onOpenDetail,
         onOpenViewer = onOpenViewer,
         modifier = modifier,
+        viewing = viewing,
     )
+}
+
+/**
+ * The images of the 发现 post [target] for the feed Viewer (M26), read from the 发现 ViewModel in
+ * [owner] (the store the panel uses): the post's gallery (or its image) in card order with only the
+ * renditions the card lists, labelled with the post's label, paged right to left. Until the stored
+ * cards are restored and while the first page loads, it is pending; a post that is not in the feed
+ * then closes the Viewer.
+ */
+@Composable
+internal fun feedViewerResolution(target: ContentTarget, owner: ViewModelStoreOwner?): ViewerResolution {
+    val sources = LocalDiscoverSources.current ?: return ViewerResolution.Pending
+    val factory = remember(sources) { viewModelFactory { initializer { DiscoverViewModel(sources.value) } } }
+    val model: DiscoverViewModel = if (owner == null) viewModel(factory = factory) else viewModel(viewModelStoreOwner = owner, factory = factory)
+    val state by model.state.collectAsStateWithLifecycle()
+    val untitled = stringResource(R.string.card_untitled_work)
+    return remember(state.restored, state.feed, target, untitled) {
+        val card = state.feed.entries.firstOrNull { it.card.target == target }?.card
+        val images = card?.let(FeedPostMedia::images).orEmpty()
+        when {
+            !state.restored -> ViewerResolution.Pending
+            card == null && (state.feed.loading || state.feed.firstLoadDue) -> ViewerResolution.Pending
+            card == null || images.isEmpty() -> ViewerResolution.Unavailable
+            else -> {
+                val label = CardText.label(card) ?: untitled
+                ViewerResolution.Ready(
+                    ViewerContent(
+                        images = images.map { ViewerImage(ImageMedia(it.id, it.responsive, it.placeholderColor), label) },
+                        rightToLeft = true,
+                    ),
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -130,6 +178,7 @@ internal fun DiscoverContent(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+    viewing: ViewingImage? = null,
 ) {
     // The stored cards are restored within milliseconds of the first frame (their file and the
     // queue record were read while the splash showed); until then the panel stays blank rather
@@ -166,6 +215,7 @@ internal fun DiscoverContent(
                             card = row.item.card,
                             onOpenDetail = openDetail(row.item),
                             onOpenViewer = { _, mediaId -> onOpenViewer(row.item.card.target, mediaId) },
+                            viewerMediaId = viewing?.takeIf { it.target == row.item.card.target }?.mediaId,
                         )
                         DiscoverRow.InterestCard -> state.interestCard?.let { InterestCard(it, policyUrl, intents) }
                     }

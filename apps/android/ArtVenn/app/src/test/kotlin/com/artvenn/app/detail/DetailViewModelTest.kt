@@ -105,6 +105,55 @@ class DetailViewModelTest {
     }
 
     @Test
+    fun retryReadsTheRecordOncePerTapFromTheUnavailableAndUnexpectedStates() = runTest {
+        for (failure in listOf(ReadingFailure.UNAVAILABLE, ReadingFailure.UNEXPECTED)) {
+            val sources = FakeDetailSources().apply {
+                answers += DetailAnswer.Failure(failure)
+                answers += DetailAnswer.Failure(failure)
+                answers += DetailAnswer.Value(completeDetail())
+            }
+            val model = model(sources)
+            advanceUntilIdle()
+            assertTrue((model.state.value as DetailUiState.Failed).retryable)
+            // Nothing retries on its own.
+            assertEquals(1, sources.reads.size)
+
+            sources.gate = CompletableDeferred()
+            model.retry()
+            assertEquals(DetailUiState.Loading, model.state.value)
+            // A second tap while that read runs does nothing.
+            model.retry()
+            runCurrent()
+            sources.gate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(2, sources.reads.size)
+            assertTrue(model.state.value is DetailUiState.Failed)
+
+            sources.gate = null
+            model.retry()
+            advanceUntilIdle()
+            assertEquals(3, sources.reads.size)
+            assertEquals("完整详情", model.loaded().title)
+            // Retry does nothing once the record shows.
+            model.retry()
+            advanceUntilIdle()
+            assertEquals(3, sources.reads.size)
+        }
+    }
+
+    @Test
+    fun notFoundOffersNoRetry() = runTest {
+        val sources = FakeDetailSources().apply { answers += DetailAnswer.Failure(ReadingFailure.NOT_FOUND, 404) }
+        val model = model(sources)
+        advanceUntilIdle()
+        assertEquals(false, (model.state.value as DetailUiState.Failed).retryable)
+        model.retry()
+        advanceUntilIdle()
+        assertEquals(1, sources.reads.size)
+        assertEquals(DetailUiState.Failed(DetailFailure.NOT_FOUND), model.state.value)
+    }
+
+    @Test
     fun anIdThatCannotNameARecordIsNotFoundWithoutARequest() = runTest {
         val sources = FakeDetailSources()
         val model = model(sources, id = "catalog with space")

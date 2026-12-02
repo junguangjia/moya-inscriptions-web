@@ -34,6 +34,10 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artvenn.app.R
 import com.artvenn.app.detail.DetailLayer
+import com.artvenn.app.detail.detailViewerResolution
+import com.artvenn.app.discover.feedViewerResolution
+import com.artvenn.app.viewer.ViewerLayer
+import com.artvenn.app.viewer.ViewerResolution
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.paperBackground
 
@@ -51,6 +55,8 @@ private val LayerHeaderMinHeight = 52.dp
 internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit) {
     val holder = rememberSaveableStateHolder()
     val stores: LayerViewModelStores = viewModel()
+    // The shell's own store, where the 发现 feed keeps its ViewModel (the feed Viewer reads it).
+    val shellOwner = LocalViewModelStoreOwner.current
     ForgetClosedLayers(holder, stores, layers)
     layers.forEachIndexed { index, layer ->
         key(layer.identity) {
@@ -64,7 +70,7 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
                             ShellLayer.Search -> SearchLayerPlaceholder()
                             is ShellLayer.Settings -> SettingsLayerPlaceholder(layer)
                             is ShellLayer.Detail -> DetailLayer(layer, viewerMediaId(layers, index, layer), onAction)
-                            is ShellLayer.Viewer -> ViewerLayerPlaceholder(layer)
+                            is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer.owner, shellOwner, stores), onAction)
                         }
                     }
                 }
@@ -72,6 +78,14 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
         }
     }
 }
+
+/** The owner's images: the Detail's from the Detail layer's store, a post's from the shell's. */
+@Composable
+private fun viewerResolution(owner: ViewerOwner, shellOwner: ViewModelStoreOwner?, stores: LayerViewModelStores): ViewerResolution =
+    when (owner) {
+        is ViewerOwner.Detail -> detailViewerResolution(owner.catalogId, stores.ownerFor(owner.identity))
+        is ViewerOwner.FeedPost -> feedViewerResolution(owner.target, shellOwner)
+    }
 
 /** The image of the Viewer open over the Detail at [index], so its Carousel follows the Viewer (M25). */
 private fun viewerMediaId(layers: List<ShellLayer>, index: Int, detail: ShellLayer.Detail): String? {
@@ -154,7 +168,7 @@ private fun LayerSurface(layer: ShellLayer, top: Boolean, content: @Composable (
     }
 }
 
-// The layers' content lands in their own slices; until then each shows only its chrome.
+// Search and Settings land in their own slices; until then each shows only its chrome.
 
 @Composable
 private fun SearchLayerPlaceholder() {
@@ -173,9 +187,4 @@ private fun SettingsLayerPlaceholder(layer: ShellLayer.Settings) {
             )
         }
     }
-}
-
-@Composable
-private fun ViewerLayerPlaceholder(layer: ShellLayer.Viewer) {
-    Box(Modifier.fillMaxSize())
 }

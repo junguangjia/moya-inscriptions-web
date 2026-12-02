@@ -13,6 +13,7 @@ import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.ReadingRequestException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -33,16 +34,22 @@ sealed interface DetailUiState {
     /** The record, from the stored copy until the read answers, then from the read. */
     data class Loaded(val detail: CatalogDetailPresentation) : DetailUiState
 
-    /** One of the Web's three truthful states, each without Retry, as on the Web. */
-    data class Failed(val failure: DetailFailure) : DetailUiState
+    /**
+     * One of the Web's three truthful states. The unavailable and unexpected-error states offer
+     * 重试 (M33), which the Web Detail lacks; not found does not.
+     */
+    data class Failed(val failure: DetailFailure) : DetailUiState {
+        val retryable: Boolean get() = failure != DetailFailure.NOT_FOUND
+    }
 }
 
 /**
  * The Detail of one record. The stored copy renders at once (M28), then the record is read once in
  * the background (A1 ruling 6): a valid answer replaces what is shown and is stored; a 404 replaces
  * everything with the not-found state and drops the stored copy; any other failure keeps a stored
- * copy visible (M33) and otherwise shows its state. Nothing retries automatically. An id that
- * cannot name a record is not found without a request. [scope] replaces `viewModelScope` in tests.
+ * copy visible (M33) and otherwise shows its state. Nothing retries automatically: [retry] reads the
+ * record once more per tap from a retryable failure. An id that cannot name a record is not found
+ * without a request. [scope] replaces `viewModelScope` in tests.
  */
 class DetailViewModel(
     private val catalogId: String,
@@ -58,8 +65,21 @@ class DetailViewModel(
     val layout: StateFlow<FeedLayout> = sources.feedLayout
         .stateIn(work, SharingStarted.Eagerly, sources.currentFeedLayout ?: FeedLayout.DEFAULT)
 
+    private var loading: Job? = null
+
     init {
-        work.launch { load() }
+        loading = work.launch { load() }
+    }
+
+    /**
+     * 重试 (M33): from the unavailable or unexpected-error state, read the record once more, with
+     * the skeleton meanwhile. A tap while that read runs, or from any other state, does nothing.
+     */
+    fun retry() {
+        val current = mutableState.value
+        if (current !is DetailUiState.Failed || !current.retryable || loading?.isActive == true) return
+        mutableState.value = DetailUiState.Loading
+        loading = work.launch { load() }
     }
 
     private suspend fun load() {

@@ -14,12 +14,13 @@ class SeenRequest(val method: String, val url: String, val path: String, val bod
 
 /**
  * A network that never leaves the process: an OkHttp interceptor placed after the observer that
- * answers every request itself. Image paths get a tiny synthetic PNG; [json] answers JSON paths;
- * paths in [failing] answer 404.
+ * answers every request itself. Image paths get a tiny synthetic PNG (or [image] with its type);
+ * [json] answers JSON paths; paths in [failing] answer 404.
  */
 class FakeNetwork(
     private val json: (path: String) -> String? = { null },
     val failing: MutableSet<String> = mutableSetOf(),
+    private val image: Pair<ByteArray, String> = SYNTHETIC_PNG to "image/png",
 ) : Interceptor {
     val seen = CopyOnWriteArrayList<SeenRequest>()
 
@@ -38,7 +39,7 @@ class FakeNetwork(
         return if (text != null) {
             builder.code(200).message("OK").body(text.toResponseBody("application/json".toMediaType())).build()
         } else {
-            builder.code(200).message("OK").body(SYNTHETIC_PNG.toResponseBody("image/png".toMediaType())).build()
+            builder.code(200).message("OK").body(image.first.toResponseBody(image.second.toMediaType())).build()
         }
     }
 
@@ -47,6 +48,9 @@ class FakeNetwork(
         val SYNTHETIC_PNG: ByteArray = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
         )
+
+        /** A 1 x 1 GIF: an image format telephoto draws whole instead of sub-sampling it. */
+        val SYNTHETIC_GIF: ByteArray = Base64.getDecoder().decode("R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==")
 
         private val IMAGE_PATH = Regex("(\\.webp|\\.png|/media/)")
     }

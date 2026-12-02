@@ -140,6 +140,47 @@ class DiscoverPanelTest {
         assertEquals(listOf<ShellLayer>(ShellLayer.Viewer(ViewerOwner.FeedPost(target), "media-work-1-1")), shell.layers)
     }
 
+    private fun viewerActions(): Map<String, () -> Boolean> {
+        val node = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).fetchSemanticsNode()
+        return node.config[SemanticsActions.CustomActions].associate { it.label to it.action }
+    }
+
+    private fun viewerAction(label: String) {
+        val action = viewerActions().getValue(label)
+        rule.runOnUiThread { action() }
+        rule.waitForIdle()
+    }
+
+    private fun pressBack() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun theFeedViewerPagesThePostGalleryAndBackReturnsToTheSameImageOfThePost() {
+        val work = workItem("work-1", "合成作品一", images = 3)
+        shellWith(scripted(work, workItem("work-2", "合成作品二", images = 2)))
+        rule.onNodeWithTag(DISCOVER_POSTS_TAG).performScrollToKey("card:work:work-1")
+        rule.onNodeWithContentDescription("查看图像：合成作品一").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        val target = ContentTarget(ContentTargetType.WORK, "work-1")
+        val viewer = { id: String -> ShellLayer.Viewer(ViewerOwner.FeedPost(target), id) }
+        assertEquals(listOf<ShellLayer>(viewer("media-work-1-0")), shell.layers)
+        // Only that post's gallery, with its label.
+        rule.onNodeWithText("1 / 3").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("第 1 张图像：合成作品一")))
+        assertEquals(setOf("下一张图像"), viewerActions().keys)
+        viewerAction("下一张图像")
+        viewerAction("下一张图像")
+        assertEquals(listOf<ShellLayer>(viewer("media-work-1-2")), shell.layers)
+        assertEquals(setOf("上一张图像"), viewerActions().keys)
+        viewerAction("上一张图像")
+
+        pressBack()
+        assertEquals(emptyList<ShellLayer>(), shell.layers)
+        rule.onNodeWithContentDescription("第 2 张图像：合成作品一")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+    }
+
     @Test
     fun theDotsKeepTheirWebSizeWithFortyEightDpTouchTargets() {
         shellWith(scripted(workItem("work-1", "合成作品一", images = 3)))

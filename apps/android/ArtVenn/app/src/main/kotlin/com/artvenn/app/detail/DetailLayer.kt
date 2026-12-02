@@ -50,11 +50,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.catalog.FooterButton
 import com.artvenn.app.data.DetailSources
+import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.viewer.ViewerContent
+import com.artvenn.app.viewer.ViewerImage
+import com.artvenn.app.viewer.ViewerResolution
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.designsystem.ArtVennDesign
@@ -118,16 +125,57 @@ internal fun DetailLayer(layer: ShellLayer.Detail, viewerMediaId: String?, onAct
     val openViewer = remember(layer.catalogId) { { mediaId: String -> onAction(ShellAction.OpenDetailViewer(layer.catalogId, mediaId)) } }
     val traced = Modifier.endTraceOnFirstFrame(layer.identity)
     if (sources == null) {
-        DetailScreen(DetailUiState.Loading, FeedLayout.DEFAULT, viewerMediaId, close, openViewer, traced)
+        DetailScreen(DetailUiState.Loading, FeedLayout.DEFAULT, viewerMediaId, close, openViewer, {}, traced)
         return
     }
-    val factory = remember(sources, layer.catalogId) {
-        viewModelFactory { initializer { DetailViewModel(layer.catalogId, sources.value) } }
-    }
-    val model: DetailViewModel = viewModel(factory = factory)
+    val model = detailViewModel(layer.catalogId, sources, LocalViewModelStoreOwner.current)
     val state by model.state.collectAsStateWithLifecycle()
     val layout by model.layout.collectAsStateWithLifecycle()
-    DetailScreen(state, layout, viewerMediaId, close, openViewer, traced)
+    DetailScreen(state, layout, viewerMediaId, close, openViewer, model::retry, traced)
+}
+
+/**
+ * The Detail ViewModel of [catalogId] in [owner] (the Detail layer's store): created there on
+ * first use, then shared, so the Viewer above the Detail reads the same record.
+ */
+@Composable
+internal fun detailViewModel(catalogId: String, sources: Lazy<DetailSources>, owner: ViewModelStoreOwner?): DetailViewModel {
+    val factory = remember(sources, catalogId) {
+        viewModelFactory { initializer { DetailViewModel(catalogId, sources.value) } }
+    }
+    return if (owner == null) viewModel(factory = factory) else viewModel(viewModelStoreOwner = owner, factory = factory)
+}
+
+/**
+ * The images of the Detail of [catalogId] for the Viewer above it, read from the Detail's own
+ * ViewModel in [owner] (the Detail layer's store). 书法模式 pages right to left, 正常模式 left to
+ * right, as the Web Detail Viewer. A Detail that failed or has no image closes the Viewer.
+ */
+@Composable
+internal fun detailViewerResolution(catalogId: String, owner: ViewModelStoreOwner): ViewerResolution {
+    val sources = LocalDetailSources.current ?: return ViewerResolution.Pending
+    val model = detailViewModel(catalogId, sources, owner)
+    val state by model.state.collectAsStateWithLifecycle()
+    val layout by model.layout.collectAsStateWithLifecycle()
+    return remember(state, layout) {
+        when (val current = state) {
+            is DetailUiState.Loaded -> {
+                val media = current.detail.media
+                if (media.isEmpty()) {
+                    ViewerResolution.Unavailable
+                } else {
+                    ViewerResolution.Ready(
+                        ViewerContent(
+                            images = media.map { ViewerImage(ImageMedia(it.id, it.responsive, it.placeholderColor), it.alt) },
+                            rightToLeft = layout == FeedLayout.SINGLE,
+                        ),
+                    )
+                }
+            }
+            is DetailUiState.Failed -> ViewerResolution.Unavailable
+            DetailUiState.Opening, DetailUiState.Loading -> ViewerResolution.Pending
+        }
+    }
 }
 
 private class FirstFrame {
@@ -148,8 +196,9 @@ private fun Modifier.endTraceOnFirstFrame(identity: String): Modifier {
 
 /**
  * The stateless Detail: the header with 返回 in every state, then the page color while the stored
- * copy is read, the skeleton, one of the three truthful states (no Retry, as on the Web), or the
- * record in the composition of [layout]: 书法模式 the Calligraphy Detail, 正常模式 the Hero.
+ * copy is read, the skeleton, one of the three truthful states (重试 on the unavailable and
+ * unexpected-error states, M33), or the record in the composition of [layout]: 书法模式 the
+ * Calligraphy Detail, 正常模式 the Hero.
  */
 @Composable
 internal fun DetailScreen(
@@ -158,6 +207,7 @@ internal fun DetailScreen(
     viewerMediaId: String?,
     onBack: () -> Unit,
     onOpenViewer: (String) -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize()) {
@@ -166,7 +216,7 @@ internal fun DetailScreen(
             when (state) {
                 DetailUiState.Opening -> Unit
                 DetailUiState.Loading -> DetailSkeleton()
-                is DetailUiState.Failed -> DetailMessage(state.failure)
+                is DetailUiState.Failed -> DetailMessage(state.failure, onRetry.takeIf { state.retryable })
                 is DetailUiState.Loaded -> when (layout) {
                     FeedLayout.SINGLE -> CalligraphyDetail(state.detail, viewerMediaId, onOpenViewer)
                     FeedLayout.DOUBLE -> HeroDetail(state.detail, viewerMediaId, onOpenViewer)
@@ -238,9 +288,12 @@ private fun DetailSkeleton() {
     }
 }
 
-/** `DetailMessage`: the title (h1) and description, a status, or an alert for the unexpected error. */
+/**
+ * `DetailMessage`: the title (h1) and description, a status, or an alert for the unexpected error;
+ * [onRetry], when given, adds the 重试 button below (the list footer's button, M33).
+ */
 @Composable
-private fun DetailMessage(failure: DetailFailure) {
+private fun DetailMessage(failure: DetailFailure, onRetry: (() -> Unit)?) {
     val colors = ArtVennDesign.colors
     val (title, text) = when (failure) {
         DetailFailure.NOT_FOUND -> R.string.detail_not_found_title to R.string.detail_not_found_text
@@ -272,6 +325,14 @@ private fun DetailMessage(failure: DetailFailure) {
                 style = ArtVennDesign.type("body"),
                 textAlign = TextAlign.Center,
             )
+            if (onRetry != null) {
+                FooterButton(
+                    text = stringResource(R.string.retry),
+                    enabled = true,
+                    onClick = onRetry,
+                    modifier = Modifier.padding(top = MessageTitleGap),
+                )
+            }
         }
     }
 }

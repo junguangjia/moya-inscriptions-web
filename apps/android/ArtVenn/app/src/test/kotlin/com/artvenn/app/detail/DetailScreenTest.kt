@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import coil3.decode.BitmapFactoryDecoder
@@ -73,6 +74,7 @@ class DetailScreenTest {
     private val opened = mutableListOf<String>()
     private val links = mutableListOf<String>()
     private var backs = 0
+    private var retries = 0
     private var screenState by mutableStateOf<DetailUiState>(DetailUiState.Opening)
 
     private val uriHandler = object : UriHandler {
@@ -87,7 +89,7 @@ class DetailScreenTest {
         screenState = state
         rule.setContent {
             Themed(pipeline) {
-                DetailScreen(screenState, layout, null, onBack = { backs += 1 }, onOpenViewer = { opened += it })
+                DetailScreen(screenState, layout, null, onBack = { backs += 1 }, onOpenViewer = { opened += it }, onRetry = { retries += 1 })
             }
         }
         rule.waitForIdle()
@@ -141,7 +143,7 @@ class DetailScreenTest {
     // States.
 
     @Test
-    fun theTruthfulStatesShowTheWebCopyWithBackAndNoRetry() {
+    fun theTruthfulStatesShowTheWebCopyWithBackAndRetryExceptNotFound() {
         screen(DetailUiState.Failed(DetailFailure.NOT_FOUND))
         val cases = listOf(
             DetailFailure.NOT_FOUND to ("未找到这项资料" to "这项资料可能不存在，或已无法访问。"),
@@ -153,10 +155,16 @@ class DetailScreenTest {
             rule.waitForIdle()
             rule.onNodeWithText(copy.first).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
             rule.onNodeWithText(copy.second).assertExists()
-            rule.onAllNodesWithText("重试").assertCountEquals(0)
+            // M33: 重试 on the unavailable and unexpected-error states, not on not-found.
+            if (failure == DetailFailure.NOT_FOUND) {
+                rule.onAllNodesWithText("重试").assertCountEquals(0)
+            } else {
+                rule.onNodeWithText("重试").performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+            }
             rule.onNodeWithContentDescription("返回").performClick()
         }
         assertEquals(3, backs)
+        assertEquals(2, retries)
     }
 
     @Test
@@ -461,6 +469,94 @@ class DetailScreenTest {
         rule.waitUntil(WAIT_MS) { rule.onAllNodesWithText("未找到这项资料").fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodesWithText("完整详情").assertCountEquals(0)
         assertEquals(listOf("catalog-complete"), sources.forgotten)
+    }
+
+    @Test
+    fun retryReadsTheDetailAgainOnlyWhenTapped() {
+        val sources = FakeDetailSources().apply {
+            answers += DetailAnswer.Failure(ReadingFailure.UNAVAILABLE, 503)
+            answers += DetailAnswer.Value(completeDetail())
+        }
+        shellWith(sources)
+        dispatch(ShellAction.OpenDetail("catalog-complete"))
+        rule.waitUntil(WAIT_MS) { rule.onAllNodesWithText("暂时无法加载资料").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, sources.reads.size)
+        rule.onNodeWithText("重试").performClick()
+        rule.waitUntil(WAIT_MS) { rule.onAllNodesWithText("暂时无法加载资料").fetchSemanticsNodes().isEmpty() }
+        rule.waitForIdle()
+        assertEquals(2, sources.reads.size)
+        rule.onAllNodesWithText("重试").assertCountEquals(0)
+    }
+
+    // The Viewer over the Detail (M06, M25), through the shell.
+
+    private fun viewerActions(): Map<String, () -> Boolean> {
+        val node = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).fetchSemanticsNode()
+        return node.config[SemanticsActions.CustomActions].associate { it.label to it.action }
+    }
+
+    private fun viewerAction(label: String) {
+        val action = viewerActions().getValue(label)
+        rule.runOnUiThread { action() }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun theViewerPagesTheDetailImagesAndBackReturnsTheCarouselToTheViewersImage() {
+        val media = (1..3).map { detailMedia("media-$it") }
+        val sources = FakeDetailSources(layout = FeedLayout.DOUBLE).apply { answers += DetailAnswer.Value(completeDetail(media = media)) }
+        shellWith(sources)
+        dispatch(ShellAction.OpenDetail("catalog-complete"))
+        rule.onNodeWithContentDescription("查看图像：合成图像media-1").performClick()
+        rule.waitForIdle()
+        val viewer = { id: String -> ShellLayer.Viewer(ViewerOwner.Detail("catalog-complete"), id) }
+        assertEquals(listOf(ShellLayer.Detail("catalog-complete"), viewer("media-1")), shell.layers)
+        rule.onNode(pane("图像查看")).assertExists()
+        rule.onNodeWithText("1 / 3").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("第 1 张图像：合成图像media-1")))
+        assertEquals(setOf("下一张图像"), viewerActions().keys)
+
+        // Paging keeps one Viewer layer and moves its image.
+        viewerAction("下一张图像")
+        viewerAction("下一张图像")
+        assertEquals(listOf(ShellLayer.Detail("catalog-complete"), viewer("media-3")), shell.layers)
+        viewerAction("上一张图像")
+        assertEquals(viewer("media-2"), shell.layers.last())
+
+        pressBack()
+        assertEquals(listOf<ShellLayer>(ShellLayer.Detail("catalog-complete")), shell.layers)
+        rule.onNode(pane("资料详情")).assertExists()
+        rule.onNodeWithContentDescription("第 2 张图像：合成图像media-2")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        rule.onNodeWithText("2 / 3").assertExists()
+        assertEquals(1, sources.reads.size)
+    }
+
+    @Test
+    fun aTapClosesTheViewerOnTheSameCalligraphyImage() {
+        val media = (1..3).map { detailMedia("media-$it") }
+        val sources = FakeDetailSources(layout = FeedLayout.SINGLE).apply { answers += DetailAnswer.Value(completeDetail(media = media)) }
+        shellWith(sources)
+        dispatch(ShellAction.OpenDetail("catalog-complete"))
+        rule.onNodeWithContentDescription("查看图像：合成图像media-1").performClick()
+        rule.waitForIdle()
+        viewerAction("下一张图像")
+        assertEquals(ShellLayer.Viewer(ViewerOwner.Detail("catalog-complete"), "media-2"), shell.layers.last())
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).performTouchInput { down(center); up() }
+        rule.waitForIdle()
+        assertEquals(listOf<ShellLayer>(ShellLayer.Detail("catalog-complete")), shell.layers)
+        rule.onNodeWithContentDescription("第 2 张图像：合成图像media-2")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+    }
+
+    @Test
+    fun aViewerRestoredOverAMissingImageCloses() {
+        val sources = FakeDetailSources().apply { answers += DetailAnswer.Value(completeDetail()) }
+        shellWith(
+            sources,
+            ShellState(layers = listOf(ShellLayer.Detail("catalog-complete"), ShellLayer.Viewer(ViewerOwner.Detail("catalog-complete"), "media-gone"))),
+        )
+        rule.waitUntil(WAIT_MS) { shell.layers.size == 1 }
+        assertEquals(listOf<ShellLayer>(ShellLayer.Detail("catalog-complete")), shell.layers)
     }
 
     private companion object {
