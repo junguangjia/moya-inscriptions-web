@@ -15,7 +15,9 @@
     "packages/ui/src/assets/icons/inscriptions.svg": "671209be8eeb555d45c39c202a0bc11b6104ee8a315211e0262e8b9fc7cc2b86",
     "packages/ui/src/assets/icons/calligraphy.svg": "f6183bf0ac78d8d6544de1e5d627f93f7c08f2bb97bf3bf8bc8f3da30ea2acba",
     "packages/ui/src/assets/icons/news.svg": "1cc60687044d3ec3ee689f98bbaf5ec3b26e504a49bd40bf65bddf5b3294e8b7",
-    "packages/ui/src/assets/icons/academic-cap.svg": "92eee5a0b063991069b2f50412d1b603ad89b4e022ac0382d4bbe3a9969482e3"
+    "packages/ui/src/assets/icons/academic-cap.svg": "92eee5a0b063991069b2f50412d1b603ad89b4e022ac0382d4bbe3a9969482e3",
+    "packages/ui/src/assets/icons/image.svg": "1fbedc6c2c6fa9a308f644bff7a0a9c032f0c2d779f3137155221ca112018f61",
+    "packages/ui/src/assets/icons/error.svg": "6663e5d2bb5926dd697dfcedfb415ef4ac20c262c12318fc1ab963675be5da19"
   },
   "tiles": {
     "apps/android/ArtVenn/design-system/src/main/res/drawable-mdpi/artvenn_paper_light_tile.png": {

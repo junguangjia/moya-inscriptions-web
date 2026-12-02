@@ -19,6 +19,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.artvenn.app.catalog.LocalListSources
 import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.links.ShellLinks
@@ -105,7 +106,10 @@ class MainActivity : ComponentActivity() {
             SyncNightMode(appearance)
             ArtVennTheme(appearance) {
                 ArtVennWindowEffect(appearance)
-                CompositionLocalProvider(LocalImagePipeline provides graph.imagePipelineHandle) {
+                CompositionLocalProvider(
+                    LocalImagePipeline provides graph.imagePipelineHandle,
+                    LocalListSources provides graph.listSourcesHandle,
+                ) {
                     ShellRoute(shell)
                 }
             }

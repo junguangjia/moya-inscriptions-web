@@ -52,6 +52,52 @@
     <string name="media_missing_label">暂无公开图像：%1$s</string>
     <string name="media_failed_label">图像无法加载：%1$s</string>
 
+    <!-- Two-column cards. apps/web/features/authors/content-card.tsx (未命名作品, a label only) and
+         apps/web/features/home/catalog-card.tsx (`打开${title}`, the full-card button; the kind labels
+         and the " · " metadata join); apps/web/features/home/card-media-parts.tsx (LIVE badge text
+         and its aria-label 实况照片). -->
+    <string name="card_open">打开%1$s</string>
+    <string name="card_untitled_work">未命名作品</string>
+    <string name="catalog_kind_calligraphy">书帖</string>
+    <string name="catalog_kind_inscription">碑刻</string>
+    <string name="catalog_card_metadata">%1$s · %2$s</string>
+    <string name="card_live_badge">LIVE</string>
+    <string name="card_live_label">实况照片</string>
+
+    <!-- 碑刻 list. apps/web/features/authors/discovery-feed.tsx (list label, empty state, 重试,
+         the refusal retry label, 加载更多); apps/web/lib/public-api/author-community-client.ts
+         (the error lines: 404, 409 fallback, and the generic line of 403 and other failures). -->
+    <string name="inscriptions_list_label">碑刻筛选结果</string>
+    <string name="inscriptions_empty">没有符合条件的内容</string>
+    <string name="inscriptions_failed">暂时无法完成，请重试</string>
+    <string name="inscriptions_not_found">内容不可用或此列表未公开</string>
+    <string name="inscriptions_conflict">状态已变化，请检查后重试</string>
+    <string name="retry">重试</string>
+    <string name="inscriptions_restart">重新加载内容（顺序将更新）</string>
+    <string name="inscriptions_load_more">加载更多</string>
+
+    <!-- 书帖 paging control. apps/web/features/catalog-paging/catalog-paging-control.tsx
+         (正在加载… is the shared `loading` string above). -->
+    <string name="paging_continue">继续加载</string>
+    <string name="paging_failed">加载失败，重新加载</string>
+
+    <!-- 书帖 categories and states. apps/web/features/calligraphy/calligraphy-category-screen.tsx
+         (tablist label, category labels, CategoryMessage headings, texts and marks). -->
+    <string name="calligraphy_tabs_label">书帖分类</string>
+    <string name="calligraphy_category_all">全部</string>
+    <string name="calligraphy_category_ink">墨迹</string>
+    <string name="calligraphy_category_rubbing">拓本</string>
+    <string name="calligraphy_unclassified_title">%1$s分类数据尚未接入</string>
+    <string name="calligraphy_unclassified_text">当前公开目录尚未提供规范分类。</string>
+    <string name="calligraphy_empty_title">暂无公开书帖</string>
+    <string name="calligraphy_empty_text">当前没有可展示的公开书帖。</string>
+    <string name="catalog_unavailable_title">档案服务暂时不可用</string>
+    <string name="catalog_unavailable_text">请稍后再试。</string>
+    <string name="catalog_error_title">无法加载公开档案</string>
+    <string name="catalog_error_text">发生了未预期的错误。</string>
+    <string name="calligraphy_mark_notice">!</string>
+    <string name="calligraphy_mark_empty">空</string>
+
     <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
     <string name="interim_title">尚未开放</string>
     <string name="interim_text">这部分内容将在后续版本中提供。</string>

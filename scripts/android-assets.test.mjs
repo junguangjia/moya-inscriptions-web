@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  ICONS,
   OUTPUTS,
   SOURCES,
   decodePng,
@@ -121,6 +122,18 @@ test("icons keep the Web path data and split only the timeline glyph", () => {
       [true, 0],
       [false, 1.7],
     ],
+  );
+  // The missing and failed media boxes draw the Web's image and error icons.
+  assert.ok(ICONS.includes("image") && ICONS.includes("error"));
+  const image = readIcon("image", read(`${SOURCES.icons}/image.svg`));
+  assert.equal(image.length, 1);
+  assert.equal(image[0].strokeWidth, 1.6);
+  assert.equal(image[0].join, "round");
+  const error = readIcon("error", read(`${SOURCES.icons}/error.svg`));
+  assert.equal(error.length, 1);
+  assert.deepEqual(
+    [error[0].strokeWidth, error[0].cap, error[0].join],
+    [1.7, "round", "round"],
   );
 });
 

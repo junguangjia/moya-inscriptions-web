@@ -83,4 +83,16 @@ internal object GeneratedArtVennIcons {
         listOf(
             GeneratedIconPart("M2 9l10-5 10 5-10 5-10-5Zm4 2v6c3.5 3 8.5 3 12 0v-6M22 9v7m0 0-1 3h2l-1-3", filled = false, strokeWidth = 1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
+
+    /** packages/ui/src/assets/icons/image.svg */
+    val image: List<GeneratedIconPart> =
+        listOf(
+            GeneratedIconPart("M4 5h16v14H4V5Zm2.5 11 3.8-4 2.6 2.7 2-2 2.6 3.3M8.5 9a1.3 1.3 0 1 0 0-2.6A1.3 1.3 0 0 0 8.5 9Z", filled = false, strokeWidth = 1.6f, cap = StrokeCap.Butt, join = StrokeJoin.Round),
+        )
+
+    /** packages/ui/src/assets/icons/error.svg */
+    val error: List<GeneratedIconPart> =
+        listOf(
+            GeneratedIconPart("M12 3.5 21 20H3L12 3.5Zm0 5v6M12 17.4v.1", filled = false, strokeWidth = 1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 }

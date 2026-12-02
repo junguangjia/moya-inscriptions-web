@@ -1,0 +1,97 @@
+package com.artvenn.app.data
+
+import com.artvenn.model.CatalogKind
+import com.artvenn.model.CatalogPage
+import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.DiscoveryPage
+import com.artvenn.network.PublicApiClient
+import com.artvenn.network.PublicApiFailure
+import com.artvenn.network.ReadFailure
+import com.artvenn.network.classifyReadFailure
+import com.artvenn.reading.CatalogListApi
+import com.artvenn.reading.ContentCardReader
+import com.artvenn.reading.ReadingFailure
+import com.artvenn.reading.ReadingRequestException
+import com.artvenn.reading.ScopedDiscoverApi
+import com.artvenn.reading.ScopedDiscoverQuery
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * A Public API read for the reading logic: it runs on [io] (the response is read and decoded
+ * there, never on the main thread) and turns every failure into a [ReadingRequestException]
+ * carrying the network layer's classification (`classifyReadFailure`) and, when the Backend
+ * answered, its status. Cancellation passes through. Messages name only the classification.
+ */
+suspend fun <T> PublicApiAccess.reading(io: CoroutineDispatcher, block: suspend (PublicApiClient) -> T): T =
+    withContext(io) {
+        try {
+            read(block)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            throw ReadingRequestException(classifyReadFailure(error).reading, (error as? PublicApiFailure)?.status)
+        }
+    }
+
+private val ReadFailure.reading: ReadingFailure
+    get() = when (this) {
+        ReadFailure.NOT_FOUND -> ReadingFailure.NOT_FOUND
+        ReadFailure.UNAVAILABLE -> ReadingFailure.UNAVAILABLE
+        ReadFailure.CONFLICT -> ReadingFailure.CONFLICT
+        ReadFailure.INVALID_RESPONSE -> ReadingFailure.INVALID_RESPONSE
+        ReadFailure.NETWORK -> ReadingFailure.NETWORK
+        ReadFailure.UNEXPECTED -> ReadingFailure.UNEXPECTED
+    }
+
+/**
+ * The reads and first-page snapshots of 碑刻 and 书帖 (M18, M19, M28): the scoped Discover read,
+ * the card re-read of M17 and the Catalog list on the Public API, and the last successful
+ * first page of each list in the reader's snapshot store.
+ */
+interface ListSources {
+    val discover: ScopedDiscoverApi
+    val cards: ContentCardReader
+    val catalog: CatalogListApi
+
+    suspend fun storedInscriptions(): DiscoveryPage?
+
+    suspend fun storeInscriptions(page: DiscoveryPage)
+
+    suspend fun storedCalligraphy(): CatalogPage?
+
+    suspend fun storeCalligraphy(page: CatalogPage)
+}
+
+/** [ListSources] on the app's Public API access and snapshot store. */
+class PublicListSources(
+    private val api: PublicApiAccess,
+    private val snapshots: () -> ReaderSnapshotStore,
+    private val io: CoroutineDispatcher,
+) : ListSources {
+    override val discover = ScopedDiscoverApi { query: ScopedDiscoverQuery ->
+        api.reading(io) { it.discover(query.kind, query.pageSize, query.sequence, query.after) }
+    }
+
+    override val cards = ContentCardReader { target: ContentTarget ->
+        api.reading<ContentCard>(io) { it.contentCard(target.type, target.id) }
+    }
+
+    override val catalog = CatalogListApi { kind: CatalogKind, page: Long, pageSize: Int ->
+        api.reading(io) { it.catalog(kind, page, pageSize) }
+    }
+
+    override suspend fun storedInscriptions(): DiscoveryPage? = snapshots().readInscriptionsFirstPage()
+
+    override suspend fun storeInscriptions(page: DiscoveryPage) {
+        snapshots().writeInscriptionsFirstPage(page)
+    }
+
+    override suspend fun storedCalligraphy(): CatalogPage? = snapshots().readCalligraphyFirstPage()
+
+    override suspend fun storeCalligraphy(page: CatalogPage) {
+        snapshots().writeCalligraphyFirstPage(page)
+    }
+}

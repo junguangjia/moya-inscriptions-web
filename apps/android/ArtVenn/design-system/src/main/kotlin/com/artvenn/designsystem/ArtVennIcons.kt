@@ -33,6 +33,12 @@ public object ArtVennIcons {
     public val Calligraphy: ImageVector by lazy { vector("calligraphy", GeneratedArtVennIcons.calligraphy) }
     public val News: ImageVector by lazy { vector("news", GeneratedArtVennIcons.news) }
     public val AcademicCap: ImageVector by lazy { vector("academic-cap", GeneratedArtVennIcons.academicCap) }
+
+    /** The missing-media mark (apps/web/features/home/card-media-parts.tsx MediaFallback). */
+    public val Image: ImageVector by lazy { vector("image", GeneratedArtVennIcons.image) }
+
+    /** The failed-media mark (apps/web/features/home/card-media-parts.tsx MediaFallback). */
+    public val Error: ImageVector by lazy { vector("error", GeneratedArtVennIcons.error) }
 }
 
 // The mask paint; Icon(tint = ...) replaces it with the token color.

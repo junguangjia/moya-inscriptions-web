@@ -27,7 +27,8 @@ export const SOURCES = {
   icons: "packages/ui/src/assets/icons",
 };
 
-// The icons the native shell draws (bottom bar, top tabs, header buttons).
+// The icons the native shell draws (bottom bar, top tabs, header buttons, the
+// missing and failed media boxes).
 export const ICONS = [
   "home",
   "discussion",
@@ -39,6 +40,8 @@ export const ICONS = [
   "calligraphy",
   "news",
   "academic-cap",
+  "image",
+  "error",
 ];
 // Icons whose absolute subpaths become separate parts (the timeline glyph
 // draws axis and branches one by one, as brand.tsx splits them).

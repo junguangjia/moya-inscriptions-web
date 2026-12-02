@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,10 +29,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.artvenn.app.R
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.MediaSlotSurface
 import com.artvenn.designsystem.parsePlaceholderColor
 
@@ -65,6 +69,8 @@ private var SemanticsPropertyReceiver.imageSlotState by ImageSlotStateKey
  * a covering image; a contained image shows [surface], never tinted, as on the Web), then the
  * image. With no media it shows 暂无公开图像; on a failed load or an unusable source, 图像无法加载.
  * [label] is the alt text or title, used for the image and in the fallback's accessible name.
+ * [wholeOnSurface] draws a contained image on background-surface instead of [surface]: a card
+ * cover kept whole by its author's framing (`.feedMedia[data-fit="contain"]`).
  */
 @Composable
 fun ArtVennImage(
@@ -74,6 +80,7 @@ fun ArtVennImage(
     label: String,
     modifier: Modifier = Modifier,
     surface: MediaSlotSurface = MediaSlotSurface.CARD,
+    wholeOnSurface: Boolean = false,
     onStateChange: ((ImageSlotState) -> Unit)? = null,
 ) {
     if (media == null) {
@@ -92,11 +99,12 @@ fun ArtVennImage(
         return
     }
     val colors = ArtVennDesign.colors
-    val base = when (surface) {
-        MediaSlotSurface.CARD -> colors.getValue("background-muted")
-        MediaSlotSurface.STAGE -> colors.getValue("background-page")
-    }
     val covers = framing is ImageFraming.Cover
+    val base = when {
+        wholeOnSurface && !covers -> colors.getValue("background-surface")
+        surface == MediaSlotSurface.CARD -> colors.getValue("background-muted")
+        else -> colors.getValue("background-page")
+    }
     val fill = parsePlaceholderColor(media.placeholderColor)?.takeIf { covers } ?: base
     val current = state
     Box(
@@ -136,8 +144,8 @@ fun ArtVennImage(
  * The truthful missing or failed image box (apps/web/features/home/card-media-parts.tsx
  * MediaFallback): background-muted, centred caption text in text-secondary (error when failed),
  * gap --yoyi-space-3, padding --yoyi-space-4; an image role whose accessible name is
- * `暂无公开图像：label` or `图像无法加载：label`. The Web's 28 dp image and error icons are not
- * yet generated in the design system, so only the text shows.
+ * `暂无公开图像：label` or `图像无法加载：label`. The Web's 28 px `image` (missing) or `error`
+ * (failed) icon sits above the text in the same color (`.mediaFallback .yoyi-icon`).
  */
 @Composable
 fun MediaFallback(state: ImageSlotState, label: String, modifier: Modifier = Modifier) {
@@ -157,11 +165,21 @@ fun MediaFallback(state: ImageSlotState, label: String, modifier: Modifier = Mod
         verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3), Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val tint = colors.getValue(if (failed) "error" else "text-secondary")
+        Icon(
+            imageVector = if (failed) ArtVennIcons.Error else ArtVennIcons.Image,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(FallbackIconSize),
+        )
         Text(
             text = stringResource(if (failed) R.string.media_failed else R.string.media_missing),
-            color = colors.getValue(if (failed) "error" else "text-secondary"),
+            color = tint,
             style = ArtVennDesign.type("caption"),
             textAlign = TextAlign.Center,
         )
     }
 }
+
+// home-screen.module.css `.mediaFallback .yoyi-icon`: 28 px.
+private val FallbackIconSize = 28.dp

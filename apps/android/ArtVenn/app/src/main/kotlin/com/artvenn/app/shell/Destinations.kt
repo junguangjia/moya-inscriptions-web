@@ -119,6 +119,8 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
     val pager = rememberPagerState(initialPage = state.homeFeed.ordinal) { feeds.size }
     FollowSelection(pager, state.homeFeed.ordinal) { context.onAction(ShellAction.SelectHomeFeed(feeds[it])) }
     val padding = panelPadding()
+    val onAction by rememberUpdatedState(context.onAction)
+    val openDetail: (String) -> Unit = remember { { catalogId -> onAction(ShellAction.OpenDetail(catalogId)) } }
     Column(modifier.fillMaxSize()) {
         DestinationHeader(
             start = { SearchAction(context) },
@@ -145,8 +147,8 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
                 when (feed) {
                     HomeFeed.DISCOVER -> DiscoverPanel(active, padding)
                     HomeFeed.TIMELINE -> InterimPanel(padding)
-                    HomeFeed.INSCRIPTIONS -> InscriptionsPanel(active, padding)
-                    HomeFeed.CALLIGRAPHY -> CalligraphyPanel(active, padding)
+                    HomeFeed.INSCRIPTIONS -> InscriptionsPanel(active, padding, openDetail)
+                    HomeFeed.CALLIGRAPHY -> CalligraphyPanel(active, padding, openDetail)
                 }
             } else {
                 Box(Modifier.fillMaxSize())
