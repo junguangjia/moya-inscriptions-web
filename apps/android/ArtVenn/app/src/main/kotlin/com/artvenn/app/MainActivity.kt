@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
@@ -18,7 +19,8 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.artvenn.app.data.DevicePreferenceStore
+import com.artvenn.app.graph.AppGraph
+import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.links.ShellLinks
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellRoute
@@ -30,15 +32,18 @@ import com.artvenn.designsystem.ArtVennWindowEffect
 import com.artvenn.reading.DevicePreferences
 import com.artvenn.reading.ThemePreference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The single activity (M01). The system splash shows the brand mark and stays only until
- * the stored preferences are read off the main thread (bounded by [FIRST_FRAME_TIMEOUT_MS]);
- * the theme and the opaque paper window background then apply before the first frame.
+ * The single activity (M01). The system splash shows the brand mark and stays only until the
+ * first-frame data is ready, all read off the main thread and bounded together by
+ * [FIRST_FRAME_TIMEOUT_MS]: the stored preferences, the stored 发现 cards (exposed to the feed
+ * through [com.artvenn.app.graph.AppGraph.discoverSnapshot]) and a saved shell to restore. The
+ * theme and the opaque paper window background then apply before the first frame.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var shell: ShellViewModel
@@ -58,17 +63,25 @@ class MainActivity : ComponentActivity() {
         val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (savedInstanceState == null && !fromHistory) route(intent)
 
-        val store = (application as ArtVennApplication).graph.preferenceStore
+        val graph = (application as ArtVennApplication).graph
+        val store = graph.preferenceStore
         val known = store.latest
-        if (known != null) {
-            show(store, known)
+        if (known != null && shell.isRestored) {
+            show(graph, known)
             return
         }
         var ready = false
         splash.setKeepOnScreenCondition { !ready }
         lifecycleScope.launch {
-            val first = withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) { store.preferences.first() } ?: DevicePreferences()
-            show(store, first)
+            var first: DevicePreferences? = null
+            withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) {
+                val snapshot = async { graph.discoverSnapshot.await() }
+                val restored = async { shell.awaitRestored() }
+                first = store.preferences.first()
+                snapshot.await()
+                restored.await()
+            }
+            show(graph, first ?: store.latest ?: DevicePreferences())
             ready = true
         }
     }
@@ -84,21 +97,23 @@ class MainActivity : ComponentActivity() {
         shell.dispatch(ShellAction.ApplyLink(destination))
     }
 
-    private fun show(store: DevicePreferenceStore, first: DevicePreferences) {
+    private fun show(graph: AppGraph, first: DevicePreferences) {
         ArtVennWindowAppearance.apply(window, first.theme.appearance)
         setContent {
-            val preferences by store.preferences.collectAsStateWithLifecycle(initialValue = first)
+            val preferences by graph.preferenceStore.preferences.collectAsStateWithLifecycle(initialValue = first)
             val appearance = preferences.theme.appearance
             SyncNightMode(appearance)
             ArtVennTheme(appearance) {
                 ArtVennWindowEffect(appearance)
-                ShellRoute(shell)
+                CompositionLocalProvider(LocalImagePipeline provides graph.imagePipelineHandle) {
+                    ShellRoute(shell)
+                }
             }
         }
     }
 
     private companion object {
-        /** The longest the splash waits for the stored preferences before the defaults show. */
+        /** The longest the splash waits for the first-frame data before the defaults show. */
         const val FIRST_FRAME_TIMEOUT_MS = 400L
 
         val ShellFactory = viewModelFactory {

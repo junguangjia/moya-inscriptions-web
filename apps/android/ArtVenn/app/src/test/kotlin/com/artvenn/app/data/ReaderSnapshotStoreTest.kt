@@ -1,0 +1,209 @@
+package com.artvenn.app.data
+
+import com.artvenn.model.CardMedia
+import com.artvenn.model.CatalogDetail
+import com.artvenn.model.CatalogKind
+import com.artvenn.model.CatalogPage
+import com.artvenn.model.CatalogSummary
+import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentKind
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
+import com.artvenn.model.DiscoveryPage
+import com.artvenn.model.FeedFit
+import com.artvenn.model.FeedFrame
+import com.artvenn.model.RankingVersion
+import com.artvenn.reading.DiscoverEntry
+import com.artvenn.reading.DiscoverSnapshot
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Content snapshots (M28): round trip, atomic replacement, corrupt-file discard, LRU bounds, clear. */
+class ReaderSnapshotStoreTest {
+    private val files: File = Files.createTempDirectory("artvenn-files").toFile()
+    private val root = ReaderSnapshotStore.directory(files, "guest")
+    private val store = ReaderSnapshotStore({ root }, Dispatchers.Unconfined)
+
+    @After
+    fun cleanUp() {
+        root.setWritable(true)
+        files.deleteRecursively()
+    }
+
+    private fun card(n: Int, type: ContentTargetType = ContentTargetType.CATALOG) = ContentCard(
+        target = ContentTarget(type, "card-$n"),
+        title = "碑$n",
+        aliases = listOf("别名$n"),
+        authorId = null,
+        firstPublishedAt = null,
+        kind = if (n % 2 == 0) ContentKind.INSCRIPTION else ContentKind.UNKNOWN,
+        media = CardMedia(
+            id = "media-$n",
+            src = "https://media.example.invalid/$n.webp?sig=synthetic",
+            width = 1200,
+            height = 1600,
+            placeholderColor = "#2f2a26",
+            feed = FeedFrame(FeedFit.COVER, 0.25),
+        ),
+        province = "陕西省",
+    )
+
+    private fun snapshot(count: Int) = DiscoverSnapshot(
+        queue = "queue-1",
+        entries = (1..count).map { DiscoverEntry(card(it, if (it == 3) ContentTargetType.UNKNOWN else ContentTargetType.CATALOG), it.toLong(), RankingVersion.UNKNOWN) },
+    )
+
+    private fun detail(id: String, description: String? = "简介") = CatalogDetail(
+        id = id,
+        kind = CatalogKind.INSCRIPTION,
+        title = "石门颂",
+        aliases = emptyList(),
+        media = emptyList(),
+        sourceCitations = emptyList(),
+        description = description,
+    )
+
+    private val calligraphy = CatalogPage(
+        items = listOf(CatalogSummary("c-1", CatalogKind.CALLIGRAPHY, "兰亭序", listOf("禊帖"), periodLabel = "东晋")),
+        total = 1,
+        page = 1,
+        pageSize = 24,
+        totalPages = 1,
+    )
+
+    private val inscriptions = DiscoveryPage(items = listOf(card(1), card(2)), hasMore = true, nextAfter = 2, sequence = "sequence-1")
+
+    @Test
+    fun everySnapshotRoundTrips() = runTest {
+        assertNull(store.readDiscover())
+        assertTrue(store.writeDiscover(snapshot(5)))
+        assertEquals(snapshot(5), store.readDiscover())
+        assertTrue(store.writeInscriptionsFirstPage(inscriptions))
+        assertEquals(inscriptions, store.readInscriptionsFirstPage())
+        assertTrue(store.writeCalligraphyFirstPage(calligraphy))
+        assertEquals(calligraphy, store.readCalligraphyFirstPage())
+        assertTrue(store.writeDetail(detail("catalog/one two")))
+        assertEquals(detail("catalog/one two"), store.readDetail("catalog/one two"))
+        assertNull(store.readDetail("catalog-other"))
+        assertTrue(store.writeDiscover(null))
+        assertNull(store.readDiscover())
+    }
+
+    @Test
+    fun aWriteReplacesTheFileAtomicallyAndLeavesNoTemporaryFile() = runTest {
+        store.writeDiscover(snapshot(2))
+        store.writeDiscover(snapshot(4))
+        assertEquals(snapshot(4), store.readDiscover())
+        assertEquals(listOf(ReaderSnapshotStore.DISCOVER_FILE), root.list()!!.toList())
+
+        // A write the device refuses never leaves a partial file: the old snapshot stays whole.
+        root.setWritable(false)
+        assertFalse(store.writeDiscover(snapshot(6)))
+        root.setWritable(true)
+        assertEquals(snapshot(4), store.readDiscover())
+        assertEquals(listOf(ReaderSnapshotStore.DISCOVER_FILE), root.list()!!.toList())
+    }
+
+    @Test
+    fun aCorruptSnapshotIsDiscardedSilently() = runTest {
+        store.writeDiscover(snapshot(2))
+        val file = File(root, ReaderSnapshotStore.DISCOVER_FILE)
+        for (garbage in listOf("{not json", "", "[]", """{"queue":1,"entries":[]}""", file.readText().dropLast(5))) {
+            file.writeText(garbage)
+            assertNull(garbage, store.readDiscover())
+            assertFalse(garbage, file.exists())
+        }
+        store.writeCalligraphyFirstPage(calligraphy)
+        File(root, ReaderSnapshotStore.CALLIGRAPHY_FILE).writeText("""{"items":"no"}""")
+        assertNull(store.readCalligraphyFirstPage())
+
+        store.writeDetail(detail("d-1"))
+        File(root, ReaderSnapshotStore.DETAILS_DIRECTORY).listFiles()!!.single().writeText("\u0000")
+        assertNull(store.readDetail("d-1"))
+        assertTrue(File(root, ReaderSnapshotStore.DETAILS_DIRECTORY).listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun theDetailsKeepTheMostRecentlyUsedWithinTheirBounds() = runTest {
+        val max = ReaderSnapshotStore.MAX_DETAILS
+        for (n in 1..max) store.writeDetail(detail("d-$n"))
+        // Reading d-1 makes it the most recently used, so d-2 is the first out.
+        assertEquals(detail("d-1"), store.readDetail("d-1"))
+        store.writeDetail(detail("d-${max + 1}"))
+        assertEquals(max, File(root, ReaderSnapshotStore.DETAILS_DIRECTORY).list()!!.size)
+        assertNull(store.readDetail("d-2"))
+        assertEquals(detail("d-1"), store.readDetail("d-1"))
+        assertEquals(detail("d-${max + 1}"), store.readDetail("d-${max + 1}"))
+
+        // A new store (a new process) finds the same files and keeps the bound.
+        val again = ReaderSnapshotStore({ root }, Dispatchers.Unconfined)
+        again.writeDetail(detail("d-${max + 2}"))
+        assertEquals(max, File(root, ReaderSnapshotStore.DETAILS_DIRECTORY).list()!!.size)
+    }
+
+    @Test
+    fun theDetailsKeepTheirByteBound() = runTest {
+        val large = "碑".repeat(100_000) // about 300 KB of UTF-8
+        repeat(30) { store.writeDetail(detail("big-$it", large)) }
+        val sizes = File(root, ReaderSnapshotStore.DETAILS_DIRECTORY).listFiles()!!.map { it.length() }
+        assertTrue(sizes.sum() <= ReaderSnapshotStore.MAX_DETAILS_TOTAL_BYTES)
+        assertEquals(detail("big-29", large), store.readDetail("big-29"))
+        assertNull(store.readDetail("big-0"))
+        // A single Detail above its own bound is not stored.
+        assertFalse(store.writeDetail(detail("huge", "碑".repeat(200_000))))
+        assertNull(store.readDetail("huge"))
+    }
+
+    @Test
+    fun theDiscoverSnapshotKeepsItsEntryBound() = runTest {
+        store.writeDiscover(snapshot(ReaderSnapshotStore.MAX_DISCOVER_ENTRIES + 10))
+        val stored = store.readDiscover()!!
+        assertEquals(ReaderSnapshotStore.MAX_DISCOVER_ENTRIES, stored.entries.size)
+        assertEquals(1L, stored.entries.first().ordinal)
+    }
+
+    @Test
+    fun clearRemovesEverySnapshotOfTheIdentity() = runTest {
+        store.writeDiscover(snapshot(2))
+        store.writeCalligraphyFirstPage(calligraphy)
+        store.writeDetail(detail("d-1"))
+        assertTrue(store.clear())
+        assertFalse(root.exists())
+        assertNull(store.readDiscover())
+        assertNull(store.readDetail("d-1"))
+        // The store keeps working after a clear.
+        store.writeDetail(detail("d-2"))
+        assertEquals(detail("d-2"), store.readDetail("d-2"))
+    }
+
+    @Test
+    fun theClearOperationRemovesAnotherIdentitysContentAndImages() = runTest {
+        val cache = Files.createTempDirectory("artvenn-cache").toFile()
+        try {
+            val other = ReaderSnapshotStore.directory(files, "reader-2")
+            File(other, "discover.v1.json").apply { parentFile!!.mkdirs(); writeText("{}") }
+            File(cache, "images/reader-2/journal").apply { parentFile!!.mkdirs(); writeText("x") }
+            File(cache, "images/guest/journal").apply { parentFile!!.mkdirs(); writeText("x") }
+            val caches = ReaderCaches({ files }, { cache }, { null }, { null }, Dispatchers.Unconfined)
+            assertTrue(caches.clear("reader-2"))
+            assertFalse(other.exists())
+            assertFalse(File(cache, "images/reader-2").exists())
+            assertTrue(File(cache, "images/guest/journal").exists())
+            try {
+                caches.clear("../guest")
+                throw AssertionError("a path is not an identity")
+            } catch (_: IllegalArgumentException) {
+            }
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
+}

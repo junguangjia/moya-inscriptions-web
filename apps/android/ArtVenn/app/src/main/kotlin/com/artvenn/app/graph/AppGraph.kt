@@ -1,31 +1,100 @@
 package com.artvenn.app.graph
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
+import coil3.decode.Decoder
+import com.artvenn.app.data.DataStoreDiscoverProgressStore
 import com.artvenn.app.data.DevicePreferenceStore
+import com.artvenn.app.data.PublicApiAccess
+import com.artvenn.app.data.ReaderCaches
+import com.artvenn.app.data.ReaderSnapshotStore
+import com.artvenn.app.media.ImagePipeline
+import com.artvenn.reading.DiscoverProgressStore
+import com.artvenn.reading.DiscoverSnapshot
+import com.artvenn.reading.ReaderIdentity
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 
 /**
- * The app's dependencies, each created on first use (P5): nothing here runs at process
- * start. Later slices add, each `by lazy`: the one OkHttp client behind the Public API and
- * image Ktor clients, the repositories and the snapshot and queue progress stores, all
- * scoped to the reader identity (`guest` in A1).
+ * The app's dependencies, each created on first use (P5): nothing here runs at process start.
+ * Content and image caches are scoped to the reader identity, `guest` in A1. [network] is the
+ * production configuration unless a test supplies a request observer and a fake network;
+ * [imageDecoders] lets a JVM test decode without the platform's ImageDecoder.
  */
-class AppGraph(context: Context) {
+class AppGraph(
+    context: Context,
+    private val network: NetworkConfig = NetworkConfig(),
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val imageDecoders: List<Decoder.Factory> = emptyList(),
+) {
     private val appContext: Context = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + io)
 
-    val preferenceStore: DevicePreferenceStore by lazy {
-        DevicePreferenceStore(
-            dataStore = PreferenceDataStoreFactory.create(
-                scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-                // DataStore resolves the file on its own (IO) scope, never on the main thread.
-                produceFile = { appContext.preferencesDataStoreFile(PREFERENCES_FILE) },
-            ),
-            io = Dispatchers.IO,
+    val readerIdentity: String = ReaderIdentity.GUEST
+
+    /** The one DataStore Preferences file: preferences, interests and Discover queue progress. */
+    private val dataStore: DataStore<Preferences> by lazy {
+        PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(SupervisorJob() + io),
+            // DataStore resolves the file on its own (IO) scope, never on the main thread.
+            produceFile = { appContext.preferencesDataStoreFile(PREFERENCES_FILE) },
         )
+    }
+
+    val preferenceStore: DevicePreferenceStore by lazy { DevicePreferenceStore(dataStore, io) }
+
+    val discoverProgressStore: DiscoverProgressStore by lazy { DataStoreDiscoverProgressStore(dataStore, io) }
+
+    /** The single OkHttp client and the two Ktor clients on it. */
+    val networkStack: NetworkStack by lazy { NetworkStack(appContext, network) }
+
+    /** Public API reads; with no configured origin every read is unavailable. */
+    val publicApi: PublicApiAccess by lazy { PublicApiAccess { networkStack.publicApi } }
+
+    /** A handle the composition holds, so the image stack is built only when an image loads. */
+    val imagePipelineHandle: Lazy<ImagePipeline> = lazy {
+        ImagePipeline(
+            context = appContext,
+            readerIdentity = readerIdentity,
+            backendOrigin = network.origin,
+            allowCleartext = network.allowCleartext,
+            httpClient = { networkStack.imageHttp },
+            observation = networkStack.observation,
+            decoders = imageDecoders,
+        )
+    }
+    val imagePipeline: ImagePipeline by imagePipelineHandle
+
+    val snapshots: ReaderSnapshotStore by lazy {
+        ReaderSnapshotStore({ ReaderSnapshotStore.directory(appContext.filesDir, readerIdentity) }, io)
+    }
+
+    val readerCaches: ReaderCaches by lazy {
+        ReaderCaches(
+            filesDir = { appContext.filesDir },
+            cacheDir = { appContext.cacheDir },
+            openSnapshots = { identity -> snapshots.takeIf { identity == readerIdentity } },
+            openPipeline = { identity ->
+                if (identity == readerIdentity && imagePipelineHandle.isInitialized()) imagePipeline else null
+            },
+            io = io,
+        )
+    }
+
+    /**
+     * The stored 发现 cards, read once off the main thread. The cold start waits for it (within its
+     * bound) so the first frame can show cached cards; the 发现 feed restores from the same read.
+     */
+    val discoverSnapshot: Deferred<DiscoverSnapshot?> by lazy {
+        scope.async(start = CoroutineStart.LAZY) { snapshots.readDiscover() }
     }
 
     private companion object {

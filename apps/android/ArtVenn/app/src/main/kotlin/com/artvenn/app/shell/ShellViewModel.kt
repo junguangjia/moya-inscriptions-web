@@ -2,9 +2,15 @@ package com.artvenn.app.shell
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
@@ -33,13 +39,45 @@ object ShellStateCodec {
 /**
  * Owns the [ShellState]. Every change is written to the [SavedStateHandle] as one short
  * string, so rotation keeps the ViewModel and process death restores destination, tabs and
- * open layers with their identities.
+ * open layers with their identities. A saved string is decoded on [decode] (never on the main
+ * thread); until it is restored the state is the fresh shell, actions wait in order, and
+ * [awaitRestored] lets the first-frame work hold the splash for it.
  */
-class ShellViewModel(private val handle: SavedStateHandle) : ViewModel() {
-    private val mutableState = MutableStateFlow(ShellStateCodec.decode(handle.get<String>(KEY)))
+class ShellViewModel(
+    private val handle: SavedStateHandle,
+    decode: CoroutineDispatcher = Dispatchers.Default,
+) : ViewModel() {
+    private val mutableState = MutableStateFlow(ShellState())
     val state: StateFlow<ShellState> = mutableState.asStateFlow()
 
+    private val restored = CompletableDeferred<Unit>()
+    private val pending = mutableListOf<ShellAction>()
+
+    /** True once the saved shell (if any) is applied. */
+    val isRestored: Boolean get() = restored.isCompleted
+
+    init {
+        val saved = handle.get<String>(KEY)
+        if (saved.isNullOrEmpty()) {
+            restored.complete(Unit)
+        } else {
+            viewModelScope.launch {
+                mutableState.value = withContext(decode) { ShellStateCodec.decode(saved) }
+                restored.complete(Unit)
+                pending.toList().also { pending.clear() }.forEach(::dispatch)
+            }
+        }
+    }
+
+    suspend fun awaitRestored() {
+        restored.await()
+    }
+
     fun dispatch(action: ShellAction) {
+        if (!restored.isCompleted) {
+            pending += action
+            return
+        }
         val current = mutableState.value
         val next = ShellReducer.reduce(current, action)
         if (next == current) return

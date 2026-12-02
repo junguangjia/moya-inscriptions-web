@@ -4,11 +4,17 @@ import androidx.lifecycle.SavedStateHandle
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.HomeFeed
+import android.os.Looper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Process death: the shell state round-trips through the saved instance state (M06). */
@@ -70,9 +76,33 @@ class ShellRestorationTest {
 
         // A new process sees only the saved string.
         val saved = handle.get<String>(ShellViewModel.KEY)
-        val after = ShellViewModel(SavedStateHandle(mapOf(ShellViewModel.KEY to saved)))
+        val after = ShellViewModel(SavedStateHandle(mapOf(ShellViewModel.KEY to saved)), Dispatchers.Unconfined)
+        assertTrue(after.isRestored)
         assertEquals(rich, after.state.value)
         assertEquals(before.state.value.layers.map { it.identity }, after.state.value.layers.map { it.identity })
+    }
+
+    @Test
+    fun theSavedShellIsDecodedOffTheMainThreadAndQueuedActionsFollowIt() {
+        val saved = ShellStateCodec.encode(rich)
+        val decode = StandardTestDispatcher()
+        val model = ShellViewModel(SavedStateHandle(mapOf(ShellViewModel.KEY to saved)), decode)
+        // Until the decode runs, the shell is fresh and actions wait.
+        assertFalse(model.isRestored)
+        assertEquals(ShellState(), model.state.value)
+        model.dispatch(ShellAction.Back)
+        assertEquals(ShellState(), model.state.value)
+
+        decode.scheduler.advanceUntilIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(model.isRestored)
+        // The queued Back closed the restored Viewer.
+        assertEquals(rich.copy(layers = rich.layers.dropLast(1)), model.state.value)
+    }
+
+    @Test
+    fun aShellWithoutSavedStateIsRestoredAtOnce() {
+        assertTrue(ShellViewModel(SavedStateHandle(), StandardTestDispatcher()).isRestored)
     }
 
     @Test

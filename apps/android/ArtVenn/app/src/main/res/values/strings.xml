@@ -44,6 +44,14 @@
          apps/web/features/catalog-paging/catalog-paging-control.tsx. -->
     <string name="loading">正在加载…</string>
 
+    <!-- Media fallbacks. apps/web/features/home/card-media-parts.tsx (MediaFallback visible text);
+         accessible names from apps/web/features/authors/feed-post.tsx, feed-post-stage.tsx and
+         apps/web/features/home/catalog-card.tsx (`暂无公开图像：${label}`, `图像无法加载：${alt}`). -->
+    <string name="media_missing">暂无公开图像</string>
+    <string name="media_failed">图像无法加载</string>
+    <string name="media_missing_label">暂无公开图像：%1$s</string>
+    <string name="media_failed_label">图像无法加载：%1$s</string>
+
     <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
     <string name="interim_title">尚未开放</string>
     <string name="interim_text">这部分内容将在后续版本中提供。</string>

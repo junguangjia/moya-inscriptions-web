@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- The starting theme shows the system splash (brand mark on the page token) and hands
          over to Theme.ArtVenn (opaque paper window background). Predictive back is on; the
          activity handles uiMode changes itself so the theme follows the system live without
-         a recreation, and no orientation is locked. -->
+         a recreation, and no orientation is locked. Nothing is backed up or transferred:
+         preferences, interests, queue progress and caches exist only on this device (M28,
+         acceptance criterion 7). -->
     <application
         android:name=".ArtVennApplication"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:enableOnBackInvokedCallback="true"
         android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@mipmap/ic_launcher"
@@ -27,5 +33,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- OkHttp's platform initializer would run at process start; the network stack gives
+             OkHttp the application context on first use instead (P5). -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="okhttp3.internal.platform.PlatformInitializer"
+                tools:node="remove" />
+        </provider>
     </application>
 </manifest>
