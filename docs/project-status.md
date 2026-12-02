@@ -382,6 +382,16 @@ defines its scope, verification and performance gates. A0 covers the foundation.
 Each user-visible increment requires a separate scope revision and Owner
 real-device acceptance.
 
+2026-12-02 increment A1 (revision r5 of Issue #447):
+
+A0 merged on 2026-12-02. A1, "Shell and reading", delivers the signed-out
+reader's shell and navigation, device preferences, 发现, 碑刻, 书帖, Catalog
+Search, Catalog Detail, the Viewer, the image pipeline and caches, cache-first
+cold start, the link router, navigation glass, the paper texture, the launcher
+identity and the Development QA entry, as a Draft PR. Independent review,
+required CI and the Owner's real-device acceptance (P1 to P3 and the `pair` and
+`device` rows) remain before merge.
+
 ## 下一步任务
 
 ```text
