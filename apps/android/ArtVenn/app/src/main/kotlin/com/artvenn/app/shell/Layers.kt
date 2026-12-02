@@ -36,6 +36,7 @@ import com.artvenn.app.R
 import com.artvenn.app.detail.DetailLayer
 import com.artvenn.app.detail.detailViewerResolution
 import com.artvenn.app.discover.feedViewerResolution
+import com.artvenn.app.search.SearchLayer
 import com.artvenn.app.viewer.ViewerLayer
 import com.artvenn.app.viewer.ViewerResolution
 import com.artvenn.designsystem.ArtVennDesign
@@ -67,7 +68,8 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
                 CompositionLocalProvider(LocalViewModelStoreOwner provides stores.ownerFor(layer.identity)) {
                     LayerSurface(layer, top) {
                         when (layer) {
-                            ShellLayer.Search -> SearchLayerPlaceholder()
+                            // Search keeps its model in the shell's store: closing keeps its results.
+                            ShellLayer.Search -> SearchLayer(top, shellOwner, onAction)
                             is ShellLayer.Settings -> SettingsLayerPlaceholder(layer)
                             is ShellLayer.Detail -> DetailLayer(layer, viewerMediaId(layers, index, layer), onAction)
                             is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer.owner, shellOwner, stores), onAction)
@@ -168,12 +170,7 @@ private fun LayerSurface(layer: ShellLayer, top: Boolean, content: @Composable (
     }
 }
 
-// Search and Settings land in their own slices; until then each shows only its chrome.
-
-@Composable
-private fun SearchLayerPlaceholder() {
-    Box(Modifier.fillMaxSize())
-}
+// Settings lands in its own slice; until then it shows only its chrome.
 
 @Composable
 private fun SettingsLayerPlaceholder(layer: ShellLayer.Settings) {

@@ -194,6 +194,34 @@
     <string name="detail_media_label">图像</string>
     <string name="detail_carousel_counter">%1$d / %2$d</string>
 
+    <!-- Search composer. apps/web/features/search/search-presentation.tsx (the submit control's
+         aria-label, the visually hidden field label, the placeholder with two U+2026, the close
+         control's aria-label). -->
+    <string name="search_submit">提交搜索</string>
+    <string name="search_field_label">搜索关键词</string>
+    <string name="search_placeholder">搜索碑刻、书帖……</string>
+    <string name="search_close">关闭搜索</string>
+
+    <!-- Search states and results. apps/web/features/search/catalog-search.tsx (the state headings
+         and texts, 重试 is the shared `retry` string above, the results status line
+         `找到 {total} 条资料` and the match labels `matchLabels`). -->
+    <string name="search_idle_title">搜索馆藏资料</string>
+    <string name="search_idle_text">输入名称、人物或正文中的文字</string>
+    <string name="search_loading_title">正在搜索…</string>
+    <string name="search_empty_title">没有找到相关内容</string>
+    <string name="search_empty_text">请尝试其他关键词</string>
+    <string name="search_invalid_title">请检查搜索关键词</string>
+    <string name="search_invalid_text">请输入 1 至 200 个字符，避免特殊控制字符</string>
+    <string name="search_error_title">搜索暂时不可用</string>
+    <string name="search_error_text">请求失败，请稍后重试</string>
+    <string name="search_results_count">找到 %1$d 条资料</string>
+    <string name="search_match_title_exact">标题精确匹配</string>
+    <string name="search_match_alias_exact">别名精确匹配</string>
+    <string name="search_match_normalized_exact">规范化精确匹配</string>
+    <string name="search_match_title_alias_partial">标题或别名匹配</string>
+    <string name="search_match_structured">基本资料匹配</string>
+    <string name="search_match_body">正文匹配</string>
+
     <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
     <string name="interim_title">尚未开放</string>
     <string name="interim_text">这部分内容将在后续版本中提供。</string>

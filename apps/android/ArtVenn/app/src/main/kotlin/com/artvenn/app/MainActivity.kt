@@ -25,6 +25,7 @@ import com.artvenn.app.discover.LocalDiscoverSources
 import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.links.ShellLinks
+import com.artvenn.app.search.LocalSearchSources
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellRoute
 import com.artvenn.app.shell.ShellViewModel
@@ -113,6 +114,7 @@ class MainActivity : ComponentActivity() {
                     LocalListSources provides graph.listSourcesHandle,
                     LocalDiscoverSources provides graph.discoverSourcesHandle,
                     LocalDetailSources provides graph.detailSourcesHandle,
+                    LocalSearchSources provides graph.catalogSearchHandle,
                 ) {
                     ShellRoute(shell)
                 }

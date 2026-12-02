@@ -1,17 +1,24 @@
 package com.artvenn.app.catalog
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -19,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.artvenn.app.R
@@ -34,6 +42,7 @@ import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennLiveBadge
 import com.artvenn.designsystem.ArtVennProvinceBadge
 import com.artvenn.model.CatalogKind
+import com.artvenn.model.CatalogSearchItem
 import com.artvenn.model.CatalogSummary
 import com.artvenn.model.ContentCard
 import com.artvenn.model.FeedFrame
@@ -107,7 +116,8 @@ private const val SPAN_ASPECT = 3.0 / 2.0
 
 /**
  * The card shell: the frame, the province badge in its top-end corner and, when the card opens
- * something, the transparent full-card button `打开{label}` above everything.
+ * something, the transparent full-card button `打开{label}` above everything ([openModifier]
+ * applies to that button, before its click handling).
  */
 @Composable
 private fun CardShell(
@@ -115,6 +125,7 @@ private fun CardShell(
     province: String?,
     onOpen: (() -> Unit)?,
     modifier: Modifier,
+    openModifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val openLabel = stringResource(R.string.card_open, label)
@@ -125,6 +136,7 @@ private fun CardShell(
             Box(
                 Modifier
                     .matchParentSize()
+                    .then(openModifier)
                     .semantics { contentDescription = openLabel }
                     .clickable(role = Role.Button, onClick = onOpen),
             )
@@ -164,6 +176,76 @@ internal fun InscriptionCard(
             is CardText.Body.Title -> ArtVennCardBody { CardTitle(body.title) }
             is CardText.Body.Excerpt -> ArtVennCardBody { CardSecondary(body.excerpt, maxLines = 2) }
             else -> Unit
+        }
+    }
+}
+
+// The row card of Search results (`CatalogCardPresentation`, variant inscription) with
+// home-screen.module.css .inscriptionCard: at least 104 px tall, an 88 px media column whose image
+// is 104 px tall and covered at the centre (the column keeps its own background when the body is
+// taller), the body padded --yoyi-space-4 and centred vertically.
+private val RowMediaWidth = 88.dp
+private val RowMinHeight = 104.dp
+
+/**
+ * A Search result card (`CatalogCardPresentation`, variant inscription): the thumbnail, the title
+ * (two lines), `{碑刻|书帖}` with ` · period` when present, the summary (two lines) when present,
+ * the province badge and the full-card button `打开{title}`, which [openModifier] decorates.
+ */
+@Composable
+internal fun CatalogRowCard(
+    item: CatalogSearchItem,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    openModifier: Modifier = Modifier,
+) {
+    val kind = stringResource(
+        when (item.kind) {
+            CatalogKind.CALLIGRAPHY -> R.string.catalog_kind_calligraphy
+            CatalogKind.INSCRIPTION -> R.string.catalog_kind_inscription
+        },
+    )
+    val metadata = item.periodLabel?.let { stringResource(R.string.catalog_card_metadata, kind, it) } ?: kind
+    val density = LocalDensity.current.density.toDouble()
+    val media = item.representativeMedia
+    CardShell(item.title, item.province, onOpen, modifier, openModifier) {
+        Box(Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = RowMinHeight)
+                    .padding(start = RowMediaWidth)
+                    .padding(ArtVennDesign.spacing.getValue(4)),
+                verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(1), Alignment.CenterVertically),
+            ) {
+                CardTitle(item.title)
+                CardSecondary(metadata, maxLines = Int.MAX_VALUE)
+                item.summary?.let { CardSecondary(it, maxLines = 2) }
+            }
+            // Measured after the body with the card's size: the media column spans its height.
+            Box(Modifier.matchParentSize()) {
+                Box(
+                    Modifier
+                        .width(RowMediaWidth)
+                        .fillMaxHeight()
+                        .background(ArtVennDesign.colors.getValue("background-muted")),
+                ) {
+                    if (media == null) {
+                        MediaFallback(ImageSlotState.MISSING, item.title, Modifier.fillMaxSize())
+                    } else {
+                        val demand = remember(density, media.width, media.height) {
+                            SlotDemand.inscriptionThumbnail(density, media.width, media.height)
+                        }
+                        ArtVennImage(
+                            media = ImageMedia.of(media),
+                            demandPx = demand,
+                            framing = ImageFraming.Cover(),
+                            label = item.title,
+                            modifier = Modifier.fillMaxWidth().height(RowMinHeight),
+                        )
+                    }
+                }
+            }
         }
     }
 }

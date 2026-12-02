@@ -13,12 +13,14 @@ import com.artvenn.app.data.DevicePreferenceStore
 import com.artvenn.app.data.DiscoverSources
 import com.artvenn.app.data.ListSources
 import com.artvenn.app.data.PublicApiAccess
+import com.artvenn.app.data.PublicCatalogSearch
 import com.artvenn.app.data.PublicDetailSources
 import com.artvenn.app.data.PublicDiscoverSources
 import com.artvenn.app.data.PublicListSources
 import com.artvenn.app.data.ReaderCaches
 import com.artvenn.app.data.ReaderSnapshotStore
 import com.artvenn.app.media.ImagePipeline
+import com.artvenn.reading.CatalogSearchApi
 import com.artvenn.reading.DiscoverProgressStore
 import com.artvenn.reading.DiscoverSnapshot
 import com.artvenn.reading.ReaderIdentity
@@ -89,6 +91,9 @@ class AppGraph(
     /** The reads and first-page snapshots of 碑刻 and 书帖, created when one of them first opens. */
     val listSourcesHandle: Lazy<ListSources> = lazy { PublicListSources(publicApi, { snapshots }, io) }
     val listSources: ListSources by listSourcesHandle
+
+    /** The Search read, created when Search first opens. */
+    val catalogSearchHandle: Lazy<CatalogSearchApi> = lazy { PublicCatalogSearch(publicApi, io) }
 
     /** The Detail read, the opened Details and the feed layout, created when a Detail first opens. */
     val detailSourcesHandle: Lazy<DetailSources> = lazy {
