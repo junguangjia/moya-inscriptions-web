@@ -145,9 +145,10 @@ export const ANDROID_JVM_MODULES = [
   "core-network",
   "core-reading",
 ];
-export const ANDROID_UNIT_TASKS = [":app:testDebugUnitTest"];
+// Android modules (application and libraries): JVM unit tests and lint, debug variant.
+export const ANDROID_MODULES = ["app", "design-system"];
 // Dependency-free generators under scripts/android-<name>.mjs with --check.
-export const ANDROID_GENERATORS = ["tokens", "parity"];
+export const ANDROID_GENERATORS = ["tokens", "parity", "assets"];
 
 export function phaseCommands(mode, root, { project, wrapper, sdk }) {
   const gradle = [
@@ -172,10 +173,10 @@ export function phaseCommands(mode, root, { project, wrapper, sdk }) {
   }
   const assemble = ":app:assembleDebug";
   const unit = [
-    ...ANDROID_UNIT_TASKS,
+    ...ANDROID_MODULES.map((name) => `:${name}:testDebugUnitTest`),
     ...ANDROID_JVM_MODULES.map((name) => `:${name}:test`),
   ];
-  const lint = ":app:lintDebug";
+  const lint = ANDROID_MODULES.map((name) => `:${name}:lintDebug`);
   const guard = ANDROID_JVM_MODULES.map((name) => `:${name}:verifyJvmRuntime`);
   const performanceTasks = [
     ":app:assembleBenchmarkRelease",
@@ -185,7 +186,7 @@ export function phaseCommands(mode, root, { project, wrapper, sdk }) {
   if (mode === "prepare")
     checks.push([
       "gradle-preparation",
-      [...gradle, assemble, ...unit, lint, ...guard, ...performanceTasks],
+      [...gradle, assemble, ...unit, ...lint, ...guard, ...performanceTasks],
     ]);
   else if (mode === "feedback")
     checks.push(["debug-assemble", [...gradle, assemble]]);
@@ -193,7 +194,7 @@ export function phaseCommands(mode, root, { project, wrapper, sdk }) {
     checks.push(
       ["debug-assemble", [...gradle, assemble]],
       ["jvm-tests", [...gradle, ...unit]],
-      ["android-lint", [...gradle, lint]],
+      ["android-lint", [...gradle, ...lint]],
       ["jvm-runtime-boundary", [...gradle, ...guard]],
       ["performance-modules", [...gradle, ...performanceTasks]],
     );

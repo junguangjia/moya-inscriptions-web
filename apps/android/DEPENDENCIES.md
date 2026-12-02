@@ -28,3 +28,9 @@ transitive dependencies from Google Maven and Maven Central.
 | UI Automator | 2.4.1 | Apache-2.0 | Drives the diagnostic benchmark journeys | [UI Automator](https://developer.android.com/jetpack/androidx/releases/test-uiautomator) |
 | Profile Installer | 1.4.1 | Apache-2.0 | Applies packaged baseline profiles when future journeys produce them | [Profile Installer](https://developer.android.com/jetpack/androidx/releases/profileinstaller) |
 | Ktor Client Mock | 3.6.2 | Apache-2.0 | Hermetic JVM tests of the Public API client and its request counts. Publishes iOS device and simulator artifacts. | [Ktor testing](https://ktor.io/docs/client-testing.html) |
+| Haze | 2.2.0 | Apache-2.0 | Backdrop capture for the navigation glass blur (design-system; the blur itself is a RenderEffect on API 31+) | [Haze](https://github.com/chrisbanes/haze/releases) |
+| Lifecycle Runtime Compose | 2.11.1 | Apache-2.0 | Haze's lifecycle dependency, pinned to the catalog version in the design system | [AndroidX Lifecycle](https://developer.android.com/jetpack/androidx/releases/lifecycle) |
+| Robolectric | 4.18.1 | MIT | JVM Compose UI tests of the design system (`@Config(sdk = [35])`) | [Robolectric](https://github.com/robolectric/robolectric/releases/tag/robolectric-4.18.1) |
+| Robolectric Android runtime (android-all-instrumented) | 15-robolectric-14663667-2-i7 | Apache-2.0 | The API 35 framework Robolectric loads; resolved by Gradle and run offline | [Robolectric](https://robolectric.org/) |
+| AndroidX Test Core | 1.7.0 | Apache-2.0 | Application context in JVM tests | [AndroidX Test](https://developer.android.com/jetpack/androidx/releases/test) |
+| Compose UI Test JUnit 4 and test manifest | 1.13.0 | Apache-2.0 | Semantics-tree assertions in JVM tests | [Compose UI](https://developer.android.com/jetpack/androidx/releases/compose-ui) |

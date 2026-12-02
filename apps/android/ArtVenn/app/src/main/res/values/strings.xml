@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher label (M31): the brand name, packages/ui/src/assets/brand/yoyi-logo.svg <title>
+         and packages/ui/src/components/brand.tsx (YoyiLogo aria-label). -->
+    <string name="app_name">由于艺</string>
+</resources>

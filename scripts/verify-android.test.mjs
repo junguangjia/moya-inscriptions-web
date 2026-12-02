@@ -7,6 +7,7 @@ import { planFeedbackCommands, taskChecks } from "./verify-task.mjs";
 import {
   ANDROID_GENERATORS,
   ANDROID_JVM_MODULES,
+  ANDROID_MODULES,
   androidOptions,
   phaseCommands,
   verifyAndroid,
@@ -215,6 +216,17 @@ test("validation covers every Gradle module and generator in the project", () =>
   for (const name of ANDROID_JVM_MODULES) {
     assert.ok(tasks.includes(`:${name}:test`));
     assert.ok(tasks.includes(`:${name}:verifyJvmRuntime`));
+  }
+  const benchmarks = ["macrobenchmark", "baselineprofile"];
+  assert.deepEqual(
+    included
+      .filter((name) => !name.startsWith("core-") && !benchmarks.includes(name))
+      .sort(),
+    [...ANDROID_MODULES].sort(),
+  );
+  for (const name of ANDROID_MODULES) {
+    assert.ok(tasks.includes(`:${name}:testDebugUnitTest`));
+    assert.ok(tasks.includes(`:${name}:lintDebug`));
   }
   assert.deepEqual(
     phases

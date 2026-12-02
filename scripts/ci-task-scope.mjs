@@ -32,6 +32,7 @@ const tooling = new Set([
   "scripts/verify-android.mjs",
   "scripts/android-tokens.mjs",
   "scripts/android-parity.mjs",
+  "scripts/android-assets.mjs",
   "scripts/task-git.mjs",
   "scripts/task-context.mjs",
   "scripts/task-resources.mjs",
