@@ -49,6 +49,9 @@ PARTS_MAX = 20
 RELATION_NOTE_MAX = 4_000
 PART_OF_DEPTH_MAX = 64
 RELATIONS_PER_CALL = 100
+# A completion failed for one of these: the staged bytes are gone or unusable, so the image is staged again.
+UNSTAGED = {'INGEST_NOT_UPLOADED', 'INGEST_SIZE_MISMATCH', 'INGEST_STAGING_INVALID', 'INGEST_HASH_MISMATCH',
+            'INGEST_CONTENT_INVALID'}
 # Images staged before each media.ingest_complete run: under the Admin's 32 open uploads per account.
 STAGE_BATCH = 24
 # One admin_preview call carries at most this much JSON; a longer run goes on in appended chunks.
@@ -96,6 +99,11 @@ def text_problem(text):
     if any(0xD800 <= ord(char) <= 0xDFFF for char in text):
         return 'contains a lone UTF-16 surrogate'
     return None
+
+
+def text_hash(text):
+    """The Admin's text hash (text-window.ts textHash): SHA-256 of the UTF-8 text."""
+    return hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()
 
 
 def canonical(value):
@@ -464,23 +472,39 @@ class Journal:
         self.events.append(record)
 
     def open_run(self, phase):
-        """The last run of this phase not yet seen to end: (runId, op), or None."""
+        """The last run of this phase not yet seen to end: (runId, op, keys), or None."""
         latest = {}
         for event in self.events:
             if event.get('phase') != phase or 'runId' not in event:
                 continue
             if event['event'] == 'run.previewed':
-                latest[event['runId']] = (event.get('op'), None)
+                latest[event['runId']] = [event.get('op'), event.get('keys') or [], None]
             elif event['event'] == 'run.state' and event['runId'] in latest:
-                latest[event['runId']] = (latest[event['runId']][0], event.get('state'))
-        for run, (op, state) in reversed(list(latest.items())):
+                latest[event['runId']][2] = event.get('state')
+        for run, (op, keys, state) in reversed(list(latest.items())):
             if state not in RUN_TERMINAL:
-                return run, op
+                return run, op, keys
         return None
 
     def attempt(self, phase):
-        return sum(1 for event in self.events if event.get('phase') == phase and event['event'] == 'run.state'
-                   and event.get('state') in ('expired', 'cancelled'))
+        """Runs of this phase that ended without succeeding. A rerun of the same targets must plan a new run:
+        the Admin answers the same requestId with the run it already ended."""
+        ended = {event.get('runId') for event in self.events
+                 if event.get('phase') == phase and event['event'] == 'run.state'
+                 and event.get('state') in RUN_TERMINAL and event.get('state') != 'succeeded'}
+        return len(ended)
+
+    def staged(self, media, transfer):
+        """Whether this run's journal says the bytes of `transfer` are staged and not used or lost since."""
+        state = False
+        for event in self.events:
+            if event.get('mediaId') != media:
+                continue
+            if event['event'] == 'image.staged':
+                state = event.get('transferId') == transfer
+            elif event['event'] in ('image.unstaged', 'image.abandoned', 'image.present'):
+                state = False
+        return state
 
 
 # ---------------------------------------------------------------- the MCP client
@@ -504,6 +528,18 @@ def endpoint_problem(endpoint, environment):
     return None
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an answer, never followed: urllib would resend the Authorization header to the new host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def direct_opener():
+    """No environment proxy (HTTP_PROXY and friends) and no redirect: the request goes where it was addressed."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
 class McpClient:
     """JSON-RPC over HTTP to the Admin's stateless `/api/mcp`, one POST per call."""
 
@@ -512,7 +548,7 @@ class McpClient:
         self._key = key
         self.timeout = timeout
         self.sleep = sleep
-        self.opener = opener or urllib.request.build_opener()
+        self.opener = opener or direct_opener()
         self.sequence = 0
 
     def _post(self, method, params):
@@ -533,6 +569,9 @@ class McpClient:
                 error.read()
                 if error.code in (401, 403):
                     raise Stop('FAILED', 'The Admin refused the credential (HTTP %d).' % error.code) from None
+                if 300 <= error.code < 400:
+                    raise Stop('FAILED', 'The endpoint answered a redirect (HTTP %d); it is not followed. Name the '
+                               'Admin MCP endpoint itself.' % error.code) from None
                 if error.code in (502, 503, 504) and attempt < 3:
                     self.sleep(2 ** attempt)
                     continue
@@ -586,7 +625,7 @@ def http_put(ticket, path, timeout=600):
         return -1
     request = urllib.request.Request(upload['url'], data=data, method='PUT', headers=dict(upload['headers']))
     try:
-        with urllib.request.build_opener().open(request, timeout=timeout) as response:
+        with direct_opener().open(request, timeout=timeout) as response:
             response.read()
             return response.status
     except urllib.error.HTTPError as error:
@@ -631,8 +670,9 @@ class Uploader:
         self.sleep = sleep
         self.records = {record['key']: record for record in plan['records']}
         self.facts = {}
-        self.verify_supported = True
         self.created = {'images': 0, 'records': 0, 'relations': 0}
+        self.present = set()
+        self.unchecked = []
 
     # ------------------------------------------------ calls
 
@@ -653,7 +693,7 @@ class Uploader:
         if not answer.get('ok'):
             raise Stop('FAILED', 'admin_whoami answered %s.' % answer.get('code'))
         data = answer.get('data') or {}
-        missing = {'admin_read', 'admin_execute', 'admin_preview', 'admin_execute_irreversible'} - set(
+        missing = {'admin_read', 'admin_get', 'admin_execute', 'admin_preview', 'admin_execute_irreversible'} - set(
             data.get('tools', []))
         if data.get('paused'):
             raise Stop('FAILED', 'The Owner has paused Admin MCP.')
@@ -668,16 +708,21 @@ class Uploader:
     # ------------------------------------------------ runs
 
     def drive(self, phase, op, run_id, keys):
-        """Execute a sealed irreversible run to its end. Returns True when it succeeded, False when it expired."""
+        """Execute a sealed irreversible run to its end. Returns how many targets this invocation applied, or None
+        when the run expired or was cancelled and must be planned again."""
         args = {'requestId': request_id('exec', run_id), 'runId': run_id}
-        tool, last_done, still = 'admin_execute_irreversible', None, 0
+        tool, last_done, still, applied, rows = 'admin_execute_irreversible', None, 0, 0, {}
         for _ in range(MAX_FOLLOW):
             answer = self.client.call(tool, args)
             code = answer.get('code')
+            applied += len((answer.get('data') or {}).get('applied') or [])
+            # Each call reports the targets it reached; a failure in an early slice is not repeated at the end.
+            for row in self.rows(answer):
+                rows[row.get('index')] = row
             if answer.get('ok'):
                 self.journal.write('run.state', phase=phase, runId=run_id, op=op, state='succeeded',
                                    done=answer.get('done'))
-                return True
+                return applied
             if code == 'AWAITING_OWNER':
                 awaiting = (answer.get('data') or {}).get('awaiting') or {}
                 self.journal.write('run.state', phase=phase, runId=run_id, op=op, state='awaiting_owner',
@@ -688,7 +733,7 @@ class Uploader:
             if code in ('PREVIEW_EXPIRED', 'PREVIEW_STALE', 'RUN_CANCELLED'):
                 self.journal.write('run.state', phase=phase, runId=run_id, op=op,
                                    state='cancelled' if code == 'RUN_CANCELLED' else 'expired', code=code)
-                return False
+                return None
             follow = answer.get('next')
             if code in ('IN_PROGRESS', 'OUTCOME_UNKNOWN', 'QUEUED') and isinstance(follow, dict) \
                     and follow.get('tool') in ('admin_execute_irreversible', 'admin_execute'):
@@ -701,7 +746,12 @@ class Uploader:
                 tool, args = follow['tool'], follow['args']
                 continue
             failed = [{'index': row.get('index'), 'key': keys[row['index']] if isinstance(row.get('index'), int)
-                       and row['index'] < len(keys) else None, 'code': row.get('code')} for row in self.rows(answer)]
+                       and row['index'] < len(keys) else None, 'code': row.get('code')} for row in rows.values()]
+            if phase == 'images':
+                # The staged bytes of these are gone or unusable: the next run stages them again.
+                for row in failed:
+                    if row['key'] and row['code'] in UNSTAGED:
+                        self.journal.write('image.unstaged', phase=phase, mediaId=row['key'], code=row['code'])
             self.journal.write('run.state', phase=phase, runId=run_id, op=op, state=answer.get('state') or 'failed',
                                code=code, failed=failed[:50])
             raise Stop('FAILED', 'The %s run did not complete (%s).' % (op, code), phase=phase, runId=run_id,
@@ -709,15 +759,18 @@ class Uploader:
         raise Stop('FAILED', 'The run did not finish within the follow limit.', phase=phase, runId=run_id)
 
     def resume_open(self, phase):
+        """Finish the run an earlier invocation left open. Returns the targets it applied now."""
         found = self.journal.open_run(phase)
         if found is None:
-            return
-        run_id, op = found
+            return 0
+        run_id, op, keys = found
         self.say('resuming the open %s run %s' % (phase, run_id))
-        self.drive(phase, op, run_id, [])
+        return self.drive(phase, op, run_id, keys) or 0
 
     def preview_and_run(self, phase, op, targets, keys):
-        """One previewed irreversible run of `targets`, executed. A run that expired unconfirmed is planned anew."""
+        """One previewed irreversible run of `targets`, executed; returns the targets it applied. A run that ended
+        without succeeding (expired, cancelled, failed or partial) is never reused: the attempt number in the
+        requestId counts them, so the same targets plan a new run."""
         for _ in range(3):
             attempt = str(self.journal.attempt(phase))
             rid = request_id(phase, op, canonical(targets), attempt)
@@ -741,8 +794,13 @@ class Uploader:
                                                             'chunkSeq': seq, 'appendTargets': more})
             code = answer.get('code')
             if code in ('PREVIEW_EXPIRED', 'PREVIEW_STALE', 'RUN_CANCELLED'):
-                self.journal.write('run.state', phase=phase, runId=answer.get('runId'), op=op, state='expired',
-                                   code=code)
+                self.journal.write('run.state', phase=phase, runId=answer.get('runId') or rid, op=op,
+                                   state='expired', code=code)
+                continue
+            if answer.get('state') in RUN_TERMINAL and answer.get('state') != 'succeeded':
+                # A replay of a run that ended badly before its end reached the journal.
+                self.journal.write('run.state', phase=phase, runId=answer.get('runId') or rid, op=op,
+                                   state=answer['state'], code=code)
                 continue
             data = answer.get('data') or {}
             if not answer.get('ok') or not data.get('sealed'):
@@ -756,12 +814,14 @@ class Uploader:
                                        and 0 <= row['index'] < len(keys) else None,
                                        'code': row.get('code')} for row in conflicts])
             self.journal.write('run.previewed', phase=phase, runId=data['previewId'], op=op, requestId=rid,
-                               count=data.get('count'), needsOwnerConfirmation=data.get('needsOwnerConfirmation'))
+                               count=data.get('count'), needsOwnerConfirmation=data.get('needsOwnerConfirmation'),
+                               keys=keys)
             if data.get('needsOwnerConfirmation'):
                 self.say('%s: %d targets, past the Owner\'s threshold of %s: the run waits for the Owner'
                          % (op, data.get('count'), data.get('threshold')))
-            if self.drive(phase, op, data['previewId'], keys):
-                return
+            applied = self.drive(phase, op, data['previewId'], keys)
+            if applied is not None:
+                return applied
         raise Stop('FAILED', 'The %s run kept expiring.' % op, phase=phase)
 
     # ------------------------------------------------ images
@@ -775,35 +835,33 @@ class Uploader:
 
     def registered(self, image):
         """The registered media of an image, or None when the server has none under its media id."""
-        if self.verify_supported:
-            answer = self.read('media.ingest_verify', {'mediaId': image['mediaId']})
-            if answer.get('ok'):
-                data = answer['data']
-                if not data.get('intact'):
-                    raise Stop('FAILED', 'A registered image is not intact in storage.', mediaId=image['mediaId'])
-                return data['media']
-            code = answer.get('code')
-            if code == 'NOT_FOUND':
-                return None
-            if code == 'NOT_AVAILABLE':
-                raise Stop('FAILED', 'The upload ops are off on this Admin (CMS_CATALOG_INGEST).')
-            if code != 'OPERATION_REFUSED':
-                raise Stop('FAILED', 'media.ingest_verify answered %s.' % code, mediaId=image['mediaId'])
-            # The server reads no bytes here (INGEST_SERVER_HASH_DISABLED): start says the same and binds nothing.
-            self.verify_supported = False
-        answer = self.execute('media.ingest_start', [self.intent(image)],
-                              request_id('state', image['mediaId'], canonical(self.intent(image))))
-        row = ((answer.get('data') or {}).get('results') or [{}])[0]
-        if answer.get('ok') and row.get('state') == 'registered':
-            return row['media']
-        if answer.get('ok') and row.get('state') == 'upload':
+        answer = self.read('media.ingest_verify', {'mediaId': image['mediaId']})
+        if answer.get('ok'):
+            data = answer['data']
+            if not data.get('intact'):
+                raise Stop('FAILED', 'A registered image is not intact in storage.', mediaId=image['mediaId'])
+            return data['media']
+        code = answer.get('code')
+        if code == 'NOT_FOUND':
             return None
-        raise Stop('FAILED', 'media.ingest_start answered %s.' % answer.get('code'), mediaId=image['mediaId'],
-                   failed=self.rows(answer)[:5])
+        if code == 'NOT_AVAILABLE':
+            raise Stop('FAILED', 'The upload ops are off on this Admin (CMS_CATALOG_INGEST).')
+        if code == 'OPERATION_REFUSED' and (answer.get('data') or {}).get('code') == 'INGEST_SERVER_HASH_DISABLED':
+            # Without server reads the command cannot learn what is registered. media.ingest_start is no
+            # substitute: it holds one of the account's open uploads and charges the hourly budget per call, and
+            # it refuses a photo registered under another record (MEDIA_IDENTITY_CONFLICT).
+            raise Stop('FAILED', 'This Admin does not hash stored images (CMS_CATALOG_INGEST_SERVER_SHA256 is off), '
+                       'so the upload cannot read what is already registered. Nothing was written; run it '
+                       'against an Admin with server hashing on.')
+        raise Stop('FAILED', 'media.ingest_verify answered %s.' % code, mediaId=image['mediaId'])
 
     def stage(self, image):
         """Start and PUT one image. Returns its intent when staged, None when it turned out registered."""
         intent = self.intent(image)
+        if self.journal.staged(image['mediaId'], intent['transferId']):
+            # Staged by an earlier invocation and not lost since: no new signature, budget or PUT. If the bytes
+            # are gone after all, the completion says INGEST_NOT_UPLOADED and the next run stages them again.
+            return intent
         for attempt in range(3):
             answer = self.execute('media.ingest_start', [intent],
                                   request_id('start', image['mediaId'], canonical(intent), str(attempt)))
@@ -833,9 +891,17 @@ class Uploader:
         raise Stop('FAILED', 'The staging PUT kept being refused.', mediaId=image['mediaId'])
 
     def images(self):
-        self.resume_open('images')
+        if self.plan['images']:
+            # Before anything else: an Admin that cannot hash stored images is refused here, with nothing written.
+            probe = self.registered(self.plan['images'][0])
+            if probe is not None:
+                self.facts[self.plan['images'][0]['mediaId']] = probe
+        self.created['images'] += self.resume_open('images')
         pending = []
         for image in self.plan['images']:
+            if image['mediaId'] in self.facts:
+                self.journal.write('image.present', phase='images', mediaId=image['mediaId'])
+                continue
             media = self.registered(image)
             if media is None:
                 pending.append(image)
@@ -853,8 +919,7 @@ class Uploader:
                     staged.append(intent)
                     keys.append(image['mediaId'])
             if staged:
-                self.preview_and_run('images', 'media.ingest_complete', staged, keys)
-                self.created['images'] += len(staged)
+                self.created['images'] += self.preview_and_run('images', 'media.ingest_complete', staged, keys)
         for image in self.plan['images']:
             if image['mediaId'] not in self.facts:
                 media = self.registered(image)
@@ -887,21 +952,21 @@ class Uploader:
         raise Stop('FAILED', 'editorial.read-draft answered %s.' % answer.get('code'), key=record['key'])
 
     def write_records(self):
-        self.resume_open('records')
+        self.created['records'] += self.resume_open('records')
         missing = []
         for record in self.plan['records']:
             if self.draft(record) is None:
                 missing.append(record)
             else:
+                self.present.add(record['key'])
                 self.journal.write('record.present', phase='records', key=record['key'],
                                    catalogId=record['catalogId'])
         self.say('records: %d present already, %d to create' % (len(self.plan['records']) - len(missing),
                                                                  len(missing)))
         if missing:
-            self.preview_and_run('records', 'editorial.save-draft',
-                                 [{'content': self.content(record)} for record in missing],
-                                 [record['key'] for record in missing])
-            self.created['records'] = len(missing)
+            self.created['records'] += self.preview_and_run(
+                'records', 'editorial.save-draft', [{'content': self.content(record)} for record in missing],
+                [record['key'] for record in missing])
 
     # ------------------------------------------------ relations
 
@@ -966,6 +1031,81 @@ class Uploader:
 
     # ------------------------------------------------ read-back
 
+    def stored_items(self, record, name):
+        """The stored rows of one array field (media or evidence) as admin_get view=full gives them, or None when
+        the field does not fit one answer."""
+        answer = self.client.call('admin_get', {'type': 'catalog', 'id': record['catalogId'], 'view': 'full',
+                                                'fields': [name]})
+        if not answer.get('ok'):
+            raise Stop('FAILED', 'admin_get answered %s.' % answer.get('code'), key=record['key'])
+        for field in (answer.get('data') or {}).get('fields', []):
+            if field.get('name') == name:
+                return (field.get('value') or []) if field.get('count') else []
+        return None
+
+    def window_hash(self, record, path):
+        """The SHA-256 of one stored string, by admin_get's field window; None when there is no such string."""
+        answer = self.client.call('admin_get', {'type': 'catalog', 'id': record['catalogId'], 'view': 'field',
+                                                'field': path, 'maxChars': 1})
+        return (answer.get('data') or {}).get('fieldHash') if answer.get('ok') else None
+
+    @staticmethod
+    def same_text(stored, expected):
+        """A stored string as admin_get shows it: inline, or past 200 characters by its length and hash."""
+        if isinstance(stored, dict):
+            return stored.get('hash') == text_hash(expected)
+        return stored == expected
+
+    def content_differences(self, record, fields):
+        """Which of the record's fields hold something other than this plan sends. Never edits anything."""
+        differs = []
+        title = fields.get('title') or {}
+        if title.get('hash') != text_hash(record['title']):
+            differs.append('title')
+        note = fields.get('ownerNote') or {}
+        if record.get('ownerNote'):
+            if note.get('hash') != text_hash(record['ownerNote']):
+                differs.append('ownerNote')
+        elif note.get('state') == 'VALUE':
+            differs.append('ownerNote')
+        kind = (fields.get('kind') or {}).get('value')
+        if kind is not None and kind != 'object':
+            differs.append('kind')
+        for name, count in (('media', len(record['media'])), ('evidence', len(record['evidence']))):
+            if (fields.get(name) or {}).get('count', 0) != count:
+                differs.append(name)
+        if 'media' not in differs and record['media']:
+            stored = self.stored_items(record, 'media')
+            if stored is None:
+                self.unchecked.append({'key': record['key'], 'field': 'media',
+                                       'compared': 'mediaId and alt only: the list does not fit one answer'})
+                for n, entry in enumerate(record['media']):
+                    if self.window_hash(record, 'media.%d.mediaId' % n) != text_hash(entry['mediaId']) \
+                            or self.window_hash(record, 'media.%d.alt' % n) != text_hash(entry['alt']):
+                        differs.append('media')
+                        break
+            else:
+                for entry, item in zip(record['media'], stored):
+                    facts = self.facts.get(entry['mediaId']) or {}
+                    if (item.get('mediaId'), item.get('position'), item.get('isRepresentative'), item.get('scope'),
+                            list(item.get('parts') or []), item.get('width'), item.get('height')) != (
+                            entry['mediaId'], entry['position'], entry['isRepresentative'], entry.get('scope'),
+                            entry.get('parts', []), facts.get('width', item.get('width')),
+                            facts.get('height', item.get('height'))) \
+                            or not self.same_text(item.get('alt'), entry['alt']):
+                        differs.append('media')
+                        break
+        if 'evidence' not in differs and record['evidence']:
+            stored = self.stored_items(record, 'evidence')
+            if stored is None:
+                same = all(self.window_hash(record, 'evidence.%d.text' % n) == text_hash(line)
+                           for n, line in enumerate(record['evidence']))
+            else:
+                same = all(self.same_text(item.get('text'), line) for item, line in zip(stored, record['evidence']))
+            if not same:
+                differs.append('evidence')
+        return differs
+
     def readback(self):
         problems = []
         for record in self.plan['records']:
@@ -974,26 +1114,20 @@ class Uploader:
                 problems.append({'key': record['key'], 'problem': 'record missing'})
                 continue
             fields = {field.get('name'): field for field in data.get('fields', [])}
-            expect = {'media': len(record['media']), 'evidence': len(record['evidence'])}
-            for name, count in expect.items():
-                if (fields.get(name) or {}).get('count', 0) != count:
-                    problems.append({'key': record['key'], 'problem': '%s count %s, expected %d'
-                                     % (name, (fields.get(name) or {}).get('count'), count)})
-            if bool(record.get('ownerNote')) != ((fields.get('ownerNote') or {}).get('state') == 'VALUE'):
-                problems.append({'key': record['key'], 'problem': 'ownerNote differs'})
-            kind = (fields.get('kind') or {}).get('value')
-            if kind is not None and kind != 'object':
-                problems.append({'key': record['key'], 'problem': 'kind is %s' % kind})
+            differs = self.content_differences(record, fields)
+            if differs:
+                problems.append({'key': record['key'], 'problem': '%s with different content: %s' % (
+                    'present before this run' if record['key'] in self.present else 'stored',
+                    ', '.join(differs))})
             if data.get('state') not in (None, 'draft'):
                 problems.append({'key': record['key'], 'problem': 'state is %s' % data.get('state')})
         verified = 0
-        if self.verify_supported:
-            for image in self.plan['images']:
-                answer = self.read('media.ingest_verify', {'mediaId': image['mediaId']})
-                if answer.get('ok') and (answer.get('data') or {}).get('intact'):
-                    verified += 1
-                else:
-                    problems.append({'mediaId': image['mediaId'], 'problem': 'not verified (%s)' % answer.get('code')})
+        for image in self.plan['images']:
+            answer = self.read('media.ingest_verify', {'mediaId': image['mediaId']})
+            if answer.get('ok') and (answer.get('data') or {}).get('intact'):
+                verified += 1
+            else:
+                problems.append({'mediaId': image['mediaId'], 'problem': 'not verified (%s)' % answer.get('code')})
         cache, present = {}, 0
         for relation in self.plan['relations']:
             source = self.records[relation['source']]['catalogId']
@@ -1004,8 +1138,10 @@ class Uploader:
             else:
                 problems.append({'relation': [relation['source'], relation['type'], relation['target']],
                                  'problem': 'missing'})
-        summary = {'records': len(self.plan['records']), 'imagesVerified': verified if self.verify_supported else None,
-                   'relationsPresent': present, 'problems': problems[:100], 'ok': not problems}
+        summary = {'records': len(self.plan['records']), 'imagesVerified': verified, 'relationsPresent': present,
+                   'problems': problems[:100], 'ok': not problems}
+        if self.unchecked:
+            summary['partlyCompared'] = self.unchecked[:100]
         self.journal.write('readback', ok=not problems, problems=len(problems))
         return summary
 

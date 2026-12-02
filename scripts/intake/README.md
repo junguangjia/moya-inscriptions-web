@@ -245,18 +245,27 @@ sent as it is when it is an upright JPEG and the photo has no manual rotation.
 
 The order, each step reading the server first so that a repeat creates nothing:
 
-1. Images: `media.ingest_verify` finds what is registered; for the rest,
-   `media.ingest_start` signs one staging address, the copy goes there directly,
-   and a `media.ingest_complete` run registers them, 24 at a time (the Admin
-   holds at most 32 open uploads per account; its hourly byte budget applies
-   too).
+1. Images: `media.ingest_verify` finds what is registered (an Admin that does
+   not hash stored images, `CMS_CATALOG_INGEST_SERVER_SHA256=off`, is refused
+   here, before any write); for the rest, `media.ingest_start` signs one staging
+   address, the copy goes there directly, and a `media.ingest_complete` run
+   registers them, 24 at a time (the Admin holds at most 32 open uploads per
+   account; its hourly byte budget applies too).
 2. Records: `editorial.read-draft` by `catalogId` finds what exists; the rest
    are created by one `editorial.save-draft` run, since binding a new
    `catalogId` and `sourceId` cannot be undone.
 3. Relations: `list.relations` finds what exists; the rest go in
    `relation.create` calls of at most 100.
-4. Read-back: each record's image and 依据 counts, each image verified in
-   storage, each relation present.
+4. Read-back: each record compared with the plan (title and 内部备注 by their
+   hashes; images with their order, representatives, alt, 拍摄范围 and 物件部位;
+   every 依据 line), each image verified in storage, each relation present. A
+   record already there with other content is never changed: the command reports
+   it and ends `DONE_WITH_PROBLEMS` with exit status 1.
+
+A run that ends without succeeding (failed, partial, expired or cancelled) is
+never reused: the next invocation plans a new run for what is still missing.
+Images whose bytes are still staged are not uploaded again; an image whose
+staged bytes were lost (`INGEST_NOT_UPLOADED`) is staged again.
 
 What needs the Owner: these runs are irreversible. When a run holds more targets
 than the Owner's threshold, it waits: the command prints the run id and the
@@ -275,7 +284,8 @@ The workbench server binds to `127.0.0.1`, answers only requests that carry the
 session cookie the page set, refuses a write from another origin, and has no
 upload, publish or delete route. The only outbound network client is
 `upload.py`, which talks to the Admin endpoint it is given and to the staging
-addresses that Admin signs.
+addresses that Admin signs. It follows no redirect (one would carry the key to
+another host) and uses no environment proxy.
 
 ## Tests
 

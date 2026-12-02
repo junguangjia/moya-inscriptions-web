@@ -26,6 +26,10 @@ def trimmed(text):
     return text and text[0] not in JS_WHITESPACE and text[-1] not in JS_WHITESPACE
 
 
+def text_hash(text):
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
 def units(text):
     return sum(2 if ord(char) > 0xFFFF else 1 for char in text)
 
@@ -45,12 +49,18 @@ def fail(code, **fields):
 
 
 class FakeAdmin:
-    def __init__(self, key, threshold=100, slice_size=4, ingest_on=True, dev_store=False):
+    def __init__(self, key, threshold=100, slice_size=4, ingest_on=True, dev_store=False, hash_off=False):
         self.key = key
         self.threshold = threshold
         self.slice = slice_size
         self.ingest_on = ingest_on
         self.dev_store = dev_store
+        # CMS_CATALOG_INGEST_SERVER_SHA256=off: verify reads no bytes and answers INGEST_SERVER_HASH_DISABLED.
+        self.hash_off = hash_off
+        # The next N run executions find their run expired, as an unconfirmed run past its time does.
+        self.expire_next = 0
+        # admin_get's text cap: a field past it is cut whole, as toolResult cuts it.
+        self.get_cap = 9000
         self.lock = threading.RLock()
         self.media = {}
         self.media_ids = 0
@@ -162,6 +172,8 @@ class FakeAdmin:
                        'contract': {'version': '2026-12-02.2', 'catalog': '0' * 16, 'tools': '0' * 16}})
         if tool == 'admin_read':
             return self.read(op, args.get('input') or {})
+        if tool == 'admin_get':
+            return self.get(args)
         if tool == 'admin_execute':
             return self.execute(args)
         if tool == 'admin_preview':
@@ -187,6 +199,8 @@ class FakeAdmin:
         if op == 'media.ingest_verify':
             if not self.ingest_on:
                 return fail('NOT_AVAILABLE', data={'unavailable': 'ingest_off'})
+            if self.hash_off:
+                return fail('OPERATION_REFUSED', data={'code': 'INGEST_SERVER_HASH_DISABLED'})
             media = self.media.get(data.get('mediaId'))
             if media is None:
                 return fail('NOT_FOUND')
@@ -200,11 +214,14 @@ class FakeAdmin:
             return ok({'type': 'catalog', 'id': record['id'], 'state': 'draft', 'revision': 1,
                        'fields': [{'name': 'catalogId', 'state': 'VALUE', 'value': content['catalogId']},
                                   {'name': 'kind', 'state': 'VALUE', 'value': content['kind']},
+                                  {'name': 'title', 'state': 'VALUE', 'length': len(content['title']),
+                                   'hash': text_hash(content['title'])},
                                   {'name': 'media', 'state': 'VALUE' if content['media'] else 'ABSENT',
                                    'count': len(content['media'])},
                                   {'name': 'evidence', 'state': 'VALUE' if content.get('evidence') else 'ABSENT',
                                    'count': len(content.get('evidence', []))},
-                                  {'name': 'ownerNote', 'state': 'VALUE' if content.get('ownerNote') else 'ABSENT'}]})
+                                  {'name': 'ownerNote', 'state': 'VALUE', 'hash': text_hash(content['ownerNote'])}
+                                  if content.get('ownerNote') else {'name': 'ownerNote', 'state': 'ABSENT'}]})
         if op == 'list.relations':
             catalog = data.get('catalogId')
             if catalog not in self.catalogs:
@@ -227,6 +244,42 @@ class FakeAdmin:
                        'relations': rows[(page - 1) * size:page * size], 'totalDocs': len(rows), 'page': page,
                        'totalPages': pages})
         return fail('UNKNOWN_OP')
+
+    def get(self, args):
+        """admin_get on a Catalog: view=full of array fields, as records.ts fullFieldOf gives them (no objectKey, a
+        string past 200 characters by length and hash), and view=field windows, which carry the field's hash."""
+        record = self.catalogs.get(args.get('id'))
+        if args.get('type') != 'catalog' or record is None:
+            return fail('NOT_FOUND')
+        content = record['content']
+        if args.get('view') == 'field':
+            name, index, leaf = (args['field'].split('.') + [None, None])[:3]
+            try:
+                text = content[name][int(index)][leaf]
+            except (KeyError, IndexError, TypeError, ValueError):
+                return fail('INPUT_INVALID')
+            if not isinstance(text, str):
+                return fail('INPUT_INVALID')
+            return ok({'field': args['field'], 'fieldState': 'VALUE', 'fieldHash': text_hash(text),
+                       'totalLength': len(text), 'offset': 0, 'text': text[:args.get('maxChars', 2000)]})
+
+        def bounded(value):
+            return {'length': len(value), 'hash': text_hash(value)} if isinstance(value, str) and len(value) > 200 \
+                else value
+
+        fields = []
+        for name in args.get('fields') or []:
+            items = [{key: bounded(value) for key, value in item.items() if key != 'objectKey'}
+                     for item in content.get(name, [])]
+            field = {'name': name, 'state': 'VALUE' if items else 'ABSENT', 'count': len(items)}
+            if items:
+                field['value'] = items
+            fields.append(field)
+        if len(json.dumps(fields, ensure_ascii=False).encode()) > self.get_cap:
+            answer = ok({'type': 'catalog', 'id': record['id'], 'view': 'full', 'fields': []})
+            answer['meta'] = {'truncated': True}
+            return answer
+        return ok({'type': 'catalog', 'id': record['id'], 'view': 'full', 'fields': fields})
 
     # ------------------------------------------------ writes
 
@@ -458,6 +511,9 @@ class FakeAdmin:
         run = self.runs.get(args.get('previewId') or args.get('runId'))
         if run is None:
             return fail('NOT_FOUND')
+        if run['state'] in ('previewed', 'awaiting_owner') and self.expire_next > 0:
+            self.expire_next -= 1
+            run['state'] = 'expired'
         if run['state'] == 'expired':
             return fail('PREVIEW_EXPIRED', runId=run['runId'])
         if run['state'] in ('succeeded', 'partial', 'failed'):
@@ -476,12 +532,12 @@ class FakeAdmin:
             run['outcomes'].append(outcome)
             run['cursor'] += 1
         if run['cursor'] < len(run['targets']):
+            # A target that failed does not stop the run: the next call goes on with the rest.
             answer = self.summary(batch)
-            if answer['ok']:
-                return fail('IN_PROGRESS', data=answer.get('data'), runId=run['runId'], state='running',
-                            done=run['cursor'], total=len(run['targets']), remaining=len(run['targets']) - run['cursor'],
-                            next={'tool': 'admin_execute_irreversible',
-                                  'args': {'requestId': args['requestId'], 'runId': run['runId']}})
+            return fail('IN_PROGRESS', data=answer.get('data'), runId=run['runId'], state='running',
+                        done=run['cursor'], total=len(run['targets']), remaining=len(run['targets']) - run['cursor'],
+                        next={'tool': 'admin_execute_irreversible',
+                              'args': {'requestId': args['requestId'], 'runId': run['runId']}})
         bad = [o for o in run['outcomes'] if o['state'] not in ('applied', 'already_applied')]
         run['state'] = 'succeeded' if not bad else ('failed' if len(bad) == len(run['outcomes']) else 'partial')
         return self.summary(batch, runId=run['runId'], state=run['state'], total=len(run['targets']))

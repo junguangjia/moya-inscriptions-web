@@ -7,8 +7,10 @@ import pathlib
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -528,6 +530,186 @@ class RunTests(Base):
             for needle in [KEY, self.admin.origin, '127.0.0.1', 'X-Amz', 'synthetic-bucket', 'catalog-ingest/v1',
                            'http://', 'https://example.invalid'] + self.admin.handed_out:
                 self.assertNotIn(needle, text, '%s holds %s' % (name, needle[:30]))
+
+
+
+class RecoveryTests(Base):
+    """Review r1 of PR #458: runs that end badly, records that differ, servers that cannot hash, redirects."""
+
+    def write_manifest(self, value):
+        (self.batch / 'manifest.json').write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
+
+    def test_an_image_run_whose_every_target_failed_is_planned_anew(self):
+        self.assertEqual(self.run_upload()[0], 0)
+        real = self.admin.complete
+        self.admin.complete = lambda intent, index: {'index': index, 'state': 'failed', 'code': 'INGEST_NOT_UPLOADED'}
+        code, result = self.run_upload(execute=True)
+        self.assertEqual((code, result['status']), (1, 'FAILED'))
+        self.admin.complete = real
+        self.admin.staging.clear()  # the staging lifecycle swept the bytes
+        code, result = self.run_upload(execute=True)
+        self.assertEqual((code, result['status']), (0, 'DONE'), result)
+        self.assert_complete()
+        self.assertEqual(len([r for r in self.admin.runs.values() if r['op'] == 'media.ingest_complete']), 2)
+        # Every image was staged again, because the failed run said its bytes were gone.
+        self.assertEqual(self.admin.puts, 12)
+
+    def test_staged_images_are_not_uploaded_again_after_a_transient_failure(self):
+        self.assertEqual(self.run_upload()[0], 0)
+        real = self.admin.complete
+        self.admin.complete = lambda intent, index: {'index': index, 'state': 'failed',
+                                                     'code': 'INGEST_STORAGE_UNAVAILABLE'}
+        self.assertEqual(self.run_upload(execute=True)[1]['status'], 'FAILED')
+        self.admin.complete = real
+        starts = sum(1 for call in self.admin.calls if call == ('admin_execute', 'media.ingest_start'))
+        code, result = self.run_upload(execute=True)
+        self.assertEqual((code, result['status']), (0, 'DONE'), result)
+        self.assert_complete()
+        self.assertEqual(self.admin.puts, 6)
+        self.assertEqual(sum(1 for call in self.admin.calls if call == ('admin_execute', 'media.ingest_start')),
+                         starts)
+        self.assertEqual(result['created']['images'], 6)
+
+    def test_a_record_run_whose_every_target_failed_is_planned_anew(self):
+        self.assertEqual(self.run_upload()[0], 0)
+        real = self.admin.create
+        self.admin.create = lambda command, index: {'index': index, 'state': 'failed', 'code': 'EDITORIAL_UNAVAILABLE'}
+        code, result = self.run_upload(execute=True)
+        self.assertEqual((code, result['status']), (1, 'FAILED'))
+        self.assertEqual({row['code'] for row in result['failed']}, {'EDITORIAL_UNAVAILABLE'})
+        self.admin.create = real
+        code, result = self.run_upload(execute=True)
+        self.assertEqual((code, result['status']), (0, 'DONE'), result)
+        self.assertEqual(result['created'], {'images': 0, 'records': 4, 'relations': 4})
+        self.assert_complete()
+
+    def test_a_record_present_with_different_content_is_reported_never_edited(self):
+        self.assertEqual(self.dry_then_execute()[0], 0)
+        value = batch_manifest()
+        value['objects'][1]['title'] = '更正后的标题'
+        value['objects'][1]['evidence'] = ['改过的依据']
+        value['objects'][2]['photos'][1]['scope'] = 'detail'
+        self.write_manifest(value)
+        code, result = self.dry_then_execute()
+        self.assertEqual((code, result['status']), (1, 'DONE_WITH_PROBLEMS'), result)
+        problems = {row['key']: row['problem'] for row in result['readback']['problems']}
+        # The new title is in every alt text of the record, so its images differ too.
+        self.assertEqual(problems, {'STELE-A': 'present before this run with different content: title, media, '
+                                               'evidence',
+                                    'RUBBING-A': 'present before this run with different content: media'})
+        stele = self.admin.catalogs[upload.catalog_id('synthetic-batch', 'STELE-A')]['content']
+        self.assertEqual(stele['title'], '虚构甲碑')
+        self.assertEqual(result['created'], {'images': 0, 'records': 0, 'relations': 0})
+
+    def test_lists_too_large_for_one_answer_are_compared_by_their_hashes(self):
+        value = batch_manifest()
+        value['objects'][1]['evidence'] = ['依据 %d：' % n + '长' * 300 for n in range(5)]
+        self.write_manifest(value)
+        self.admin.get_cap = 200
+        code, result = self.dry_then_execute()
+        self.assertEqual((code, result['status']), (0, 'DONE'), result)
+        self.assertTrue(any(row['field'] == 'media' for row in result['readback']['partlyCompared']))
+        value['objects'][1]['evidence'][3] += '改'
+        self.write_manifest(value)
+        code, result = self.dry_then_execute()
+        self.assertEqual((code, result['status']), (1, 'DONE_WITH_PROBLEMS'), result)
+        self.assertIn('evidence', result['readback']['problems'][0]['problem'])
+
+    def test_an_admin_that_cannot_hash_stored_images_is_refused_before_any_write(self):
+        self.admin.hash_off = True
+        code, result = self.dry_then_execute()
+        self.assertEqual((code, result['status']), (1, 'FAILED'))
+        self.assertIn('CMS_CATALOG_INGEST_SERVER_SHA256', result['message'])
+        self.assertEqual(self.admin.writes(), [])
+
+    def test_an_expired_preview_is_planned_again(self):
+        self.admin.expire_next = 1
+        code, result = self.dry_then_execute()
+        self.assertEqual((code, result['status']), (0, 'DONE'), result)
+        self.assert_complete()
+        self.assertEqual(len(self.admin.runs), 3)
+        self.assertIn('expired', [e.get('state') for e in self.journal() if e['event'] == 'run.state'])
+
+    def test_a_stored_relation_with_another_note_stops_the_run(self):
+        self.assertEqual(self.dry_then_execute()[0], 0)
+        value = batch_manifest()
+        value['relations'][0]['note'] = '改过的说明'
+        self.write_manifest(value)
+        before = len(self.admin.calls)
+        code, result = self.dry_then_execute()
+        self.assertEqual((code, result['status']), (1, 'FAILED'))
+        self.assertIn('another note', result['message'])
+        self.assertNotIn(('admin_execute', 'relation.create'), self.admin.calls[before:])
+
+    def test_a_second_whole_and_a_cycle_are_refused_by_the_server(self):
+        self.assertEqual(self.run_upload()[0], 0)
+        self.crash = lambda tool, args, answer: tool == 'admin_execute_irreversible' and answer.get('ok') \
+            and self.admin.catalogs
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_upload(execute=True)
+        ids = {key: upload.catalog_id('synthetic-batch', key) for key in ('SITE', 'STELE-A', 'STELE-B', 'RUBBING-A')}
+        # Someone gave STELE-A another whole and made SITE a part of STELE-B in the meantime.
+        self.admin.relations += [{'id': 90, 'source': ids['STELE-A'], 'type': 'part-of', 'target': ids['RUBBING-A']},
+                                 {'id': 91, 'source': ids['SITE'], 'type': 'part-of', 'target': ids['STELE-B']}]
+        code, result = self.run_upload(execute=True)
+        self.assertEqual((code, result['status']), (1, 'FAILED'))
+        self.assertEqual(sorted((row['source'], row['code']) for row in result['failed']),
+                         [('STELE-A', 'RELATION_WHOLE_EXISTS'), ('STELE-B', 'RELATION_CYCLE')])
+
+    def test_a_resumed_run_counts_what_it_registered_in_this_invocation(self):
+        self.assertEqual(self.run_upload()[0], 0)
+        self.crash = lambda tool, args, answer: tool == 'admin_execute_irreversible' \
+            and answer.get('code') == 'IN_PROGRESS'
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_upload(execute=True)
+        code, result = self.run_upload(execute=True)
+        self.assertEqual((code, result['status']), (0, 'DONE'), result)
+        # The first invocation's call registered 4 before it stopped; the resumed run registered the other 2.
+        self.assertEqual(result['created']['images'], 2)
+
+    def test_a_redirect_is_never_followed_and_proxies_are_ignored(self):
+        seen = []
+
+        class Recorder(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                seen.append((self.server.server_port, self.headers.get('Authorization')))
+                self.rfile.read(int(self.headers.get('Content-Length', 0)))
+                if self.server.server_port == redirector.server_port:
+                    self.send_response(307)
+                    self.send_header('Location', 'http://127.0.0.1:%d/api/mcp' % elsewhere.server_port)
+                else:
+                    self.send_response(200)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+
+            do_GET = do_POST
+
+        redirector, elsewhere = (ThreadingHTTPServer(('127.0.0.1', 0), Recorder) for _ in range(2))
+        for server in (redirector, elsewhere):
+            threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.02}, daemon=True).start()
+        try:
+            for code in (301, 302, 303, 307, 308):
+                with self.subTest(code):
+                    client = upload.McpClient('http://127.0.0.1:%d/api/mcp' % redirector.server_port, KEY,
+                                              sleep=lambda seconds: None)
+                    with mock.patch.object(Recorder, 'do_POST', Recorder.do_POST):
+                        with self.assertRaises(upload.Stop) as caught:
+                            client.initialize()
+                    self.assertIn('redirect', caught.exception.message)
+            self.assertNotIn(elsewhere.server_port, [port for port, _ in seen])
+            # An environment proxy is never used: the call goes to the Admin itself.
+            proxy = 'http://127.0.0.1:%d' % elsewhere.server_port
+            with mock.patch.dict(os.environ, {'HTTP_PROXY': proxy, 'http_proxy': proxy, 'NO_PROXY': '', 'no_proxy': ''}):
+                client = upload.McpClient(self.admin.endpoint, KEY, sleep=lambda seconds: None)
+                self.assertEqual(client.initialize()['serverInfo']['name'], 'artvenn-admin')
+            self.assertEqual([port for port, _ in seen if port == elsewhere.server_port], [])
+        finally:
+            for server in (redirector, elsewhere):
+                server.shutdown()
+                server.server_close()
 
 
 if __name__ == '__main__':
