@@ -46,13 +46,22 @@ test("exact method coverage ignores Path Item metadata and reports a pending row
       },
     },
   };
+  const missing = check([apiRow], withPost)[0];
+  assert.match(missing, /Missing OpenAPI operation POST \/v1\/item/u);
+  assert.match(missing, /in scope and needs no separate authorization/u);
+  const row = JSON.parse(missing.slice(missing.indexOf("\n") + 1));
+  assert.equal(row.id, "createItem");
+  assert.equal(row.status, "pending");
+  assert.equal(row.increment, "unassigned");
+  assert.deepEqual(check([apiRow, row], withPost), []);
+  assert.equal(summarizeParity([row]).byIncrement.unassigned.pending, 1);
   assert.match(
-    check([apiRow], withPost)[0],
-    /Missing OpenAPI operation POST \/v1\/item[\s\S]*"id": "createItem"[\s\S]*"status": "pending"/u,
+    check([apiRow, { ...row, status: "native", evidence: "#1" }], withPost)[0],
+    /invalid increment/u,
   );
   assert.match(
     check([{ ...apiRow, source: "HEAD /v1/item" }])[0],
-    /unknown OpenAPI operation/u,
+    /unknown OpenAPI operation.*same PR/u,
   );
 });
 
@@ -64,7 +73,7 @@ test("duplicate ids, duplicate operations, and withdrawn documentation headings 
   ]).join("\n");
   assert.match(errors, /duplicate id/u);
   assert.match(errors, /duplicate OpenAPI operation/u);
-  assert.match(errors, /existing documentation heading/u);
+  assert.match(errors, /existing documentation heading.*same PR/u);
 });
 
 test("dispositions require the fields needed to support their claim", () => {
@@ -100,7 +109,7 @@ test("dispositions require the fields needed to support their claim", () => {
         id: "behavior-other",
         status: "not-applicable",
         reason: "Backend probe",
-        decision: "D3",
+        decision: "D24",
       },
     ]),
     [],

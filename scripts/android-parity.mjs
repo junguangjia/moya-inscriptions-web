@@ -30,10 +30,13 @@ const INCREMENTS = [
   "S2",
   "S3",
   "S4",
+  "unassigned",
 ];
 const SINGLE_LINE = /^[^\r\n]+$/u;
 const SOURCE = /^(docs\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.md)#([\p{L}\p{N}_-]+)$/u;
-const DECISION = /^D(?:[1-9]|1[0-9]|2[0-3])$/u;
+const DECISION = /^D(?:[1-9]|1[0-9]|2[0-4])$/u;
+const COMPANION_EDIT =
+  "Update the matching Android parity row in the same PR. This companion edit is in scope and needs no separate authorization.";
 
 function line(value) {
   return (
@@ -71,8 +74,8 @@ function addRowFor(source, operation) {
     source,
     summary,
     status: "pending",
-    increment: "A0",
-    reason: "Assign a delivery increment at scope freeze.",
+    increment: "unassigned",
+    reason: "Assign a delivery increment in a later Android task.",
   };
 }
 
@@ -113,13 +116,17 @@ export function checkParity(rows, openApi, readSource) {
     if (!line(row.summary))
       errors.push(`${id}: a single-line summary is required.`);
     if (!STATUSES.includes(row.status)) errors.push(`${id}: invalid status.`);
-    if (!INCREMENTS.includes(row.increment))
+    if (
+      !INCREMENTS.includes(row.increment) ||
+      (row.increment === "unassigned" &&
+        (row.kind !== "api" || row.status !== "pending"))
+    )
       errors.push(`${id}: invalid increment.`);
 
     if (row.kind === "api") {
       if (!operations.has(row.source))
         errors.push(
-          `${id}: unknown OpenAPI operation ${JSON.stringify(row.source)}.`,
+          `${id}: unknown OpenAPI operation ${JSON.stringify(row.source)}. Remove the row if the operation was withdrawn. ${COMPANION_EDIT}`,
         );
       if (covered.has(row.source))
         errors.push(`${id}: duplicate OpenAPI operation ${row.source}.`);
@@ -127,7 +134,7 @@ export function checkParity(rows, openApi, readSource) {
     } else if (row.kind === "behavior") {
       if (!line(row.source) || !hasSource(row.source, readSource))
         errors.push(
-          `${id}: expected an existing documentation heading or an Issue reference.`,
+          `${id}: expected an existing documentation heading or an Issue reference. Replace the reference if the heading moved. ${COMPANION_EDIT}`,
         );
     } else {
       errors.push(`${id}: invalid kind.`);
@@ -156,7 +163,7 @@ export function checkParity(rows, openApi, readSource) {
   for (const [source, operation] of operations) {
     if (!covered.has(source)) {
       errors.push(
-        `Missing OpenAPI operation ${source}. Add this pending row and assign its delivery increment:\n${JSON.stringify(addRowFor(source, operation), null, 2)}`,
+        `Missing OpenAPI operation ${source}. Add this pending row as printed. An Android task assigns its increment later. ${COMPANION_EDIT}\n${JSON.stringify(addRowFor(source, operation), null, 2)}`,
       );
     }
   }

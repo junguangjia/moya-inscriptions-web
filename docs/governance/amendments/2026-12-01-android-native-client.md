@@ -1,9 +1,11 @@
 # Owner Amendment — Android native client
 
-- Status: Proposed for Owner wording approval
+- Status: Signed by the Owner on 2026-12-01 (「批准」, approving the amendment
+  wording in r4).
 - Effective date: 2026-12-01
 - Authority: Owner instruction: Android native client, 2026-12-01, and Owner
-  instruction: Android native client, r2 (2026-12-01)
+  instruction: Android native client, r2 (2026-12-01), and Owner instruction:
+  Android native client, r4 (2026-12-01)
 - Applies to: A0–A7
 - Record:
   [Android native client v1](../../development/android-native-client-v1.md)
@@ -38,6 +40,7 @@ changes.
 | Android list paging                                                                                                                                                         | MODERNIZE | D11 permits near-end loading on Android with the existing page sizes and same-page retry behavior.                                                       |
 | [Unified media pipeline](2026-10-04-unified-media-pipeline.md)                                                                                                              | PRESERVE  | Shared media scope and existing delivery exceptions retain their authority. Multipart increment 3b remains in its own task.                              |
 | Constitution §§1, 9 and 17                                                                                                                                                  | PRESERVE  | D21 is the Owner’s advance ruling under §17 item 10 for this program. D22 covers decisions outside all STOP conditions and retains the frozen scope.     |
+| Constitution §19 supporting-file rule                                                                                                                                       | PRESERVE  | A parity row is a necessary supporting file for any task that changes the published operation set.                                                       |
 
 ## 3. Owner decisions recorded
 
@@ -74,7 +77,11 @@ changes.
 9. **D9. Performance.** P1–P6 gate later increments. Use the documented fallback
    where a budget cannot be met. Budget revisions require the Owner.
 10. **D10. Parity.** The matrix is the completeness record. Public release
-    requires every row to be resolved.
+    requires every row to be resolved. A task that adds or removes a Public API
+    operation, or moves a documentation heading that a parity row cites, updates
+    the matching row in the same PR. This companion edit is in scope for every
+    task and needs no separate authorization. A new row is added as the checker
+    prints it. An Android task assigns its increment later.
 11. **D11. Lists.** Load later pages near the end, retaining Web page sizes and
     displayed records. Offer a same-page retry.
 12. **D12. Uploads.** Preserve the Web transport and user-driven
@@ -108,7 +115,8 @@ changes.
     it in the PR for Owner review at acceptance.
 21. **D21. Web reference.** Use the merged Web implementation at increment
     freeze, followed by task records and older documents. Correct descriptions
-    that differ from the current code. Keep D7, D8, D11, D13 and the native
+    that differ from the current code. Android adds no setting, feature or
+    surface that the Web lacks. Keep D7, D8, D11, D13, D24 and the native
     mapping rules. This supplies the Owner ruling for Constitution section 17
     item 10.
 22. **D22. Decide and record.** Within the frozen scope and outside STOP
@@ -120,6 +128,22 @@ changes.
     questions at the Draft delivery stop. Record discrepancies affecting later
     increments. When an applicable STOP condition arises, report all outstanding
     questions together.
+
+24. **D24. Installed-client compatibility.** Read responses tolerantly. Ignore
+    extra properties and treat explicit null for optional properties as absent.
+    Map unfamiliar presentation enum values to an explicit unknown case, or omit
+    a list item whose kind is unfamiliar. Record the rule beside each type.
+    Backend domain limits still govern writes. On reads, keep HTTP(S) URL safety
+    and payload-free decode failures. Apply the Web invalid-response
+    presentation when a required field is missing or has the wrong type. Check
+    that the published outputs still satisfy all DTO fields, required
+    properties, mapped response statuses and the error envelope. Check that the
+    API still accepts all inputs the client sends and requires no input it
+    omits. Report additive response fields and enum values outside the DTOs.
+    Report version and hash drift as evidence. The version and hash pin records
+    the last reconciliation. From A1, contract changes select hosted Android CI.
+    A task reporting a break to installed clients leaves the compatibility
+    failure intact for an Owner decision.
 
 ## 4. What stays as it was
 

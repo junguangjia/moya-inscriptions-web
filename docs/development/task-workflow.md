@@ -26,6 +26,11 @@ prefixes do not select or waive checks.
 | Mixed changes                                                        | The union of affected checks                                                                                                                                                 |
 | Unknown paths or classification failure                              | Report the specific classification problem and fail the task's verification                                                                                                  |
 
+Every task that adds or removes a Public API operation or moves a cited
+documentation heading updates the corresponding Android parity row in the same
+PR as an authorized companion edit, using the checker-printed row for additions
+and leaving increment assignment to an Android task.
+
 Root TypeScript configuration belongs to the Web toolchain. A common instruction
 file does not, merely by existing, select every product. The Apple bootstrap has
 no API consumer yet: no Apple contract-test pass can be claimed. Introducing a

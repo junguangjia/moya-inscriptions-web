@@ -3,14 +3,15 @@
 ArtVenn Android uses native Kotlin and Jetpack Compose. The existing Backend
 Public API owns contracts and formal data. The
 [Android native client amendment](../governance/amendments/2026-12-01-android-native-client.md)
-records the Owner decisions referenced as D1–D23.
+records the Owner decisions referenced as D1–D24.
 
 A0 covers governance, an isolated Gradle project, two contract fixtures, token
 generation, parity evidence, a diagnostic screen, and the verification and
-performance harnesses. It stops at a Draft PR with the Owner amendment approval
-and independent exact-head review still due. The first product implementation
-requires the A1 scope revision. Separate Shared tasks own native production
-ingress, embedded editor integration, analytics admission and link association.
+performance harnesses. It stops at a Draft PR with independent exact-head review
+still due. The amendment records the Owner's r4 wording approval. The first
+product implementation requires the A1 scope revision. Separate Shared tasks own
+native production ingress, embedded editor integration, analytics admission and
+link association.
 
 ## 4. Architecture rules (all increments)
 
@@ -26,8 +27,7 @@ ingress, embedded editor integration, analytics admission and link association.
 - **Networking.** One HTTP stack shared by API calls and image loading, with one
   connection pool. Use opaque Backend-resolved runtime URLs under D3. JSON
   through kotlinx.serialization. DTOs are generated from `openapi.json` or
-  hand-written and pinned by a contract test; never hand-copied without that
-  test.
+  hand-written and checked for compatibility against the published contract.
 - **Sessions.** The Bearer credential is stored encrypted with a Keystore-held
   key, excluded from backups and never logged. Multi-account storage mirrors the
   Web's account-switching limits.
@@ -181,6 +181,10 @@ everything the Web product does and where Android stands.
   `embedded`); `decision` (the Owner decision id whenever Android deviates from
   the Web); `evidence` (a PR or test reference once delivered).
 - **API rows.** One per operation in `openapi.json`, counted from the file.
+  Under D10, the PR that adds or removes an operation also updates its row, and
+  a PR that moves a cited documentation heading updates that reference. Use the
+  checker-printed `pending` row for a new operation. Its `unassigned` increment
+  remains open for a later Android task.
 - **Behavior rows.** Curated from the Web's own records:
   `docs/project-status.md` (Formal Web sections), `docs/architecture.md`, ADR
   0007, `docs/design-system/*.md`, `docs/community/*.md`,
@@ -194,9 +198,9 @@ everything the Web product does and where Android stands.
   `scripts/android-parity.test.mjs`, dependency-free. It fails when an operation
   has no row, a row names an unknown operation, a status is invalid, a required
   `reason` or `decision` is missing, or ids collide, and it prints the exact row
-  to add. It runs in the script-test suite, so a task that adds an operation
-  must add its `pending` row, and in the Android check. A summary mode prints
-  counts by status and increment.
+  to add. It runs in the script-test suite and in the Android check. Its failure
+  message directs the same-PR companion edit. A summary mode prints counts by
+  status and increment.
 - **Routing.** `apps/android/parity/parity.json` routes as lightweight; editing
   it alone does not select the Android build.
 
@@ -278,6 +282,17 @@ acceptance.
 
 ## A0 execution rules
 
+Slice 5 and acceptance criterion 8 cover a tolerant Health and Catalog GET codec
+and a JVM compatibility check under D24. Compare the consumed request and
+response shapes and mapped statuses. Print unmodeled response properties,
+unmodeled enum values and any version or document hash drift. Refresh
+`public-api.properties` when the Android task reconciles the DTOs.
+
+A0 keeps the Draft mergeable until independent review begins. If main advances
+and a conflict or parity failure returns, integrate that baseline and rerun
+focused checks under the shared workflow. Verify a hosted run exists before
+reporting its state.
+
 Compare canonical TypeScript and CSS tokens semantically. The rendered CSS wins
 when they differ. Report differences and omit and list CSS values that cannot be
 evaluated deterministically. Reuse repository tooling when an import needs a
@@ -299,11 +314,14 @@ for the benchmark variant follow the existing task authorization.
 
 ## Decision log
 
-| Choice                                                                                                          | Reason                                                                                                                                                          | How to reverse                                                                                            |
-| --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Pin hand-written Health and Catalog DTOs with a JVM schema test.                                                | The [evaluated Kotlin generator](https://openapi-generator.tech/docs/generators/kotlin/) does not model the OpenAPI 3.1 composition used by Catalog media URLs. | Regenerate these DTOs once a generator reproduces the two pinned shapes and passes the existing fixtures. |
-| Configure Ktor Client Core with an injected engine and run the test client against a synthetic loopback server. | One connection pool is available for a future shared client, while the current diagnostic app has no network path.                                              | Replace the engine or client inside the JVM module behind the two contract tests.                         |
-| Use generated palettes for a single scrollable diagnostic screen and a synthetic request counter.               | The screen and local fixture exercise the same compile paths used by the performance harness without introducing product behavior.                              | Replace the diagnostic journeys and synthetic routes with frozen product journeys in their increments.    |
+| Choice                                                                                                          | Reason                                                                                                                                                          | How to reverse                                                                                                              |
+| --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Pin hand-written Health and Catalog DTOs with a JVM schema test.                                                | The [evaluated Kotlin generator](https://openapi-generator.tech/docs/generators/kotlin/) does not model the OpenAPI 3.1 composition used by Catalog media URLs. | Regenerate these DTOs once a generator reproduces the two pinned shapes and passes the existing fixtures.                   |
+| Configure Ktor Client Core with an injected engine and run the test client against a synthetic loopback server. | One connection pool is available for a future shared client, while the current diagnostic app has no network path.                                              | Replace the engine or client inside the JVM module behind the two contract tests.                                           |
+| Use generated palettes for a single scrollable diagnostic screen and a synthetic request counter.               | The screen and local fixture exercise the same compile paths used by the performance harness without introducing product behavior.                              | Replace the diagnostic journeys and synthetic routes with frozen product journeys in their increments.                      |
+| Project the received JSON onto the DTO descriptors before using generated serializers.                          | This retains wire-type checks for modeled fields, ignores additive fields, and distinguishes optional null from malformed required values.                      | Replace the projection with serializer support that passes the same wire fixtures.                                          |
+| Keep explicit unknown cases for presentation enums and omit unfamiliar Catalog item kinds.                      | Existing cards remain readable and aggregate pagination metadata stays intact. The request enum exposes only the two supported filters.                         | Reconsider each enum policy when its Web behavior and installed-client compatibility are reviewed.                          |
+| Compare the schemas of the two consumed GET operations in both directions and print additions and pin drift.    | Runtime readability and accepted outbound values determine compatibility, while the pin records the last reconciliation.                                        | Extend the check with a new consumed operation or adopt a compatible verifier with the same positive and breaking fixtures. |
 
 At A0, Web calls for sending and verifying sign-in challenges, registration,
 sign-out, and completing and unlinking authentication factors lack published
@@ -315,3 +333,5 @@ operations. The parity matrix records the six paths and the affected rows.
 - Start a separate Shared task to document operations missing from the Public
   API.
 - Review the measured P1–P6 budgets.
+- Decide whether to permit any contract break to released clients reported under
+  D24.
