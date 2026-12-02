@@ -10,17 +10,27 @@ import {
   ADMIN_RUN_TARGET_STATES,
 } from "@moya/contracts/internal/admin-mcp";
 
+import { contributorAttributionViewSql } from "admin/published";
+import { derivedCatalogDiscoverySql } from "admin/published-discovery";
+
 import { repositoryRoot } from "./workspace-scanner.js";
 
 // The release tool runs a CMS migration by taking its SQL out of the file, and records
 // the Payload ledger row in the same transaction (admin-mcp-completion-v1 S8, R1-B). So
 // from the run ledger on, a migration is plain SQL text that is exactly what runs:
 // nothing interpolated, nothing raw, no escape that reads one way and runs another. And
-// it only adds, until the release CI's own check of that is in place.
+// it only adds (the release CI's check-migrations judges that fully; this is the floor).
 
 const MIGRATIONS = "apps/admin/src/migrations";
-/** The first migration the release tool takes out itself; earlier ones went by hand. */
-const FIRST_EXTRACTED = "20261201_100000_mcp_runs";
+/**
+ * The first migration the release tool takes out itself: the first one no release has
+ * run yet when the tool took over CMS migrations. Earlier ones went by hand.
+ */
+const FIRST_EXTRACTED = "20261130_120000_reviewer_role";
+/** The run ledger's own migration. */
+const RUN_LEDGER = "20261201_100000_mcp_runs";
+/** Catalog relations storage: installs two published views. */
+const CATALOG_RELATIONS = "20261130_130022_catalog_relations_storage";
 
 const source = (name: string) =>
   readFileSync(path.join(repositoryRoot, MIGRATIONS, `${name}.ts`), "utf8");
@@ -39,14 +49,16 @@ const bodyOf = (text: string, name: "up" | "down") =>
 /** The text of every sql`` template in a body. */
 const templatesOf = (body: string) =>
   [...body.matchAll(/sql`([^`]*)`/gu)].map(([, text]) => text!);
-/** A body of nothing but statements that each run one template. */
+/** A body of nothing but statements that each run one template (line comments aside). */
 const onlyStatements = (body: string) =>
   /^(?:\s*await db\.execute\(sql``\);)+\s*$/u.test(
-    body.replaceAll(/sql`[^`]*`/gu, "sql``"),
+    body
+      .replaceAll(/sql`[^`]*`/gu, "sql``")
+      .replaceAll(/^[ \t]*\/\/.*$/gmu, ""),
   );
 
 describe("CMS migrations the release tool extracts", () => {
-  it("start at the run ledger and are each listed, in order", () => {
+  it("start at the first unreleased one and are each listed, in order", () => {
     expect(extracted[0]).toBe(FIRST_EXTRACTED);
     const index = readFileSync(
       path.join(repositoryRoot, MIGRATIONS, "index.ts"),
@@ -63,10 +75,6 @@ describe("CMS migrations the release tool extracts", () => {
       const text = source(name);
       expect(text).not.toContain("sql.raw");
       expect(text).not.toContain("${");
-      // No Payload snapshot: the tables are no collection's, as the precedent's.
-      expect(
-        existsSync(path.join(repositoryRoot, MIGRATIONS, `${name}.json`)),
-      ).toBe(false);
       const module = (await import(
         pathToFileURL(path.join(repositoryRoot, MIGRATIONS, `${name}.ts`)).href
       )) as Record<"up" | "down", (args: unknown) => Promise<void>>;
@@ -109,7 +117,8 @@ describe("CMS migrations the release tool extracts", () => {
     for (const pattern of [
       /\bDROP\b/iu,
       /\bRENAME\b/iu,
-      /\bALTER\s+TABLE\b[^;]*\bTYPE\b/iu,
+      // A column type change, not a CHECK that reads a column named "type".
+      /\bALTER\s+(?:COLUMN\s+)?"?\w+"?\s+(?:SET\s+DATA\s+)?TYPE\b/iu,
       /\bSET\s+NOT\s+NULL\b/iu,
     ])
       expect(up, String(pattern)).not.toMatch(pattern);
@@ -117,7 +126,7 @@ describe("CMS migrations the release tool extracts", () => {
 });
 
 describe("the run ledger's checks", () => {
-  const up = templatesOf(bodyOf(source(FIRST_EXTRACTED), "up")!).join("\n");
+  const up = templatesOf(bodyOf(source(RUN_LEDGER), "up")!).join("\n");
   /** The values a CHECK on a column lists, in order. */
   const listed = (table: string, column: string) => {
     const definition = new RegExp(
@@ -133,6 +142,12 @@ describe("the run ledger's checks", () => {
     );
   };
 
+  it("come with no Payload snapshot: the tables are no collection's", () => {
+    expect(
+      existsSync(path.join(repositoryRoot, MIGRATIONS, `${RUN_LEDGER}.json`)),
+    ).toBe(false);
+  });
+
   it("hold the states and the classes the contract names", () => {
     expect(listed("mcp_runs", "state")).toEqual([...ADMIN_RUN_STATES]);
     expect(listed("mcp_run_targets", "state")).toEqual([
@@ -146,5 +161,13 @@ describe("the run ledger's checks", () => {
     expect(up).toContain(
       `CHECK (char_length("reason") <= ${ADMIN_RUN_REASON_MAX})`,
     );
+  });
+});
+
+describe("the Catalog relations migration", () => {
+  it("installs the published views the CMS view tests install, as written", () => {
+    const up = templatesOf(bodyOf(source(CATALOG_RELATIONS), "up")!).join("\n");
+    expect(up).toContain(contributorAttributionViewSql.trim());
+    expect(up).toContain(derivedCatalogDiscoverySql.trim());
   });
 });
