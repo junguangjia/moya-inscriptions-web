@@ -189,7 +189,11 @@ describe("Admin MCP door and whoami", () => {
         toolProfile: "full",
         authorizedBy: 7,
       },
-      byteChannel: { available: false, unavailable: [...ADMIN_MCP_BYTE_WORK] },
+      byteChannel: {
+        available: true,
+        directions: ["upload"],
+        unavailable: ADMIN_MCP_BYTE_WORK.filter((work) => work !== "upload"),
+      },
     };
     expect(adminWhoamiDataSchema.safeParse(connection).success).toBe(true);
     for (const stray of [
@@ -204,10 +208,13 @@ describe("Admin MCP door and whoami", () => {
       expect(
         adminWhoamiDataSchema.safeParse({ ...connection, key: stray }).success,
       ).toBe(false);
+    // Upload is the one direction (#454): no download, and never an address.
     for (const byteChannel of [
       { available: true, unavailable: [] },
-      { available: false, unavailable: ["shell"] },
-      { available: false, unavailable: [], url: extraField },
+      { available: true, directions: ["download"], unavailable: [] },
+      { available: false, directions: [], unavailable: ["shell"] },
+      { available: false, directions: [], unavailable: [], url: extraField },
+      { available: "yes", directions: ["upload"], unavailable: [] },
     ])
       expect(
         adminWhoamiDataSchema.safeParse({ ...connection, byteChannel }).success,

@@ -157,6 +157,7 @@ export const actionsIndex = (
   tools: readonly string[],
   switches: ActionSwitches,
   configured?: Parameters<typeof opUnavailable>[2],
+  open?: Parameters<typeof opUnavailable>[3],
 ): AdminActionsIndex => {
   const groups = ADMIN_OP_TOOLS.filter((tool) => tools.includes(tool)).map(
     (tool) => {
@@ -166,7 +167,7 @@ export const actionsIndex = (
       const ops: string[] = [];
       const unavailable: Record<string, string[]> = {};
       for (const name of names) {
-        const code = opUnavailable(entryOf(name), switches, configured);
+        const code = opUnavailable(entryOf(name), switches, configured, open);
         if (code === undefined) ops.push(rowOf(name));
         else (unavailable[code] ??= []).push(rowOf(name));
       }

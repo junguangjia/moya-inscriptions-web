@@ -197,6 +197,16 @@ MiB 以内的文件自动改走既有续传通道，更大的文件以 `MEDIA_IN
 `--abandon`（见 [production](../../infra/production/README.md)
 增量 2 一节的回退说明）。原生上传和续传通道仍是 40 MiB / 8000 万像素。
 
+同一组操作也在 Admin MCP 上（修订 2026-12-02，Catalog intake upload）：
+`media.ingest_start`（可逆，返回已登记的图片或一次签名暂存 PUT）、
+`media.ingest_complete`（不可逆，先 `admin_preview` 再
+`admin_execute_irreversible`，一个新 media
+id 是一个对象）、`media.ingest_abandon` 和只读的
+`media.ingest_verify`。只有 Owner 和 `ai_operator`
+能用，审核员和自动化账号被拒绝；它们与 REST 路由共用同一进程的预算、互斥和未完成计数，开关关闭时回答
+`NOT_AVAILABLE`（`data.unavailable` 为 `ingest_off`）。签名地址只出现在
+`media.ingest_start` 的结果里，不进审计、运行记录、回执或日志。
+
 开关打开后 Admin 另读两个 `on`/`off`
 设置：`CMS_CATALOG_INGEST_SERVER_SHA256`（默认 `on`，`complete`
 读取并哈希暂存对象；`off`

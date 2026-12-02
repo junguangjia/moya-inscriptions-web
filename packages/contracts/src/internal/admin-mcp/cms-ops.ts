@@ -5,6 +5,14 @@ import {
   catalogRelationTypeSchema,
 } from "../editorial/catalog-model.js";
 import {
+  editorialMediaIngestAbandonResultSchema,
+  editorialMediaIngestCompleteResultSchema,
+  editorialMediaIngestStartResultSchema,
+  editorialMediaIngestStartSchema,
+  editorialMediaIngestVerifyRequestSchema,
+  editorialMediaIngestVerifyResultSchema,
+} from "../editorial/ingest.js";
+import {
   EDITORIAL_STATEFUL_FIELDS,
   isWellFormedEditorialText,
 } from "../editorial/schemas.js";
@@ -320,6 +328,38 @@ export const adminRelationListDataSchema = z.strictObject({
   totalPages: z.number().int().nonnegative(),
 });
 
+/**
+ * catalog-intake-upload-v1 (#454, amendment 2026-12-02 section 2 item 4): the
+ * Catalog ingest path on Admin MCP. Start, complete and abandon take the ingest
+ * intent itself, the body REST start takes, so one intent names one staging key
+ * and one new media id; verify takes the media id.
+ */
+export const adminMediaIngestIntentSchema = editorialMediaIngestStartSchema;
+export const adminMediaIngestVerifyInputSchema =
+  editorialMediaIngestVerifyRequestSchema;
+
+/**
+ * media.ingest_start: the registered media, or one staging PUT. The signed address
+ * and its headers appear in this answer and nowhere else: no audit row, run record,
+ * receipt, log or error holds them.
+ */
+export const adminMediaIngestStartEchoSchema =
+  editorialMediaIngestStartResultSchema;
+
+/** media.ingest_complete: the registered media and the facts read from its bytes. */
+export const adminMediaIngestCompleteEchoSchema =
+  editorialMediaIngestCompleteResultSchema.and(
+    z.object({
+      /** The media row's id, as every CMS echo names its record. */
+      id: z.number().int().positive(),
+    }),
+  );
+
+export const adminMediaIngestAbandonEchoSchema =
+  editorialMediaIngestAbandonResultSchema;
+export const adminMediaIngestVerifyDataSchema =
+  editorialMediaIngestVerifyResultSchema;
+
 export type AdminPublicationInput = z.infer<typeof adminPublicationInputSchema>;
 export type AdminRestoreInput = z.infer<typeof adminRestoreInputSchema>;
 export type AdminPatchTextInput = z.infer<typeof adminPatchTextInputSchema>;
@@ -349,3 +389,12 @@ export type AdminRelationListInput = z.infer<
 >;
 export type AdminRelationEcho = z.infer<typeof adminRelationEchoSchema>;
 export type AdminRelationListData = z.infer<typeof adminRelationListDataSchema>;
+export type AdminMediaIngestIntent = z.infer<
+  typeof adminMediaIngestIntentSchema
+>;
+export type AdminMediaIngestVerifyInput = z.infer<
+  typeof adminMediaIngestVerifyInputSchema
+>;
+export type AdminMediaIngestCompleteEcho = z.infer<
+  typeof adminMediaIngestCompleteEchoSchema
+>;

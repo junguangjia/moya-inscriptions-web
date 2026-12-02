@@ -60,6 +60,15 @@ export type AdminOpCompletion<Input, Context> =
       ) => Promise<AdminOpSettlement>;
     };
 
+/**
+ * A process switch an op needs, read on each call, by the reason a call names while it
+ * is off: such a call answers NOT_AVAILABLE with `data.unavailable` set to it. Unlike a
+ * sensitive switch, the Owner sets it in the process's configuration, not on a page.
+ * `catalog_ingest` is CMS_CATALOG_INGEST (catalog-intake-upload-v1, #454).
+ */
+export const ADMIN_OP_GATES = { catalog_ingest: "ingest_off" } as const;
+export type AdminOpGate = keyof typeof ADMIN_OP_GATES;
+
 /** The four Owner-only switches. Each stays off until the Owner opens it. */
 export type AdminMcpSensitiveCategory =
   "dm" | "evidence" | "rawIp" | "selfOnly";
@@ -146,6 +155,8 @@ export interface AdminOpMeta<Input, Output, Context> {
   readonly tool: AdminOpTool;
   readonly credential: AdminOpCredential;
   readonly sensitive?: AdminMcpSensitiveCategory;
+  /** The process switch this op needs; absent, it needs none. */
+  readonly gate?: AdminOpGate;
   readonly recovery: AdminOpRecovery;
   readonly completion: AdminOpCompletion<Input, Context>;
   /** JSON pointers in `Output` holding user-authored strings. */
