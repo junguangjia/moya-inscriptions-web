@@ -13,8 +13,10 @@ import { canEditCatalog } from "../editorial/access";
  *
  * `access: "read"` is for a view that changes nothing (the draft preview, which a
  * reviewer may open): the lookup's read access alone decides there, so a reviewer
- * sees a shared image and an automation account still only images whose home is
- * inside its scope. Every save, publish and delivery step keeps the default.
+ * sees a shared image. An automation account cannot read an image whose home is
+ * outside its scope, so its preview of a record listing one is refused
+ * (MEDIA_REFERENCE_INVALID). Every save, publish and delivery step keeps the
+ * default.
  */
 export async function validateCatalogMedia(
   req: PayloadRequest,
