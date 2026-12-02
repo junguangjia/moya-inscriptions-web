@@ -4,10 +4,13 @@
   python3 scripts/intake/intake.py validate <batch> [--skip-hashes]
   python3 scripts/intake/intake.py review   <batch> [--port N] [--read-only]
   python3 scripts/intake/intake.py export   <batch> [--output FILE]
+  python3 scripts/intake/intake.py upload   <batch> [--objects K,K | --sample N] [--execute] [--endpoint URL]
+                                            [--environment development|production] [--owner-approved-production]
 
 A batch directory holds `manifest.json` (written by the agent for that round). `review` opens the workbench on this
 machine only; the Owner's corrections go to `<batch>/state/`. `export` prints the manifest with those corrections
-applied. See README.md next to this file.
+applied. `upload` takes that export into the Catalog through Admin MCP (dry-run unless `--execute`). See README.md
+next to this file.
 """
 import argparse
 import json
@@ -19,6 +22,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import grouping  # noqa: E402
 import manifest as manifest_format  # noqa: E402
+import upload as upload_command  # noqa: E402
 import workbench  # noqa: E402
 
 DEFAULT_PORT = 54126
@@ -97,6 +101,22 @@ def export(args):
     return 0
 
 
+def upload(args):
+    code, result = upload_command.run(args, _say)
+    status = result.get('status')
+    if status == 'REFUSED' and result.get('refusals'):
+        _say('Refused before any write (%d):' % len(result['refusals']))
+        _problems(result['refusals'])
+    elif status == 'AWAITING_OWNER':
+        _say('The Owner must confirm run %s (%s, %s targets) on the Admin page %s before %s; then run the same '
+             'command again.' % (result.get('runId'), result.get('op'), result.get('targets'),
+                                 result.get('adminPage'), result.get('expiresAt')))
+    elif status in ('FAILED', 'REFUSED'):
+        _say(result.get('message', status))
+    print(json.dumps(result, ensure_ascii=False, indent=1))
+    return code
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='intake.py', description='Catalog photo intake: one batch directory.')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -113,6 +133,20 @@ def main(argv=None):
     three.add_argument('batch')
     three.add_argument('--output')
     three.set_defaults(run=export)
+    four = commands.add_parser('upload', help='take the reviewed export into the Catalog (dry-run unless --execute)')
+    four.add_argument('batch')
+    four.add_argument('--reviewed', help='an export file `export --output` wrote, instead of exporting now')
+    four.add_argument('--objects', help='only these object keys, comma-separated (their wholes come along)')
+    four.add_argument('--sample', type=int, help='only N objects, picked the same way every time')
+    four.add_argument('--execute', action='store_true', help='write; without it nothing leaves this machine')
+    four.add_argument('--endpoint', help='the Admin MCP URL (or %s); default: the local Admin'
+                      % upload_command.ENV_ENDPOINT)
+    four.add_argument('--environment', choices=('development', 'production'), default='development')
+    four.add_argument('--owner-approved-production', action='store_true',
+                      help='the Owner approved this upload to Production')
+    four.add_argument('--key-file', help='a file (chmod 600) holding the MCP key, instead of %s'
+                      % upload_command.ENV_KEY)
+    four.set_defaults(run=upload)
     args = parser.parse_args(argv)
     return args.run(args)
 
