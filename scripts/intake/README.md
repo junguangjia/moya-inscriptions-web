@@ -35,7 +35,7 @@ python3 scripts/intake/intake.py upload   <batch> [--objects K,K | --sample N] [
   state/          the Owner's corrections; written only by the workbench
   cache/          previews made from the source photos; safe to delete
   candidates/     optional compressed copies proposed for upload
-  upload/         plan.json, journal.jsonl and copies/, written by `upload`
+  upload/         plan.json, journal-<target>.jsonl and copies/, written by `upload`
 ```
 
 The source photos stay where they are. `batch.sourceRoot` in the manifest names
@@ -265,8 +265,9 @@ status 3. Run the same command again after the confirmation; an unconfirmed run
 expires after 24 hours and is planned again. A Production upload, and turning on
 `CMS_CATALOG_INGEST` there, are separate Owner approvals.
 
-`<batch>/upload/journal.jsonl` is append-only: run ids, states, codes, media ids
-and object keys. No key, endpoint or staging address is printed or journaled.
+`<batch>/upload/journal-<target>.jsonl` (one per Admin endpoint and environment)
+is append-only: run ids, states, codes, media ids and object keys. No key,
+endpoint or staging address is printed or journaled.
 
 ## Safety
 

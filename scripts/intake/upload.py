@@ -10,7 +10,7 @@ Amendment 2026-12-02 (Catalog intake upload), section 2 item 5; Issue #454. One 
      media.ingest_complete run), records (one previewed editorial.save-draft run that binds the new identities),
      relations (relation.create, plain calls of at most 100), and a read-back.
 
-The server is the truth; `<batch>/upload/journal.jsonl` only records what was done and which runs are open. No key,
+The server is the truth; `<batch>/upload/journal-<target>.jsonl` (one per Admin) only records what was done and which runs are open. No key,
 password or address (the endpoint, a staging address or its signature) is ever printed or written to the journal.
 """
 import hashlib
@@ -435,6 +435,12 @@ def plan_digest(plan):
 
 # ---------------------------------------------------------------- journal
 
+def journal_path(upload_dir, environment, endpoint):
+    """One journal per Admin: a run id from one Admin is never resumed against another."""
+    target = hashlib.sha256(('%s\0%s' % (environment, endpoint)).encode()).hexdigest()[:16]
+    return pathlib.Path(upload_dir) / ('journal-%s.jsonl' % target)
+
+
 class Journal:
     """Append-only JSON lines, each flushed and synced. Holds ids, states and codes; never a key or an address."""
 
@@ -602,9 +608,14 @@ def ticket_problem(ticket, environment):
     local = host in LOOPBACK or host.endswith('.localhost') or host.endswith('.test')
     if url.scheme != 'https' and not (url.scheme == 'http' and local and environment == 'development'):
         return 'the staging address is not https'
-    if '/catalog-ingest/v1/' not in url.path:
-        return 'the staging address is not a Catalog ingest key'
-    return None
+    if '/catalog-ingest/v1/' in url.path:
+        return None
+    # The Admin's Development store signs a PUT to its own route, named by the ingest id.
+    ingest = ticket.get('ingestId')
+    if environment == 'development' and local and isinstance(ingest, str) \
+            and url.path == '/api/editorial/media-ingest/dev-put/' + ingest:
+        return None
+    return 'the staging address is not a Catalog ingest key'
 
 
 # ---------------------------------------------------------------- the run
@@ -1091,7 +1102,7 @@ def run(args, say, converter=None, client_factory=None, put=None, sleep=time.sle
                        'Run the dry-run again, check it, then execute.')
         key = _key(args)
         client = (client_factory or McpClient)(endpoint, key)
-        journal = Journal(upload_dir / 'journal.jsonl')
+        journal = Journal(journal_path(upload_dir, args.environment, endpoint))
         journal.write('run.start', exportSha256=export_sha, planSha256=digest, environment=args.environment,
                       objects=len(keys))
         uploader = Uploader(plan, client, journal, args.environment, put=put or http_put, say=say, sleep=sleep)

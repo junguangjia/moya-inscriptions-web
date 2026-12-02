@@ -115,8 +115,11 @@ class Base(unittest.TestCase):
         self.assertEqual((code, result['status']), (0, 'DRY_RUN'), result)
         return self.run_upload(execute=True, **changes)
 
+    def journal_file(self):
+        return upload.journal_path(self.batch / 'upload', 'development', self.admin.endpoint)
+
     def journal(self):
-        path = self.batch / 'upload' / 'journal.jsonl'
+        path = self.journal_file()
         return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()] if path.is_file() else []
 
     def assert_complete(self):
@@ -292,7 +295,7 @@ class RefusalTests(Base):
             self.assertTrue(any(phrase in line for line in result['refusals']), result['refusals'])
         self.assertEqual(self.admin.calls, [])
         self.assertFalse((self.batch / 'upload' / 'plan.json').exists())
-        self.assertFalse((self.batch / 'upload' / 'journal.jsonl').exists())
+        self.assertEqual(list((self.batch / 'upload').glob('journal*.jsonl')), [])
 
     def test_too_many_evidence_lines(self):
         value = batch_manifest()
@@ -332,7 +335,7 @@ class RunTests(Base):
         self.assertEqual(self.admin.calls, [])
         self.assertEqual(self.admin.puts, 0)
         self.assertTrue((self.batch / 'upload' / 'plan.json').is_file())
-        self.assertFalse((self.batch / 'upload' / 'journal.jsonl').exists())
+        self.assertEqual(list((self.batch / 'upload').glob('journal*.jsonl')), [])
         plan = json.loads((self.batch / 'upload' / 'plan.json').read_text(encoding='utf-8'))
         self.assertEqual(plan['exportSha256'], result['exportSha256'])
 
@@ -344,6 +347,33 @@ class RunTests(Base):
         self.assertEqual((code, result['status']), (1, 'REFUSED'))
         self.assertIn('changed since the dry-run', result['message'])
         self.assertEqual(self.admin.calls, [])
+
+    def test_the_admin_development_store_ticket_is_accepted(self):
+        # A local Admin with CMS_STORAGE_MODE=local signs a PUT to its own dev-put route.
+        self.admin.close()
+        self.admin = fake_admin.FakeAdmin(KEY, dev_store=True)
+        code, result = self.dry_then_execute()
+        self.assertEqual((code, result['status']), (0, 'DONE'), result)
+        self.assert_complete()
+        self.assertEqual(self.admin.puts, 6)
+
+    def test_a_dev_put_ticket_is_refused_outside_a_loopback_development_run(self):
+        ticket = {'ingestId': 'a' * 64, 'upload': {'method': 'PUT', 'headers': {},
+                  'url': 'https://admin.example.invalid/api/editorial/media-ingest/dev-put/' + 'a' * 64}}
+        self.assertIsNotNone(upload.ticket_problem(ticket, 'production'))
+        local = dict(ticket, upload=dict(ticket['upload'],
+                     url='http://127.0.0.1:3002/api/editorial/media-ingest/dev-put/' + 'b' * 64))
+        self.assertIsNotNone(upload.ticket_problem(local, 'development'))  # another ingest id
+        local['upload']['url'] = 'http://127.0.0.1:3002/api/editorial/media-ingest/dev-put/' + 'a' * 64
+        self.assertIsNone(upload.ticket_problem(local, 'development'))
+
+    def test_each_admin_keeps_its_own_journal(self):
+        one = upload.journal_path(self.batch / 'upload', 'development', 'http://127.0.0.1:3002/api/mcp')
+        two = upload.journal_path(self.batch / 'upload', 'development', 'http://127.0.0.1:3003/api/mcp')
+        self.assertNotEqual(one, two)
+        code, result = self.dry_then_execute()
+        self.assertEqual((code, result['status']), (0, 'DONE'), result)
+        self.assertEqual([p.name for p in (self.batch / 'upload').glob('journal*.jsonl')], [self.journal_file().name])
 
     def test_end_to_end_then_a_replay_creates_nothing(self):
         code, result = self.dry_then_execute()
@@ -491,7 +521,7 @@ class RunTests(Base):
         self.assert_complete()
         self.assertGreater(len(self.admin.handed_out), 6)
         texts = {'stdout': out.getvalue(), 'stderr': err.getvalue(),
-                 'journal': (self.batch / 'upload' / 'journal.jsonl').read_text(encoding='utf-8'),
+                 'journal': self.journal_file().read_text(encoding='utf-8'),
                  'plan': (self.batch / 'upload' / 'plan.json').read_text(encoding='utf-8')}
         self.assertIn('AWAITING_OWNER', texts['stdout'])
         for name, text in texts.items():

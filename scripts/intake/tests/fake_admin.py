@@ -45,11 +45,12 @@ def fail(code, **fields):
 
 
 class FakeAdmin:
-    def __init__(self, key, threshold=100, slice_size=4, ingest_on=True):
+    def __init__(self, key, threshold=100, slice_size=4, ingest_on=True, dev_store=False):
         self.key = key
         self.threshold = threshold
         self.slice = slice_size
         self.ingest_on = ingest_on
+        self.dev_store = dev_store
         self.lock = threading.RLock()
         self.media = {}
         self.media_ids = 0
@@ -128,7 +129,8 @@ class FakeAdmin:
             def do_PUT(self):
                 body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
                 url = urllib.parse.urlsplit(self.path)
-                signature = urllib.parse.parse_qs(url.query).get('X-Amz-Signature', [''])[0]
+                query = urllib.parse.parse_qs(url.query)
+                signature = query.get('token' if admin.dev_store else 'X-Amz-Signature', [''])[0]
                 with admin.lock:
                     admin.puts += 1
                     signed = admin.signatures.get(signature)
@@ -307,12 +309,18 @@ class FakeAdmin:
                     'result': {'state': 'registered', 'media': media}}
         key = self.staging_key(intent)
         signature = secrets.token_hex(32)
-        path = '/synthetic-bucket/' + key
         headers = {'content-length': str(intent['bytes']), 'content-type': intent['mimeType'],
                    'x-cos-forbid-overwrite': 'true', 'content-md5': intent['md5Base64']}
+        if self.dev_store:
+            # The Admin's Development store: a PUT to its own route, named by the ingest id.
+            path = '/api/editorial/media-ingest/dev-put/' + key[-64:]
+            query = urllib.parse.urlencode({'expires': 1764670200, 'length': intent['bytes'], 'token': signature})
+            url = '%s%s?%s' % (self.origin, path, query)
+        else:
+            path = '/synthetic-bucket/' + key
+            url = '%s%s?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=600&X-Amz-Signature=%s' % (
+                self.origin, path, signature)
         self.signatures[signature] = {'key': key, 'path': path, 'headers': headers}
-        url = '%s%s?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=600&X-Amz-Signature=%s' % (
-            self.origin, path, signature)
         self.handed_out += [url, signature]
         return {'index': index, 'state': 'applied',
                 'result': {'state': 'upload', 'ingestId': key[-64:],
