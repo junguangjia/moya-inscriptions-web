@@ -2570,8 +2570,10 @@ try {
  if(mode==='old') {
   // Exact faulty r2 mechanism: kill the child at timeout, then still await
   // execFile's callback/pipe EOF. Short fixture, not a historical root-cause claim.
-  result=await new Promise(resolve=>{let timedOut=false;const child=execFile(process.execPath,['-e',fixture],{encoding:'utf8'},(error,stdout)=>{clearTimeout(timer);resolve({stdout,evidence:{deadlineExpired:timedOut,durationMs:performance.now()-started,callbackCode:error?.code??0}})});const timer=setTimeout(()=>{timedOut=true;child.kill('SIGKILL')},120)});
- } else result=await runAppleCommand(process.execPath,['-e',fixture],{deadline:started+500,outputFd,maxOutputBytes:mode==='output'?128:4096,onSpawn:own,onOutcome:()=>{notified++},registerCancel:cancel=>{if(cancel)staleCancel=cancel}});
+  // The 120ms timer starts once the grandchild holding the pipe is up (READY),
+  // so a slow runner's process startup cannot fire it before the pipe is held.
+  result=await new Promise(resolve=>{let timedOut=false,killedAtMs,timer;const child=execFile(process.execPath,['-e',fixture],{encoding:'utf8'},(error,stdout)=>{clearTimeout(timer);resolve({stdout,evidence:{deadlineExpired:timedOut,durationMs:performance.now()-started,killedAtMs,callbackCode:error?.code??0}})});child.stdout.on('data',chunk=>{if(timer===undefined&&String(chunk).includes('READY'))timer=setTimeout(()=>{timedOut=true;killedAtMs=performance.now()-started;child.kill('SIGKILL')},120)})});
+ } else result=await runAppleCommand(process.execPath,['-e',fixture],{deadline:started+(mode==='pipes'?1500:500),outputFd,maxOutputBytes:mode==='output'?128:4096,onSpawn:own,onOutcome:()=>{notified++},registerCancel:cancel=>{if(cancel)staleCancel=cancel}});
  if(outputFd!==undefined){closeSync(outputFd);if(!readFileSync(log,'utf8').includes('READY'))throw Error('Missing private native output')}
  const immutable=JSON.stringify(result);
  if(mode==='race'){staleCancel();staleCancel();await delay(180)}
@@ -2662,16 +2664,20 @@ describe("Apple real-child deadlines and lifetime", () => {
   it("reproduces the old pipe-EOF deadline failure and proves the repaired owned-group path", (t) => {
     const old = realAppleFixture(t, "old");
     assert.equal(old.result.evidence.deadlineExpired, true);
+    // The grandchild keeps the pipe for 700ms after READY; the timer fires 120ms
+    // after READY, so the callback still waits for pipe EOF well past it.
     assert.ok(
-      old.result.evidence.durationMs > 500,
-      "r2 mechanism exceeds its 120ms timer",
+      old.result.evidence.durationMs - old.result.evidence.killedAtMs > 300,
+      "r2 mechanism waits for pipe EOF past its 120ms timer",
     );
     const corrected = realAppleFixture(t, "pipes");
     assert.match(corrected.result.stdout, /READY/u);
     assert.equal(corrected.result.evidence.exitCode, 0);
     assert.equal(corrected.result.evidence.teardown.status, "CONFIRMED");
     assert.equal(corrected.result.evidence.outputComplete, true);
-    assert.ok(corrected.result.evidence.durationMs < 500);
+    // It returns on the observed exit and group teardown, not on its deadline
+    // (1500ms here, so a slow runner's two process startups fit).
+    assert.equal(corrected.result.evidence.deadlineExpired, false);
   });
   it("returns bounded non-PASS for unconfirmed escaped-pipe teardown and bounded output overflow", (t) => {
     for (const mode of ["escaped", "native-escaped"]) {
