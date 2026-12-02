@@ -32,17 +32,19 @@ WHERE c._status='published' OFFSET 0;
  * at most 80 characters, distinct.
  */
 const manualFilter = (column: string) =>
-  `jsonb_build_object('state',c.filter_metadata_${column}_state::text,'values',CASE WHEN c.filter_metadata_${column}_state='VALUE' THEN to_jsonb(string_to_array(c.filter_metadata_${column}_tokens,E'\\n')) ELSE '[]'::jsonb END)`;
+  `jsonb_build_object('state',c.filter_metadata_${column}_state::text,'values',CASE WHEN c.filter_metadata_${column}_state='VALUE' THEN to_jsonb(string_to_array(c.filter_metadata_${column}_tokens,chr(10))) ELSE '[]'::jsonb END)`;
 // A usable token: NFKC first, then trimmed; one line; at most 80 UTF-16 units
 // (code points plus one more for each character outside the BMP, as the Web
 // query schema counts; only a token over 40 code points needs the count);
-// never a filter sentinel. Each token is computed once per row.
+// never a filter sentinel. Each token is computed once per row. No backslash
+// escapes (chr() instead): the migration carries this text verbatim, and the
+// release tool refuses a backslash in a migration's SQL.
 const filterToken = (expression: string) =>
   `(SELECT t FROM (SELECT btrim(normalize(${expression},NFKC)) AS t) n
     WHERE t <> '' AND t NOT IN ('@unknown','@unsupplied')
-    AND position(E'\\n' IN t) = 0 AND position(E'\\r' IN t) = 0
+    AND position(chr(10) IN t) = 0 AND position(chr(13) IN t) = 0
     AND CASE WHEN length(t) <= 40 THEN true WHEN length(t) > 80 THEN false
-      ELSE length(t) + length(regexp_replace(t,'[^\\U00010000-\\U0010FFFF]','','g')) <= 80 END)`;
+      ELSE length(t) + length(regexp_replace(t,'[^' || chr(65536) || '-' || chr(1114111) || ']','','g')) <= 80 END)`;
 const statefulFilter = (field: string, token: string) =>
   `CASE WHEN c.${field}_state::text='VALUE' AND s.${token} IS NOT NULL
     THEN jsonb_build_object('state','VALUE','values',jsonb_build_array(s.${token}))
@@ -86,12 +88,6 @@ LEFT JOIN LATERAL (
 ) k ON true
 WHERE c._status='published' OFFSET 0;
 `;
-
-/** The Phase 4 definition, restored by the down migration. */
-export const handEnteredCatalogDiscoverySql = createCatalogDiscoverySql.replace(
-  /^[\s\S]*?CREATE VIEW catalog_discovery AS/u,
-  "CREATE OR REPLACE VIEW catalog_discovery AS",
-);
 
 export async function recordFirstCatalogPublication(
   db: Pick<MigrateUpArgs["db"], "execute">,
