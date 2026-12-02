@@ -504,11 +504,14 @@ describe("admin_whoami on a connection", () => {
     expect(text).not.toMatch(/[\w.+-]+@[\w-]+\.\w+/u);
   });
 
+  // catalog-intake-upload-v1 (#454): an upload-only channel, open only while
+  // CMS_CATALOG_INGEST is on, which this configuration leaves off.
   it("reports what a client with no local process cannot do", async () => {
     const { data } = await whoami(connect().presented);
     expect(data.byteChannel).toEqual({
       available: false,
-      unavailable: [...ADMIN_MCP_BYTE_WORK],
+      directions: ["upload"],
+      unavailable: ADMIN_MCP_BYTE_WORK.filter((work) => work !== "upload"),
     });
     expect(ADMIN_MCP_BYTE_WORK).toEqual([
       "upload",
@@ -530,12 +533,14 @@ describe("admin_whoami on a connection", () => {
     expect(data.tools).toEqual(key.data.tools);
   });
 
-  it("leaves a key's answer as it was", async () => {
+  it("leaves a key's answer as it was, but for the byte channel a key also has now", async () => {
     const { data } = await whoami(aiKeySecret);
     expect(data.key.id).toBe(aiKeyId);
     expect(data.user).toEqual({ id: aiKeyOwner.id, role: "ai_operator" });
     expect(data.key).not.toHaveProperty("authorizedBy");
-    expect(data).not.toHaveProperty("byteChannel");
+    // The upload ops are on the native path for a key as for a connection (#454).
+    const connection = await whoami(connect().presented);
+    expect(data.byteChannel).toEqual(connection.data.byteChannel);
   });
 });
 

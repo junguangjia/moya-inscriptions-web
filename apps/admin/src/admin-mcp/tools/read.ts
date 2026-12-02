@@ -73,9 +73,14 @@ export const withDeprecation = (
 export const opRefusalOf = async (entry: AdminOpEntry, req: PayloadRequest) => {
   const unavailable = opUnavailable(entry, await controlFor(req));
   if (unavailable === undefined) return undefined;
-  return failedEnvelope(
-    unavailable === "not_available" ? "NOT_AVAILABLE" : unavailable,
-  );
+  if (unavailable === "not_available") return failedEnvelope("NOT_AVAILABLE");
+  if (
+    unavailable === "SENSITIVE_SWITCH_OFF" ||
+    unavailable === "AI_CREDENTIAL_NOT_CONFIGURED"
+  )
+    return failedEnvelope(unavailable);
+  // A closed gate names why, as a tool not listed does (runs/preview.ts).
+  return failedEnvelope("NOT_AVAILABLE", { data: { unavailable } });
 };
 
 /** PostgreSQL holds no NUL, so one is named here and never met as a driver error. */

@@ -30,10 +30,14 @@
   result over the size cap", "Pause on", "Over the path rate limit"); section
   20; and those surfaces' mentions in sections 5, 11, 17 and 18. Section 22 says
   what changed for the login door. Files go through the local organization and
-  its upload command (Issue #429); `admin_whoami` still reports no byte channel.
-  The ops that needed the companion, `media.register_upload`,
-  `ops.master.attach` and `ops.account.provision`, are removed from the
-  registry.
+  its upload command (Issue #429). Since the
+  [2026-12-02 Catalog intake upload](../governance/amendments/2026-12-02-catalog-intake-upload.md)
+  amendment, Catalog originals have one upload channel on the native path: the
+  `media.ingest_*` ops hand out one signed staging address, the caller's machine
+  sends the bytes straight to storage, and `admin_whoami` reports an upload-only
+  `byteChannel`; download stays off. The ops that needed the companion,
+  `media.register_upload`, `ops.master.attach` and `ops.account.provision`, are
+  removed from the registry.
 - Agent Administration V1 retired on 2026-11-29 by the Owner's decision,
   recorded in item 2 of the same consolidation amendment: its Development-only
   code (the Backend agent boundary, `AgentAdministrationService`, the PostgreSQL
@@ -4234,11 +4238,11 @@ Tool     issuer /token, code and PKCE -> artvenn_ct_ token and refresh token
   caller: a key's id, or the connection id and the person's email at that
   moment. `admin_whoami` gives the `conn-` id, the expiry at that limit and the
   authorizing account's id, never an email. It also gives `byteChannel`, which
-  names each kind of work that goes through section 20's companion, because
-  every connection is a client with no local process: a tool asked for a report
-  CSV reads why it cannot. A key can be held by either kind, so a key's answer
-  has no such field; section 20's `byteChannel` for keys arrives with the
-  companion.
+  names each kind of work no tool does, so a tool asked for a report CSV reads
+  why it cannot. Since 2026-12-02 every native credential, key or connection,
+  gets it: `directions` is upload only, through the `media.ingest_*` ops, and
+  `available` says whether `CMS_CATALOG_INGEST` is on and the credential lists
+  the tools an upload takes.
 - Closed list. The name on the consent page and the callback host come from
   `AGENT_AUTHORIZATION_CLIENTS`, never from the request. The Admin's door and
   its consent side read the same setting, and refuse by a bare code when it is
@@ -4421,10 +4425,10 @@ Limits, stated:
   read for one rare row, so the page does not.
 - A connection is always at profile full, so section 14's advice to use profile
   `read` for sessions that bulk-read untrusted content has no form here.
-- A connection has no byte channel. Uploads, every download, the canonical
-  export and report CSV among them, rendered previews, new deep zoom masters,
-  local imports and password account bodies stay with the companion and its key,
-  as the row "Client with no local process" says.
+- A connection's byte channel is upload only, through the `media.ingest_*` ops
+  (2026-12-02). Every download, the canonical export and report CSV among them,
+  rendered previews, new deep zoom masters, local imports and password account
+  bodies stay outside MCP.
 - A document lock is per account, not per connection, so tools on the shared row
   do not block each other, and revision checks are what protect the content.
   Measured: after A took a lock over from the Owner, B's save went through and

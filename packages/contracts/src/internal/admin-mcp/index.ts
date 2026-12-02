@@ -333,6 +333,12 @@ export {
   adminLockReleaseInputSchema,
   adminLockTakeoverEchoSchema,
   adminLockTakeoverInputSchema,
+  adminMediaIngestAbandonEchoSchema,
+  adminMediaIngestCompleteEchoSchema,
+  adminMediaIngestIntentSchema,
+  adminMediaIngestStartEchoSchema,
+  adminMediaIngestVerifyDataSchema,
+  adminMediaIngestVerifyInputSchema,
   adminMediaRegisterInputSchema,
   adminMediaUpdateInputSchema,
   adminPatchEchoSchema,
@@ -350,6 +356,9 @@ export type {
   AdminCollectionSaveInput,
   AdminLockTakeoverEcho,
   AdminLockTakeoverInput,
+  AdminMediaIngestCompleteEcho,
+  AdminMediaIngestIntent,
+  AdminMediaIngestVerifyInput,
   AdminMediaRegisterInput,
   AdminMediaUpdateInput,
   AdminPatchEcho,
@@ -362,9 +371,10 @@ export type {
   AdminRelationListInput,
   AdminRestoreInput,
 } from "./cms-ops.js";
-export { ADMIN_OP_TOOLS } from "./op-meta.js";
+export { ADMIN_OP_GATES, ADMIN_OP_TOOLS } from "./op-meta.js";
 export type {
   AdminMcpSensitiveCategory,
+  AdminOpGate,
   AdminOpClass,
   AdminOpCompletion,
   AdminOpCredential,
@@ -398,6 +408,7 @@ export {
 } from "./profiles.js";
 export type { AdminMcpToolProfile, AdminUserRole } from "./profiles.js";
 export {
+  ADMIN_MCP_BYTE_DIRECTIONS,
   ADMIN_MCP_BYTE_WORK,
   ADMIN_MCP_DOOR_REFUSALS,
   adminWhoamiDataSchema,

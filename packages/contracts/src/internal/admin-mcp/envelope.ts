@@ -5,7 +5,7 @@ import { z } from "zod";
  * date: raised on the day a release changes what a client sees, and only then; a second
  * such release on one day adds `.2` (then `.3`).
  */
-export const ADMIN_MCP_CONTRACT_VERSION = "2026-12-02";
+export const ADMIN_MCP_CONTRACT_VERSION = "2026-12-02.2";
 
 /**
  * Server-only result shape of the `admin_*` MCP tools (admin-mcp-completion-v1,
@@ -97,6 +97,11 @@ export const ADMIN_MCP_CODES = [
   "CATALOG_RELEASE_NOT_REQUESTED",
   "CATALOG_RENDER_BACKLOG_NOT_CONFIGURED",
   "CATALOG_RENDER_BACKLOG_UNAVAILABLE",
+  // The Catalog ingest path (#454): the ones a client acts on by name.
+  "INGEST_NOT_UPLOADED",
+  "INGEST_BUSY",
+  "INGEST_DEADLINE_EXCEEDED",
+  "INGEST_STORAGE_UNAVAILABLE",
   "OPERATION_REFUSED",
 ] as const;
 

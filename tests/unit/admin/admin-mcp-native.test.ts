@@ -1249,10 +1249,11 @@ describe("a connection's identity", () => {
       tools: ["admin_whoami"],
       playbook: (whoamiEnvelope(key, []).data as { playbook: string[] })
         .playbook,
+      // A connection whose tools are only admin_whoami cannot upload (#454).
       byteChannel: {
         available: false,
+        directions: ["upload"],
         unavailable: [
-          "upload",
           "download",
           "canonical_export",
           "report_csv",

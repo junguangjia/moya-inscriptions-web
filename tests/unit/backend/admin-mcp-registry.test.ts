@@ -728,6 +728,8 @@ describe("class decides the tool", () => {
         "collection.duplicate",
         // A relation keeps no versions, so its note is lost (#454).
         "relation.delete",
+        // A new media id is one target, bound for good (2026-11-03 section 5, #454).
+        "media.ingest_complete",
       ]),
     );
   });
@@ -1037,6 +1039,34 @@ describe("op rows", () => {
     );
     vi.stubEnv("OPERATOR_AI_BASE_TOKEN", "synthetic");
     expect(opUnavailable({ ...entry, run }, { rawIp: true })).toBeUndefined();
+    vi.unstubAllEnvs();
+  });
+
+  // catalog-intake-upload-v1 (#454): the upload ops need CMS_CATALOG_INGEST, read on
+  // each call, and a call while it is off names why.
+  it("gates exactly the upload ops on CMS_CATALOG_INGEST, read on each call", () => {
+    expect(
+      names(ADMIN_OP_NAMES.filter((op) => entryOf(op).gate !== undefined)),
+    ).toEqual(
+      names([
+        "media.ingest_start",
+        "media.ingest_complete",
+        "media.ingest_abandon",
+        "media.ingest_verify",
+      ]),
+    );
+    const entry = entryOf("media.ingest_start");
+    for (const value of [undefined, "", "off", "sideways"]) {
+      vi.stubEnv("CMS_CATALOG_INGEST", value);
+      expect(opUnavailable(entry, {}), String(value)).toBe("ingest_off");
+    }
+    vi.stubEnv("CMS_CATALOG_INGEST", "on");
+    expect(opUnavailable(entry, {})).toBeUndefined();
+    // Not built comes first, and a stated gate wins over the process's own.
+    expect(
+      opUnavailable({ credential: "none", gate: "catalog_ingest" }, {}),
+    ).toBe("not_available");
+    expect(opUnavailable(entry, {}, undefined, () => false)).toBe("ingest_off");
     vi.unstubAllEnvs();
   });
 });

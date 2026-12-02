@@ -1,4 +1,5 @@
 import {
+  ADMIN_MCP_BYTE_DIRECTIONS,
   ADMIN_MCP_BYTE_WORK,
   adminWhoamiDataSchema,
 } from "@moya/contracts/internal/admin-mcp";
@@ -9,6 +10,7 @@ import { z } from "zod";
 import { admittedKeyOf } from "../door";
 import type { AdminMcpKey } from "../door";
 import { okEnvelope, toolResult } from "../envelope";
+import { gateOpen } from "../registry";
 
 export const WHOAMI_TOOL_NAME = "admin_whoami";
 
@@ -28,6 +30,29 @@ const PLAYBOOK: Record<AdminMcpKey["path"], readonly string[]> = {
     "This path offers admin_whoami only. Editorial batches go through the REST key (scripts/editorial/batch.mjs); the native admin_* tools need an ai_operator key or an AI connection.",
   ],
 };
+
+/** What an upload takes: start and abandon, a preview and the completion's run. */
+const UPLOAD_TOOLS = [
+  "admin_execute",
+  "admin_preview",
+  "admin_execute_irreversible",
+] as const;
+
+/**
+ * The byte channel (amendment 2026-12-02, section 2 item 4): uploads only, through the
+ * media.ingest_* ops, so a session learns early whether it can upload and what no tool
+ * does. Available while CMS_CATALOG_INGEST is on and this credential lists every tool
+ * an upload takes; a pause lists none of them. Download stays off.
+ */
+const byteChannelOf = (tools: readonly string[]) => ({
+  available:
+    gateOpen("catalog_ingest") &&
+    UPLOAD_TOOLS.every((tool) => tools.includes(tool)),
+  directions: [...ADMIN_MCP_BYTE_DIRECTIONS],
+  unavailable: ADMIN_MCP_BYTE_WORK.filter(
+    (work) => !(ADMIN_MCP_BYTE_DIRECTIONS as readonly string[]).includes(work),
+  ),
+});
 
 /** What the native path says of its contract; the plugin path says nothing new. */
 export interface WhoamiContract {
@@ -58,14 +83,7 @@ export const whoamiEnvelope = (
       paused: key.paused,
       tools,
       playbook: PLAYBOOK[key.path],
-      ...(key.connection
-        ? {
-            byteChannel: {
-              available: false,
-              unavailable: [...ADMIN_MCP_BYTE_WORK],
-            },
-          }
-        : {}),
+      ...(key.path === "native" ? { byteChannel: byteChannelOf(tools) } : {}),
       ...(contract === undefined ? {} : { contract: { ...contract } }),
     }),
     key.label ? ["/data/key/label"] : [],

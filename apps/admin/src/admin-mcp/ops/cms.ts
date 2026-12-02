@@ -5,6 +5,12 @@ import {
   adminLockReleaseInputSchema,
   adminLockTakeoverEchoSchema,
   adminLockTakeoverInputSchema,
+  adminMediaIngestAbandonEchoSchema,
+  adminMediaIngestCompleteEchoSchema,
+  adminMediaIngestIntentSchema,
+  adminMediaIngestStartEchoSchema,
+  adminMediaIngestVerifyDataSchema,
+  adminMediaIngestVerifyInputSchema,
   adminMediaRegisterInputSchema,
   adminMediaUpdateInputSchema,
   adminPatchEchoSchema,
@@ -39,6 +45,14 @@ import {
   reversibleOp,
   type AdminOpEntry,
 } from "./define";
+import {
+  INGEST_ECHO_UNTRUSTED,
+  INGEST_VERIFY_UNTRUSTED,
+  abandonIngest,
+  completeIngest,
+  startIngest,
+  verifyIngest,
+} from "./ingest";
 import { onLockedRecord, releaseLock, takeOverLock } from "./locks";
 import { patchCatalogText } from "./patch-text";
 import {
@@ -54,6 +68,27 @@ type CmsOpName = Extract<
 >;
 
 const catalogs = { selectorSources: ["list.catalogs"] } as const;
+
+/** A synthetic ingest intent: 64 hex digits, a canonical MD5 and no address. */
+const ingestIntent = {
+  transferId: "b".repeat(64),
+  catalogId: "synthetic-catalog",
+  mediaId: "synthetic-media",
+  sha256: example.digest,
+  bytes: 1024,
+  mimeType: "image/jpeg",
+  md5Base64: "AAAAAAAAAAAAAAAAAAAAAA==",
+  alt: "Synthetic original",
+} as const;
+
+/** Every upload op needs CMS_CATALOG_INGEST, and names its media id as its target. */
+const ingest = {
+  gate: "catalog_ingest",
+  input: adminMediaIngestIntentSchema,
+  target: onField("media", "mediaId"),
+  untrusted: INGEST_ECHO_UNTRUSTED,
+  example: ingestIntent,
+} as const;
 
 const expected = { revision: 4, fingerprint: example.digest };
 
@@ -265,6 +300,52 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
           target: "synthetic-whole",
         },
       },
+    },
+  ),
+  // catalog-intake-upload-v1 (#454): the Catalog ingest path, for the Owner and the
+  // operator AI only. The bytes go from the caller's machine straight to storage.
+  "media.ingest_start": reversibleOp(
+    "Get one signed staging PUT for an image, or the image already registered.",
+    "state_idempotent",
+    {
+      ...ingest,
+      output: { ai: adminMediaIngestStartEchoSchema },
+      run: startIngest,
+    },
+  ),
+  "media.ingest_complete": irreversibleOp(
+    "Register staged bytes under a new media id, read back from storage.",
+    "state_idempotent",
+    {
+      ...ingest,
+      output: { ai: adminMediaIngestCompleteEchoSchema },
+      run: completeIngest,
+      previewHooks: {
+        stampSource: "none",
+        // A new media id is bound to its bytes for good.
+        consequences: () => ["identity_bound_permanently"],
+      },
+    },
+  ),
+  "media.ingest_abandon": reversibleOp(
+    "Remove this credential's staged bytes for an intent.",
+    "state_idempotent",
+    {
+      ...ingest,
+      output: { ai: adminMediaIngestAbandonEchoSchema },
+      run: abandonIngest,
+      untrusted: [],
+    },
+  ),
+  "media.ingest_verify": readOp(
+    "Hash a registered image again where it is stored.",
+    {
+      gate: "catalog_ingest",
+      input: adminMediaIngestVerifyInputSchema,
+      output: { ai: adminMediaIngestVerifyDataSchema },
+      run: verifyIngest,
+      untrusted: INGEST_VERIFY_UNTRUSTED,
+      example: { mediaId: "synthetic-media" },
     },
   ),
   "document.lock_takeover": reversibleOp(

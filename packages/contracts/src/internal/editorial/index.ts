@@ -139,6 +139,7 @@ export {
   CATALOG_ORIGINAL_MAX_LOSSLESS_WEBP_BYTES,
   CATALOG_ORIGINAL_MAX_PIXELS,
   CATALOG_ORIGINAL_MAX_ROW_BYTES,
+  CATALOG_INGEST_DEADLINE_MS,
   editorialRegisteredMediaSchema,
   editorialMediaIngestStartSchema,
   editorialMediaIngestStartResultSchema,
