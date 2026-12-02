@@ -10,6 +10,9 @@ import {
   adminPatchEchoSchema,
   adminPatchTextInputSchema,
   adminPublicationInputSchema,
+  adminRelationCreateInputSchema,
+  adminRelationDeleteInputSchema,
+  adminRelationEchoSchema,
   adminRestoreInputSchema,
   adminSaveEchoSchema,
 } from "@moya/contracts/internal/admin-mcp";
@@ -38,10 +41,15 @@ import {
 } from "./define";
 import { onLockedRecord, releaseLock, takeOverLock } from "./locks";
 import { patchCatalogText } from "./patch-text";
+import {
+  RELATION_ECHO_UNTRUSTED,
+  createRelation,
+  deleteRelation,
+} from "./relations";
 
 type CmsOpName = Extract<
   AdminOpName,
-  `${"catalog" | "approval" | "article" | "collection" | "media" | "document" | "catalog_search"}.${string}`
+  `${"catalog" | "approval" | "article" | "collection" | "media" | "relation" | "document" | "catalog_search"}.${string}`
 >;
 
 const catalogs = { selectorSources: ["list.catalogs"] } as const;
@@ -215,6 +223,39 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
         alt: "Synthetic original",
         expected: { fingerprint: example.digest },
       },
+    },
+  ),
+  // catalog-intake-upload-v1 (#454): the Owner and the operator AI only.
+  "relation.create": reversibleOp(
+    "Relate two Catalog records; an identical stored one is returned.",
+    "state_idempotent",
+    {
+      input: adminRelationCreateInputSchema,
+      output: { ai: adminRelationEchoSchema },
+      run: createRelation,
+      target: () => ({ type: "relation" }),
+      untrusted: [...RELATION_ECHO_UNTRUSTED],
+      example: {
+        source: "synthetic-part",
+        type: "part-of",
+        target: "synthetic-whole",
+      },
+    },
+  ),
+  "relation.delete": irreversibleOp(
+    "Delete one relation by its id; its note is lost.",
+    "state_idempotent",
+    {
+      input: adminRelationDeleteInputSchema,
+      output: { ai: adminRelationEchoSchema },
+      run: deleteRelation,
+      target: onField("relation", "id"),
+      untrusted: [...RELATION_ECHO_UNTRUSTED],
+      previewHooks: {
+        stampSource: "none",
+        consequences: () => ["relation_deleted_permanently"],
+      },
+      example: { id: 7 },
     },
   ),
   "document.lock_takeover": reversibleOp(

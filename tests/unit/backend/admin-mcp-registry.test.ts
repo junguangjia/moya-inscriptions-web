@@ -726,6 +726,8 @@ describe("class decides the tool", () => {
         "catalog.duplicate",
         "article.duplicate",
         "collection.duplicate",
+        // A relation keeps no versions, so its note is lost (#454).
+        "relation.delete",
       ]),
     );
   });

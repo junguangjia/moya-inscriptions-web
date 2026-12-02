@@ -57,6 +57,12 @@ class ValidateTests(unittest.TestCase):
         self.value['relations'][0].update(type='rubbing-of', to='NOWHERE')
         self.refused('two different existing objects')
 
+    def test_the_parent_relation_is_named_only_by_parent(self):
+        self.assertEqual(list(M.PARENT_RELATION), ['part-of'])
+        self.assertFalse(set(M.PARENT_RELATION) & set(M.RELATIONS))
+        self.value['relations'][0]['type'] = 'part-of'
+        self.refused('unknown relation type')
+
     def test_a_symmetric_relation_cannot_be_listed_from_both_sides(self):
         self.value['relations'] += [{'from': 'STELE-A', 'type': 'same-site', 'to': 'STELE-B'},
                                     {'from': 'STELE-B', 'type': 'same-site', 'to': 'STELE-A'}]

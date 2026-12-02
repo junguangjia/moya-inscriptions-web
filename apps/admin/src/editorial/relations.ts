@@ -1,14 +1,22 @@
 import {
+  CATALOG_PART_OF_DEPTH_MAX,
+  CATALOG_PART_OF_RELATION,
   CATALOG_RELATION_NOTE_MAX_LENGTH,
   CATALOG_RELATION_TYPES,
   CATALOG_RELATION_TYPE_NAMES,
   canonicalRelationEndpoints,
   catalogRelationTypeSchema,
 } from "@moya/contracts/internal/editorial";
-import type { CollectionBeforeValidateHook, CollectionConfig } from "payload";
+import { sql } from "@payloadcms/db-postgres";
+import type {
+  CollectionBeforeValidateHook,
+  CollectionConfig,
+  PayloadRequest,
+} from "payload";
 
 import { actsAsOwner, isHumanReviewer } from "./access";
 import { EditorialError } from "./errors";
+import { editorialTransaction, lockEditorialKey } from "./transaction";
 
 /**
  * catalog-relations-storage-v1 (#438): one typed relation between two Catalog
@@ -22,6 +30,12 @@ import { EditorialError } from "./errors";
  * Symmetric types are stored once with the smaller record id as the source,
  * so a pair can never be stored twice. The migration adds the same rules as
  * database constraints (no self relation, unique triple, symmetric order).
+ *
+ * catalog-intake-upload-v1 (#454): `part-of` reads "source is a part of target".
+ * A record has at most one whole (RELATION_WHOLE_EXISTS; a partial unique index
+ * is the second net) and a chain of wholes never loops back (RELATION_CYCLE).
+ * Both are checked under one lock every `part-of` write takes, so two writes
+ * that would close a loop between them cannot both pass.
  */
 
 const endpointId = (value: unknown): number | undefined => {
@@ -36,9 +50,10 @@ const endpointId = (value: unknown): number | undefined => {
     : undefined;
 };
 
-export const canonicalizeRelation: CollectionBeforeValidateHook = ({
+export const canonicalizeRelation: CollectionBeforeValidateHook = async ({
   data,
   originalDoc,
+  req,
 }) => {
   if (!data) return data;
   const merged = { ...(originalDoc ?? {}), ...data } as Record<string, unknown>;
@@ -54,7 +69,50 @@ export const canonicalizeRelation: CollectionBeforeValidateHook = ({
   if (source === target)
     throw new EditorialError("RELATION_SELF", 400, ["target"]);
   const ordered = canonicalRelationEndpoints(type.data, source, target);
+  if (type.data === CATALOG_PART_OF_RELATION)
+    await assertPartOfFits(req, ordered, endpointId(originalDoc?.id) ?? 0);
   return { ...data, type: type.data, ...ordered };
+};
+
+/** Every `part-of` write takes this one key, so the checks below see a still graph. */
+const PART_OF_LOCK = "catalog-relations:part-of";
+
+/**
+ * The source has no other whole, and the target's chain of wholes never reaches
+ * the source. `self` is the row being edited (0 on create): its own link is not
+ * another whole. The walk stops after CATALOG_PART_OF_DEPTH_MAX steps; a longer
+ * chain is refused rather than read without end.
+ */
+const assertPartOfFits = async (
+  req: PayloadRequest,
+  { source, target }: { source: number; target: number },
+  self: number,
+) => {
+  await lockEditorialKey(req, PART_OF_LOCK);
+  const db = await editorialTransaction(req);
+  const { rows: wholes } = await db.execute(sql`
+    SELECT 1 FROM catalog_relations
+    WHERE source_id = ${source} AND type::text = ${CATALOG_PART_OF_RELATION}
+      AND id <> ${self}
+    LIMIT 1`);
+  if (wholes.length > 0)
+    throw new EditorialError("RELATION_WHOLE_EXISTS", 409, ["source"]);
+  const { rows } = await db.execute(sql`
+    WITH RECURSIVE chain (id, depth) AS (
+      SELECT ${target}::integer, 0
+      UNION ALL
+      SELECT r.target_id, c.depth + 1
+      FROM catalog_relations r JOIN chain c ON r.source_id = c.id
+      WHERE r.type::text = ${CATALOG_PART_OF_RELATION} AND r.id <> ${self}
+        AND c.id <> ${source} AND c.depth < ${CATALOG_PART_OF_DEPTH_MAX}
+    )
+    SELECT coalesce(bool_or(id = ${source}), false) AS cycle,
+      max(depth)::integer AS depth
+    FROM chain`);
+  const { cycle, depth } = rows[0] as { cycle: boolean; depth: number };
+  if (cycle) throw new EditorialError("RELATION_CYCLE", 409, ["target"]);
+  if (depth >= CATALOG_PART_OF_DEPTH_MAX)
+    throw new EditorialError("RELATION_CHAIN_TOO_DEEP", 409, ["target"]);
 };
 
 const ownerOnly = ({ req }: { req: Parameters<typeof actsAsOwner>[0] }) =>
@@ -69,7 +127,7 @@ export const CatalogRelations: CollectionConfig = {
     group: "内容",
     defaultColumns: ["source", "type", "target", "note"],
     description:
-      "两条资料之间的关系。对称关系（同文异载体、同一件的不同部分、同处、相关）只存一次，从哪一边看都一样。不公开。",
+      "两条资料之间的关系。对称关系（同文异载体、同一件的不同部分、同处、相关）只存一次，从哪一边看都一样。「是…的一部分」：一条资料最多属于一个整体，整体之间不能绕回自己。不公开。",
   },
   access: {
     read: ownerOrReviewer,
