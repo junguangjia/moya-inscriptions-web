@@ -152,11 +152,18 @@ internal fun UnclassifiedMessage(label: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** 暂无公开书帖 / 当前没有可展示的公开书帖。 */
+/**
+ * 暂无公开书帖 / 当前没有可展示的公开书帖。; for a classified category [label] (墨迹 or 拓本) the title
+ * is 「暂无{label}书帖」.
+ */
 @Composable
-internal fun CalligraphyEmptyMessage(modifier: Modifier = Modifier) {
+internal fun CalligraphyEmptyMessage(modifier: Modifier = Modifier, label: String? = null) {
     CategoryMessage(
-        title = stringResource(R.string.calligraphy_empty_title),
+        title = if (label == null) {
+            stringResource(R.string.calligraphy_empty_title)
+        } else {
+            stringResource(R.string.calligraphy_category_empty_title, label)
+        },
         text = stringResource(R.string.calligraphy_empty_text),
         mark = stringResource(R.string.calligraphy_mark_empty),
         alert = false,

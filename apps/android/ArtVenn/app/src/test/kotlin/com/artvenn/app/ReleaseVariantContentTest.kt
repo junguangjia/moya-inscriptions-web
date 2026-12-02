@@ -1,0 +1,124 @@
+package com.artvenn.app
+
+import java.io.File
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/**
+ * Acceptance criterion 8 and M32 on the assembled release variant: its APK (every entry: the dex
+ * class and string tables, the binary manifest, resources.arsc, compiled XML and assets) and its
+ * merged manifest contain no QA class, QA data, QA media or QA label, no Development link scheme,
+ * no loopback default, no loopback network-security domain and no cleartext permission.
+ * app/build.gradle.kts passes the release APK and merged manifest to `testDebugUnitTest` (which
+ * therefore assembles the release variant first); other test tasks skip this check.
+ */
+class ReleaseVariantContentTest {
+    private val apkDirectory = System.getProperty(APK_PROPERTY)?.let(::File)
+    private val manifest = System.getProperty(MANIFEST_PROPERTY)?.let(::File)
+
+    @Test
+    fun `the release APK carries no QA code, data, media, Development scheme or loopback`() {
+        assumeTrue("The release APK is wired into testDebugUnitTest only", apkDirectory != null)
+        val apks = apkDirectory!!.listFiles { file -> file.extension == "apk" }.orEmpty()
+        assertEquals("one release APK in $apkDirectory", 1, apks.size)
+        val findings = ReleaseContentScan.scan(apks.single())
+        assertEquals(emptyList<String>(), findings)
+    }
+
+    @Test
+    fun `the release merged manifest has one launcher, no link scheme and no cleartext traffic`() {
+        assumeTrue("The release manifest is wired into testDebugUnitTest only", manifest != null)
+        val text = manifest!!.readText()
+        assertEquals(1, Regex("android.intent.category.LAUNCHER").findAll(text).count())
+        assertTrue(text.contains("android:usesCleartextTraffic=\"false\""))
+        assertTrue(!text.contains("android:usesCleartextTraffic=\"true\""))
+        assertTrue(!text.contains("android:scheme="))
+        for (forbidden in ReleaseContentScan.FORBIDDEN_TEXT) assertTrue(forbidden, !text.contains(forbidden))
+    }
+
+    @Test
+    fun `the scan finds QA entries and strings in UTF-8 and UTF-16`() {
+        val apk = Files.createTempFile("synthetic", ".apk").toFile()
+        try {
+            ZipOutputStream(apk.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("classes.dex"))
+                zip.write("dex\nLcom/artvenn/app/qa/QaShellActivity;\u0000http://127.0.0.1:3001".toByteArray())
+                zip.putNextEntry(ZipEntry("AndroidManifest.xml"))
+                zip.write("artvenn-dev".toByteArray(Charsets.UTF_16LE))
+                zip.putNextEntry(ZipEntry("resources.arsc"))
+                zip.write("由于艺 QA".toByteArray(Charsets.UTF_8))
+                zip.putNextEntry(ZipEntry("assets/qa/scenarios.json"))
+                zip.write("{}".toByteArray())
+                zip.putNextEntry(ZipEntry("classes2.dex"))
+                zip.write("okhttp3 localhost".toByteArray())
+            }
+            assertEquals(
+                listOf(
+                    "classes.dex: 127.0.0.1",
+                    "classes.dex: Lcom/artvenn/app/qa/",
+                    "AndroidManifest.xml: artvenn-dev",
+                    "resources.arsc: 由于艺 QA",
+                    "assets/qa/scenarios.json: QA asset",
+                ),
+                ReleaseContentScan.scan(apk),
+            )
+        } finally {
+            apk.delete()
+        }
+    }
+
+    private companion object {
+        const val APK_PROPERTY = "artvenn.releaseApkDirectory"
+        const val MANIFEST_PROPERTY = "artvenn.releaseMergedManifest"
+    }
+}
+
+/** A byte-level scan of an APK for the Development-only content of the debug build. */
+internal object ReleaseContentScan {
+    /**
+     * Strings only Development content holds: the link scheme, the loopback defaults and the debug
+     * network-security domains, the QA package (as a dex type and as a component name), the QA
+     * media origin, the QA launcher label and its resource name, and the debug `domain-config`.
+     */
+    val FORBIDDEN_TEXT = listOf(
+        "artvenn-dev",
+        "127.0.0.1",
+        "qa.localhost",
+        "Lcom/artvenn/app/qa/",
+        "com.artvenn.app.qa",
+        "由于艺 QA",
+        "qa_launcher_label",
+        "domain-config",
+    )
+
+    private val patterns: List<Pair<String, List<String>>> = FORBIDDEN_TEXT.map { text ->
+        // Dex (MUTF-8), resources.arsc and compiled XML string pools use UTF-8 or UTF-16LE.
+        text to listOf(Charsets.UTF_8, Charsets.UTF_16LE).map { String(text.toByteArray(it), Charsets.ISO_8859_1) }
+    }
+
+    /** Each finding as `entry: pattern`, in entry order then pattern order. */
+    fun scan(apk: File): List<String> {
+        val findings = mutableListOf<String>()
+        ZipFile(apk).use { zip ->
+            for (entry in zip.entries()) {
+                if (entry.isDirectory) continue
+                if (entry.name.startsWith("assets/qa/")) {
+                    findings += "${entry.name}: QA asset"
+                    continue
+                }
+                // ISO-8859-1 maps each byte to one char, so String.indexOf searches the raw bytes.
+                val bytes = String(zip.getInputStream(entry).use { it.readBytes() }, Charsets.ISO_8859_1)
+                for ((text, encodings) in patterns) {
+                    if (encodings.any { bytes.contains(it) }) findings += "${entry.name}: $text"
+                }
+            }
+        }
+        return findings
+    }
+}

@@ -56,6 +56,14 @@ interface ListSources {
     val cards: ContentCardReader
     val catalog: CatalogListApi
 
+    /**
+     * The 墨迹 / 拓本 classification of 书帖 records, or null when none exists. The Public API
+     * provides none (apps/web/features/calligraphy/calligraphy-category.ts: the runtime surface is
+     * `classification-unavailable`), so the product sources leave it null; only an explicit
+     * synthetic map may supply one, never anything derived from Catalog fields.
+     */
+    val calligraphyClassification: CalligraphyClassification? get() = null
+
     suspend fun storedInscriptions(): DiscoveryPage?
 
     suspend fun storeInscriptions(page: DiscoveryPage)
@@ -94,4 +102,12 @@ class PublicListSources(
     override suspend fun storeCalligraphy(page: CatalogPage) {
         snapshots().writeCalligraphyFirstPage(page)
     }
+}
+
+/** The classified 书帖 categories (`ClassifiedCalligraphyCategory` in calligraphy-category.ts). */
+enum class CalligraphyClass { INK, RUBBING }
+
+/** An explicit map from 书帖 record ids to their category; an unmapped record is in neither. */
+fun interface CalligraphyClassification {
+    fun categoryOf(catalogId: String): CalligraphyClass?
 }

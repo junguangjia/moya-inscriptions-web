@@ -1,3 +1,4 @@
+import com.android.build.api.artifact.SingleArtifact
 import java.util.Properties
 
 plugins {
@@ -107,6 +108,35 @@ tasks.withType<Test>().configureEach {
     dependsOn(syncRobolectricRuntime)
     systemProperty("robolectric.offline", "true")
     jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Drobolectric.dependency.dir=${directory.get()}") })
+}
+
+// Acceptance criterion 8: the release variant contains no QA code, data or media, no Development
+// link scheme, no loopback default and no cleartext permission. ReleaseVariantContentTest inspects
+// the assembled release APK and merged manifest; `testDebugUnitTest` (which verify-android runs)
+// takes both as inputs, so it assembles the release variant first.
+abstract class ReleaseVariantArtifacts : CommandLineArgumentProvider {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val apkDirectory: DirectoryProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val mergedManifest: RegularFileProperty
+
+    override fun asArguments(): List<String> = listOf(
+        "-Dartvenn.releaseApkDirectory=${apkDirectory.get().asFile.absolutePath}",
+        "-Dartvenn.releaseMergedManifest=${mergedManifest.get().asFile.absolutePath}",
+    )
+}
+val releaseVariantArtifacts = objects.newInstance<ReleaseVariantArtifacts>()
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        releaseVariantArtifacts.apkDirectory.set(variant.artifacts.get(SingleArtifact.APK))
+        releaseVariantArtifacts.mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
+    }
+}
+tasks.withType<Test>().configureEach {
+    if (name == "testDebugUnitTest") jvmArgumentProviders.add(releaseVariantArtifacts)
 }
 
 baselineProfile {

@@ -3,6 +3,8 @@ package com.artvenn.app.catalog
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.artvenn.app.data.CalligraphyClass
+import com.artvenn.app.data.CalligraphyClassification
 import com.artvenn.app.data.ListSources
 import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogSummary
@@ -142,4 +144,23 @@ class CalligraphyViewModel(
                 if (paging.firstLoading) CalligraphyContent.Loading else CalligraphyContent.UnexpectedError
         }
     }
+}
+
+/**
+ * The 墨迹 or 拓本 panel of a classified 书帖 surface, from 全部 and an explicit [classification]
+ * (`categoryState` of apps/web/qa/calligraphy-category-scenarios.ts with `renderCategory` of
+ * calligraphy-category-screen.tsx): the loading and failure states of 全部 carry over, its records
+ * keep only those mapped to [category] (in order, nothing inferred), and none left is the empty
+ * state. A category lists what 全部 holds and has no paging control of its own.
+ */
+fun classifiedCalligraphy(
+    content: CalligraphyContent,
+    classification: CalligraphyClassification,
+    category: CalligraphyClass,
+): CalligraphyContent = when (content) {
+    is CalligraphyContent.Records -> {
+        val items = content.items.filter { classification.categoryOf(it.id) == category }
+        if (items.isEmpty()) CalligraphyContent.Empty else CalligraphyContent.Records(items, PagingRequestState.COMPLETE)
+    }
+    else -> content
 }

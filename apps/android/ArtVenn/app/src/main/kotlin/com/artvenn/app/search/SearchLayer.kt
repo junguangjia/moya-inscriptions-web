@@ -228,7 +228,8 @@ private fun searchViewModel(sources: Lazy<CatalogSearchApi>, owner: ViewModelSto
     }
 }
 
-private const val SEARCH_MODEL_KEY = "search"
+/** The key of the Search ViewModel in the shell's store. */
+internal const val SEARCH_MODEL_KEY = "search"
 
 /** The stateless Search screen: the content above, the composer pinned below. */
 @Composable

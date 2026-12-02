@@ -2,7 +2,10 @@
 <!-- Development only (A1 ruling 7): the artvenn-dev scheme lets adb deliver links in tests,
      for example `adb shell am start -a android.intent.action.VIEW -d
      "artvenn-dev://open/?catalogId=<id>#detail"`. The release variant registers no link
-     intent filter. -->
+     intent filter.
+     Development only (A1 ruling 3, M32): the second launcher entry "由于艺 QA" opens the QA
+     scenario switcher, which opens the harness (the product shell on the in-process QA data).
+     Both run in their own task. The release variant contains neither. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
@@ -14,5 +17,26 @@
                 <data android:scheme="artvenn-dev" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".qa.QaLauncherActivity"
+            android:exported="true"
+            android:label="@string/qa_launcher_label"
+            android:taskAffinity="${applicationId}.qa"
+            android:theme="@style/Theme.ArtVenn">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".qa.QaShellActivity"
+            android:configChanges="uiMode"
+            android:exported="false"
+            android:label="@string/qa_launcher_label"
+            android:taskAffinity="${applicationId}.qa"
+            android:theme="@style/Theme.ArtVenn"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

@@ -51,6 +51,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.data.CalligraphyClass
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennLoadingLine
 import com.artvenn.model.CatalogSummary
@@ -73,10 +74,10 @@ private val IndicatorRadius = 1.dp
 private val IndicatorBottom = 8.dp
 
 /** The 书帖 categories in the Web's order (calligraphy-category-screen.tsx). */
-internal enum class CalligraphyCategory(val label: Int) {
-    ALL(R.string.calligraphy_category_all),
-    INK(R.string.calligraphy_category_ink),
-    RUBBING(R.string.calligraphy_category_rubbing),
+internal enum class CalligraphyCategory(val label: Int, val classified: CalligraphyClass?) {
+    ALL(R.string.calligraphy_category_all, null),
+    INK(R.string.calligraphy_category_ink, CalligraphyClass.INK),
+    RUBBING(R.string.calligraphy_category_rubbing, CalligraphyClass.RUBBING),
 }
 
 /** The test tag of the 书帖 category pager. */
@@ -85,9 +86,11 @@ internal const val CALLIGRAPHY_PAGER_TAG = "calligraphy-pager"
 /**
  * The 书帖 feed's slot in the Home pager (M19, M20, M28, M33): the 书帖分类 tabs 全部 / 墨迹 / 拓本
  * over the finger-following category pager. 全部 lists `kind=calligraphy` in pages of 24; 墨迹 and
- * 拓本 show that their classification is not available, never inferred from the data. Each
- * category keeps its scroll position. Composed only once 书帖 has been opened; [active] is true
- * while it is the selected feed of the visible 首页 with no layer above.
+ * 拓本 show that their classification is not available, never inferred from the data, unless the
+ * sources carry an explicit classification (the debug build's synthetic QA map only): then they
+ * list the records of 全部 mapped to them. Each category keeps its scroll position. Composed only
+ * once 书帖 has been opened; [active] is true while it is the selected feed of the visible 首页
+ * with no layer above.
  */
 @Composable
 fun CalligraphyPanel(
@@ -106,6 +109,7 @@ fun CalligraphyPanel(
         DisposableEffect(viewModel) { onDispose { viewModel.setActive(false) } }
     }
     val content = viewModel?.state?.collectAsStateWithLifecycle()?.value ?: CalligraphyContent.Loading
+    val classification = sources?.value?.calligraphyClassification
     val pager = rememberPagerState { CalligraphyCategory.entries.size }
     val gridState = rememberLazyStaggeredGridState()
     Column(modifier.fillMaxSize()) {
@@ -127,13 +131,23 @@ fun CalligraphyPanel(
                     onPosition = { viewModel?.reportPosition(it) },
                     gridState = gridState,
                 )
-                else -> Box(
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(contentPadding),
-                ) {
-                    UnclassifiedMessage(stringResource(category.label))
+                else -> if (classification != null && category.classified != null) {
+                    ClassifiedCalligraphy(
+                        content = classifiedCalligraphy(content, classification, category.classified),
+                        label = stringResource(category.label),
+                        contentPadding = contentPadding,
+                        onOpenDetail = onOpenDetail,
+                        onRetry = { viewModel?.retryFirstPage() },
+                    )
+                } else {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(contentPadding),
+                    ) {
+                        UnclassifiedMessage(stringResource(category.label))
+                    }
                 }
             }
         }
@@ -221,6 +235,34 @@ private fun AllCalligraphy(
         CalligraphyContent.Unavailable -> StateBox(contentPadding) { CalligraphyFailureMessage(unavailable = true, onRetry = onRetry) }
         CalligraphyContent.UnexpectedError -> StateBox(contentPadding) { CalligraphyFailureMessage(unavailable = false, onRetry = onRetry) }
         is CalligraphyContent.Records -> CalligraphyRecords(content, active, contentPadding, onOpenDetail, onLoadNextPage, onRetry, onPosition, gridState)
+    }
+}
+
+/** 墨迹 or 拓本 of a classified surface: 全部's states, 「暂无{label}书帖」, or the category's records. */
+@Composable
+private fun ClassifiedCalligraphy(
+    content: CalligraphyContent,
+    label: String,
+    contentPadding: PaddingValues,
+    onOpenDetail: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
+    when (content) {
+        CalligraphyContent.Loading -> Box(Modifier.fillMaxSize().padding(contentPadding)) {
+            ArtVennLoadingLine(stringResource(R.string.loading))
+        }
+        CalligraphyContent.Empty -> StateBox(contentPadding) { CalligraphyEmptyMessage(label = label) }
+        CalligraphyContent.Unavailable -> StateBox(contentPadding) { CalligraphyFailureMessage(unavailable = true, onRetry = onRetry) }
+        CalligraphyContent.UnexpectedError -> StateBox(contentPadding) { CalligraphyFailureMessage(unavailable = false, onRetry = onRetry) }
+        is CalligraphyContent.Records -> CalligraphyRecords(
+            content = content,
+            active = false,
+            contentPadding = contentPadding,
+            onOpenDetail = onOpenDetail,
+            onLoadNextPage = {},
+            onRetry = onRetry,
+            onPosition = {},
+        )
     }
 }
 

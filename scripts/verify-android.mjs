@@ -148,7 +148,7 @@ export const ANDROID_JVM_MODULES = [
 // Android modules (application and libraries): JVM unit tests and lint, debug variant.
 export const ANDROID_MODULES = ["app", "design-system"];
 // Dependency-free generators under scripts/android-<name>.mjs with --check.
-export const ANDROID_GENERATORS = ["tokens", "parity", "assets"];
+export const ANDROID_GENERATORS = ["tokens", "parity", "assets", "qa-fixtures"];
 
 export function phaseCommands(mode, root, { project, wrapper, sdk }) {
   const gradle = [

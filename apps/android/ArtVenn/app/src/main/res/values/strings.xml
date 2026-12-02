@@ -135,6 +135,8 @@
     <string name="calligraphy_unclassified_title">%1$s分类数据尚未接入</string>
     <string name="calligraphy_unclassified_text">当前公开目录尚未提供规范分类。</string>
     <string name="calligraphy_empty_title">暂无公开书帖</string>
+    <!-- apps/web/features/calligraphy/calligraphy-category-screen.tsx: `暂无${label}书帖` for 墨迹 and 拓本. -->
+    <string name="calligraphy_category_empty_title">暂无%1$s书帖</string>
     <string name="calligraphy_empty_text">当前没有可展示的公开书帖。</string>
     <string name="catalog_unavailable_title">档案服务暂时不可用</string>
     <string name="catalog_unavailable_text">请稍后再试。</string>

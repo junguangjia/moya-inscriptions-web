@@ -146,7 +146,7 @@ internal fun PreferenceTheme(preferences: Flow<DevicePreferences>, first: Device
     }
 }
 
-private val ThemePreference.appearance: ArtVennAppearance
+internal val ThemePreference.appearance: ArtVennAppearance
     get() = when (this) {
         ThemePreference.LIGHT -> ArtVennAppearance.LIGHT
         ThemePreference.DARK -> ArtVennAppearance.DARK

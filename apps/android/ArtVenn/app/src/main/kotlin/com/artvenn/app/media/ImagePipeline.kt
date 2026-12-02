@@ -2,7 +2,9 @@ package com.artvenn.app.media
 
 import android.content.Context
 import coil3.ImageLoader
+import coil3.Uri
 import coil3.decode.Decoder
+import coil3.fetch.Fetcher
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
@@ -23,7 +25,9 @@ import okio.Path.Companion.toOkioPath
  * image Ktor client, a bounded memory cache and a bounded disk cache under
  * `cacheDir/images/<identity>/`. Memory and disk entries are keyed by the stable cache identity
  * ([com.artvenn.reading.MediaCacheIdentity]), never by the volatile URL; every fetch uses the
- * resolved URL exactly. Decoding runs on Coil's background dispatchers.
+ * resolved URL exactly. Decoding runs on Coil's background dispatchers. [decoders] and [fetchers]
+ * are additions for tests and the debug build's QA harness, which serves its synthetic media from
+ * debug assets; the product graph passes none.
  */
 class ImagePipeline(
     context: Context,
@@ -33,6 +37,7 @@ class ImagePipeline(
     httpClient: () -> HttpClient,
     private val observation: RequestObservation? = null,
     decoders: List<Decoder.Factory> = emptyList(),
+    fetchers: List<Fetcher.Factory<Uri>> = emptyList(),
 ) {
     private val appContext = context.applicationContext
 
@@ -43,6 +48,8 @@ class ImagePipeline(
         // No other network stack: Coil's service loader would add a fetcher with its own client.
         .serviceLoaderEnabled(false)
         .components {
+            // Fetchers given here are asked before the network fetcher.
+            fetchers.forEach { add(it) }
             add(KtorNetworkFetcherFactory(httpClient = httpClient, concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() }))
             decoders.forEach { add(it) }
         }
