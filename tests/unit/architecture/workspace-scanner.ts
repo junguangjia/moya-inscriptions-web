@@ -88,11 +88,14 @@ export const discoverWorkspaces = async (
     const groupRoot = path.join(root, group);
     const entries = await readdir(groupRoot, { withFileTypes: true });
     for (const entry of entries) {
-      // Native Apple and HarmonyOS clients are not JS workspaces. Keep
+      // Native clients are outside the JS workspace scan. Keep
       // manifest errors visible for every other existing/future Web workspace.
       if (
         entry.isDirectory() &&
-        !(group === "apps" && ["apple", "harmony"].includes(entry.name))
+        !(
+          group === "apps" &&
+          ["apple", "android", "harmony"].includes(entry.name)
+        )
       )
         roots.push(path.join(groupRoot, entry.name));
     }

@@ -203,6 +203,7 @@ describe("feedback checkpoint and dirty-tree scope", () => {
       cms: { result: "skipped" },
       contracts: { result: "skipped" },
       apple: { result: "skipped" },
+      android: { result: "skipped" },
     };
     assert.throws(
       () =>

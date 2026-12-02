@@ -29,6 +29,9 @@ const tooling = new Set([
   "scripts/ci-task-gate.mjs",
   "scripts/verify-task.mjs",
   "scripts/verify-apple.mjs",
+  "scripts/verify-android.mjs",
+  "scripts/android-tokens.mjs",
+  "scripts/android-parity.mjs",
   "scripts/task-git.mjs",
   "scripts/task-context.mjs",
   "scripts/task-resources.mjs",
@@ -270,6 +273,7 @@ export function classifyTask(paths, event = "pull_request") {
     cms: false,
     contracts: false,
     apple: false,
+    android: false,
     harmony: false,
     harmonyNativeValidation: "none",
     scope: "none",
@@ -286,6 +290,7 @@ export function classifyTask(paths, event = "pull_request") {
       docs.has(file) ||
       emailAuthTemplates.has(file) ||
       tooling.has(file) ||
+      file === "apps/android/parity/parity.json" ||
       // A workflow path cannot name the job an edit affects; script tests
       // assert the test and cms jobs' disposable-target marker steps.
       file.startsWith(".github/workflows/") ||
@@ -317,13 +322,15 @@ export function classifyTask(paths, event = "pull_request") {
       file.startsWith("scripts/curation/") ||
       /^scripts\/[a-z-]+\.test\.mjs$/u.test(file) ||
       (/\.md$/u.test(file) &&
-        /^(?:docs|apps\/apple|apps\/harmony|apps\/web|apps\/admin|packages|services)\//u.test(
+        /^(?:docs|apps\/apple|apps\/android|apps\/harmony|apps\/web|apps\/admin|packages|services)\//u.test(
           file,
         ))
     ) {
       // Documentation, instruction imports and workflow tooling have real lightweight checks.
     } else if (file.startsWith("apps/apple/")) {
       plan.apple = true;
+    } else if (file.startsWith("apps/android/")) {
+      plan.android = true;
     } else if (file.startsWith("apps/harmony/")) {
       plan.harmony = true;
       plan.harmonyNativeValidation =
@@ -471,7 +478,16 @@ if (
     if (process.env.GITHUB_OUTPUT) {
       appendFileSync(
         process.env.GITHUB_OUTPUT,
-        ["scope", "web", "cms", "contracts", "apple", "harmony", "lightweight"]
+        [
+          "scope",
+          "web",
+          "cms",
+          "contracts",
+          "apple",
+          "android",
+          "harmony",
+          "lightweight",
+        ]
           .map((key) => `${key}=${plan[key]}\n`)
           .join("") +
           `web_workspaces=${(plan.webWorkspaces ?? []).join(",")}\n` +

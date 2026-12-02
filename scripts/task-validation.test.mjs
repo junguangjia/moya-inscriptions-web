@@ -62,6 +62,7 @@ import {
   verificationBudgetMs,
   verificationCommands,
   verificationPlan,
+  verificationWorkspaces,
   viableCeiling,
 } from "./verify.mjs";
 import { SMOKE_PROFILES, smokeBudget, smokeOptions } from "./ci-e2e-smoke.mjs";
@@ -108,6 +109,7 @@ const flags = (plan) =>
       "cms",
       "contracts",
       "apple",
+      "android",
       "harmony",
       "harmonyNativeValidation",
       "lightweight",
@@ -119,6 +121,7 @@ const expectedFlags = (overrides = {}) => ({
   cms: false,
   contracts: false,
   apple: false,
+  android: false,
   harmony: false,
   harmonyNativeValidation: "none",
   lightweight: true,
@@ -691,6 +694,7 @@ const expectedNeeds = (plan) => ({
       cms: plan.cms,
       contracts: plan.contracts,
       apple: plan.apple,
+      android: plan.android,
     }).map(([job, applies]) => [
       job,
       { result: applies ? "success" : "skipped" },
@@ -703,6 +707,7 @@ describe("stable task and browser gates", () => {
     const plan = classifyTask([
       "apps/admin/src/action.ts",
       "apps/apple/App.swift",
+      "apps/android/ArtVenn/app/build.gradle.kts",
       "packages/contracts/src/catalog.ts",
     ]);
     const needs = expectedNeeds(plan);
@@ -1724,48 +1729,47 @@ describe("instructions and JS workspace boundaries support either tool", () => {
     assert.doesNotMatch(globalIgnores, /["']apps\/\*\*["']/);
   });
 
-  it("discovers JS workspaces with Apple or Harmony absent or present, and retains other manifest failures", async (t) => {
+  it("skips native app directories in both JS scanners and retains missing-manifest failures", async (t) => {
     const directory = temporary(t);
-    for (const workspace of [
-      "tests",
-      "apps/web",
-      "packages/contracts",
-      "services/api",
-      "services/apple",
-    ])
+    const names = new Map([
+      ["tests", "@moya/tests"],
+      ["apps/web", "web"],
+      ["packages/contracts", "@moya/contracts"],
+      ["services/api", "@moya/api"],
+      ["services/android", "@moya/android-service"],
+    ]);
+    for (const [workspace, name] of names)
+      put(directory, `${workspace}/package.json`, JSON.stringify({ name }));
+    put(directory, "apps/web/src/index.ts", "export const value = 1;\n");
+    const expected = sorted(names.values());
+    const assertWorkspaces = async () => {
+      assert.deepEqual(verificationWorkspaces(directory), expected);
+      const workspaces = await discoverWorkspaces(directory);
+      assert.deepEqual(
+        sorted(workspaces.map((workspace) => workspace.manifest.name)),
+        expected,
+      );
+    };
+
+    await assertWorkspaces();
+    for (const native of ["apple", "android", "harmony"])
+      mkdirSync(join(directory, "apps", native));
+    await assertWorkspaces();
+    for (const native of ["apple", "android", "harmony"])
       put(
         directory,
-        `${workspace}/package.json`,
-        JSON.stringify({ name: workspace }),
+        `apps/${native}/package.json`,
+        "Native project: no JS manifest",
       );
-    put(directory, "apps/web/src/index.ts", "export const value = 1;\n");
-    const before = await discoverWorkspaces(directory);
-    assert.deepEqual(
-      sorted(before.map((workspace) => workspace.manifest.name)),
-      [
-        "apps/web",
-        "packages/contracts",
-        "services/api",
-        "services/apple",
-        "tests",
-      ],
-    );
-    put(
-      directory,
-      "apps/apple/package.json",
-      "Native project: not a JS manifest",
-    );
-    put(
-      directory,
-      "apps/harmony/package.json",
-      "Native project: not a JS manifest",
-    );
-    const after = await discoverWorkspaces(directory);
-    assert.deepEqual(after, before);
+    await assertWorkspaces();
+
     mkdirSync(join(directory, "apps/unexpected"));
+    assert.throws(() => verificationWorkspaces(directory), { code: "ENOENT" });
     await assert.rejects(discoverWorkspaces(directory), { code: "ENOENT" });
     rmSync(join(directory, "apps/unexpected"), { recursive: true });
-    mkdirSync(join(directory, "packages/apple"));
+
+    mkdirSync(join(directory, "packages/android"));
+    assert.throws(() => verificationWorkspaces(directory), { code: "ENOENT" });
     await assert.rejects(discoverWorkspaces(directory), { code: "ENOENT" });
   });
 });

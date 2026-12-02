@@ -39,6 +39,7 @@ jobs:
       cms: ${{ steps.classify.outputs.cms }}
       contracts: ${{ steps.classify.outputs.contracts }}
       apple: ${{ steps.classify.outputs.apple }}
+      android: ${{ steps.classify.outputs.android }}
       lightweight: ${{ steps.classify.outputs.lightweight }}
       plan: ${{ steps.classify.outputs.plan }}
     steps:
@@ -479,6 +480,54 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  android:
+    needs: classify_e2e
+    if: needs.classify_e2e.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ANDROID_SOURCE_SHA:
+        ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Prepare the selected Android toolchain and dependencies
+        timeout-minutes: 12
+        run: |
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir -p "$ANDROID_USER_HOME"
+          printf 'ANDROID_USER_HOME=%s\n' "$ANDROID_USER_HOME" >> "$GITHUB_ENV"
+          android_cli="$ANDROID_HOME/cmdline-tools/latest/bin/android"
+          if test -x "$android_cli"; then
+            "$android_cli" --no-metrics --sdk="$ANDROID_HOME" sdk install 'platforms/android-37.2' 'build-tools/37.0.0' platform-tools
+          else
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --install 'platforms;android-37.2' 'build-tools;37.0.0' platform-tools
+          fi
+          node scripts/verify-android.mjs --prepare --output "$RUNNER_TEMP/android-prepare-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      # The verifier owns the 600 s ceiling. This step limits a hung process.
+      - name: Validate the selected native Android project
+        timeout-minutes: 12
+        run: >-
+          JAVA_HOME="$JAVA_HOME_21_X64" node scripts/verify-android.mjs
+          --profile full --output
+          "$RUNNER_TEMP/android-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - name: Preserve native Android validation evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/android-prepare-${{ github.run_id }}-${{ github.run_attempt }}/summary.json
+            ${{ runner.temp }}/android-${{ github.run_id }}-${{ github.run_attempt }}/summary.json
+            ${{ runner.temp }}/android-${{ github.run_id }}-${{ github.run_attempt }}/phase-checkpoint.json
+            ${{ runner.temp }}/android-${{ github.run_id }}-${{ github.run_attempt }}/diagnostic.json
+          if-no-files-found: error
+          retention-days: 14
+
   e2e-shards:
     needs: classify_e2e
     if: needs.classify_e2e.outputs.scope == 'full'
@@ -640,6 +689,7 @@ jobs:
       - cms
       - build
       - apple
+      - android
       - browser_gate
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,29 @@
+# Android dependency ledger
+
+The version catalog pins direct dependencies and Gradle plugins for this
+project. BOM-managed entries list their resolved versions. Gradle resolves
+transitive dependencies from Google Maven and Maven Central.
+
+| Dependency | Version | License | Purpose | Official source |
+| --- | --- | --- | --- | --- |
+| Gradle Wrapper and JVM build tool | 9.9.3 | Apache-2.0 | Reproducible build and validation | [Gradle](https://docs.gradle.org/9.9.3/release-notes.html) |
+| Android Gradle Plugin | 9.5.3 | Apache-2.0 | Android assembly and lint | [Android Developers](https://developer.android.com/reference/tools/gradle-api) |
+| Kotlin JVM and Compose compiler plugins | 2.4.21 | Apache-2.0 | Kotlin and Compose compilation | [Kotlin releases](https://kotlinlang.org/docs/releases.html) |
+| Activity Compose | 1.13.0 | Apache-2.0 | Diagnostic activity | [AndroidX Activity](https://developer.android.com/jetpack/androidx/releases/activity) |
+| Compose BOM | 2026.11.01 | Apache-2.0 | Aligned Compose versions | [Compose BOM](https://developer.android.com/develop/ui/compose/bom/bom-mapping) |
+| Compose UI | 1.13.0 | Apache-2.0 | Native diagnostic UI | [Compose UI](https://developer.android.com/jetpack/androidx/releases/compose-ui) |
+| Material 3 | 1.5.0 | Apache-2.0 | Diagnostic shell surfaces | [Compose Material 3](https://developer.android.com/jetpack/androidx/releases/compose-material3) |
+| JUnit 4 | 4.13.2 | EPL-1.0 | Host-side debug identity smoke test | [JUnit 4](https://github.com/junit-team/junit4/releases/tag/r4.13.2) |
+| Kotlin serialization plugin | 2.4.21 | Apache-2.0 | DTO serializers | [Kotlin](https://kotlinlang.org/docs/serialization.html) |
+| kotlinx.serialization JSON | 1.13.0 | Apache-2.0 | Core DTO decoding. Publishes iOS device and simulator artifacts. | [Changelog](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md) |
+| Ktor Client Core | 3.6.2 | Apache-2.0 | Public API client configuration. Publishes iOS device and simulator artifacts. | [Ktor](https://github.com/ktorio/ktor/releases/tag/3.6.2) |
+| Ktor CIO | 3.6.2 | Apache-2.0 | Loopback HTTP test engine. Publishes iOS device and simulator artifacts. | [Ktor engines](https://ktor.io/docs/client-engines.html) |
+| Kotlin Test JUnit | 2.4.21 | Apache-2.0 | JVM test adapter. The platform-independent Kotlin test APIs publish iOS artifacts. | [Kotlin testing](https://kotlinlang.org/api/core/kotlin-test/) |
+| Compose Foundation | 1.13.0 | Apache-2.0 | Diagnostic layout and system dark-mode detection | [Compose Foundation](https://developer.android.com/jetpack/androidx/releases/compose-foundation) |
+| Compose Animation Core | 1.13.0 | Apache-2.0 | Canonical easing accessors | [Compose Animation](https://developer.android.com/jetpack/androidx/releases/compose-animation) |
+| AndroidX Baseline Profile Gradle plugin | 1.5.0 | Apache-2.0 | Profile producer and benchmark variants | [AndroidX Benchmark](https://developer.android.com/jetpack/androidx/releases/benchmark) |
+| Macrobenchmark JUnit 4 | 1.5.0 | Apache-2.0 | Startup and scroll benchmark harness | [AndroidX Benchmark](https://developer.android.com/jetpack/androidx/releases/benchmark) |
+| AndroidX Test JUnit extension | 1.3.0 | Apache-2.0 | Instrumented benchmark assertions | [AndroidX Test](https://developer.android.com/jetpack/androidx/releases/test) |
+| AndroidJUnitRunner | 1.7.0 | Apache-2.0 | Transitive instrumented test runner. Usage analytics disabled. | [AndroidX Test](https://developer.android.com/jetpack/androidx/releases/test) |
+| UI Automator | 2.4.1 | Apache-2.0 | Drives the diagnostic benchmark journeys | [UI Automator](https://developer.android.com/jetpack/androidx/releases/test-uiautomator) |
+| Profile Installer | 1.4.1 | Apache-2.0 | Applies packaged baseline profiles when future journeys produce them | [Profile Installer](https://developer.android.com/jetpack/androidx/releases/profileinstaller) |

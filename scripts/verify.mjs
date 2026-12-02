@@ -255,7 +255,10 @@ export function verificationWorkspaces(
     })) {
       if (
         entry.isDirectory() &&
-        !(group === "apps" && ["apple", "harmony"].includes(entry.name))
+        !(
+          group === "apps" &&
+          ["apple", "android", "harmony"].includes(entry.name)
+        )
       )
         manifests.push(join(root, group, entry.name, "package.json"));
     }

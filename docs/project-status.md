@@ -370,6 +370,18 @@ native clients. The existing Backend / Public API remains the intended shared
 service boundary. Hosted Harmony native CI is
 `HARMONY_NATIVE_VALIDATION_NOT_YET_CONFIGURED`.
 
+## Android native client
+
+2026-12-01 authorization:
+
+The
+[Android native client amendment](governance/amendments/2026-12-01-android-native-client.md)
+authorizes an independent Kotlin and Jetpack Compose client. The
+[A0 foundation and increment plan](development/android-native-client-v1.md)
+defines its scope, verification and performance gates. A0 covers the foundation.
+Each user-visible increment requires a separate scope revision and Owner
+real-device acceptance.
+
 ## 下一步任务
 
 ```text
@@ -623,7 +635,7 @@ Phase 2 Production-release critical path excludes:
 - favorites、likes、comments and posts；
 - user uploads and social graph；
 - notifications and messaging；
-- native iOS、Android、HarmonyOS or visionOS apps；
+- native iOS、HarmonyOS or visionOS apps；
 - transactions；
 - OCR and recommendation；
 - knowledge graph；
