@@ -1055,8 +1055,14 @@ const NOT_BUILT_HERE: ReadonlySet<string> = new Set([
   "ops.upload_gc.plan",
 ]);
 
-/** A list on the CMS side, or on the worker's backlog: no community row is near it. */
-const FROM_ELSEWHERE: ReadonlySet<string> = new Set(["list.render_backlog"]);
+/**
+ * A list on the CMS side, or on the worker's backlog: no community row is near it.
+ * list.relations reads one Catalog record's relations and needs that record (#454).
+ */
+const FROM_ELSEWHERE: ReadonlySet<string> = new Set([
+  "list.render_backlog",
+  "list.relations",
+]);
 
 describe("the canary sweep", () => {
   const READ_OPS = ADMIN_OP_NAMES.filter(

@@ -29,7 +29,7 @@ fails past 7200 bytes, 80% of the cap.
 | tools/list, profile `operate`                                         | 9819  | 12000   | 82%  | 2181 |
 | tools/list, profile `full`                                            | 10626 | 12000   | 89%  | 1374 |
 | tools/list, profile `full` on the wire, with room for 1 tools to come | 11670 | 12000   | 97%  | 330  |
-| `admin_actions` index                                                 | 5595  | 9000    | 62%  | 3405 |
+| `admin_actions` index                                                 | 5691  | 9000    | 63%  | 3309 |
 
 | Tool                         | Bytes listed |
 | ---------------------------- | ------------ |
@@ -45,7 +45,7 @@ fails past 7200 bytes, 80% of the cap.
 | `admin_execute`              | 1200         |
 | `admin_execute_irreversible` | 806          |
 
-## Ops (137)
+## Ops (140)
 
 ### community (51)
 
@@ -125,7 +125,7 @@ fails past 7200 bytes, 80% of the cap.
 | `editorial.approve-article-batch`         | reversible                                                             | `admin_execute` | sync       | receipt          | none       |        | yes   |
 | `editorial.publish-approved-article`      | reversible                                                             | `admin_execute` | sync       | receipt          | none       |        | yes   |
 
-### list (28)
+### list (29)
 
 | Op                         | Class | Tool         | Completion | Recovery         | Credential | Switch | Built |
 | -------------------------- | ----- | ------------ | ---------- | ---------------- | ---------- | ------ | ----- |
@@ -157,6 +157,7 @@ fails past 7200 bytes, 80% of the cap.
 | `list.invitations`         | read  | `admin_read` | sync       | state_idempotent | community  |        | no    |
 | `list.masters`             | read  | `admin_read` | sync       | state_idempotent | base       |        | no    |
 | `list.runs`                | read  | `admin_read` | sync       | state_idempotent | none       |        | yes   |
+| `list.relations`           | read  | `admin_read` | sync       | state_idempotent | none       |        | yes   |
 
 ### catalog (5)
 
@@ -199,6 +200,13 @@ fails past 7200 bytes, 80% of the cap.
 | ------------------------- | ---------------------------------------------------------------- | --------------- | ---------- | ---------------- | ---------- | ------ | ----- |
 | `media.register_existing` | reversible; irreversible when the media id is not yet registered | `admin_execute` | sync       | state_idempotent | none       |        | yes   |
 | `media.update_metadata`   | reversible                                                       | `admin_execute` | sync       | cas_read_back    | none       |        | yes   |
+
+### relation (2)
+
+| Op                | Class        | Tool                         | Completion | Recovery         | Credential | Switch | Built |
+| ----------------- | ------------ | ---------------------------- | ---------- | ---------------- | ---------- | ------ | ----- |
+| `relation.create` | reversible   | `admin_execute`              | sync       | state_idempotent | none       |        | yes   |
+| `relation.delete` | irreversible | `admin_execute_irreversible` | sync       | state_idempotent | none       |        | yes   |
 
 ### document (2)
 
@@ -313,7 +321,7 @@ here maps to the op of its own name.
 | `collection editorial-identities`                                                                | `editorial.save-draft`                                              |                                                                             |
 | `collection editorial-approvals`                                                                 | `list.approvals`, `approval.revoke`                                 |                                                                             |
 | `collection editorial-receipts`                                                                  | `list.receipts`                                                     |                                                                             |
-| `collection catalog-relations`                                                                   | outside-parity                                                      | relation ops come later (#355)                                              |
+| `collection catalog-relations`                                                                   | `list.relations`, `relation.create`, `relation.delete`              |                                                                             |
 | `collection articles`                                                                            | `list.articles`, `editorial.save-article-draft`                     |                                                                             |
 | `collection article-collections`                                                                 | `list.collections`, `collection.save`                               |                                                                             |
 | `collection editorial-article-approvals`                                                         | `list.article_approvals`, `approval.revoke`                         |                                                                             |

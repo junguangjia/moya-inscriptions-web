@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import {
+  CATALOG_RELATION_NOTE_MAX_LENGTH,
+  catalogRelationTypeSchema,
+} from "../editorial/catalog-model.js";
+import {
   EDITORIAL_STATEFUL_FIELDS,
   isWellFormedEditorialText,
 } from "../editorial/schemas.js";
@@ -241,6 +245,81 @@ export const adminLockReleaseEchoSchema = z.strictObject({
   released: z.literal(true),
 });
 
+/**
+ * catalog-intake-upload-v1 (#454, amendment 2026-12-02 section 2 item 3): typed
+ * relations between two Catalog records. An endpoint is a record's row id or its
+ * catalogId, as every CMS op names a record; the answer names both.
+ */
+export const adminRelationCreateInputSchema = z.strictObject({
+  source: recordId,
+  type: catalogRelationTypeSchema,
+  target: recordId,
+  note: wellFormed(CATALOG_RELATION_NOTE_MAX_LENGTH).min(1).optional(),
+});
+
+/**
+ * By the relation's own row id, with what the caller read it to be (list.relations
+ * answers both). A row that now says something else is refused as moved; a relation
+ * no longer stored under the id or the triple is already deleted, so a repeat after a
+ * lost answer finds its effect in place.
+ */
+export const adminRelationDeleteInputSchema = z.strictObject({
+  id: rowId,
+  expected: z.strictObject({
+    source: recordId,
+    type: catalogRelationTypeSchema,
+    target: recordId,
+  }),
+});
+
+/** The most relations one page of list.relations holds. */
+export const ADMIN_RELATION_PAGE_MAX = 100;
+
+export const adminRelationListInputSchema = z.strictObject({
+  catalogId: recordId,
+  page: z.number().int().positive().max(100_000).optional(),
+  pageSize: z.number().int().positive().max(ADMIN_RELATION_PAGE_MAX).optional(),
+});
+
+const relationEndpointSchema = z.strictObject({
+  id: z.number().int().positive(),
+  catalogId: z.string(),
+  title: z.string().optional(),
+});
+
+/** The stored relation: a symmetric one in its stored order, smaller id first. */
+export const adminRelationEchoSchema = z.strictObject({
+  id: z.number().int().positive(),
+  type: catalogRelationTypeSchema,
+  source: relationEndpointSchema,
+  target: relationEndpointSchema,
+  note: z.string().optional(),
+  /** What was deleted, on relation.delete. */
+  deleted: z.literal(true).optional(),
+});
+
+/**
+ * One record's relations, as read from it: `outgoing` where it is the source of a
+ * directed type, `incoming` where it is the target, `symmetric` for the rest. The
+ * label is how the relation reads from this record.
+ */
+export const adminRelationListDataSchema = z.strictObject({
+  record: relationEndpointSchema,
+  relations: z.array(
+    z.strictObject({
+      id: z.number().int().positive(),
+      type: catalogRelationTypeSchema,
+      direction: z.enum(["outgoing", "incoming", "symmetric"]),
+      label: z.string(),
+      other: relationEndpointSchema,
+      note: z.string().optional(),
+    }),
+  ),
+  totalDocs: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  totalPages: z.number().int().nonnegative(),
+});
+
 export type AdminPublicationInput = z.infer<typeof adminPublicationInputSchema>;
 export type AdminRestoreInput = z.infer<typeof adminRestoreInputSchema>;
 export type AdminPatchTextInput = z.infer<typeof adminPatchTextInputSchema>;
@@ -259,3 +338,14 @@ export type AdminLockTakeoverInput = z.infer<
   typeof adminLockTakeoverInputSchema
 >;
 export type AdminLockTakeoverEcho = z.infer<typeof adminLockTakeoverEchoSchema>;
+export type AdminRelationCreateInput = z.infer<
+  typeof adminRelationCreateInputSchema
+>;
+export type AdminRelationDeleteInput = z.infer<
+  typeof adminRelationDeleteInputSchema
+>;
+export type AdminRelationListInput = z.infer<
+  typeof adminRelationListInputSchema
+>;
+export type AdminRelationEcho = z.infer<typeof adminRelationEchoSchema>;
+export type AdminRelationListData = z.infer<typeof adminRelationListDataSchema>;
