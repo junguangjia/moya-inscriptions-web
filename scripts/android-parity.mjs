@@ -34,7 +34,8 @@ const INCREMENTS = [
 ];
 const SINGLE_LINE = /^[^\r\n]+$/u;
 const SOURCE = /^(docs\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.md)#([\p{L}\p{N}_-]+)$/u;
-const DECISION = /^D(?:[1-9]|1[0-9]|2[0-4])$/u;
+// Owner decisions D1 to D26 in the Android native client amendment.
+const DECISION = /^D(?:[1-9]|1[0-9]|2[0-6])$/u;
 const COMPANION_EDIT =
   "Update the matching Android parity row in the same PR. This companion edit is in scope and needs no separate authorization.";
 

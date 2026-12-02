@@ -138,7 +138,14 @@ function inspectAndroid(root, mode, env = process.env) {
   return { project, wrapper, sdk, toolVersions };
 }
 
-function phaseCommands(mode, root, { project, wrapper, sdk }) {
+// Plain Kotlin/JVM core modules: each runs its JVM tests and the runtime
+// boundary guard. Android modules list their JVM unit-test task explicitly.
+export const ANDROID_JVM_MODULES = ["core-model", "core-network"];
+export const ANDROID_UNIT_TASKS = [":app:testDebugUnitTest"];
+// Dependency-free generators under scripts/android-<name>.mjs with --check.
+export const ANDROID_GENERATORS = ["tokens", "parity"];
+
+export function phaseCommands(mode, root, { project, wrapper, sdk }) {
   const gradle = [
     "env",
     `ANDROID_HOME=${sdk}`,
@@ -154,22 +161,18 @@ function phaseCommands(mode, root, { project, wrapper, sdk }) {
   ];
   const checks = [];
   if (mode !== "prepare") {
-    for (const name of ["tokens", "parity"]) {
+    for (const name of ANDROID_GENERATORS) {
       const script = join(root, `scripts/android-${name}.mjs`);
       checks.push([name, [process.execPath, script, "--check"]]);
     }
   }
   const assemble = ":app:assembleDebug";
   const unit = [
-    ":app:testDebugUnitTest",
-    ":core-model:test",
-    ":core-network:test",
+    ...ANDROID_UNIT_TASKS,
+    ...ANDROID_JVM_MODULES.map((name) => `:${name}:test`),
   ];
   const lint = ":app:lintDebug";
-  const guard = [
-    ":core-model:verifyJvmRuntime",
-    ":core-network:verifyJvmRuntime",
-  ];
+  const guard = ANDROID_JVM_MODULES.map((name) => `:${name}:verifyJvmRuntime`);
   const performanceTasks = [
     ":app:assembleBenchmarkRelease",
     ":macrobenchmark:assembleBenchmarkRelease",

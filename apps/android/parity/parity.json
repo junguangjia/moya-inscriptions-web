@@ -568,8 +568,10 @@
     "kind": "api",
     "source": "GET /v1/community/filter-options",
     "summary": "Read Inscription Filter Options",
-    "status": "pending",
-    "increment": "A1"
+    "status": "not-applicable",
+    "increment": "A1",
+    "decision": "D21",
+    "reason": "The Web keeps the inscription filter hidden, so no client requests its options."
   },
   {
     "id": "changeOwnAvatar",
@@ -633,7 +635,7 @@
     "source": "GET /v1/community/media/{mediaId}",
     "summary": "Read Eligible Owned Media",
     "status": "pending",
-    "increment": "A2"
+    "increment": "A1"
   },
   {
     "id": "readProfileMediaRendition",
@@ -897,7 +899,7 @@
     "source": "GET /v1/community/publishing/media/{itemId}/{variant}/{editKey}",
     "summary": "Read Publishing Media",
     "status": "pending",
-    "increment": "A4"
+    "increment": "A1"
   },
   {
     "id": "createPublishingSession",
@@ -1153,7 +1155,7 @@
     "source": "GET /v1/community/works/{workId}",
     "summary": "Read Existing Work",
     "status": "pending",
-    "increment": "A4"
+    "increment": "A2"
   },
   {
     "id": "getCurrentUser",
@@ -1212,6 +1214,15 @@
     "increment": "A1"
   },
   {
+    "id": "behavior-policy-links",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Open the Web's policy and rule documents in the user's browser.",
+    "status": "pending",
+    "increment": "A1",
+    "decision": "D26"
+  },
+  {
     "id": "behavior-theme-device-preference",
     "kind": "behavior",
     "source": "#447",
@@ -1242,6 +1253,22 @@
     "summary": "Show unfiltered Home Discover from the Backend queue for guests and signed-in visitors, with mixed Catalog records and posts and the existing loading and empty states.",
     "status": "pending",
     "increment": "A1"
+  },
+  {
+    "id": "behavior-feed-post-author",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Show the author header on feed posts and open the author's profile from it.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-work-detail-reading",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Open a published work's Detail from a feed card and read its media, text and authorship.",
+    "status": "pending",
+    "increment": "A2"
   },
   {
     "id": "behavior-discover-scoped-feed",
