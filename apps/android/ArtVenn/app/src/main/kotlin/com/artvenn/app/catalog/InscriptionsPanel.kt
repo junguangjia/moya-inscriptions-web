@@ -1,5 +1,8 @@
 package com.artvenn.app.catalog
 
+import com.artvenn.app.discover.KeepTopOnNewRows
+import com.artvenn.app.discover.restsAtTop
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,7 +90,15 @@ internal fun InscriptionsContent(
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
 ) {
     ReaderPositionEffect(gridState, onPosition)
-    NearEndEffect(gridState, armed = active && state.canLoadMore, onNearEnd = onLoadMore)
+    // A grid resting at its top stays there when rows arrive, and a stale layout never counts as
+    // near the end, so the first answer does not anchor to the footer and load page 2 at once.
+    KeepTopOnNewRows(state.items, gridState::restsAtTop) { gridState.requestScrollToItem(0) }
+    NearEndEffect(
+        gridState,
+        armed = active && state.canLoadMore,
+        onNearEnd = onLoadMore,
+        itemCount = state.items.size + 1,
+    )
     CatalogMasonry(
         items = state.items,
         key = { it.target.identityKey },

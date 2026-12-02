@@ -48,6 +48,11 @@ private const val FOOTER_TYPE = "footer"
  * takes a column, leaving no hole. The grid measures cards in order, so the heights of the cards
  * before a spanning candidate are known (recorded as each card is measured) when it is placed.
  * Keys are stable ([key]) and every card declares its content type. [footer] spans the grid.
+ *
+ * With [spanAtAlignedRows] (发现 in 正常模式) the full-width cards follow the aligned-rows rule
+ * instead ([MasonryLayout.alignedFeatureAt]): the first card, and the next card once two ordinary
+ * cards have brought the column bottoms back into line; [wantsSpan] then marks rows that always
+ * take the full width (the interest card).
  */
 @Composable
 internal fun <T> CatalogMasonry(
@@ -59,6 +64,7 @@ internal fun <T> CatalogMasonry(
     contentPadding: PaddingValues,
     label: String?,
     modifier: Modifier = Modifier,
+    spanAtAlignedRows: Boolean = false,
     footer: @Composable () -> Unit,
     card: @Composable (item: T, slotWidthPx: Float, span: Boolean) -> Unit,
 ) {
@@ -75,8 +81,8 @@ internal fun <T> CatalogMasonry(
         // Measured card heights by key at this width, written while the grid measures each card.
         val heights = remember(contentWidthPx) { HashMap<String, Int>() }
         val currentItems by rememberUpdatedState(items)
-        val spans = remember(items, heights) {
-            SpanOracle(items, key, wantsSpan, heights, gapPx.toDouble())
+        val spans = remember(items, heights, spanAtAlignedRows) {
+            SpanOracle(items, key, wantsSpan, heights, gapPx.toDouble(), spanAtAlignedRows)
         }
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Fixed(COLUMNS),
@@ -118,6 +124,8 @@ private const val COLUMNS = 2
 /**
  * Decides which spanning candidates span, from the heights measured so far. A candidate whose
  * earlier cards are not all measured yet (a restored scroll position far down) takes a column.
+ * With [aligned], every card is a candidate for a full-width feature and [wantsSpan] rows always
+ * span.
  */
 private class SpanOracle<T>(
     private val items: List<T>,
@@ -125,11 +133,13 @@ private class SpanOracle<T>(
     private val wantsSpan: (T) -> Boolean,
     private val heights: Map<String, Int>,
     private val gap: Double,
+    private val aligned: Boolean,
 ) {
     private val decided = HashMap<Int, Boolean>()
 
     fun spans(index: Int): Boolean {
         val item = items.getOrNull(index) ?: return false
+        if (aligned) return wantsSpan(item) || alignedFeature(index)
         if (!wantsSpan(item)) return false
         decided[index]?.let { return it }
         val placed = ArrayList<MasonryLayout.Item>(index)
@@ -140,6 +150,18 @@ private class SpanOracle<T>(
         }
         return MasonryLayout.spanHonoured(placed, COLUMNS, gap).also { decided[index] = it }
     }
+
+    private fun alignedFeature(index: Int): Boolean {
+        if (index == 0) return true
+        decided[index]?.let { return it }
+        val placed = ArrayList<MasonryLayout.Item>(index)
+        for (i in 0 until index) {
+            val earlier = items[i]
+            val height = heights[key(earlier)] ?: return false
+            placed += MasonryLayout.Item(height.toDouble(), spanAll = wantsSpan(earlier))
+        }
+        return MasonryLayout.alignedFeatureAt(placed, COLUMNS, gap).also { decided[index] = it }
+    }
 }
 
 /**
@@ -149,17 +171,18 @@ private class SpanOracle<T>(
  * end after a page loads asks again. A failure leaves it disarmed: nothing retries in a loop.
  */
 @Composable
-internal fun NearEndEffect(state: LazyStaggeredGridState, armed: Boolean, onNearEnd: () -> Unit) {
+internal fun NearEndEffect(state: LazyStaggeredGridState, armed: Boolean, onNearEnd: () -> Unit, itemCount: Int? = null) {
     val density = LocalDensity.current
     val threshold = with(density) { NearEnd.THRESHOLD_DP.dp.toPx() }
     val gap = with(density) { ArtVennCardDefaults.FeedGap.toPx() }
     val callback by rememberUpdatedState(onNearEnd)
-    val near by remember(state, threshold, gap) {
+    val near by remember(state, threshold, gap, itemCount) {
         derivedStateOf {
             val info = state.layoutInfo
             val total = info.totalItemsCount
             val visible = info.visibleItemsInfo
-            if (total == 0 || visible.isEmpty()) return@derivedStateOf false
+            // With [itemCount], a layout of another count is stale and never near the end.
+            if (total == 0 || (itemCount != null && total != itemCount) || visible.isEmpty()) return@derivedStateOf false
             val footer = visible.firstOrNull { it.index == total - 1 }
             val remaining = when {
                 footer != null -> footer.offset.y.toFloat() - info.viewportEndOffset

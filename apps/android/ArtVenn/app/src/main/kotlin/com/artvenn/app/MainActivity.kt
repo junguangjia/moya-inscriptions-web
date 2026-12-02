@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.catalog.LocalListSources
+import com.artvenn.app.discover.LocalDiscoverSources
 import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.links.ShellLinks
@@ -109,6 +110,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalImagePipeline provides graph.imagePipelineHandle,
                     LocalListSources provides graph.listSourcesHandle,
+                    LocalDiscoverSources provides graph.discoverSourcesHandle,
                 ) {
                     ShellRoute(shell)
                 }

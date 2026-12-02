@@ -1,5 +1,8 @@
 package com.artvenn.app.catalog
 
+import com.artvenn.app.discover.KeepTopOnNewRows
+import com.artvenn.app.discover.restsAtTop
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -243,7 +246,8 @@ internal fun CalligraphyRecords(
         content.requestState == PagingRequestState.IDLE &&
         content.refreshFailure == null &&
         !content.refreshing
-    NearEndEffect(gridState, armed = armed, onNearEnd = onLoadNextPage)
+    KeepTopOnNewRows(content.items, gridState::restsAtTop) { gridState.requestScrollToItem(0) }
+    NearEndEffect(gridState, armed = armed, onNearEnd = onLoadNextPage, itemCount = content.items.size + 1)
     CatalogMasonry(
         items = content.items,
         key = CatalogSummary::id,

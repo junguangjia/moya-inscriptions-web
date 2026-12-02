@@ -7,9 +7,12 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import coil3.decode.Decoder
 import com.artvenn.app.data.DataStoreDiscoverProgressStore
+import com.artvenn.app.BuildConfig
 import com.artvenn.app.data.DevicePreferenceStore
+import com.artvenn.app.data.DiscoverSources
 import com.artvenn.app.data.ListSources
 import com.artvenn.app.data.PublicApiAccess
+import com.artvenn.app.data.PublicDiscoverSources
 import com.artvenn.app.data.PublicListSources
 import com.artvenn.app.data.ReaderCaches
 import com.artvenn.app.data.ReaderSnapshotStore
@@ -29,11 +32,13 @@ import kotlinx.coroutines.async
  * The app's dependencies, each created on first use (P5): nothing here runs at process start.
  * Content and image caches are scoped to the reader identity, `guest` in A1. [network] is the
  * production configuration unless a test supplies a request observer and a fake network;
- * [imageDecoders] lets a JVM test decode without the platform's ImageDecoder.
+ * [imageDecoders] lets a JVM test decode without the platform's ImageDecoder. [webOrigin] is the
+ * Web origin of policy links (D26); empty hides them.
  */
 class AppGraph(
     context: Context,
     private val network: NetworkConfig = NetworkConfig(),
+    private val webOrigin: String = BuildConfig.WEB_ORIGIN,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val imageDecoders: List<Decoder.Factory> = emptyList(),
 ) {
@@ -102,6 +107,20 @@ class AppGraph(
     val discoverSnapshot: Deferred<DiscoverSnapshot?> by lazy {
         scope.async(start = CoroutineStart.LAZY) { snapshots.readDiscover() }
     }
+
+    /** The reads, stores and preferences of 发现, created when the 发现 panel first composes. */
+    val discoverSourcesHandle: Lazy<DiscoverSources> = lazy {
+        PublicDiscoverSources(
+            api = publicApi,
+            progressStore = discoverProgressStore,
+            preferenceStore = { preferenceStore },
+            snapshots = { snapshots },
+            coldStartSnapshot = discoverSnapshot,
+            webOrigin = webOrigin.trim().trimEnd('/'),
+            io = io,
+        )
+    }
+    val discoverSources: DiscoverSources by discoverSourcesHandle
 
     private companion object {
         const val PREFERENCES_FILE = "device_preferences"

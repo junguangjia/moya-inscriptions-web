@@ -141,4 +141,31 @@ class MasonryLayoutTest {
         assertFalse(MasonryLayout.spanHonoured(emptyList(), 1, 12.0))
         assertTrue(MasonryLayout.spanHonoured(emptyList(), 2, 12.0))
     }
+
+    @Test
+    fun alignedFeatureAtAgreesWithTheAlignedLayoutForEveryPrefix() {
+        // The 发现 grid asks before measuring each card whether it is a full-width feature; the
+        // answer must match the aligned-rows layout (the cases above).
+        val cases = listOf(listOf(100, 80, 80, 110, 60, 61, 90), listOf(100, 100, 40, 40, 55, 55, 80), listOf(100, 80, 83, 50))
+        for (heights in cases) {
+            val list = items(*heights.toIntArray())
+            val result = MasonryLayout.layout(list, 220.0, 2, 20.0, spanAtAlignedRows = true)
+            for (index in list.indices) {
+                val feature = result.positions[index].width == 220.0
+                assertEquals(feature, MasonryLayout.alignedFeatureAt(list.take(index), 2, 20.0), "$heights item $index")
+            }
+        }
+        assertFalse(MasonryLayout.alignedFeatureAt(emptyList(), 1, 12.0))
+    }
+
+    @Test
+    fun aRowThatAlwaysSpansResetsTheAlignedCount() {
+        // A feature, two aligned cards, then the full-width interest card: the next two cards
+        // are ordinary, and the card after them is a feature once the bottoms align again.
+        val placed = listOf(Item(100.0), Item(80.0), Item(80.0), Item(200.0, spanAll = true))
+        assertFalse(MasonryLayout.alignedFeatureAt(placed, 2, 20.0))
+        assertFalse(MasonryLayout.alignedFeatureAt(placed + Item(60.0), 2, 20.0))
+        assertTrue(MasonryLayout.alignedFeatureAt(placed + Item(60.0) + Item(61.0), 2, 20.0))
+        assertFalse(MasonryLayout.alignedFeatureAt(placed + Item(60.0) + Item(70.0), 2, 20.0))
+    }
 }

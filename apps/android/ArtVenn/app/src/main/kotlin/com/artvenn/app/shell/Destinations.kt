@@ -56,6 +56,7 @@ import com.artvenn.designsystem.ArtVennTabIcons
 import com.artvenn.designsystem.ArtVennTopTab
 import com.artvenn.designsystem.ArtVennTopTabs
 import com.artvenn.designsystem.HeaderIconButtonStyle
+import com.artvenn.model.ContentTarget
 import com.artvenn.reading.HomeFeed
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -121,6 +122,9 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
     val padding = panelPadding()
     val onAction by rememberUpdatedState(context.onAction)
     val openDetail: (String) -> Unit = remember { { catalogId -> onAction(ShellAction.OpenDetail(catalogId)) } }
+    val openFeedViewer: (ContentTarget, String) -> Unit = remember {
+        { target, mediaId -> onAction(ShellAction.OpenFeedViewer(target, mediaId)) }
+    }
     Column(modifier.fillMaxSize()) {
         DestinationHeader(
             start = { SearchAction(context) },
@@ -145,7 +149,7 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
             // A feed other than 发现 is composed, and so loads, only once it has been opened.
             if (feed in state.openedHomeFeeds) {
                 when (feed) {
-                    HomeFeed.DISCOVER -> DiscoverPanel(active, padding)
+                    HomeFeed.DISCOVER -> DiscoverPanel(active, padding, openDetail, openFeedViewer)
                     HomeFeed.TIMELINE -> InterimPanel(padding)
                     HomeFeed.INSCRIPTIONS -> InscriptionsPanel(active, padding, openDetail)
                     HomeFeed.CALLIGRAPHY -> CalligraphyPanel(active, padding, openDetail)

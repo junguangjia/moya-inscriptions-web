@@ -60,7 +60,9 @@ private fun secondaryStyle(): TextStyle =
  * The cover box (`CatalogCardMedia`, variant feed): the image's own shape within 3:4 and 3:2,
  * covered at the centre or kept in its author's framing, the API placeholder behind a covering
  * image, the LIVE badge on a live cover. Missing media shows the 4:3 暂无公开图像 box; a failed
- * image keeps the clamped box with 图像无法加载. [slotWidthPx] is the card's width in pixels.
+ * image keeps the clamped box with 图像无法加载. [slotWidthPx] is the card's width in pixels. A
+ * card placed across both columns ([span]) has a 3:2 box (home-screen.module.css, the full-span
+ * `.feedMedia` and `.mediaFallback`); an ultra-wide 碑刻 image clamps to 3:2 anyway.
  */
 @Composable
 internal fun CardCoverBox(
@@ -73,7 +75,8 @@ internal fun CardCoverBox(
     modifier: Modifier = Modifier,
 ) {
     if (media == null) {
-        MediaFallback(ImageSlotState.MISSING, label, modifier.fillMaxWidth().aspectRatio(CardCover.DEFAULT_ASPECT.toFloat()))
+        val box = if (span) SPAN_ASPECT else CardCover.DEFAULT_ASPECT
+        MediaFallback(ImageSlotState.MISSING, label, modifier.fillMaxWidth().aspectRatio(box.toFloat()))
         return
     }
     val width = media.responsive.width
@@ -81,7 +84,8 @@ internal fun CardCoverBox(
     val presentation = remember(width, height, feed, span) { CardCover.presentation(width, height, feed, span) }
     val framing = if (presentation.fit == CoverFit.COVER) ImageFraming.Cover(presentation.y.toFloat()) else ImageFraming.Contain
     val demand = remember(slotWidthPx, width, height) { SlotDemand.feedCard(slotWidthPx.toDouble(), width, height) }
-    Box(modifier.fillMaxWidth().aspectRatio(CardCover.aspectRatio(width, height).toFloat())) {
+    val box = if (span) SPAN_ASPECT else CardCover.aspectRatio(width, height)
+    Box(modifier.fillMaxWidth().aspectRatio(box.toFloat())) {
         ArtVennImage(
             media = media,
             demandPx = demand,
@@ -98,6 +102,8 @@ internal fun CardCoverBox(
         }
     }
 }
+
+private const val SPAN_ASPECT = 3.0 / 2.0
 
 /**
  * The card shell: the frame, the province badge in its top-end corner and, when the card opens

@@ -120,4 +120,34 @@ public object MasonryLayout {
         }
         return heights.max() - heights.min() <= safeGap
     }
+
+    /**
+     * Whether the card after [placed] is a full-width feature of the aligned-rows layout (发现
+     * 全部 in two columns, the `alignedFeature` rule of [layout]): the first card, or a card
+     * once at least two ordinary cards followed the last full-width one and the column bottoms
+     * differ by at most [ALIGNED_ROW_TOLERANCE]. An item of [placed] with `spanAll` is a row
+     * that always takes the full width (the interest card); it resets the count like a feature.
+     * Used by a lazy grid that needs this decision before measuring the next card.
+     */
+    public fun alignedFeatureAt(placed: List<Item>, columns: Int, gap: Double): Boolean {
+        if (columns != 2) return false
+        val safeGap = if (gap.isFinite()) max(0.0, gap) else 0.0
+        val heights = DoubleArray(columns)
+        var columnCardsSinceSpan = 0
+        fun featureDue(first: Boolean): Boolean =
+            first || (columnCardsSinceSpan >= columns && heights.max() - heights.min() <= ALIGNED_ROW_TOLERANCE)
+        placed.forEachIndexed { index, item ->
+            val height = if (item.height.isFinite()) max(0.0, item.height) else 0.0
+            if (item.spanAll || featureDue(index == 0)) {
+                heights.fill(heights.max() + height + safeGap)
+                columnCardsSinceSpan = 0
+            } else {
+                val shortest = heights.min()
+                val column = heights.indexOfFirst { it == shortest }
+                heights[column] = shortest + height + safeGap
+                columnCardsSinceSpan += 1
+            }
+        }
+        return featureDue(placed.isEmpty())
+    }
 }

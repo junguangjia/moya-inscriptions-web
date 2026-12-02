@@ -206,7 +206,7 @@ internal fun InscriptionsFooter(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                if (more) LoadMoreButton(busy = state.loading, onClick = onLoadMore)
+                if (more) FooterButton(stringResource(R.string.inscriptions_load_more), enabled = !state.loading, onClick = onLoadMore)
                 if (state.loading) ArtVennLoadingLine(stringResource(R.string.loading))
             }
         }
@@ -227,12 +227,14 @@ internal fun inscriptionsFailureMessage(kind: ReadingFailure): Int = when (kind)
 
 // author-styles.css .phase4-button: min-height 40 px (48 dp target), padding 8 x 12 px, radius
 // 12 px (radius lg), 1 px border-subtle, surface background.
+/** The feed footer's button (加载更多, 再看一轮); disabled while a load runs. */
 @Composable
-private fun LoadMoreButton(busy: Boolean, onClick: () -> Unit) {
+internal fun FooterButton(text: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val busy = !enabled
     val colors = ArtVennDesign.colors
     val shape = RoundedCornerShape(ArtVennDesign.radii.getValue("lg"))
     Box(
-        modifier = Modifier
+        modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clickable(enabled = !busy, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -246,7 +248,7 @@ private fun LoadMoreButton(busy: Boolean, onClick: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = stringResource(R.string.inscriptions_load_more),
+                text = text,
                 color = colors.getValue(if (busy) "text-secondary" else "text-primary"),
                 style = ArtVennDesign.type("body"),
             )
