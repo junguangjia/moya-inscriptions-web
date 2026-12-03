@@ -3,6 +3,9 @@ import {
   articleReferences,
 } from "./article-authoring.ts";
 import {
+  authAccountSecuritySchema,
+  authChannelSchema,
+  authVerifyRequestSchema,
   studioNameDisplaySchema,
   studioNameSuffixSchema,
   refineStudioNameWrite,
@@ -652,23 +655,67 @@ export const publicUserProfileSchema = z.strictObject({
   studioName: studioNameDisplaySchema.optional(),
 });
 
-/**
- * Development-only support operation between Web and the Backend; never
- * composed in Production. These runtime shapes live only on the server-only
- * `./schemas` subpath: they are not root Public DTO types and not OpenAPI.
- */
+/** Legacy Development-only Web sign-in request. */
 export const developmentSignInRequestSchema = z.strictObject({
   handle: publicUserHandleSchema,
 });
 
-/** Opaque bearer credential: 32 random bytes as base64url. Web moves it into the HttpOnly cookie. */
 export const sessionTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
-/** The one-time grant handed to Web on Development sign-in; the token never appears anywhere else. */
-export const developmentSessionSchema = z.strictObject({
-  token: sessionTokenSchema,
+/** The Backend grant consumed by the Web relay and by native clients in Development. */
+export const authSessionGrantSchema = z.strictObject({
+  token: sessionTokenSchema.meta({
+    description:
+      "Opaque absolute-lifetime session credential. Native clients present it only in Authorization: Bearer. The Web relay moves it into an HttpOnly cookie. Keep it out of URLs, logs and caches.",
+  }),
   expiresAt: z.iso.datetime({ offset: false }),
   profile: publicUserProfileSchema,
+});
+
+/** Legacy Development-only Web sign-in grant. */
+export const developmentSessionSchema = authSessionGrantSchema;
+
+export const authSignedInResultSchema = z.strictObject({
+  outcome: z.literal("signed_in"),
+  session: authSessionGrantSchema,
+});
+
+const authProofSchema = authVerifyRequestSchema.shape.continuationToken;
+const authMaskedTargetSchema = z.string().min(1).max(80);
+
+export const authVerifyResultSchema = z.discriminatedUnion("outcome", [
+  authSignedInResultSchema,
+  z.strictObject({
+    outcome: z.literal("registration_required"),
+    handoffToken: authProofSchema,
+    maskedTarget: authMaskedTargetSchema,
+    channel: authChannelSchema,
+  }),
+  z.strictObject({
+    outcome: z.literal("password_reset_required"),
+    handoffToken: authProofSchema,
+    channel: authChannelSchema,
+    maskedTarget: authMaskedTargetSchema,
+  }),
+  z.strictObject({
+    outcome: z.literal("already_registered"),
+    channel: authChannelSchema,
+  }),
+  z.strictObject({
+    outcome: z.literal("reauthenticated"),
+    reauthToken: authProofSchema,
+  }),
+]);
+
+export const authRegisteredResultSchema = z.strictObject({
+  outcome: z.literal("registered"),
+  session: authSessionGrantSchema,
+});
+
+export const authFactorUpdatedResultSchema = z.strictObject({
+  outcome: z.literal("updated"),
+  session: authSessionGrantSchema,
+  account: authAccountSecuritySchema,
 });
 
 /** Opaque, platform-generated comment identity; never a row serial. */

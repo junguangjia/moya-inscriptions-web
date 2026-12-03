@@ -199,19 +199,23 @@ describe("Production authentication source through its dedicated relay", () => {
       "passwords/reset",
       "passwords/login",
       "factors/complete",
-    ])
-      expect(
-        (
-          await fetch(`${h.origin}/v1/community/auth/${suffix}`, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              "x-forwarded-for": "192.0.2.7",
-            },
-            body: "{}",
-          })
-        ).status,
-      ).toBe(401);
+      "factors/unlink",
+      "sign-out",
+    ]) {
+      const refused = await fetch(`${h.origin}/v1/community/auth/${suffix}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": "192.0.2.7",
+        },
+        body: "{}",
+      });
+      expect(refused.status).toBe(401);
+      expect((await refused.json()).error).toMatchObject({
+        code: "UNAUTHENTICATED",
+        message: "AUTH_SOURCE_UNTRUSTED",
+      });
+    }
     expect(h.sends()).toBe(0);
   });
   it("fails closed without configured forwarding while capabilities remain readable", async () => {

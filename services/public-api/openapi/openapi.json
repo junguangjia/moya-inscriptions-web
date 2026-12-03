@@ -12648,6 +12648,346 @@
         "required": ["channel", "purpose", "idempotencyKey"],
         "type": "object"
       },
+      "AuthFactorCompleteRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "challengeId": {
+            "pattern": "^challenge-[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "code": {
+            "pattern": "^\\d{6}$",
+            "type": "string"
+          },
+          "continuationToken": {
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "type": "string"
+          },
+          "expectedVersion": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "idempotencyKey": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "reauthToken": {
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challengeId",
+          "code",
+          "continuationToken",
+          "reauthToken",
+          "expectedVersion",
+          "idempotencyKey"
+        ],
+        "type": "object"
+      },
+      "AuthFactorUpdatedResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "additionalProperties": false,
+            "properties": {
+              "capabilities": {
+                "additionalProperties": false,
+                "properties": {
+                  "developmentOnly": {
+                    "type": "boolean"
+                  },
+                  "email": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "available": {
+                        "type": "boolean"
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["available", "reason"],
+                    "type": "object"
+                  },
+                  "password": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "available": {
+                        "type": "boolean"
+                      },
+                      "identifiers": {
+                        "items": {
+                          "enum": ["email", "phone", "handle"],
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["available", "identifiers", "reason"],
+                    "type": "object"
+                  },
+                  "phone": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "available": {
+                        "type": "boolean"
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["available", "reason"],
+                    "type": "object"
+                  },
+                  "profile": {
+                    "enum": [
+                      "full-local",
+                      "email-first",
+                      "password-only",
+                      "disabled"
+                    ],
+                    "type": "string"
+                  },
+                  "registration": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agreement": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "body": {
+                                "maxLength": 32768,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "title": {
+                                "maxLength": 120,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "version": {
+                                "maxLength": 64,
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": ["version", "title", "body"],
+                            "type": "object"
+                          },
+                          "available": {
+                            "const": true,
+                            "type": "boolean"
+                          },
+                          "invitationRequired": {
+                            "type": "boolean"
+                          },
+                          "reason": {
+                            "type": "null"
+                          }
+                        },
+                        "required": ["available", "agreement", "reason"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agreement": {
+                            "type": "null"
+                          },
+                          "available": {
+                            "const": false,
+                            "type": "boolean"
+                          },
+                          "invitationRequired": {
+                            "type": "boolean"
+                          },
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["available", "agreement", "reason"],
+                        "type": "object"
+                      }
+                    ]
+                  }
+                },
+                "required": ["profile", "email", "phone", "developmentOnly"],
+                "type": "object"
+              },
+              "email": {
+                "additionalProperties": false,
+                "properties": {
+                  "channel": {
+                    "enum": ["email", "phone"],
+                    "type": "string"
+                  },
+                  "masked": {
+                    "anyOf": [
+                      {
+                        "maxLength": 80,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "state": {
+                    "enum": ["unbound", "verified", "unavailable", "pending"],
+                    "type": "string"
+                  },
+                  "usable": {
+                    "type": "boolean"
+                  },
+                  "version": {
+                    "maximum": 2147483647,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": ["channel", "state", "masked", "version", "usable"],
+                "type": "object"
+              },
+              "phone": {
+                "additionalProperties": false,
+                "properties": {
+                  "channel": {
+                    "enum": ["email", "phone"],
+                    "type": "string"
+                  },
+                  "masked": {
+                    "anyOf": [
+                      {
+                        "maxLength": 80,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "state": {
+                    "enum": ["unbound", "verified", "unavailable", "pending"],
+                    "type": "string"
+                  },
+                  "usable": {
+                    "type": "boolean"
+                  },
+                  "version": {
+                    "maximum": 2147483647,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": ["channel", "state", "masked", "version", "usable"],
+                "type": "object"
+              },
+              "userId": {
+                "pattern": "^user-[0-9a-f]{32}$",
+                "type": "string"
+              }
+            },
+            "required": ["userId", "email", "phone", "capabilities"],
+            "type": "object"
+          },
+          "outcome": {
+            "const": "updated",
+            "type": "string"
+          },
+          "session": {
+            "additionalProperties": false,
+            "properties": {
+              "expiresAt": {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                "type": "string"
+              },
+              "profile": {
+                "additionalProperties": false,
+                "properties": {
+                  "displayName": {
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "handle": {
+                    "pattern": "^[a-z][a-z0-9-]{2,31}$",
+                    "type": "string"
+                  },
+                  "id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^\\S+$",
+                    "type": "string"
+                  },
+                  "studioName": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "handle", "displayName"],
+                "type": "object"
+              },
+              "token": {
+                "description": "Opaque absolute-lifetime session credential. Native clients present it only in Authorization: Bearer. The Web relay moves it into an HttpOnly cookie. Keep it out of URLs, logs and caches.",
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              }
+            },
+            "required": ["token", "expiresAt", "profile"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome", "session", "account"],
+        "type": "object"
+      },
       "AuthorMedia": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -13226,6 +13566,60 @@
         "required": ["reset"],
         "type": "object"
       },
+      "AuthRegisteredResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "const": "registered",
+            "type": "string"
+          },
+          "session": {
+            "additionalProperties": false,
+            "properties": {
+              "expiresAt": {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                "type": "string"
+              },
+              "profile": {
+                "additionalProperties": false,
+                "properties": {
+                  "displayName": {
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "handle": {
+                    "pattern": "^[a-z][a-z0-9-]{2,31}$",
+                    "type": "string"
+                  },
+                  "id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^\\S+$",
+                    "type": "string"
+                  },
+                  "studioName": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "handle", "displayName"],
+                "type": "object"
+              },
+              "token": {
+                "description": "Opaque absolute-lifetime session credential. Native clients present it only in Authorization: Bearer. The Web relay moves it into an HttpOnly cookie. Keep it out of URLs, logs and caches.",
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              }
+            },
+            "required": ["token", "expiresAt", "profile"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome", "session"],
+        "type": "object"
+      },
       "AuthRegistrationRequest": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -13273,6 +13667,91 @@
         ],
         "type": "object"
       },
+      "AuthSignedInResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "const": "signed_in",
+            "type": "string"
+          },
+          "session": {
+            "additionalProperties": false,
+            "properties": {
+              "expiresAt": {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                "type": "string"
+              },
+              "profile": {
+                "additionalProperties": false,
+                "properties": {
+                  "displayName": {
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "handle": {
+                    "pattern": "^[a-z][a-z0-9-]{2,31}$",
+                    "type": "string"
+                  },
+                  "id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^\\S+$",
+                    "type": "string"
+                  },
+                  "studioName": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "handle", "displayName"],
+                "type": "object"
+              },
+              "token": {
+                "description": "Opaque absolute-lifetime session credential. Native clients present it only in Authorization: Bearer. The Web relay moves it into an HttpOnly cookie. Keep it out of URLs, logs and caches.",
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              }
+            },
+            "required": ["token", "expiresAt", "profile"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome", "session"],
+        "type": "object"
+      },
+      "AuthUnlinkRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "enum": ["email", "phone"],
+            "type": "string"
+          },
+          "expectedVersion": {
+            "exclusiveMinimum": 0,
+            "maximum": 2147483647,
+            "type": "integer"
+          },
+          "idempotencyKey": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "reauthToken": {
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "reauthToken",
+          "expectedVersion",
+          "idempotencyKey"
+        ],
+        "type": "object"
+      },
       "AuthVerifyRequest": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -13302,6 +13781,142 @@
           "idempotencyKey"
         ],
         "type": "object"
+      },
+      "AuthVerifyResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "outcome": {
+                "const": "signed_in",
+                "type": "string"
+              },
+              "session": {
+                "additionalProperties": false,
+                "properties": {
+                  "expiresAt": {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                    "type": "string"
+                  },
+                  "profile": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "displayName": {
+                        "maxLength": 40,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "handle": {
+                        "pattern": "^[a-z][a-z0-9-]{2,31}$",
+                        "type": "string"
+                      },
+                      "id": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^\\S+$",
+                        "type": "string"
+                      },
+                      "studioName": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id", "handle", "displayName"],
+                    "type": "object"
+                  },
+                  "token": {
+                    "description": "Opaque absolute-lifetime session credential. Native clients present it only in Authorization: Bearer. The Web relay moves it into an HttpOnly cookie. Keep it out of URLs, logs and caches.",
+                    "pattern": "^[A-Za-z0-9_-]{43}$",
+                    "type": "string"
+                  }
+                },
+                "required": ["token", "expiresAt", "profile"],
+                "type": "object"
+              }
+            },
+            "required": ["outcome", "session"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "enum": ["email", "phone"],
+                "type": "string"
+              },
+              "handoffToken": {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              "maskedTarget": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "outcome": {
+                "const": "registration_required",
+                "type": "string"
+              }
+            },
+            "required": ["outcome", "handoffToken", "maskedTarget", "channel"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "enum": ["email", "phone"],
+                "type": "string"
+              },
+              "handoffToken": {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              "maskedTarget": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "outcome": {
+                "const": "password_reset_required",
+                "type": "string"
+              }
+            },
+            "required": ["outcome", "handoffToken", "channel", "maskedTarget"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "enum": ["email", "phone"],
+                "type": "string"
+              },
+              "outcome": {
+                "const": "already_registered",
+                "type": "string"
+              }
+            },
+            "required": ["outcome", "channel"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "outcome": {
+                "const": "reauthenticated",
+                "type": "string"
+              },
+              "reauthToken": {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              }
+            },
+            "required": ["outcome", "reauthToken"],
+            "type": "object"
+          }
+        ]
       },
       "AvatarUpdate": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -37319,7 +37934,7 @@
     },
     "/v1/community/access": {
       "get": {
-        "description": "Answers whether the presented session may use the product right now. In `public` mode access is always granted. In `closed_beta` mode only explicitly approved accounts are granted; every other operation except readiness, the current user, this answer and the sign-in and sign-out operations then additionally answers 401 UNAUTHENTICATED without a valid session and 403 ACCESS_RESTRICTED for a valid session whose account is not approved. Carries no content and no account data. Accepts no query parameters.",
+        "description": "Accepts an optional Bearer session and answers current product access standing. In public mode access is granted. In closed_beta mode an absent or unaccepted session yields sign_in_required, a valid unapproved account yields restricted, and an approved account yields granted. Protected operations return 401 UNAUTHENTICATED or 403 ACCESS_RESTRICTED for those first two states respectively. Bootstrap, termination and separately authorized boundaries keep their own rules. Carries no content and no account data. Accepts no query parameters.",
         "operationId": "getProductAccess",
         "responses": {
           "200": {
@@ -37363,6 +37978,12 @@
             "description": "Service is temporarily unavailable; error code SERVICE_UNAVAILABLE."
           }
         },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ],
         "summary": "Product access for the presented session"
       }
     },
@@ -39184,7 +39805,17 @@
                 }
               }
             },
-            "description": "A valid session is required. ApiErrorCode UNAUTHENTICATED."
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_UNAUTHENTICATED, AUTH_ACCOUNT_SUSPENDED, A valid session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "500": {
             "content": {
@@ -39706,23 +40337,31 @@
         "summary": "Authentication channel capabilities"
       }
     },
-    "/v1/community/auth/passwords/login": {
+    "/v1/community/auth/challenges": {
       "post": {
-        "description": "The same-origin relay receives a server-only Session grant and sets an HttpOnly Cookie. Runtime capabilities select supported identifiers, including explicitly enabled provisioned handles. Missing credentials and wrong passwords have the same response.",
-        "operationId": "passwordSignIn",
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Read capabilities before choosing a channel. The Backend normalizes phone identifiers to +86 mainland mobile numbers. Send a Bearer session for link, replace or reauthenticate. Link and replace also require the reauthentication proof. Start sign-in, registration and password reset without an existing session. Challenges last 5 minutes, allow up to 5 verification attempts, and have a 60-second resend cooldown. New sends are limited per target, source and service-wide in a 15-minute window (8, 20 and 200 respectively). Development callers on the same loopback socket address share the source budget.",
+        "operationId": "createSignInChallenge",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AuthPasswordLoginRequest"
+                "$ref": "#/components/schemas/AuthChallengeRequest"
               }
             }
           },
+          "description": "At most 4096 bytes of application/json.",
           "required": true
         },
         "responses": {
           "200": {
-            "description": "Existing server-only Session grant; never expose its raw token to browser JavaScript."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthChallengeAccepted"
+                }
+              }
+            },
+            "description": "Challenge accepted. A replay may omit the continuation proof. Reuse a held proof only for the matching challengeId. If the first response was lost, wait until resendAvailableAt and start a new challenge with a fresh idempotency key. Private, no-store."
           },
           "401": {
             "content": {
@@ -39732,7 +40371,7 @@
                 }
               }
             },
-            "description": "Generic invalid credentials. ApiErrorCode UNAUTHENTICATED."
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED, AUTH_UNAUTHENTICATED, AUTH_ACCOUNT_SUSPENDED."
           },
           "409": {
             "content": {
@@ -39742,7 +40381,7 @@
                 }
               }
             },
-            "description": "Attempt limit or state conflict. ApiErrorCode CONFLICT."
+            "description": "ApiErrorCode CONFLICT. Reasons in error.message: AUTH_RATE_LIMITED, AUTH_CODE_EXHAUSTED."
           },
           "422": {
             "content": {
@@ -39752,7 +40391,7 @@
                 }
               }
             },
-            "description": "Invalid input or purpose-bound proof. ApiErrorCode INVALID_INPUT."
+            "description": "ApiErrorCode INVALID_INPUT. Reasons in error.message: AUTH_INVALID_IDENTIFIER, AUTH_PROOF_REJECTED, AUTH_INVITATION_REQUIRED, AUTH_INVITATION_INVALID."
           },
           "500": {
             "content": {
@@ -39762,7 +40401,7 @@
                 }
               }
             },
-            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -39772,7 +40411,363 @@
                 }
               }
             },
-            "description": "Authentication unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED, AUTH_CHANNEL_UNAVAILABLE, AUTH_DELIVERY_FAILED, AUTH_DELIVERY_UNKNOWN."
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ],
+        "summary": "Start an authentication challenge"
+      }
+    },
+    "/v1/community/auth/challenges/verify": {
+      "post": {
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Send the challenge identity, continuation proof, code and idempotency key. Only signed_in grants an ordinary session. registration_required and password_reset_required supply purpose-bound handoffs, already_registered returns the channel, and reauthenticated supplies a proof bound to the originating session.",
+        "operationId": "verifySignInChallenge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthVerifyRequest"
+              }
+            }
+          },
+          "description": "At most 4096 bytes of application/json.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthVerifyResult"
+                }
+              }
+            },
+            "description": "Sign-in or purpose-specific continuation. Private, no-store."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED, AUTH_UNAUTHENTICATED, AUTH_ACCOUNT_SUSPENDED."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode CONFLICT. Reasons in error.message: AUTH_CODE_EXHAUSTED."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode INVALID_INPUT. Reasons in error.message: AUTH_INVALID_IDENTIFIER, AUTH_CODE_INVALID, AUTH_CODE_EXPIRED, AUTH_CODE_SUPERSEDED, AUTH_PROOF_REJECTED, AUTH_PROVENANCE_REJECTED, AUTH_INVITATION_REQUIRED, AUTH_INVITATION_INVALID."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED, AUTH_CHANNEL_UNAVAILABLE, AUTH_DELIVERY_FAILED, AUTH_DELIVERY_UNKNOWN."
+          }
+        },
+        "summary": "Verify the code for a purpose-bound challenge"
+      }
+    },
+    "/v1/community/auth/factors/complete": {
+      "post": {
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Use the existing session, its reauthentication proof, and the code and continuation proof for the new contact. The expected version guards against stale writes. Success replaces the session and returns the updated masked account. Retry only the exact command. If the old credential has rotated and the closed-beta gate rejects it before receipt replay, recover through explicit sign-in.",
+        "operationId": "completeAuthFactor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthFactorCompleteRequest"
+              }
+            }
+          },
+          "description": "At most 4096 bytes of application/json.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthFactorUpdatedResult"
+                }
+              }
+            },
+            "description": "Factor updated. Private, no-store."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED, AUTH_UNAUTHENTICATED, AUTH_ACCOUNT_SUSPENDED, A valid session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode CONFLICT. Reasons in error.message: AUTH_CODE_EXHAUSTED, AUTH_IDENTIFIER_CONFLICT, AUTH_STALE_VERSION."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode INVALID_INPUT. Reasons in error.message: AUTH_INVALID_IDENTIFIER, AUTH_CODE_INVALID, AUTH_CODE_EXPIRED, AUTH_CODE_SUPERSEDED, AUTH_PROOF_REJECTED, AUTH_PROVENANCE_REJECTED."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED, AUTH_CHANNEL_UNAVAILABLE, AUTH_DELIVERY_FAILED, AUTH_DELIVERY_UNKNOWN."
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Finish linking or replacing a login factor"
+      }
+    },
+    "/v1/community/auth/factors/unlink": {
+      "post": {
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Supply the existing session, its reauthentication proof and the current factor version. The last usable factor is protected. Success replaces the session and returns the masked account. The same exact-retry and sign-in recovery rules apply as for factor completion.",
+        "operationId": "unlinkAuthFactor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthUnlinkRequest"
+              }
+            }
+          },
+          "description": "At most 4096 bytes of application/json.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthFactorUpdatedResult"
+                }
+              }
+            },
+            "description": "Factor removed. Private, no-store."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED, AUTH_UNAUTHENTICATED, AUTH_ACCOUNT_SUSPENDED, A valid session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode CONFLICT. Reasons in error.message: AUTH_LAST_FACTOR, AUTH_STALE_VERSION."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode INVALID_INPUT. Reasons in error.message: AUTH_INVALID_IDENTIFIER, AUTH_LAST_FACTOR, AUTH_PROOF_REJECTED."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED, AUTH_CHANNEL_UNAVAILABLE."
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove a login factor after reauthentication"
+      }
+    },
+    "/v1/community/auth/passwords/login": {
+      "post": {
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Capabilities select supported identifiers, including explicitly enabled provisioned handles. Missing credentials and wrong passwords have the same response. Target, source and service-wide limits are 8, 20 and 200 attempts per 15 minutes, respectively, before password verification. A busy password verifier also returns AUTH_RATE_LIMITED.",
+        "operationId": "passwordSignIn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthPasswordLoginRequest"
+              }
+            }
+          },
+          "description": "At most 4096 bytes of application/json.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSignedInResult"
+                }
+              }
+            },
+            "description": "Session issued with the current profile and absolute expiry. Private, no-store."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED, AUTH_INVALID_CREDENTIALS."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode CONFLICT. Reasons in error.message: AUTH_RATE_LIMITED."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode INVALID_INPUT. Reasons in error.message: AUTH_INVALID_IDENTIFIER, AUTH_PROOF_REJECTED."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED, AUTH_CHANNEL_UNAVAILABLE."
           }
         },
         "summary": "Password sign-in for an existing public account"
@@ -39780,7 +40775,7 @@
     },
     "/v1/community/auth/passwords/reset": {
       "post": {
-        "description": "Revoke all Sessions, close prior auth receipts and invalidate proofs atomically. No Session is created. Exact manual retries return the prior result.",
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Revoke all sessions for this account, close prior auth receipts and invalidate proofs atomically. Exact manual retries return the prior result. Sign in explicitly with the new password to obtain a new session.",
         "operationId": "resetPublicAccountPassword",
         "requestBody": {
           "content": {
@@ -39790,6 +40785,7 @@
               }
             }
           },
+          "description": "At most 4096 bytes of application/json.",
           "required": true
         },
         "responses": {
@@ -39811,7 +40807,7 @@
                 }
               }
             },
-            "description": "Generic invalid credentials. ApiErrorCode UNAUTHENTICATED."
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED."
           },
           "409": {
             "content": {
@@ -39821,7 +40817,7 @@
                 }
               }
             },
-            "description": "Attempt limit or state conflict. ApiErrorCode CONFLICT."
+            "description": "ApiErrorCode CONFLICT. Reasons in error.message: AUTH_RATE_LIMITED."
           },
           "422": {
             "content": {
@@ -39831,7 +40827,7 @@
                 }
               }
             },
-            "description": "Invalid input or purpose-bound proof. ApiErrorCode INVALID_INPUT."
+            "description": "ApiErrorCode INVALID_INPUT. Reasons in error.message: AUTH_INVALID_IDENTIFIER, AUTH_CODE_EXPIRED, AUTH_INVALID_PASSWORD, AUTH_PROOF_REJECTED."
           },
           "500": {
             "content": {
@@ -39841,7 +40837,7 @@
                 }
               }
             },
-            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -39851,15 +40847,163 @@
                 }
               }
             },
-            "description": "Authentication unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED, AUTH_CHANNEL_UNAVAILABLE."
           }
         },
         "summary": "Consume a password_reset proof and replace an existing account's password"
       }
     },
+    "/v1/community/auth/registrations": {
+      "post": {
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Submit the registration handoff, explicit agreement, and profile fields. Reuse the same idempotency key for an exact retry.",
+        "operationId": "registerPublicAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthRegistrationRequest"
+              }
+            }
+          },
+          "description": "At most 4096 bytes of application/json.",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRegisteredResult"
+                }
+              }
+            },
+            "description": "Account registered with a session and absolute expiry. Private, no-store."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED, AUTH_ACCOUNT_SUSPENDED."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode CONFLICT. Reasons in error.message: AUTH_IDENTIFIER_CONFLICT, AUTH_RATE_LIMITED."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode INVALID_INPUT. Reasons in error.message: AUTH_INVALID_IDENTIFIER, AUTH_AGREEMENT_REQUIRED, AUTH_CODE_EXPIRED, AUTH_INVALID_DISPLAY_NAME, AUTH_INVALID_PASSWORD, AUTH_INVALID_STUDIO_NAME, AUTH_INVITATION_REQUIRED, AUTH_INVITATION_INVALID, AUTH_PROOF_REJECTED."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED."
+          }
+        },
+        "summary": "Finish registration with the verified handoff"
+      }
+    },
+    "/v1/community/auth/sign-out": {
+      "post": {
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Send no body. Revokes only the presented session lineage. To remove an account or sign out every held account, call this operation for each corresponding credential. Until this operation returns 204 or 401 with AUTH_UNAUTHENTICATED, retain an unconfirmed credential for retry. If an asserted sign-out answers AUTH_ACCOUNT_SUSPENDED, retry with the exact same held credential and omit the optional assertion. An identity read can already refuse a rotated credential while its factor-change receipt is still open. Sign-out closes that receipt.",
+        "operationId": "signOutPublicSession",
+        "parameters": [
+          {
+            "description": "Optional account assertion. A live session for a different account is refused and kept.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicUserId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The presented session ended. Private, no-store."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED, AUTH_UNAUTHENTICATED, AUTH_ACCOUNT_SUSPENDED."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode CONFLICT. Reasons in error.message: AUTH_ACCOUNT_MISMATCH."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED."
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Revoke the presented public session"
+      }
+    },
     "/v1/community/authors/{authorId}": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "readAuthor",
         "parameters": [
           {
@@ -39891,6 +41035,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -39943,7 +41097,7 @@
     },
     "/v1/community/authors/{authorId}/favorites": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "readAuthorFavorites",
         "parameters": [
           {
@@ -40014,6 +41168,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -40065,7 +41229,7 @@
     },
     "/v1/community/authors/{authorId}/followers": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "readFollowers",
         "parameters": [
           {
@@ -40118,6 +41282,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -40169,7 +41343,7 @@
     },
     "/v1/community/authors/{authorId}/following": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "readFollowing",
         "parameters": [
           {
@@ -40222,6 +41396,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -40273,7 +41457,7 @@
     },
     "/v1/community/authors/{authorId}/likes": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "readAuthorLikes",
         "parameters": [
           {
@@ -40344,6 +41528,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -40395,7 +41589,7 @@
     },
     "/v1/community/authors/{authorId}/works": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "readAuthorWorks",
         "parameters": [
           {
@@ -40447,6 +41641,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -40594,7 +41798,7 @@
     },
     "/v1/community/content/{type}/{id}/state": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "readOwnContentState",
         "parameters": [
           {
@@ -40637,6 +41841,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -40784,7 +41998,7 @@
     },
     "/v1/community/content/favorite": {
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "setContentFavorite",
         "parameters": [
           {
@@ -40826,7 +42040,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -40878,7 +42102,7 @@
     },
     "/v1/community/content/like": {
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "setContentLike",
         "parameters": [
           {
@@ -40920,7 +42144,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -42743,7 +43977,7 @@
     },
     "/v1/community/favorites/merge": {
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "mergeGuestFavorites",
         "parameters": [
           {
@@ -42785,7 +44019,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43008,7 +44252,7 @@
     },
     "/v1/community/me/avatar": {
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "changeOwnAvatar",
         "parameters": [
           {
@@ -43050,7 +44294,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43102,7 +44356,7 @@
     },
     "/v1/community/me/background": {
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "changeOwnBackground",
         "parameters": [
           {
@@ -43144,7 +44398,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43196,9 +44460,18 @@
     },
     "/v1/community/me/blocks": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "readOwnBlocks",
         "parameters": [
+          {
+            "description": "Optional assertion of the authenticated account; mismatch rejects. Does not authorize a request.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "page",
@@ -43239,7 +44512,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43386,7 +44669,7 @@
     },
     "/v1/community/me/privacy": {
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "updateOwnPrivacy",
         "parameters": [
           {
@@ -43428,7 +44711,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43480,7 +44773,7 @@
     },
     "/v1/community/me/profile": {
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "updateOwnProfile",
         "parameters": [
           {
@@ -43522,7 +44815,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43574,7 +44877,7 @@
     },
     "/v1/community/media": {
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "uploadOwnedMedia",
         "parameters": [
           {
@@ -43588,6 +44891,7 @@
             }
           },
           {
+            "description": "Optional assertion of the authenticated account.",
             "in": "header",
             "name": "x-author-account",
             "required": false,
@@ -43627,7 +44931,17 @@
                 }
               }
             },
-            "description": "Authentication required"
+            "description": "Authentication required, or x-author-account does not name the presented session's account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "409": {
             "content": {
@@ -43669,7 +44983,7 @@
     },
     "/v1/community/media/{mediaId}": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "readEligibleOwnedMedia",
         "parameters": [
           {
@@ -43705,6 +45019,16 @@
             },
             "description": "Invalid credential"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -43714,6 +45038,16 @@
               }
             },
             "description": "Unavailable media"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A query string was supplied. ApiErrorCode INVALID_INPUT."
           },
           "503": {
             "content": {
@@ -43817,6 +45151,16 @@
               }
             },
             "description": "Invalid credential"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -46800,7 +48144,7 @@
     },
     "/v1/community/publishing/media/{itemId}/{variant}/{editKey}": {
       "get": {
-        "description": "Work publishing, Development only. One derivative of a media item for its edit key; sources and originals are never addressable. The owner reads its own items; anyone else only derivatives of an eligible public work. Supports one byte range; a Range header with another unit or several ranges is ignored and the whole derivative is sent. Accepts no query. Private, no-store with Vary: Authorization.",
+        "description": "Direct native use is available in Development before S1. One derivative of a media item for its edit key; sources and originals are never addressable. The owner reads its own items; anyone else only derivatives of an eligible public work. Supports one byte range; a Range header with another unit or several ranges is ignored and the whole derivative is sent. Accepts no query. Private, no-store with Vary: Authorization.",
         "operationId": "readPublishingMedia",
         "parameters": [
           {
@@ -46884,6 +48228,16 @@
               }
             },
             "description": "Invalid credential"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -48046,7 +49400,7 @@
     },
     "/v1/community/relationships/block": {
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "setBlocking",
         "parameters": [
           {
@@ -48088,7 +49442,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -48140,7 +49504,7 @@
     },
     "/v1/community/relationships/follow": {
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
         "operationId": "setFollowing",
         "parameters": [
           {
@@ -48182,7 +49546,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -48487,9 +49861,19 @@
         "tags": ["CommunityReporting"]
       },
       "post": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account.",
+        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account. Report JSON is capped at 64 KiB.",
         "operationId": "createReport",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Optional account assertion. A mismatch refuses the action.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicUserId"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -48519,7 +49903,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing/invalid session or account assertion mismatch. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -48550,6 +49944,16 @@
               }
             },
             "description": "Invalid bounded input or forbidden target/action"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected reporting error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -48658,7 +50062,7 @@
     },
     "/v1/community/reports/{caseId}/evidence": {
       "post": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account.",
+        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account. Attachment JSON is capped at 12 MiB. Case authorization is checked separately from general product access.",
         "operationId": "uploadPrivateReportEvidence",
         "parameters": [
           {
@@ -48669,6 +50073,15 @@
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Optional account assertion. A mismatch refuses the action.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicUserId"
             }
           }
         ],
@@ -48701,7 +50114,7 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing/invalid session or account assertion mismatch. ApiErrorCode UNAUTHENTICATED."
           },
           "404": {
             "content": {
@@ -48732,6 +50145,16 @@
               }
             },
             "description": "Invalid bounded input or forbidden target/action"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected reporting error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -49921,7 +51344,7 @@
     },
     "/v1/me": {
       "get": {
-        "description": "Identifies the session owner behind the opaque bearer credential that the same-origin Web route relays from its HttpOnly cookie. Accepts no query parameters. Sessions are issued, validated, expired and revoked only by the Backend; Production has no sign-in path until a provider is separately authorized.",
+        "description": "Identifies the session owner behind the opaque Bearer credential. The Web relay reads it from its HttpOnly cookie. Native clients supply it directly in Development. This identity check remains available to a closed-beta account without product access. It returns the profile only. Expiry comes from the original authentication grant. Accepts no query parameters.",
         "operationId": "getCurrentUser",
         "responses": {
           "200": {
