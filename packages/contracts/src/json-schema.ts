@@ -46,10 +46,16 @@ import {
   authAccountSecuritySchema,
   authCapabilitiesSchema,
   authChallengeRequestSchema,
+  authFactorCompleteRequestSchema,
+  authFactorUpdatedResultSchema,
+  authRegisteredResultSchema,
   authRegistrationRequestSchema,
   authPasswordLoginRequestSchema,
   authPasswordResetRequestSchema,
   authPasswordResetResultSchema,
+  authSignedInResultSchema,
+  authUnlinkRequestSchema,
+  authVerifyResultSchema,
   healthResponseSchema,
   submitFeedbackRequestSchema,
   feedbackReceiptSchema,
@@ -445,17 +451,23 @@ import {
   workVisibilityResultSchema,
 } from "./schemas.js";
 
-/** Work publishing public DTOs, for the Development-only OpenAPI components. */
+/** Authentication request and result schemas. */
 export const authJsonSchemas = {
   AuthCapabilities: toJsonSchema(authCapabilitiesSchema),
   AuthChallengeRequest: toJsonSchema(authChallengeRequestSchema),
   AuthChallengeAccepted: toJsonSchema(authChallengeAcceptedSchema),
   AuthVerifyRequest: toJsonSchema(authVerifyRequestSchema),
+  AuthVerifyResult: toJsonSchema(authVerifyResultSchema),
   AuthRegistrationRequest: toJsonSchema(authRegistrationRequestSchema),
+  AuthRegisteredResult: toJsonSchema(authRegisteredResultSchema),
   AuthPasswordLoginRequest: toJsonSchema(authPasswordLoginRequestSchema),
+  AuthSignedInResult: toJsonSchema(authSignedInResultSchema),
   AuthPasswordResetRequest: toJsonSchema(authPasswordResetRequestSchema),
   AuthPasswordResetResult: toJsonSchema(authPasswordResetResultSchema),
   AuthAccountSecurity: toJsonSchema(authAccountSecuritySchema),
+  AuthFactorCompleteRequest: toJsonSchema(authFactorCompleteRequestSchema),
+  AuthUnlinkRequest: toJsonSchema(authUnlinkRequestSchema),
+  AuthFactorUpdatedResult: toJsonSchema(authFactorUpdatedResultSchema),
   AuthAccountDeletionRequest: toJsonSchema(authAccountDeletionRequestSchema),
   AuthAccountDeletionResult: toJsonSchema(authAccountDeletionResultSchema),
 };
