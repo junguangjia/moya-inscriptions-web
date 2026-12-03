@@ -44,7 +44,7 @@ class ShellRestorationTest {
             ShellState(layers = listOf(ShellLayer.Viewer(ViewerOwner.FeedPost(work), "media-1"))),
             ShellState(
                 destination = Destination.USER,
-                layers = listOf(ShellLayer.WorkDetail(work.id), ShellLayer.Profile("user-" + "b".repeat(32))),
+                layers = listOf(ShellLayer.WorkDetail(work.id), ShellLayer.Profile("user-" + "b".repeat(32), ProfilePeople.FOLLOWERS)),
             ),
             ShellState(layers = listOf(ShellLayer.WorkDetail(work.id), ShellLayer.Viewer(ViewerOwner.WorkDetail(work.id), "item-2"))),
         )) {

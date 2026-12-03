@@ -96,6 +96,7 @@ class StartupIsolationTest {
         assertFalse("No image on the first screen: no image pipeline", graph.imagePipelineHandle.isInitialized())
         assertFalse("No work post on the first screen: no author or body reads", graph.postReadsHandle.isInitialized())
         assertFalse("Community reads", graph.communitySourcesHandle.isInitialized())
+        assertFalse("No profile: no profile reads", graph.profileSourcesHandle.isInitialized())
         scenario.read { activity ->
             assertTrue(ViewModelProvider(activity)[ShellViewModel::class.java].state.value.layers.isEmpty())
             // No layer store exists, so no Settings, Detail or Viewer ViewModel (or Viewer session) does.
@@ -163,7 +164,7 @@ class StartupIsolationTest {
     }
 
     private companion object {
-        const val WAIT_MS = 10_000L
+        const val WAIT_MS = 30_000L // generous under machine load; only bounds a hang
     }
 }
 

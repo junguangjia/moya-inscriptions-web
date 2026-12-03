@@ -33,6 +33,13 @@ enum class SettingsChild {
     @SerialName("display") DISPLAY,
 }
 
+/** The people lists of a profile (N04): 关注 and 粉丝. */
+@Serializable
+enum class ProfilePeople {
+    @SerialName("following") FOLLOWING,
+    @SerialName("followers") FOLLOWERS,
+}
+
 /** What a Viewer opens over: a Catalog or work Detail (its stage or Carousel) or a feed post in 发现 (M25, M26, N07). */
 @Serializable
 sealed interface ViewerOwner {
@@ -87,10 +94,14 @@ sealed interface ShellLayer {
         override val identity: String get() = "detail:catalog:$catalogId"
     }
 
-    /** An author's profile (N02): a full-screen layer; Detail may open over it and Back returns to it. */
+    /**
+     * An author's profile (N02): a full-screen layer; Detail may open over it and Back returns to
+     * it. [people] is its open people list (N04), which Back closes first, as the Web's list dialog
+     * consumes its own history entry.
+     */
     @Serializable
     @SerialName("profile")
-    data class Profile(val authorId: String) : ShellLayer {
+    data class Profile(val authorId: String, val people: ProfilePeople? = null) : ShellLayer {
         override val identity: String get() = "profile:$authorId"
     }
 

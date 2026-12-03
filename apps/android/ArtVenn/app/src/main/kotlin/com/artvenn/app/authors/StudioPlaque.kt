@@ -37,25 +37,30 @@ import com.artvenn.designsystem.ArtVennDesign
 /** `.studio` font size: caption × 0.8. */
 private const val PLAQUE_SCALE = 0.8f
 
+/** `.prominent` (the profile header's plaque): caption × 0.9. */
+private const val PROMINENT_SCALE = 0.9f
+
 /**
  * The studio name as a wooden plaque, an image named `斋号：{value}`; nothing for an empty
- * value. It is decoration only: it never stands in for the name.
+ * value. It is decoration only: it never stands in for the name. [prominent] is the profile
+ * header's larger plaque.
  */
 @Composable
-internal fun StudioPlaque(value: String?, modifier: Modifier = Modifier) {
+internal fun StudioPlaque(value: String?, modifier: Modifier = Modifier, prominent: Boolean = false) {
     if (value.isNullOrEmpty()) return
+    val scale = if (prominent) PROMINENT_SCALE else PLAQUE_SCALE
     val colors = ArtVennDesign.colors
     val caption = ArtVennDesign.type("caption")
     val label = ArtVennDesign.type("label")
     val density = LocalDensity.current
-    val unitDp = with(density) { (caption.fontSize * PLAQUE_SCALE).toDp() }
+    val unitDp = with(density) { (caption.fontSize * scale).toDp() }
     val characters = remember(value) { value.codePointCount(0, value.length) }
     val widthUnits = characters + 1.25f
     val heightUnits = 1.5f
     val measurer = rememberTextMeasurer()
     val style = TextStyle(
         color = colors.getValue("studio-wood-ink"),
-        fontSize = caption.fontSize * PLAQUE_SCALE,
+        fontSize = caption.fontSize * scale,
         fontFamily = ArtVennDesign.type("body", editorial = true).fontFamily,
         fontWeight = label.fontWeight,
         textAlign = TextAlign.Center,

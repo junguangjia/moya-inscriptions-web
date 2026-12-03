@@ -31,6 +31,7 @@ import com.artvenn.app.data.profile
 import com.artvenn.app.data.userWork
 import com.artvenn.app.data.workId
 import com.artvenn.app.detail.WORK_DETAIL_LAYER_TAG
+import com.artvenn.app.profile.PROFILE_LAYER_TAG
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.shell.ShellReducer
 import com.artvenn.app.shell.ShellScreen
@@ -134,8 +135,9 @@ class WorkPostTest {
 
         click(header[0])
         assertEquals(listOf<ShellLayer>(ShellLayer.Profile(author)), shell.layers)
-        // The profile layer (its content is a later slice) closes with Back.
-        rule.onNodeWithText("尚未开放").assertExists()
+        // The profile layer (without profile reads here: the pending name) closes with Back.
+        rule.onNodeWithTag(PROFILE_LAYER_TAG).assertExists()
+        rule.onNodeWithText("作者主页").assertExists()
         pressBack()
         assertEquals(emptyList<ShellLayer>(), shell.layers)
     }

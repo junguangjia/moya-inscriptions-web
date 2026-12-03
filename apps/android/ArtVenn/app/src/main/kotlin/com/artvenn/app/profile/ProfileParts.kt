@@ -1,0 +1,114 @@
+package com.artvenn.app.profile
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.media.LocalImagePipeline
+
+/**
+ * An image through the pipeline that draws nothing until it loads and nothing when it fails (the
+ * Web's `alt=""` profile images): the box behind it shows instead. [demandPx] is the slot's
+ * physical width.
+ */
+@Composable
+internal fun ProfilePipelineImage(
+    media: ImageMedia,
+    demandPx: Double,
+    contentScale: ContentScale,
+    modifier: Modifier = Modifier,
+    alignment: Alignment = Alignment.Center,
+) {
+    val pipeline = LocalImagePipeline.current?.value ?: return
+    val source = remember(pipeline, media, demandPx) { pipeline.inlineSource(media, demandPx) } ?: return
+    var failed by remember(source.cacheIdentity) { mutableStateOf(false) }
+    if (failed) return
+    val request = remember(pipeline, source) { pipeline.request(source) }
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        imageLoader = pipeline.imageLoader,
+        contentScale = contentScale,
+        alignment = alignment,
+        onState = { if (it is AsyncImagePainter.State.Error) failed = true },
+        modifier = modifier,
+    )
+}
+
+/**
+ * A round avatar of [size]: the image covering it, else [letter] (the name's first code point) in
+ * [letterStyle] on [background]. Its accessible name is set by the caller.
+ */
+@Composable
+internal fun AvatarCircle(
+    media: ImageMedia?,
+    letter: String,
+    size: Dp,
+    background: Color,
+    letterStyle: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(background),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (media != null) {
+            val demand = with(LocalDensity.current) { size.toPx().toDouble() }
+            ProfilePipelineImage(media, demand, ContentScale.Crop, Modifier.fillMaxSize())
+        } else if (letter.isNotEmpty()) {
+            Text(text = letter, style = letterStyle)
+        }
+    }
+}
+
+/** The first code point of [name] (the Web slices one UTF-16 unit; a surrogate pair stays whole here). */
+internal fun firstLetter(name: String): String = if (name.isEmpty()) "" else name.substring(0, name.offsetByCodePoints(0, 1))
+
+/**
+ * A chevron drawn from the Web's 24-unit SVG paths: down `M6 9.5l6 6 6-6`, up `m6 14 6-6 6 6`,
+ * stroked in [color] with round caps and joins.
+ */
+@Composable
+internal fun Chevron(down: Boolean, color: Color, size: Dp, strokeUnits: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val unit = this.size.width / 24f
+        val path = Path().apply {
+            if (down) {
+                moveTo(6f * unit, 9.5f * unit)
+                lineTo(12f * unit, 15.5f * unit)
+                lineTo(18f * unit, 9.5f * unit)
+            } else {
+                moveTo(6f * unit, 14f * unit)
+                lineTo(12f * unit, 8f * unit)
+                lineTo(18f * unit, 14f * unit)
+            }
+        }
+        drawPath(path, color, style = Stroke(width = strokeUnits * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}

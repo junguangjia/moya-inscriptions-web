@@ -165,15 +165,22 @@ private class SpanOracle<T>(
 }
 
 /**
- * Reports, while [armed], when the end of the grid comes within [NearEnd.THRESHOLD_DP] below the
- * viewport (the Web's sentinel with `rootMargin: 300px`), once per arming: the caller's state
- * change (a load starting) disarms it, and a settled list re-arms it, so a list still near its
- * end after a page loads asks again. A failure leaves it disarmed: nothing retries in a loop.
+ * Reports, while [armed], when the end of the grid comes within [thresholdDp] (by default
+ * [NearEnd.THRESHOLD_DP]) below the viewport (the Web's sentinel with `rootMargin: 300px`; the
+ * profile lists use 200), once per arming: the caller's state change (a load starting) disarms it,
+ * and a settled list re-arms it, so a list still near its end after a page loads asks again. A
+ * failure leaves it disarmed: nothing retries in a loop.
  */
 @Composable
-internal fun NearEndEffect(state: LazyStaggeredGridState, armed: Boolean, onNearEnd: () -> Unit, itemCount: Int? = null) {
+internal fun NearEndEffect(
+    state: LazyStaggeredGridState,
+    armed: Boolean,
+    onNearEnd: () -> Unit,
+    itemCount: Int? = null,
+    thresholdDp: Int = NearEnd.THRESHOLD_DP,
+) {
     val density = LocalDensity.current
-    val threshold = with(density) { NearEnd.THRESHOLD_DP.dp.toPx() }
+    val threshold = with(density) { thresholdDp.dp.toPx() }
     val gap = with(density) { ArtVennCardDefaults.FeedGap.toPx() }
     val callback by rememberUpdatedState(onNearEnd)
     val near by remember(state, threshold, gap, itemCount) {

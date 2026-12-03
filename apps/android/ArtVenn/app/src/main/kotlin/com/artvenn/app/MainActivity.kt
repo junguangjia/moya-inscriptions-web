@@ -21,6 +21,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.catalog.LocalListSources
 import com.artvenn.app.data.LocalPostReads
+import com.artvenn.app.data.LocalProfileSources
 import com.artvenn.app.data.LocalWorkDetailSources
 import com.artvenn.app.detail.LocalDetailSources
 import com.artvenn.app.discover.LocalDiscoverSources
@@ -116,6 +117,7 @@ class MainActivity : ComponentActivity() {
                     LocalPostReads provides graph.postReadsHandle,
                     LocalDetailSources provides graph.detailSourcesHandle,
                     LocalWorkDetailSources provides graph.workDetailSourcesHandle,
+                    LocalProfileSources provides graph.profileSourcesHandle,
                     LocalSearchSources provides graph.catalogSearchHandle,
                     LocalSettingsSources provides graph.settingsSourcesHandle,
                 ) {

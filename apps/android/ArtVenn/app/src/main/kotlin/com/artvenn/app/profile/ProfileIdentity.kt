@@ -1,0 +1,294 @@
+package com.artvenn.app.profile
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.artvenn.app.R
+import com.artvenn.app.authors.StudioPlaque
+import com.artvenn.app.catalog.inscriptionsFailureMessage
+import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.shell.ProfilePeople
+import com.artvenn.designsystem.ArtVennAppearance
+import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.designsystem.ArtVennErrorLine
+import com.artvenn.designsystem.ArtVennTheme
+import com.artvenn.model.AuthorProfile
+import com.artvenn.model.ListPrivacy
+import com.artvenn.reading.ProfileCover
+import com.artvenn.reading.ProfileMediaChoice
+
+// The identity panel of apps/web/features/authors/author-profile.tsx with
+// apps/web/features/user/user-presentation.module.css (1 px = 1 dp): .profileIdentity.coverIdentity
+// padded 96 dp (--yoyi-space-10 × 2) above a photo's identity, else --yoyi-space-4, sides
+// --yoyi-space-5, below --yoyi-space-9 with a photo, else --yoyi-space-5, rows --yoyi-space-3 apart;
+// .coverHead: the 80 dp avatar and the names --yoyi-space-4 apart; .avatar: seal-red with a 3 dp ring
+// in the page color (the photo's shade and a shadow over a photo), its letter in the editorial face
+// at 2.25rem / 650; .identity h1 editorial clamp(1.5rem, 5vw, 2rem) / 1.2 (24 sp on a phone);
+// .coverMeta gaps --yoyi-space-1 / --yoyi-space-3; .coverBio body-small / 1.6 in text-secondary;
+// .coverBar gaps --yoyi-space-2 / --yoyi-space-4; .coverCounts --yoyi-space-5 apart; .coverCount
+// label size, 44 dp (48 dp target), its number 650 in seal-red; .collectionEntry seal-red
+// body-small, 44 dp tall, padded --yoyi-space-3.
+private val AvatarSize = 80.dp
+private val AvatarRing = 3.dp
+private val AvatarShadow = 10.dp
+private val AvatarLetterSize = 36.sp
+private val NameSize = 24.sp
+private val CountMinSize = 48.dp
+private val EntryMinHeight = 48.dp
+
+/** The identity panel's top padding with and without a photo (the avatar row's offset in it). */
+internal val PanelTopPhoto = 96.dp
+
+/** The test tag of the profile's identity panel. */
+internal const val PROFILE_IDENTITY_TAG = "profile-identity"
+
+/** The shade stops of `.coverIdentity` (a 176 px ease from the photo into its dark tone): offset in dp, share. */
+private val ShadeStops = listOf(0 to 0f, 22 to 0.03f, 44 to 0.11f, 66 to 0.25f, 88 to 0.43f, 110 to 0.62f, 132 to 0.79f, 154 to 0.92f, 176 to 1f)
+
+/**
+ * The identity: avatar, name (作者主页 until read), studio plaque and `@handle`, bio, the IP line,
+ * then the bar with 查看{tab} (the reading profile without a photo) and the 关注 / 粉丝 counts, only
+ * when the list's count is public; a count opens its list only when that list is public. A failed
+ * read shows its error line with 重试. Over a photo the text wears the dark theme and the panel
+ * carries the photo's shade, which hands over to the glass card as the cover collapses
+ * ([progress]); in the collections stage ([contentStage]) its secondary text and counts take the
+ * primary color. A [hidden] (condensed) identity leaves the accessibility tree.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ProfilePanel(
+    header: ProfileHeader,
+    photo: Boolean,
+    reading: Boolean,
+    tabLabel: String,
+    contentStage: Boolean,
+    hidden: Boolean,
+    progress: () -> Float,
+    onEnterCollection: () -> Unit,
+    onOpenPeople: (ProfilePeople) -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = ArtVennDesign.spacing
+    val pageColors = ArtVennDesign.colors
+    val profile = (header as? ProfileHeader.Loaded)?.profile
+    val name = profile?.displayName ?: stringResource(R.string.profile_name_pending)
+    val shade = pageColors.getValue("paper-dark")
+    val padding = if (photo) {
+        PaddingValues(start = spacing.getValue(5), end = spacing.getValue(5), top = PanelTopPhoto, bottom = spacing.getValue(9))
+    } else {
+        PaddingValues(start = spacing.getValue(5), end = spacing.getValue(5), top = spacing.getValue(4), bottom = spacing.getValue(5))
+    }
+    Column(
+        modifier = modifier
+            .testTag(PROFILE_IDENTITY_TAG)
+            .fillMaxWidth()
+            .then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)
+            .then(if (photo) Modifier.drawBehind { drawShade(shade.copy(alpha = ProfileCover.identityShade(progress()))) } else Modifier)
+            .padding(padding),
+        verticalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4))) {
+            ProfileAvatar(profile, name, photo, shade)
+            OverPhoto(photo) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.getValue(1))) {
+                    Text(
+                        text = name,
+                        color = ArtVennDesign.colors.getValue("text-primary"),
+                        style = ArtVennDesign.type("page-title", editorial = true).copy(fontSize = NameSize, lineHeight = 1.2.em),
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    if (profile != null) Meta(profile, contentStage && photo)
+                }
+            }
+        }
+        if (profile != null) {
+            OverPhoto(photo) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.getValue(3))) {
+                    val bio = remember(profile.bio) { collapseWhitespace(profile.bio) }
+                    if (profile.bio.isNotEmpty()) BioLine(bio, contentStage && photo)
+                    BioLine(stringResource(R.string.profile_ip, profile.ipLocation ?: stringResource(R.string.profile_ip_unavailable)), contentStage && photo)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4)),
+                        verticalArrangement = Arrangement.spacedBy(spacing.getValue(2)),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (reading && !photo) CollectionEntry(stringResource(R.string.profile_collection_entry, tabLabel), onEnterCollection)
+                        Counts(profile, contentStage && photo, onOpenPeople)
+                    }
+                }
+            }
+        }
+        if (header is ProfileHeader.Failed) {
+            OverPhoto(photo) {
+                ArtVennErrorLine(
+                    message = stringResource(inscriptionsFailureMessage(header.failure)),
+                    retryLabel = stringResource(R.string.retry),
+                    onRetry = onRetry,
+                )
+            }
+        }
+    }
+}
+
+/** Over a photo the identity's text wears the dark theme (`data-theme="dark"`); the avatar keeps the reader's. */
+@Composable
+private fun OverPhoto(photo: Boolean, content: @Composable () -> Unit) {
+    if (photo) ArtVennTheme(appearance = ArtVennAppearance.DARK, content = content) else content()
+}
+
+@Composable
+private fun ProfileAvatar(profile: AuthorProfile?, name: String, photo: Boolean, shade: Color) {
+    val colors = ArtVennDesign.colors
+    val media = remember(profile?.avatar) { profile?.avatar?.let { ImageMedia(it.id, ProfileMediaChoice.header(it), null) } }
+    val label = stringResource(R.string.profile_avatar_label, name)
+    val ring = if (photo) shade else colors.getValue("background-page")
+    AvatarCircle(
+        media = media,
+        letter = firstLetter(name),
+        size = AvatarSize,
+        background = colors.getValue("seal-red"),
+        letterStyle = ArtVennDesign.type("page-title", editorial = true).copy(
+            fontSize = AvatarLetterSize,
+            fontWeight = FontWeight(650),
+            color = colors.getValue("text-inverse"),
+        ),
+        modifier = Modifier
+            .then(if (photo) Modifier.shadow(AvatarShadow, CircleShape) else Modifier)
+            .border(AvatarRing, ring, CircleShape)
+            .clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Image
+            },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Meta(profile: AuthorProfile, primaryText: Boolean) {
+    val spacing = ArtVennDesign.spacing
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
+        verticalArrangement = Arrangement.spacedBy(spacing.getValue(1)),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        StudioPlaque(profile.studioName, prominent = true)
+        Text(
+            text = "@${profile.handle}",
+            color = ArtVennDesign.colors.getValue(if (primaryText) "text-primary" else "text-secondary"),
+            style = ArtVennDesign.type("body-small").copy(lineHeight = 1.5.em),
+        )
+    }
+}
+
+@Composable
+private fun BioLine(text: String, primaryText: Boolean) {
+    Text(
+        text = text,
+        color = ArtVennDesign.colors.getValue(if (primaryText) "text-primary" else "text-secondary"),
+        style = ArtVennDesign.type("body-small").copy(lineHeight = 1.6.em),
+    )
+}
+
+@Composable
+private fun CollectionEntry(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .defaultMinSize(minHeight = EntryMinHeight)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = ArtVennDesign.spacing.getValue(3)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = text, color = ArtVennDesign.colors.getValue("seal-red"), style = ArtVennDesign.type("body-small"))
+    }
+}
+
+@Composable
+private fun Counts(profile: AuthorProfile, primaryText: Boolean, onOpenPeople: (ProfilePeople) -> Unit) {
+    val following = profile.totals.following
+    val followers = profile.totals.followers
+    if (following == null && followers == null) return
+    Row(horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(5))) {
+        if (following != null) {
+            CountButton(stringResource(R.string.profile_following), following, primaryText) {
+                if (profile.privacy.following == ListPrivacy.PUBLIC) onOpenPeople(ProfilePeople.FOLLOWING)
+            }
+        }
+        if (followers != null) {
+            CountButton(stringResource(R.string.profile_followers), followers, primaryText) {
+                if (profile.privacy.followers == ListPrivacy.PUBLIC) onOpenPeople(ProfilePeople.FOLLOWERS)
+            }
+        }
+    }
+}
+
+/** `关注 {n}` / `粉丝 {n}`: the raw integer, never abbreviated. */
+@Composable
+private fun CountButton(label: String, count: Int, primaryText: Boolean, onClick: () -> Unit) {
+    val colors = ArtVennDesign.colors
+    val number = colors.getValue(if (primaryText) "text-primary" else "seal-red")
+    val text: AnnotatedString = buildAnnotatedString {
+        append(label)
+        append(' ')
+        withStyle(SpanStyle(color = number, fontWeight = FontWeight(650))) { append(count.toString()) }
+    }
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = CountMinSize, minHeight = CountMinSize)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = colors.getValue(if (primaryText) "text-primary" else "text-secondary"),
+            style = ArtVennDesign.type("label").copy(fontWeight = FontWeight.Normal, letterSpacing = 0.sp),
+            softWrap = false,
+        )
+    }
+}
+
+/** The bio as a browser lays it out: no preserved line breaks, runs of whitespace as one space. */
+internal fun collapseWhitespace(value: String): String = value.trim().replace(Regex("[\\t\\n\\u000C\\r ]+"), " ")
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawShade(color: Color) {
+    if (color.alpha <= 0f) return
+    val px = density
+    val stops = ShadeStops.map { (offset, share) -> (offset * px / size.height).coerceIn(0f, 1f) to color.copy(alpha = color.alpha * share) }
+        .distinctBy { it.first }
+    drawRect(Brush.verticalGradient(*stops.toTypedArray(), startY = 0f, endY = size.height))
+}

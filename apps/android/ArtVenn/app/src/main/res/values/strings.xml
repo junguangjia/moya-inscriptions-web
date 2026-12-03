@@ -123,6 +123,61 @@
          aria-label for another author, 作者主页). -->
     <string name="profile_dialog_label">作者主页</string>
 
+    <!-- Author profile (A2a N02, N03). apps/web/features/authors/author-profile.tsx: 返回, the name
+         while unread (作者主页), the avatar's aria-label `${name}的头像`,
+         the IP line `IP 属地：${ipLocation ?? "属地暂不可用"}`, the 关注 / 粉丝 count buttons, 主页背景,
+         the 用户内容分类 tablist with 作品 / 收藏 / 喜欢, the compact summary
+         (`查看${name}的完整资料`, 资料, `返回${tab}展读`), `查看${tab}` and the scroll hint
+         `向下查看${tab}`. The error line uses the 碑刻 error strings above
+         (apps/web/lib/public-api/author-community-client.ts) and the shared 重试. -->
+    <string name="profile_back">返回</string>
+    <string name="profile_name_pending">作者主页</string>
+    <string name="profile_avatar_label">%1$s的头像</string>
+    <string name="profile_ip">IP 属地：%1$s</string>
+    <string name="profile_ip_unavailable">属地暂不可用</string>
+    <string name="profile_following">关注</string>
+    <string name="profile_followers">粉丝</string>
+    <string name="profile_cover_label">主页背景</string>
+    <string name="profile_tabs_label">用户内容分类</string>
+    <string name="profile_tab_works">作品</string>
+    <string name="profile_tab_favorites">收藏</string>
+    <string name="profile_tab_likes">喜欢</string>
+    <string name="profile_summary_open">查看%1$s的完整资料</string>
+    <string name="profile_summary_disclosure">资料</string>
+    <string name="profile_summary_return">返回%1$s展读</string>
+    <string name="profile_collection_entry">查看%1$s</string>
+    <string name="profile_scroll_hint">向下查看%1$s</string>
+
+    <!-- Profile content lists. apps/web/features/authors/profile-list.tsx (暂无可显示的内容 and the
+         reading grids' labels 作品展读 / 收藏展读 / 喜欢的作品; 正在加载…, 加载更多 and 重试 are the
+         shared strings above). -->
+    <string name="profile_list_empty">暂无可显示的内容</string>
+    <string name="profile_grid_works">作品展读</string>
+    <string name="profile_grid_favorites">收藏展读</string>
+    <string name="profile_grid_likes">喜欢的作品</string>
+
+    <!-- Reading card. apps/web/features/authors/profile-reading-card.tsx (the hidden ordinal
+         `第 ${position} 项`, 暂无可预览的内容, the image retry `重试图像：${label}`, the count badge
+         `${count} 张图像`; 暂无公开图像, 图像无法加载, 打开… and 重试 are the shared strings above). -->
+    <string name="reading_position">第 %1$d 项</string>
+    <string name="reading_empty">暂无可预览的内容</string>
+    <string name="reading_image_retry">重试图像：%1$s</string>
+    <string name="reading_image_count">%1$d 张图像</string>
+
+    <!-- People lists (A2a N04). apps/web/features/authors/people-list.tsx (titles 关注 / 粉丝, the
+         section labels 关注列表 / 粉丝列表, `已显示 ${loaded} / ${total} 位`, 暂无关注 / 暂无粉丝,
+         读取中…; 加载更多 and 重试 are the shared strings above); apps/web/features/authors/
+         author-dialog.tsx (返回). -->
+    <string name="people_back">返回</string>
+    <string name="people_title_following">关注</string>
+    <string name="people_title_followers">粉丝</string>
+    <string name="people_label_following">关注列表</string>
+    <string name="people_label_followers">粉丝列表</string>
+    <string name="people_shown">已显示 %1$d / %2$d 位</string>
+    <string name="people_empty_following">暂无关注</string>
+    <string name="people_empty_followers">暂无粉丝</string>
+    <string name="people_loading">读取中…</string>
+
     <!-- The interest card. apps/web/features/authors/discover-interest-card.tsx (label, heading,
          text, 隐私政策); apps/web/features/settings/discover-recommendations.tsx (the dimension
          legends, 完成 and 跳过). -->

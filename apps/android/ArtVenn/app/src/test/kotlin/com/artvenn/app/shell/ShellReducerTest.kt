@@ -365,6 +365,38 @@ class ShellReducerTest {
         assertEquals(listOf<ShellLayer>(ShellLayer.WorkDetail(workId)), detail.layers)
     }
 
+    // N04: people-list.tsx and author-dialog.tsx (the list consumes its own history entry).
+    @Test
+    fun aPeopleListOpensOnTheProfileOnTopAndBackClosesItFirst() {
+        val profile = bare.then(ShellAction.OpenProfile(author))
+        val list = profile.then(ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWERS))
+        assertEquals(listOf<ShellLayer>(ShellLayer.Profile(author, ProfilePeople.FOLLOWERS)), list.layers)
+        // The identity is the profile's: its saved state and ViewModels stay.
+        assertEquals(ShellLayer.Profile(author).identity, list.topLayer?.identity)
+        assertTrue(list.handlesBack)
+        assertEquals(profile, list.then(ShellAction.Back))
+        assertEquals(profile, list.then(ShellAction.CloseProfilePeople(author)))
+        // Another author's list, a second list, or no profile on top: refused.
+        assertRefused(profile, ShellAction.OpenProfilePeople(otherAuthor, ProfilePeople.FOLLOWING))
+        assertRefused(list, ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWING))
+        assertRefused(bare, ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWING))
+        assertRefused(profile, ShellAction.CloseProfilePeople(author))
+        assertRefused(profile.then(ShellAction.OpenWorkDetail(workId)), ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWING))
+    }
+
+    @Test
+    fun aPeopleRowClosesTheListBeforeOpeningThatProfile() {
+        val list = bare.then(ShellAction.OpenProfile(author), ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWING))
+        val other = list.then(ShellAction.OpenProfile(otherAuthor))
+        assertEquals(listOf(ShellLayer.Profile(author), ShellLayer.Profile(otherAuthor)), other.layers)
+        assertEquals(listOf<ShellLayer>(ShellLayer.Profile(author)), other.then(ShellAction.Back).layers)
+        // A Detail opened from there closes the list too.
+        assertEquals(
+            listOf(ShellLayer.Profile(author), ShellLayer.WorkDetail(workId)),
+            list.then(ShellAction.OpenWorkDetail(workId)).layers,
+        )
+    }
+
     @Test
     fun layerIdentitiesAreStable() {
         assertEquals("search", ShellLayer.Search.identity)

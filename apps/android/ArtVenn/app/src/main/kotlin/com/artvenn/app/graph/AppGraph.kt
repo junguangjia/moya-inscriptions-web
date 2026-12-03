@@ -16,6 +16,8 @@ import com.artvenn.app.data.DiscoverSources
 import com.artvenn.app.data.KnownWorks
 import com.artvenn.app.data.ListSources
 import com.artvenn.app.data.PostReads
+import com.artvenn.app.data.ProfileSources
+import com.artvenn.app.data.PublicProfileSources
 import com.artvenn.app.data.PublicApiAccess
 import com.artvenn.app.data.PublicCommunitySources
 import com.artvenn.app.data.PublicCatalogSearch
@@ -170,6 +172,11 @@ class AppGraph(
      */
     val postReadsHandle: Lazy<PostReads> = lazy {
         PostReads(communitySourcesHandle.value, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), knownWorks)
+    }
+
+    /** The profile reads (author, lists, people) and the feed layout, created when a profile first opens. */
+    val profileSourcesHandle: Lazy<ProfileSources> = lazy {
+        PublicProfileSources(publicApi, knownWorks, { preferenceStore }, io)
     }
 
     /** The preferences, interest options and policy links of Settings, created when Settings first opens. */

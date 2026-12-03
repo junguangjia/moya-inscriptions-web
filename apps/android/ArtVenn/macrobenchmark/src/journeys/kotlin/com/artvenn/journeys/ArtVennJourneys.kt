@@ -30,6 +30,8 @@ object Tags {
     const val SETTINGS_DISPLAY: String = "settings-display"
     const val FEED_LAYOUT_SINGLE: String = "feed-layout-single"
     const val FEED_LAYOUT_DOUBLE: String = "feed-layout-double"
+    const val POST_AUTHOR: String = "post-author"
+    const val PROFILE_GRID: String = "profile-grid"
 }
 
 /** The zh-Hans copy of the untagged bar entries (strings.xml names in comments). */
@@ -169,6 +171,26 @@ fun MacrobenchmarkScope.openGalleryViewer(): Boolean {
         if (gallery != null) {
             gallery.click()
             waitFor(By.res(Tags.VIEWER_PAGER), "The Viewer")
+            return true
+        }
+        posts.scroll(Direction.DOWN, 0.6f)
+    }
+    return false
+}
+
+/**
+ * In 书法模式, scrolls 发现 to the first work post's author header and opens that author's profile
+ * (A2a N01, N02), then waits for its 作品 grid with loaded cards. Returns false when the loaded feed
+ * has no work post within reach.
+ */
+fun MacrobenchmarkScope.openAuthorProfile(): Boolean {
+    val posts = waitFor(By.res(Tags.DISCOVER_POSTS), "The 书法模式 posts")
+    posts.setGestureMargins(device.displayWidth / 10, device.displayHeight / 5, device.displayWidth / 10, device.displayHeight / 4)
+    repeat(GALLERY_SEARCH_SCROLLS) {
+        val author = device.findObject(By.res(Tags.POST_AUTHOR))
+        if (author != null) {
+            author.click()
+            waitFor(loaded(Tags.PROFILE_GRID), "The profile's loaded 作品 grid (does the author have public works?)", CONTENT_TIMEOUT_MS)
             return true
         }
         posts.scroll(Direction.DOWN, 0.6f)

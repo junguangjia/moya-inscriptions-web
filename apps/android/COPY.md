@@ -14,13 +14,11 @@ not have, or uses in a different place, for Owner review at acceptance.
 | 由于艺 QA                          | `qa_launcher_label` (debug build only)                         | Development QA launcher entry (ruling 3).                               |
 | 立即生效，保存在当前设备。         | `settings_display_help`: Settings › 外观                       | Replaces the Web's 立即生效，保存在当前浏览器。                         |
 
-In A2a the profile layer shows the same interim state until slice 6 fills it.
-
 ## Web strings used in a new place
 
 | String                       | Location                                       | Web source and reason                                                                                         |
 | ---------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| 重试                         | Catalog Detail unavailable and unexpected-error states; work Detail unavailable state | `discovery-feed.tsx`. The Web Detail has no retry; M33 and N05 require the failure state with its retry. |
+| 重试                         | Catalog Detail unavailable and unexpected-error states; work Detail unavailable state; author profile read failure | `discovery-feed.tsx`. The Web Detail has no retry; M33 and N05 require the failure state with its retry. The Web profile re-reads only on window focus, which an app does not have. |
 | 第 n 张图像：{alt}           | Viewer counter's accessible name               | `catalog-viewer.tsx` dot label (desktop-only on the Web); the phone counter carries it for TalkBack.          |
 | 上一张图像 / 下一张图像      | Viewer TalkBack custom actions                 | `catalog-viewer.tsx` edge buttons (desktop-only on the Web).                                                  |
 | 暂无{category}书帖           | 书帖 墨迹 and 拓本 empty title in the QA harness | `calligraphy-category-screen.tsx` category message.                                                           |
