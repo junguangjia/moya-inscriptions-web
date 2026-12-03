@@ -109,7 +109,7 @@ afterEach(() => {
 });
 
 describe("CatalogCardPresentation as a phone single-column post", () => {
-  it("shows one image, the title, actions and the kind line without author or comments", () => {
+  it("shows one image, title, metadata, excerpt and actions without author or comments", () => {
     const post = render(environment());
     expect(post.dataset.feedPost).toBe("");
     expect(post.dataset.catalogId).toBe("runtime-calligraphy");
@@ -123,8 +123,9 @@ describe("CatalogCardPresentation as a phone single-column post", () => {
     ).toEqual([
       "data-feed-stage-frame",
       "data-feed-post-title",
+      "data-feed-post-meta",
+      "data-feed-post-body-collapsed",
       "data-feed-post-actions",
-      expect.stringMatching(/postDate/),
     ]);
     expect(post.querySelectorAll("[data-feed-slide]")).toHaveLength(1);
     expect(post.querySelector("[data-feed-post-dots]")).toBeNull();
@@ -134,7 +135,78 @@ describe("CatalogCardPresentation as a phone single-column post", () => {
     expect(post.querySelector("[data-catalog-province]")?.textContent).toBe(
       "浙江",
     );
-    expect(post.textContent).toContain("书帖 · 宋");
+    expect(post.querySelector("[data-feed-post-meta]")?.textContent).toBe("宋");
+    expect(post.querySelector("[data-card-excerpt]")?.textContent).toBe(
+      "用于验证书帖运行时身份。",
+    );
+  });
+
+  it("renders bibliographic metadata, transcription prefix, and in-place expand/collapse on overflowing excerpts", () => {
+    const height = vi
+      .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+      .mockReturnValue(120);
+    const onOpenCatalog = vi.fn();
+    const enriched: CatalogSummary = {
+      ...item,
+      summary: undefined,
+      contributors: [
+        { name: "王羲之", role: "calligrapher", attribution: "traditional" },
+      ],
+      scriptStyle: "行书",
+      excerpt:
+        "永和九年，岁在癸丑，暮春之初，会于会稽山阴之兰亭，修禊事也。".repeat(
+          4,
+        ),
+      excerptSource: "transcription",
+    };
+    const post = render(environment(), onOpenCatalog, enriched);
+    expect(post.querySelector("[data-feed-post-meta]")?.textContent).toBe(
+      "宋 · 传王羲之 · 行书",
+    );
+    expect(
+      post.querySelector("[data-feed-post-transcription-tag]")?.textContent,
+    ).toBe("释文：");
+    const paragraph = post.querySelector<HTMLElement>("[data-card-excerpt]")!;
+    Object.defineProperty(paragraph, "clientWidth", { value: 300 });
+    paragraph.style.lineHeight = "24px";
+    act(() => window.dispatchEvent(new Event("resize")));
+
+    const expand = post.querySelector<HTMLButtonElement>(
+      'button[aria-label="展开正文"]',
+    )!;
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+    act(() => expand.click());
+    expect(post.getAttribute("data-feed-post-expanded")).toBe("true");
+    expect(
+      post.querySelector<HTMLButtonElement>('button[aria-label="收起正文"]'),
+    ).not.toBeNull();
+    act(() =>
+      post
+        .querySelector<HTMLButtonElement>('button[aria-label="收起正文"]')!
+        .click(),
+    );
+    expect(post.hasAttribute("data-feed-post-expanded")).toBe(false);
+
+    const bodyOpener = post.querySelector<HTMLButtonElement>(
+      "[data-feed-post-body-open]",
+    )!;
+    act(() => bodyOpener.click());
+    expect(onOpenCatalog).toHaveBeenCalledWith(enriched, bodyOpener);
+    height.mockRestore();
+  });
+
+  it("omits the excerpt block cleanly when a Catalog item has no excerpt and falls back to kind meta", () => {
+    const sparse: CatalogSummary = {
+      ...item,
+      periodLabel: undefined,
+      summary: undefined,
+    };
+    const post = render(environment(), vi.fn(), sparse);
+    expect(post.querySelector("[data-feed-post-meta]")?.textContent).toBe(
+      "书帖",
+    );
+    expect(post.querySelector("[data-feed-post-catalog-body]")).toBeNull();
+    expect(post.querySelector('button[aria-label="查看详情"]')).not.toBeNull();
   });
 
   it("opens the record from a tap outside a product shell", () => {

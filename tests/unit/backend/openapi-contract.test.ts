@@ -1071,20 +1071,23 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     }
   });
 
-  it("exposes the bounded content fields only on CatalogDetail", () => {
+  it("exposes bounded card metadata on CatalogSummary and ContentCard while keeping long content fields on CatalogDetail", () => {
     const detailProperties = asObject(
       asObject(schemas.CatalogDetail).properties,
     );
     const summaryProperties = asObject(
       asObject(schemas.CatalogSummary).properties,
     );
-    const contentFields = [
-      "contributors",
-      "scriptStyle",
+    const contentCardProperties = asObject(
+      asObject(schemas.ContentCard).properties,
+    );
+    const cardSharedContentFields = ["contributors", "scriptStyle"];
+    const detailOnlyContentFields = [
       "transcription",
       "historicalContext",
       "scholarlyResearch",
     ];
+    const summaryOnlyFields = ["excerpt", "excerptSource"];
 
     expect(Object.keys(summaryProperties).sort()).toEqual(
       [
@@ -1095,12 +1098,16 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "summary",
         "periodLabel",
         "province",
+        ...cardSharedContentFields,
+        ...summaryOnlyFields,
         "representativeMedia",
       ].sort(),
     );
     expect(Object.keys(detailProperties).sort()).toEqual(
       [
-        ...Object.keys(summaryProperties),
+        ...Object.keys(summaryProperties).filter(
+          (name) => !summaryOnlyFields.includes(name),
+        ),
         "dynasty",
         "dateText",
         "prefecture",
@@ -1110,15 +1117,27 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "description",
         "sourceCitations",
         "media",
-        ...contentFields,
+        ...detailOnlyContentFields,
       ].sort(),
     );
 
-    for (const field of contentFields) {
+    for (const field of detailOnlyContentFields) {
       expect(detailProperties).toHaveProperty(field);
       expect(summaryProperties).not.toHaveProperty(field);
       expect(requiredProperties(schemas.CatalogDetail)).not.toContain(field);
     }
+    for (const field of cardSharedContentFields) {
+      expect(detailProperties).toHaveProperty(field);
+      expect(summaryProperties).toHaveProperty(field);
+      expect(contentCardProperties).toHaveProperty(field);
+      expect(requiredProperties(schemas.CatalogDetail)).not.toContain(field);
+    }
+    for (const field of summaryOnlyFields) {
+      expect(summaryProperties).toHaveProperty(field);
+      expect(detailProperties).not.toHaveProperty(field);
+      expect(contentCardProperties).toHaveProperty(field);
+    }
+    expect(contentCardProperties).toHaveProperty("periodLabel");
 
     expect(requiredProperties(schemas.CatalogSummary)).toEqual([
       "id",

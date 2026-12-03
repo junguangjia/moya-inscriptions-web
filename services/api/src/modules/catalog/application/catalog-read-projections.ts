@@ -6,6 +6,9 @@ import type {
   MediaId,
 } from "@moya/contracts";
 
+/** Matches `WORK_EXCERPT_MAXIMUM` in `@moya/contracts/schemas` without a runtime transport import. */
+const CATALOG_CARD_EXCERPT_MAXIMUM = 160;
+
 export type CatalogFieldState =
   "VALUE" | "UNSUPPLIED" | "UNKNOWN" | "NOT_APPLICABLE" | "CLEAR";
 
@@ -68,6 +71,14 @@ export interface CatalogZoomBlocksProjection extends CatalogZoomFrameProjection 
   readonly keys: readonly string[];
 }
 
+export type CatalogCardExcerptSource =
+  "summary" | "description" | "transcription";
+
+export interface CatalogCardExcerpt {
+  readonly excerpt: string;
+  readonly excerptSource: CatalogCardExcerptSource;
+}
+
 export interface CatalogListItemProjection {
   readonly id: CatalogId;
   readonly kind: CatalogKind;
@@ -76,6 +87,10 @@ export interface CatalogListItemProjection {
   readonly summary?: string;
   readonly periodLabel?: string;
   readonly province?: CatalogStatefulTextProjection;
+  readonly contributors?: readonly CatalogContributorProjection[];
+  readonly scriptStyle?: CatalogStatefulTextProjection;
+  readonly excerpt?: string;
+  readonly excerptSource?: CatalogCardExcerptSource;
   readonly representativeMedia?: CatalogMediaProjection;
 }
 
@@ -143,6 +158,52 @@ export const deriveCatalogPeriodLabel = (input: {
   }
   if (dateText !== undefined) {
     return dateText;
+  }
+  return undefined;
+};
+
+const trimCatalogExcerpt = (value: string | undefined): string | undefined => {
+  if (value === undefined) return undefined;
+  const cleaned = value.trim();
+  if (
+    cleaned === "" ||
+    cleaned.includes("\u0000") ||
+    /[\uD800-\uDFFF]/u.test(cleaned)
+  ) {
+    return undefined;
+  }
+  const sliced = [...cleaned]
+    .slice(0, CATALOG_CARD_EXCERPT_MAXIMUM)
+    .join("")
+    .trim();
+  return sliced === "" ? undefined : sliced;
+};
+
+/**
+ * Derive a card reading excerpt for official Catalog records in strict
+ * priority order: `summary` → `description` → `transcription`. Non-VALUE
+ * stateful fields are ignored.
+ */
+export const deriveCatalogCardExcerpt = (input: {
+  readonly summary?: string | undefined;
+  readonly description?: string | undefined;
+  readonly transcription?: CatalogStatefulTextProjection | string | undefined;
+}): CatalogCardExcerpt | undefined => {
+  const summary = trimCatalogExcerpt(input.summary);
+  if (summary !== undefined) {
+    return { excerpt: summary, excerptSource: "summary" };
+  }
+  const description = trimCatalogExcerpt(input.description);
+  if (description !== undefined) {
+    return { excerpt: description, excerptSource: "description" };
+  }
+  const transcriptionRaw =
+    typeof input.transcription === "string"
+      ? input.transcription
+      : renderableTextField(input.transcription);
+  const transcription = trimCatalogExcerpt(transcriptionRaw);
+  if (transcription !== undefined) {
+    return { excerpt: transcription, excerptSource: "transcription" };
   }
   return undefined;
 };

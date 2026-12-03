@@ -671,6 +671,18 @@
   outline-offset: 2px;
 }
 
+.postMeta {
+  margin: 0;
+  padding: var(--yoyi-space-2) var(--yoyi-space-4) 0;
+  color: var(--yoyi-color-text-secondary);
+  font-size: var(--yoyi-type-label-size);
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .postBody {
   padding: var(--yoyi-space-2) var(--yoyi-space-4) 0;
 }
@@ -684,7 +696,24 @@
   overflow-wrap: anywhere;
 }
 
-.postBody[data-feed-post-body-collapsed] .postBodyText {
+.postCatalogBodyText {
+  margin: 0;
+  color: var(--yoyi-color-text-secondary);
+  font-size: var(--yoyi-type-body-small-size);
+  line-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.postTranscriptionTag {
+  margin-inline-end: 1px;
+  color: var(--yoyi-color-seal-red);
+  font-family: var(--yoyi-font-editorial);
+  font-weight: 600;
+}
+
+.postBody[data-feed-post-body-collapsed] .postBodyText,
+.postBody[data-feed-post-body-collapsed] .postCatalogBodyText {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
