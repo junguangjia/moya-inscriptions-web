@@ -23,7 +23,7 @@ import {
 } from "./cover-rule";
 import { CoverScreen } from "./cover-screen";
 import { EditScreen } from "./edit-screen";
-import { MediaNotice } from "./media-notice";
+import { MediaNotice, UploadsPausedNotice } from "./media-notice";
 import { failureSource, needsAttention, tileChip } from "./photo-tile";
 import { hasReferences } from "./publish-options";
 import { PublishScreen, publishChipGlyph } from "./publish-screen";
@@ -706,6 +706,24 @@ const PhoneFlowBody = ({
   const coverItem =
     dialog?.type === "cover" && dialogItem !== null ? dialogItem : null;
   const held = phone.heldRemoval;
+  // A paused manager is shown on every screen with its 继续上传 (#461); the
+  // editor's own notices follow it unchanged.
+  const pauseReason =
+    media.uploads?.status === "paused"
+      ? (media.uploads.pauseReason ?? "offline")
+      : null;
+  const screenNotices =
+    pauseReason === null ? (
+      notices
+    ) : (
+      <>
+        <UploadsPausedNotice
+          onContinue={() => void media.session.continueUploads()}
+          reason={pauseReason}
+        />
+        {notices}
+      </>
+    );
 
   return (
     <div
@@ -720,7 +738,7 @@ const PhoneFlowBody = ({
           editor={editor}
           heldRemoval={held}
           media={media}
-          notices={notices}
+          notices={screenNotices}
           // A finished pick goes straight on to 编辑 (r4 D5).
           onAddFiles={(files, origin) =>
             void addFiles(files, origin).then(openAdded)
@@ -753,7 +771,7 @@ const PhoneFlowBody = ({
           editor={editor}
           heldKeys={held?.keys ?? NO_KEYS}
           media={editMedia}
-          notices={notices}
+          notices={screenNotices}
           // Mockup B: photos added from the strip or the add sheet join the
           // end and the stage stays on the photo being edited (the screen's
           // toast says where they went).
@@ -782,7 +800,7 @@ const PhoneFlowBody = ({
           menu={menu}
           notices={
             <>
-              {notices}
+              {screenNotices}
               <MediaNotice
                 notice={media.notice}
                 onDismiss={() => ui.setNotice(null)}

@@ -824,7 +824,8 @@ export class PublishingRuntime {
       ? null
       : checkpoint.staging;
     if (checkpoint.content) this.edit(checkpoint.content);
-    if (account.staging?.entries.length) this.confirmStaging();
+    // Replayed selections are not a new pick: the restore pause stays (#461).
+    if (account.staging?.entries.length) this.confirmStagingAs(false);
     for (const [index, pending] of checkpoint.pendingFiles.entries()) {
       if (!active()) return;
       const replacement = pending.replacement;
@@ -844,7 +845,7 @@ export class PublishingRuntime {
         () => {
           this.setStagingOriginal(pending.original);
           const before = session.latest;
-          const result = this.confirmStaging(replacement?.target);
+          const result = this.confirmStagingAs(false, replacement?.target);
           if (result.ok && replacement && before) {
             const items = confirmedItems(result.confirmed).map((item) =>
               item.kind === replacement.previous.kind
@@ -1390,6 +1391,14 @@ export class PublishingRuntime {
 
   /** Confirms the ready staging entries under the batch mode and starts their preparation. */
   confirmStaging(replacementTarget?: string): ConfirmStagingResult {
+    // A confirmation from the editor is the author's own pick.
+    return this.confirmStagingAs(true, replacementTarget);
+  }
+
+  private confirmStagingAs(
+    authorSelection: boolean,
+    replacementTarget?: string,
+  ): ConfirmStagingResult {
     const account = this.current();
     if (!account?.staging || !account.session || account.session.closed)
       return { ok: false, error: "nothing_ready" };
@@ -1411,7 +1420,7 @@ export class PublishingRuntime {
     // Appendable before the manager publishes, so the content follows at once.
     for (const confirmed of result.confirmed)
       session.appendable.add(confirmed.key);
-    account.manager.addConfirmed(result.confirmed);
+    account.manager.addConfirmed(result.confirmed, { authorSelection });
     session.itemCount = albumItemCount(account.manager, session);
     this.publish();
     return result;

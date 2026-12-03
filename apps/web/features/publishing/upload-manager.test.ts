@@ -2264,3 +2264,175 @@ describe("preview-first background processing", () => {
     t.manager.dispose();
   });
 });
+
+describe("upload manager: a restored edit never strands new photos (#461)", () => {
+  it("a restore that interrupted nothing leaves the manager active, so new photos register", async () => {
+    const test = createTestManager();
+    await test.manager.restoreCheckpoint([]);
+    expect(test.manager.getSnapshot().status).toBe("active");
+
+    test.manager.addConfirmed([confirm("picked", staticSource(), "original")], {
+      authorSelection: true,
+    });
+    await settle();
+    expect(test.client.client.registerItem).toHaveBeenCalledOnce();
+    expect(test.item("picked").phase).not.toBe("waiting");
+    test.manager.dispose();
+  });
+
+  it("a restore with interrupted work stays paused until a new pick, which resumes the restored and the new photos", async () => {
+    const before = createTestManager();
+    // The selection was still being prepared when the page went away.
+    before.preprocess.still.mockImplementation(() => new Promise(() => {}));
+    before.manager.addConfirmed([confirm("restored", staticSource())]);
+    await settle();
+    expect(before.item("restored").phase).toBe("preprocessing");
+    const checkpoints = before.manager.checkpoint();
+    before.manager.dispose();
+
+    const test = createTestManager();
+    await test.manager.restoreCheckpoint(checkpoints);
+    expect(test.manager.getSnapshot()).toMatchObject({
+      status: "paused",
+      pauseReason: "offline",
+    });
+    expect(test.item("restored").phase).toBe("waiting");
+    await settle();
+    expect(test.client.client.registerItem).not.toHaveBeenCalled();
+
+    test.manager.addConfirmed([confirm("picked", staticSource(), "original")], {
+      authorSelection: true,
+    });
+    await settle();
+    expect(test.manager.getSnapshot().status).toBe("active");
+    expect(test.client.client.registerItem).toHaveBeenCalledTimes(2);
+    expect(test.item("restored").phase).not.toBe("waiting");
+    expect(test.item("picked").phase).not.toBe("waiting");
+    test.manager.dispose();
+  });
+
+  it("a pick lifts a connection pause but restored mid-transfer components still wait for Continue", async () => {
+    const test = createTestManager();
+    test.manager.addConfirmed([confirm("sending", staticSource(), "original")]);
+    await settle();
+    expect(test.transfer.starts).toHaveLength(1);
+    test.manager.pause("offline");
+    expect(
+      test.item("sending").components.map((component) => component.phase),
+    ).toEqual(["paused"]);
+
+    test.manager.addConfirmed([confirm("picked", staticSource(), "original")], {
+      authorSelection: true,
+    });
+    await settle();
+    expect(test.manager.getSnapshot().status).toBe("active");
+    expect(test.item("picked").itemId).not.toBeNull();
+    expect(
+      test.item("sending").components.map((component) => component.phase),
+    ).toEqual(["paused"]);
+    test.manager.dispose();
+  });
+
+  it("a pick never lifts an account pause", async () => {
+    const test = createTestManager();
+    test.manager.pause("account");
+    test.manager.addConfirmed([confirm("picked", staticSource(), "original")], {
+      authorSelection: true,
+    });
+    await settle();
+    expect(test.manager.getSnapshot()).toMatchObject({
+      status: "paused",
+      pauseReason: "account",
+    });
+    expect(test.item("picked").phase).toBe("waiting");
+    expect(test.client.client.registerItem).not.toHaveBeenCalled();
+    test.manager.dispose();
+  });
+
+  it("a pick under another signed-in account turns the pause into an account pause", async () => {
+    const test = createTestManager();
+    test.manager.pause("offline");
+    test.setAccount(OTHER_ACCOUNT);
+    test.manager.addConfirmed([confirm("picked", staticSource(), "original")], {
+      authorSelection: true,
+    });
+    await settle();
+    expect(test.manager.getSnapshot()).toMatchObject({
+      status: "paused",
+      pauseReason: "account",
+    });
+    expect(test.client.client.registerItem).not.toHaveBeenCalled();
+    test.manager.dispose();
+  });
+
+  it("a pick while the browser is offline keeps the pause", async () => {
+    const test = createTestManager();
+    vi.stubGlobal("navigator", { onLine: false });
+    try {
+      test.manager.pause("offline");
+      test.manager.addConfirmed(
+        [confirm("picked", staticSource(), "original")],
+        { authorSelection: true },
+      );
+      await settle();
+      expect(test.manager.getSnapshot().status).toBe("paused");
+      expect(test.item("picked").phase).toBe("waiting");
+      expect(test.client.client.registerItem).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      test.manager.dispose();
+    }
+  });
+
+  it("every resume queues waiting photos again, not only Continue", async () => {
+    const test = createTestManager();
+    test.manager.addConfirmed([confirm("sending", staticSource(), "original")]);
+    await settle();
+    expect(test.transfer.starts).toHaveLength(1);
+
+    vi.stubGlobal("navigator", { onLine: false });
+    try {
+      test.manager.pause("offline");
+      test.manager.addConfirmed(
+        [confirm("waiting", staticSource(), "original")],
+        { authorSelection: true },
+      );
+      await settle();
+      expect(test.item("waiting").phase).toBe("waiting");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    // Retrying the paused photo resumes the manager; the waiting photo follows.
+    await test.manager.retryComponent("sending", "still");
+    await settle();
+    expect(test.manager.getSnapshot().status).toBe("active");
+    expect(test.item("waiting").phase).not.toBe("waiting");
+    expect(test.client.client.registerItem).toHaveBeenCalledTimes(2);
+    test.manager.dispose();
+  });
+
+  it("a replayed (non-author) selection never lifts the pause", async () => {
+    const test = createTestManager();
+    test.manager.pause("offline");
+    test.manager.addConfirmed([
+      confirm("replayed", staticSource(), "original"),
+    ]);
+    await settle();
+    expect(test.manager.getSnapshot().status).toBe("paused");
+    expect(test.item("replayed").phase).toBe("waiting");
+    expect(test.client.client.registerItem).not.toHaveBeenCalled();
+    test.manager.dispose();
+  });
+
+  it("a pick during a holder change keeps the holder-change pause", async () => {
+    const test = createTestManager();
+    test.manager.suspendForHolderChange();
+    test.manager.addConfirmed([confirm("picked", staticSource(), "original")], {
+      authorSelection: true,
+    });
+    await settle();
+    expect(test.manager.getSnapshot().status).toBe("paused");
+    expect(test.client.client.registerItem).not.toHaveBeenCalled();
+    test.manager.dispose();
+  });
+});
