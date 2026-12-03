@@ -19,6 +19,7 @@ import com.artvenn.app.data.DiscoverSources
 import com.artvenn.app.data.KnownWorks
 import com.artvenn.app.data.ListSources
 import com.artvenn.app.data.PostReads
+import com.artvenn.app.data.ProductAccessGate
 import com.artvenn.app.data.ProfileSources
 import com.artvenn.app.data.PublicProfileSources
 import com.artvenn.app.data.PublicApiAccess
@@ -42,6 +43,7 @@ import com.artvenn.app.media.ImagePipeline
 import com.artvenn.reading.CatalogSearchApi
 import com.artvenn.reading.DiscoverProgressStore
 import com.artvenn.reading.DiscoverSnapshot
+import com.artvenn.reading.ProductAccessApi
 import com.artvenn.reading.ReaderIdentity
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +52,11 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The app's dependencies, each created on first use (P5): nothing here runs at process start.
@@ -86,8 +93,58 @@ class AppGraph(
     /** The single OkHttp client and the two Ktor clients on it. */
     val networkStack: NetworkStack by lazy { NetworkStack(appContext, network) }
 
-    /** Public API reads; with no configured origin every read is unavailable. */
-    val publicApi: PublicApiAccess by lazy { PublicApiAccess { networkStack.publicApi } }
+    /**
+     * Public API reads; with no configured origin every read is unavailable. A read refused with
+     * 401 or 403 reaches the product access gate (creating it on the first refusal).
+     */
+    val publicApi: PublicApiAccess by lazy {
+        PublicApiAccess(
+            onRefused = { status -> productAccessHandle.value.onRefused(status) },
+            client = { networkStack.publicApi },
+        )
+    }
+
+    /** Whether the product activity is in the foreground (started), set by [setForeground]. */
+    private val foreground = AtomicBoolean(false)
+
+    private val accessGates = MutableStateFlow<ProductAccessGate?>(null)
+
+    /** The product access gate once a refusal created it (N16), else null: the shell shows the product. */
+    val productAccessGate: StateFlow<ProductAccessGate?> = accessGates.asStateFlow()
+
+    /**
+     * The product access watcher (N16), created by the first read refused with 401 or 403, never at
+     * launch (P5). Its question (`getProductAccess`) is read and decoded on [io] and is never itself
+     * reported as a refusal.
+     */
+    val productAccessHandle: Lazy<ProductAccessGate> = lazy {
+        ProductAccessGate(
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            api = ProductAccessApi { withContext(io) { publicApi.read { it.productAccess() } } },
+            isForeground = foreground::get,
+            onReload = ::forgetProductMemory,
+        ).also { accessGates.value = it }
+    }
+
+    /**
+     * The activity came to the foreground or left it (not for a configuration change). Coming back
+     * lets an existing product access gate ask again (N16); nothing is created here.
+     */
+    fun setForeground(visible: Boolean) {
+        val was = foreground.getAndSet(visible)
+        if (visible && !was && productAccessHandle.isInitialized()) productAccessHandle.value.onForeground()
+    }
+
+    /**
+     * A product access reload (N16, the Web's full reload): drops what this process holds in memory
+     * from earlier reads (known works, post authors and bodies, kept profiles). Device storage, the
+     * snapshots and the image caches stay, as the browser's storage does.
+     */
+    private fun forgetProductMemory() {
+        if (knownWorksHandle.isInitialized()) knownWorks.clear()
+        if (postReadsHandle.isInitialized()) postReadsHandle.value.clear()
+        if (profileSourcesHandle.isInitialized()) profileSourcesHandle.value.forgetAllAuthors()
+    }
 
     /** A handle the composition holds, so the image stack is built only when an image loads. */
     val imagePipelineHandle: Lazy<ImagePipeline> = lazy {
@@ -155,7 +212,8 @@ class AppGraph(
     }
 
     /** The works received in this process (post body reads, work Details), for instant work Details. */
-    private val knownWorks: KnownWorks by lazy { KnownWorks() }
+    private val knownWorksHandle: Lazy<KnownWorks> = lazy { KnownWorks() }
+    private val knownWorks: KnownWorks by knownWorksHandle
 
     /** The work Detail read and kept copies, created when a work Detail first opens. */
     val workDetailSourcesHandle: Lazy<WorkDetailSources> = lazy {

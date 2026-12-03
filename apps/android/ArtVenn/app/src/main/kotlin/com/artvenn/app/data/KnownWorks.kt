@@ -27,6 +27,12 @@ class KnownWorks {
         works.remove(workId)
     }
 
+    /** Forgets every work: a product access reload drops what this process held (N16). */
+    @Synchronized
+    fun clear() {
+        works.clear()
+    }
+
     companion object {
         /** The Web keeps 200 works. */
         const val CAPACITY: Int = 200

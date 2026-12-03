@@ -3,7 +3,15 @@ package com.artvenn.app
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.lifecycle.Lifecycle
+import com.artvenn.app.discover.DiscoverViewModel
+import com.artvenn.app.shell.PRODUCT_ACCESS_NOTICE_TAG
+import com.artvenn.app.shell.ProductViewModelStores
 import com.artvenn.app.discover.DISCOVER_POSTS_TAG
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -39,7 +47,8 @@ import org.robolectric.annotation.Config
  * frame creates only what that frame needs (the preferences, the 发现 sources and the queue request),
  * and Search, Settings, the interest options (requested when the reader nears the interest card's
  * position), Detail, the Viewer, 碑刻 and 书帖 and the image pipeline initialize on first use. Observed through the graph's lazy handles, the
- * activity's and the layers' ViewModel stores, and the request observer of [StartupTestApplication].
+ * product's and the layers' ViewModel stores, and the request observer of [StartupTestApplication].
+ * No product access read happens at launch; it follows only a read refused with 401 or 403 (N16).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = StartupTestApplication::class)
@@ -99,11 +108,15 @@ class StartupIsolationTest {
         assertFalse("No profile: no profile reads", graph.profileSourcesHandle.isInitialized())
         assertFalse("No 用户 page: no device lists or card reads", graph.userPageSourcesHandle.isInitialized())
         assertFalse("No post shown and no favorite toggled: the device favorites are not read", graph.deviceFavoritesHandle.isInitialized())
+        // N16: no access read at launch; the watcher exists only after a refused read.
+        assertFalse("Product access", PublicApiOperation.GET_PRODUCT_ACCESS in operations())
+        assertFalse("No refusal: no product access watcher", graph.productAccessHandle.isInitialized())
+        assertEquals(null, graph.productAccessGate.value)
         scenario.read { activity ->
             assertTrue(ViewModelProvider(activity)[ShellViewModel::class.java].state.value.layers.isEmpty())
             // No layer store exists, so no Settings, Detail or Viewer ViewModel (or Viewer session) does.
-            assertEquals(emptySet<String>(), ViewModelProvider(activity)[LayerViewModelStores::class.java].storeIdentities)
-            assertFalse("Search ViewModel", activity.viewModelStore.holds(SearchViewModel::class.java, SEARCH_MODEL_KEY))
+            assertEquals(emptySet<String>(), layerStores(activity).storeIdentities)
+            assertFalse("Search ViewModel", productStore(activity).holds(SearchViewModel::class.java, SEARCH_MODEL_KEY))
         }
     }
 
@@ -113,7 +126,7 @@ class StartupIsolationTest {
             dispatch(scenario, ShellAction.OpenSearch)
             rule.waitUntil(WAIT_MS) { graph.catalogSearchHandle.isInitialized() }
             scenario.read { activity ->
-                assertTrue(activity.viewModelStore.holds(SearchViewModel::class.java, SEARCH_MODEL_KEY))
+                assertTrue(productStore(activity).holds(SearchViewModel::class.java, SEARCH_MODEL_KEY))
             }
             assertFalse(graph.settingsSourcesHandle.isInitialized())
             assertFalse(graph.detailSourcesHandle.isInitialized())
@@ -154,14 +167,71 @@ class StartupIsolationTest {
         }
     }
 
+    @Test
+    fun `a refused read asks for the access state once, and a changed answer reloads the product`() {
+        launchToFirstFrame().use { scenario ->
+            val firstProduct = scenario.read { productStore(it) }
+            assertTrue(firstProduct.holds(DiscoverViewModel::class.java))
+            app.access = StartupTestApplication.CLOSED_BETA_ACCESS
+            app.network.refusing["/v1/catalog/${StartupTestApplication.CATALOG_ID}"] = 401
+            dispatch(scenario, ShellAction.OpenDetail(StartupTestApplication.CATALOG_ID))
+
+            // One question, then 网站施工中 in place of the product, without its 登录 action.
+            rule.waitUntil(WAIT_MS) { rule.showsAccessNotice() }
+            rule.onNodeWithText("网站施工中").assertIsDisplayed()
+            rule.onNodeWithText("内测请联系博主本人，小红书、B站、抖音、微信都可以。").assertIsDisplayed()
+            rule.onAllNodesWithText("登录").assertCountEquals(0)
+            rule.onAllNodesWithText("重试").assertCountEquals(0)
+            assertFalse("The product is not composed under the notice", rule.showsDiscoverList())
+            assertEquals(1, operations().count { it == PublicApiOperation.GET_PRODUCT_ACCESS })
+            // The product's ViewModels were dropped with it.
+            assertFalse(firstProduct.holds(DiscoverViewModel::class.java))
+
+            // Leaving and returning asks again; back in public mode the product is rebuilt, with
+            // the open Detail (the shell's own state) read again.
+            app.access = StartupTestApplication.PUBLIC_ACCESS
+            app.network.refusing.clear()
+            val catalogReads = operations().count { it == PublicApiOperation.GET_CATALOG }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            rule.waitUntil(WAIT_MS) { !rule.showsAccessNotice() }
+            rule.waitUntil(WAIT_MS) { operations().count { it == PublicApiOperation.GET_CATALOG } == catalogReads + 1 }
+            assertEquals(2, operations().count { it == PublicApiOperation.GET_PRODUCT_ACCESS })
+            scenario.read { activity ->
+                assertTrue(ViewModelProvider(activity)[ShellViewModel::class.java].state.value.topLayer is ShellLayer.Detail)
+                assertTrue("A new product store", productStore(activity) !== firstProduct)
+            }
+        }
+    }
+
+    @Test
+    fun `a refusal in public mode asks once and shows nothing`() {
+        launchToFirstFrame().use { scenario ->
+            app.network.refusing["/v1/catalog/${StartupTestApplication.CATALOG_ID}"] = 403
+            dispatch(scenario, ShellAction.OpenDetail(StartupTestApplication.CATALOG_ID))
+            rule.waitUntil(WAIT_MS) { PublicApiOperation.GET_PRODUCT_ACCESS in operations() }
+            rule.waitForIdle()
+            assertFalse(rule.showsAccessNotice())
+            assertEquals(0, graph.productAccessGate.value?.view?.value?.reloads)
+            assertEquals(1, operations().count { it == PublicApiOperation.GET_PRODUCT_ACCESS })
+        }
+    }
+
     private fun dispatch(scenario: ActivityScenario<MainActivity>, action: ShellAction) {
         scenario.onActivity { ViewModelProvider(it)[ShellViewModel::class.java].dispatch(action) }
         rule.waitForIdle()
     }
 
+    /** The ViewModel store of the product as shown now (N16: one per reload). */
+    private fun productStore(activity: MainActivity): ViewModelStore =
+        checkNotNull(ViewModelProvider(activity)[ProductViewModelStores::class.java].current) { "No product composed" }.viewModelStore
+
+    private fun layerStores(activity: MainActivity): LayerViewModelStores =
+        ViewModelProvider.create(productStore(activity))[LayerViewModelStores::class.java]
+
     /** The ViewModel store of the open layer [identity], or null when it has none. */
     private fun layerStore(activity: MainActivity, identity: String): ViewModelStore? {
-        val stores = ViewModelProvider(activity)[LayerViewModelStores::class.java]
+        val stores = layerStores(activity)
         return if (identity in stores.storeIdentities) stores.ownerFor(identity).viewModelStore else null
     }
 
@@ -169,6 +239,10 @@ class StartupIsolationTest {
         const val WAIT_MS = 30_000L // generous under machine load; only bounds a hang
     }
 }
+
+/** Whether the product access notice is composed in place of the product (N16). */
+internal fun ComposeTestRule.showsAccessNotice(): Boolean =
+    runCatching { onAllNodesWithTag(PRODUCT_ACCESS_NOTICE_TAG).fetchSemanticsNodes().size }.getOrDefault(0) == 1
 
 /** Whether the 发现 list (书法模式, the default layout) is composed; false before any content is set. */
 internal fun ComposeTestRule.showsDiscoverList(): Boolean =

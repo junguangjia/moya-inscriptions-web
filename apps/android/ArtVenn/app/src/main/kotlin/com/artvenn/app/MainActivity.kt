@@ -32,6 +32,7 @@ import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.links.ShellLinks
 import com.artvenn.app.search.LocalSearchSources
 import com.artvenn.app.settings.LocalSettingsSources
+import com.artvenn.app.shell.ProductAccessRoute
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellRoute
 import com.artvenn.app.shell.ShellViewModel
@@ -97,6 +98,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // The product access question is asked only while the app is in the foreground (N16); a
+    // configuration change is not a return.
+    override fun onStart() {
+        super.onStart()
+        (application as ArtVennApplication).graph.setForeground(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) (application as ArtVennApplication).graph.setForeground(false)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -125,7 +138,8 @@ class MainActivity : ComponentActivity() {
                     LocalUserPageSources provides graph.userPageSourcesHandle,
                     LocalContentActions provides graph.contentActionsHandle,
                 ) {
-                    ShellRoute(shell)
+                    // The product, or the product access notice in its place after a refused read (N16).
+                    ProductAccessRoute(graph.productAccessGate) { ShellRoute(shell) }
                 }
             }
         }

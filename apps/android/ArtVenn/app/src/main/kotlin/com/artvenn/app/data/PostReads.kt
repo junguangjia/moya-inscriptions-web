@@ -130,6 +130,15 @@ class PostReads(
         }
     }
 
+    /**
+     * Forgets every author and body: a product access reload drops what this process held (N16),
+     * so the rebuilt posts read again. A read still in flight lands afterwards as a fresh answer.
+     */
+    fun clear() {
+        authors.value = emptyMap()
+        bodies.value = emptyMap()
+    }
+
     /** Keeps the [BODY_CAPACITY] most recently answered bodies; reads in flight always stay. */
     private fun trimBodies() {
         while (true) {

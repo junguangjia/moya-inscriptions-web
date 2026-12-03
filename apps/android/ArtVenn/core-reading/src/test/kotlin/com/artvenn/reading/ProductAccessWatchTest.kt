@@ -92,24 +92,28 @@ class ProductAccessWatchTest {
 
     // W-5: a failed question changes nothing, from the product or on return to a notice.
     @Test
-    fun changesNothingWhenTheQuestionFails() = runTest {
-        val api = Api(
-            { throw ReadingRequestException(503) },
-            { access(ProductAccessMode.UNKNOWN, ProductAccessStanding.GRANTED) },
-            { throw ReadingRequestException(ReadingFailure.NETWORK) },
-        )
-        val watch = ProductAccessWatch(this, api)
+    fun aFailedQuestionAfterARefusalShowsUnavailableAndOnReturnChangesNothing() = runTest {
+        // After a refused read the product cannot be used without an answer (N16).
+        val failing = Api({ throw ReadingRequestException(503) })
+        val watch = ProductAccessWatch(this, failing)
         watch.onReadRefused(403)
         advanceUntilIdle()
-        watch.onReadRefused(403)
+        assertEquals(ProductAccessState.UNAVAILABLE, watch.view.value.state)
+        assertEquals(null, watch.onReadRefused(403))
+        val unfamiliar = Api({ access(ProductAccessMode.UNKNOWN, ProductAccessStanding.GRANTED) })
+        val other = ProductAccessWatch(this, unfamiliar)
+        other.onReadRefused(401)
         advanceUntilIdle()
-        assertEquals(ProductAccessView(), watch.view.value)
+        assertEquals(ProductAccessState.UNAVAILABLE, other.view.value.state)
 
+        // While a notice shows, a failed question on return keeps that notice (Web watcher).
+        val api = Api({ throw ReadingRequestException(ReadingFailure.NETWORK) })
         val notice = ProductAccessWatch(this, api, ProductAccessState.CLOSED_BETA)
         notice.onResume()
         advanceUntilIdle()
         assertEquals(ProductAccessView(ProductAccessState.CLOSED_BETA), notice.view.value)
-        assertEquals(3, api.calls)
+        assertEquals(1, failing.calls)
+        assertEquals(1, api.calls)
     }
 
     // W-4 on the notice: returning asks again; a different answer reloads into the product.

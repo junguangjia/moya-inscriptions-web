@@ -370,6 +370,15 @@
     <string name="settings_interests">兴趣方向</string>
     <string name="interest_clear">清空</string>
 
+    <!-- Product access notice (N16, r6 ruling 10). apps/web/features/product-access/
+         product-access-notice.tsx (the 由于艺 wordmark, the titles and descriptions); its 重试
+         (product-access-actions.tsx) is the shared string above. The 登录 action is absent in A2a. -->
+    <string name="access_wordmark">由于艺</string>
+    <string name="access_closed_beta_title">网站施工中</string>
+    <string name="access_closed_beta_text">内测请联系博主本人，小红书、B站、抖音、微信都可以。</string>
+    <string name="access_unavailable_title">暂时无法访问</string>
+    <string name="access_unavailable_text">服务暂时不可用，请稍后再试。</string>
+
     <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
     <string name="interim_title">尚未开放</string>
     <string name="interim_text">这部分内容将在后续版本中提供。</string>

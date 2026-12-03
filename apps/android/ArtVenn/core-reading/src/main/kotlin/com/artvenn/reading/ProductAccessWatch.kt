@@ -79,10 +79,14 @@ public class ProductAccessWatch(
     private val mutableView = MutableStateFlow(ProductAccessView(initial))
     public val view: StateFlow<ProductAccessView> = mutableView.asStateFlow()
 
-    /** A read was refused with [status]; only 401 and 403 ask, and only while the product is shown. */
+    /**
+     * A read was refused with [status]; only 401 and 403 ask, and only while the product is shown.
+     * When the access question then fails or gives an unfamiliar answer, the product cannot be
+     * used, so 暂时无法访问 with 重试 is shown (A2a N16; the Web watcher keeps the page instead).
+     */
     public fun onReadRefused(status: Int?): Job? {
         if (!ProductAccessState.isRefusal(status) || mutableView.value.state != ProductAccessState.PUBLIC) return null
-        return ask(failedAnswer = null)
+        return ask(failedAnswer = ProductAccessState.UNAVAILABLE)
     }
 
     /** The app returned to the foreground: ask again only while a notice is shown. */

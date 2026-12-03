@@ -42,6 +42,9 @@ interface ProfileSources {
 
     fun forgetAuthor(authorId: String)
 
+    /** Forgets every kept profile: a product access reload drops what this process held (N16). */
+    fun forgetAllAuthors() {}
+
     /** Record the works a 作品 page returned (all of them, as the Web holds them). */
     fun recordWorks(works: List<UserWork>)
 
@@ -85,6 +88,11 @@ class PublicProfileSources(
     @Synchronized
     override fun forgetAuthor(authorId: String) {
         profiles.remove(authorId)
+    }
+
+    @Synchronized
+    override fun forgetAllAuthors() {
+        profiles.clear()
     }
 
     override fun recordWorks(works: List<UserWork>) {

@@ -10,6 +10,7 @@ import com.artvenn.reading.DiscoverPreferences
 import com.artvenn.reading.DiscoverProgressStore
 import com.artvenn.reading.DiscoverQueueApi
 import com.artvenn.reading.DiscoverSnapshot
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
@@ -56,6 +57,8 @@ class PublicDiscoverSources(
     webOrigin: String,
     private val io: CoroutineDispatcher,
 ) : DiscoverSources {
+    private val coldStartTaken = AtomicBoolean(false)
+
     override val queue = DiscoverQueueApi { request: DiscoverQueueRequest ->
         api.reading(io) { it.serveDiscoverQueue(request) }
     }
@@ -76,7 +79,12 @@ class PublicDiscoverSources(
         preferenceStore().setDiscover(preferences)
     }
 
-    override suspend fun storedSnapshot(): DiscoverSnapshot? = coldStartSnapshot.await()
+    /**
+     * The cold start's read the first time; a 发现 feed rebuilt later in the process (a product
+     * access reload, N16) reads the stored cards as they are now.
+     */
+    override suspend fun storedSnapshot(): DiscoverSnapshot? =
+        if (coldStartTaken.compareAndSet(false, true)) coldStartSnapshot.await() else snapshots().readDiscover()
 
     override suspend fun storeSnapshot(snapshot: DiscoverSnapshot) {
         snapshots().writeDiscover(snapshot)
