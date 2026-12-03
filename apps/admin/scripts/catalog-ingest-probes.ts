@@ -9,9 +9,12 @@ import {
 import { createCosIngestProbeStorage } from "../src/media/ingest-storage";
 import { catalogIngestSettings } from "../src/runtime-settings";
 
-// The Catalog ingest staging dry run (catalog-scale-v1 increment 2), Owner-run
-// on the CVM before CMS_CATALOG_INGEST=on, with the Admin's protected
-// configuration in the environment (the COS settings and
+// The historical Catalog ingest compatibility suite (catalog-scale-v1
+// increment 2). Since the signer and the data identity were split (#463) it is
+// not a Production switch-on gate: run it only against separately authorized
+// isolated fixtures with suitable privileges, as step 3 of the increment-2
+// section of infra/production/README.md describes, with that fixture's
+// configuration in the environment (the COS settings, the signer settings and
 // CMS_CATALOG_INGEST_UPLOAD_ENDPOINT; the switch may stay off):
 //
 //   pnpm --filter admin exec payload run scripts/catalog-ingest-probes.ts -- \

@@ -1072,7 +1072,8 @@ them.
    restricted to the intended principals, that the signing principal has no
    permissions on original objects, and that the Admin's existing Catalog rights
    are preserved. Record the policy digests and read-back results privately.
-   With separate switch approval, continue with the Production canary in step 6.
+   With separate switch approval, continue with steps 4 and 5, then the
+   Production canary in step 6.
 
    The historical compatibility suite
    (`apps/admin/scripts/catalog-ingest-probes.ts`) is for separately authorized
@@ -1188,11 +1189,12 @@ them.
    credential.
 
 Rollback: set `CMS_CATALOG_INGEST=off` (or blank it), or redeploy the previous
-Admin. There is no migration. Ingested docs stay readable; a formal CLI without
-the ingest proof refuses a registered doc over 40 MiB when it parses it, so it
-fails closed. Ingest changes neither the worker nor the Backend; the pacing adds
-only the read-only Backend route and its Admin proxy, and a CLI checkout with
-pacing stops before any prepare against a Backend or Admin without them. Before
+Admin after the switch is off (step 1 of the signer retirement below). There is
+no migration. Ingested docs stay readable; a formal CLI without the ingest proof
+refuses a registered doc over 40 MiB when it parses it, so it fails closed.
+Ingest changes neither the worker nor the Backend; the pacing adds only the
+read-only Backend route and its Admin proxy, and a CLI checkout with pacing
+stops before any prepare against a Backend or Admin without them. Before
 switching off, while the routes still exist, run
 `scripts/editorial/direct-ingest.mjs --abandon` for every unfinished batch: once
 the switch is off or the previous Admin runs, `abandon` answers 404, and under
@@ -1202,7 +1204,30 @@ batches by Codex, with its identity); an `INGEST_ACTOR_MISMATCH` count means the
 wrong credential. Then list `catalog-ingest/v1/` and delete what is left by
 hand. After the staging prefix is empty, restore both CAM policies from their
 captured baselines. Where the compatibility rollout added an L1 lifecycle rule,
-restore its captured baseline at the same point.
+or a prefix age rule was added for L2, restore the bucket's captured lifecycle
+baseline at the same point.
+
+Then retire the dedicated signer, in this order, so that no step leaves a
+credential that can still write staging:
+
+1. Confirm `CMS_CATALOG_INGEST=off` in `/etc/yoyi/admin.env` and in its staged
+   copy (set with `env set` on both files, then a same-root Admin restart;
+   `verify` must pass). The switch must be off before the previous (pre-#463)
+   Admin is redeployed: that Admin signs with the data identity, and the split
+   policies give the data identity no PutObject on staging (after a baseline
+   restore this depends on what the baseline grants).
+2. Disable, then delete, the signer sub-user's access key in CAM, and read the
+   sub-user back: no active key. Delete the sub-user too when the split design
+   itself is being withdrawn.
+3. Once the key is deleted, `CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID` and
+   `CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY` are inert and may stay: the
+   Admin reads them only while the switch is on. The release tool's `env set`
+   cannot blank a key, so removing them means editing both env copies by hand,
+   then `adopt` (it records the change, and becomes the barrier `rollback` stops
+   at), then a same-root Admin restart and `verify`. A later `close-out` drops
+   the earlier env versions that still hold the old secret.
+4. Delete any private copy of the signer credential kept outside the host, or
+   move it to the Owner's password manager.
 
 ## Persistent runtime data and operational archives
 
