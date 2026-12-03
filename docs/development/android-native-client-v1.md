@@ -694,6 +694,30 @@ As r5 Part 10. In particular: any need for an unpublished operation (sign-in,
 session, sign-out, challenges, registration) is A2b and must not be worked
 around.
 
+### A2a delivery notes
+
+Restored from the A1 omissions: the author header on feed posts, a work's Detail
+from its title, body or card, the full work text in the post body, share, and
+the 用户 guest page (with device favorites and history instead of the interim
+state).
+
+Still absent in A2a, each restored by its increment and tracked by its parity
+row: sign-in entries, sessions and account rows (A2b,
+`behavior-supported-sign-in`); like (A2b, `behavior-likes`); server favorites
+and the guest merge (A2b, `mergeGuestFavorites`); follow and block (A2b,
+`behavior-follow-and-block`); long-press quick actions (A2b,
+`behavior-card-quick-actions`); reporting (A3); comments and colophons (A3,
+`behavior-feed-colophons`); Live Photo playback (A4); the 收录于 entry and the
+Detail 帖子 section (A5, `behavior-timeline-entry-posts`).
+
+Measured: the local Android full profile stayed inside 600 s after every A2a
+slice (109 to 312 s; the higher values were taken while the workstation carried
+a load average of 30 to 60 from other work, with every phase slowed alike). One
+run failed on a startup test's 10 s wait under that load, passed in isolation
+three times and on one unchanged retry; the test now waits up to 30 s. The A2a
+Draft is stacked on the A1 branch, so hosted CI runs only after it is retargeted
+to `main`.
+
 ## A0 execution rules
 
 Slice 5 and acceptance criterion 8 cover a tolerant Health and Catalog GET codec
@@ -754,6 +778,15 @@ for the benchmark variant follow the existing task authorization.
 | A1: the Calligraphy Detail strip renders vertical text as lazy right-to-left columns of upright cells with strict-like breaking; Hero text is split into lazy chunks.                                                                          | Compose has no vertical writing mode; P2 for long transcriptions.                                                                                               | Replace the strip renderer.                                                                                                 |
 | A1: QA fixtures are generated from the Web QA modules with Node type stripping and a resolve hook; QA media render through a debug-only SVG decoder.                                                                                           | Ruling 3; no SVG library is approved.                                                                                                                           | Hand-author the fixtures or add an SVG library.                                                                             |
 | A1: post dots keep Web-sized visuals with 48 dp touch targets.                                                                                                                                                                                 | M30 touch targets.                                                                                                                                              | Restore the Web's 22 dp targets.                                                                                            |
+| A2a: device lists (用户 收藏 and 历史) resolve cards page by page, up to 12 reads per page, skipping 404 entries.                                                                                                                              | The backend cost boundary; the Web resolves the whole stored list on each activation.                                                                           | Resolve the whole list on page 1 and slice it.                                                                              |
+| A2a: device favorites (500) and history (200) are snapshot files under the reader identity, cleared by its clear operation; toggles run inside the store lock, one at a time.                                                                  | One clear per identity; the Web's single in-flight guard.                                                                                                       | Move them to DataStore and clear them from the reader caches.                                                               |
+| A2a: the share action sends the record's Web link through the Android share sheet without a toast; it is absent without a Web origin.                                                                                                          | Ruling 4; the share sheet is the feedback.                                                                                                                      | Add the Web toasts after the share sheet.                                                                                   |
+| A2a: the favorite toast follows the Web feedback region (6 s, 撤销取消收藏 inline) instead of a Material snackbar.                                                                                                                             | Token colors and the Web's 6 s duration.                                                                                                                        | Use a snackbar.                                                                                                             |
+| A2a: profile and Detail layers stack with one layer per identity (reopening returns to it); the people list is shell state so Back closes it first and it survives process death.                                                              | M06 and restoration; duplicate identities would collide in saved state.                                                                                         | Push duplicates with unique keys.                                                                                           |
+| A2a: the author profile cover is approximated (no color sampling from the photo, the reduced-transparency glass card).                                                                                                                         | No blur outside navigation in A1 rules; no image color analysis.                                                                                                | Sample colors and use the glass card.                                                                                       |
+| A2a: a work's cover source keeps absent and explicit null apart (`@KeepExplicitNull`).                                                                                                                                                         | The Web's work-card mapping treats them differently.                                                                                                            | Read null as absent.                                                                                                        |
+| A2a: after a refused read, a failed or unfamiliar access answer shows 暂时无法访问 with 重试; a changed answer reloads the product with a fresh ViewModel store, keeping the shell's place and disk caches.                                    | N16; the Web watcher keeps the page when the question fails.                                                                                                    | Keep the product on a failed question.                                                                                      |
+| A2a: the 发现 work post body reads the full text once when it first becomes visible.                                                                                                                                                           | N08 and the Web; it resolves the A1 excerpt-only question.                                                                                                      | Read on expand only.                                                                                                        |
 
 At A0, Web calls for sending and verifying sign-in challenges, registration,
 sign-out, and completing and unlinking authentication factors lack published

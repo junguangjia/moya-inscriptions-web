@@ -91,8 +91,9 @@
     "kind": "api",
     "source": "GET /v1/community/access",
     "summary": "Product access for the presented session",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; ProductAccessWatchTest, ProductAccessReadsTest, StartupIsolationTest, PublicApiContractTest"
   },
   {
     "id": "listOwnedArticleDrafts",
@@ -323,48 +324,54 @@
     "kind": "api",
     "source": "GET /v1/community/authors/{authorId}",
     "summary": "Read Author",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; CommunityReadsTest, WorkPostTest, ProfileViewModelTest, PublicApiContractTest"
   },
   {
     "id": "readAuthorFavorites",
     "kind": "api",
     "source": "GET /v1/community/authors/{authorId}/favorites",
     "summary": "Read Author Favorites",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; ProfileViewModelTest, PublicApiContractTest"
   },
   {
     "id": "readFollowers",
     "kind": "api",
     "source": "GET /v1/community/authors/{authorId}/followers",
     "summary": "Read Followers",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; ProfileScreenTest, PublicApiContractTest"
   },
   {
     "id": "readFollowing",
     "kind": "api",
     "source": "GET /v1/community/authors/{authorId}/following",
     "summary": "Read Following",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; ProfileScreenTest, PublicApiContractTest"
   },
   {
     "id": "readAuthorLikes",
     "kind": "api",
     "source": "GET /v1/community/authors/{authorId}/likes",
     "summary": "Read Author Likes",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; ProfileViewModelTest, PublicApiContractTest"
   },
   {
     "id": "readAuthorWorks",
     "kind": "api",
     "source": "GET /v1/community/authors/{authorId}/works",
     "summary": "Read Author Works",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; ProfileViewModelTest, ProfilePagingTest, PublicApiContractTest"
   },
   {
     "id": "readContentCard",
@@ -380,8 +387,9 @@
     "kind": "api",
     "source": "GET /v1/community/content/{type}/{id}/state",
     "summary": "Read Own Content State",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; ContentActionsTest, ContentActionsScreenTest, PublicApiContractTest"
   },
   {
     "id": "readContentTimelineEntry",
@@ -652,8 +660,11 @@
     "kind": "api",
     "source": "GET /v1/community/media/{mediaId}/{rendition}",
     "summary": "Read Profile Media Rendition",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; MediaSourcesTest, PublicApiOperationsTest, PublicApiContractTest",
+    "decision": "D25",
+    "reason": "Same-origin relay sources are fetched from the published operation on the Backend origin."
   },
   {
     "id": "lookupMentionPeople",
@@ -1167,8 +1178,9 @@
     "kind": "api",
     "source": "GET /v1/community/works/{workId}",
     "summary": "Read Existing Work",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; WorkDetailViewModelTest, PostReadsTest, PublicApiContractTest"
   },
   {
     "id": "getCurrentUser",
@@ -1283,8 +1295,9 @@
     "kind": "behavior",
     "source": "#447",
     "summary": "Show the author header on feed posts and open the author's profile from it.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; WorkPostTest"
   },
   {
     "id": "behavior-feed-colophons",
@@ -1307,16 +1320,18 @@
     "kind": "behavior",
     "source": "#447",
     "summary": "Share a Catalog record or a work from its post or Detail actions.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; ContentActionsScreenTest, ShareLinksTest"
   },
   {
     "id": "behavior-work-detail-reading",
     "kind": "behavior",
     "source": "#447",
     "summary": "Open a published work's Detail from a feed card and read its media, text and authorship.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; WorkDetailScreenTest, WorkDetailViewModelTest, WorkPostTest"
   },
   {
     "id": "behavior-discover-scoped-feed",
@@ -1560,8 +1575,9 @@
     "kind": "behavior",
     "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
     "summary": "Preserve closed-beta access, signed-out browse access and truthful locked actions.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; ProductAccessScreenTest, ProductAccessReadsTest, ProductAccessWatchTest"
   },
   {
     "id": "behavior-supported-sign-in",
@@ -1696,8 +1712,9 @@
     "kind": "behavior",
     "source": "docs/community/profile-hero-layout-v1.md#behavior-matrix",
     "summary": "Show public author profile, authored works, favorites, likes and relationship lists subject to visibility.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; ProfileScreenTest, ProfileViewModelTest, ProfileLayerTest, UserPageScreenTest"
   },
   {
     "id": "behavior-profile-edit",
@@ -1728,8 +1745,9 @@
     "kind": "behavior",
     "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
     "summary": "Support favorites in signed-out and signed-in states and the existing guest-to-account merge behavior.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "#460; ContentActionsTest, DeviceLibraryTest, UserPageViewModelTest"
   },
   {
     "id": "behavior-likes",
