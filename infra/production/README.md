@@ -1072,7 +1072,8 @@ them.
    restricted to the intended principals, that the signing principal has no
    permissions on original objects, and that the Admin's existing Catalog rights
    are preserved. Record the policy digests and read-back results privately.
-   With separate switch approval, continue with the Production canary in step 6.
+   With separate switch approval, continue with steps 4 and 5, then the
+   Production canary in step 6.
 
    The historical compatibility suite
    (`apps/admin/scripts/catalog-ingest-probes.ts`) is for separately authorized
@@ -1202,7 +1203,26 @@ batches by Codex, with its identity); an `INGEST_ACTOR_MISMATCH` count means the
 wrong credential. Then list `catalog-ingest/v1/` and delete what is left by
 hand. After the staging prefix is empty, restore both CAM policies from their
 captured baselines. Where the compatibility rollout added an L1 lifecycle rule,
-restore its captured baseline at the same point.
+or a prefix age rule was added for L2, restore the bucket's captured lifecycle
+baseline at the same point.
+
+Then retire the dedicated signer, in this order, so that no step leaves a
+credential that can still write staging:
+
+1. Set `CMS_CATALOG_INGEST=off` in `/etc/yoyi/admin.env` and in its staged copy
+   (`env set`, both files), and restart the Admin on the same root; `verify`
+   must pass. The switch must be off before the previous (pre-#463) Admin is
+   redeployed, because that Admin signs with the data identity and the data
+   identity can no longer write staging.
+2. Disable, then delete, the signer sub-user's access key in CAM, and read the
+   sub-user back: no active key. Delete the sub-user too when the split design
+   itself is being withdrawn.
+3. Remove `CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID` and
+   `CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY` from both env copies, restart
+   the Admin on the same root again and run `verify`. A later `close-out` drops
+   the earlier env versions that still hold the secret.
+4. Delete any private copy of the signer credential kept outside the host, or
+   move it to the Owner's password manager.
 
 ## Persistent runtime data and operational archives
 
