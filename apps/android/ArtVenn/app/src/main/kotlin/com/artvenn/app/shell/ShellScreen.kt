@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
+import com.artvenn.app.actions.ContentNoticeHost
 import com.artvenn.designsystem.ArtVennBottomBar
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennDestination
@@ -110,6 +111,8 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
             )
         }
         LayerHost(state.layers, onAction)
+        // The content actions' toast and 撤销取消收藏, over the shell and every layer.
+        ContentNoticeHost(Modifier.align(Alignment.BottomCenter))
     }
 }
 

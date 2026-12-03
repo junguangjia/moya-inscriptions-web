@@ -108,6 +108,20 @@
     <string name="post_day">%1$d月%2$d日</string>
     <string name="post_date">%1$d年%2$d月%3$d日</string>
 
+    <!-- Content actions (N09, N10, N13; r6 rulings 2, 4, 5): the group, 分享 and 收藏 of
+         apps/web/features/quick-actions/feed-post-actions.tsx (the post row) and
+         apps/web/features/authors/content-actions.tsx (the Detail row); no 喜欢, no 评论. The guest
+         favorite toasts and 撤销取消收藏 of apps/web/features/authors/author-context.tsx; the refused
+         device write of apps/web/features/authors/local-library.ts. -->
+    <string name="content_actions_label">内容操作</string>
+    <string name="content_action_share">分享</string>
+    <string name="content_action_favorite">收藏</string>
+    <string name="favorite_saved">已收藏在本机；登录后可合并到账户</string>
+    <string name="favorite_removed">已取消本机收藏</string>
+    <string name="favorite_restored">已恢复收藏</string>
+    <string name="favorite_undo">撤销取消收藏</string>
+    <string name="favorite_failed">本机存储未完成，请重试</string>
+
     <!-- Work post author header and body (A2a N01, N08). apps/web/features/authors/feed-post-author.tsx
          (the author button's aria-label `查看 ${name} 的主页`, or 查看作者 without a name);
          apps/web/features/authors/user-identity.tsx (the studio plaque's aria-label `斋号：${value}`);

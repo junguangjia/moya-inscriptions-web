@@ -38,10 +38,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.max
 import com.artvenn.app.R
+import com.artvenn.app.actions.DetailContentActions
+import com.artvenn.app.actions.hasDetailActions
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.CatalogDetailPresentation
 import com.artvenn.reading.DetailCitation
 import com.artvenn.reading.DetailSectionKey
+import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReadingChunks
 
 // The Hero composition of 正常模式 (the Web's phone composition without comments, M23):
@@ -83,6 +88,8 @@ internal fun HeroDetail(detail: CatalogDetailPresentation, viewerMediaId: String
     val chunks = remember(detail.sections) { detail.sections.map { it.key to ReadingChunks.split(it.text) } }
     val titles = detail.sections.associate { it.key to sectionTitle(it.key) }
     val sourcesTitle = stringResource(R.string.detail_sources)
+    val target = remember(detail.id) { ContentTarget(ContentTargetType.CATALOG, detail.id) }
+    val actions = hasDetailActions(target)
     LazyColumn(
         state = rememberLazyListState(),
         contentPadding = PaddingValues(bottom = ContentBottom),
@@ -93,6 +100,12 @@ internal fun HeroDetail(detail: CatalogDetailPresentation, viewerMediaId: String
         }
         item(key = "identity", contentType = "identity") {
             IdentityCard(detail, Modifier.padding(start = ContentInline, top = HeroGap, end = ContentInline))
+        }
+        // The actions slot after the identity (N13): 收藏 and 分享 with the favorite total.
+        if (actions) {
+            item(key = "actions", contentType = "actions") {
+                DetailContentActions(target, detail.title, FeedLayout.DOUBLE, Modifier.padding(start = ContentInline, top = HeroGap, end = ContentInline))
+            }
         }
         if (detail.hasReadingFlow) {
             chunks.forEachIndexed { index, (key, parts) ->

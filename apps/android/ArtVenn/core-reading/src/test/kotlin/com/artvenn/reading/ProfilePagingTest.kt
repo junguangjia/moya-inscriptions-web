@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 
 /**
  * Device lists resolved into cards, ported from every case of
- * apps/web/features/authors/local-content-list.test.ts; profile list paging from the load and
+ * apps/web/features/authors/local-content-list.test.ts, and the frugal device pages (D22); profile list paging from the load and
  * error rules of profile-list.tsx and its test "clears cached $tab after a deferred 403 and
  * recovers on retry" (×4), and people paging from people-list.test.tsx "clears loaded
  * identities when a fresh read denies privacy" and "retains prior public rows on transient
@@ -111,26 +111,98 @@ class ProfilePagingTest {
         assertEquals(emptyList(), DeviceContentList.resolve(targets, reader, stillCurrent = { asked++ == 0 }))
     }
 
-    // profile-list: device lists resolve every identity, then slice pages of 12.
+    // D22 (server frugality; the Web resolves the whole list): each page reads only what it shows.
     @Test
-    fun pagesADeviceListTwelveAtATime() = runTest {
-        var reads = 0
+    fun pagesADeviceListReadingOnlyWhatEachPageShows() = runTest {
+        val reads = mutableListOf<String>()
         var current = targets
-        val pages = DeviceCardPages({ current }) { target ->
-            reads++
+        var storeReads = 0
+        val pages = DeviceCardPages({ storeReads++; current }) { target ->
+            reads += target.id
             card(target)
         }
         val first = pages.page(1, ProfilePageSizes.CONTENT)
         assertEquals((0 until 12).map { "catalog-$it" }, first.items.map { it.target.id })
-        assertEquals(14L, first.total)
-        assertEquals(14, reads)
-        assertEquals(listOf("catalog-12", "catalog-13"), pages.page(2, 12).items.map { it.target.id })
-        assertEquals(emptyList(), pages.page(3, 12).items)
-        assertEquals(14, reads)
-        // Reloading page 1 resolves again (a removed favorite leaves the list).
+        assertEquals((0 until 12).map { "catalog-$it" }, reads)
+        // Unread entries remain: the total says more pages exist.
+        assertEquals(13L, first.total)
+        val second = pages.page(2, 12)
+        assertEquals(listOf("catalog-12", "catalog-13"), second.items.map { it.target.id })
+        assertEquals(14L, second.total)
+        assertEquals(14, reads.size)
+        assertEquals(1, storeReads)
+        // Reloading page 1 reads the stored list again (a removed favorite leaves the list).
         current = targets.drop(1)
-        assertEquals(13L, pages.page(1, 12).total)
-        assertEquals(27, reads)
+        val reloaded = pages.page(1, 12)
+        assertEquals((1 until 13).map { "catalog-$it" }, reloaded.items.map { it.target.id })
+        assertEquals(2, storeReads)
+        assertEquals(26, reads.size)
+        assertEquals(13L, pages.page(2, 12).total)
+    }
+
+    @Test
+    fun aPageReadsOnUntilTwelveCardsSkippingA404AndKeepsTheNextPosition() = runTest {
+        val reads = mutableListOf<String>()
+        var active = 0
+        var maximum = 0
+        val missing = setOf("catalog-1", "catalog-5", "catalog-12")
+        val reader = ContentCardReader { target ->
+            reads += target.id
+            active++
+            maximum = maxOf(active, maximum)
+            yield()
+            active--
+            if (target.id in missing) throw ReadingRequestException(404)
+            card(target)
+        }
+        val list = (0 until 30).map { ContentTarget(ContentTargetType.CATALOG, "catalog-$it") }
+        val pages = DeviceCardPages({ list }, reader)
+        val first = pages.page(1, 12)
+        // Twelve reads, two of them 404: two more, then one more for the 404 among those.
+        assertEquals((0 until 15).map { "catalog-$it" }, reads)
+        assertEquals((0 until 15).map { "catalog-$it" }.filter { it !in missing }, first.items.map { it.target.id })
+        assertEquals(12, maximum)
+        val second = pages.page(2, 12)
+        assertEquals((15 until 27).map { "catalog-$it" }, second.items.map { it.target.id })
+        assertEquals(27, reads.size)
+        val third = pages.page(3, 12)
+        assertEquals((27 until 30).map { "catalog-$it" }, third.items.map { it.target.id })
+        assertEquals(27L, third.total)
+        assertEquals(30, reads.size)
+    }
+
+    @Test
+    fun aFailedPageFailsWholeAndIsReadAgainFromWhereItStarted() = runTest {
+        val reads = mutableListOf<String>()
+        var failing: String? = "catalog-13"
+        val reader = ContentCardReader { target ->
+            reads += target.id
+            if (target.id == failing) throw ReadingRequestException(503)
+            card(target)
+        }
+        val pages = DeviceCardPages({ targets }, reader)
+        pages.page(1, 12)
+        val error = assertFailsWith<ReadingRequestException> { pages.page(2, 12) }
+        assertEquals(503, error.status)
+        failing = null
+        reads.clear()
+        // 重试 repeats page 2 from its start: nothing of page 1 is read again.
+        assertEquals(listOf("catalog-12", "catalog-13"), pages.page(2, 12).items.map { it.target.id })
+        assertEquals(listOf("catalog-12", "catalog-13"), reads)
+    }
+
+    @Test
+    fun aListThatEndsExactlyOnAPageHasNoFurtherPage() = runTest {
+        val list = targets.take(12)
+        val unfamiliar = ContentTarget(ContentTargetType.CATALOG, "catalog-11")
+        val pages = DeviceCardPages({ list }) { target ->
+            if (target == unfamiliar) card(target).copy(target = ContentTarget(ContentTargetType.UNKNOWN, target.id)) else card(target)
+        }
+        val first = pages.page(1, 12)
+        // The unfamiliar card is left out (D24); the list ended, so the total is exact.
+        assertEquals(11, first.items.size)
+        assertEquals(11L, first.total)
+        assertEquals(ProfilePage(emptyList<ContentCard>(), 0L), DeviceCardPages({ emptyList() }) { card(it) }.page(1, 12))
     }
 
     /** A source answering pages from [answers] in order and recording each request. */

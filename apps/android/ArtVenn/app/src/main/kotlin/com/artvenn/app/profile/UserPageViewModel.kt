@@ -10,7 +10,6 @@ import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ProfileListPaging
 import com.artvenn.reading.ProfileListState
 import com.artvenn.reading.ProfilePageSizes
-import com.artvenn.reading.ProfilePageSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,13 +28,13 @@ internal interface UserPageIntents {
 }
 
 /**
- * The 用户 guest page (N11): 收藏 lists the device favorites and 历史 the device history, each
- * resolved into cards through `readContentCard` 12 at a time (a 404 entry is skipped, any other
- * failure fails the list with 重试) and shown 12 per page; 作品 and 喜欢 read nothing and are empty
- * (profile-list.tsx resolves an empty local list for them). A device list loads again (pages 1
- * through the last loaded, from the stored list as it is now) each time its tab becomes active, as
- * the Web reloads on every activation. Nothing retries by itself. [scope] replaces
- * `viewModelScope` in tests.
+ * The 用户 guest page (N11): 收藏 lists the device favorites and 历史 the device history, 12 per
+ * page, each page resolving through `readContentCard` only the entries it shows (D22: at most 12
+ * reads in flight, a 404 entry is skipped, any other failure fails the page with 重试; the Web
+ * resolves the whole list); 作品 and 喜欢 read nothing and are empty (profile-list.tsx resolves an
+ * empty local list for them). A device list loads again (pages 1 through the last loaded, from the
+ * stored list as it is now) each time its tab becomes active, as the Web reloads on every
+ * activation. Nothing retries by itself. [scope] replaces `viewModelScope` in tests.
  */
 internal class UserPageViewModel(
     private val sources: UserPageSources,
@@ -70,18 +69,11 @@ internal class UserPageViewModel(
     }
 
     /**
-     * A device list as a profile list: its first page reads the stored targets afresh and resolves
-     * them all (later pages slice that result), so a removed favorite or a withdrawn record leaves.
+     * A device list as a profile list: its first page reads the stored targets afresh, and each
+     * page resolves only what it shows, so a removed favorite or a withdrawn record leaves.
      */
-    private fun deviceList(read: suspend () -> List<ContentTarget>): ProfileListPaging<ContentCard> {
-        var targets: List<ContentTarget> = emptyList()
-        val pages = DeviceCardPages({ targets }, sources.cards)
-        val source = ProfilePageSource { page, pageSize ->
-            if (page <= 1L) targets = read()
-            pages.page(page, pageSize)
-        }
-        return ProfileListPaging(work, ProfilePageSizes.CONTENT, source, ::cardKey)
-    }
+    private fun deviceList(read: suspend () -> List<ContentTarget>): ProfileListPaging<ContentCard> =
+        ProfileListPaging(work, ProfilePageSizes.CONTENT, DeviceCardPages(read, sources.cards), ::cardKey)
 
     companion object {
         /** 作品 and 喜欢 of a guest: loaded and empty (暂无可显示的内容), with no request. */

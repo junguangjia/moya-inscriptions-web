@@ -27,9 +27,9 @@ import org.junit.Test
 
 /**
  * The 用户 guest page's device lists (N11, N12) through its ViewModel on fake sources, against
- * apps/web/features/authors/profile-list.tsx (local lists resolve every identity, then pages of 12;
- * 作品 and 喜欢 of a guest are empty) and local-content-list.ts (batches of 12 `readContentCard`
- * reads, a 404 skipped, any other failure fails the whole list).
+ * apps/web/features/authors/profile-list.tsx (pages of 12; 作品 and 喜欢 of a guest are empty) and
+ * local-content-list.ts (at most 12 `readContentCard` reads in flight, a 404 skipped, any other
+ * failure fails the list), with each page resolving only what it shows (D22).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class UserPageViewModelTest {
@@ -95,7 +95,7 @@ class UserPageViewModelTest {
     }
 
     @Test
-    fun favoritesResolveTwelveAtATimeInOrderAndSkipA404() = runTest {
+    fun favoritesResolveOnlyWhatEachPageShowsInOrderAndSkipA404() = runTest {
         val sources = FakeUserPageSources().apply {
             favoriteTargets = (1..30).map(::target)
             missing += target(2).id
@@ -110,22 +110,24 @@ class UserPageViewModelTest {
         sources.gate!!.complete(Unit)
         advanceUntilIdle()
         assertEquals(12, sources.peak)
-        assertEquals(30, sources.reads.size)
+        // D22: page 1 reads only until it holds twelve cards (one more for the skipped 404), not the whole list.
+        assertEquals((1..13).map { target(it).id }, sources.reads)
         val state = model.favorites.state.value
-        // Page 1 shows twelve of the 29 resolved cards; the 404 entry is skipped.
         assertEquals(ids((1..13).filter { it != 2 }.map { cardFor(target(it)) }), ids(state.items))
-        assertEquals(29L, state.total)
         assertTrue(state.canLoadMore)
 
         model.loadMore(UserTab.FAVORITES)
         advanceUntilIdle()
-        // Later pages slice the resolved list: no new reads.
-        assertEquals(30, sources.reads.size)
+        // The next page continues from the next unread entry.
+        assertEquals((1..25).map { target(it).id }, sources.reads)
         assertEquals(24, model.favorites.state.value.items.size)
         model.loadMore(UserTab.FAVORITES)
         advanceUntilIdle()
+        assertEquals(30, sources.reads.size)
         assertEquals(29, model.favorites.state.value.items.size)
+        assertEquals(29L, model.favorites.state.value.total)
         assertTrue(!model.favorites.state.value.hasMore)
+        assertEquals(listOf("favorites"), sources.storeReads)
     }
 
     @Test

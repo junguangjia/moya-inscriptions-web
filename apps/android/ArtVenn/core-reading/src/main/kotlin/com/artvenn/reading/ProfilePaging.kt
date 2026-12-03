@@ -199,26 +199,89 @@ public object DeviceContentList {
         return items
     }
 
+    /**
+     * One page of a device list read frugally (D22, the backend cost boundary; the Web resolves
+     * the whole list): read [targets] in order from [from] until [count] cards are collected or
+     * the list ends. Each round reads only as many entries as cards are still missing (so at most
+     * [BATCH_SIZE] reads are in flight), in parallel; a 404 skips its entry, any other failure
+     * fails the page (it is rethrown) and nothing is consumed. Cards of an unfamiliar target type
+     * are left out (D24). The result keeps the next unread position.
+     */
+    public suspend fun resolvePage(
+        targets: List<ContentTarget>,
+        from: Int,
+        count: Int,
+        reader: ContentCardReader,
+    ): DeviceListPage {
+        require(count in 1..BATCH_SIZE)
+        val items = ArrayList<ContentCard>()
+        var next = from.coerceIn(0, targets.size)
+        while (items.size < count && next < targets.size) {
+            val batch = targets.subList(next, minOf(targets.size, next + count - items.size))
+            val cards = coroutineScope {
+                batch.map { target ->
+                    async {
+                        try {
+                            reader.card(target)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            if (error.readingFailure() == ReadingFailure.NOT_FOUND) null else throw error
+                        }
+                    }
+                }.awaitAll()
+            }
+            next += batch.size
+            for (card in cards) {
+                if (card == null || card.target.type == ContentTargetType.UNKNOWN) continue
+                items += card
+            }
+        }
+        return DeviceListPage(items, next, ended = next >= targets.size)
+    }
+
     private fun fold(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFKC).lowercase()
 }
 
+/** A page of a device list: its cards, the next unread entry, and whether the list ended there. */
+public data class DeviceListPage(
+    public val items: List<ContentCard>,
+    public val next: Int,
+    public val ended: Boolean,
+)
+
 /**
- * A device list (收藏 or 历史 on the 用户 page) as a [ProfilePageSource]: page 1 resolves every
- * target of [targets] into cards and later pages slice that result, 12 per page, as the Web
- * slices its resolved list. Reloading page 1 resolves again, so a removed favorite or a
- * withdrawn record leaves the list.
+ * A device list (收藏 or 历史 on the 用户 page) as a [ProfilePageSource], read frugally (D22):
+ * page 1 reads the stored targets afresh through [targets] and each page resolves only the
+ * entries it shows ([DeviceContentList.resolvePage]), keeping the next unread position for the
+ * following page, so activating a tab reads about 12 cards instead of the whole list. A page
+ * asked again (重试, or a reload of pages 1 through n) starts where it started before. While
+ * unread entries remain the reported total is one more than the cards collected (more pages
+ * exist); once the list ends it is exact. Reloading page 1 reads the stored list again, so a
+ * removed favorite or a withdrawn record leaves the list.
  */
 public class DeviceCardPages(
-    private val targets: () -> List<ContentTarget>,
+    private val targets: suspend () -> List<ContentTarget>,
     private val reader: ContentCardReader,
 ) : ProfilePageSource<ContentCard> {
+    /** Where a page starts: the entry to read first and the cards on the pages before it. */
+    private data class Start(val entry: Int, val cardsBefore: Long)
+
     @Volatile
-    private var resolved: List<ContentCard>? = null
+    private var snapshot: List<ContentTarget> = emptyList()
+
+    @Volatile
+    private var starts: Map<Long, Start> = emptyMap()
 
     override suspend fun page(page: Long, pageSize: Int): ProfilePage<ContentCard> {
-        val cards = resolved.takeIf { page > 1 } ?: DeviceContentList.resolve(targets(), reader).also { resolved = it }
-        val from = ((page - 1) * pageSize).coerceIn(0, cards.size.toLong()).toInt()
-        val to = (page * pageSize).coerceIn(0, cards.size.toLong()).toInt()
-        return ProfilePage(cards.subList(from, to), cards.size.toLong())
+        if (page <= 1L) {
+            snapshot = targets()
+            starts = mapOf(1L to Start(0, 0))
+        }
+        val start = starts[page] ?: return ProfilePage(emptyList(), starts.values.maxOfOrNull { it.cardsBefore } ?: 0)
+        val result = DeviceContentList.resolvePage(snapshot, start.entry, pageSize, reader)
+        val collected = start.cardsBefore + result.items.size
+        starts = starts + (page + 1 to Start(result.next, collected))
+        return ProfilePage(result.items, if (result.ended) collected else collected + 1)
     }
 }

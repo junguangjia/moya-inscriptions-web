@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
+import com.artvenn.app.actions.PostActionRow
 import com.artvenn.app.authors.PostAuthorHeader
 import com.artvenn.app.data.LocalPostReads
 import com.artvenn.app.data.PostBodyRead
@@ -81,8 +81,9 @@ import java.time.ZoneId
 // feed-post-stage.tsx, feed-post-dots.tsx and feed-post-body.tsx with the styles of
 // apps/web/features/home/home-screen.module.css (1 px = 1 dp). A work post has the author header
 // and its title and body open the work's Detail; the body shows the work's full text once read.
-// Still absent (A1 ruling 1, A2a rulings 2 and 3): the follow button, the actions but the trailing
-// one, colophons and the seal, the double-tap like and the long press.
+// The action row has 分享 and 收藏 (N09, N10) before the trailing action. Still absent (A1 ruling 1,
+// A2a rulings 2 and 3): the follow button, 喜欢 and 评论, colophons and the seal, the double-tap like
+// and the long press.
 
 // .actions min 44 x 44 px buttons (48 dp touch targets here), glyph 24 px, stroke 1.75.
 private val ActionTarget = 48.dp
@@ -132,26 +133,30 @@ internal fun DiscoverPost(
         if (FeedPostParts.hasBody(card)) {
             WorkPostBody(card.target.id, CardText.excerpt(card), expanded, onOverflow = { overflow = it }, onOpen = onOpenContent)
         }
-        // A work without body text ends in 查看详情, which opens its Detail (N08).
-        when (FeedPostParts.trailing(card, overflow)) {
-            PostTrailing.EXPAND -> TrailingRow {
-                val rotation by animateFloatAsState(
-                    targetValue = if (expanded) 180f else 0f,
-                    animationSpec = ArtVennMotion.spec(MotionDuration.FAST, MotionEasing.STANDARD, ArtVennDesign.reducedMotion),
-                    label = "expand",
-                )
-                TrailingButton(
-                    glyph = ArtVennIcons.PostExpand,
-                    label = stringResource(if (expanded) R.string.post_collapse else R.string.post_expand),
-                    rotation = rotation,
-                    onClick = { expanded = !expanded },
-                )
+        // The action row (N09, N10): 分享 and 收藏, then the trailing action; a work without body
+        // text ends in 查看详情, which opens its Detail (N08).
+        val trailing: (@Composable () -> Unit)? = when (FeedPostParts.trailing(card, overflow)) {
+            PostTrailing.EXPAND -> {
+                {
+                    val rotation by animateFloatAsState(
+                        targetValue = if (expanded) 180f else 0f,
+                        animationSpec = ArtVennMotion.spec(MotionDuration.FAST, MotionEasing.STANDARD, ArtVennDesign.reducedMotion),
+                        label = "expand",
+                    )
+                    TrailingButton(
+                        glyph = ArtVennIcons.PostExpand,
+                        label = stringResource(if (expanded) R.string.post_collapse else R.string.post_expand),
+                        rotation = rotation,
+                        onClick = { expanded = !expanded },
+                    )
+                }
             }
-            PostTrailing.DETAIL -> TrailingRow {
-                TrailingButton(ArtVennIcons.PostDetail, stringResource(R.string.post_detail), 0f, onOpenContent)
+            PostTrailing.DETAIL -> {
+                { TrailingButton(ArtVennIcons.PostDetail, stringResource(R.string.post_detail), 0f, onOpenContent) }
             }
-            PostTrailing.NONE -> Unit
+            PostTrailing.NONE -> null
         }
+        PostActionRow(card.target, label, trailing)
         PostDay(card.firstPublishedAt)
     }
 }
@@ -322,18 +327,6 @@ private fun PostBodyText(text: String, expanded: Boolean, onOverflow: (Boolean) 
             .padding(start = ArtVennDesign.spacing.getValue(4), top = ArtVennDesign.spacing.getValue(2), end = ArtVennDesign.spacing.getValue(4))
             .then(if (opening != null) Modifier.clearAndSetSemantics { this.text = AnnotatedString(opening) } else Modifier),
     )
-}
-
-/** The action row (.actions, padding 0 4 px) with only the trailing action at its end. */
-@Composable
-private fun TrailingRow(content: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ArtVennDesign.spacing.getValue(2)),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Spacer(Modifier.weight(1f))
-        content()
-    }
 }
 
 @Composable

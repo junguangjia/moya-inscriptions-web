@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.catalog.LocalListSources
+import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.LocalPostReads
 import com.artvenn.app.data.LocalProfileSources
 import com.artvenn.app.data.LocalUserPageSources
@@ -122,6 +123,7 @@ class MainActivity : ComponentActivity() {
                     LocalSearchSources provides graph.catalogSearchHandle,
                     LocalSettingsSources provides graph.settingsSourcesHandle,
                     LocalUserPageSources provides graph.userPageSourcesHandle,
+                    LocalContentActions provides graph.contentActionsHandle,
                 ) {
                     ShellRoute(shell)
                 }

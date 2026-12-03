@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
+import com.artvenn.app.actions.DetailContentActions
 import com.artvenn.app.authors.PostAvatar
 import com.artvenn.app.authors.StudioPlaque
 import com.artvenn.app.data.LocalPostReads
@@ -48,7 +49,10 @@ import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.media.PostImageStage
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
 import com.artvenn.model.WorkAuthorshipKind
+import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.PostImage
 import com.artvenn.reading.WorkAuthorshipPresentation
 import com.artvenn.reading.WorkDetailPresentation
@@ -64,8 +68,9 @@ import kotlinx.coroutines.launch
 // images), the actions slot (.calligraphyActions, padding-inline --yoyi-space-5), the 详情与评论
 // navigation without 评论, then the strip: title, body, publication and 作品性质. 正常模式 (Hero):
 // the Carousel (only with images), the identity card (title, .workBody, .publication), the author
-// row, then the 作品性质 card. A text-only Hero is one centred column of at most 820 px. Absent here:
-// 评论, 收录于 (A5), 作品管理 and the content actions (slice 8), Live playback (A4).
+// row, then the 作品性质 card. A text-only Hero is one centred column of at most 820 px. The actions
+// slot ends with the guest's content actions while the work is available (N13). Absent here: 评论,
+// 收录于 (A5), 作品管理, 喜欢 and 更多操作, Live playback (A4).
 private val ReadingWidth = 760.dp
 private val TextOnlyWidth = 820.dp
 private val ContentInline = 16.dp
@@ -139,7 +144,7 @@ internal fun CalligraphyWorkDetail(
                 }
             }
             item(key = "actions", contentType = "actions") {
-                WorkActions(detail, onOpenProfile, Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(5)))
+                WorkActions(detail, label, FeedLayout.SINGLE, onOpenProfile, Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(5)))
             }
             stickyHeader(key = "navigation", contentType = "navigation") {
                 ReadingNavigation(
@@ -191,7 +196,7 @@ internal fun HeroWorkDetail(
                 WorkIdentityCard(detail, Modifier.padding(start = ContentInline, top = if (textOnly) 0.dp else HeroGap, end = ContentInline))
             }
             item(key = "actions", contentType = "actions") {
-                WorkActions(detail, onOpenProfile, Modifier.padding(start = ContentInline, top = HeroGap, end = ContentInline))
+                WorkActions(detail, label, FeedLayout.DOUBLE, onOpenProfile, Modifier.padding(start = ContentInline, top = HeroGap, end = ContentInline))
             }
             detail.authorship?.let { authorship ->
                 item(key = "authorship", contentType = "authorship") {
@@ -310,11 +315,18 @@ private fun AuthorshipCard(authorship: WorkAuthorshipPresentation, modifier: Mod
 }
 
 /**
- * The guest's actions slot (`DetailActions`, .workAuthorRow): the author row, then the notice
- * 此作品当前不可公开访问。 when the work is not available.
+ * The guest's actions slot (`DetailActions`): the author row with the notice 此作品当前不可公开访问。
+ * when the work is not available (.workAuthorRow), then the content actions of [layout] (收藏 and
+ * 分享, N13) while it is available (`interactive`), labelled [label] for the share sheet.
  */
 @Composable
-private fun WorkActions(detail: WorkDetailPresentation, onOpenProfile: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun WorkActions(
+    detail: WorkDetailPresentation,
+    label: String,
+    layout: FeedLayout,
+    onOpenProfile: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2))) {
         WorkAuthorRow(detail.authorId, detail.authorName, detail.authorStudioName, onOpenProfile = { onOpenProfile(detail.authorId) })
         if (!detail.available) {
@@ -323,6 +335,9 @@ private fun WorkActions(detail: WorkDetailPresentation, onOpenProfile: (String) 
                 color = ArtVennDesign.colors.getValue("text-secondary"),
                 style = ArtVennDesign.type("metadata"),
             )
+        } else {
+            val target = remember(detail.id) { ContentTarget(ContentTargetType.WORK, detail.id) }
+            DetailContentActions(target, label, layout)
         }
     }
 }

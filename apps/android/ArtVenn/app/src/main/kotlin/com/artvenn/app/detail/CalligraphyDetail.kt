@@ -38,12 +38,17 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.artvenn.app.R
+import com.artvenn.app.actions.DetailContentActions
+import com.artvenn.app.actions.hasDetailActions
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.MediaFallback
 import com.artvenn.app.media.PostImageStage
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.CatalogDetailPresentation
+import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.PostImage
 import kotlinx.coroutines.launch
 
@@ -54,7 +59,9 @@ import kotlinx.coroutines.launch
 // The 详情与评论 navigation is sticky under the header: two equal columns, min-height 48 px,
 // padding 0 12 px, weight 650, text-secondary, the pressed button text-primary with a 3 px seal-red
 // bar at 28 % insets, page background, 1 px border-subtle rule. A1 ruling 1: there are no colophons,
-// so the 评论 button is absent (its column stays empty) and 详情 keeps its place on the right.
+// so the 评论 button is absent (its column stays empty) and 详情 keeps its place on the right. The
+// actions slot (.calligraphyActions, padding-inline --yoyi-space-5) between the media and the
+// navigation holds the guest's content actions (N13); the 帖子 section is A5.
 private val ReadingWidth = 760.dp
 private val ContentBottom = 52.dp
 private val NavigationMinHeight = 48.dp
@@ -66,8 +73,6 @@ private const val MISSING_RATIO = 4f / 3f
 
 const val CALLIGRAPHY_DETAIL_TAG: String = "detail-calligraphy"
 
-// The navigation's index in the list (after the media).
-private const val NAVIGATION_ITEM = 1
 
 @Composable
 internal fun CalligraphyDetail(detail: CatalogDetailPresentation, viewerMediaId: String?, onOpenViewer: (String) -> Unit) {
@@ -76,6 +81,10 @@ internal fun CalligraphyDetail(detail: CatalogDetailPresentation, viewerMediaId:
     val scope = rememberCoroutineScope()
     val reducedMotion = ArtVennDesign.reducedMotion
     val pager = stagePager(detail.media.map { it.id }, viewerMediaId)
+    val target = remember(detail.id) { ContentTarget(ContentTargetType.CATALOG, detail.id) }
+    val actions = hasDetailActions(target)
+    // The navigation's index in the list: after the media and, when present, the actions slot.
+    val navigationItem = if (actions) 2 else 1
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             state = list,
@@ -86,6 +95,11 @@ internal fun CalligraphyDetail(detail: CatalogDetailPresentation, viewerMediaId:
             item(key = "media", contentType = "media") {
                 CalligraphyMedia(detail, pager, onOpenViewer)
             }
+            if (actions) {
+                item(key = "actions", contentType = "actions") {
+                    DetailContentActions(target, detail.title, FeedLayout.SINGLE, Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(5)))
+                }
+            }
             stickyHeader(key = "navigation", contentType = "navigation") {
                 ReadingNavigation(
                     onInformation = {
@@ -93,7 +107,7 @@ internal fun CalligraphyDetail(detail: CatalogDetailPresentation, viewerMediaId:
                         // revealed just under the header.
                         scope.launch {
                             if (reducedMotion) strip.scrollToItem(0) else strip.animateScrollToItem(0)
-                            if (reducedMotion) list.scrollToItem(NAVIGATION_ITEM) else list.animateScrollToItem(NAVIGATION_ITEM)
+                            if (reducedMotion) list.scrollToItem(navigationItem) else list.animateScrollToItem(navigationItem)
                         }
                     },
                 )
