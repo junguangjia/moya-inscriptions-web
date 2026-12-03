@@ -27,6 +27,8 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artvenn.app.R
 import com.artvenn.app.detail.DetailLayer
+import com.artvenn.app.detail.WorkDetailLayer
+import com.artvenn.app.profile.ProfileLayer
 import com.artvenn.app.detail.detailViewerResolution
 import com.artvenn.app.discover.feedViewerResolution
 import com.artvenn.app.search.SearchLayer
@@ -63,6 +65,8 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
                             ShellLayer.Search -> SearchLayer(top, shellOwner, onAction)
                             is ShellLayer.Settings -> SettingsLayer(layer, onAction)
                             is ShellLayer.Detail -> DetailLayer(layer, viewerMediaId(layers, index, layer), onAction)
+                            is ShellLayer.WorkDetail -> WorkDetailLayer(layer, onAction)
+                            is ShellLayer.Profile -> ProfileLayer(layer, onAction)
                             is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer.owner, shellOwner, stores), onAction)
                         }
                     }
@@ -128,11 +132,13 @@ internal class LayerViewModelStores : ViewModel() {
 
 @Composable
 private fun LayerSurface(layer: ShellLayer, top: Boolean, content: @Composable () -> Unit) {
-    // The Detail's pane title is the Web dialog's aria-label (catalog-detail-screen.tsx).
+    // The Detail's pane title is the Web dialog's aria-label (catalog-detail-screen.tsx, also for
+    // a work); the profile's is the author profile's region label (author-profile.tsx).
     val label = when (layer) {
         ShellLayer.Search -> stringResource(R.string.search_dialog_label)
         is ShellLayer.Settings -> stringResource(R.string.settings_title)
-        is ShellLayer.Detail -> stringResource(R.string.detail_dialog_label)
+        is ShellLayer.Detail, is ShellLayer.WorkDetail -> stringResource(R.string.detail_dialog_label)
+        is ShellLayer.Profile -> stringResource(R.string.profile_dialog_label)
         is ShellLayer.Viewer -> stringResource(R.string.viewer_label)
     }
     val exposure = if (top) {

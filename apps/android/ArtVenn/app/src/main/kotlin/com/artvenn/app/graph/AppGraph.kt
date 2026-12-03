@@ -6,13 +6,16 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import coil3.decode.Decoder
+import com.artvenn.app.data.CommunitySources
 import com.artvenn.app.data.DataStoreDiscoverProgressStore
 import com.artvenn.app.BuildConfig
 import com.artvenn.app.data.DetailSources
 import com.artvenn.app.data.DevicePreferenceStore
 import com.artvenn.app.data.DiscoverSources
 import com.artvenn.app.data.ListSources
+import com.artvenn.app.data.PostReads
 import com.artvenn.app.data.PublicApiAccess
+import com.artvenn.app.data.PublicCommunitySources
 import com.artvenn.app.data.PublicCatalogSearch
 import com.artvenn.app.data.PublicDetailSources
 import com.artvenn.app.data.PublicDiscoverSources
@@ -135,6 +138,17 @@ class AppGraph(
         )
     }
     val discoverSources: DiscoverSources by discoverSourcesHandle
+
+    /** The community reads (authors and works), created when the first of them is needed. */
+    val communitySourcesHandle: Lazy<CommunitySources> = lazy { PublicCommunitySources(publicApi, io) }
+
+    /**
+     * The author and body reads of work posts, created when a work post's header or body first
+     * asks. Its answers are applied on the main thread; the reads run on [io].
+     */
+    val postReadsHandle: Lazy<PostReads> = lazy {
+        PostReads(communitySourcesHandle.value, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+    }
 
     /** The preferences, interest options and policy links of Settings, created when Settings first opens. */
     val settingsSourcesHandle: Lazy<SettingsSources> = lazy {

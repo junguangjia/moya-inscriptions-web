@@ -123,6 +123,8 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
     val padding = panelPadding()
     val onAction by rememberUpdatedState(context.onAction)
     val openDetail: (String) -> Unit = remember { { catalogId -> onAction(ShellAction.OpenDetail(catalogId)) } }
+    val openWorkDetail: (String) -> Unit = remember { { workId -> onAction(ShellAction.OpenWorkDetail(workId)) } }
+    val openProfile: (String) -> Unit = remember { { authorId -> onAction(ShellAction.OpenProfile(authorId)) } }
     val openFeedViewer: (ContentTarget, String) -> Unit = remember {
         { target, mediaId -> onAction(ShellAction.OpenFeedViewer(target, mediaId)) }
     }
@@ -154,7 +156,7 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
             // A feed other than 发现 is composed, and so loads, only once it has been opened.
             if (feed in state.openedHomeFeeds) {
                 when (feed) {
-                    HomeFeed.DISCOVER -> DiscoverPanel(active, padding, openDetail, openFeedViewer, viewing = viewing)
+                    HomeFeed.DISCOVER -> DiscoverPanel(active, padding, openDetail, openWorkDetail, openProfile, openFeedViewer, viewing = viewing)
                     HomeFeed.TIMELINE -> InterimPanel(padding)
                     HomeFeed.INSCRIPTIONS -> InscriptionsPanel(active, padding, openDetail)
                     HomeFeed.CALLIGRAPHY -> CalligraphyPanel(active, padding, openDetail)

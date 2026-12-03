@@ -108,6 +108,21 @@
     <string name="post_day">%1$d月%2$d日</string>
     <string name="post_date">%1$d年%2$d月%3$d日</string>
 
+    <!-- Work post author header and body (A2a N01, N08). apps/web/features/authors/feed-post-author.tsx
+         (the author button's aria-label `查看 ${name} 的主页`, or 查看作者 without a name);
+         apps/web/features/authors/user-identity.tsx (the studio plaque's aria-label `斋号：${value}`);
+         apps/web/features/authors/feed-post-body.tsx (the body status lines; its opener 查看详情 and
+         重试 are the shared strings above). -->
+    <string name="post_author_open">查看 %1$s 的主页</string>
+    <string name="post_author_open_unknown">查看作者</string>
+    <string name="studio_name_label">斋号：%1$s</string>
+    <string name="post_body_loading">正文加载中…</string>
+    <string name="post_body_failed">正文暂时无法加载</string>
+
+    <!-- Author profile layer. apps/web/features/authors/author-profile.tsx (the profile region's
+         aria-label for another author, 作者主页). -->
+    <string name="profile_dialog_label">作者主页</string>
+
     <!-- The interest card. apps/web/features/authors/discover-interest-card.tsx (label, heading,
          text, 隐私政策); apps/web/features/settings/discover-recommendations.tsx (the dimension
          legends, 完成 and 跳过). -->

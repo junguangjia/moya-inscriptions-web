@@ -42,6 +42,10 @@ class ShellRestorationTest {
             rich,
             ShellState(destination = Destination.USER, layers = listOf(ShellLayer.Settings(SettingsChild.DISPLAY))),
             ShellState(layers = listOf(ShellLayer.Viewer(ViewerOwner.FeedPost(work), "media-1"))),
+            ShellState(
+                destination = Destination.USER,
+                layers = listOf(ShellLayer.WorkDetail(work.id), ShellLayer.Profile("user-" + "b".repeat(32))),
+            ),
         )) {
             assertEquals(state, ShellStateCodec.decode(ShellStateCodec.encode(state)))
         }

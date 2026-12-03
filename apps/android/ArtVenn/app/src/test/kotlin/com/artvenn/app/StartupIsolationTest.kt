@@ -94,6 +94,8 @@ class StartupIsolationTest {
         assertFalse("Detail", graph.detailSourcesHandle.isInitialized())
         assertFalse("碑刻 and 书帖", graph.listSourcesHandle.isInitialized())
         assertFalse("No image on the first screen: no image pipeline", graph.imagePipelineHandle.isInitialized())
+        assertFalse("No work post on the first screen: no author or body reads", graph.postReadsHandle.isInitialized())
+        assertFalse("Community reads", graph.communitySourcesHandle.isInitialized())
         scenario.read { activity ->
             assertTrue(ViewModelProvider(activity)[ShellViewModel::class.java].state.value.layers.isEmpty())
             // No layer store exists, so no Settings, Detail or Viewer ViewModel (or Viewer session) does.

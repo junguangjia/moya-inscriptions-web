@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.catalog.LocalListSources
+import com.artvenn.app.data.LocalPostReads
 import com.artvenn.app.detail.LocalDetailSources
 import com.artvenn.app.discover.LocalDiscoverSources
 import com.artvenn.app.graph.AppGraph
@@ -111,6 +112,7 @@ class MainActivity : ComponentActivity() {
                     LocalImagePipeline provides graph.imagePipelineHandle,
                     LocalListSources provides graph.listSourcesHandle,
                     LocalDiscoverSources provides graph.discoverSourcesHandle,
+                    LocalPostReads provides graph.postReadsHandle,
                     LocalDetailSources provides graph.detailSourcesHandle,
                     LocalSearchSources provides graph.catalogSearchHandle,
                     LocalSettingsSources provides graph.settingsSourcesHandle,

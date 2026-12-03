@@ -89,9 +89,11 @@ private fun rowKey(row: DiscoverRow<DiscoverEntry>): String = when (row) {
 data class ViewingImage(val target: ContentTarget, val mediaId: String)
 
 /**
- * The 发现 feed's slot in the Home pager (M01, M09, M11 to M17, M28, M33). [active] is true while
- * 发现 is the selected feed of the visible 首页 with no layer above. A Catalog item opens its
- * Detail through [onOpenDetail]; a post image opens the feed Viewer through [onOpenViewer], and
+ * The 发现 feed's slot in the Home pager (M01, M09, M11 to M17, M28, M33, N01, N08). [active] is
+ * true while 发现 is the selected feed of the visible 首页 with no layer above. A Catalog item opens
+ * its Detail through [onOpenDetail], a work its Detail through [onOpenWorkDetail]; a work post's
+ * header opens its author's profile through [onOpenProfile]; a post image opens the feed Viewer
+ * through [onOpenViewer], and
  * while it is open ([viewing]) that post's stage follows the Viewer's image, so Back returns to it.
  * The activity is reported fully drawn in the frame that first shows the restored cards, or the
  * loading state when there are none (M01, P1).
@@ -101,6 +103,8 @@ fun DiscoverPanel(
     active: Boolean,
     contentPadding: PaddingValues,
     onOpenDetail: (String) -> Unit,
+    onOpenWorkDetail: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
     onOpenViewer: (ContentTarget, String) -> Unit,
     modifier: Modifier = Modifier,
     viewing: ViewingImage? = null,
@@ -127,6 +131,8 @@ fun DiscoverPanel(
         onOpenViewer = onOpenViewer,
         modifier = modifier,
         viewing = viewing,
+        onOpenWorkDetail = onOpenWorkDetail,
+        onOpenProfile = onOpenProfile,
     )
 }
 
@@ -182,6 +188,8 @@ internal fun DiscoverContent(
     listState: LazyListState = rememberLazyListState(),
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
     viewing: ViewingImage? = null,
+    onOpenWorkDetail: (String) -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
 ) {
     // The stored cards are restored within milliseconds of the first frame (their file and the
     // queue record were read while the splash showed); until then the panel stays blank rather
@@ -194,8 +202,14 @@ internal fun DiscoverContent(
     val rows = remember(feed.entries, state.interestCard != null) { state.rows }
     val label = stringResource(R.string.discover_list_label)
     val footer: @Composable () -> Unit = { DiscoverFooter(feed, intents) }
-    val openDetail = { entry: DiscoverEntry ->
-        if (entry.card.target.type == ContentTargetType.CATALOG) ({ onOpenDetail(entry.card.target.id) }) else null
+    // A Catalog record opens its Detail, a work its work Detail (A2a, N05 and N08).
+    val openContent = { entry: DiscoverEntry ->
+        val target = entry.card.target
+        when (target.type) {
+            ContentTargetType.CATALOG -> ({ onOpenDetail(target.id) })
+            ContentTargetType.WORK -> ({ onOpenWorkDetail(target.id) })
+            ContentTargetType.UNKNOWN -> null
+        }
     }
     when (state.layout) {
         FeedLayout.SINGLE -> {
@@ -217,7 +231,8 @@ internal fun DiscoverContent(
                     when (row) {
                         is DiscoverRow.Card -> DiscoverPost(
                             card = row.item.card,
-                            onOpenDetail = openDetail(row.item),
+                            onOpenContent = openContent(row.item) ?: {},
+                            onOpenProfile = onOpenProfile,
                             onOpenViewer = { _, mediaId -> onOpenViewer(row.item.card.target, mediaId) },
                             viewerMediaId = viewing?.takeIf { it.target == row.item.card.target }?.mediaId,
                         )
@@ -246,8 +261,8 @@ internal fun DiscoverContent(
                 footer = footer,
             ) { row, slotWidthPx, span ->
                 when (row) {
-                    // A Catalog card opens Detail; a work card has no opener in A1 (ruling 1).
-                    is DiscoverRow.Card -> InscriptionCard(row.item.card, slotWidthPx, span, openDetail(row.item))
+                    // A Catalog card opens its Detail, a work card its work Detail (N05).
+                    is DiscoverRow.Card -> InscriptionCard(row.item.card, slotWidthPx, span, openContent(row.item))
                     DiscoverRow.InterestCard -> state.interestCard?.let { InterestCard(it, policyUrl, intents) }
                 }
             }

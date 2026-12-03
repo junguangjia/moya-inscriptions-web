@@ -211,8 +211,9 @@ internal fun DetailScreen(
     }
 }
 
+/** The Detail header: 返回 on the page color over a 1 dp rule (also the A2a placeholder layers'). */
 @Composable
-private fun DetailHeader(onBack: () -> Unit) {
+internal fun DetailHeader(onBack: () -> Unit) {
     val colors = ArtVennDesign.colors
     val rule = colors.getValue("border-subtle")
     val label = stringResource(R.string.detail_back)

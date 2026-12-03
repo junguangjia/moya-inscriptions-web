@@ -102,14 +102,16 @@ class DiscoverPanelTest {
     }
 
     @Test
-    fun aCatalogPostTitleOpensDetailWhileAWorkTitleIsText() {
-        val sources = scripted(catalogItem("stele-1", "合成碑刻一"), workItem("work-1", "合成作品一"))
+    fun aCatalogPostTitleOpensDetailAndAWorkTitleItsWorkDetail() {
+        val work = "work-" + "1".repeat(32)
+        val sources = scripted(catalogItem("stele-1", "合成碑刻一"), workItem(work, "合成作品一"))
         shellWith(sources)
         assertEquals(null, sources.requests.first().queue)
-        rule.onNodeWithTag(DISCOVER_POSTS_TAG).performScrollToKey("card:work:work-1")
-        rule.onNodeWithText("合成作品一").assertExists()
-        rule.onNodeWithContentDescription("打开合成作品一").assertDoesNotExist()
-        rule.onNodeWithText("合成作品一").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        rule.onNodeWithTag(DISCOVER_POSTS_TAG).performScrollToKey("card:work:$work")
+        rule.onNodeWithContentDescription("打开合成作品一").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(listOf<ShellLayer>(ShellLayer.WorkDetail(work)), shell.layers)
+        pressBack()
         rule.onNodeWithTag(DISCOVER_POSTS_TAG).performScrollToKey("card:catalog:stele-1")
         rule.onNodeWithContentDescription("打开合成碑刻一").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
@@ -238,7 +240,8 @@ class DiscoverPanelTest {
 
     @Test
     fun theLayoutSettingSwitchesPostsAndCardsAtOnce() {
-        val sources = scripted(catalogItem("stele-1", "合成碑刻一"), workItem("work-1", "合成作品一"))
+        val work = "work-" + "1".repeat(32)
+        val sources = scripted(catalogItem("stele-1", "合成碑刻一"), workItem(work, "合成作品一"))
         shellWith(sources)
         rule.onNodeWithTag(DISCOVER_POSTS_TAG).assertExists()
         rule.onNodeWithTag(CATALOG_GRID_TAG).assertDoesNotExist()
@@ -246,8 +249,11 @@ class DiscoverPanelTest {
         rule.waitForIdle()
         rule.onNodeWithTag(DISCOVER_POSTS_TAG).assertDoesNotExist()
         rule.onNodeWithTag(CATALOG_GRID_TAG).assertExists()
-        // The two-column Catalog card opens Detail; the work card has no opener in A1.
-        rule.onNodeWithContentDescription("打开合成作品一").assertDoesNotExist()
+        // The two-column Catalog card opens Detail, the work card its work Detail.
+        rule.onNodeWithContentDescription("打开合成作品一").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf<ShellLayer>(ShellLayer.WorkDetail(work)), shell.layers)
+        pressBack()
         rule.onNodeWithContentDescription("打开合成碑刻一").performClick()
         rule.waitForIdle()
         assertEquals(listOf<ShellLayer>(ShellLayer.Detail("stele-1")), shell.layers)
@@ -313,6 +319,7 @@ class DiscoverPanelTest {
                     intents = intents,
                     onOpenDetail = { opened += it },
                     onOpenViewer = { _, _ -> },
+                    onOpenWorkDetail = { opened += "work:$it" },
                 )
             }
         }
@@ -463,7 +470,7 @@ class DiscoverPanelTest {
     }
 
     @Test
-    fun theTwoColumnFormShowsTheLiveBadgeAndOpensOnlyCatalogCards() {
+    fun theTwoColumnFormShowsTheLiveBadgeAndOpensCatalogAndWorkCards() {
         content = DiscoverUiState(
             feed = feed(catalogItem("c", "合成碑刻"), workItem("w", "合成实况", live = true)),
             layout = FeedLayout.DOUBLE,
@@ -472,9 +479,9 @@ class DiscoverPanelTest {
         showContent()
         rule.onNodeWithTag(CATALOG_GRID_TAG).assertExists()
         rule.onNodeWithContentDescription("实况照片").assertExists()
-        rule.onNodeWithContentDescription("打开合成实况").assertDoesNotExist()
         rule.onNodeWithContentDescription("打开合成碑刻").performClick()
-        assertEquals(listOf("c"), opened)
+        rule.onNodeWithContentDescription("打开合成实况").performClick()
+        assertEquals(listOf("c", "work:w"), opened)
         assertTrue(calls.isEmpty())
     }
 }

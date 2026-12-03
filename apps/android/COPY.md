@@ -14,6 +14,9 @@ not have, or uses in a different place, for Owner review at acceptance.
 | 由于艺 QA                          | `qa_launcher_label` (debug build only)                         | Development QA launcher entry (ruling 3).                               |
 | 立即生效，保存在当前设备。         | `settings_display_help`: Settings › 外观                       | Replaces the Web's 立即生效，保存在当前浏览器。                         |
 
+In A2a the profile and work Detail layers show the same interim state until
+their slices (5 and 6) fill them.
+
 ## Web strings used in a new place
 
 | String                       | Location                                       | Web source and reason                                                                                         |

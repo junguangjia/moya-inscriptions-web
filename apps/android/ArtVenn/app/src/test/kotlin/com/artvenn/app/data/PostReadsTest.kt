@@ -1,0 +1,132 @@
+package com.artvenn.app.data
+
+import com.artvenn.model.CardRendition
+import com.artvenn.model.CatalogRenditionType
+import com.artvenn.model.ProfileMedia
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/**
+ * The shared reads of work posts (N01, N08), against the cases of
+ * apps/web/features/authors/feed-post-author.test.tsx ("reads each distinct author once",
+ * "keeps a bare header when the author cannot be read", "draws another author's avatar from its
+ * smallest rendition") and the body read rules of feed-post-body.tsx.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class PostReadsTest {
+    private val sources = FakeCommunitySources()
+
+    private fun TestScope.reads() = PostReads(sources, backgroundScope)
+
+    @Test
+    fun readsEachDistinctAuthorOnceForEveryPost() = runTest(UnconfinedTestDispatcher()) {
+        val reads = reads()
+        val one = authorId('1')
+        sources.profiles[one] = profile(one, studioName = "临池斋")
+        assertEquals(PostAuthor.Pending, reads.authorNow(one))
+        reads.readAuthor(one)
+        reads.readAuthor(one)
+        runCurrent()
+        reads.readAuthor(one)
+        assertEquals(listOf(one), sources.authorRequests)
+        assertEquals(PostAuthor.Known("墨池拾遗", "临池斋", null), reads.authorNow(one))
+    }
+
+    @Test
+    fun aPendingAuthorIsReadOnceAndAnUnreadableOneStaysBare() = runTest(UnconfinedTestDispatcher()) {
+        val reads = reads()
+        val gate = CompletableDeferred<Unit>()
+        sources.authorGate = gate
+        val missing = authorId('2')
+        reads.readAuthor(missing)
+        reads.readAuthor(missing)
+        assertEquals(PostAuthor.Pending, reads.authorNow(missing))
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(PostAuthor.Unreadable, reads.authorNow(missing))
+        // Not read again in the process (nothing retries by itself).
+        reads.readAuthor(missing)
+        assertEquals(listOf(missing), sources.authorRequests)
+    }
+
+    @Test
+    fun anIdTheWebWouldNotOpenIsBareWithoutARequest() = runTest(UnconfinedTestDispatcher()) {
+        val reads = reads()
+        reads.readAuthor("author-1")
+        assertEquals(PostAuthor.Unreadable, reads.authorNow("author-1"))
+        assertEquals(emptyList<String>(), sources.authorRequests)
+    }
+
+    @Test
+    fun theAvatarIsItsSmallestRenditionElseTheOriginal() = runTest(UnconfinedTestDispatcher()) {
+        val reads = reads()
+        val one = authorId('3')
+        val two = authorId('4')
+        val rendition = { size: Int -> CardRendition("/api/community/media/m/avatar-$size", size, size, CatalogRenditionType.WEBP) }
+        sources.profiles[one] = profile(one, avatar = ProfileMedia("m", "/api/community/media/m", 900, 900, listOf(rendition(512), rendition(128))))
+        sources.profiles[two] = profile(two, avatar = ProfileMedia("n", "/api/community/media/n", 64, 64))
+        reads.readAuthor(one)
+        reads.readAuthor(two)
+        runCurrent()
+        val thumb = (reads.authorNow(one) as PostAuthor.Known).avatar!!
+        assertEquals("/api/community/media/m/avatar-128", thumb.responsive.src)
+        assertEquals(128L, thumb.responsive.width)
+        assertNull(thumb.responsive.renditions)
+        assertEquals("/api/community/media/n", (reads.authorNow(two) as PostAuthor.Known).avatar!!.responsive.src)
+    }
+
+    @Test
+    fun aBodyIsReadOnceAndAFailureStaysUntilRetried() = runTest(UnconfinedTestDispatcher()) {
+        val reads = reads()
+        val work = workId('a')
+        assertNull(reads.bodyNow(work))
+        reads.readBody(work)
+        reads.readBody(work)
+        runCurrent()
+        assertEquals(PostBodyRead.Failed, reads.bodyNow(work))
+        // A failed read keeps its state: becoming visible again reads nothing.
+        reads.readBody(work)
+        assertEquals(listOf(work), sources.workRequests)
+        sources.works[work] = userWork(work, "全文")
+        reads.retryBody(work)
+        runCurrent()
+        assertEquals(PostBodyRead.Loaded("全文"), reads.bodyNow(work))
+        // Retry only follows a failure.
+        reads.retryBody(work)
+        reads.readBody(work)
+        assertEquals(listOf(work, work), sources.workRequests)
+    }
+
+    @Test
+    fun anUnavailableWorkOrAnotherWorksAnswerIsAFailedBody() = runTest(UnconfinedTestDispatcher()) {
+        val reads = reads()
+        val hidden = workId('b')
+        val other = workId('c')
+        sources.works[hidden] = userWork(hidden, "隐藏", available = false)
+        sources.works[other] = userWork(workId('d'), "别的作品")
+        reads.readBody(hidden)
+        reads.readBody(other)
+        runCurrent()
+        assertEquals(PostBodyRead.Failed, reads.bodyNow(hidden))
+        assertEquals(PostBodyRead.Failed, reads.bodyNow(other))
+    }
+
+    @Test
+    fun loadedBodiesAreBoundedToTheMostRecentTwoHundred() = runTest(UnconfinedTestDispatcher()) {
+        val reads = reads()
+        val ids = (0 until 201).map { "work-" + it.toString(16).padStart(32, '0') }
+        ids.forEach { sources.works[it] = userWork(it, "正文$it") }
+        ids.forEach(reads::readBody)
+        runCurrent()
+        assertNull(reads.bodyNow(ids.first()))
+        assertEquals(PostBodyRead.Loaded("正文${ids.last()}"), reads.bodyNow(ids.last()))
+        assertEquals(PostBodyRead.Loaded("正文${ids[1]}"), reads.bodyNow(ids[1]))
+    }
+}
