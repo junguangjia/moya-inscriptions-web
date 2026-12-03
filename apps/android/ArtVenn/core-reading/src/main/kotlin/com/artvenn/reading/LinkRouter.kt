@@ -39,6 +39,12 @@ public sealed interface LinkLayer {
 
     /** 设置 over 首页. */
     public data object Settings : LinkLayer
+
+    /** An author's profile (N02, N14). */
+    public data class Profile(public val authorId: String) : LinkLayer
+
+    /** Detail of a published work (N05, N14). */
+    public data class WorkDetail(public val workId: String) : LinkLayer
 }
 
 /** Where a link opens: always 首页 with [feed] selected, with [layer] above it. */
@@ -57,16 +63,22 @@ public data class LinkDestination(
  * scheme), whose links have the same shape with any authority, for example
  * `artvenn-dev://open/?catalogId=<id>#detail`. No host is ever hard-coded.
  *
- * Shapes, as on the Web (the hash is ignored for content links):
+ * Shapes, as on the Web (the hash is ignored for content and author links):
+ * - `?authorId=<id>` (normally with `#profile`) opens that author's profile, and wins
+ *   over everything below;
  * - `/?catalogId=<id>` (normally with `#detail`) and `/catalog/<id>` open Detail;
  * - adding `image=<mediaId>` (normally with `#viewer`) opens the Viewer on it;
+ * - `/?workId=<id>` (normally with `#detail`) opens the work's Detail (with `image` too:
+ *   the Viewer over a work is not a link shape in A2a; and with `#editor`, as the Web
+ *   does where its editor is not offered);
  * - `?feed=discover|timeline|inscriptions|calligraphy` (`nearby` = timeline) selects the feed;
  * - `#settings` opens 设置;
- * - a work, an author profile, the own profile, the editor, a topic or any other
+ * - the own profile (`#profile` without an author), the editor, a topic or any other
  *   shape belongs to a later increment, or is not a product link, and opens 首页.
  *
  * Identifiers follow [PlatformIdentity]: `catalogId` and `image` are single
- * values of 1 to 128 non-whitespace characters.
+ * values of 1 to 128 non-whitespace characters. An author is `^user-[0-9a-f]{32}$`
+ * and a work `^work-[0-9a-f]{32}$`, as the Web validates them.
  */
 public class LinkRouter(
     private val appSchemes: Set<String> = emptySet(),
@@ -90,11 +102,12 @@ public class LinkRouter(
 
     private fun layerOf(query: FormQuery, fragment: String?): LinkLayer {
         // A profile link (an author id, or `#profile`) wins over everything below.
-        if (directAuthor(query, fragment)) return LinkLayer.None
+        directAuthor(query, fragment)?.let { return it }
         if (!query.has("authorId") && query.count("catalogId") + query.count("workId") == 1) {
             if (query.has("workId")) {
-                // A work's Detail belongs to a later increment; an invalid work id is no content.
-                if (WORK_ID.matches(query.single("workId").orEmpty())) return LinkLayer.None
+                // An invalid work id is no content: the hash decides below.
+                val workId = query.single("workId")
+                if (workId != null && WORK_ID.matches(workId)) return LinkLayer.WorkDetail(workId)
             } else {
                 val catalogId = query.single("catalogId")
                 if (PlatformIdentity.isValid(catalogId)) {
@@ -106,12 +119,16 @@ public class LinkRouter(
         return if (fragment == "settings") LinkLayer.Settings else LinkLayer.None
     }
 
-    /** `directAuthorFromLocation` is defined. */
-    private fun directAuthor(query: FormQuery, fragment: String?): Boolean {
-        if (query.has("catalogId") || query.has("workId") || query.count("authorId") > 1) return false
+    /**
+     * `directAuthorFromLocation`: an author's profile, or [LinkLayer.None] for the own profile
+     * (`#profile` without an author; the 用户 guest page is not a link target in A2a), or null
+     * when the link is not a profile link.
+     */
+    private fun directAuthor(query: FormQuery, fragment: String?): LinkLayer? {
+        if (query.has("catalogId") || query.has("workId") || query.count("authorId") > 1) return null
         val id = query.first("authorId")
-        if (!id.isNullOrEmpty() && AUTHOR_ID.matches(id)) return true
-        return id.isNullOrEmpty() && fragment == "profile"
+        if (!id.isNullOrEmpty() && AUTHOR_ID.matches(id)) return LinkLayer.Profile(id)
+        return if (id.isNullOrEmpty() && fragment == "profile") LinkLayer.None else null
     }
 
     /** The decoded id of `/catalog/<id>` (one path segment, an optional trailing slash). */

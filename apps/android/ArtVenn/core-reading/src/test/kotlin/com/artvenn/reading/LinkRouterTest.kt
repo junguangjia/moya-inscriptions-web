@@ -7,7 +7,11 @@ import kotlin.test.assertEquals
  * Ported from the direct-link cases of
  * apps/web/features/product-shell/product-history.test.ts, from
  * apps/web/features/home/home-feed.test.ts and from
- * apps/web/app/catalog/[catalogId]/route.test.ts (M29).
+ * apps/web/app/catalog/[catalogId]/route.test.ts (M29); the work and author shapes (N14) from
+ * `directContentFromLocation` / `directAuthorFromLocation` in product-history.ts and the link
+ * cases of apps/web/features/product-shell/product-shell.test.tsx ("restores explicit
+ * same-document links…", "opens a work's Detail, not its editor, from a work editor link on
+ * load", the `?authorId=` load without `#profile`).
  */
 class LinkRouterTest {
     private val router = LinkRouter(appSchemes = setOf("artvenn-dev"))
@@ -16,6 +20,8 @@ class LinkRouterTest {
 
     private fun route(url: String) = router.route(url)
     private fun detail(id: String) = LinkDestination(layer = LinkLayer.Detail(id))
+    private fun workDetail(id: String = work) = LinkDestination(layer = LinkLayer.WorkDetail(id))
+    private fun profile(id: String = author) = LinkDestination(layer = LinkLayer.Profile(id))
 
     // product-history: reads only a bounded direct CatalogId.
     @Test
@@ -91,22 +97,69 @@ class LinkRouterTest {
         assertEquals(detail("catalog-one"), route("https://example.test/?catalogId=catalog-one#settings"))
     }
 
+    // N14: `?workId=<id>#detail` opens the work's Detail (any hash, as for Catalog links).
     @Test
-    fun laterIncrementShapesOpenHome() {
-        assertEquals(LinkDestination.HOME, route("https://example.test/?workId=$work#detail"))
-        assertEquals(LinkDestination.HOME, route("https://example.test/?workId=$work&image=m#viewer"))
+    fun opensAWorksDetail() {
+        assertEquals(workDetail(), route("https://example.test/?workId=$work#detail"))
+        assertEquals(workDetail(), route("https://example.test/?workId=$work"))
+        assertEquals(workDetail(), route("https://example.test/?workId=$work#settings"))
+        assertEquals(LinkDestination(HomeFeed.TIMELINE, LinkLayer.WorkDetail(work)), route("https://example.test/?feed=nearby&workId=$work#detail"))
+        assertEquals(workDetail(), route("artvenn-dev://open/?workId=$work#detail"))
+        // A Viewer over a work is not an A2a link shape: the work's Detail opens.
+        assertEquals(workDetail(), route("https://example.test/?workId=$work&image=image-one#viewer"))
+        // Without an editor to offer, a work editor link opens the work's Detail, as the Web does then.
+        assertEquals(workDetail(), route("https://example.test/?workId=$work#editor"))
+    }
+
+    // parseTarget: a work id is `^work-[0-9a-f]{32}$`, one value, never with a Catalog id or an author.
+    @Test
+    fun readsOnlyAValidSingleWorkId() {
+        for (id in listOf("work-1", "work-" + "A".repeat(32), "work-" + "a".repeat(31), "work-" + "a".repeat(33), "", "work-%20")) {
+            assertEquals(LinkDestination.HOME, route("https://example.test/?workId=$id#detail"), id)
+        }
+        assertEquals(LinkDestination.HOME, route("https://example.test/?workId=$work&workId=$work#detail"))
         assertEquals(LinkDestination.HOME, route("https://example.test/?catalogId=catalog-one&workId=$work"))
         assertEquals(LinkDestination.HOME, route("https://example.test/?catalogId=catalog-one&authorId=$author"))
-        assertEquals(LinkDestination.HOME, route("https://example.test/?authorId=$author#profile"))
-        assertEquals(LinkDestination.HOME, route("https://example.test/?authorId=$author#settings"))
+        // An invalid work falls through to the hash, as on the Web.
+        assertEquals(LinkDestination(layer = LinkLayer.Settings), route("https://example.test/?workId=work-1#settings"))
+    }
+
+    // N14: `?authorId=<id>#profile` (or without the hash) opens the profile and wins over the hash.
+    @Test
+    fun opensAnAuthorsProfile() {
+        assertEquals(profile(), route("https://example.test/?authorId=$author#profile"))
+        assertEquals(profile(), route("https://example.test/?authorId=$author"))
+        assertEquals(profile(), route("https://example.test/?authorId=$author#settings"))
+        assertEquals(LinkDestination(HomeFeed.TIMELINE, LinkLayer.Profile(author)), route("https://example.test/?feed=nearby&authorId=$author#profile"))
+        assertEquals(profile(), route("artvenn-dev://open/?authorId=$author#profile"))
+        // An image does not change a profile link.
+        assertEquals(profile(), route("https://example.test/?authorId=$author&image=m#viewer"))
+    }
+
+    // directAuthorFromLocation: one valid `user-` id, never with content.
+    @Test
+    fun readsOnlyAValidSingleAuthorId() {
+        for (id in listOf("user-1", "user-" + "B".repeat(32), "user-" + "b".repeat(31), "bad")) {
+            assertEquals(LinkDestination.HOME, route("https://example.test/?authorId=$id#profile"), id)
+        }
+        assertEquals(LinkDestination.HOME, route("https://example.test/?authorId=$author&authorId=$author#profile"))
+        assertEquals(LinkDestination.HOME, route("https://example.test/?authorId=$author&workId=$work#profile"))
+        // An invalid author falls through to the hash, as on the Web.
+        assertEquals(LinkDestination(layer = LinkLayer.Settings), route("https://example.test/?authorId=bad#settings"))
+    }
+
+    @Test
+    fun laterIncrementShapesOpenHome() {
+        // The own profile (the 用户 guest page) is not a link target in A2a.
         assertEquals(LinkDestination.HOME, route("https://example.test/#profile"))
+        assertEquals(LinkDestination.HOME, route("https://example.test/?authorId=#profile"))
+        assertEquals(LinkDestination(HomeFeed.TIMELINE), route("https://example.test/?feed=nearby#profile"))
         assertEquals(LinkDestination.HOME, route("https://example.test/#editor"))
+        assertEquals(LinkDestination.HOME, route("https://example.test/#article-editor"))
         assertEquals(LinkDestination.HOME, route("https://example.test/?topic=collection-1#topic-collection-1"))
         assertEquals(LinkDestination.HOME, route("https://example.test/?notifications=comments"))
         assertEquals(LinkDestination.HOME, route("https://example.test/policies/privacy"))
-        // An invalid author or work falls through to the hash, as on the Web.
-        assertEquals(LinkDestination(layer = LinkLayer.Settings), route("https://example.test/?workId=work-1#settings"))
-        assertEquals(LinkDestination(layer = LinkLayer.Settings), route("https://example.test/?authorId=bad#settings"))
+        assertEquals(LinkDestination.HOME, route("https://example.test/works/$work"))
     }
 
     @Test

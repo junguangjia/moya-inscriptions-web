@@ -150,6 +150,9 @@ object ShellReducer {
                 ShellLayer.Detail(layer.catalogId),
                 ShellLayer.Viewer(ViewerOwner.Detail(layer.catalogId), layer.mediaId),
             )
+            // The profile and work Detail layers arrive in later A2a slices; until then these
+            // links open 首页, as in A1.
+            is LinkLayer.Profile, is LinkLayer.WorkDetail -> emptyList()
         }
         return state.copy(
             destination = Destination.HOME,

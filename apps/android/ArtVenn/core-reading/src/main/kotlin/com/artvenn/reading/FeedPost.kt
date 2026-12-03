@@ -222,6 +222,16 @@ public object PublicationDate {
         )
     }
 
+    /**
+     * The day of [value] with its year always set (`Intl.DateTimeFormat("zh-CN", {dateStyle:
+     * "long"})`, the work Detail's publication line), or null when absent or unparsable.
+     */
+    public fun fullDay(value: String?, zone: ZoneId): PublicationDay? {
+        if (value.isNullOrEmpty()) return null
+        val published = (parse(value, zone) ?: return null).atZone(zone)
+        return PublicationDay(published.year, published.monthValue, published.dayOfMonth)
+    }
+
     private fun parse(value: String, zone: ZoneId): Instant? =
         attempt { OffsetDateTime.parse(value).toInstant() }
             ?: attempt { LocalDateTime.parse(value).atZone(zone).toInstant() }
