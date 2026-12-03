@@ -9,7 +9,9 @@ A0 covers governance, an isolated Gradle project, two contract fixtures, token
 generation, parity evidence, a diagnostic screen, and the verification and
 performance harnesses. It was merged into `main` on 2026-12-02. Revision r5
 starts A1, "Shell and reading", under the A1 execution rules below; Issue #447
-holds the frozen r5 record. Separate Shared tasks own native production ingress,
+holds the frozen r5 record. Revision r6 starts A2a, "Signed-out social reading",
+under the A2a execution rules below; A2b (accounts) waits for the Shared task
+`native-session-api-v1`. Separate Shared tasks own native production ingress,
 embedded editor integration, analytics admission and link association.
 
 ## 4. Architecture rules (all increments)
@@ -521,6 +523,176 @@ increment (ruling 1). Each has a parity row.
   `StartupIsolationTest`). P1 to P3, the baseline profile and the blur decision
   await the Owner's device session; emulator numbers would be development
   evidence only.
+
+## A2a execution rules (r6)
+
+Status: approved by the Owner on 2026-12-02 (「可以按照你的建议做」) after one
+presentation of the writer's draft from the merged Web code under D21 (record
+section 9). Authority: that Owner approval. This is revision r6 of Issue #447;
+it is mirrored in the record.
+
+### Part 1. Context and split
+
+- On 2026-12-02 the Owner split A2: **A2a** (this revision) covers what a
+  signed-out reader can do through operations that are already published;
+  **A2b** (accounts: sign-in, sessions, account switching, likes, server
+  favorites and the guest merge, follow, block, profile editing, privacy,
+  account security) waits for a Shared task that publishes native session
+  issuance and the sign-in challenge, registration and sign-out operations. That
+  Shared task is being planned separately and needs its own Owner approval.
+- Base: A1 is not merged yet. A2a starts from the A1 head `237b3244` on a new
+  branch `claude/android-native-client-v1-a2a`, delivered as a second Draft PR
+  stacked on the A1 branch, so the Owner can accept A1 and A2a together. After
+  A1 merges, the A2a PR is retargeted to `main`.
+- Everything in the amendment, the record and r1 to r5 that this revision does
+  not change stays in force, including the A1 rulings, the performance gates P1
+  to P5 and the Draft delivery stop.
+
+### Part 2. Task record fields (A2a)
+
+**Goal.** For a signed-out reader: the author header on feed posts; the author
+profile with its content tabs and people lists; a published work's Detail;
+share; favorites kept on the device; the 用户 destination's guest page with
+device favorites and device history; the product-access notice.
+
+**Non-goals.** Everything that needs a session (A2b): sign-in and every sign-in
+entry, sessions, account switching, sign-out, likes, server favorites and the
+guest-favorites merge, follow, block, reporting, profile editing, avatar and
+background upload, privacy settings, account security. Also comments and
+colophons (A3), Live Photo playback (A4, as the record freezes it), the timeline
+deck and the 收录于 entry (A5), long-press quick actions (moved to A2b, see Part
+3), and every non-Android change (Web, Admin, Backend, contracts, migrations,
+`packages/**`, lockfile, Production).
+
+**Approved module scope.** As r5 Part 2 (`apps/android/**` freely; the record, a
+dated status entry, the verify and parity scripts and their tests, new
+dependency-free generators). No new dependency categories beyond D16.
+
+**Observable acceptance criteria.**
+
+1. The Android full profile passes within 600 s; the hosted Android job passes
+   on the exact head.
+2. Every matrix row marked `test` has automated tests that fail when broken; Web
+   unit tests in scope are ported as JVM cases.
+3. The A2a parity rows are `native` (or keep `pending` naming the A2b operation
+   they wait for); new operations have tolerant codecs and compatibility checks;
+   the client-callable set equals the checked set.
+4. P4 holds for profile grids and work media; P5: nothing new initializes at
+   launch; the access read happens only after a refusal (see N16).
+5. Device favorites and device history exist only on the device, are bounded,
+   and are cleared by the reader-identity clear operation.
+6. Owner gates (pending until done): device acceptance of the `pair` and
+   `device` rows, together with A1.
+
+### Part 3. Owner rulings for A2a (the Web cannot settle these for a native guest)
+
+1. **Sign-in entries stay absent** in A2a (the
+   Web's 登录, 登录后关注, 登录后管理账户设置, the access notice's 登录, and
+   every like that routes a guest to /login). They arrive with A2b. Nothing is
+   shown disabled.
+2. **Like is absent** in A2a (row buttons, Detail actions, double tap). Its
+   counts are not shown either.
+3. **Long-press quick actions move to A2b**: two of their three targets (like,
+   and the server side of favorite) need a session, and a reduced fan would
+   differ from the Web.
+4. **Share** uses the Android share sheet with the Web link
+   `<Web origin>/?catalogId=<id>#detail` or `<Web origin>/?workId=<id>#detail`;
+   no toast (the share sheet is the feedback). With no configured Web origin the
+   share action is absent.
+5. **Device favorites** follow the Web guest store: newest first, at most 500,
+   toggled from the post row, the Catalog and work Detail actions, with the Web
+   toasts 已收藏在本机；登录后可合并到账户 / 已取消本机收藏 and 撤销取消收藏 for
+   6 s. The merge into an account is A2b.
+6. **Device history** records opened Catalog and work Details (not provisional
+   ones), newest first, at most 200, as the Web guest history.
+7. **Android-only copy for approval (D20)**: the 用户 收藏 note
+   becomes 收藏保存在此设备；登录后可合并到账户。清除应用数据可能移除本机收藏。 (the
+   Web says 此浏览器 and 清除浏览器数据).
+8. **Work Detail layouts** follow the Catalog Detail decisions of
+   A1: 书法模式 shows the image stage and the vertical reading
+   strip; 正常模式 shows the Hero composition (the Web's paged composition needs
+   comments). The 评论 control is absent. The 收录于 line is absent (its read
+   and its deck are A5).
+9. **Live works** show the LIVE badge (实况照片) as in A1; playback stays in A4
+   as frozen.
+10. **Product access** is read only after a read is refused with 401 or 403
+    (public mode never asks, as the Web mounts no watcher there): closed beta
+    shows 网站施工中 without its 登录 action; unavailable
+    shows 暂时无法访问 with 重试; a different answer reloads the shell.
+
+### Part 4. A2a Behavior Matrix
+
+"Same" in the Production column means the same behavior on formal data, HTTPS
+only, no QA entry.
+
+| Scenario                            | Development                                                                                                                                                                                                                                                                                                                                                                | Production                                  | Must Preserve                                                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| N01 Post author header              | A work post shows the Web author header: 36 dp avatar (avatar rendition, else the name's first character), name and studio plaque; tapping opens the author profile. Label 查看 {name} 的主页, or 查看作者 while unreadable. While the author read is pending the header keeps its height.                                                                                 | Same.                                       | No follow button (A2b). Catalog posts have no author header.                                                               |
+| N02 Author profile: open and header | A full-screen profile layer from a post header, a work Detail author row or a link `?authorId=<id>#profile`: back, avatar, name, plaque, @handle, bio, IP 属地, and the 关注 / 粉丝 counts only when that list is public. Cover stages, snapping and the compact summary as the Web phone.                                                                                 | Same.                                       | No 登录后关注, no ⋯ menu (举报 is A3). Layer rules of M06: Back closes it; Detail can open over it and Back returns to it. |
+| N03 Author profile: content tabs    | Tabs 作品 / 收藏 / 喜欢 with the Web grids in both feed layouts, 12 per page with near-end loading and same-page retry; empty and private states with the Web copy (内容不可用或此列表未公开 with 重试).                                                                                                                                                                   | Same.                                       | Server order; no duplicates; a private list never shows records.                                                           |
+| N04 People lists                    | 关注 / 粉丝 open the people lists (20 per page, near-end loading, retry); a row opens that author's profile. A private list shows the Web's private state.                                                                                                                                                                                                                 | Same.                                       | No follow controls in rows (A2b).                                                                                          |
+| N05 Work Detail: open and states    | A work card, post, profile grid item or link `?workId=<id>#detail` opens the work Detail layer: first frame from the cached card (placeholder or rendition), then content; 未找到这项资料 for 404; 暂时无法加载资料 with 重试 for 401, 403, 5xx, network and invalid payloads.                                                                                             | Same.                                       | P3. Cached work Details render at once and refresh in the background; a 404 replaces it.                                   |
+| N06 Work Detail: content            | 书法模式: image stage then the reading strip; 正常模式: Hero composition. Title (or the hidden 未命名作品 heading), body, publication date (long zh-CN form, device time zone) with 已编辑 when edited, 作品性质 (原创 / 临摹或练习 / 素材分享 with 参考作品 / 原作者 / 来源) when declared, the author row opening the profile. A work without images has no image block. | Same.                                       | Absent fields are omitted as the Web omits them. No 评论, no 收录于, no 作品管理.                                          |
+| N07 Work media and Viewer           | The work's images page in the stage or Carousel and open the A1 Viewer; LIVE works show 实况照片 on the still image.                                                                                                                                                                                                                                                       | Same.                                       | P4: renditions the work lists; `full` only from zoom. No Live playback (A4).                                               |
+| N08 Feed post body                  | A work post's title and body now open the work Detail; its full text comes from the work read when the body first becomes visible (the Web's behavior), with 正文加载中… / 正文暂时无法加载 and 重试; expand reveals the full text. The trailing 查看详情 opens Detail for a work without body text.                                                                       | Same.                                       | One body read per work while visible; a failed read keeps the excerpt.                                                     |
+| N09 Share                           | 分享 on posts and on Catalog and work Detail opens the Android share sheet with the Web link of that record.                                                                                                                                                                                                                                                               | Same, with the configured HTTPS Web origin. | No share action without a Web origin. Links carry only the record id.                                                      |
+| N10 Device favorites: toggle        | 收藏 on posts and on Catalog and work Detail toggles a device favorite with the Web toasts and the 6 s 撤销取消收藏.                                                                                                                                                                                                                                                       | Same.                                       | At most 500, newest first, stored only on the device; no server write.                                                     |
+| N11 用户: guest page                | The 用户 destination shows the guest identity (访客, the 访 avatar, the Web explanation line), 设置 and search in the header, and tabs 作品 / 收藏 / 喜欢 / 历史: 作品 and 喜欢 show the Web empty state, 收藏 the device favorites with the note of ruling 7, 历史 the device history.                                                                                    | Same.                                       | No 登录 button (A2b). Device lists resolve cards 12 at a time; a 404 entry is skipped.                                     |
+| N12 Device history                  | Opening a Catalog or work Detail records it in the device history (not while provisional).                                                                                                                                                                                                                                                                                 | Same.                                       | At most 200, newest first, device only, cleared with the reader identity.                                                  |
+| N13 Detail actions row              | Catalog and work Detail show the actions the guest can use: 收藏 (device) and 分享, with the favorite count from the state read the Web makes for guests.                                                                                                                                                                                                                  | Same.                                       | No 喜欢 and no like count (ruling 2).                                                                                      |
+| N14 Links                           | `?authorId=<id>#profile` opens the profile; `?workId=<id>#detail` opens the work Detail; the A1 shapes are unchanged.                                                                                                                                                                                                                                                      | Router ships; no link intent filter.        | Identifier validation equals the Web (author `^user-[0-9a-f]{32}$`, work `^work-[0-9a-f]{32}$`).                           |
+| N15 Restoration                     | Profile and work Detail layers restore their identity, tab and scroll after rotation and process death, as M06.                                                                                                                                                                                                                                                            | Same.                                       | Search, Settings and Detail exclusivity of M06; profile and Detail may stack as on the Web.                                |
+| N16 Product access                  | Only after a read is refused (401/403): read the access state; closed beta shows 网站施工中 without 登录; unavailable shows 暂时无法访问 with 重试; a changed answer reloads the shell.                                                                                                                                                                                    | Same; public mode never shows it.           | No access read at launch (P5).                                                                                             |
+
+Row to parity rows and evidence (`pair` = Web 390 px vs Android screenshot,
+`test` = automated test, `device` = acceptance device):
+
+| Row | Parity rows                                                                              | Evidence           |
+| --- | ---------------------------------------------------------------------------------------- | ------------------ |
+| N01 | behavior-feed-post-author, readAuthor                                                    | pair, test         |
+| N02 | behavior-author-profile-and-grids, readAuthor, readProfileMediaRendition                 | pair, test         |
+| N03 | behavior-author-profile-and-grids, readAuthorWorks, readAuthorFavorites, readAuthorLikes | pair, test         |
+| N04 | behavior-author-profile-and-grids, readFollowers, readFollowing                          | pair, test         |
+| N05 | behavior-work-detail-reading, readExistingWork                                           | pair, test, device |
+| N06 | behavior-work-detail-reading                                                             | pair               |
+| N07 | behavior-work-detail-reading, behavior-catalog-viewer                                    | pair, test         |
+| N08 | behavior-work-detail-reading, readExistingWork                                           | test, pair         |
+| N09 | behavior-content-share                                                                   | test               |
+| N10 | behavior-favorites-including-guest-merge (guest part; the merge stays A2b)               | test, pair         |
+| N11 | behavior-author-profile-and-grids (guest page), readContentCard                          | pair, test         |
+| N12 | behavior-author-profile-and-grids (history)                                              | test               |
+| N13 | behavior-favorites-including-guest-merge, readOwnContentState                            | pair, test         |
+| N14 | behavior-link-router                                                                     | test               |
+| N15 | behavior-shell-navigation-history                                                        | test               |
+| N16 | behavior-product-access, getProductAccess                                                | test               |
+
+A row whose summary also names an A2b surface becomes `native` when its A2a part
+is delivered; the A2b part stays tracked by its own rows.
+`behavior-card-quick-actions` moves to A2b.
+
+### Part 5. Slices (one commit each)
+
+1. Record r6 in the Issue and the record; parity increments; routing if needed.
+2. Contracts: tolerant DTOs and compatibility checks for readAuthor,
+   readAuthorWorks, readAuthorFavorites, readAuthorLikes, readFollowers,
+   readFollowing, readExistingWork, readOwnContentState, getProductAccess;
+   readProfileMediaRendition through the image pipeline.
+3. Core logic: device favorites and history stores, share links, profile paging,
+   router shapes, access state, with ported Web tests.
+4. Post author header and the work-post openers and body read.
+5. Work Detail.
+6. Author profile, tabs and people lists.
+7. 用户 guest page with device favorites and history.
+8. Share and device favorites in rows and Detail actions.
+9. Product access notice.
+10. Performance (P2 profile grid journey, P4/P5 tests), integration, parity,
+    ledgers, Draft PR, handoff, report.
+
+### Part 6. Stop conditions
+
+As r5 Part 10. In particular: any need for an unpublished operation (sign-in,
+session, sign-out, challenges, registration) is A2b and must not be worked
+around.
 
 ## A0 execution rules
 
