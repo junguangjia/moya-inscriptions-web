@@ -1,0 +1,34 @@
+package com.artvenn.app.data
+
+import com.artvenn.model.UserWork
+
+/**
+ * The works received in this process (apps/web/features/authors/work-snapshots.ts, for the one
+ * reader identity of A2a): a work post's full-text read and a work Detail's read record the work,
+ * so the next Detail of it opens at once from it (provisionally, until its own read answers). A
+ * Detail read that answers 401, 403 or 404 forgets it. At most [CAPACITY] works are kept, the
+ * least recently recorded first out. Memory only; thread-safe.
+ */
+class KnownWorks {
+    private val works = LinkedHashMap<String, UserWork>()
+
+    @Synchronized
+    fun get(workId: String): UserWork? = works[workId]
+
+    @Synchronized
+    fun record(work: UserWork) {
+        works.remove(work.id)
+        works[work.id] = work
+        while (works.size > CAPACITY) works.remove(works.keys.first())
+    }
+
+    @Synchronized
+    fun forget(workId: String) {
+        works.remove(workId)
+    }
+
+    companion object {
+        /** The Web keeps 200 works. */
+        const val CAPACITY: Int = 200
+    }
+}

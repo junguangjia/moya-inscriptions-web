@@ -132,9 +132,8 @@ internal fun DiscoverPost(
         if (FeedPostParts.hasBody(card)) {
             WorkPostBody(card.target.id, CardText.excerpt(card), expanded, onOverflow = { overflow = it }, onOpen = onOpenContent)
         }
-        // A work without body text ends in 查看详情 too (A2a, N08).
-        val trailing = if (work && !FeedPostParts.hasBody(card)) PostTrailing.DETAIL else FeedPostParts.trailing(card, overflow)
-        when (trailing) {
+        // A work without body text ends in 查看详情, which opens its Detail (N08).
+        when (FeedPostParts.trailing(card, overflow)) {
             PostTrailing.EXPAND -> TrailingRow {
                 val rotation by animateFloatAsState(
                     targetValue = if (expanded) 180f else 0f,

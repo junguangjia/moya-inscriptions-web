@@ -117,6 +117,12 @@ internal class FakeDetailSources(
         storedDetail = null
     }
 
+    val recorded = CopyOnWriteArrayList<String>()
+
+    override suspend fun recordOpened(catalogId: String) {
+        recorded += catalogId
+    }
+
     override val currentFeedLayout: FeedLayout get() = layouts.value
 
     override val feedLayout = layouts

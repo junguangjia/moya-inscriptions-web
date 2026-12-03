@@ -162,6 +162,33 @@ class DetailViewModelTest {
         assertTrue(sources.reads.isEmpty())
     }
 
+    // N12: the device history records a Detail once its own read shows it, never a stored copy alone.
+
+    @Test
+    fun theDetailIsRecordedInTheDeviceHistoryOnceItsReadShowsIt() = runTest {
+        val sources = FakeDetailSources(storedDetail = completeDetail()).apply {
+            answers += DetailAnswer.Value(completeDetail())
+            gate = CompletableDeferred()
+        }
+        val model = model(sources)
+        runCurrent()
+        // The stored copy is shown, but provisional: nothing recorded yet.
+        assertEquals("完整详情", model.loaded().title)
+        assertTrue(sources.recorded.isEmpty())
+        sources.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("catalog-complete"), sources.recorded)
+    }
+
+    @Test
+    fun aStoredCopyKeptAfterAFailedRefreshIsNotRecorded() = runTest {
+        val sources = FakeDetailSources(storedDetail = completeDetail()).apply { answers += DetailAnswer.Failure(ReadingFailure.NETWORK) }
+        val model = model(sources)
+        advanceUntilIdle()
+        assertEquals("完整详情", model.loaded().title)
+        assertTrue(sources.recorded.isEmpty())
+    }
+
     @Test
     fun theCompositionFollowsTheFeedLayout() = runTest {
         val sources = FakeDetailSources(layout = FeedLayout.DOUBLE).apply { answers += DetailAnswer.Value(completeDetail()) }

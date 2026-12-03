@@ -211,6 +211,22 @@
     <string name="detail_media_label">图像</string>
     <string name="detail_carousel_counter">%1$d / %2$d</string>
 
+    <!-- Work Detail. apps/web/features/detail/catalog-detail-screen.tsx (the visually hidden heading
+         UNTITLED_WORK_HEADING, `WorkPublication`: the Intl zh-CN long date and 已编辑, the 作品性质
+         heading); apps/web/features/detail/catalog-detail-presentation.ts (the authorship labels
+         and the reference labels); apps/web/features/authors/work-detail.tsx (the non-owner notice). -->
+    <string name="work_detail_untitled">未命名作品</string>
+    <string name="work_detail_publication">%1$d年%2$d月%3$d日</string>
+    <string name="work_detail_edited">已编辑</string>
+    <string name="work_detail_authorship">作品性质</string>
+    <string name="work_authorship_original">原创</string>
+    <string name="work_authorship_copy_practice">临摹或练习</string>
+    <string name="work_authorship_material_sharing">素材分享</string>
+    <string name="work_reference_title">参考作品</string>
+    <string name="work_reference_original_author">原作者</string>
+    <string name="work_reference_source">来源</string>
+    <string name="work_detail_not_public">此作品当前不可公开访问。</string>
+
     <!-- Search composer. apps/web/features/search/search-presentation.tsx (the submit control's
          aria-label, the visually hidden field label, the placeholder with two U+2026, the close
          control's aria-label). -->

@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,7 +47,7 @@ import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.MediaSlotSurface
 import com.artvenn.reading.CatalogDetailPresentation
-import com.artvenn.reading.DetailMedia
+import com.artvenn.reading.ResponsiveMedia
 import com.artvenn.reading.SlotDemand
 import kotlinx.coroutines.launch
 
@@ -70,13 +71,26 @@ private val MissingRadius = 16.dp
 private val StateIcon = 28.dp
 private val ContentInline = 16.dp
 
+/** One image of a Detail's stage or Carousel: a Catalog image or a work image, with its alt. */
+@Immutable
+internal data class DetailImage(val id: String, val responsive: ResponsiveMedia, val placeholderColor: String?, val alt: String) {
+    val media: ImageMedia get() = ImageMedia(id, responsive, placeholderColor)
+}
+
+/** The Catalog record's Carousel; without media the 图像 section shows 暂无公开图像. */
 @Composable
 internal fun DetailCarousel(detail: CatalogDetailPresentation, pager: PagerState?, onOpenViewer: (String) -> Unit) {
-    val media = detail.media
-    if (media.isEmpty()) {
+    if (detail.media.isEmpty()) {
         MissingMedia()
         return
     }
+    val images = remember(detail.media) { detail.media.map { DetailImage(it.id, it.responsive, it.placeholderColor, it.alt) } }
+    DetailCarousel(images, pager, onOpenViewer)
+}
+
+/** The Carousel of [media] (at least one image). */
+@Composable
+internal fun DetailCarousel(media: List<DetailImage>, pager: PagerState?, onOpenViewer: (String) -> Unit) {
     // The failed images; the set starts again when the media change.
     val failed = remember(media) { mutableStateMapOf<String, Boolean>() }
     val label = stringResource(R.string.detail_carousel_label)
@@ -121,7 +135,7 @@ internal fun DetailCarousel(detail: CatalogDetailPresentation, pager: PagerState
  */
 @Composable
 private fun CarouselSlide(
-    item: DetailMedia,
+    item: DetailImage,
     stageWidth: Double,
     active: Boolean,
     failed: MutableMap<String, Boolean>,
@@ -146,8 +160,8 @@ private fun CarouselSlide(
     }
     Box(Modifier.fillMaxSize().then(button)) {
         ArtVennImage(
-            media = ImageMedia(item.id, item.responsive, item.placeholderColor),
-            demandPx = SlotDemand.detailCarousel(stageWidth, item.width, item.height),
+            media = item.media,
+            demandPx = SlotDemand.detailCarousel(stageWidth, item.responsive.width, item.responsive.height),
             framing = ImageFraming.Contain,
             label = item.alt,
             modifier = Modifier.fillMaxSize(),

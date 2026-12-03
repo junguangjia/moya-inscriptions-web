@@ -167,8 +167,9 @@ private class FirstFrame {
     var drawn = false
 }
 
+/** Ends the DetailOpen trace of [identity] in the first frame drawn (P3), for a Catalog or work Detail. */
 @Composable
-private fun Modifier.endTraceOnFirstFrame(identity: String): Modifier {
+internal fun Modifier.endTraceOnFirstFrame(identity: String): Modifier {
     val frame = remember(identity) { FirstFrame() }
     return drawWithContent {
         drawContent()
@@ -248,7 +249,7 @@ internal fun windowHeight(): Dp = with(LocalDensity.current) { LocalWindowInfo.c
 
 /** The loading skeleton (the 正在加载资料 status): media, title and two text bars, static. */
 @Composable
-private fun DetailSkeleton() {
+internal fun DetailSkeleton() {
     val colors = ArtVennDesign.colors
     val muted = colors.getValue("background-muted")
     val elevated = colors.getValue("background-elevated")
@@ -279,7 +280,7 @@ private fun DetailSkeleton() {
  * [onRetry], when given, adds the 重试 button below (the list footer's button, M33).
  */
 @Composable
-private fun DetailMessage(failure: DetailFailure, onRetry: (() -> Unit)?) {
+internal fun DetailMessage(failure: DetailFailure, onRetry: (() -> Unit)?) {
     val colors = ArtVennDesign.colors
     val (title, text) = when (failure) {
         DetailFailure.NOT_FOUND -> R.string.detail_not_found_title to R.string.detail_not_found_text

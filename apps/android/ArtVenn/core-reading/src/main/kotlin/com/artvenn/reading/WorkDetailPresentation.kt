@@ -152,9 +152,7 @@ public enum class WorkDetailFailure {
 
 /** The read rules of `loadWorkDetail` and the provisional seed (`peekWorkDetail`). */
 public object WorkDetailReading {
-    private val WORK_ID = Regex("^work-[0-9a-f]{32}$")
-
-    public fun isValidId(workId: String): Boolean = WORK_ID.matches(workId)
+    public fun isValidId(workId: String): Boolean = CommunityIdentifiers.isWorkId(workId)
 
     /** A 200 answer for another work is not this work. */
     public fun answers(requested: String, work: UserWork): Boolean = work.id == requested

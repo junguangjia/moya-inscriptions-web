@@ -10,8 +10,10 @@ import com.artvenn.app.data.CommunitySources
 import com.artvenn.app.data.DataStoreDiscoverProgressStore
 import com.artvenn.app.BuildConfig
 import com.artvenn.app.data.DetailSources
+import com.artvenn.app.data.DeviceHistoryStore
 import com.artvenn.app.data.DevicePreferenceStore
 import com.artvenn.app.data.DiscoverSources
+import com.artvenn.app.data.KnownWorks
 import com.artvenn.app.data.ListSources
 import com.artvenn.app.data.PostReads
 import com.artvenn.app.data.PublicApiAccess
@@ -21,9 +23,12 @@ import com.artvenn.app.data.PublicDetailSources
 import com.artvenn.app.data.PublicDiscoverSources
 import com.artvenn.app.data.PublicListSources
 import com.artvenn.app.data.PublicSettingsSources
+import com.artvenn.app.data.PublicWorkDetailSources
 import com.artvenn.app.data.ReaderCaches
 import com.artvenn.app.data.ReaderSnapshotStore
 import com.artvenn.app.data.SettingsSources
+import com.artvenn.app.data.SnapshotDeviceHistoryStore
+import com.artvenn.app.data.WorkDetailSources
 import com.artvenn.app.media.ImagePipeline
 import com.artvenn.reading.CatalogSearchApi
 import com.artvenn.reading.DiscoverProgressStore
@@ -100,9 +105,26 @@ class AppGraph(
     /** The Search read, created when Search first opens. */
     val catalogSearchHandle: Lazy<CatalogSearchApi> = lazy { PublicCatalogSearch(publicApi, io) }
 
+    /** The device history (N12), a file of the reader identity's snapshots, created on first use. */
+    val deviceHistoryHandle: Lazy<DeviceHistoryStore> = lazy { SnapshotDeviceHistoryStore { snapshots } }
+
     /** The Detail read, the opened Details and the feed layout, created when a Detail first opens. */
     val detailSourcesHandle: Lazy<DetailSources> = lazy {
-        PublicDetailSources(publicApi, { snapshots }, { preferenceStore }, io)
+        PublicDetailSources(publicApi, { snapshots }, { preferenceStore }, { deviceHistoryHandle.value }, io)
+    }
+
+    /** The works received in this process (post body reads, work Details), for instant work Details. */
+    private val knownWorks: KnownWorks by lazy { KnownWorks() }
+
+    /** The work Detail read and kept copies, created when a work Detail first opens. */
+    val workDetailSourcesHandle: Lazy<WorkDetailSources> = lazy {
+        PublicWorkDetailSources(
+            community = { communitySourcesHandle.value },
+            known = knownWorks,
+            snapshots = { snapshots },
+            preferences = { preferenceStore },
+            history = { deviceHistoryHandle.value },
+        )
     }
 
     val readerCaches: ReaderCaches by lazy {
@@ -147,7 +169,7 @@ class AppGraph(
      * asks. Its answers are applied on the main thread; the reads run on [io].
      */
     val postReadsHandle: Lazy<PostReads> = lazy {
-        PostReads(communitySourcesHandle.value, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        PostReads(communitySourcesHandle.value, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), knownWorks)
     }
 
     /** The preferences, interest options and policy links of Settings, created when Settings first opens. */

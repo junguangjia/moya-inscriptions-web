@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.media.ProfileImages
+import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.reading.WorkDetailReading
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -50,11 +51,13 @@ sealed interface PostBodyRead {
  *   bounded to the [BODY_CAPACITY] most recent.
  *
  * Requests are claimed atomically, so a second post of the same author or work never starts a
- * second read. Nothing retries by itself.
+ * second read. Nothing retries by itself. A work a body read returns is recorded in [known], so
+ * its Detail opens at once from it (the Web's work snapshots).
  */
 class PostReads(
     private val sources: CommunitySources,
     private val scope: CoroutineScope,
+    private val known: KnownWorks? = null,
 ) {
     private val authors = MutableStateFlow<Map<String, PostAuthor>>(emptyMap())
     private val bodies = MutableStateFlow<Map<String, PostBodyRead>>(emptyMap())
@@ -72,7 +75,7 @@ class PostReads(
 
     /** Reads [authorId] once. An id the Web would not open is unreadable without a request. */
     fun readAuthor(authorId: String) {
-        if (!AUTHOR_ID.matches(authorId)) {
+        if (!CommunityIdentifiers.isAuthorId(authorId)) {
             claim(authors, authorId, PostAuthor.Unreadable)
             return
         }
@@ -110,7 +113,12 @@ class PostReads(
         scope.launch {
             val answer = try {
                 val work = sources.work(workId)
-                if (work.available && WorkDetailReading.answers(workId, work)) PostBodyRead.Loaded(work.text) else PostBodyRead.Failed
+                if (work.available && WorkDetailReading.answers(workId, work)) {
+                    known?.record(work)
+                    PostBodyRead.Loaded(work.text)
+                } else {
+                    PostBodyRead.Failed
+                }
             } catch (cancelled: CancellationException) {
                 forget(bodies, workId)
                 throw cancelled
@@ -137,8 +145,6 @@ class PostReads(
     private companion object {
         /** The Web's work snapshot store keeps 200 works. */
         const val BODY_CAPACITY = 200
-
-        val AUTHOR_ID = Regex("^user-[0-9a-f]{32}$")
 
         /** Adds [key] with [value] unless present; true when this call added it. */
         fun <V> claim(flow: MutableStateFlow<Map<String, V>>, key: String, value: V): Boolean {

@@ -321,6 +321,30 @@ class ShellReducerTest {
     }
 
     @Test
+    fun theViewerOpensOverAWorkDetailOfTheSameWorkOnly() {
+        val detail = bare.then(ShellAction.OpenWorkDetail(workId))
+        val viewer = detail.then(ShellAction.OpenWorkDetailViewer(workId, "item-1"))
+        assertEquals(
+            listOf(ShellLayer.WorkDetail(workId), ShellLayer.Viewer(ViewerOwner.WorkDetail(workId), "item-1")),
+            viewer.layers,
+        )
+        // Paging keeps one Viewer layer; Back returns to the work Detail.
+        assertEquals(ShellLayer.Viewer(ViewerOwner.WorkDetail(workId), "item-2"), viewer.then(ShellAction.ChangeViewerMedia("item-2")).topLayer)
+        assertEquals(detail.layers, viewer.then(ShellAction.Back).layers)
+        // Another work, an invalid media id, no work Detail on top, or a Viewer already open: refused.
+        assertRefused(detail, ShellAction.OpenWorkDetailViewer("work-" + "b".repeat(32), "item-1"))
+        assertRefused(detail, ShellAction.OpenWorkDetailViewer(workId, "item 1"))
+        assertRefused(bare, ShellAction.OpenWorkDetailViewer(workId, "item-1"))
+        assertRefused(detail.then(ShellAction.OpenProfile(author)), ShellAction.OpenWorkDetailViewer(workId, "item-1"))
+        assertRefused(viewer, ShellAction.OpenWorkDetailViewer(workId, "item-2"))
+        // A Catalog Detail's Viewer action does not open over a work Detail.
+        assertRefused(detail, ShellAction.OpenDetailViewer(workId, "item-1"))
+        // No profile over the Viewer.
+        assertRefused(viewer, ShellAction.OpenProfile(author))
+        assertEquals("viewer:detail:work:$workId", ShellLayer.Viewer(ViewerOwner.WorkDetail(workId), "m").identity)
+    }
+
+    @Test
     fun identifiersFollowTheWebPatterns() {
         for (id in listOf("", "user-1", "user-" + "B".repeat(32), "user-" + "b".repeat(31), " user-" + "b".repeat(32), "work-" + "b".repeat(32))) {
             assertRefused(bare, ShellAction.OpenProfile(id))

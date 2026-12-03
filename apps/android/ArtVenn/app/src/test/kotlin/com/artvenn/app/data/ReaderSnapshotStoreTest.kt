@@ -13,11 +13,14 @@ import com.artvenn.model.DiscoveryPage
 import com.artvenn.model.FeedFit
 import com.artvenn.model.FeedFrame
 import com.artvenn.model.RankingVersion
+import com.artvenn.model.WorkCoverSource
+import com.artvenn.reading.DeviceHistory
 import com.artvenn.reading.DiscoverEntry
 import com.artvenn.reading.DiscoverSnapshot
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -171,6 +174,81 @@ class ReaderSnapshotStoreTest {
         assertEquals("catalog-b", store.readDetail("catalog-b")?.id)
         // Removing an absent Detail is not a failure.
         assertTrue(store.removeDetail("catalog-never"))
+    }
+
+    // Work Details (N05) share the Details' least-recently-used set and bounds.
+
+    @Test
+    fun aWorkDetailRoundTripsApartFromCatalogDetails() = runTest {
+        val id = workId('a')
+        val work = userWork(id, "正文").copy(editedAt = "2026-09-12T08:00:00.000Z", coverSrc = WorkCoverSource.None)
+        assertNull(store.readWork(id))
+        assertTrue(store.writeWork(work))
+        assertEquals(work, store.readWork(id))
+        // A Catalog record named like the work is another file.
+        assertNull(store.readDetail(id))
+        store.writeDetail(detail(id))
+        assertEquals(work, store.readWork(id))
+        assertEquals(2, File(root, ReaderSnapshotStore.DETAILS_DIRECTORY).list()!!.size)
+        assertTrue(store.removeWork(id))
+        assertNull(store.readWork(id))
+        assertEquals(detail(id), store.readDetail(id))
+    }
+
+    @Test
+    fun workAndCatalogDetailsKeepOneBound() = runTest {
+        val max = ReaderSnapshotStore.MAX_DETAILS
+        store.writeWork(userWork(workId('0'), "最早"))
+        for (n in 1 until max) store.writeDetail(detail("d-$n"))
+        store.writeWork(userWork(workId('1'), "新"))
+        assertEquals(max, File(root, ReaderSnapshotStore.DETAILS_DIRECTORY).list()!!.size)
+        assertNull(store.readWork(workId('0')))
+        assertEquals("新", store.readWork(workId('1'))?.text)
+    }
+
+    // The device history (N12).
+
+    private fun work(n: Int) = ContentTarget(ContentTargetType.WORK, "work-" + n.toString(16).padStart(32, '0'))
+
+    @Test
+    fun theHistoryPutsTheLatestFirstWithoutDuplicatesAndSurvivesANewProcess() = runTest {
+        assertEquals(emptyList<ContentTarget>(), store.readHistory())
+        val catalog = ContentTarget(ContentTargetType.CATALOG, "catalog-one")
+        assertTrue(store.recordHistory(work(1)))
+        assertTrue(store.recordHistory(catalog))
+        assertTrue(store.recordHistory(work(1)))
+        assertEquals(listOf(work(1), catalog), store.history.first())
+        // An invalid target changes nothing.
+        assertTrue(store.recordHistory(ContentTarget(ContentTargetType.WORK, "work-1")))
+        val again = ReaderSnapshotStore({ root }, Dispatchers.Unconfined)
+        assertEquals(listOf(work(1), catalog), again.readHistory())
+        assertEquals(
+            DeviceHistory.encode(listOf(work(1), catalog)),
+            File(root, ReaderSnapshotStore.HISTORY_FILE).readText(),
+        )
+    }
+
+    @Test
+    fun theHistoryKeepsTwoHundredAndIsClearedWithTheIdentity() = runTest {
+        for (n in 0..DeviceHistory.MAX_WRITTEN) store.recordHistory(work(n))
+        val history = store.readHistory()
+        assertEquals(DeviceHistory.MAX_WRITTEN, history.size)
+        assertEquals(work(DeviceHistory.MAX_WRITTEN), history.first())
+        assertFalse(work(0) in history)
+        assertTrue(store.clear())
+        assertEquals(emptyList<ContentTarget>(), store.history.first())
+        assertEquals(emptyList<ContentTarget>(), ReaderSnapshotStore({ root }, Dispatchers.Unconfined).readHistory())
+    }
+
+    @Test
+    fun anUnreadableHistoryIsEmptyAndARefusedWriteKeepsTheHistory() = runTest {
+        File(root, ReaderSnapshotStore.HISTORY_FILE).apply { parentFile!!.mkdirs(); writeText("{not json") }
+        assertEquals(emptyList<ContentTarget>(), store.readHistory())
+        assertTrue(store.recordHistory(work(1)))
+        root.setWritable(false)
+        assertFalse(store.recordHistory(work(2)))
+        root.setWritable(true)
+        assertEquals(listOf(work(1)), store.history.first())
     }
 
     @Test

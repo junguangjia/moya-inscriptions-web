@@ -33,7 +33,7 @@ enum class SettingsChild {
     @SerialName("display") DISPLAY,
 }
 
-/** What a Viewer opens over: a Detail (its Carousel) or a feed post in 发现 (M25, M26). */
+/** What a Viewer opens over: a Catalog or work Detail (its stage or Carousel) or a feed post in 发现 (M25, M26, N07). */
 @Serializable
 sealed interface ViewerOwner {
     val identity: String
@@ -42,6 +42,13 @@ sealed interface ViewerOwner {
     @SerialName("detail")
     data class Detail(val catalogId: String) : ViewerOwner {
         override val identity: String get() = "detail:catalog:$catalogId"
+    }
+
+    /** A work Detail; its identity is the work Detail layer's, whose store holds the work. */
+    @Serializable
+    @SerialName("work-detail")
+    data class WorkDetail(val workId: String) : ViewerOwner {
+        override val identity: String get() = "detail:work:$workId"
     }
 
     @Serializable

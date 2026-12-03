@@ -30,6 +30,7 @@ import com.artvenn.app.data.authorId
 import com.artvenn.app.data.profile
 import com.artvenn.app.data.userWork
 import com.artvenn.app.data.workId
+import com.artvenn.app.detail.WORK_DETAIL_LAYER_TAG
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.shell.ShellReducer
 import com.artvenn.app.shell.ShellScreen
@@ -171,7 +172,7 @@ class WorkPostTest {
         shellWith(post(work, "合成作品一", excerpt = "合成正文"))
         click(rule.onNodeWithContentDescription("打开合成作品一"))
         assertEquals(listOf<ShellLayer>(ShellLayer.WorkDetail(work)), shell.layers)
-        rule.onNodeWithText("尚未开放").assertExists()
+        rule.onNodeWithTag(WORK_DETAIL_LAYER_TAG).assertExists()
         // The layer's own 返回 closes it.
         click(rule.onNodeWithContentDescription("返回"))
         assertEquals(emptyList<ShellLayer>(), shell.layers)

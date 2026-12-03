@@ -84,7 +84,9 @@ class ShellViewModel(
         if (next == current) return
         // P3: the DetailOpen trace runs from the opening action to the Detail's first frame.
         val opened = next.topLayer
-        if (opened is ShellLayer.Detail && opened != current.topLayer) DetailOpenTrace.begin(opened.identity)
+        if ((opened is ShellLayer.Detail || opened is ShellLayer.WorkDetail) && opened != current.topLayer) {
+            DetailOpenTrace.begin(opened.identity)
+        }
         mutableState.value = next
         handle[KEY] = ShellStateCodec.encode(next)
     }

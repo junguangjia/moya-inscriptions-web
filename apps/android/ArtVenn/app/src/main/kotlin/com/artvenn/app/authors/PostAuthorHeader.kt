@@ -124,14 +124,15 @@ internal fun PostAuthorHeaderContent(author: PostAuthor, onOpenProfile: () -> Un
 }
 
 /**
- * The 36 dp avatar: the avatar thumbnail through the image pipeline (a failed load leaves the
- * circle empty, as the Web's `alt=""` image), else the first code point of [name], else empty.
+ * The 36 dp avatar of a post header or a work Detail's author row: the avatar thumbnail through the
+ * image pipeline (a failed load leaves the circle empty, as the Web's `alt=""` image), else the
+ * first code point of [name], else empty.
  */
 @Composable
-private fun PostAvatar(avatar: ImageMedia?, name: String) {
+internal fun PostAvatar(avatar: ImageMedia?, name: String, modifier: Modifier = Modifier) {
     val colors = ArtVennDesign.colors
     Box(
-        Modifier
+        modifier
             .size(AvatarSize)
             .clip(CircleShape)
             .background(colors.getValue("background-muted")),

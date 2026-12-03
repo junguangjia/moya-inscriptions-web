@@ -46,6 +46,7 @@ class ShellRestorationTest {
                 destination = Destination.USER,
                 layers = listOf(ShellLayer.WorkDetail(work.id), ShellLayer.Profile("user-" + "b".repeat(32))),
             ),
+            ShellState(layers = listOf(ShellLayer.WorkDetail(work.id), ShellLayer.Viewer(ViewerOwner.WorkDetail(work.id), "item-2"))),
         )) {
             assertEquals(state, ShellStateCodec.decode(ShellStateCodec.encode(state)))
         }

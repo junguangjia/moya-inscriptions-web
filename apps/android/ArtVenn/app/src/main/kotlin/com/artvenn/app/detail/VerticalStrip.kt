@@ -107,7 +107,7 @@ internal class StripBlock(
 internal data class StripColumnRef(val block: Int, val index: Int, val column: VerticalColumn, val gapAfter: Dp)
 
 /** Collects a block from runs, each passed through VerticalText or kept as written. */
-private class BlockBuilder {
+internal class BlockBuilder {
     private val text = StringBuilder()
     private val upright = ArrayList<IntRange>()
     val spans = ArrayList<StripSpan>()
@@ -189,7 +189,12 @@ internal fun stripHeight(): Dp = (windowHeight() * STRIP_HEIGHT_SHARE).coerceIn(
  */
 @Composable
 internal fun VerticalReadingStrip(detail: CatalogDetailPresentation, state: LazyListState, modifier: Modifier = Modifier) {
-    val blocks = stripBlocks(detail)
+    VerticalReadingStrip(stripBlocks(detail), state, modifier)
+}
+
+/** The strip of [blocks] (a Catalog record's or a work's), in the reading order. */
+@Composable
+internal fun VerticalReadingStrip(blocks: List<StripBlock>, state: LazyListState, modifier: Modifier = Modifier) {
     val height = stripHeight()
     val padding = ArtVennDesign.spacing.getValue(6)
     val density = LocalDensity.current

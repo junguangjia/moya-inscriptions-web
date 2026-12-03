@@ -30,6 +30,7 @@ import com.artvenn.app.detail.DetailLayer
 import com.artvenn.app.detail.WorkDetailLayer
 import com.artvenn.app.profile.ProfileLayer
 import com.artvenn.app.detail.detailViewerResolution
+import com.artvenn.app.detail.workDetailViewerResolution
 import com.artvenn.app.discover.feedViewerResolution
 import com.artvenn.app.search.SearchLayer
 import com.artvenn.app.settings.SettingsLayer
@@ -65,7 +66,7 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
                             ShellLayer.Search -> SearchLayer(top, shellOwner, onAction)
                             is ShellLayer.Settings -> SettingsLayer(layer, onAction)
                             is ShellLayer.Detail -> DetailLayer(layer, viewerMediaId(layers, index, layer), onAction)
-                            is ShellLayer.WorkDetail -> WorkDetailLayer(layer, onAction)
+                            is ShellLayer.WorkDetail -> WorkDetailLayer(layer, workViewerMediaId(layers, index, layer), onAction)
                             is ShellLayer.Profile -> ProfileLayer(layer, onAction)
                             is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer.owner, shellOwner, stores), onAction)
                         }
@@ -76,11 +77,12 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
     }
 }
 
-/** The owner's images: the Detail's from the Detail layer's store, a post's from the shell's. */
+/** The owner's images: a Detail's from its Detail layer's store, a post's from the shell's. */
 @Composable
 private fun viewerResolution(owner: ViewerOwner, shellOwner: ViewModelStoreOwner?, stores: LayerViewModelStores): ViewerResolution =
     when (owner) {
         is ViewerOwner.Detail -> detailViewerResolution(owner.catalogId, stores.ownerFor(owner.identity))
+        is ViewerOwner.WorkDetail -> workDetailViewerResolution(owner.workId, stores.ownerFor(owner.identity))
         is ViewerOwner.FeedPost -> feedViewerResolution(owner.target, shellOwner)
     }
 
@@ -88,6 +90,12 @@ private fun viewerResolution(owner: ViewerOwner, shellOwner: ViewModelStoreOwner
 private fun viewerMediaId(layers: List<ShellLayer>, index: Int, detail: ShellLayer.Detail): String? {
     val viewer = layers.getOrNull(index + 1) as? ShellLayer.Viewer ?: return null
     return viewer.mediaId.takeIf { viewer.owner == ViewerOwner.Detail(detail.catalogId) }
+}
+
+/** The image of the Viewer open over the work Detail at [index], so its stage follows the Viewer (N07). */
+private fun workViewerMediaId(layers: List<ShellLayer>, index: Int, detail: ShellLayer.WorkDetail): String? {
+    val viewer = layers.getOrNull(index + 1) as? ShellLayer.Viewer ?: return null
+    return viewer.mediaId.takeIf { viewer.owner == ViewerOwner.WorkDetail(detail.workId) }
 }
 
 @Composable

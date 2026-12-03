@@ -2,6 +2,7 @@ package com.artvenn.app.shell
 
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
+import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.reading.HomeFeed
 import com.artvenn.reading.LinkDestination
 import com.artvenn.reading.LinkLayer
@@ -33,6 +34,9 @@ sealed interface ShellAction {
 
     /** The Viewer on [mediaId] over the open Detail of the same record. */
     data class OpenDetailViewer(val catalogId: String, val mediaId: String) : ShellAction
+
+    /** The Viewer on [mediaId] over the open Detail of the same work (N07). */
+    data class OpenWorkDetailViewer(val workId: String, val mediaId: String) : ShellAction
 
     /** The Viewer on [mediaId] of a post in 发现, over the feed. */
     data class OpenFeedViewer(val target: ContentTarget, val mediaId: String) : ShellAction
@@ -66,7 +70,8 @@ sealed interface ShellAction {
  *   `^user-[0-9a-f]{32}$`.
  * - A profile or Detail already open lower in the stack is returned to (the layers above it
  *   close) rather than opened twice, so every open layer keeps one identity.
- * - The Viewer opens only over the Detail of its record, or over a 发现 post from bare 首页.
+ * - The Viewer opens only over the Catalog or work Detail of its record, or over a 发现 post from
+ *   bare 首页.
  * - Back closes a Settings child view, then the top layer, then returns to 首页 from another
  *   destination; on bare 首页 it is not handled and the app leaves.
  */
@@ -84,6 +89,7 @@ object ShellReducer {
         is ShellAction.OpenWorkDetail -> openWorkDetail(state, action.workId)
         is ShellAction.OpenProfile -> openProfile(state, action.authorId)
         is ShellAction.OpenDetailViewer -> openDetailViewer(state, action.catalogId, action.mediaId)
+        is ShellAction.OpenWorkDetailViewer -> openWorkDetailViewer(state, action.workId, action.mediaId)
         is ShellAction.OpenFeedViewer -> openFeedViewer(state, action.target, action.mediaId)
         is ShellAction.ChangeViewerMedia -> changeViewerMedia(state, action.mediaId)
         is ShellAction.CloseLayer ->
@@ -118,7 +124,7 @@ object ShellReducer {
     }
 
     private fun openWorkDetail(state: ShellState, workId: String): ShellState {
-        if (!ShellIdentifiers.isWorkId(workId)) return state
+        if (!CommunityIdentifiers.isWorkId(workId)) return state
         return openContentLayer(state, ShellLayer.WorkDetail(workId))
     }
 
@@ -129,7 +135,7 @@ object ShellReducer {
     }
 
     private fun openProfile(state: ShellState, authorId: String): ShellState {
-        if (!ShellIdentifiers.isAuthorId(authorId)) return state
+        if (!CommunityIdentifiers.isAuthorId(authorId)) return state
         return when (state.topLayer) {
             null, is ShellLayer.Detail, is ShellLayer.WorkDetail, is ShellLayer.Profile ->
                 state.pushOrReturn(ShellLayer.Profile(authorId))
@@ -141,6 +147,12 @@ object ShellReducer {
         val top = state.topLayer as? ShellLayer.Detail ?: return state
         if (top.catalogId != catalogId || !PlatformIdentity.isValid(mediaId)) return state
         return state.push(ShellLayer.Viewer(ViewerOwner.Detail(catalogId), mediaId))
+    }
+
+    private fun openWorkDetailViewer(state: ShellState, workId: String, mediaId: String): ShellState {
+        val top = state.topLayer as? ShellLayer.WorkDetail ?: return state
+        if (top.workId != workId || !PlatformIdentity.isValid(mediaId)) return state
+        return state.push(ShellLayer.Viewer(ViewerOwner.WorkDetail(workId), mediaId))
     }
 
     private fun openFeedViewer(state: ShellState, target: ContentTarget, mediaId: String): ShellState {
@@ -210,14 +222,4 @@ object ShellReducer {
     }
 
     private fun ShellState.pop(): ShellState = copy(layers = layers.dropLast(1))
-}
-
-/** The identifiers the Web validates before opening a profile or a work (product-shell.tsx). */
-internal object ShellIdentifiers {
-    private val AUTHOR_ID = Regex("^user-[0-9a-f]{32}$")
-    private val WORK_ID = Regex("^work-[0-9a-f]{32}$")
-
-    fun isAuthorId(value: String?): Boolean = value != null && AUTHOR_ID.matches(value)
-
-    fun isWorkId(value: String?): Boolean = value != null && WORK_ID.matches(value)
 }

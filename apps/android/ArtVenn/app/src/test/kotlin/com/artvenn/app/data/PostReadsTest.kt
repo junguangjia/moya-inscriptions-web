@@ -119,6 +119,37 @@ class PostReadsTest {
     }
 
     @Test
+    fun aBodyReadRecordsTheAvailableWorkForItsDetail() = runTest(UnconfinedTestDispatcher()) {
+        val known = KnownWorks()
+        val reads = PostReads(sources, backgroundScope, known)
+        val work = workId('e')
+        val hidden = workId('f')
+        sources.works[work] = userWork(work, "全文")
+        sources.works[hidden] = userWork(hidden, "隐藏", available = false)
+        reads.readBody(work)
+        reads.readBody(hidden)
+        runCurrent()
+        assertEquals("全文", known.get(work)?.text)
+        assertNull(known.get(hidden))
+    }
+
+    @Test
+    fun knownWorksKeepTheTwoHundredMostRecentlyRecorded() {
+        val known = KnownWorks()
+        val ids = (0..KnownWorks.CAPACITY).map { "work-" + it.toString(16).padStart(32, '0') }
+        ids.forEach { known.record(userWork(it, "正文")) }
+        assertNull(known.get(ids.first()))
+        assertEquals(ids.last(), known.get(ids.last())?.id)
+        // Recording again makes a work the most recent; forgetting removes it.
+        known.record(userWork(ids[1], "再读"))
+        known.record(userWork("work-" + "f".repeat(32), "新"))
+        assertEquals("再读", known.get(ids[1])?.text)
+        assertNull(known.get(ids[2]))
+        known.forget(ids[1])
+        assertNull(known.get(ids[1]))
+    }
+
+    @Test
     fun loadedBodiesAreBoundedToTheMostRecentTwoHundred() = runTest(UnconfinedTestDispatcher()) {
         val reads = reads()
         val ids = (0 until 201).map { "work-" + it.toString(16).padStart(32, '0') }

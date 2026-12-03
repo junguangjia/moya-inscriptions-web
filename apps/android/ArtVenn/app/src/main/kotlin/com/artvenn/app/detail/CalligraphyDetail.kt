@@ -44,7 +44,6 @@ import com.artvenn.app.media.MediaFallback
 import com.artvenn.app.media.PostImageStage
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.reading.CatalogDetailPresentation
-import com.artvenn.reading.DetailMedia
 import com.artvenn.reading.PostImage
 import kotlinx.coroutines.launch
 
@@ -76,7 +75,7 @@ internal fun CalligraphyDetail(detail: CatalogDetailPresentation, viewerMediaId:
     val strip = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val reducedMotion = ArtVennDesign.reducedMotion
-    val pager = stagePager(detail.media, viewerMediaId)
+    val pager = stagePager(detail.media.map { it.id }, viewerMediaId)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             state = list,
@@ -106,13 +105,16 @@ internal fun CalligraphyDetail(detail: CatalogDetailPresentation, viewerMediaId:
     }
 }
 
-/** The stage's pager, saved with the layer; it follows the Viewer above to its current image. */
+/**
+ * The stage's pager over the images [ids], saved with the layer; it follows the Viewer above to
+ * its current image.
+ */
 @Composable
-internal fun stagePager(media: List<DetailMedia>, viewerMediaId: String?): PagerState? {
-    if (media.size < 2) return null
-    val pager = rememberPagerState(0) { media.size }
-    LaunchedEffect(viewerMediaId, media) {
-        val index = media.indexOfFirst { it.id == viewerMediaId }
+internal fun stagePager(ids: List<String>, viewerMediaId: String?): PagerState? {
+    if (ids.size < 2) return null
+    val pager = rememberPagerState(0) { ids.size }
+    LaunchedEffect(viewerMediaId, ids) {
+        val index = ids.indexOf(viewerMediaId)
         if (index >= 0 && pager.currentPage != index) pager.scrollToPage(index)
     }
     return pager
@@ -135,8 +137,9 @@ private fun CalligraphyMedia(detail: CatalogDetailPresentation, pager: PagerStat
     )
 }
 
+/** The sticky 详情与评论 navigation with only 详情 (the 评论 column stays empty, A1 ruling 1). */
 @Composable
-private fun ReadingNavigation(onInformation: () -> Unit) {
+internal fun ReadingNavigation(onInformation: () -> Unit) {
     val colors = ArtVennDesign.colors
     val rule = colors.getValue("border-subtle")
     val label = stringResource(R.string.detail_reading_navigation)
