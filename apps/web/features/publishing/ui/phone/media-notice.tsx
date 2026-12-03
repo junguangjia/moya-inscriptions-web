@@ -28,3 +28,34 @@ export const MediaNotice = ({
       </button>
     </div>
   );
+
+/**
+ * The manager-level pause (a restored edit with interrupted uploads, a lost
+ * connection, an account change) with 继续上传, drawn the way the desktop
+ * media section draws it. Without it a phone author whose photos wait at
+ * 准备中 under a paused manager has no way to continue (#461).
+ */
+export const UploadsPausedNotice = ({
+  reason,
+  onContinue,
+}: {
+  /** The manager's pause reason; null while it is not paused. */
+  readonly reason: "account" | "offline" | null;
+  readonly onContinue: () => void;
+}) =>
+  reason === null ? null : (
+    <div className={mediaStyles.notice} data-media-paused="">
+      <p>
+        {reason === "account"
+          ? "账户状态已变化，上传已暂停"
+          : "上传已暂停，确认网络正常后可继续"}
+      </p>
+      <button
+        className={mediaStyles.secondaryButton}
+        onClick={onContinue}
+        type="button"
+      >
+        继续上传
+      </button>
+    </div>
+  );
