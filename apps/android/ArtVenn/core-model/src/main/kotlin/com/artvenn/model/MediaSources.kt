@@ -23,6 +23,9 @@ public object MediaSources {
         "^/v1/community/publishing/media/media-item-[0-9a-f]{32}/(?:thumb|display|full|motion|cover|viewer)/(?:base|[0-9a-f]{32})$",
     )
     private val ownedMediaPath = Regex("^/v1/community/media/[^/\\s?#\\\\]+$")
+    private val profileRenditionPath = Regex(
+        "^/v1/community/media/[^/\\s?#\\\\]+/(?:avatar-128|avatar-512|background-960|background-1600)$",
+    )
 
     /**
      * Resolve [raw]. [backendOrigin] is the configured Backend origin, without a
@@ -42,6 +45,7 @@ public object MediaSources {
             val operation = when {
                 publishingPath.matches(path) -> PublicApiOperation.READ_PUBLISHING_MEDIA
                 ownedMediaPath.matches(path) -> PublicApiOperation.READ_ELIGIBLE_OWNED_MEDIA
+                profileRenditionPath.matches(path) -> PublicApiOperation.READ_PROFILE_MEDIA_RENDITION
                 else -> null
             }
             return ResolvedMediaSource(origin + path, operation)
