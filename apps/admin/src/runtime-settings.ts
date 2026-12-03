@@ -406,7 +406,9 @@ export const catalogIngestSettings = (
           secretAccessKey: text("CMS_COS_SECRET_ACCESS_KEY"),
           signingCredentials: {
             accessKeyId: text("CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID"),
-            secretAccessKey: text("CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY"),
+            secretAccessKey: text(
+              "CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY",
+            ),
           },
         }
       : { mode: "local" };

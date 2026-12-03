@@ -960,15 +960,15 @@ off) and `CMS_CATALOG_INGEST_UPLOAD_ENDPOINT`, the https origin of the public
 COS API endpoint the staging URLs are signed for. COS mode also requires
 `CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID` and
 `CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY` from the dedicated signing
-principal. The Admin's existing COS identity reads, copies and cleans up
-staging and reads or registers originals. The signer only issues a
-short-lived PUT for the assigned staging key. Missing or reused credentials
-refuse ingest configuration. Any other switch value (`ON`,
-`true`, a typo) refuses to load the Admin's configuration, which stops both the
-Admin and `payload migrate` until it is corrected (decision J of the design;
-every other ingest setting is read only by the routes). Two more settings are
-read only when the switch is on, each `on` or `off`; an invalid ingest setting
-makes every ingest request answer 503 `INGEST_CONFIGURATION_INVALID` (logged as
+principal. The Admin's existing COS identity reads, copies and cleans up staging
+and reads or registers originals. The signer only issues a short-lived PUT for
+the assigned staging key. Missing or reused credentials refuse ingest
+configuration. Any other switch value (`ON`, `true`, a typo) refuses to load the
+Admin's configuration, which stops both the Admin and `payload migrate` until it
+is corrected (decision J of the design; every other ingest setting is read only
+by the routes). Two more settings are read only when the switch is on, each `on`
+or `off`; an invalid ingest setting makes every ingest request answer 503
+`INGEST_CONFIGURATION_INVALID` (logged as
 `EDITORIAL_MEDIA_INGEST_CONFIGURATION_INVALID`):
 `CMS_CATALOG_INGEST_SERVER_SHA256` (default `on`: `complete` reads and hashes
 the staging object; `off`: MD5/ETag, header and tail checks only, decision D9)
@@ -1030,18 +1030,18 @@ then the Admin, before a CLI checkout with this pacing is used for `publish` or
 included.
 
 Switch-on is Owner-run, one separately approved step at a time, in this order.
-The split-identity L2 rollout for Catalog intake (Issue #429) uses CAM
-read-back and a normal single-image canary. Release the updated Admin with
-the switch off first. The plan CLI
-(`scripts/editorial/catalog-ingest-bucket-plan.mjs`) makes no requests. It
-uses owner-only (0600) input and output files for bound policies and lifecycle
-rules. The existing combined CAM output is for compatibility fixtures.
-Ask the Owner to approve the exact Production grants before applying them.
+The split-identity L2 rollout for Catalog intake (Issue #429) uses CAM read-back
+and a normal single-image canary. Release the updated Admin with the switch off
+first. The plan CLI (`scripts/editorial/catalog-ingest-bucket-plan.mjs`) makes
+no requests. It uses owner-only (0600) input and output files for bound policies
+and lifecycle rules. The existing combined CAM output is for compatibility
+fixtures. Ask the Owner to approve the exact Production grants before applying
+them.
 
 1. S0, read-only checks; nothing changes:
-   - the effective policies and resource grants for the dedicated signer and
-     the Admin's existing COS identity, including policies inherited from
-     groups. Verify the keys resolve to distinct CAM principals.
+   - the effective policies and resource grants for the dedicated signer and the
+     Admin's existing COS identity, including policies inherited from groups.
+     Verify the keys resolve to distinct CAM principals.
    - GetBucketVersioning (it must not be `Enabled`: forbid-overwrite does not
      protect a versioned bucket), GetBucketEncryption (none, or SSE-COS: the
      Admin refuses staging with KMS or customer-key encryption),
@@ -1059,10 +1059,10 @@ Ask the Owner to approve the exact Production grants before applying them.
      (`CMS_CATALOG_INGEST_SERVER_SHA256=off`), and only once the Owner accepts
      the risk described above. Keep it on for this L2 rollout;
    - whether Codex's runtime may reach the public COS API host.
-2. Verify one synthetic image in Development. Prepare the two L2 statements
-   for Owner approval, bound to the verified bucket and `catalog-ingest/v1/*`.
-   The signing principal receives only `PutObject`, with no access to originals.
-   The Admin's existing COS identity receives `GetObject`, `HeadObject` and
+2. Verify one synthetic image in Development. Prepare the two L2 statements for
+   Owner approval, bound to the verified bucket and `catalog-ingest/v1/*`. The
+   signing principal receives only `PutObject`, with no access to originals. The
+   Admin's existing COS identity receives `GetObject`, `HeadObject` and
    `DeleteObject` on staging and keeps its existing Catalog grants. Neither
    staging grant includes listing, multipart, ACL, tagging or bucket
    permissions. Keep both previous policies as undo files. Apply the approved
@@ -1070,17 +1070,16 @@ Ask the Owner to approve the exact Production grants before applying them.
 3. Before requesting activation, read the policies and their attachments back
    and compare them with the approved statements. Verify that both grants are
    restricted to the intended principals, that the signing principal has no
-   permissions on original objects, and that the Admin's existing Catalog
-   rights are preserved. Record the policy digests and read-back results
-   privately. With separate switch approval, continue with the Production
-   canary in step 6.
+   permissions on original objects, and that the Admin's existing Catalog rights
+   are preserved. Record the policy digests and read-back results privately.
+   With separate switch approval, continue with the Production canary in step 6.
 
    The historical compatibility suite
-   (`apps/admin/scripts/catalog-ingest-probes.ts`) is for separately
-   authorized isolated fixtures with suitable privileges, including the
-   temporary copy destinations it needs. Its `always`, `md5Mode` and `l1`
-   verdicts describe that suite. Keep server SHA-256 enabled for this L2
-   rollout.
+   (`apps/admin/scripts/catalog-ingest-probes.ts`) is for separately authorized
+   isolated fixtures with suitable privileges, including the temporary copy
+   destinations it needs. Its `always`, `md5Mode` and `l1` verdicts describe
+   that suite. Keep server SHA-256 enabled for this L2 rollout.
+
 4. The staging lifecycle. Issue #429 uses L2. For a separately approved L1
    rollout, require support for tag filters, a passing compatibility `l1`
    verdict and a read-back of the expected staging tag. COS must report
@@ -1102,17 +1101,17 @@ Ask the Owner to approve the exact Production grants before applying them.
      (the plan run on the 0600 read-back must answer `"unchanged": true`); the
      captured file is the undo.
    - L2: leave the lifecycle unchanged. Staging objects are removed at
-     `complete` or `abandon`. Use `scripts/editorial/direct-ingest.mjs --abandon`
-     for a batch given up. After each batch, the Owner lists
-     `catalog-ingest/v1/` and confirms it is empty. The Admin derives each
-     staging key from the caller, so `--abandon` reaches only the objects of
-     the credential that ran the batch, with that batch's state file. It
-     reports `abandoned` (removed), `absent` (nothing staged), `notStarted`,
-     and `INGEST_ACTOR_MISMATCH` for items another credential started. It
-     refuses without the state file (`STATE_NOT_FOUND`). It rebuilds each
-     item's intent from the manifest and the MD5 recorded in the state row,
-     so cleanup also works when the local file changed or was removed. A
-     batch of Codex's own script is abandoned by that script and identity.
+     `complete` or `abandon`. Use
+     `scripts/editorial/direct-ingest.mjs --abandon` for a batch given up. After
+     each batch, the Owner lists `catalog-ingest/v1/` and confirms it is empty.
+     The Admin derives each staging key from the caller, so `--abandon` reaches
+     only the objects of the credential that ran the batch, with that batch's
+     state file. It reports `abandoned` (removed), `absent` (nothing staged),
+     `notStarted`, and `INGEST_ACTOR_MISMATCH` for items another credential
+     started. It refuses without the state file (`STATE_NOT_FOUND`). It rebuilds
+     each item's intent from the manifest and the MD5 recorded in the state row,
+     so cleanup also works when the local file changed or was removed. A batch
+     of Codex's own script is abandoned by that script and identity.
 
    Change `CMS_CATALOG_INGEST_STAGING_TAG` later only while `catalog-ingest/v1/`
    is empty (run `--abandon` for every unfinished batch first), so no staging
@@ -1121,18 +1120,18 @@ Ask the Owner to approve the exact Production grants before applying them.
 5. After Owner approval, set `CMS_CATALOG_INGEST=on` exactly, set
    `CMS_CATALOG_INGEST_UPLOAD_ENDPOINT` and the two dedicated signer settings,
    and keep `CMS_CATALOG_INGEST_SERVER_SHA256=on` and
-   `CMS_CATALOG_INGEST_STAGING_TAG=off` for L2. Update `admin.env` and its staged
-   copy using the release tool and owner-only value files. Run the same-root
-   restart in an allowed timer window and require release verification to
-   pass.
+   `CMS_CATALOG_INGEST_STAGING_TAG=off` for L2. Update `admin.env` and its
+   staged copy using the release tool and owner-only value files. Run the
+   same-root restart in an allowed timer window and require release verification
+   to pass.
 6. Verify one ordinary upload with the Owner-approved Admin MCP identity.
    Confirm `admin_whoami` reports an available byte channel. Create a private
    object draft and use one synthetic JPEG for `media.ingest_start` and the
    signed PUT. Preview and execute `media.ingest_complete`, then use
-   `media.ingest_verify` and link the registered media to the draft. Confirm
-   the record and media remain private, the staging object was removed, and
-   audit evidence contains no signed URL. Keep the test record private.
-   Roll back if the canary fails.
+   `media.ingest_verify` and link the registered media to the draft. Confirm the
+   record and media remain private, the staging object was removed, and audit
+   evidence contains no signed URL. Keep the test record private. Roll back if
+   the canary fails.
 
    Before any bulk batch, run the separate 10-image canary from the Owner's
    location. Use 10 originals of mixed sizes, at least four over 40 MiB, through
@@ -1157,6 +1156,7 @@ Ask the Owner to approve the exact Production grants before applying them.
    file's row (`metrics`). More than 5% of large PUTs failed at least once
    (`largePutsFailedOnce` over `largePuts`) stops the rollout (multipart staging
    is a later change); a slow canary leaves paid COS acceleration to the Owner.
+
 7. Paced batches: rendering stays at about 7 images per minute, so prepare the
    next wave only while the render backlog drains within 12 hours; ingested
    records can wait as drafts. Ingest itself is slower for one credential: the
@@ -1201,8 +1201,8 @@ abandoned with the credential that ran it and its state file (Codex's script
 batches by Codex, with its identity); an `INGEST_ACTOR_MISMATCH` count means the
 wrong credential. Then list `catalog-ingest/v1/` and delete what is left by
 hand. After the staging prefix is empty, restore both CAM policies from their
-captured baselines. Where the compatibility rollout added an L1 lifecycle
-rule, restore its captured baseline at the same point.
+captured baselines. Where the compatibility rollout added an L1 lifecycle rule,
+restore its captured baseline at the same point.
 
 ## Persistent runtime data and operational archives
 
