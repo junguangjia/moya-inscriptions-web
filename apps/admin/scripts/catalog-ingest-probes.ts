@@ -66,12 +66,8 @@ async function main() {
     const report = await runIngestProbes({
       lifecycle: lifecycle as ProbeLifecycle,
       storage: createCosIngestProbeStorage({
-        endpoint: storage.endpoint,
+        ...storage,
         uploadEndpoint: settings.uploadEndpoint,
-        region: storage.region,
-        bucket: storage.bucket,
-        accessKeyId: storage.accessKeyId,
-        secretAccessKey: storage.secretAccessKey,
       }),
       transport: createProbeTransport(),
       fetchImpl: fetch,
