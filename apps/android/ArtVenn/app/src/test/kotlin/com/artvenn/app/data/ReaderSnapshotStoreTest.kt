@@ -14,6 +14,8 @@ import com.artvenn.model.FeedFit
 import com.artvenn.model.FeedFrame
 import com.artvenn.model.RankingVersion
 import com.artvenn.model.WorkCoverSource
+import com.artvenn.reading.DeviceFavorites
+import com.artvenn.reading.DeviceFavoritesCodec
 import com.artvenn.reading.DeviceHistory
 import com.artvenn.reading.DiscoverEntry
 import com.artvenn.reading.DiscoverSnapshot
@@ -25,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -249,6 +252,76 @@ class ReaderSnapshotStoreTest {
         assertFalse(store.recordHistory(work(2)))
         root.setWritable(true)
         assertEquals(listOf(work(1)), store.history.first())
+    }
+
+    // The device favorites (N10, N11).
+
+    @Test
+    fun theFavoritesPutTheLatestFirstAndSurviveANewProcess() = runTest {
+        val favorites = SnapshotDeviceFavoritesStore { store }
+        val catalog = ContentTarget(ContentTargetType.CATALOG, "catalog-one")
+        assertEquals(emptyList<ContentTarget>(), favorites.targets())
+        assertTrue(favorites.set(work(1), true))
+        assertTrue(favorites.set(catalog, true))
+        // Favoriting a kept target again keeps its place.
+        assertTrue(favorites.set(work(1), true))
+        assertEquals(listOf(catalog, work(1)), favorites.favorites.first().targets)
+        assertTrue(favorites.set(catalog, false))
+        assertEquals(listOf(work(1)), favorites.targets())
+        // An invalid target is not written.
+        assertTrue(favorites.set(ContentTarget(ContentTargetType.WORK, "work-1"), true))
+        val again = SnapshotDeviceFavoritesStore { ReaderSnapshotStore({ root }, Dispatchers.Unconfined) }
+        assertEquals(listOf(work(1)), again.targets())
+        val stored = DeviceFavoritesCodec.decode(File(root, ReaderSnapshotStore.FAVORITES_FILE).readText())
+        assertEquals(listOf(work(1)), stored.targets)
+    }
+
+    @Test
+    fun theFavoritesKeepFiveHundredAndAreClearedWithTheIdentity() = runTest {
+        val favorites = SnapshotDeviceFavoritesStore { store }
+        assertNotNull(
+            favorites.update { start ->
+                (0..DeviceFavorites.MAX_ITEMS).fold(start) { kept, n -> kept.with(work(n), true) }
+            },
+        )
+        val targets = favorites.targets()
+        assertEquals(DeviceFavorites.MAX_ITEMS, targets.size)
+        assertEquals(work(DeviceFavorites.MAX_ITEMS), targets.first())
+        assertFalse(work(0) in targets)
+        assertTrue(File(root, ReaderSnapshotStore.FAVORITES_FILE).length() <= ReaderSnapshotStore.MAX_FAVORITES_BYTES)
+
+        // The reader identity's clear operation (with the store open) removes them.
+        val cache = Files.createTempDirectory("artvenn-cache").toFile()
+        try {
+            val caches = ReaderCaches({ files }, { cache }, { store.takeIf { _ -> it == "guest" } }, { null }, Dispatchers.Unconfined)
+            assertTrue(caches.clear("guest"))
+        } finally {
+            cache.deleteRecursively()
+        }
+        assertEquals(DeviceFavorites.EMPTY, favorites.favorites.first())
+        assertFalse(File(root, ReaderSnapshotStore.FAVORITES_FILE).exists())
+        assertEquals(emptyList<ContentTarget>(), SnapshotDeviceFavoritesStore { ReaderSnapshotStore({ root }, Dispatchers.Unconfined) }.targets())
+    }
+
+    @Test
+    fun unreadableFavoritesAreEmptyAndARefusedWriteKeepsThem() = runTest {
+        val favorites = SnapshotDeviceFavoritesStore { store }
+        File(root, ReaderSnapshotStore.FAVORITES_FILE).apply { parentFile!!.mkdirs(); writeText("[not an object") }
+        assertEquals(DeviceFavorites.EMPTY, store.readFavorites())
+        assertTrue(favorites.set(work(1), true))
+        root.setWritable(false)
+        assertFalse(favorites.set(work(2), true))
+        assertNull(favorites.update { it.with(work(3), true) })
+        root.setWritable(true)
+        assertEquals(listOf(work(1)), favorites.favorites.first().targets)
+    }
+
+    @Test
+    fun theHistorySeamReadsWhatDetailsRecorded() = runTest {
+        val history = SnapshotDeviceHistoryStore { store }
+        assertTrue(history.record(work(1)))
+        assertTrue(history.record(work(2)))
+        assertEquals(listOf(work(2), work(1)), history.read())
     }
 
     @Test

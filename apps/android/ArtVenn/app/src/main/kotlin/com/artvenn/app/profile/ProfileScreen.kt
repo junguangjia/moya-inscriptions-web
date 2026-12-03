@@ -279,7 +279,7 @@ internal fun ProfileScreen(
             },
             tabs = {
                 ProfileTabs(
-                    tabs = tabs,
+                    labels = tabs.map { tabLabel(it) },
                     pager = pager,
                     paper = paper,
                     modifier = Modifier.scrollable(scroll.header, Orientation.Vertical),
@@ -295,7 +295,7 @@ internal fun ProfileScreen(
                 ) { index ->
                     val pageTab = tabs[index]
                     ProfileTabContent(
-                        tab = pageTab,
+                        label = gridLabel(pageTab),
                         state = lists[pageTab] ?: ProfileListState(ProfilePageSizes.CONTENT),
                         layout = layout,
                         gridState = grids.getValue(pageTab),
@@ -485,9 +485,9 @@ private fun Summary(name: String, avatar: ImageMedia?, secondary: String, return
     }
 }
 
-/** The tablist `用户内容分类`: 作品 / 收藏 / 喜欢, a tap pages to its collection. */
+/** The tablist `用户内容分类` of [labels] (作品 / 收藏 / 喜欢, and 历史 on the 用户 page); a tap pages to its collection. */
 @Composable
-private fun ProfileTabs(tabs: List<ProfileTab>, pager: PagerState, paper: () -> Color, modifier: Modifier) {
+internal fun ProfileTabs(labels: List<String>, pager: PagerState, paper: () -> Color, modifier: Modifier = Modifier) {
     val colors = ArtVennDesign.colors
     val coroutines = rememberCoroutineScope()
     val tabsLabel = stringResource(R.string.profile_tabs_label)
@@ -508,8 +508,8 @@ private fun ProfileTabs(tabs: List<ProfileTab>, pager: PagerState, paper: () -> 
                 .drawBehind {
                     val line = 1.dp.toPx()
                     drawLine(rule, Offset(0f, size.height - line / 2f), Offset(size.width, size.height - line / 2f), line)
-                    val width = size.width / tabs.size
-                    val position = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, (tabs.size - 1).toFloat())
+                    val width = size.width / labels.size
+                    val position = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, (labels.size - 1).toFloat())
                     val height = TabIndicator.toPx()
                     drawRoundRect(
                         seal,
@@ -520,7 +520,7 @@ private fun ProfileTabs(tabs: List<ProfileTab>, pager: PagerState, paper: () -> 
                 },
         ) {
             Row(Modifier.fillMaxWidth()) {
-                tabs.forEachIndexed { index, entry ->
+                labels.forEachIndexed { index, entry ->
                     val selected = pager.settledPage == index
                     Box(
                         Modifier
@@ -532,7 +532,7 @@ private fun ProfileTabs(tabs: List<ProfileTab>, pager: PagerState, paper: () -> 
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = tabLabel(entry),
+                            text = entry,
                             color = colors.getValue(if (selected) "text-primary" else "text-secondary"),
                             style = ArtVennDesign.type("body-small").copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
                         )

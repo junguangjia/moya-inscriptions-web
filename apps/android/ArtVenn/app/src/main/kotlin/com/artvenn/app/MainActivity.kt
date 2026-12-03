@@ -22,6 +22,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.catalog.LocalListSources
 import com.artvenn.app.data.LocalPostReads
 import com.artvenn.app.data.LocalProfileSources
+import com.artvenn.app.data.LocalUserPageSources
 import com.artvenn.app.data.LocalWorkDetailSources
 import com.artvenn.app.detail.LocalDetailSources
 import com.artvenn.app.discover.LocalDiscoverSources
@@ -120,6 +121,7 @@ class MainActivity : ComponentActivity() {
                     LocalProfileSources provides graph.profileSourcesHandle,
                     LocalSearchSources provides graph.catalogSearchHandle,
                     LocalSettingsSources provides graph.settingsSourcesHandle,
+                    LocalUserPageSources provides graph.userPageSourcesHandle,
                 ) {
                     ShellRoute(shell)
                 }

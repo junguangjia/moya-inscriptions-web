@@ -166,6 +166,36 @@ internal fun ProfilePanel(
     }
 }
 
+/**
+ * The guest identity of the 用户 page (N11, author-profile.tsx with `id = null`): the 访 avatar on
+ * seal-red (`访客的头像`), the name 访客 and the Web explanation line, laid out as an identity panel
+ * without a photo. The Web's 登录 pill below the line is absent (r6 ruling 1).
+ */
+@Composable
+internal fun GuestPanel(modifier: Modifier = Modifier) {
+    val spacing = ArtVennDesign.spacing
+    val colors = ArtVennDesign.colors
+    val name = stringResource(R.string.user_guest_name)
+    Column(
+        modifier = modifier
+            .testTag(PROFILE_IDENTITY_TAG)
+            .fillMaxWidth()
+            .padding(start = spacing.getValue(5), end = spacing.getValue(5), top = spacing.getValue(4), bottom = spacing.getValue(5)),
+        verticalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4))) {
+            ProfileAvatar(null, name, photo = false, shade = colors.getValue("paper-dark"))
+            Text(
+                text = name,
+                color = colors.getValue("text-primary"),
+                style = ArtVennDesign.type("page-title", editorial = true).copy(fontSize = NameSize, lineHeight = 1.2.em),
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+        }
+        BioLine(stringResource(R.string.user_guest_line), primaryText = false)
+    }
+}
+
 /** Over a photo the identity's text wears the dark theme (`data-theme="dark"`); the avatar keeps the reader's. */
 @Composable
 private fun OverPhoto(photo: Boolean, content: @Composable () -> Unit) {

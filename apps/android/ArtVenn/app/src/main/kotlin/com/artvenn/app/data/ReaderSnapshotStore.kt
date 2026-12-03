@@ -7,6 +7,8 @@ import com.artvenn.model.DiscoveryPage
 import com.artvenn.model.InvalidPublicApiPayload
 import com.artvenn.model.PublicApiDtoCodec
 import com.artvenn.model.UserWork
+import com.artvenn.reading.DeviceFavorites
+import com.artvenn.reading.DeviceFavoritesCodec
 import com.artvenn.reading.DeviceHistory
 import com.artvenn.reading.DiscoverSnapshot
 import java.io.File
@@ -29,13 +31,14 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 /**
- * The content snapshots of one reader identity (M01, M28, N05, N12), under
+ * The content snapshots of one reader identity (M01, M28, N05, N10, N12), under
  * `filesDir/reader/<identity>/`: the delivered 发现 cards, the last successful first page of 碑刻
  * and of 书帖 全部, the opened Catalog and work Details (one least-recently-used set with one set of
- * bounds) and the device history. Every file is written atomically (a temporary file in the same
- * directory, synced, then renamed over the old one) and read and decoded on [io] with the tolerant
- * Public API codec. A snapshot that cannot be read back is deleted silently. [clear] removes them
- * all, the device history included.
+ * bounds), the device history and the device favorites. Every file is written atomically (a
+ * temporary file in the same directory, synced, then renamed over the old one) and read and decoded
+ * on [io] with the tolerant Public API codec (the device lists with their own tolerant codecs). A
+ * snapshot that cannot be read back is deleted silently. [clear] removes them all, the device
+ * history and the device favorites included.
  *
  * [directory] is resolved on [io] only, so creating the store touches no disk.
  */
@@ -50,6 +53,9 @@ class ReaderSnapshotStore(
 
     /** The device history once read (null before), newest first. */
     private val historyState = MutableStateFlow<List<ContentTarget>?>(null)
+
+    /** The device favorites once read (null before). */
+    private val favoritesState = MutableStateFlow<DeviceFavorites?>(null)
 
     suspend fun readDiscover(): DiscoverSnapshot? = read(DISCOVER_FILE, DiscoverSnapshot.serializer(), MAX_DISCOVER_BYTES)
 
@@ -130,28 +136,63 @@ class ReaderSnapshotStore(
         written
     }
 
-    /** Remove every content snapshot of this identity, and its device history. */
+    /**
+     * The device favorites (N10): read from their file on first collection, then every change;
+     * empty after [clear].
+     */
+    val favorites: Flow<DeviceFavorites> = flow {
+        if (favoritesState.value == null) readFavorites()
+        emitAll(favoritesState.filterNotNull())
+    }
+
+    suspend fun readFavorites(): DeviceFavorites = locked { loadFavorites() }
+
+    /**
+     * Apply [change] to the device favorites and store the result (bounded by the
+     * [DeviceFavorites] rules), all under the store's lock, so concurrent toggles never lose one.
+     * Returns the stored favorites, or null (keeping them as they were) when the device refused
+     * the write.
+     */
+    suspend fun updateFavorites(change: (DeviceFavorites) -> DeviceFavorites): DeviceFavorites? = locked {
+        val current = loadFavorites()
+        val next = change(current)
+        if (next == current) return@locked current
+        val bytes = DeviceFavoritesCodec.encode(next).toByteArray(Charsets.UTF_8)
+        if (bytes.size > MAX_FAVORITES_BYTES || !writeAtomically(File(root(), FAVORITES_FILE), bytes)) return@locked null
+        favoritesState.value = next
+        next
+    }
+
+    /** Remove every content snapshot of this identity, its device history and its device favorites. */
     suspend fun clear(): Boolean = locked {
         details = null
         val root = root()
         val removed = root.deleteRecursively() || !root.exists()
         historyState.value = emptyList()
+        favoritesState.value = DeviceFavorites.EMPTY
         removed
+    }
+
+    private fun loadFavorites(): DeviceFavorites {
+        favoritesState.value?.let { return it }
+        val favorites = DeviceFavoritesCodec.decode(readSmallText(File(root(), FAVORITES_FILE), MAX_FAVORITES_BYTES.toLong()))
+        favoritesState.value = favorites
+        return favorites
+    }
+
+    /** The text of [file] when it exists and holds at most [maxBytes], else null. */
+    private fun readSmallText(file: File, maxBytes: Long): String? {
+        if (!file.isFile || file.length() > maxBytes) return null
+        return try {
+            file.readText(Charsets.UTF_8)
+        } catch (_: IOException) {
+            null
+        }
     }
 
     private fun loadHistory(): List<ContentTarget> {
         historyState.value?.let { return it }
-        val file = File(root(), HISTORY_FILE)
-        val text = if (file.isFile && file.length() <= MAX_HISTORY_BYTES) {
-            try {
-                file.readText(Charsets.UTF_8)
-            } catch (_: IOException) {
-                null
-            }
-        } else {
-            null
-        }
-        val history = DeviceHistory.decode(text)
+        val history = DeviceHistory.decode(readSmallText(File(root(), HISTORY_FILE), MAX_HISTORY_BYTES))
         historyState.value = history
         return history
     }
@@ -286,6 +327,7 @@ class ReaderSnapshotStore(
         const val CALLIGRAPHY_FILE: String = "calligraphy-first-page.v1.json"
         const val DETAILS_DIRECTORY: String = "details.v1"
         const val HISTORY_FILE: String = "history.v1.json"
+        const val FAVORITES_FILE: String = "favorites.v1.json"
 
         /** The 发现 snapshot: 240 entries (20 pages of 12) and 2 MiB of UTF-8 JSON at most. */
         const val MAX_DISCOVER_ENTRIES: Int = 240
@@ -301,6 +343,12 @@ class ReaderSnapshotStore(
 
         /** The device history file: at most 256 KiB is read (500 entries of the longest ids fit). */
         const val MAX_HISTORY_BYTES: Long = 256L * 1024
+
+        /**
+         * The device favorites file: at most 512 KiB is read or written (500 entries of the longest
+         * ids, each also reserved in a merge batch, fit).
+         */
+        const val MAX_FAVORITES_BYTES: Int = 512 * 1024
 
         private const val TEMP_SUFFIX = ".tmp"
         private val DETAIL_NAME = Regex("^[0-9a-f]{64}\\.json$")

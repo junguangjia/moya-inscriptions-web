@@ -13,6 +13,9 @@ interface DeviceHistoryStore {
     /** The history now (read on first collection), then every change. */
     val history: Flow<List<ContentTarget>>
 
+    /** The history now, newest first. */
+    suspend fun read(): List<ContentTarget>
+
     /** Puts [target] first; false when the device refused the write (the history is unchanged). */
     suspend fun record(target: ContentTarget): Boolean
 }
@@ -20,6 +23,8 @@ interface DeviceHistoryStore {
 /** [DeviceHistoryStore] as a file of the reader identity's snapshot store, cleared with it. */
 class SnapshotDeviceHistoryStore(private val snapshots: () -> ReaderSnapshotStore) : DeviceHistoryStore {
     override val history: Flow<List<ContentTarget>> get() = snapshots().history
+
+    override suspend fun read(): List<ContentTarget> = snapshots().readHistory()
 
     override suspend fun record(target: ContentTarget): Boolean = snapshots().recordHistory(target)
 }

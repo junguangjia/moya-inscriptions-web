@@ -149,12 +149,23 @@
     <string name="profile_scroll_hint">向下查看%1$s</string>
 
     <!-- Profile content lists. apps/web/features/authors/profile-list.tsx (暂无可显示的内容 and the
-         reading grids' labels 作品展读 / 收藏展读 / 喜欢的作品; 正在加载…, 加载更多 and 重试 are the
+         reading grids' labels 作品展读 / 收藏展读 / 喜欢的作品 / 浏览历史; 正在加载…, 加载更多 and 重试 are the
          shared strings above). -->
     <string name="profile_list_empty">暂无可显示的内容</string>
     <string name="profile_grid_works">作品展读</string>
     <string name="profile_grid_favorites">收藏展读</string>
     <string name="profile_grid_likes">喜欢的作品</string>
+    <string name="profile_grid_history">浏览历史</string>
+
+    <!-- 用户 guest page (A2a N11). apps/web/features/authors/author-profile.tsx (the guest name
+         访客 with `id = null`, the explanation line under it, the owner tab 历史); the avatar's
+         label is profile_avatar_label (`${name}的头像`). The favorites note is the Android copy
+         approved in r6 ruling 7 (apps/android/COPY.md) for the Web's 收藏保存在此浏览器；登录后可合并到账户。
+         清除浏览器数据可能移除本机收藏。 of apps/web/features/authors/profile-list.tsx. -->
+    <string name="user_guest_name">访客</string>
+    <string name="user_guest_line">无需登录即可浏览与搜索。登录后可跨设备收藏、喜欢、关注。</string>
+    <string name="user_tab_history">历史</string>
+    <string name="user_favorites_note">收藏保存在此设备；登录后可合并到账户。清除应用数据可能移除本机收藏。</string>
 
     <!-- Reading card. apps/web/features/authors/profile-reading-card.tsx (the hidden ordinal
          `第 ${position} 项`, 暂无可预览的内容, the image retry `重试图像：${label}`, the count badge

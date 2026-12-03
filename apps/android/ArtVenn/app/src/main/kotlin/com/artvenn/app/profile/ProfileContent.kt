@@ -48,6 +48,7 @@ import com.artvenn.reading.ProfileListState
 internal const val PROFILE_GRID_TAG = "profile-grid"
 
 private const val FOOTER_KEY = "footer"
+private const val HEADER_KEY = "header"
 private const val READING_TYPE = "reading-card"
 
 /** The profile lists' near-end distance: the Web's sentinel with `rootMargin: 200px`. */
@@ -64,7 +65,7 @@ private val FooterMinHeight = 60.dp
 /** The reading card's height on a window [windowHeight] tall. */
 internal fun readingCardHeight(windowHeight: Dp): Dp = ((windowHeight - ReadingReserve) / 2).coerceIn(ReadingMinHeight, ReadingMaxHeight)
 
-/** The reading grid's label (`作品展读`, `收藏展读`, `喜欢的作品`). */
+/** The reading grid's label of an author's tab (`作品展读`, `收藏展读`, `喜欢的作品`). */
 @Composable
 internal fun gridLabel(tab: ProfileTab): String = stringResource(
     when (tab) {
@@ -78,16 +79,17 @@ internal fun gridLabel(tab: ProfileTab): String = stringResource(
 internal fun cardKey(card: ContentCard): String = "${card.target.type.pathValue}:${card.target.id}"
 
 /**
- * One tab's collection (`ProfileList`): in 书法模式 the reading grid (two columns of equal reading
- * cards), in 正常模式 the masonry of two-column cards (an ultra-wide cover across both columns), each
- * with its states below: the error line with 重试 (内容不可用或此列表未公开 for a private list),
- * 暂无可显示的内容 once a loaded list is empty, 正在加载… while loading (and before the first answer),
- * else 加载更多 while more exist. The next page loads when the end comes within 200 dp while the tab
- * is [active]. A card opens its Detail through [onOpen].
+ * One tab's collection (`ProfileList`): in 书法模式 the reading grid labelled [label] (two columns of
+ * equal reading cards), in 正常模式 the masonry of two-column cards (an ultra-wide cover across both
+ * columns), each with its states below: the error line with 重试 (内容不可用或此列表未公开 for a
+ * private list), 暂无可显示的内容 once a loaded list is empty, 正在加载… while loading (and before
+ * the first answer), else 加载更多 while more exist. [header] (the 用户 收藏 note) spans the grid
+ * above the cards. The next page loads when the end comes within 200 dp while the tab is
+ * [active]. A card opens its Detail through [onOpen].
  */
 @Composable
 internal fun ProfileTabContent(
-    tab: ProfileTab,
+    label: String,
     state: ProfileListState<ContentCard>,
     layout: FeedLayout,
     gridState: LazyStaggeredGridState,
@@ -98,8 +100,10 @@ internal fun ProfileTabContent(
     onRetry: () -> Unit,
     onOpen: (ContentTarget) -> Unit,
     modifier: Modifier = Modifier,
+    header: (@Composable () -> Unit)? = null,
 ) {
     val items = state.items
+    val extra = if (header != null) 2 else 1
     val opener = { card: ContentCard ->
         when (card.target.type) {
             ContentTargetType.CATALOG, ContentTargetType.WORK -> ({ onOpen(card.target) })
@@ -107,11 +111,10 @@ internal fun ProfileTabContent(
         }
     }
     KeepTopOnNewRows(items, gridState::restsAtTop) { gridState.requestScrollToItem(0) }
-    NearEndEffect(gridState, armed = active && state.canLoadMore, onNearEnd = onLoadMore, itemCount = items.size + 1, thresholdDp = NEAR_END_DP)
+    NearEndEffect(gridState, armed = active && state.canLoadMore, onNearEnd = onLoadMore, itemCount = items.size + extra, thresholdDp = NEAR_END_DP)
     val footer: @Composable () -> Unit = { ProfileListFooter(state, onLoadMore, onRetry) }
     when (layout) {
         FeedLayout.SINGLE -> {
-            val label = gridLabel(tab)
             val gap = ArtVennCardDefaults.FeedGap
             val cardHeight = readingCardHeight(windowHeight)
             BoxWithConstraints(modifier.fillMaxSize()) {
@@ -130,6 +133,7 @@ internal fun ProfileTabContent(
                         .testTag(PROFILE_GRID_TAG)
                         .semantics { contentDescription = label },
                 ) {
+                    if (header != null) item(key = HEADER_KEY, contentType = HEADER_KEY, span = StaggeredGridItemSpan.FullLine) { header() }
                     itemsIndexed(items, key = { _, card -> "card:${cardKey(card)}" }, contentType = { _, _ -> READING_TYPE }) { index, card ->
                         ReadingCard(card, index + 1, cardHeight, slotWidthPx, windowHeight.value, opener(card))
                     }
@@ -146,6 +150,7 @@ internal fun ProfileTabContent(
             contentPadding = contentPadding,
             label = null,
             modifier = modifier.fillMaxSize().testTag(PROFILE_GRID_TAG),
+            header = header,
             footer = footer,
         ) { card, slotWidthPx, span ->
             InscriptionCard(card, slotWidthPx, span, opener(card))

@@ -10,6 +10,7 @@ import com.artvenn.app.data.CommunitySources
 import com.artvenn.app.data.DataStoreDiscoverProgressStore
 import com.artvenn.app.BuildConfig
 import com.artvenn.app.data.DetailSources
+import com.artvenn.app.data.DeviceFavoritesStore
 import com.artvenn.app.data.DeviceHistoryStore
 import com.artvenn.app.data.DevicePreferenceStore
 import com.artvenn.app.data.DiscoverSources
@@ -29,7 +30,10 @@ import com.artvenn.app.data.PublicWorkDetailSources
 import com.artvenn.app.data.ReaderCaches
 import com.artvenn.app.data.ReaderSnapshotStore
 import com.artvenn.app.data.SettingsSources
+import com.artvenn.app.data.SnapshotDeviceFavoritesStore
 import com.artvenn.app.data.SnapshotDeviceHistoryStore
+import com.artvenn.app.data.PublicUserPageSources
+import com.artvenn.app.data.UserPageSources
 import com.artvenn.app.data.WorkDetailSources
 import com.artvenn.app.media.ImagePipeline
 import com.artvenn.reading.CatalogSearchApi
@@ -109,6 +113,23 @@ class AppGraph(
 
     /** The device history (N12), a file of the reader identity's snapshots, created on first use. */
     val deviceHistoryHandle: Lazy<DeviceHistoryStore> = lazy { SnapshotDeviceHistoryStore { snapshots } }
+
+    /**
+     * The device favorites (N10), a file of the reader identity's snapshots (cleared with them),
+     * created on first use: by the 用户 收藏 tab or a favorite toggle.
+     */
+    val deviceFavoritesHandle: Lazy<DeviceFavoritesStore> = lazy { SnapshotDeviceFavoritesStore { snapshots } }
+
+    /** The 用户 guest page's device lists and card reads, created when the 用户 destination first opens. */
+    val userPageSourcesHandle: Lazy<UserPageSources> = lazy {
+        PublicUserPageSources(
+            api = publicApi,
+            favoritesStore = { deviceFavoritesHandle.value },
+            historyStore = { deviceHistoryHandle.value },
+            preferences = { preferenceStore },
+            io = io,
+        )
+    }
 
     /** The Detail read, the opened Details and the feed layout, created when a Detail first opens. */
     val detailSourcesHandle: Lazy<DetailSources> = lazy {
