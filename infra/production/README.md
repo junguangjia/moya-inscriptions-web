@@ -1189,11 +1189,12 @@ them.
    credential.
 
 Rollback: set `CMS_CATALOG_INGEST=off` (or blank it), or redeploy the previous
-Admin. There is no migration. Ingested docs stay readable; a formal CLI without
-the ingest proof refuses a registered doc over 40 MiB when it parses it, so it
-fails closed. Ingest changes neither the worker nor the Backend; the pacing adds
-only the read-only Backend route and its Admin proxy, and a CLI checkout with
-pacing stops before any prepare against a Backend or Admin without them. Before
+Admin after the switch is off (step 1 of the signer retirement below). There is
+no migration. Ingested docs stay readable; a formal CLI without the ingest proof
+refuses a registered doc over 40 MiB when it parses it, so it fails closed.
+Ingest changes neither the worker nor the Backend; the pacing adds only the
+read-only Backend route and its Admin proxy, and a CLI checkout with pacing
+stops before any prepare against a Backend or Admin without them. Before
 switching off, while the routes still exist, run
 `scripts/editorial/direct-ingest.mjs --abandon` for every unfinished batch: once
 the switch is off or the previous Admin runs, `abandon` answers 404, and under
@@ -1209,18 +1210,22 @@ baseline at the same point.
 Then retire the dedicated signer, in this order, so that no step leaves a
 credential that can still write staging:
 
-1. Set `CMS_CATALOG_INGEST=off` in `/etc/yoyi/admin.env` and in its staged copy
-   (`env set`, both files), and restart the Admin on the same root; `verify`
-   must pass. The switch must be off before the previous (pre-#463) Admin is
-   redeployed, because that Admin signs with the data identity and the data
-   identity can no longer write staging.
+1. Confirm `CMS_CATALOG_INGEST=off` in `/etc/yoyi/admin.env` and in its staged
+   copy (set with `env set` on both files, then a same-root Admin restart;
+   `verify` must pass). The switch must be off before the previous (pre-#463)
+   Admin is redeployed: that Admin signs with the data identity, and the split
+   policies give the data identity no PutObject on staging (after a baseline
+   restore this depends on what the baseline grants).
 2. Disable, then delete, the signer sub-user's access key in CAM, and read the
    sub-user back: no active key. Delete the sub-user too when the split design
    itself is being withdrawn.
-3. Remove `CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID` and
-   `CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY` from both env copies, restart
-   the Admin on the same root again and run `verify`. A later `close-out` drops
-   the earlier env versions that still hold the secret.
+3. Once the key is deleted, `CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID` and
+   `CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY` are inert and may stay: the
+   Admin reads them only while the switch is on. The release tool's `env set`
+   cannot blank a key, so removing them means editing both env copies by hand,
+   then `adopt` (it records the change, and becomes the barrier `rollback` stops
+   at), then a same-root Admin restart and `verify`. A later `close-out` drops
+   the earlier env versions that still hold the old secret.
 4. Delete any private copy of the signer credential kept outside the host, or
    move it to the Owner's password manager.
 
