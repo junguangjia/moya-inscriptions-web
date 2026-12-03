@@ -218,6 +218,11 @@ id 是一个对象）、`media.ingest_abandon` 和只读的
 `NOT_AVAILABLE`（`data.unavailable` 为 `ingest_off`）。签名地址只出现在
 `media.ingest_start` 的结果里，不进审计、运行记录、回执或日志。
 
+COS 模式下，Admin 用 `CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID` 和
+`CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY` 配置独立的上传签名身份。该身份仅能向
+`catalog-ingest/v1/*` 写入对象，每张票据绑定一个暂存键。后端用原有 COS 身份读取、校验、
+复制和清理，继续使用既有的原图权限。签名配置缺失或复用后端凭据时，直传配置校验失败。
+
 开关打开后 Admin 另读两个 `on`/`off`
 设置：`CMS_CATALOG_INGEST_SERVER_SHA256`（默认 `on`，`complete`
 读取并哈希暂存对象；`off`
@@ -233,8 +238,9 @@ API 写法（`x-amz-copy-source`、`x-amz-copy-source-if-match`、`x-amz-metadat
 在复制之前检查暂存对象的 HEAD：Content-Type 与意图不同，或出现签名 PUT 从不写入的内容（`Content-Encoding`、`-Disposition`、`-Language`、`Cache-Control`、`Expires`、用户元数据、非标准存储类型、SSE-COS（AES256）以外的加密、签名标签以外的标签）时，删除暂存对象并以422
 `INGEST_STAGING_INVALID` 拒绝，`editorial/`
 下什么也不写；已有的最终对象出现这些内容时不读取，直接 500
-`INGEST_FINAL_INVALID`。预演由 Owner 在 CVM 上用 Admin 自己的代码运行（`apps/admin/scripts/catalog-ingest-probes.ts`，步骤见
-[production](../../infra/production/README.md)）。
+`INGEST_FINAL_INVALID`。#429 的 L2 验收按 [生产手册](../../infra/production/README.md)
+执行。Owner 分别审批 CAM 变更和开关，核对两个身份的权限回读，并用 Admin MCP 验证一张合成图
+的正常上传、校验、私有草稿挂图和暂存清理。历史兼容性套件仅用于另行授权的隔离环境。
 
 以下三种结果需要 Owner 处理。日志只记固定类别，不含对象键、URL 或文件名；某个意图的最终对象键为
 `editorial/<catalogId 的 SHA-256>/<mediaId 的 SHA-256>-<sha256>.<jpg|png|webp>`（十六进制摘要）。

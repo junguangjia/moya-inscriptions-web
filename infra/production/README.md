@@ -957,7 +957,13 @@ URL or file name; the final key of an intent is
 
 `admin.env` gains `CMS_CATALOG_INGEST` (`off` or `on`; absent or empty means
 off) and `CMS_CATALOG_INGEST_UPLOAD_ENDPOINT`, the https origin of the public
-COS API endpoint the staging URLs are signed for. Any other switch value (`ON`,
+COS API endpoint the staging URLs are signed for. COS mode also requires
+`CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID` and
+`CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY` from the dedicated signing
+principal. The Admin's existing COS identity reads, copies and cleans up
+staging and reads or registers originals. The signer only issues a
+short-lived PUT for the assigned staging key. Missing or reused credentials
+refuse ingest configuration. Any other switch value (`ON`,
 `true`, a typo) refuses to load the Admin's configuration, which stops both the
 Admin and `payload migrate` until it is corrected (decision J of the design;
 every other ingest setting is read only by the routes). Two more settings are
@@ -1024,16 +1030,18 @@ then the Admin, before a CLI checkout with this pacing is used for `publish` or
 included.
 
 Switch-on is Owner-run, one separately approved step at a time, in this order.
-The plan CLI (`scripts/editorial/catalog-ingest-bucket-plan.mjs`) makes no
-request and needs no credential; it prints placeholders, digests and fixed codes
-only, reads its inputs (`--target`, `--current`) only from owner-only (0600)
-files, and writes real values only to a new 0600 file given by `--out`. The
-probe runner (`apps/admin/scripts/catalog-ingest-probes.ts`) is the only step
-that sends requests: it runs on the CVM with the Admin's protected configuration
-in the environment, as the Admin's own code, while the switch is still off.
+The split-identity L2 rollout for Catalog intake (Issue #429) uses CAM
+read-back and a normal single-image canary. Release the updated Admin with
+the switch off first. The plan CLI
+(`scripts/editorial/catalog-ingest-bucket-plan.mjs`) makes no requests. It
+uses owner-only (0600) input and output files for bound policies and lifecycle
+rules. The existing combined CAM output is for compatibility fixtures.
+Ask the Owner to approve the exact Production grants before applying them.
 
 1. S0, read-only checks; nothing changes:
-   - the policies attached to the Admin's COS write identity;
+   - the effective policies and resource grants for the dedicated signer and
+     the Admin's existing COS identity, including policies inherited from
+     groups. Verify the keys resolve to distinct CAM principals.
    - GetBucketVersioning (it must not be `Enabled`: forbid-overwrite does not
      protect a versioned bucket), GetBucketEncryption (none, or SSE-COS: the
      Admin refuses staging with KMS or customer-key encryption),
@@ -1049,62 +1057,34 @@ in the environment, as the Admin's own code, while the switch is still off.
      default, which then stays on); only a public one allows MD5/ETag checks at
      `complete`, with the SHA-256 check left to the worker at render time
      (`CMS_CATALOG_INGEST_SERVER_SHA256=off`), and only once the Owner accepts
-     the risk described above; step 3 must also clear it;
+     the risk described above. Keep it on for this L2 rollout;
    - whether Codex's runtime may reach the public COS API host.
-2. The CAM statement (option 1, Codex and the CLI only), always the L1 form
-   first, since step 3 tests tagging with it:
-   `node scripts/editorial/catalog-ingest-bucket-plan.mjs cam --lifecycle L1`
-   prints it with placeholders; with
-   `--target <private target.json> --out <new private file>` (`target.json` is
-   `{"region", "appId", "bucket"}`) it writes the bound statement and prints its
-   SHA-256. Add it as one more statement on the Admin's COS write identity:
-   `PutObject`, `GetObject`, `HeadObject`, `DeleteObject` and `PutObjectTagging`
-   on `catalog-ingest/v1/*` only; no list, multipart, ACL or bucket permission.
-   Keep the policy as read in S0 as the undo file.
-3. The staging dry run, on the CVM, with the Admin's configuration and
-   `CMS_CATALOG_INGEST_UPLOAD_ENDPOINT` (step 5's value) in the environment:
-   `pnpm --filter admin exec payload run scripts/catalog-ingest-probes.ts -- --lifecycle L1 --out <new private file> --keep-source`
-   (an absolute `--out` path: the command runs in `apps/admin`;
-   `node scripts/editorial/catalog-ingest-bucket-plan.mjs probes --lifecycle L1`
-   lists every probe and the Owner's own checks). It builds every request with
-   the Admin's code: the staging PUT URL with its signer (SigV4 query signature,
-   `x-id=PutObject`, the signed headers of `start`), the copy in the S3 API
-   spellings COS's S3-compatible layer must honour
-   (`x-amz-copy-source: <bucket>/<key>`, `x-amz-copy-source-if-match`,
-   `x-amz-metadata-directive: COPY`, `x-amz-tagging-directive: REPLACE`, plus
-   `x-cos-forbid-overwrite: true`) and HEAD with its own parser. Then it makes
-   each probe: the signed PUT; a HEAD of a key never written (404, which
-   `complete` reads as absent); a second PUT (409); the same PUT through Node's
-   fetch, as the Codex library sends it; a wrong length, a missing
-   `x-cos-forbid-overwrite` or Content-MD5, another body, another key, another
-   method; one probe per unsigned header (copy-source, ACL, every grant,
-   tagging, metadata-directive, server-side encryption including customer keys,
-   storage class and user metadata, each in both spellings); unsigned standard
-   headers (refused, or not stored, or stored where HEAD shows them, so
-   `complete` refuses them); `?acl`, `?tagging` and `?uploads` added to a URL
-   signed for an object the run placed first, the first two signed for their own
-   document body (a READ grant to everyone, two tags) with no unsigned header
-   (exactly 403, and the object keeps its ETag and tag count and stays private:
-   a COS that ran the sub-resource would answer a key never written with 404);
-   anonymous reads of the staged object and of a copy; a PUT finishing after its
-   URL expired; the copy conditions (If-Match 412, forbid-overwrite 409); ETag
-   or CRC64 kept across the copy and no metadata on it (and, under L2, no tag);
-   the tag count on HEAD and the tag-stripping copy. It deletes every object it
-   wrote (with `--keep-source`, all but the first). Standard output carries the
-   verdicts (`always`, `md5Mode`, `l1`), the failed probe ids and the report's
-   SHA-256; the 0600 report holds status codes and booleans, never a URL or key.
-   `always` must pass: any honoured unsigned header or sub-resource stops the
-   rollout, because the signing identity can read every original. An `l1`
-   failure alone (no tag count on HEAD, or a copy that keeps the staging tag) is
-   no stop: it chooses L2 in step 4. `md5Mode` (the staging ETag is the body's
-   MD5 and the copy keeps it; CRC64 alone is not enough) must pass before
-   `CMS_CATALOG_INGEST_SERVER_SHA256=off`. Then, as the Owner, read the kept
-   object's tags (GetObjectTagging: exactly `moya-ingest-staging=v1`; the
-   Admin's identity has no GetObjectTagging) and delete it.
-4. The staging lifecycle. L1 when S0 showed tag filters are supported, step 3's
-   `l1` verdict passed (COS reports `x-cos-tagging-count` on HEAD; without it
-   every L1 `complete` answers 503 `INGEST_CONFIGURATION_INVALID`) and the kept
-   object carried exactly the staging tag; else L2.
+2. Verify one synthetic image in Development. Prepare the two L2 statements
+   for Owner approval, bound to the verified bucket and `catalog-ingest/v1/*`.
+   The signing principal receives only `PutObject`, with no access to originals.
+   The Admin's existing COS identity receives `GetObject`, `HeadObject` and
+   `DeleteObject` on staging and keeps its existing Catalog grants. Neither
+   staging grant includes listing, multipart, ACL, tagging or bucket
+   permissions. Keep both previous policies as undo files. Apply the approved
+   statements while ingest is off.
+3. Before requesting activation, read the policies and their attachments back
+   and compare them with the approved statements. Verify that both grants are
+   restricted to the intended principals, that the signing principal has no
+   permissions on original objects, and that the Admin's existing Catalog
+   rights are preserved. Record the policy digests and read-back results
+   privately. With separate switch approval, continue with the Production
+   canary in step 6.
+
+   The historical compatibility suite
+   (`apps/admin/scripts/catalog-ingest-probes.ts`) is for separately
+   authorized isolated fixtures with suitable privileges, including the
+   temporary copy destinations it needs. Its `always`, `md5Mode` and `l1`
+   verdicts describe that suite. Keep server SHA-256 enabled for this L2
+   rollout.
+4. The staging lifecycle. Issue #429 uses L2. For a separately approved L1
+   rollout, require support for tag filters, a passing compatibility `l1`
+   verdict and a read-back of the expected staging tag. COS must report
+   `x-cos-tagging-count` on HEAD for L1 `complete` to succeed.
    - L1:
      `node scripts/editorial/catalog-ingest-bucket-plan.mjs lifecycle --lifecycle L1 --current <captured lifecycle.json> --out <new private file>`
      appends one rule, a 1-day Expiration filtered by the prefix
@@ -1121,34 +1101,41 @@ in the environment, as the Admin's own code, while the switch is still off.
      written file with read-merge-write, read the configuration back and compare
      (the plan run on the 0600 read-back must answer `"unchanged": true`); the
      captured file is the undo.
-   - L2: write nothing to the lifecycle. Replace the statement of step 2 with
-     the L2 form (`cam --lifecycle L2`, without `PutObjectTagging`) and run step
-     3 again with `--lifecycle L2` (without `--keep-source`); its `always`
-     verdict must pass under that statement. Staging objects then go at
-     `complete`, at `abandon`, through
-     `scripts/editorial/direct-ingest.mjs --abandon` for a batch given up, and
-     by an Owner listing of `catalog-ingest/v1/` after each batch (it should be
-     empty). The Admin derives each staging key from the caller, so `--abandon`
-     reaches only the objects of the credential that ran the batch, with that
-     batch's state file: it reports `abandoned` (removed), `absent` (nothing
-     staged), `notStarted`, and `INGEST_ACTOR_MISMATCH` for items another
-     credential started, which it leaves alone; without the state file it
-     refuses (`STATE_NOT_FOUND`). It rebuilds each item's intent from the
-     manifest and the MD5 the item's state row recorded (not secret), so it
-     still reaches an item whose local file changed or was removed since. A
-     batch of Codex's own script is abandoned by that script, with its identity.
+   - L2: leave the lifecycle unchanged. Staging objects are removed at
+     `complete` or `abandon`. Use `scripts/editorial/direct-ingest.mjs --abandon`
+     for a batch given up. After each batch, the Owner lists
+     `catalog-ingest/v1/` and confirms it is empty. The Admin derives each
+     staging key from the caller, so `--abandon` reaches only the objects of
+     the credential that ran the batch, with that batch's state file. It
+     reports `abandoned` (removed), `absent` (nothing staged), `notStarted`,
+     and `INGEST_ACTOR_MISMATCH` for items another credential started. It
+     refuses without the state file (`STATE_NOT_FOUND`). It rebuilds each
+     item's intent from the manifest and the MD5 recorded in the state row,
+     so cleanup also works when the local file changed or was removed. A
+     batch of Codex's own script is abandoned by that script and identity.
 
    Change `CMS_CATALOG_INGEST_STAGING_TAG` later only while `catalog-ingest/v1/`
    is empty (run `--abandon` for every unfinished batch first), so no staging
    object of the other lifecycle is copied.
 
-5. Switch on: set `CMS_CATALOG_INGEST=on` exactly (any other value but `off` or
-   empty stops the Admin and `payload migrate`),
-   `CMS_CATALOG_INGEST_UPLOAD_ENDPOINT`, `CMS_CATALOG_INGEST_SERVER_SHA256`
-   (from steps 1 and 3) and `CMS_CATALOG_INGEST_STAGING_TAG` (`on` for L1, from
-   step 4) in `admin.env` and its staged copy, then restart the Admin.
-6. The 10-image canary, from the Owner's location, before any bulk batch: 10
-   originals of mixed sizes, at least four over 40 MiB, through
+5. After Owner approval, set `CMS_CATALOG_INGEST=on` exactly, set
+   `CMS_CATALOG_INGEST_UPLOAD_ENDPOINT` and the two dedicated signer settings,
+   and keep `CMS_CATALOG_INGEST_SERVER_SHA256=on` and
+   `CMS_CATALOG_INGEST_STAGING_TAG=off` for L2. Update `admin.env` and its staged
+   copy using the release tool and owner-only value files. Run the same-root
+   restart in an allowed timer window and require release verification to
+   pass.
+6. Verify one ordinary upload with the Owner-approved Admin MCP identity.
+   Confirm `admin_whoami` reports an available byte channel. Create a private
+   object draft and use one synthetic JPEG for `media.ingest_start` and the
+   signed PUT. Preview and execute `media.ingest_complete`, then use
+   `media.ingest_verify` and link the registered media to the draft. Confirm
+   the record and media remain private, the staging object was removed, and
+   audit evidence contains no signed URL. Keep the test record private.
+   Roll back if the canary fails.
+
+   Before any bulk batch, run the separate 10-image canary from the Owner's
+   location. Use 10 originals of mixed sizes, at least four over 40 MiB, through
    `scripts/editorial/direct-ingest.mjs` (or Codex's changed script). Its
    summary must show `"privacy": "private"`. The check fails closed, in the
    canary and in every batch: any answer but private (401 or 403) stops the run,
@@ -1213,8 +1200,9 @@ L2 no rule ever removes a staging object of up to 128 MiB. Each batch is
 abandoned with the credential that ran it and its state file (Codex's script
 batches by Codex, with its identity); an `INGEST_ACTOR_MISMATCH` count means the
 wrong credential. Then list `catalog-ingest/v1/` and delete what is left by
-hand. Keep the L1 lifecycle rule until `catalog-ingest/v1/` is empty; the CAM
-statement and the rule are then removed by writing back the captured undo files.
+hand. After the staging prefix is empty, restore both CAM policies from their
+captured baselines. Where the compatibility rollout added an L1 lifecycle
+rule, restore its captured baseline at the same point.
 
 ## Persistent runtime data and operational archives
 

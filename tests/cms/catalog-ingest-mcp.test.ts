@@ -284,6 +284,7 @@ const run = randomUUID();
 const password = randomBytes(24).toString("hex");
 const BUCKET = "synthetic-ingest-mcp-1250000000";
 const UPLOAD_HOST = "cos.upload.example.test";
+const SIGNER_ACCESS = "synthetic-ingest-signer-access-key";
 const catalogId = `ingest-mcp-catalog-${run}`;
 const hex = (value: string | Uint8Array) =>
   createHash("sha256").update(value).digest("hex");
@@ -410,6 +411,11 @@ beforeAll(async () => {
   vi.stubEnv("CMS_COS_BUCKET", BUCKET);
   vi.stubEnv("CMS_COS_ACCESS_KEY_ID", "synthetic-access-key");
   vi.stubEnv("CMS_COS_SECRET_ACCESS_KEY", "synthetic-secret-key");
+  vi.stubEnv("CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID", SIGNER_ACCESS);
+  vi.stubEnv(
+    "CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY",
+    "synthetic-ingest-signer-secret-key",
+  );
   vi.stubEnv("CMS_CATALOG_INGEST", "on");
   vi.stubEnv("CMS_CATALOG_INGEST_UPLOAD_ENDPOINT", `https://${UPLOAD_HOST}`);
   config = await (await import("admin/config")).default;
@@ -541,6 +547,11 @@ describe("an upload through the four ops", () => {
       "upload",
     ]);
     expect(ticket.ingestId).toMatch(/^[0-9a-f]{64}$/u);
+    expect(
+      new URL(ticket.upload.url).searchParams
+        .get("X-Amz-Credential")
+        ?.split("/")[0],
+    ).toBe(SIGNER_ACCESS);
     expect(Date.parse(ticket.upload.expiresAt)).toBeGreaterThan(Date.now());
 
     // A plain call cannot complete it, and neither can its own run function.
