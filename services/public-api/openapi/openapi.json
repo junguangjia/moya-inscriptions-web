@@ -4538,6 +4538,41 @@
                           },
                           "type": "array"
                         },
+                        "contributors": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "attribution": {
+                                "enum": ["traditional"],
+                                "type": "string"
+                              },
+                              "name": {
+                                "maxLength": 500,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "role": {
+                                "enum": ["textAuthor", "calligrapher"],
+                                "type": "string"
+                              }
+                            },
+                            "required": ["name", "role"],
+                            "type": "object"
+                          },
+                          "maxItems": 50,
+                          "minItems": 1,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "excerpt": {
+                          "maxLength": 320,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "excerptSource": {
+                          "enum": ["summary", "description", "transcription"],
+                          "type": "string"
+                        },
                         "id": {
                           "maxLength": 128,
                           "minLength": 1,
@@ -4655,6 +4690,11 @@
                             "height"
                           ],
                           "type": "object"
+                        },
+                        "scriptStyle": {
+                          "maxLength": 2000,
+                          "minLength": 1,
+                          "type": "string"
                         },
                         "summary": {
                           "maxLength": 2000,
@@ -5130,6 +5170,41 @@
                     },
                     "type": "array"
                   },
+                  "contributors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "attribution": {
+                          "enum": ["traditional"],
+                          "type": "string"
+                        },
+                        "name": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "role": {
+                          "enum": ["textAuthor", "calligrapher"],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "role"],
+                      "type": "object"
+                    },
+                    "maxItems": 50,
+                    "minItems": 1,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "excerpt": {
+                    "maxLength": 320,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "excerptSource": {
+                    "enum": ["summary", "description", "transcription"],
+                    "type": "string"
+                  },
                   "id": {
                     "maxLength": 128,
                     "minLength": 1,
@@ -5235,6 +5310,11 @@
                     },
                     "required": ["id", "kind", "src", "alt", "width", "height"],
                     "type": "object"
+                  },
+                  "scriptStyle": {
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "type": "string"
                   },
                   "summary": {
                     "maxLength": 2000,
@@ -15491,6 +15571,41 @@
                   },
                   "type": "array"
                 },
+                "contributors": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attribution": {
+                        "enum": ["traditional"],
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "enum": ["textAuthor", "calligrapher"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "role"],
+                    "type": "object"
+                  },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "excerpt": {
+                  "maxLength": 320,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "excerptSource": {
+                  "enum": ["summary", "description", "transcription"],
+                  "type": "string"
+                },
                 "id": {
                   "maxLength": 128,
                   "minLength": 1,
@@ -15597,6 +15712,11 @@
                   "required": ["id", "kind", "src", "alt", "width", "height"],
                   "type": "object"
                 },
+                "scriptStyle": {
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "summary": {
                   "maxLength": 2000,
                   "minLength": 1,
@@ -15648,6 +15768,41 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "contributors": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attribution": {
+                  "enum": ["traditional"],
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "role": {
+                  "enum": ["textAuthor", "calligrapher"],
+                  "type": "string"
+                }
+              },
+              "required": ["name", "role"],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "excerpt": {
+            "maxLength": 320,
+            "minLength": 1,
+            "type": "string"
+          },
+          "excerptSource": {
+            "enum": ["summary", "description", "transcription"],
+            "type": "string"
           },
           "id": {
             "maxLength": 128,
@@ -15766,6 +15921,11 @@
             "required": ["id", "kind", "src", "alt", "width", "height"],
             "type": "object"
           },
+          "scriptStyle": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
           "summary": {
             "maxLength": 2000,
             "minLength": 1,
@@ -15807,6 +15967,41 @@
                     "type": "string"
                   },
                   "type": "array"
+                },
+                "contributors": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attribution": {
+                        "enum": ["traditional"],
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "enum": ["textAuthor", "calligrapher"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "role"],
+                    "type": "object"
+                  },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "excerpt": {
+                  "maxLength": 320,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "excerptSource": {
+                  "enum": ["summary", "description", "transcription"],
+                  "type": "string"
                 },
                 "id": {
                   "maxLength": 128,
@@ -15925,6 +16120,11 @@
                   "required": ["id", "kind", "src", "alt", "width", "height"],
                   "type": "object"
                 },
+                "scriptStyle": {
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "summary": {
                   "maxLength": 2000,
                   "minLength": 1,
@@ -15976,6 +16176,41 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "contributors": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attribution": {
+                  "enum": ["traditional"],
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "role": {
+                  "enum": ["textAuthor", "calligrapher"],
+                  "type": "string"
+                }
+              },
+              "required": ["name", "role"],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "excerpt": {
+            "maxLength": 320,
+            "minLength": 1,
+            "type": "string"
+          },
+          "excerptSource": {
+            "enum": ["summary", "description", "transcription"],
+            "type": "string"
           },
           "id": {
             "maxLength": 128,
@@ -16082,6 +16317,11 @@
             },
             "required": ["id", "kind", "src", "alt", "width", "height"],
             "type": "object"
+          },
+          "scriptStyle": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
           },
           "summary": {
             "maxLength": 2000,
@@ -17537,8 +17777,38 @@
               }
             ]
           },
+          "contributors": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attribution": {
+                  "enum": ["traditional"],
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "role": {
+                  "enum": ["textAuthor", "calligrapher"],
+                  "type": "string"
+                }
+              },
+              "required": ["name", "role"],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
           "excerpt": {
             "maxLength": 320,
+            "type": "string"
+          },
+          "excerptSource": {
+            "enum": ["summary", "description", "transcription"],
             "type": "string"
           },
           "firstPublishedAt": {
@@ -17879,8 +18149,18 @@
             "maximum": 9007199254740991,
             "type": "integer"
           },
+          "periodLabel": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
           "province": {
             "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "scriptStyle": {
+            "maxLength": 2000,
             "minLength": 1,
             "type": "string"
           },
@@ -17963,8 +18243,38 @@
                     }
                   ]
                 },
+                "contributors": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attribution": {
+                        "enum": ["traditional"],
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "enum": ["textAuthor", "calligrapher"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "role"],
+                    "type": "object"
+                  },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
                 "excerpt": {
                   "maxLength": 320,
+                  "type": "string"
+                },
+                "excerptSource": {
+                  "enum": ["summary", "description", "transcription"],
                   "type": "string"
                 },
                 "firstPublishedAt": {
@@ -18325,8 +18635,18 @@
                   "maximum": 9007199254740991,
                   "type": "integer"
                 },
+                "periodLabel": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "province": {
                   "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "scriptStyle": {
+                  "maxLength": 2000,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -20441,6 +20761,151 @@
         ],
         "type": "object"
       },
+      "DirectConversationLookup": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "conversation": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "canSend": {
+                    "type": "boolean"
+                  },
+                  "createdAt": {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                    "type": "string"
+                  },
+                  "hidden": {
+                    "type": "boolean"
+                  },
+                  "id": {
+                    "pattern": "^dm-[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  "lastMessage": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "createdAt": {
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                            "type": "string"
+                          },
+                          "removed": {
+                            "type": "boolean"
+                          },
+                          "senderId": {
+                            "pattern": "^user-[0-9a-f]{32}$",
+                            "type": "string"
+                          },
+                          "sequence": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "text": {
+                            "anyOf": [
+                              {
+                                "maxLength": 2000,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "sequence",
+                          "senderId",
+                          "text",
+                          "removed",
+                          "createdAt"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "muted": {
+                    "type": "boolean"
+                  },
+                  "participant": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "available": {
+                        "type": "boolean"
+                      },
+                      "displayName": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "pattern": "^user-[0-9a-f]{32}$",
+                        "type": "string"
+                      },
+                      "studioName": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id", "displayName", "available"],
+                    "type": "object"
+                  },
+                  "readSequence": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "sendRefusal": {
+                    "anyOf": [
+                      {
+                        "enum": ["request_pending", "blocked", "unavailable"],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "state": {
+                    "enum": ["requested", "active"],
+                    "type": "string"
+                  },
+                  "unreadCount": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "id",
+                  "participant",
+                  "state",
+                  "canSend",
+                  "sendRefusal",
+                  "lastMessage",
+                  "unreadCount",
+                  "muted",
+                  "hidden",
+                  "readSequence",
+                  "createdAt"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["conversation"],
+        "type": "object"
+      },
       "DirectConversationPage": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -20960,8 +21425,38 @@
                     }
                   ]
                 },
+                "contributors": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attribution": {
+                        "enum": ["traditional"],
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "enum": ["textAuthor", "calligrapher"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "role"],
+                    "type": "object"
+                  },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
                 "excerpt": {
                   "maxLength": 320,
+                  "type": "string"
+                },
+                "excerptSource": {
+                  "enum": ["summary", "description", "transcription"],
                   "type": "string"
                 },
                 "firstPublishedAt": {
@@ -21322,8 +21817,18 @@
                   "maximum": 9007199254740991,
                   "type": "integer"
                 },
+                "periodLabel": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "province": {
                   "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "scriptStyle": {
+                  "maxLength": 2000,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -21511,8 +22016,38 @@
                     }
                   ]
                 },
+                "contributors": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attribution": {
+                        "enum": ["traditional"],
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "enum": ["textAuthor", "calligrapher"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "role"],
+                    "type": "object"
+                  },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
                 "excerpt": {
                   "maxLength": 320,
+                  "type": "string"
+                },
+                "excerptSource": {
+                  "enum": ["summary", "description", "transcription"],
                   "type": "string"
                 },
                 "firstPublishedAt": {
@@ -21873,8 +22408,18 @@
                   "maximum": 9007199254740991,
                   "type": "integer"
                 },
+                "periodLabel": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "province": {
                   "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "scriptStyle": {
+                  "maxLength": 2000,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -24965,6 +25510,18 @@
           }
         },
         "required": ["observation"],
+        "type": "object"
+      },
+      "NotificationReadResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "read": {
+            "const": true,
+            "type": "boolean"
+          }
+        },
+        "required": ["read"],
         "type": "object"
       },
       "OpenWorkEditDraftCommand": {
@@ -37909,7 +38466,7 @@
     },
     "/v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks": {
       "get": {
-        "description": "Answers only while the image's Catalog Detail entry carries a `zoom` frame: the frame, the block edge and overlap, and one URL per block in row-major order. A client derives each block's rectangle from its index; it never composes a URL. Any other image, or an image whose blocks cannot all be delivered now, answers 404. Accepts no query parameters.",
+        "description": "Answers only while the image's Catalog Detail entry carries a `zoom` frame: the frame, block edge and overlap, and one opaque URL per block in row-major order. A client derives each block's rectangle from its index and fetches the returned URL as-is. A configured Development Backend serves local block URLs through readDevelopmentCatalogRendition. Any other image, or an image whose blocks cannot all be delivered now, answers 404. Accepts no query parameters.",
         "operationId": "getCatalogMediaZoomBlocks",
         "parameters": [
           {
@@ -37952,6 +38509,26 @@
             },
             "description": "Invalid query; error code INVALID_QUERY."
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Closed beta requires a valid session; error code UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The account is not admitted to closed beta; error code ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -37983,6 +38560,12 @@
             "description": "Service is temporarily unavailable; error code SERVICE_UNAVAILABLE."
           }
         },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ],
         "summary": "Get the deep-zoom blocks of one Catalog image"
       }
     },
@@ -41944,7 +42527,7 @@
     },
     "/v1/community/content/{type}/{id}/timeline-entry": {
       "get": {
-        "description": "The visible Home timeline row a work is attached to, or the row that links a published Catalog record, by id and titles; entry is null when there is none. A target this viewer may not see answers 404. Private and no-store.",
+        "description": "The visible Home timeline row a work is attached to, or the row that links a published Catalog record, by id and titles. Entry is null when there is none. An unavailable target answers 404. Accepts no query. Private, no-store.",
         "operationId": "readContentTimelineEntry",
         "parameters": [
           {
@@ -41987,6 +42570,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -42772,7 +43365,7 @@
     },
     "/v1/community/discussion/{type}/{id}": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Reads visible roots for a Catalog record, Work or published Article. Pagination pins the initial hot roots. Private, no-store.",
         "operationId": "readDiscussion",
         "parameters": [
           {
@@ -42780,7 +43373,7 @@
             "name": "type",
             "required": true,
             "schema": {
-              "enum": ["catalog", "work"],
+              "enum": ["catalog", "work", "article"],
               "type": "string"
             }
           },
@@ -42791,6 +43384,16 @@
             "schema": {
               "description": "Stored opaque identity; never derive a Catalog identity from a user work.",
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Send 1 for inline images and the canonical comment text. Missing or other values get the legacy image-free representation, which may substitute display text for an image-only or deleted body. Vary includes this header and Authorization.",
+            "in": "header",
+            "name": "x-yoyi-comment-images",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
               "type": "string"
             }
           },
@@ -42843,7 +43446,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -42894,7 +43507,7 @@
         ]
       },
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Creates a root on a Catalog record, Work or published Article. Send JSON with nonempty text or up to six ready static comment-purpose images (10 MiB each). Image offsets are nondecreasing UTF-16 positions in normalized text; item IDs must be distinct and requestId is required with images. With requestId, exact retries recover the committed result while it remains visible to the actor, and a changed command returns 409. Without requestId, a text-only submission creates no replay receipt. A pending moderation result is still 201 with awaitingApproval. Private, no-store.",
         "operationId": "submitDiscussion",
         "parameters": [
           {
@@ -42902,7 +43515,7 @@
             "name": "type",
             "required": true,
             "schema": {
-              "enum": ["catalog", "work"],
+              "enum": ["catalog", "work", "article"],
               "type": "string"
             }
           },
@@ -42922,6 +43535,16 @@
             "name": "x-author-account",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Send 1 for inline images and the canonical comment text. Missing or other values get the legacy image-free representation, which may substitute display text for an image-only or deleted body. Vary includes this header and Authorization.",
+            "in": "header",
+            "name": "x-yoyi-comment-images",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
               "type": "string"
             }
           }
@@ -42955,7 +43578,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43007,7 +43640,7 @@
     },
     "/v1/community/discussion/{type}/{id}/locate/{commentId}": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Locates the signed-in account's comment using the same pinned roots as the discussion list. Private, no-store.",
         "operationId": "locateOwnDiscussion",
         "parameters": [
           {
@@ -43015,7 +43648,7 @@
             "name": "type",
             "required": true,
             "schema": {
-              "enum": ["catalog", "work"],
+              "enum": ["catalog", "work", "article"],
               "type": "string"
             }
           },
@@ -43035,6 +43668,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/CatalogCommentId"
+            }
+          },
+          {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -43086,7 +43728,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43138,7 +43790,7 @@
     },
     "/v1/community/discussion/{type}/{id}/replies/{rootId}": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Reads visible replies to a root on a Catalog record, Work or published Article. Private, no-store.",
         "operationId": "readDiscussionReplies",
         "parameters": [
           {
@@ -43146,7 +43798,7 @@
             "name": "type",
             "required": true,
             "schema": {
-              "enum": ["catalog", "work"],
+              "enum": ["catalog", "work", "article"],
               "type": "string"
             }
           },
@@ -43166,6 +43818,16 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/CatalogCommentId"
+            }
+          },
+          {
+            "description": "Send 1 for inline images and the canonical comment text. Missing or other values get the legacy image-free representation, which may substitute display text for an image-only or deleted body. Vary includes this header and Authorization.",
+            "in": "header",
+            "name": "x-yoyi-comment-images",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
             }
           },
           {
@@ -43208,7 +43870,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43259,7 +43931,7 @@
         ]
       },
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Creates a reply under the specified root. An optional replyTo names an eligible sibling reply. Send JSON with nonempty text or up to six ready static comment-purpose images (10 MiB each). Image offsets are nondecreasing UTF-16 positions in normalized text; item IDs must be distinct and requestId is required with images. With requestId, exact retries recover the committed result while it remains visible to the actor, and a changed command returns 409. Without requestId, a text-only submission creates no replay receipt. A pending moderation result is still 201 with awaitingApproval. Private, no-store.",
         "operationId": "submitDiscussionReply",
         "parameters": [
           {
@@ -43267,7 +43939,7 @@
             "name": "type",
             "required": true,
             "schema": {
-              "enum": ["catalog", "work"],
+              "enum": ["catalog", "work", "article"],
               "type": "string"
             }
           },
@@ -43295,6 +43967,16 @@
             "name": "x-author-account",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Send 1 for inline images and the canonical comment text. Missing or other values get the legacy image-free representation, which may substitute display text for an image-only or deleted body. Vary includes this header and Authorization.",
+            "in": "header",
+            "name": "x-yoyi-comment-images",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
               "type": "string"
             }
           }
@@ -43328,7 +44010,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43380,7 +44072,7 @@
     },
     "/v1/community/discussion/images/{commentId}/{itemId}/{variant}": {
       "get": {
-        "description": "Rechecks comment, root, target publication, blocks and moderation on every read. Own pending images are private; hidden or deleted bodies and removed threads are unavailable. Sources and arbitrary media IDs are never served. No query; private, no-store; GET/HEAD and one byte range supported.",
+        "description": "Direct native use is available in Development before S1. Rechecks the comment, root, target publication, blocks and moderation on every read. Own pending images are private; hidden or deleted bodies and removed threads are unavailable. Serves only the ready derivative for a referenced attachment. Use the published Backend route for the comment image's /api/community/ path. No query; private, no-store with Vary: Authorization. Supports one byte range; another unit or several ranges are ignored.",
         "operationId": "readDiscussionImage",
         "parameters": [
           {
@@ -43410,6 +44102,15 @@
             }
           },
           {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "Range",
             "required": false,
@@ -43431,7 +44132,23 @@
             "description": "Authorized processed still image; private, no-store."
           },
           "206": {
-            "description": "Authorized byte range"
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Authorized byte range.",
+            "headers": {
+              "Content-Range": {
+                "description": "Returned byte range and complete size, or bytes */size for 416.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -43441,7 +44158,17 @@
                 }
               }
             },
-            "description": "Invalid session"
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED. An account assertion must match the session."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43454,6 +44181,17 @@
             "description": "Image or its comment/target unavailable"
           },
           "416": {
+            "description": "Malformed or unsatisfiable byte range. No response body.",
+            "headers": {
+              "Content-Range": {
+                "description": "Returned byte range and complete size, or bytes */size for 416.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -43461,7 +44199,7 @@
                 }
               }
             },
-            "description": "Unsatisfiable range"
+            "description": "Invalid comment, image or variant path, or a supplied query. ApiErrorCode INVALID_INPUT."
           },
           "503": {
             "content": {
@@ -43482,7 +44220,7 @@
         ]
       },
       "head": {
-        "description": "Rechecks comment, root, target publication, blocks and moderation on every read. Own pending images are private; hidden or deleted bodies and removed threads are unavailable. Sources and arbitrary media IDs are never served. No query; private, no-store; GET/HEAD and one byte range supported.",
+        "description": "Direct native use is available in Development before S1. Rechecks the comment, root, target publication, blocks and moderation on every read. Own pending images are private; hidden or deleted bodies and removed threads are unavailable. Serves only the ready derivative for a referenced attachment. Use the published Backend route for the comment image's /api/community/ path. No query; private, no-store with Vary: Authorization. Supports one byte range; another unit or several ranges are ignored.",
         "operationId": "headDiscussionImage",
         "parameters": [
           {
@@ -43512,6 +44250,15 @@
             }
           },
           {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "Range",
             "required": false,
@@ -43522,58 +44269,44 @@
         ],
         "responses": {
           "200": {
-            "content": {
-              "image/webp": {
+            "description": "Authorized processed still image; private, no-store. Headers only."
+          },
+          "206": {
+            "description": "Authorized byte range. Headers only.",
+            "headers": {
+              "Content-Range": {
+                "description": "Returned byte range and complete size, or bytes */size for 416.",
                 "schema": {
-                  "format": "binary",
                   "type": "string"
                 }
               }
-            },
-            "description": "Authorized processed still image; private, no-store."
-          },
-          "206": {
-            "description": "Authorized byte range"
+            }
           },
           "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Invalid session"
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED. An account assertion must match the session. Headers only."
+          },
+          "403": {
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED. Headers only."
           },
           "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Image or its comment/target unavailable"
+            "description": "Image or its comment/target unavailable Headers only."
           },
           "416": {
-            "content": {
-              "application/json": {
+            "description": "Malformed or unsatisfiable byte range. No response body. Headers only.",
+            "headers": {
+              "Content-Range": {
+                "description": "Returned byte range and complete size, or bytes */size for 416.",
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "type": "string"
                 }
               }
-            },
-            "description": "Unsatisfiable range"
+            }
+          },
+          "422": {
+            "description": "Invalid comment, image or variant path, or a supplied query. ApiErrorCode INVALID_INPUT. Headers only."
           },
           "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Media unavailable"
+            "description": "Media unavailable Headers only."
           }
         },
         "security": [
@@ -43586,7 +44319,7 @@
     },
     "/v1/community/discussion/items/{commentId}/body": {
       "delete": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Deletes the signed-in account's comment body and attached images. Reuse requestId when retrying an unchanged command. Private, no-store.",
         "operationId": "deleteOwnCommentBody",
         "parameters": [
           {
@@ -43636,7 +44369,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43688,7 +44431,7 @@
     },
     "/v1/community/discussion/items/{commentId}/like": {
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Sets the signed-in account's like state for an eligible comment. Reuse requestId when retrying an unchanged command. Private, no-store.",
         "operationId": "setCommentLike",
         "parameters": [
           {
@@ -43738,7 +44481,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -43790,7 +44543,7 @@
     },
     "/v1/community/editorial/articles": {
       "get": {
-        "description": "Published editorial content, Development only; absent in Production. Anonymous reads return only the exact currently published revision; drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Responses are private, no-store.",
+        "description": "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store.",
         "operationId": "listPublishedArticles",
         "parameters": [
           {
@@ -43842,6 +44595,26 @@
             },
             "description": "Invalid query"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -43851,6 +44624,16 @@
               }
             },
             "description": "No published revision"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -43863,12 +44646,17 @@
             "description": "Service unavailable"
           }
         },
-        "security": [{}]
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/v1/community/editorial/articles/{articleId}": {
       "get": {
-        "description": "Published editorial content, Development only; absent in Production. Anonymous reads return only the exact currently published revision; drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Responses are private, no-store.",
+        "description": "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store.",
         "operationId": "readPublishedArticle",
         "parameters": [
           {
@@ -43902,6 +44690,26 @@
             },
             "description": "Invalid query"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -43911,6 +44719,16 @@
               }
             },
             "description": "No published revision"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -43923,12 +44741,17 @@
             "description": "Service unavailable"
           }
         },
-        "security": [{}]
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/v1/community/editorial/collections": {
       "get": {
-        "description": "Published editorial content, Development only; absent in Production. Anonymous reads return only the exact currently published revision; drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Responses are private, no-store.",
+        "description": "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store.",
         "operationId": "listPublishedArticleCollections",
         "parameters": [
           {
@@ -43972,6 +44795,26 @@
             },
             "description": "Invalid query"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -43981,6 +44824,16 @@
               }
             },
             "description": "No published revision"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -43993,12 +44846,17 @@
             "description": "Service unavailable"
           }
         },
-        "security": [{}]
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/v1/community/editorial/collections/{collectionId}": {
       "get": {
-        "description": "Published editorial content, Development only; absent in Production. Anonymous reads return only the exact currently published revision; drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Responses are private, no-store.",
+        "description": "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store.",
         "operationId": "readPublishedArticleCollection",
         "parameters": [
           {
@@ -44032,6 +44890,26 @@
             },
             "description": "Invalid query"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -44041,6 +44919,16 @@
               }
             },
             "description": "No published revision"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -44053,7 +44941,12 @@
             "description": "Service unavailable"
           }
         },
-        "security": [{}]
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/v1/community/favorites/merge": {
@@ -44675,9 +45568,28 @@
     },
     "/v1/community/me/comments": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Lists the signed-in account's retained comments and replies. A record may have a deleted body or an unavailable target. This does not recreate attachments or restore access. Private, no-store.",
         "operationId": "readOwnComments",
         "parameters": [
+          {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Send 1 for inline images and the canonical comment text. Missing or other values get the legacy image-free representation, which may substitute display text for an image-only or deleted body. Vary includes this header and Authorization.",
+            "in": "header",
+            "name": "x-yoyi-comment-images",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "page",
@@ -44718,7 +45630,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -45307,9 +46229,18 @@
     },
     "/v1/community/mentions": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Finds up to ten eligible accounts for a mention. Submit one q value of 2–40 Unicode code points after trimming, with no control characters. Private, no-store.",
         "operationId": "lookupMentionPeople",
         "parameters": [
+          {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "q",
@@ -45340,7 +46271,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -45372,6 +46313,16 @@
             },
             "description": "Strict input validation failed"
           },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected notification error. ApiErrorCode INTERNAL_ERROR."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -45392,9 +46343,18 @@
     },
     "/v1/community/messages": {
       "get": {
-        "description": "Direct messages, Development only; absent in Production. Every route requires the session; the sender is the session account. A new pair is a request: the initiator commits exactly one message until the recipient's committed reply activates it (later sends answer INVALID_INPUT dm_request_pending). Limits: 2,000 code points, 20 new conversations per UTC day, 20 accepted messages per minute (dm_daily_limit, dm_rate_limited). Hide is for the viewer only; read markers are monotonic and clamped. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Direct messages are scoped to the session account. Hide is for the viewer only; read markers are monotonic and clamped. Poll in the foreground at the Web cadence of 10 seconds, doubling after failures up to 60 seconds. The badge counts unread visible conversations. Responses are private, no-store.",
         "operationId": "listDirectConversations",
         "parameters": [
+          {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "cursor",
@@ -45425,6 +46385,16 @@
             },
             "description": "Committed result; private responses are never cached."
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid query or lookup parameter. ApiErrorCode INVALID_QUERY."
+          },
           "401": {
             "content": {
               "application/json": {
@@ -45433,7 +46403,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -45463,7 +46443,7 @@
                 }
               }
             },
-            "description": "Refused: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid"
+            "description": "Invalid command or cursor. ApiErrorCode INVALID_INPUT."
           },
           "503": {
             "content": {
@@ -45483,10 +46463,11 @@
         ]
       },
       "post": {
-        "description": "Direct messages, Development only; absent in Production. Every route requires the session; the sender is the session account. A new pair is a request: the initiator commits exactly one message until the recipient's committed reply activates it (later sends answer INVALID_INPUT dm_request_pending). Limits: 2,000 code points, 20 new conversations per UTC day, 20 accepted messages per minute (dm_daily_limit, dm_rate_limited). Hide is for the viewer only; read markers are monotonic and clamped. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Direct messages are scoped to the session account. Hide is for the viewer only; read markers are monotonic and clamped. Poll in the foreground at the Web cadence of 10 seconds, doubling after failures up to 60 seconds. The badge counts unread visible conversations. Responses are private, no-store. Send exactly one of recipientId and conversationId. A new pair is a request: the initiator may commit one message until the recipient replies. Limits per sender: 2,000 Unicode code points after trimming per message, 20 new conversations per UTC day and 20 accepted messages per minute. Reuse requestId for an exact retry.",
         "operationId": "sendDirectMessage",
         "parameters": [
           {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
             "in": "header",
             "name": "x-author-account",
             "required": false,
@@ -45524,7 +46505,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -45554,7 +46545,7 @@
                 }
               }
             },
-            "description": "Refused: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid"
+            "description": "ApiErrorCode INVALID_INPUT. Reasons: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid. Invalid JSON, an oversized body or a query also refuses the command."
           },
           "503": {
             "content": {
@@ -45576,7 +46567,7 @@
     },
     "/v1/community/messages/{conversationId}": {
       "get": {
-        "description": "Direct messages, Development only; absent in Production. Every route requires the session; the sender is the session account. A new pair is a request: the initiator commits exactly one message until the recipient's committed reply activates it (later sends answer INVALID_INPUT dm_request_pending). Limits: 2,000 code points, 20 new conversations per UTC day, 20 accepted messages per minute (dm_daily_limit, dm_rate_limited). Hide is for the viewer only; read markers are monotonic and clamped. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Direct messages are scoped to the session account. Hide is for the viewer only; read markers are monotonic and clamped. Poll in the foreground at the Web cadence of 10 seconds, doubling after failures up to 60 seconds. The badge counts unread visible conversations. Responses are private, no-store.",
         "operationId": "readDirectConversation",
         "parameters": [
           {
@@ -45589,6 +46580,16 @@
             }
           },
           {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return only messages with a sequence below this value.",
             "in": "query",
             "name": "before",
             "schema": {
@@ -45597,6 +46598,7 @@
             }
           },
           {
+            "description": "Return only messages with a sequence above this value. Use when polling.",
             "in": "query",
             "name": "after",
             "schema": {
@@ -45626,6 +46628,16 @@
             },
             "description": "Committed result; private responses are never cached."
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid query or lookup parameter. ApiErrorCode INVALID_QUERY."
+          },
           "401": {
             "content": {
               "application/json": {
@@ -45634,7 +46646,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -45664,7 +46686,7 @@
                 }
               }
             },
-            "description": "Refused: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid"
+            "description": "Invalid command or cursor. ApiErrorCode INVALID_INPUT."
           },
           "503": {
             "content": {
@@ -45686,7 +46708,7 @@
     },
     "/v1/community/messages/{conversationId}/hide": {
       "post": {
-        "description": "Direct messages, Development only; absent in Production. Every route requires the session; the sender is the session account. A new pair is a request: the initiator commits exactly one message until the recipient's committed reply activates it (later sends answer INVALID_INPUT dm_request_pending). Limits: 2,000 code points, 20 new conversations per UTC day, 20 accepted messages per minute (dm_daily_limit, dm_rate_limited). Hide is for the viewer only; read markers are monotonic and clamped. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Direct messages are scoped to the session account. Hide is for the viewer only; read markers are monotonic and clamped. Poll in the foreground at the Web cadence of 10 seconds, doubling after failures up to 60 seconds. The badge counts unread visible conversations. Responses are private, no-store.",
         "operationId": "hideDirectConversation",
         "parameters": [
           {
@@ -45699,6 +46721,7 @@
             }
           },
           {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
             "in": "header",
             "name": "x-author-account",
             "required": false,
@@ -45736,7 +46759,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -45766,7 +46799,7 @@
                 }
               }
             },
-            "description": "Refused: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid"
+            "description": "Invalid command or cursor. ApiErrorCode INVALID_INPUT."
           },
           "503": {
             "content": {
@@ -45788,7 +46821,7 @@
     },
     "/v1/community/messages/{conversationId}/mute": {
       "post": {
-        "description": "Direct messages, Development only; absent in Production. Every route requires the session; the sender is the session account. A new pair is a request: the initiator commits exactly one message until the recipient's committed reply activates it (later sends answer INVALID_INPUT dm_request_pending). Limits: 2,000 code points, 20 new conversations per UTC day, 20 accepted messages per minute (dm_daily_limit, dm_rate_limited). Hide is for the viewer only; read markers are monotonic and clamped. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Direct messages are scoped to the session account. Hide is for the viewer only; read markers are monotonic and clamped. Poll in the foreground at the Web cadence of 10 seconds, doubling after failures up to 60 seconds. The badge counts unread visible conversations. Responses are private, no-store.",
         "operationId": "muteDirectConversation",
         "parameters": [
           {
@@ -45801,6 +46834,7 @@
             }
           },
           {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
             "in": "header",
             "name": "x-author-account",
             "required": false,
@@ -45838,7 +46872,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -45868,7 +46912,7 @@
                 }
               }
             },
-            "description": "Refused: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid"
+            "description": "Invalid command or cursor. ApiErrorCode INVALID_INPUT."
           },
           "503": {
             "content": {
@@ -45890,7 +46934,7 @@
     },
     "/v1/community/messages/{conversationId}/read": {
       "post": {
-        "description": "Direct messages, Development only; absent in Production. Every route requires the session; the sender is the session account. A new pair is a request: the initiator commits exactly one message until the recipient's committed reply activates it (later sends answer INVALID_INPUT dm_request_pending). Limits: 2,000 code points, 20 new conversations per UTC day, 20 accepted messages per minute (dm_daily_limit, dm_rate_limited). Hide is for the viewer only; read markers are monotonic and clamped. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Direct messages are scoped to the session account. Hide is for the viewer only; read markers are monotonic and clamped. Poll in the foreground at the Web cadence of 10 seconds, doubling after failures up to 60 seconds. The badge counts unread visible conversations. Responses are private, no-store.",
         "operationId": "readDirectMessagesUpTo",
         "parameters": [
           {
@@ -45903,6 +46947,7 @@
             }
           },
           {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
             "in": "header",
             "name": "x-author-account",
             "required": false,
@@ -45940,7 +46985,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -45970,7 +47025,7 @@
                 }
               }
             },
-            "description": "Refused: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid"
+            "description": "Invalid command or cursor. ApiErrorCode INVALID_INPUT."
           },
           "503": {
             "content": {
@@ -45992,7 +47047,7 @@
     },
     "/v1/community/messages/{conversationId}/unhide": {
       "post": {
-        "description": "Direct messages, Development only; absent in Production. Every route requires the session; the sender is the session account. A new pair is a request: the initiator commits exactly one message until the recipient's committed reply activates it (later sends answer INVALID_INPUT dm_request_pending). Limits: 2,000 code points, 20 new conversations per UTC day, 20 accepted messages per minute (dm_daily_limit, dm_rate_limited). Hide is for the viewer only; read markers are monotonic and clamped. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Direct messages are scoped to the session account. Hide is for the viewer only; read markers are monotonic and clamped. Poll in the foreground at the Web cadence of 10 seconds, doubling after failures up to 60 seconds. The badge counts unread visible conversations. Responses are private, no-store.",
         "operationId": "unhideDirectConversation",
         "parameters": [
           {
@@ -46005,6 +47060,7 @@
             }
           },
           {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
             "in": "header",
             "name": "x-author-account",
             "required": false,
@@ -46042,7 +47098,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -46072,7 +47138,7 @@
                 }
               }
             },
-            "description": "Refused: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid"
+            "description": "Invalid command or cursor. ApiErrorCode INVALID_INPUT."
           },
           "503": {
             "content": {
@@ -46094,7 +47160,7 @@
     },
     "/v1/community/messages/{conversationId}/unmute": {
       "post": {
-        "description": "Direct messages, Development only; absent in Production. Every route requires the session; the sender is the session account. A new pair is a request: the initiator commits exactly one message until the recipient's committed reply activates it (later sends answer INVALID_INPUT dm_request_pending). Limits: 2,000 code points, 20 new conversations per UTC day, 20 accepted messages per minute (dm_daily_limit, dm_rate_limited). Hide is for the viewer only; read markers are monotonic and clamped. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Direct messages are scoped to the session account. Hide is for the viewer only; read markers are monotonic and clamped. Poll in the foreground at the Web cadence of 10 seconds, doubling after failures up to 60 seconds. The badge counts unread visible conversations. Responses are private, no-store.",
         "operationId": "unmuteDirectConversation",
         "parameters": [
           {
@@ -46107,6 +47173,7 @@
             }
           },
           {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
             "in": "header",
             "name": "x-author-account",
             "required": false,
@@ -46144,7 +47211,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -46174,7 +47251,7 @@
                 }
               }
             },
-            "description": "Refused: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid"
+            "description": "Invalid command or cursor. ApiErrorCode INVALID_INPUT."
           },
           "503": {
             "content": {
@@ -46196,9 +47273,19 @@
     },
     "/v1/community/messages/unread": {
       "get": {
-        "description": "Direct messages, Development only; absent in Production. Every route requires the session; the sender is the session account. A new pair is a request: the initiator commits exactly one message until the recipient's committed reply activates it (later sends answer INVALID_INPUT dm_request_pending). Limits: 2,000 code points, 20 new conversations per UTC day, 20 accepted messages per minute (dm_daily_limit, dm_rate_limited). Hide is for the viewer only; read markers are monotonic and clamped. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Direct messages are scoped to the session account. Hide is for the viewer only; read markers are monotonic and clamped. Poll in the foreground at the Web cadence of 10 seconds, doubling after failures up to 60 seconds. The badge counts unread visible conversations. Responses are private, no-store.",
         "operationId": "readDirectMessageUnread",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -46210,6 +47297,16 @@
             },
             "description": "Committed result; private responses are never cached."
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid query or lookup parameter. ApiErrorCode INVALID_QUERY."
+          },
           "401": {
             "content": {
               "application/json": {
@@ -46218,7 +47315,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -46248,7 +47355,7 @@
                 }
               }
             },
-            "description": "Refused: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid"
+            "description": "Invalid command or cursor. ApiErrorCode INVALID_INPUT."
           },
           "503": {
             "content": {
@@ -46270,7 +47377,7 @@
     },
     "/v1/community/messages/with/{authorId}": {
       "get": {
-        "description": "Direct messages, Development only; absent in Production. Every route requires the session; the sender is the session account. A new pair is a request: the initiator commits exactly one message until the recipient's committed reply activates it (later sends answer INVALID_INPUT dm_request_pending). Limits: 2,000 code points, 20 new conversations per UTC day, 20 accepted messages per minute (dm_daily_limit, dm_rate_limited). Hide is for the viewer only; read markers are monotonic and clamped. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Direct messages are scoped to the session account. Hide is for the viewer only; read markers are monotonic and clamped. Poll in the foreground at the Web cadence of 10 seconds, doubling after failures up to 60 seconds. The badge counts unread visible conversations. Responses are private, no-store. Returns the existing canonical conversation or null; never creates a conversation.",
         "operationId": "findDirectConversationWith",
         "parameters": [
           {
@@ -46280,11 +47387,37 @@
             "schema": {
               "$ref": "#/components/schemas/PublicUserId"
             }
+          },
+          {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Committed."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectConversationLookup"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid query or lookup parameter. ApiErrorCode INVALID_QUERY."
           },
           "401": {
             "content": {
@@ -46294,7 +47427,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -46324,7 +47467,7 @@
                 }
               }
             },
-            "description": "Refused: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid"
+            "description": "Invalid command or cursor. ApiErrorCode INVALID_INPUT."
           },
           "503": {
             "content": {
@@ -46346,9 +47489,18 @@
     },
     "/v1/community/notifications": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Reads the signed-in account's inbox and unread counts. Reuse the same filter with its cursor. Owner-bound cursors and observations expire after 30 minutes or a Backend restart. On 422 for an invalid cursor, reload the first page. Private, no-store.",
         "operationId": "readNotifications",
         "parameters": [
+          {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "filter",
@@ -46397,7 +47549,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -46428,6 +47590,16 @@
               }
             },
             "description": "Strict input validation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected notification error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -46449,11 +47621,11 @@
     },
     "/v1/community/notifications/read": {
       "post": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Direct native use is available in Development before S1. Marks only the revisions covered by the supplied inbox or item observation. Use the observation from the viewed snapshot; pass neither a cursor nor a newer observation from a passive refresh. No query. Use an application/json body of at most 4096 bytes. Private, no-store.",
         "operationId": "markObservedNotificationsRead",
         "parameters": [
           {
-            "description": "Optional assertion of the authenticated account; mismatch rejects. Does not authorize a request.",
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
             "in": "header",
             "name": "x-author-account",
             "required": false,
@@ -46474,7 +47646,14 @@
         },
         "responses": {
           "200": {
-            "description": "Mutation and audit committed."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationReadResult"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
           },
           "401": {
             "content": {
@@ -46484,9 +47663,9 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
           },
-          "404": {
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -46494,7 +47673,10 @@
                 }
               }
             },
-            "description": "Unavailable or private subject"
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "description": "A query string was supplied. No response body."
           },
           "409": {
             "content": {
@@ -46516,6 +47698,16 @@
             },
             "description": "Strict input validation failed"
           },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected notification error. ApiErrorCode INTERNAL_ERROR."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -46536,8 +47728,19 @@
     },
     "/v1/community/notifications/stream": {
       "get": {
-        "description": "Development only; one backend process. Authenticated refresh signals, no bodies or resume IDs. Reconnect performs a bounded HTTP resync. Session is revalidated before each signal and every 15 seconds.",
+        "description": "Direct native use is available in Development before S1. Keep one foreground stream per account. The Backend sends event: refresh with data: {} on connect, on activity and every 15 seconds, after rechecking the session and closed-beta access. The event carries no inbox data or resume ID. Perform a bounded inbox refresh on the signal and when resuming. Reconnect with the Web backoff of 1 to 30 seconds. Passive refresh does not mark items read. At most 4 connections per account and 100 per Backend process. No query or Last-Event-ID.",
         "operationId": "streamNotificationRefresh",
+        "parameters": [
+          {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -46557,7 +47760,17 @@
                 }
               }
             },
-            "description": "Valid session required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "422": {
             "content": {
@@ -46569,6 +47782,16 @@
             },
             "description": "Queries and Last-Event-ID are not accepted"
           },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected notification error. ApiErrorCode INTERNAL_ERROR."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -46577,7 +47800,7 @@
                 }
               }
             },
-            "description": "Connection bound reached"
+            "description": "Connection bound reached or service unavailable"
           }
         },
         "security": [
@@ -50761,7 +51984,7 @@
     },
     "/v1/community/threads": {
       "get": {
-        "description": "Threads over Works. A Thread post is a Work published through the publishing submission with threadId. Lists are ranked at a server anchor instant (heat = Σ weight·2^(-age_days/7); work 1, comment/reply 2, active like 1; ties by latest activity then id) and only count publicly eligible activity; pass the returned anchor back for later pages. `unread` is null for anonymous readers. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Threads over Works. A Thread post is a Work published through the publishing submission with threadId. Lists are ranked at a server anchor instant (heat = Σ weight·2^(-age_days/7); work 1, comment/reply 2, active like 1; ties by latest activity then id) and only count publicly eligible activity; pass the returned anchor back for later pages. `unread` is null for anonymous readers. Responses are private, no-store.",
         "operationId": "listThreads",
         "parameters": [
           {
@@ -50811,7 +52034,27 @@
                 }
               }
             },
-            "description": "Invalid query"
+            "description": "Invalid query. ApiErrorCode INVALID_QUERY."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -50955,7 +52198,7 @@
     },
     "/v1/community/threads/{threadId}": {
       "get": {
-        "description": "Threads over Works. A Thread post is a Work published through the publishing submission with threadId. Lists are ranked at a server anchor instant (heat = Σ weight·2^(-age_days/7); work 1, comment/reply 2, active like 1; ties by latest activity then id) and only count publicly eligible activity; pass the returned anchor back for later pages. `unread` is null for anonymous readers. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Threads over Works. A Thread post is a Work published through the publishing submission with threadId. Lists are ranked at a server anchor instant (heat = Σ weight·2^(-age_days/7); work 1, comment/reply 2, active like 1; ties by latest activity then id) and only count publicly eligible activity; pass the returned anchor back for later pages. `unread` is null for anonymous readers. Responses are private, no-store.",
         "operationId": "readThread",
         "parameters": [
           {
@@ -50987,7 +52230,27 @@
                 }
               }
             },
-            "description": "Invalid query"
+            "description": "Invalid query. ApiErrorCode INVALID_QUERY."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -51020,7 +52283,7 @@
     },
     "/v1/community/threads/{threadId}/posts": {
       "get": {
-        "description": "Threads over Works. A Thread post is a Work published through the publishing submission with threadId. Lists are ranked at a server anchor instant (heat = Σ weight·2^(-age_days/7); work 1, comment/reply 2, active like 1; ties by latest activity then id) and only count publicly eligible activity; pass the returned anchor back for later pages. `unread` is null for anonymous readers. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Threads over Works. A Thread post is a Work published through the publishing submission with threadId. Lists are ranked at a server anchor instant (heat = Σ weight·2^(-age_days/7); work 1, comment/reply 2, active like 1; ties by latest activity then id) and only count publicly eligible activity; pass the returned anchor back for later pages. `unread` is null for anonymous readers. Responses are private, no-store.",
         "operationId": "listThreadPosts",
         "parameters": [
           {
@@ -51072,7 +52335,27 @@
                 }
               }
             },
-            "description": "Invalid query"
+            "description": "Invalid query. ApiErrorCode INVALID_QUERY."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -51105,7 +52388,7 @@
     },
     "/v1/community/threads/{threadId}/read": {
       "post": {
-        "description": "Threads over Works. A Thread post is a Work published through the publishing submission with threadId. Lists are ranked at a server anchor instant (heat = Σ weight·2^(-age_days/7); work 1, comment/reply 2, active like 1; ties by latest activity then id) and only count publicly eligible activity; pass the returned anchor back for later pages. `unread` is null for anonymous readers. Responses are private, no-store.",
+        "description": "Direct native use is available in Development before S1. Marks the latest activity observed by the server for the signed-in account. Send no query or activity timestamp; an empty JSON object is optional. Threads over Works. A Thread post is a Work published through the publishing submission with threadId. Lists are ranked at a server anchor instant (heat = Σ weight·2^(-age_days/7); work 1, comment/reply 2, active like 1; ties by latest activity then id) and only count publicly eligible activity; pass the returned anchor back for later pages. `unread` is null for anonymous readers. Responses are private, no-store.",
         "operationId": "markThreadRead",
         "parameters": [
           {
@@ -51114,6 +52397,15 @@
             "required": true,
             "schema": {
               "pattern": "^thread-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           }
@@ -51137,7 +52429,7 @@
                 }
               }
             },
-            "description": "Invalid query"
+            "description": "Invalid query. ApiErrorCode INVALID_QUERY."
           },
           "401": {
             "content": {
@@ -51147,7 +52439,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -51179,7 +52481,7 @@
     },
     "/v1/community/timeline": {
       "get": {
-        "description": "Read-only reference rows of the Home timeline, the same for every viewer; a row links a Catalog record and its image only while that record is published. Private and no-store.",
+        "description": "Read-only reference rows of the Home timeline, the same for every admitted viewer. The whole timeline has at most 5,000 rows and accepts no query. A row links a Catalog record and its image only while that record is published. Private, no-store.",
         "operationId": "readTimeline",
         "parameters": [],
         "responses": {
@@ -51202,6 +52504,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -51254,7 +52566,7 @@
     },
     "/v1/community/timeline/{entryId}/posts": {
       "get": {
-        "description": "The posts attached to a visible Home timeline row that this viewer may see, newest attachment first: public works with active, unblocked authors, plus the viewer's own works outside the recycle bin. A hidden or unknown row answers 404. Private and no-store.",
+        "description": "The posts attached to a visible Home timeline row that this viewer may see, newest attachment first: public works with active, unblocked authors, plus the viewer's own works outside the recycle bin. A hidden or unknown row answers 404. Private, no-store.",
         "operationId": "readTimelineEntryPosts",
         "parameters": [
           {
@@ -51308,6 +52620,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -51359,7 +52681,7 @@
     },
     "/v1/community/timeline/post-counts": {
       "get": {
-        "description": "How many posts each visible Home timeline row shows this viewer; rows with none are left out. A count always equals the total of that row's post list for the same viewer. Private and no-store.",
+        "description": "Counts of the posts each visible Home timeline row shows this viewer. Rows without visible posts are omitted. A count equals the post list total for that viewer. Accepts no query. Private, no-store.",
         "operationId": "readTimelinePostCounts",
         "parameters": [],
         "responses": {
@@ -51382,6 +52704,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -51617,6 +52949,118 @@
             "session": []
           }
         ]
+      }
+    },
+    "/v1/development/catalog-renditions/{renditionId}": {
+      "get": {
+        "description": "Available in synthetic Development with a local publishing store. Fetch the exact returned URL with GET and no query. Delivers the whole committed rendition or zoom block only while its media is in the current published Catalog projection. Send the session only to the configured Backend origin, including when closed beta requires it. If the bytes become unavailable, use another image variant already listed in the parent response.",
+        "operationId": "readDevelopmentCatalogRendition",
+        "parameters": [
+          {
+            "description": "Opaque rendition identity from the returned URL.",
+            "in": "path",
+            "name": "renditionId",
+            "required": true,
+            "schema": {
+              "pattern": "^media-rendition-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Whole committed image. JPEG is used only for zoom blocks.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "private, no-store"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "const": "nosniff"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Closed beta requires a valid session; error code UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The account is not admitted to closed beta; error code ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unavailable rendition or zoom block, or a query was supplied; error code ITEM_NOT_FOUND."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal service error; error code INTERNAL_ERROR."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Closed beta session or admission store is temporarily unavailable; error code SERVICE_UNAVAILABLE."
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ],
+        "summary": "Read a published Development Catalog rendition or zoom block"
       }
     },
     "/v1/me": {

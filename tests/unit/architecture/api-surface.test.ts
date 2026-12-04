@@ -89,6 +89,7 @@ describe("@moya/api server-only surface", () => {
       "createDevelopmentAuthService",
       "createMemoryCommunityAuthPort",
       "createProductionAuthService",
+      "deriveCatalogCardExcerpt",
       "deriveCatalogPeriodLabel",
       "generateOpaqueId",
       "generateSessionToken",

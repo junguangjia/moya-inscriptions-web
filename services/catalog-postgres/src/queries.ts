@@ -7,11 +7,19 @@ export const countCatalogEntriesSql = `
 `;
 
 export const listCatalogEntriesSql = `
-  SELECT catalog_id, kind, title, summary, period_label,
+  SELECT catalog_id, kind, title, summary, LEFT(description, 400) AS description,
+         period_label,
          dynasty, dynasty_state, date_text, date_text_state,
          province, province_state, prefecture, prefecture_state,
          county, county_state, current_location, current_location_state,
-         current_custodian, current_custodian_state
+         current_custodian, current_custodian_state,
+         script_style, script_style_state,
+         LEFT(transcription, 400) AS transcription, transcription_state,
+         CASE
+           WHEN to_regclass('catalog_contributors') IS NOT NULL
+             THEN has_table_privilege(to_regclass('catalog_contributors'), 'SELECT')
+           ELSE false
+         END AS has_contributors
   FROM catalog_entries
   WHERE ($1::text IS NULL OR kind = $1::text)
   ORDER BY catalog_id ASC
@@ -55,6 +63,14 @@ export const listCatalogContributorsSql = `
   FROM catalog_contributors
   WHERE catalog_id = $1
   ORDER BY position ASC
+`;
+
+export const listCatalogContributorsManySql = `
+  SELECT catalog_id, position, name, role,
+    to_jsonb(catalog_contributors) ->> 'attribution' AS attribution
+  FROM catalog_contributors
+  WHERE catalog_id = ANY($1::text[])
+  ORDER BY catalog_id ASC, position ASC
 `;
 
 export const listCatalogCitationScopesSql = `

@@ -459,7 +459,51 @@ export const publicSourceCitationSchema = z.strictObject({
     .optional(),
 });
 
-export const catalogSummarySchema = z.strictObject({
+export const catalogContributorsSchema = z
+  .array(catalogContributorSchema)
+  .min(1)
+  .max(50)
+  .refine(
+    (contributors) => {
+      const pairs = contributors.map(({ name, role }) =>
+        JSON.stringify([name, role]),
+      );
+
+      return new Set(pairs).size === pairs.length;
+    },
+    { message: "Contributor name and role pairs must be unique" },
+  )
+  .meta({ uniqueItems: true });
+
+export const catalogScriptStyleSchema = exactTextSchema(2_000);
+
+export const catalogExcerptSourceSchema = z.enum([
+  "summary",
+  "description",
+  "transcription",
+]);
+
+/**
+ * Short card excerpt for official Catalog items (summary → description →
+ * transcription), bounded to the same 160 code points as work excerpts.
+ */
+export const catalogExcerptSchema = z
+  .string()
+  .min(1)
+  .max(WORK_EXCERPT_MAXIMUM * 2)
+  .refine(
+    (value) =>
+      value === value.trim() &&
+      codePointLength(value) <= WORK_EXCERPT_MAXIMUM &&
+      !value.includes("\u0000") &&
+      !/[\uD800-\uDFFF]/u.test(value),
+    {
+      message:
+        "Catalog excerpt must be trimmed, valid text within 160 code points",
+    },
+  );
+
+const catalogRecordCommonShape = {
   id: catalogIdSchema,
   kind: catalogKindSchema,
   title: titleSchema,
@@ -468,30 +512,33 @@ export const catalogSummarySchema = z.strictObject({
   periodLabel: exactTextSchema(200).optional(),
   /** Authoritative Catalog province; omitted when no value was supplied. */
   province: exactTextSchema(500).optional(),
+  contributors: catalogContributorsSchema.optional(),
+  scriptStyle: catalogScriptStyleSchema.optional(),
   representativeMedia: publicMediaSchema.optional(),
-});
+};
+
+export const catalogSummarySchema = z
+  .strictObject({
+    ...catalogRecordCommonShape,
+    /** Short reading excerpt (summary → description → transcription). */
+    excerpt: catalogExcerptSchema.optional(),
+    /** Origin of `excerpt`; present only when `excerpt` is set. */
+    excerptSource: catalogExcerptSourceSchema.optional(),
+  })
+  .superRefine((item, context) => {
+    if (item.excerptSource !== undefined && item.excerpt === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["excerptSource"],
+        message: "excerptSource requires excerpt",
+      });
+    }
+  });
 
 export const catalogDetailSchema = z.strictObject({
-  ...catalogSummarySchema.shape,
+  ...catalogRecordCommonShape,
   dynasty: exactTextSchema(500).optional(),
   dateText: exactTextSchema(500).optional(),
-  contributors: z
-    .array(catalogContributorSchema)
-    .min(1)
-    .max(50)
-    .refine(
-      (contributors) => {
-        const pairs = contributors.map(({ name, role }) =>
-          JSON.stringify([name, role]),
-        );
-
-        return new Set(pairs).size === pairs.length;
-      },
-      { message: "Contributor name and role pairs must be unique" },
-    )
-    .meta({ uniqueItems: true })
-    .optional(),
-  scriptStyle: exactTextSchema(2_000).optional(),
   province: exactTextSchema(500).optional(),
   prefecture: exactTextSchema(500).optional(),
   county: exactTextSchema(500).optional(),
@@ -629,7 +676,7 @@ export const catalogSearchTransportQuerySchema = z.strictObject({
     }),
 });
 
-export const catalogSearchItemSchema = catalogSummarySchema.extend({
+export const catalogSearchItemSchema = catalogSummarySchema.safeExtend({
   matchKind: catalogSearchMatchKindSchema,
 });
 
@@ -1372,13 +1419,24 @@ const contentCardFields = z.strictObject({
   aliases: catalogSummarySchema.shape.aliases,
   /** Present only for official Catalog content with a known province. */
   province: catalogSummarySchema.shape.province,
+  /** Present only for official Catalog content with a known period. */
+  periodLabel: catalogSummarySchema.shape.periodLabel,
+  /** Present only for official Catalog content with curated contributors. */
+  contributors: catalogContributorsSchema.optional(),
+  /** Present only for official Catalog content with a known script style. */
+  scriptStyle: catalogScriptStyleSchema.optional(),
   target: contentIdentitySchema,
   /** Empty for an untitled work; the UI never invents a title. */
   title: authorText(500),
-  /** The opening of a work body, for text cards. */
+  /**
+   * The opening of a work body (for works) or a Catalog reading excerpt
+   * (summary → description → transcription, for official Catalog content).
+   */
   excerpt: authorText(WORK_EXCERPT_MAXIMUM * 2)
     .refine((s) => codePointLength(s) <= WORK_EXCERPT_MAXIMUM)
     .optional(),
+  /** Origin of a Catalog card's `excerpt`; absent on works and when `excerpt` is omitted. */
+  excerptSource: catalogExcerptSourceSchema.optional(),
   /** A Live Photo cover: static image plus a LIVE indicator, never autoplay. */
   live: z.boolean().optional(),
   kind: catalogKindSchema.nullable(),
@@ -1437,6 +1495,28 @@ const addCardMediaFormIssues = (
 };
 export const contentCardSchema = contentCardFields.superRefine(
   (card, context) => {
+    if (card.target.type !== "catalog") {
+      for (const field of [
+        "periodLabel",
+        "contributors",
+        "scriptStyle",
+        "excerptSource",
+      ] as const) {
+        if (card[field] !== undefined) {
+          context.addIssue({
+            code: "custom",
+            path: [field],
+            message: `${field} is only allowed on official Catalog cards`,
+          });
+        }
+      }
+    } else if (card.excerptSource !== undefined && card.excerpt === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["excerptSource"],
+        message: "excerptSource requires excerpt",
+      });
+    }
     if (card.media !== null)
       addCardMediaFormIssues(card.target.type, card.media, context, ["media"]);
     if (card.target.type !== "work" && card.media?.feed !== undefined)
@@ -2082,6 +2162,9 @@ export const notificationPageSchema = z.strictObject({
 });
 export const notificationReadSchema = z.strictObject({
   observation: notificationObservationSchema,
+});
+export const notificationReadResultSchema = z.strictObject({
+  read: z.literal(true),
 });
 export const mentionLookupPageSchema = z.strictObject({
   items: z.array(publicUserProfileSchema).max(10),

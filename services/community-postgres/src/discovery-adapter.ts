@@ -3,14 +3,22 @@ import { effectiveFeatured } from "./featured-content.js";
 import { readLabels, optionsFrom } from "./discover-labels.js";
 import { serveQueue, sweepQueues } from "./discover-queue.js";
 import { randomUUID } from "node:crypto";
-import { CommunityNotFoundError, CommunityConflictError } from "@moya/api";
+import {
+  CommunityNotFoundError,
+  CommunityConflictError,
+  deriveCatalogCardExcerpt,
+  deriveCatalogPeriodLabel,
+} from "@moya/api";
 import type {
+  CatalogCardExcerptSource,
+  CatalogStatefulTextProjection,
   CommunityDiscoveryPort,
   DiscoveryCardRecord,
   TimelineRecord,
 } from "@moya/api";
 import type {
   AuthorListQuery,
+  CatalogContributor,
   CatalogId,
   ContentIdentity,
   DiscoveryQuery,
@@ -109,6 +117,136 @@ interface WorkCardRow extends RevisionCoverColumns {
   revision_id: string;
   body: string;
 }
+interface CatalogCardMetaRow extends QueryResultRow {
+  catalog_id: string;
+  province: string | null;
+  summary: string | null;
+  period_label: string | null;
+  dynasty: string | null;
+  dynasty_state: string | null;
+  date_text: string | null;
+  date_text_state: string | null;
+  script_style: string | null;
+  script_style_state: string | null;
+  description: string | null;
+  transcription: string | null;
+  transcription_state: string | null;
+  has_contributors?: boolean | null;
+}
+interface CatalogCardContributorRow extends QueryResultRow {
+  catalog_id: string;
+  position: string | null;
+  name: string | null;
+  role: string | null;
+  attribution: string | null;
+}
+interface CatalogCardMetadata {
+  readonly province?: string;
+  readonly periodLabel?: string;
+  readonly scriptStyle?: string;
+  readonly contributors?: CatalogContributor[];
+  readonly excerpt?: string;
+  readonly excerptSource?: CatalogCardExcerptSource;
+}
+
+const cleanCardText = (
+  value: string | null | undefined,
+  maxLength: number,
+): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= maxLength
+    ? trimmed
+    : undefined;
+};
+
+const statefulCardText = (
+  value: string | null | undefined,
+  state: string | null | undefined,
+  maxLength: number,
+): CatalogStatefulTextProjection | undefined => {
+  if (state !== "VALUE") return undefined;
+  const cleaned = cleanCardText(value, maxLength);
+  return cleaned === undefined ? undefined : { state: "VALUE", value: cleaned };
+};
+
+const mapCatalogCardMeta = (
+  row: CatalogCardMetaRow,
+  contributors?: CatalogContributor[],
+): CatalogCardMetadata => {
+  const province = cleanCardText(row.province, 500);
+  const dynasty = statefulCardText(row.dynasty, row.dynasty_state, 500);
+  const dateText = statefulCardText(row.date_text, row.date_text_state, 500);
+  const storedPeriodLabel = cleanCardText(row.period_label, 200);
+  const derivedPeriod = deriveCatalogPeriodLabel({
+    ...(dynasty === undefined ? {} : { dynasty }),
+    ...(dateText === undefined ? {} : { dateText }),
+    ...(storedPeriodLabel === undefined ? {} : { storedPeriodLabel }),
+  });
+  const periodLabel =
+    cleanCardText(derivedPeriod, 200) ?? cleanCardText(dynasty?.value, 200);
+  const scriptStyle = statefulCardText(
+    row.script_style,
+    row.script_style_state,
+    2_000,
+  )?.value;
+  const transcription =
+    row.transcription_state === "VALUE"
+      ? (row.transcription ?? undefined)
+      : undefined;
+  const derivedExcerpt = deriveCatalogCardExcerpt({
+    summary: row.summary ?? undefined,
+    description: row.description ?? undefined,
+    transcription,
+  });
+  return {
+    ...(province === undefined ? {} : { province }),
+    ...(periodLabel === undefined ? {} : { periodLabel }),
+    ...(scriptStyle === undefined ? {} : { scriptStyle }),
+    ...(contributors === undefined || contributors.length === 0
+      ? {}
+      : { contributors }),
+    ...(derivedExcerpt === undefined ? {} : derivedExcerpt),
+  };
+};
+
+const groupCatalogCardContributors = (
+  rows: readonly CatalogCardContributorRow[],
+): ReadonlyMap<string, CatalogContributor[]> => {
+  const byCatalog = new Map<string, CatalogCardContributorRow[]>();
+  for (const row of rows) {
+    const list = byCatalog.get(row.catalog_id);
+    if (list === undefined) byCatalog.set(row.catalog_id, [row]);
+    else list.push(row);
+  }
+  const result = new Map<string, CatalogContributor[]>();
+  for (const [catalogId, list] of byCatalog) {
+    list.sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0));
+    const contributors: CatalogContributor[] = [];
+    const seen = new Set<string>();
+    for (const row of list) {
+      if (contributors.length >= 50) break;
+      const name = cleanCardText(row.name, 500);
+      if (
+        name === undefined ||
+        (row.role !== "textAuthor" && row.role !== "calligrapher")
+      ) {
+        continue;
+      }
+      const key = JSON.stringify([name, row.role]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      contributors.push(
+        row.attribution === "traditional"
+          ? { name, role: row.role, attribution: "traditional" }
+          : { name, role: row.role },
+      );
+    }
+    if (contributors.length > 0) result.set(catalogId, contributors);
+  }
+  return result;
+};
+
 interface CatalogCardMediaRow extends QueryResultRow {
   catalog_id: string;
   media_id: MediaId;
@@ -229,7 +367,8 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
                   throw new TypeError("Discovery SQL must be static text");
                 if (
                   (text.includes("FROM catalog_media") ||
-                    text.includes("FROM catalog_entries")) &&
+                    text.includes("FROM catalog_entries") ||
+                    text.includes("FROM catalog_contributors")) &&
                   !text.includes("community.")
                 )
                   return reader.query(text, values);
@@ -311,14 +450,70 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
       height: row.height,
       ...mapCatalogMediaDelivery(row.renditions, row.placeholder_color),
     });
-    const provinces = new Map(
-      (
-        await db.query<{ catalog_id: string; province: string }>(
-          "SELECT catalog_id,province FROM catalog_entries WHERE catalog_id=ANY($1::text[]) AND province_state='VALUE'",
+    const catalogMeta = new Map<string, CatalogCardMetadata>();
+    if (catalogs.length > 0) {
+      if (this.options.catalogPool) {
+        const entryRows = await db.query<CatalogCardMetaRow>(
+          `SELECT catalog_id,
+              CASE WHEN province_state='VALUE' THEN province END AS province,
+              LEFT(to_jsonb(catalog_entries) ->> 'summary', 400) AS summary,
+              to_jsonb(catalog_entries) ->> 'period_label' AS period_label,
+              to_jsonb(catalog_entries) ->> 'dynasty' AS dynasty,
+              to_jsonb(catalog_entries) ->> 'dynasty_state' AS dynasty_state,
+              to_jsonb(catalog_entries) ->> 'date_text' AS date_text,
+              to_jsonb(catalog_entries) ->> 'date_text_state' AS date_text_state,
+              to_jsonb(catalog_entries) ->> 'script_style' AS script_style,
+              to_jsonb(catalog_entries) ->> 'script_style_state' AS script_style_state,
+              LEFT(to_jsonb(catalog_entries) ->> 'description', 400) AS description,
+              LEFT(to_jsonb(catalog_entries) ->> 'transcription', 400) AS transcription,
+              to_jsonb(catalog_entries) ->> 'transcription_state' AS transcription_state,
+              CASE
+                WHEN to_regclass('catalog_contributors') IS NOT NULL
+                  THEN has_table_privilege(to_regclass('catalog_contributors'), 'SELECT')
+                ELSE false
+              END AS has_contributors
+            FROM catalog_entries
+            WHERE catalog_id=ANY($1::text[])`,
           [catalogs],
-        )
-      ).rows.map((row) => [row.catalog_id, row.province]),
-    );
+        );
+        const canReadContributors =
+          entryRows.rows.length > 0 &&
+          entryRows.rows[0]?.has_contributors !== false;
+        const contributorRows = canReadContributors
+          ? await db.query<CatalogCardContributorRow>(
+              `SELECT catalog_id,
+              to_jsonb(catalog_contributors) ->> 'position' AS position,
+              to_jsonb(catalog_contributors) ->> 'name' AS name,
+              to_jsonb(catalog_contributors) ->> 'role' AS role,
+              to_jsonb(catalog_contributors) ->> 'attribution' AS attribution
+            FROM catalog_contributors
+            WHERE catalog_id=ANY($1::text[])`,
+              [catalogs],
+            )
+          : { rows: [] as CatalogCardContributorRow[] };
+        const contributorsByCatalog = groupCatalogCardContributors(
+          contributorRows.rows,
+        );
+        for (const row of entryRows.rows) {
+          catalogMeta.set(
+            row.catalog_id,
+            mapCatalogCardMeta(row, contributorsByCatalog.get(row.catalog_id)),
+          );
+        }
+      } else {
+        for (const row of (
+          await db.query<{ catalog_id: string; province: string }>(
+            "SELECT catalog_id,province FROM catalog_entries WHERE catalog_id=ANY($1::text[]) AND province_state='VALUE'",
+            [catalogs],
+          )
+        ).rows) {
+          const province = cleanCardText(row.province, 500);
+          if (province !== undefined) {
+            catalogMeta.set(row.catalog_id, { province });
+          }
+        }
+      }
+    }
     // Cards read the viewer's revision (the author revision for the work's
     // author, else the public revision): its excerpt and its cover (the chosen
     // cover item under its cover crop, else the first item), static even for
@@ -363,11 +558,10 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
             : list
                 .filter((row) => Number(row.rn) <= CARD_GALLERY_MAXIMUM)
                 .map(catalogImage);
+        const meta = catalogMeta.get(r.content_id);
         return {
           ...card,
-          ...(provinces.has(r.content_id)
-            ? { province: provinces.get(r.content_id)! }
-            : {}),
+          ...(meta === undefined ? {} : meta),
           media: representative ? catalogImage(representative) : null,
           ...(gallery.length === 0
             ? {}
