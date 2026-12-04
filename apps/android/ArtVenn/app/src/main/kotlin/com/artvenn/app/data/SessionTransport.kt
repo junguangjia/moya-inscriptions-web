@@ -6,6 +6,7 @@ import com.artvenn.network.PublicApiFailure
 import com.artvenn.network.PublicApiUnreachable
 import com.artvenn.reading.account.AccountProfile
 import com.artvenn.reading.account.AccountSessions
+import com.artvenn.reading.account.AccountsView
 import com.artvenn.reading.account.AddAdmission
 import com.artvenn.reading.account.AddRefusal
 import com.artvenn.reading.account.CredentialStoreException
@@ -18,10 +19,15 @@ import com.artvenn.reading.account.PublicSessionState
 import com.artvenn.reading.account.SessionCredential
 import com.artvenn.reading.account.SessionGateway
 import com.artvenn.reading.account.SessionGrant
+import com.artvenn.reading.account.SessionNotice
 import com.artvenn.reading.account.SignInCompletion
 import com.artvenn.reading.account.SignInKind
+import com.artvenn.reading.account.SignOutAllDecision
+import com.artvenn.reading.account.SignOutAllRules
 import com.artvenn.reading.account.SignOutAnswer
+import com.artvenn.reading.account.SignOutCurrentResult
 import com.artvenn.reading.account.SignOutRules
+import com.artvenn.reading.account.SwitchResult
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -106,6 +112,15 @@ sealed interface SessionChange {
 
     /** The current account was refused (ruling 3): the app is a guest, silently. */
     data class Refused(val accountId: String) : SessionChange
+
+    /** B13: another held account is now current; [previous] moved to the others. */
+    data class Switched(val profile: AccountProfile, val previous: String?) : SessionChange
+
+    /**
+     * The current account signed out (B15, B16, B17): the app is a guest. [notice] is the one-time
+     * notice of a partial 退出所有账号, shown after the reset.
+     */
+    data class SignedOut(val previous: String?, val notice: SessionNotice? = null) : SessionChange
 }
 
 /** Why a write was refused before or after it reached the Backend (ruling 8). */
@@ -124,8 +139,10 @@ class SessionRequired(val refusal: SessionRefusal) : Exception("session required
  * The identity state, the session-carrying calls and the session changes. Everything is created
  * lazily (P5): [sessions] opens the credential store on first use, and [publicState] (the stored
  * current account and its public profile, read without the cipher) is awaited once before the
- * first call. Each call runs on [io]; the cipher and the store's codec run on the store's own
- * dispatcher, never the main thread.
+ * first call. Nothing opens the store before [firstFrame] returns (criterion 5: a signed-in
+ * launch's first reads wait for the first frame instead of decrypting before it). Each call runs
+ * on [io]; the cipher and the store's codec run on the store's own dispatcher, never the main
+ * thread.
  */
 class SessionTransport(
     private val api: PublicApiAccess,
@@ -134,6 +151,7 @@ class SessionTransport(
     private val publicState: suspend () -> PublicSessionState,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
+    private val firstFrame: suspend () -> Unit = {},
 ) {
     private val identityState = MutableStateFlow(IdentityChecks.initial(null, null))
     private val changeEvents = MutableSharedFlow<SessionChange>(extraBufferCapacity = CHANGE_BUFFER)
@@ -182,6 +200,20 @@ class SessionTransport(
     }
 
     /**
+     * [read] for the reading logic: a failure arrives as a
+     * [com.artvenn.reading.ReadingRequestException] with its classification, and a read refused
+     * with 401 or 403 after the session rules is reported to the product access watcher (N16).
+     */
+    suspend fun <T> reading(block: suspend (PublicApiClient, WireCredential?) -> T): T = try {
+        read(block)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        api.reportFailure(error)
+        throw error.asReadingFailure()
+    }
+
+    /**
      * A write as the confirmed account: its credential as Bearer and its id as `x-author-account`.
      * Without a confirmed account nothing is sent ([SessionRequired]). A 401 runs the identity
      * check; a refused account becomes a guest and the write fails with 「请先登录」. No write is
@@ -215,7 +247,7 @@ class SessionTransport(
     suspend fun admitAddition(): AddAdmission = withContext(io) {
         load()
         try {
-            sessions().admitAddition().also { admission ->
+            store().admitAddition().also { admission ->
                 if (admission is AddAdmission.Admitted && admission.currentRefused) afterRefusal(identityState.value.accountId)
             }
         } catch (_: CredentialStoreException) {
@@ -230,7 +262,7 @@ class SessionTransport(
     suspend fun completeSignIn(grant: SessionGrant, kind: SignInKind, uncounted: Set<String>): SignInCompletion =
         withContext(io) {
             load()
-            val completion = sessions().completeSignIn(grant, kind, uncounted)
+            val completion = store().completeSignIn(grant, kind, uncounted)
             if (completion is SignInCompletion.SignedIn) {
                 synchronized(checkLock) {
                     identityState.value = IdentityChecks.current(identityState.value, completion.profile.id, completion.profile)
@@ -240,11 +272,90 @@ class SessionTransport(
             completion
         }
 
+    /**
+     * B13: the target check, then the swap through the writer. A switch to another account makes
+     * it current and announces [SessionChange.Switched] (ruling 4's reset follows); a re-tap on
+     * the current account changes nothing.
+     */
+    suspend fun switchTo(accountId: String): SwitchResult = withContext(io) {
+        load()
+        val result = store().switchTo(accountId)
+        if (result is SwitchResult.Switched && result.profile.id != identityState.value.accountId) {
+            val previous = synchronized(checkLock) {
+                identityState.value.accountId.also {
+                    identityState.value = IdentityChecks.current(identityState.value, result.profile.id, result.profile)
+                }
+            }
+            changeEvents.tryEmit(SessionChange.Switched(result.profile, result.previous ?: previous))
+        }
+        result
+    }
+
+    /**
+     * B16 and B17: the asserted sign-out of the current account (ruling 7; [assertedAccountId]
+     * null only where the account could not be named). Once it ended the app is a guest and
+     * [SessionChange.SignedOut] is announced; otherwise nothing changed.
+     */
+    suspend fun signOutCurrent(assertedAccountId: String?): SignOutCurrentResult = withContext(io) {
+        load()
+        val result = store().signOutCurrent(assertedAccountId)
+        if (result == SignOutCurrentResult.SIGNED_OUT) signedOut(null)
+        result
+    }
+
+    /**
+     * B15: every credential, each asserted. The page's decision ([SignOutAllRules] over the
+     * [shown] list): a reset signs the app out and announces [SessionChange.SignedOut] with its
+     * one-time notice; a partial result that stays changes nothing here. Null when the store
+     * cannot be read (nothing was signed out).
+     */
+    suspend fun signOutAll(shown: AccountsView): SignOutAllDecision? = withContext(io) {
+        load()
+        val result = try {
+            store().signOutAll()
+        } catch (_: CredentialStoreException) {
+            return@withContext null
+        }
+        val decision = SignOutAllRules.decide(shown, result)
+        if (decision is SignOutAllDecision.ResetSignedOut) signedOut(decision.notice)
+        decision
+    }
+
+    /** Ruling 3's pending sign-outs, retried after the first frame and on return to the foreground. */
+    suspend fun retryPendingSignOuts() {
+        withContext(io) {
+            load()
+            try {
+                store().retryPendingSignOuts()
+            } catch (_: CredentialStoreException) {
+                // Retried at the next opportunity.
+            }
+        }
+    }
+
+    private fun signedOut(notice: SessionNotice?) {
+        val previous = synchronized(checkLock) {
+            identityState.value.accountId.also {
+                identityState.value = IdentityChecks.current(identityState.value, null, null)
+            }
+        }
+        changeEvents.tryEmit(SessionChange.SignedOut(previous, notice))
+    }
+
+    /**
+     * The credential store's account rules, after the first frame (criterion 5): every use of the
+     * store opens the cipher, so nothing reaches it while the first frame is still to come.
+     */
+    private suspend fun store(): AccountSessions {
+        firstFrame()
+        return sessions()
+    }
+
     /** The current account's id and wire credential, or null for a guest or an unreadable store. */
     private suspend fun currentCredential(): Pair<String, WireCredential>? {
         if (identityState.value.accountId == null) return null
         val current = try {
-            sessions().currentCredential()
+            store().currentCredential()
         } catch (_: CredentialStoreException) {
             null
         } ?: return null
@@ -268,7 +379,7 @@ class SessionTransport(
             ticket
         } ?: return null
         val credential = try {
-            sessions().currentCredential()
+            store().currentCredential()
         } catch (_: CredentialStoreException) {
             null
         }
@@ -288,7 +399,7 @@ class SessionTransport(
     private suspend fun afterRefusal(accountId: String?) {
         if (accountId == null) return
         try {
-            sessions().refuseCurrent(accountId)
+            store().refuseCurrent(accountId)
         } catch (_: CredentialStoreException) {
             // The next identity check applies ruling 3 again.
         }

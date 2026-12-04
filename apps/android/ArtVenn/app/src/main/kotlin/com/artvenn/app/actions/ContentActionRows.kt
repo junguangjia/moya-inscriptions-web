@@ -54,6 +54,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
 import com.artvenn.app.data.ContentActions
 import com.artvenn.app.data.ContentNotice
+import com.artvenn.reading.social.FavoriteMergeNotice
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
@@ -355,13 +356,20 @@ internal fun ContentNoticeHost(modifier: Modifier = Modifier) {
     val actions = contentActions() ?: return
     val feedback by actions.feedback.collectAsStateWithLifecycle()
     if (!feedback.visible) return
-    val message = when (feedback.notice) {
-        ContentNotice.SAVED -> stringResource(R.string.favorite_saved)
-        ContentNotice.REMOVED -> stringResource(R.string.favorite_removed)
-        ContentNotice.RESTORED -> stringResource(R.string.favorite_restored)
-        ContentNotice.FAILED -> stringResource(R.string.favorite_failed)
-        null -> ""
+    val merge = feedback.merge
+    val message = when {
+        merge != null -> stringResource(mergeMessage(merge))
+        else -> when (feedback.notice) {
+            ContentNotice.SAVED -> stringResource(R.string.favorite_saved)
+            ContentNotice.REMOVED -> stringResource(R.string.favorite_removed)
+            ContentNotice.RESTORED -> stringResource(R.string.favorite_restored)
+            ContentNotice.FAILED -> stringResource(R.string.favorite_failed)
+            ContentNotice.SIGN_IN_TO_LIKE -> stringResource(R.string.like_sign_in)
+            null -> ""
+        }
     }
+    // One action: 重试合并 on the two merge failures (ruling 11), else 撤销取消收藏 while offered.
+    val retryMerge = merge?.offersRetry == true
     Box(
         modifier
             .fillMaxWidth()
@@ -371,10 +379,22 @@ internal fun ContentNoticeHost(modifier: Modifier = Modifier) {
     ) {
         ArtVennToast(
             message = message,
-            actionLabel = stringResource(R.string.favorite_undo).takeIf { feedback.undo != null },
-            onAction = { actions.undo() },
+            actionLabel = when {
+                retryMerge -> stringResource(R.string.merge_retry)
+                feedback.undo != null -> stringResource(R.string.favorite_undo)
+                else -> null
+            },
+            onAction = { if (retryMerge) actions.retryMerge() else actions.undo() },
         )
     }
+}
+
+/** The Web copy of a merge notice (author-context.tsx). */
+private fun mergeMessage(notice: FavoriteMergeNotice): Int = when (notice) {
+    FavoriteMergeNotice.MERGED -> R.string.merge_merged
+    FavoriteMergeNotice.PARTIAL -> R.string.merge_partial
+    FavoriteMergeNotice.FAILED -> R.string.merge_failed
+    FavoriteMergeNotice.OTHER_ACCOUNT -> R.string.merge_other_account
 }
 
 // .phase4-feedback: bottom 88 px.

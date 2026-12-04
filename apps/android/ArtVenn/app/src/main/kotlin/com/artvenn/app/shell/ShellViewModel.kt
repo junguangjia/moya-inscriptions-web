@@ -3,6 +3,8 @@ package com.artvenn.app.shell
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.artvenn.app.data.ResetLanding
+import com.artvenn.app.data.SessionReset
 import com.artvenn.app.detail.DetailOpenTrace
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -72,6 +74,16 @@ class ShellViewModel(
 
     suspend fun awaitRestored() {
         restored.await()
+    }
+
+    /** The generation of the last session reset applied (in memory: process death starts afresh). */
+    private var appliedReset = 0
+
+    /** Applies a session reset (ruling 4) once per generation, also after the activity is recreated. */
+    fun applyReset(reset: SessionReset) {
+        if (reset.generation <= appliedReset) return
+        appliedReset = reset.generation
+        dispatch(ShellAction.ResetSession(addAccount = reset.landing == ResetLanding.ACCOUNTS))
     }
 
     fun dispatch(action: ShellAction) {

@@ -1,6 +1,8 @@
 package com.artvenn.app.profile
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,6 +72,10 @@ private val AvatarLetterSize = 36.sp
 private val NameSize = 24.sp
 private val CountMinSize = 48.dp
 private val EntryMinHeight = 48.dp
+private val PillHeight = 34.dp
+private val PillMinWidth = 68.dp
+private val PillShadow = 6.dp
+private const val PILL_SHADOW_ALPHA = 0.28f
 
 /** The identity panel's top padding with and without a photo (the avatar row's offset in it). */
 internal val PanelTopPhoto = 96.dp
@@ -103,6 +109,7 @@ internal fun ProfilePanel(
     onOpenPeople: (ProfilePeople) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    onSignInToFollow: (() -> Unit)? = null,
 ) {
     val spacing = ArtVennDesign.spacing
     val pageColors = ArtVennDesign.colors
@@ -150,6 +157,12 @@ internal fun ProfilePanel(
                     ) {
                         if (reading && !photo) CollectionEntry(stringResource(R.string.profile_collection_entry, tabLabel), onEnterCollection)
                         Counts(profile, contentStage && photo, onOpenPeople)
+                        // A guest on another author's profile: 登录后关注 (A2b B01).
+                        if (onSignInToFollow != null && !profile.isOwner) {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                                CoverPill(stringResource(R.string.profile_sign_in_to_follow), onSignInToFollow)
+                            }
+                        }
                     }
                 }
             }
@@ -168,11 +181,11 @@ internal fun ProfilePanel(
 
 /**
  * The guest identity of the 用户 page (N11, author-profile.tsx with `id = null`): the 访 avatar on
- * seal-red (`访客的头像`), the name 访客 and the Web explanation line, laid out as an identity panel
- * without a photo. The Web's 登录 pill below the line is absent (r6 ruling 1).
+ * seal-red (`访客的头像`), the name 访客, the Web explanation line and, in its bar, the 登录 pill
+ * (A2b B01), laid out as an identity panel without a photo.
  */
 @Composable
-internal fun GuestPanel(modifier: Modifier = Modifier) {
+internal fun GuestPanel(onSignIn: () -> Unit, modifier: Modifier = Modifier) {
     val spacing = ArtVennDesign.spacing
     val colors = ArtVennDesign.colors
     val name = stringResource(R.string.user_guest_name)
@@ -193,6 +206,98 @@ internal fun GuestPanel(modifier: Modifier = Modifier) {
             )
         }
         BioLine(stringResource(R.string.user_guest_line), primaryText = false)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            CoverPill(stringResource(R.string.user_sign_in), onSignIn)
+        }
+    }
+}
+
+/**
+ * The own identity of the 用户 page before its own read answers (A2b B10, cache-first): the stored
+ * public profile (display name, studio name and `@handle`), laid out as the identity panel; after
+ * a failed read the error line with 重试 follows, and the stored profile stays.
+ */
+@Composable
+internal fun StoredIdentityPanel(
+    stored: com.artvenn.reading.account.AccountProfile?,
+    failure: com.artvenn.reading.ReadingFailure?,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = ArtVennDesign.spacing
+    val colors = ArtVennDesign.colors
+    val name = stored?.displayName ?: stringResource(R.string.profile_name_pending)
+    Column(
+        modifier = modifier
+            .testTag(PROFILE_IDENTITY_TAG)
+            .fillMaxWidth()
+            .padding(start = spacing.getValue(5), end = spacing.getValue(5), top = spacing.getValue(4), bottom = spacing.getValue(5)),
+        verticalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4))) {
+            ProfileAvatar(null, name, photo = false, shade = colors.getValue("paper-dark"))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.getValue(1))) {
+                Text(
+                    text = name,
+                    color = colors.getValue("text-primary"),
+                    style = ArtVennDesign.type("page-title", editorial = true).copy(fontSize = NameSize, lineHeight = 1.2.em),
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (stored != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.getValue(3)), verticalAlignment = Alignment.CenterVertically) {
+                        StudioPlaque(stored.studioName, prominent = true)
+                        Text(
+                            text = "@${stored.handle}",
+                            color = colors.getValue("text-secondary"),
+                            style = ArtVennDesign.type("body-small").copy(lineHeight = 1.5.em),
+                        )
+                    }
+                }
+            }
+        }
+        if (failure != null) {
+            ArtVennErrorLine(
+                message = stringResource(inscriptionsFailureMessage(failure)),
+                retryLabel = stringResource(R.string.retry),
+                onRetry = onRetry,
+            )
+        }
+    }
+}
+
+/**
+ * A primary pill of the identity bar (`.coverActions > .coverButton.coverPrimary` over the
+ * publishing `primaryButton`): 34 dp to the eye (48 dp to the finger), at least 68 dp wide, padded
+ * space-5, seal-red with the inverse text in body-small 600 with 0.02em tracking, and a soft
+ * seal-red shadow.
+ */
+@Composable
+private fun CoverPill(label: String, onClick: () -> Unit) {
+    val colors = ArtVennDesign.colors
+    val shape = CircleShape
+    val sealRed = colors.getValue("seal-red")
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = CountMinSize, minHeight = CountMinSize)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .defaultMinSize(minWidth = PillMinWidth)
+                .height(PillHeight)
+                .shadow(PillShadow, shape, ambientColor = sealRed.copy(alpha = PILL_SHADOW_ALPHA), spotColor = sealRed.copy(alpha = PILL_SHADOW_ALPHA))
+                .background(sealRed, shape)
+                .padding(horizontal = ArtVennDesign.spacing.getValue(5)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                color = colors.getValue("text-inverse"),
+                style = ArtVennDesign.type("body-small").copy(fontWeight = FontWeight(600), letterSpacing = 0.02.em),
+                softWrap = false,
+            )
+        }
     }
 }
 

@@ -11,6 +11,7 @@ import com.artvenn.reading.DeviceFavoriteToggle
 import com.artvenn.reading.DeviceFavoriteUndo
 import com.artvenn.reading.DeviceFavorites
 import com.artvenn.reading.ShareLinks
+import com.artvenn.reading.social.FavoriteMergeNotice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -41,6 +42,9 @@ enum class ContentNotice {
 
     /** 本机存储未完成，请重试 (the device refused the write; nothing changed) */
     FAILED,
+
+    /** 登录后可以喜欢内容: a guest's like in a post row or the quick actions (A2b ruling 5, D21). */
+    SIGN_IN_TO_LIKE,
 }
 
 /**
@@ -52,8 +56,10 @@ enum class ContentNotice {
 data class ContentFeedback(
     val notice: ContentNotice? = null,
     val undo: DeviceFavoriteUndo? = null,
+    /** A device favorites merge notice (A2b B18), in the same message slot as [notice]. */
+    val merge: FavoriteMergeNotice? = null,
 ) {
-    val visible: Boolean get() = notice != null || undo != null
+    val visible: Boolean get() = notice != null || undo != null || merge != null
 }
 
 /**
@@ -82,6 +88,7 @@ class ContentActions(
     webOrigin: String?,
     private val scope: CoroutineScope,
     private val clock: () -> Long,
+    private val onRetryMerge: () -> Unit = {},
 ) {
     private val origin: String? = ShareLinks.origin(webOrigin)
 
@@ -117,6 +124,32 @@ class ContentActions(
         val offer = mutableFeedback.value.undo ?: return false
         if (writing) return false
         return write { current -> DeviceFavoriteToggle.undo(current, offer, clock()) }
+    }
+
+    /** The hook of a guest's like in a post row or the quick actions: 登录后可以喜欢内容 (A2b ruling 5). */
+    fun signInToLike() {
+        show(ContentNotice.SIGN_IN_TO_LIKE)
+    }
+
+    /**
+     * A merge notice in the feedback bar for 6 s (A2b B18), replacing the message shown; only the
+     * two merge failures offer 重试合并 (ruling 11).
+     */
+    fun showMerge(notice: FavoriteMergeNotice) {
+        noticeJob?.cancel()
+        mutableFeedback.update { it.copy(notice = null, merge = notice) }
+        noticeJob = scope.launch {
+            delay(DeviceFavoriteToggle.NOTICE_MILLIS)
+            mutableFeedback.update { it.copy(merge = null) }
+        }
+    }
+
+    /** 重试合并: the identity check runs again, then the merge; the notice closes. */
+    fun retryMerge() {
+        if (mutableFeedback.value.merge?.offersRetry != true) return
+        noticeJob?.cancel()
+        mutableFeedback.update { it.copy(merge = null) }
+        onRetryMerge()
     }
 
     /** The favorite total of [target]'s state read, or null when the read fails. */
@@ -159,7 +192,7 @@ class ContentActions(
 
     private fun show(notice: ContentNotice) {
         noticeJob?.cancel()
-        mutableFeedback.update { it.copy(notice = notice) }
+        mutableFeedback.update { it.copy(notice = notice, merge = null) }
         noticeJob = scope.launch {
             delay(DeviceFavoriteToggle.NOTICE_MILLIS)
             mutableFeedback.update { it.copy(notice = null) }

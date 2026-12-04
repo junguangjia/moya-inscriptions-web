@@ -43,6 +43,9 @@ import com.artvenn.app.data.SettingsSources
 import com.artvenn.app.data.SnapshotDeviceFavoritesStore
 import com.artvenn.app.data.SnapshotDeviceHistoryStore
 import com.artvenn.app.data.PublicUserPageSources
+import com.artvenn.app.data.OwnedDiscoverProgressStore
+import com.artvenn.app.data.RevisionBus
+import com.artvenn.app.data.SessionLifecycle
 import com.artvenn.app.data.reading
 import com.artvenn.app.data.UserPageSources
 import com.artvenn.app.data.WorkDetailSources
@@ -58,6 +61,13 @@ import com.artvenn.reading.account.CredentialCipher
 import com.artvenn.reading.account.CredentialStore
 import com.artvenn.reading.account.PublicSessionState
 import com.artvenn.reading.account.SessionGateway
+import com.artvenn.reading.social.DeviceFavoritesStorage
+import com.artvenn.reading.social.FavoriteMergeApi
+import com.artvenn.reading.social.FavoriteMergeEvent
+import com.artvenn.reading.social.FavoriteMergeRunner
+import com.artvenn.model.GuestFavoriteMerge
+import com.artvenn.reading.DeviceFavorites
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -68,13 +78,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The app's dependencies, each created on first use (P5): nothing here runs at process start.
- * Content and image caches are scoped to the reader identity, `guest` in A1. [network] is the
+ * Content and image caches are scoped to the reader identity: `guest`, or the current account's
+ * id (A2b ruling 4); the device favorites belong to the device (the guest identity's store). [network] is the
  * production configuration unless a test supplies a request observer and a fake network;
  * [imageDecoders] lets a JVM test decode without the platform's ImageDecoder. [webOrigin] is the
  * Web origin of policy and share links (D26); empty hides them. [credentialCipher] seals stored
@@ -91,7 +101,12 @@ class AppGraph(
     private val appContext: Context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + io)
 
-    val readerIdentity: String = ReaderIdentity.GUEST
+    private val readerIdentityState = MutableStateFlow(ReaderIdentity.GUEST)
+
+    /** The reader identity the caches belong to: the current account's id, or `guest`. */
+    val readerIdentities: StateFlow<String> = readerIdentityState.asStateFlow()
+
+    val readerIdentity: String get() = readerIdentityState.value
 
     /** The one DataStore Preferences file: preferences, interests and Discover queue progress. */
     private val dataStore: DataStore<Preferences> by lazy {
@@ -104,7 +119,14 @@ class AppGraph(
 
     val preferenceStore: DevicePreferenceStore by lazy { DevicePreferenceStore(dataStore, io) }
 
-    val discoverProgressStore: DiscoverProgressStore by lazy { DataStoreDiscoverProgressStore(dataStore, io) }
+    /** The one device queue slot, tagged with the account that owns it (A2b B20). */
+    val discoverProgressStore: DiscoverProgressStore by lazy {
+        OwnedDiscoverProgressStore(
+            DataStoreDiscoverProgressStore(dataStore, io),
+            owner = { sessionTransportHandle.value.identity.value.accountId },
+            io = io,
+        )
+    }
 
     /** The single OkHttp client and the two Ktor clients on it. */
     val networkStack: NetworkStack by lazy { NetworkStack(appContext, network) }
@@ -136,9 +158,11 @@ class AppGraph(
     val productAccessHandle: Lazy<ProductAccessGate> = lazy {
         ProductAccessGate(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-            api = ProductAccessApi { withContext(io) { publicApi.read { it.productAccess() } } },
+            // With a session the answer is this account's standing (B17).
+            api = ProductAccessApi { sessionTransportHandle.value.read { api, credential -> api.productAccess(credential) } },
             isForeground = foreground::get,
             onReload = ::forgetProductMemory,
+            sessionHeld = { sessionTransportHandle.isInitialized() && sessionTransportHandle.value.identity.value.accountId != null },
         ).also { accessGates.value = it }
     }
 
@@ -148,7 +172,9 @@ class AppGraph(
      */
     fun setForeground(visible: Boolean) {
         val was = foreground.getAndSet(visible)
-        if (visible && !was && productAccessHandle.isInitialized()) productAccessHandle.value.onForeground()
+        if (!visible || was) return
+        if (productAccessHandle.isInitialized()) productAccessHandle.value.onForeground()
+        if (sessionLifecycleHandle.isInitialized()) sessionLifecycleHandle.value.onForeground()
     }
 
     /**
@@ -162,23 +188,43 @@ class AppGraph(
         if (profileSourcesHandle.isInitialized()) profileSourcesHandle.value.forgetAllAuthors()
     }
 
-    /** A handle the composition holds, so the image stack is built only when an image loads. */
-    val imagePipelineHandle: Lazy<ImagePipeline> = lazy {
-        ImagePipeline(
-            context = appContext,
-            readerIdentity = readerIdentity,
-            backendOrigin = network.origin,
-            allowCleartext = network.allowCleartext,
-            httpClient = { networkStack.imageHttp },
-            observation = networkStack.observation,
-            decoders = imageDecoders,
-        )
-    }
-    val imagePipeline: ImagePipeline by imagePipelineHandle
+    private val pipelines = HashMap<String, Lazy<ImagePipeline>>()
 
-    val snapshots: ReaderSnapshotStore by lazy {
-        ReaderSnapshotStore({ ReaderSnapshotStore.directory(appContext.filesDir, readerIdentity) }, io)
+    /**
+     * The image pipeline of [identity], as a handle the composition holds, so the image stack is
+     * built only when an image loads.
+     */
+    fun imagePipelineHandleFor(identity: String): Lazy<ImagePipeline> = synchronized(pipelines) {
+        pipelines.getOrPut(identity) {
+            lazy {
+                ImagePipeline(
+                    context = appContext,
+                    readerIdentity = identity,
+                    backendOrigin = network.origin,
+                    allowCleartext = network.allowCleartext,
+                    httpClient = { networkStack.imageHttp },
+                    observation = networkStack.observation,
+                    decoders = imageDecoders,
+                )
+            }
+        }
     }
+
+    /** The current reader identity's image pipeline handle. */
+    val imagePipelineHandle: Lazy<ImagePipeline> get() = imagePipelineHandleFor(readerIdentity)
+    val imagePipeline: ImagePipeline get() = imagePipelineHandle.value
+
+    private val snapshotStores = HashMap<String, ReaderSnapshotStore>()
+
+    /** The content snapshots of [identity] (`filesDir/reader/<identity>/`), opened on first use. */
+    fun snapshotsFor(identity: String): ReaderSnapshotStore = synchronized(snapshotStores) {
+        snapshotStores.getOrPut(identity) {
+            ReaderSnapshotStore({ ReaderSnapshotStore.directory(appContext.filesDir, identity) }, io)
+        }
+    }
+
+    /** The current reader identity's snapshots. */
+    val snapshots: ReaderSnapshotStore get() = snapshotsFor(readerIdentity)
 
     /** The reads and first-page snapshots of 碑刻 and 书帖, created when one of them first opens. */
     val listSourcesHandle: Lazy<ListSources> = lazy { PublicListSources(publicApi, { snapshots }, io) }
@@ -187,14 +233,20 @@ class AppGraph(
     /** The Search read, created when Search first opens. */
     val catalogSearchHandle: Lazy<CatalogSearchApi> = lazy { PublicCatalogSearch(publicApi, io) }
 
-    /** The device history (N12), a file of the reader identity's snapshots, created on first use. */
+    /**
+     * The device history (N12), a file of the current reader identity's snapshots (each account
+     * keeps its own, plus the guest list; A2b ruling 13), created on first use.
+     */
     val deviceHistoryHandle: Lazy<DeviceHistoryStore> = lazy { SnapshotDeviceHistoryStore { snapshots } }
 
     /**
-     * The device favorites (N10), a file of the reader identity's snapshots (cleared with them),
-     * created on first use: by the 用户 收藏 tab or a favorite toggle.
+     * The device favorites (N10), owned by the device: a file of the guest identity's snapshots,
+     * whoever is signed in (A2b ruling 11 merges them into an account). Created on first use: by
+     * the 用户 收藏 tab, a favorite toggle or a merge.
      */
-    val deviceFavoritesHandle: Lazy<DeviceFavoritesStore> = lazy { SnapshotDeviceFavoritesStore { snapshots } }
+    val deviceFavoritesHandle: Lazy<DeviceFavoritesStore> = lazy {
+        SnapshotDeviceFavoritesStore { snapshotsFor(ReaderIdentity.GUEST) }
+    }
 
     /**
      * Share and device favorites (N09, N10, N13), created when a post row, a Detail row or the
@@ -208,17 +260,19 @@ class AppGraph(
             webOrigin = webOrigin,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             clock = SystemClock::elapsedRealtime,
+            onRetryMerge = { sessionLifecycleHandle.value.check() },
         )
     }
 
     /** The 用户 guest page's device lists and card reads, created when the 用户 destination first opens. */
     val userPageSourcesHandle: Lazy<UserPageSources> = lazy {
         PublicUserPageSources(
-            api = publicApi,
+            transport = { sessionTransportHandle.value },
             favoritesStore = { deviceFavoritesHandle.value },
             historyStore = { deviceHistoryHandle.value },
             preferences = { preferenceStore },
-            io = io,
+            revisions = revisions,
+            known = knownWorks,
         )
     }
 
@@ -246,26 +300,44 @@ class AppGraph(
         ReaderCaches(
             filesDir = { appContext.filesDir },
             cacheDir = { appContext.cacheDir },
-            openSnapshots = { identity -> snapshots.takeIf { identity == readerIdentity } },
+            openSnapshots = { identity -> synchronized(snapshotStores) { snapshotStores[identity] } },
             openPipeline = { identity ->
-                if (identity == readerIdentity && imagePipelineHandle.isInitialized()) imagePipeline else null
+                synchronized(pipelines) { pipelines[identity] }?.takeIf { it.isInitialized() }?.value
             },
             io = io,
         )
     }
 
     /**
-     * The stored 发现 cards, read once off the main thread. The cold start waits for it (within its
-     * bound) so the first frame can show cached cards; the 发现 feed restores from the same read.
+     * The cold start's session (criterion 5): the stored current account and its public profile,
+     * read without the cipher and without the network, make the reader identity and the
+     * transport's first identity (shown at once, cache-first) before the first frame.
+     */
+    val startupSession: Deferred<Unit> by lazy {
+        scope.async(start = CoroutineStart.LAZY) {
+            val stored = publicSession.await()
+            readerIdentityState.compareAndSet(ReaderIdentity.GUEST, stored.currentAccountId ?: ReaderIdentity.GUEST)
+            sessionTransportHandle.value.load()
+        }
+    }
+
+    /**
+     * The stored 发现 cards of the starting reader identity, read once off the main thread. The
+     * cold start waits for it (within its bound) so the first frame can show cached cards; the 发现
+     * feed restores from the same read.
      */
     val discoverSnapshot: Deferred<DiscoverSnapshot?> by lazy {
-        scope.async(start = CoroutineStart.LAZY) { snapshots.readDiscover() }
+        scope.async(start = CoroutineStart.LAZY) {
+            startupSession.await()
+            snapshots.readDiscover()
+        }
     }
 
     /** The reads, stores and preferences of 发现, created when the 发现 panel first composes. */
     val discoverSourcesHandle: Lazy<DiscoverSources> = lazy {
         PublicDiscoverSources(
             api = publicApi,
+            transport = { sessionTransportHandle.value },
             progressStore = discoverProgressStore,
             preferenceStore = { preferenceStore },
             snapshots = { snapshots },
@@ -289,7 +361,7 @@ class AppGraph(
 
     /** The profile reads (author, lists, people) and the feed layout, created when a profile first opens. */
     val profileSourcesHandle: Lazy<ProfileSources> = lazy {
-        PublicProfileSources(publicApi, knownWorks, { preferenceStore }, io)
+        PublicProfileSources({ sessionTransportHandle.value }, knownWorks, { preferenceStore })
     }
 
     /** The preferences, interest options and policy links of Settings, created when Settings first opens. */
@@ -337,6 +409,7 @@ class AppGraph(
             publicState = { publicSession.await() },
             scope = CoroutineScope(SupervisorJob() + io),
             io = io,
+            firstFrame = ::awaitFirstFrame,
         )
     }
 
@@ -348,6 +421,100 @@ class AppGraph(
             build = if (BuildConfig.DEBUG) AuthBuild.DEVELOPMENT else AuthBuild.RELEASE,
             io = io,
         )
+    }
+
+    /**
+     * The first frame of the process is on screen (criterion 5). Completed by the activity from
+     * inside its first frame callback, never before `setContent`; the session's credential waits
+     * for it ([awaitFirstFrame]).
+     */
+    private val firstFrame = CompletableDeferred<Unit>()
+
+    /** Set by the activity before it shows anything: from then on the credential waits for [firstFrame]. */
+    @Volatile
+    private var firstFrameHeld = false
+
+    /** True once the first frame was drawn (the P5 startup test reads it). */
+    val contentShown: Boolean get() = firstFrame.isCompleted
+
+    /**
+     * The activity is about to show its first frame: no Keystore work until [firstFrameShown]
+     * (criterion 5). A graph used without the activity (tests of the data layer) never waits.
+     */
+    fun holdUntilFirstFrame() {
+        if (!firstFrame.isCompleted) firstFrameHeld = true
+    }
+
+    /** The first frame is on screen. */
+    fun firstFrameShown() {
+        firstFrame.complete(Unit)
+    }
+
+    /** Suspends until the first frame while the activity holds the credential back. */
+    private suspend fun awaitFirstFrame() {
+        if (firstFrameHeld) firstFrame.await()
+    }
+
+    /** The revision bus (ruling 15). */
+    val revisions: RevisionBus = RevisionBus()
+
+    /** The device favorites merge (ruling 11), created by the first confirmed identity check. */
+    private val favoriteMerge: FavoriteMergeRunner by lazy {
+        FavoriteMergeRunner(
+            scope = CoroutineScope(SupervisorJob() + io),
+            storage = object : DeviceFavoritesStorage {
+                override suspend fun read(): DeviceFavorites = snapshotsFor(ReaderIdentity.GUEST).readFavorites()
+
+                override suspend fun update(transform: (DeviceFavorites) -> DeviceFavorites): DeviceFavorites =
+                    snapshotsFor(ReaderIdentity.GUEST).updateFavorites(transform) ?: throw java.io.IOException()
+            },
+            api = FavoriteMergeApi { requestId, expectedAccountId, items ->
+                sessionTransportHandle.value.write { api, credential, account ->
+                    // Another confirmed account fails the run, which then reports nothing.
+                    check(account == expectedAccountId)
+                    api.mergeGuestFavorites(GuestFavoriteMerge(requestId, expectedAccountId, items), credential, account)
+                }
+            },
+        )
+    }
+
+    /**
+     * The session in the shell (A2b rulings 2 to 4, 11, 12 and 15): started by the first frame,
+     * never before (criterion 5).
+     */
+    val sessionLifecycleHandle: Lazy<SessionLifecycle> = lazy {
+        SessionLifecycle(
+            transport = { sessionTransportHandle.value },
+            merge = { favoriteMerge },
+            revisions = revisions,
+            readerIdentity = readerIdentityState,
+            leave = ::leaveReaderIdentity,
+            forgetMemory = ::forgetProductMemory,
+            onSessionChange = { if (productAccessHandle.isInitialized()) productAccessHandle.value.onSessionChange() },
+            onMergeEvent = ::showMergeEvent,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        )
+    }
+    val sessionLifecycle: SessionLifecycle by sessionLifecycleHandle
+
+    /**
+     * An account left the current place (ruling 4): its content snapshots and images are cleared
+     * (its history and the device favorites stay), and its open stores are let go.
+     */
+    private suspend fun leaveReaderIdentity(identity: String) {
+        readerCaches.clearContent(identity)
+        if (identity != readerIdentity) {
+            synchronized(snapshotStores) { snapshotStores.remove(identity) }
+            synchronized(pipelines) { pipelines.remove(identity) }
+        }
+    }
+
+    private fun showMergeEvent(event: FavoriteMergeEvent) {
+        val notice = when (event) {
+            is FavoriteMergeEvent.Round -> event.notice
+            is FavoriteMergeEvent.Notice -> event.notice
+        }
+        contentActionsHandle.value.showMerge(notice)
     }
 
     private companion object {

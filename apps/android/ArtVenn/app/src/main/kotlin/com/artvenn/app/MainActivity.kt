@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModelProvider
@@ -23,6 +24,7 @@ import com.artvenn.app.catalog.LocalListSources
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.LocalPostReads
 import com.artvenn.app.data.LocalProfileSources
+import com.artvenn.app.data.LocalSessionIdentity
 import com.artvenn.app.data.LocalSignInSources
 import com.artvenn.app.data.LocalUserPageSources
 import com.artvenn.app.data.LocalWorkDetailSources
@@ -33,6 +35,7 @@ import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.links.ShellLinks
 import com.artvenn.app.search.LocalSearchSources
 import com.artvenn.app.settings.LocalSettingsSources
+import com.artvenn.app.shell.AccessSession
 import com.artvenn.app.shell.ProductAccessRoute
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellRoute
@@ -124,10 +127,30 @@ class MainActivity : ComponentActivity() {
 
     private fun show(graph: AppGraph, first: DevicePreferences) {
         ArtVennWindowAppearance.apply(window, first.theme.appearance)
+        val lifecycle = graph.sessionLifecycle
+        val access = AccessSession(graph)
+        // No Keystore work until the first frame is on screen (criterion 5): a read that needs the
+        // credential (the signed-in 发现 queue) waits for it.
+        graph.holdUntilFirstFrame()
+        // The transport exists from the cold start's session read (no cipher, no network).
+        val identity = graph.sessionTransportHandle.value.identity
         setContent {
+            // The first frame is drawn once the frame clock ticks after the first composition;
+            // only then do the credential and the session work start (criterion 5).
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                graph.firstFrameShown()
+                lifecycle.afterFirstFrame()
+            }
+            // A session reset (ruling 4) closes the layers and lands on 发现 or 切换账号.
+            val reset by lifecycle.resets.collectAsStateWithLifecycle()
+            LaunchedEffect(reset) { reset?.let(shell::applyReset) }
+            // Images belong to the reader identity (account-bounded media cache).
+            val reader by graph.readerIdentities.collectAsStateWithLifecycle()
             PreferenceTheme(graph.preferenceStore.preferences, first) {
                 CompositionLocalProvider(
-                    LocalImagePipeline provides graph.imagePipelineHandle,
+                    LocalImagePipeline provides graph.imagePipelineHandleFor(reader),
+                    LocalSessionIdentity provides identity,
                     LocalListSources provides graph.listSourcesHandle,
                     LocalDiscoverSources provides graph.discoverSourcesHandle,
                     LocalPostReads provides graph.postReadsHandle,
@@ -140,8 +163,14 @@ class MainActivity : ComponentActivity() {
                     LocalContentActions provides graph.contentActionsHandle,
                     LocalSignInSources provides graph.signInSourcesHandle,
                 ) {
-                    // The product, or the product access notice in its place after a refused read (N16).
-                    ProductAccessRoute(graph.productAccessGate) { ShellRoute(shell) }
+                    // The product, or the product access notice in its place after a refused read
+                    // (N16, B17); each reset rebuilds the product from nothing.
+                    ProductAccessRoute(
+                        gates = graph.productAccessGate,
+                        resets = lifecycle.resets,
+                        session = access,
+                        shell = shell,
+                    ) { ShellRoute(shell) }
                 }
             }
         }

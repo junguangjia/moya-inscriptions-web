@@ -281,6 +281,12 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
             contentPadding = userPagePadding(),
             onOpenContent = openContent,
             modifier = Modifier.weight(1f),
+            onSignIn = { onAction(ShellAction.OpenSignIn()) },
+            // The own 关注 and 粉丝 lists open over the own profile, as another author's do.
+            onOpenPeople = { accountId, people ->
+                onAction(ShellAction.OpenProfile(accountId))
+                onAction(ShellAction.OpenProfilePeople(accountId, people))
+            },
         )
     }
 }

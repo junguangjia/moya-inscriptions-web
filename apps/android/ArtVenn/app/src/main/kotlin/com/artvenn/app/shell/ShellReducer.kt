@@ -59,6 +59,18 @@ sealed interface ShellAction {
      */
     data class OpenSignIn(val addAccount: Boolean = false) : ShellAction
 
+    /**
+     * The sign-in layer over the closed-beta notice (B17 `sign_in_required`): the product is not
+     * shown, so it opens over whatever the shell holds; success returns to it.
+     */
+    data object OpenSignInFromNotice : ShellAction
+
+    /**
+     * A session reset (ruling 4): every layer closes and 首页 › 发现 shows; [addAccount] lands on
+     * 设置 › 切换账号 instead (添加账号 and 重新登录).
+     */
+    data class ResetSession(val addAccount: Boolean) : ShellAction
+
     /** System or predictive back. */
     data object Back : ShellAction
 
@@ -89,6 +101,7 @@ sealed interface ShellAction {
  *   before navigating), so Back from that layer returns to the bare profile.
  * - The sign-in layer opens over a bare destination, Settings, a Detail or a profile (add mode only
  *   over Settings), never over Search, a Viewer or itself; Back and success pop it.
+ * - A session reset closes every layer and shows 首页 › 发现 (or 设置 › 切换账号 after 添加账号).
  * - Back closes a Settings child view or a profile's people list, then the top layer, then returns
  *   to 首页 from another destination; on bare 首页 it is not handled and the app leaves.
  */
@@ -117,6 +130,14 @@ object ShellReducer {
         is ShellAction.CloseLayer ->
             if (state.topLayer?.identity == action.identity) state.pop() else state
         is ShellAction.OpenSignIn -> openSignIn(state, action.addAccount)
+        ShellAction.OpenSignInFromNotice ->
+            if (state.topLayer is ShellLayer.SignIn) state else state.push(ShellLayer.SignIn())
+        is ShellAction.ResetSession -> state.copy(
+            destination = Destination.HOME,
+            homeFeed = HomeFeed.DISCOVER,
+            layers = if (action.addAccount) listOf(ShellLayer.Settings(SettingsChild.ACCOUNTS)) else emptyList(),
+            openedHomeFeeds = state.openedHomeFeeds + HomeFeed.DISCOVER,
+        )
         ShellAction.Back -> back(state)
         is ShellAction.ApplyLink -> applyLink(state, action.link)
     }

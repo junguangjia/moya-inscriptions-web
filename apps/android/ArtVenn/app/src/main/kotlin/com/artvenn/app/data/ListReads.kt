@@ -34,9 +34,13 @@ suspend fun <T> PublicApiAccess.reading(io: CoroutineDispatcher, block: suspend 
             throw cancelled
         } catch (error: Exception) {
             reportFailure(error)
-            throw ReadingRequestException(classifyReadFailure(error).reading, (error as? PublicApiFailure)?.status)
+            throw error.asReadingFailure()
         }
     }
+
+/** [this] failure as the reading layer sees it: its classification and, when answered, its status. */
+internal fun Exception.asReadingFailure(): ReadingRequestException =
+    this as? ReadingRequestException ?: ReadingRequestException(classifyReadFailure(this).reading, (this as? PublicApiFailure)?.status)
 
 private val ReadFailure.reading: ReadingFailure
     get() = when (this) {

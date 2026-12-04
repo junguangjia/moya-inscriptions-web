@@ -173,6 +173,20 @@ class ReaderSnapshotStore(
         removed
     }
 
+    /**
+     * Remove this identity's content caches (the 发现 cards, the first pages and the Details) and
+     * keep its device history and device favorites (A2b ruling 4: an account that leaves keeps its
+     * history on the device).
+     */
+    suspend fun clearContent(): Boolean = locked {
+        details = null
+        val root = root()
+        val kept = setOf(HISTORY_FILE, FAVORITES_FILE)
+        root.listFiles().orEmpty().filter { it.name !in kept }.fold(true) { all, file ->
+            (file.deleteRecursively() || !file.exists()) && all
+        }
+    }
+
     private fun loadFavorites(): DeviceFavorites {
         favoritesState.value?.let { return it }
         val favorites = DeviceFavoritesCodec.decode(readSmallText(File(root(), FAVORITES_FILE), MAX_FAVORITES_BYTES.toLong()))

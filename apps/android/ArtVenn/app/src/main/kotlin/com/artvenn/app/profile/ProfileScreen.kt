@@ -161,7 +161,8 @@ internal fun tabLabel(tab: ProfileTab): String = stringResource(
  * swipe pager of their collections in [layout], and the top bar with 返回 and, in 书法模式, the
  * compact summary once the identity has scrolled away. The tab, the cover's position and each
  * tab's scroll are saved with the layer. Each time a tab becomes active while the layer is on top
- * ([active]), its list loads again. [onOpenPeople] opens 关注 or 粉丝.
+ * ([active]), its list loads again. [onOpenPeople] opens 关注 or 粉丝. For a guest,
+ * [onSignInToFollow] shows 登录后关注, which opens the sign-in layer (A2b B01).
  */
 @Composable
 internal fun ProfileScreen(
@@ -174,6 +175,7 @@ internal fun ProfileScreen(
     onOpenContent: (ContentTarget) -> Unit,
     onOpenPeople: (ProfilePeople) -> Unit,
     modifier: Modifier = Modifier,
+    onSignInToFollow: (() -> Unit)? = null,
 ) {
     val tabs = ProfileTab.entries
     val reading = layout == FeedLayout.SINGLE
@@ -275,6 +277,7 @@ internal fun ProfileScreen(
                     onOpenPeople = onOpenPeople,
                     onRetry = intents::retryProfile,
                     modifier = Modifier.scrollable(scroll.header, Orientation.Vertical),
+                    onSignInToFollow = onSignInToFollow,
                 )
             },
             tabs = {

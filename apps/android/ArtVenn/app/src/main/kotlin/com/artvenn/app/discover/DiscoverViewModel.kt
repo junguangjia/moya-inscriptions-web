@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlin.coroutines.cancellation.CancellationException
 
 /** The interest card's options in groups (类别, 书体, 时代) and its draft. */
@@ -94,6 +95,9 @@ interface DiscoverIntents {
  * - Every change of the list is stored, off the main thread, for the next cold start.
  * - The interest options are requested only once the card can be offered (M16) and the reader's
  *   view has come near its position, so launch sends only the queue request (M01, P5).
+ * - B20: a queue read refused for the current account ([DiscoverSources.guestRestart]) restarts
+ *   the feed as a new guest queue from its first page, whatever load failed (a first load
+ *   without the account's record, or a continued list); the failure is never shown.
  *
  * [scope] replaces `viewModelScope` in tests.
  */
@@ -144,10 +148,17 @@ class DiscoverViewModel(
         Triple(offered, options, draft)
     }
 
-    val state: StateFlow<DiscoverUiState> = combine(feed.state, devicePreferences, interest, restored) { feed, preferences, interest, restored ->
+    val state: StateFlow<DiscoverUiState> = combine(
+        feed.state,
+        devicePreferences,
+        interest,
+        restored,
+        sources.guestRestart,
+    ) { feed, preferences, interest, restored, guestRestart ->
         val (offered, options, draft) = interest
         DiscoverUiState(
-            feed = feed,
+            // The refused account's failure is not shown: the guest restart follows it at once.
+            feed = if (guestRestart && feed.failure != null) feed.copy(loading = true, failure = null) else feed,
             layout = preferences?.effectiveFeedLayout ?: FeedLayout.DEFAULT,
             interestCard = if (InterestCardRules.shown(offered, options.size, feed.entries.size)) {
                 InterestCardState(InterestCardRules.groups(options), draft)
@@ -172,6 +183,7 @@ class DiscoverViewModel(
                 }
         }
         work.launch { storeChanges() }
+        work.launch { restartAsGuest() }
     }
 
     /**
@@ -250,6 +262,23 @@ class DiscoverViewModel(
             // No options: the card is not shown (the Web retries only from Settings).
             emptyList()
         }
+    }
+
+    /**
+     * B20: once a load failed because the current account was refused, a new guest queue replaces
+     * the list (再看一轮's reset: no record, no passed state, the first page). The restart waits one
+     * dispatch so the failed load has finished; a load the reader started meanwhile is the restart.
+     */
+    private suspend fun restartAsGuest() {
+        combine(feed.state, sources.guestRestart) { feed, due -> due && feed.failure != null && !feed.loading }
+            .distinctUntilChanged()
+            .collect { due ->
+                if (!due) return@collect
+                yield()
+                val current = feed.state.value
+                if (current.failure != null && !current.loading) feed.restartRound()
+                sources.guestRestartStarted()
+            }
     }
 
     /**

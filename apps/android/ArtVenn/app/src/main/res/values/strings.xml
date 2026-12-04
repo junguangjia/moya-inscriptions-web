@@ -372,12 +372,39 @@
 
     <!-- Product access notice (N16, r6 ruling 10). apps/web/features/product-access/
          product-access-notice.tsx (the 由于艺 wordmark, the titles and descriptions); its 重试
-         (product-access-actions.tsx) is the shared string above. The 登录 action is absent in A2a. -->
+         (product-access-actions.tsx) is the shared string above. -->
     <string name="access_wordmark">由于艺</string>
     <string name="access_closed_beta_title">网站施工中</string>
     <string name="access_closed_beta_text">内测请联系博主本人，小红书、B站、抖音、微信都可以。</string>
     <string name="access_unavailable_title">暂时无法访问</string>
     <string name="access_unavailable_text">服务暂时不可用，请稍后再试。</string>
+    <!-- Closed beta with a session (A2b B17). apps/web/features/product-access/product-access-notice.tsx
+         (the 当前账号 line: 当前账号：<strong>{displayName}</strong>（@{handle}）, in two parts around
+         the name) and product-access-actions.tsx (登录, 退出登录, 退出未能确认，请重试。).
+         access_sign_out_mismatch is Android-only copy approved in A2b r7 ruling 28 (apps/android/COPY.md). -->
+    <string name="access_sign_in">登录</string>
+    <string name="access_sign_out">退出登录</string>
+    <string name="access_sign_out_failed">退出未能确认，请重试。</string>
+    <string name="access_sign_out_mismatch">当前账户已变化，请返回后再退出。</string>
+    <string name="access_account_prefix">当前账号：</string>
+    <string name="access_account_handle">（@%1$s）</string>
+
+    <!-- The device favorites merge (A2b B18). apps/web/features/authors/author-context.tsx (the
+         merge notices and the feedback bar's 重试合并). -->
+    <string name="merge_merged">本机收藏已合并到账户</string>
+    <string name="merge_partial">部分本机收藏尚未导入，可重试</string>
+    <string name="merge_failed">本机收藏仍保留，可重试合并</string>
+    <string name="merge_other_account">另一个账户有待确认的本机收藏，请登录原账户继续合并</string>
+    <string name="merge_retry">重试合并</string>
+    <!-- A guest's like in a post row or the quick actions (A2b ruling 5). apps/web/features/authors/author-context.tsx. -->
+    <string name="like_sign_in">登录后可以喜欢内容</string>
+
+    <!-- Sign-in entries of the profiles (A2b B01). apps/web/features/authors/author-profile.tsx (the
+         guest page's 登录 pill and 登录后关注 on another author's profile). -->
+    <string name="user_sign_in">登录</string>
+    <string name="profile_sign_in_to_follow">登录后关注</string>
+    <!-- 切换账号 (A2b B11). apps/web/features/authors/profile-settings.tsx (the page title). -->
+    <string name="settings_accounts">切换账号</string>
 
     <!-- Sign-in layer frame (A2b B01 to B08). apps/web/features/auth/auth-flow.tsx: the back
          icon's label 返回原页面, the navigation label 认证导航, the step titles, the sign-in

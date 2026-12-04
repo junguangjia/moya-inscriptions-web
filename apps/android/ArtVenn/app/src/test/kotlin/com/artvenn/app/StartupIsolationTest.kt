@@ -32,10 +32,13 @@ import com.artvenn.app.shell.ViewerOwner
 import com.artvenn.app.viewer.ViewerSession
 import com.artvenn.model.PublicApiOperation
 import com.artvenn.reading.DiscoverPreferences
+import com.artvenn.reading.account.AccountProfile
+import com.artvenn.reading.account.SessionCredential
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,6 +64,11 @@ class StartupIsolationTest {
     private val graph: AppGraph get() = checkNotNull(app.built) { "The activity did not build the graph" }
 
     private fun operations() = app.records.map { it.operation }
+
+    @Before
+    fun startSignedOut() {
+        java.io.File(app.noBackupFilesDir, "credentials").deleteRecursively()
+    }
 
     /**
      * Launches the activity and waits for its first frame (the restored 发现 list, the frame that
@@ -121,6 +129,53 @@ class StartupIsolationTest {
     }
 
     @Test
+    fun `a guest launch checks no identity and opens no credential`() {
+        launchToFirstFrame().use {
+            rule.waitUntil(WAIT_MS) { graph.sessionLifecycleHandle.isInitialized() && graph.sessionLifecycle.started }
+            rule.waitForIdle()
+            assertFalse(PublicApiOperation.GET_CURRENT_USER in operations())
+            assertTrue("No cipher use for a guest", app.cipherUses.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a signed-in launch shows the stored account first and checks it only after the first frame`() {
+        app.storeSignedIn(
+            AccountProfile(StartupTestApplication.READER_ID, "reader", "读者甲"),
+            SessionCredential(SYNTHETIC_STARTUP_VALUE, "2026-12-10T00:00:00.000Z"),
+        )
+        launchToFirstFrame().use { scenario ->
+            // Criterion 5: the first frame read only the stored account and its public profile.
+            assertEquals(StartupTestApplication.READER_ID, graph.readerIdentity)
+            rule.waitUntil(WAIT_MS) { PublicApiOperation.GET_CURRENT_USER in operations() }
+            rule.waitForIdle()
+            // The marker is the first frame callback itself: the signed-in 发现 queue read, which
+            // needs the credential, waits for it instead of decrypting while the frame is pending.
+            assertTrue("The 发现 queue was read", app.requestTimes.any { it.first == "/v1/community/discover/queue" })
+            assertTrue("No request before the first frame", app.requestTimes.all { it.second })
+            assertTrue("A cipher use opened the credential", app.cipherUses.isNotEmpty())
+            assertTrue("No Keystore work before the first frame", app.cipherUses.all { it })
+            assertEquals(1, operations().count { it == PublicApiOperation.GET_CURRENT_USER })
+            // The check confirmed the account; nothing else at launch.
+            rule.waitUntil(WAIT_MS) { graph.sessionTransportHandle.value.identity.value.canWrite }
+            assertFalse(PublicApiOperation.GET_PRODUCT_ACCESS in operations())
+            assertFalse("No device favorites: no merge", PublicApiOperation.MERGE_GUEST_FAVORITES in operations())
+            assertCreatedOnlyForTheFirstFrameSignedIn(scenario)
+        }
+    }
+
+    private fun assertCreatedOnlyForTheFirstFrameSignedIn(scenario: ActivityScenario<MainActivity>) {
+        assertFalse("Search", graph.catalogSearchHandle.isInitialized())
+        assertFalse("Settings", graph.settingsSourcesHandle.isInitialized())
+        assertFalse("No profile", graph.profileSourcesHandle.isInitialized())
+        assertFalse("No 用户 page", graph.userPageSourcesHandle.isInitialized())
+        assertFalse("No sign-in layer", graph.signInSourcesHandle.isInitialized())
+        scenario.read { activity ->
+            assertTrue(ViewModelProvider(activity)[ShellViewModel::class.java].state.value.layers.isEmpty())
+        }
+    }
+
+    @Test
     fun `Search, Settings, the interest options, Detail and the Viewer are created on first use`() {
         launchToFirstFrame().use { scenario ->
             dispatch(scenario, ShellAction.OpenSearch)
@@ -176,11 +231,11 @@ class StartupIsolationTest {
             app.network.refusing["/v1/catalog/${StartupTestApplication.CATALOG_ID}"] = 401
             dispatch(scenario, ShellAction.OpenDetail(StartupTestApplication.CATALOG_ID))
 
-            // One question, then 网站施工中 in place of the product, without its 登录 action.
+            // One question, then 网站施工中 in place of the product, with its 登录 action (A2b B17).
             rule.waitUntil(WAIT_MS) { rule.showsAccessNotice() }
             rule.onNodeWithText("网站施工中").assertIsDisplayed()
             rule.onNodeWithText("内测请联系博主本人，小红书、B站、抖音、微信都可以。").assertIsDisplayed()
-            rule.onAllNodesWithText("登录").assertCountEquals(0)
+            rule.onNodeWithText("登录").assertIsDisplayed()
             rule.onAllNodesWithText("重试").assertCountEquals(0)
             assertFalse("The product is not composed under the notice", rule.showsDiscoverList())
             assertEquals(1, operations().count { it == PublicApiOperation.GET_PRODUCT_ACCESS })
@@ -237,6 +292,7 @@ class StartupIsolationTest {
 
     private companion object {
         const val WAIT_MS = 30_000L // generous under machine load; only bounds a hang
+        const val SYNTHETIC_STARTUP_VALUE = "synthetic_credentialUuuuuuuuuuuuuuuuuuuuuuu"
     }
 }
 

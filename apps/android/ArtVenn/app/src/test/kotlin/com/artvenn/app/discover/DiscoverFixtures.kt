@@ -22,6 +22,7 @@ import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.ReadingRequestException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 
 // Synthetic fixtures for the 发现 tests; no real records, media, tokens or network.
@@ -83,7 +84,9 @@ internal val FOUR_OPTIONS = listOf(
  * Fake 发现 sources. The queue answers like the Web test's fake server (`serve` of
  * discover-queue-state.test.ts): rows 1..[total] above `after` and not passed, [pageSize] at a
  * time, a resume value only on creation; [serve] replaces it for a scripted answer and
- * [failures] fails the next requests in order. Storage and preferences live in memory.
+ * [failures] fails the next requests in order. [refusals] fails the next requests as a refused
+ * account's queue (B20: a 409 with [guestRestart] raised, as the app's sources do after the
+ * identity re-check). Storage and preferences live in memory.
  */
 internal class FakeDiscoverSources(
     var total: Int = 13,
@@ -91,6 +94,8 @@ internal class FakeDiscoverSources(
 ) : DiscoverSources {
     val requests = CopyOnWriteArrayList<DiscoverQueueRequest>()
     val failures = ArrayDeque<ReadingRequestException>()
+    var refusals = 0
+    val restartFlow = MutableStateFlow(false)
     var generation = 0
     var card: (Long) -> ContentCard = { workItem("w$it", "作品 $it") }
     var serve: ((DiscoverQueueRequest) -> DiscoverQueuePage)? = null
@@ -113,9 +118,21 @@ internal class FakeDiscoverSources(
 
     override val progressStore: DiscoverProgressStore get() = store
 
+    override val guestRestart: StateFlow<Boolean> get() = restartFlow
+
+    override fun guestRestartStarted() {
+        restartFlow.value = false
+    }
+
     override val queue = DiscoverQueueApi { request ->
         requests += request
+        restartFlow.value = false
         gate?.invoke()
+        if (refusals > 0) {
+            refusals--
+            restartFlow.value = true
+            throw ReadingRequestException(ReadingFailure.CONFLICT, 409)
+        }
         failures.removeFirstOrNull()?.let { throw it }
         serve?.invoke(request) ?: defaultServe(request)
     }

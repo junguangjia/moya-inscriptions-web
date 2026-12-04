@@ -13,11 +13,19 @@ import com.artvenn.reading.account.SessionCredential
 import com.artvenn.reading.account.SessionGrant
 import com.artvenn.reading.account.SignInCompletion
 import com.artvenn.reading.account.SignInKind
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import com.artvenn.app.graph.AppGraph
+import com.artvenn.app.graph.NetworkConfig
+import com.artvenn.reading.account.CredentialCipher
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -201,6 +209,55 @@ class SessionTransportTest {
         backend.answer(CAPABILITIES, 503)
         val other = ScriptedBackend().apply { answer(CAPABILITIES, 200, "{\"profile\":") }
         assertNull(PublicSignInSources(sessionGraph(other).publicApi, { transport }, AuthBuild.DEVELOPMENT, Dispatchers.IO).capabilities())
+    }
+
+    /**
+     * Criterion 5: at a signed-in cold start the activity holds the credential until its first
+     * frame. A read that needs it (the 发现 queue) loads the stored account without the cipher,
+     * then waits: no cipher use and no request until the first frame, then one read with Bearer.
+     */
+    @Test
+    fun aSignedInLaunchOpensNoCredentialAndSendsNothingBeforeTheFirstFrame() = runBlocking {
+        val key = softwareKey()
+        val before = sessionGraph(backend, key).sessionTransportHandle.value
+        before.completeSignIn(
+            SessionGrant(SessionCredential(SYNTHETIC_SESSION_VALUE, "2026-12-10T00:00:00.000Z"), reader),
+            SignInKind.ORDINARY,
+            emptySet(),
+        )
+        val cipherUses = AtomicInteger()
+        val launched = AppGraph(
+            ApplicationProvider.getApplicationContext<Application>(),
+            NetworkConfig(backendOrigin = SESSION_BACKEND, allowCleartext = false, interceptors = listOf(backend)),
+            credentialCipher = { CountingCipher(KeystoreCredentialCipher { key }, cipherUses) },
+        )
+        launched.holdUntilFirstFrame()
+        val sessions = launched.sessionTransportHandle.value
+        backend.answer(ACCESS, 200, ACCESS_JSON)
+        val read = async(Dispatchers.Default) { sessions.read { api, credential -> api.productAccess(credential) } }
+        withTimeout(WAIT_MS) { sessions.identity.first { it.accountId == READER_ID } }
+        delay(SETTLE_MS)
+        assertFalse("The read waits for the first frame", read.isCompleted)
+        assertFalse(launched.contentShown)
+        assertEquals("No Keystore work before the first frame", 0, cipherUses.get())
+        assertTrue("No request before the first frame", backend.calls(ACCESS).isEmpty())
+
+        launched.firstFrameShown()
+        withTimeout(WAIT_MS) { read.await() }
+        assertTrue(launched.contentShown)
+        assertTrue("The credential is opened after the first frame", cipherUses.get() > 0)
+        assertEquals(bearer, backend.calls(ACCESS).single().authorization)
+    }
+
+    private class CountingCipher(private val cipher: CredentialCipher, private val uses: AtomicInteger) : CredentialCipher {
+        override fun encrypt(plain: ByteArray): ByteArray = cipher.encrypt(plain).also { uses.incrementAndGet() }
+
+        override fun decrypt(sealed: ByteArray): ByteArray = cipher.decrypt(sealed).also { uses.incrementAndGet() }
+    }
+
+    private companion object {
+        const val WAIT_MS = 10_000L
+        const val SETTLE_MS = 300L
     }
 
     private suspend fun refusal(block: suspend () -> Unit): SessionRefusal {

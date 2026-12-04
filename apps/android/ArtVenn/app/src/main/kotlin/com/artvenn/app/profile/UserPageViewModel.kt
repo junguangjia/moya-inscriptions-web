@@ -1,5 +1,6 @@
 package com.artvenn.app.profile
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.artvenn.app.data.UserPageSources
@@ -9,32 +10,61 @@ import com.artvenn.reading.DeviceCardPages
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ProfileListPaging
 import com.artvenn.reading.ProfileListState
+import com.artvenn.reading.ProfilePage
 import com.artvenn.reading.ProfilePageSizes
+import com.artvenn.reading.ProfilePageSource
+import com.artvenn.reading.ReadingFailure
+import com.artvenn.reading.ReadingRequestException
+import com.artvenn.reading.WorkCards
+import com.artvenn.reading.account.AccountProfile
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlin.coroutines.cancellation.CancellationException
 
-/** The tabs of the 用户 guest page, in the Web's order (the owner's `tabs`: 作品 / 收藏 / 喜欢 / 历史). */
+/** The tabs of the 用户 page, in the Web's order (the owner's `tabs`: 作品 / 收藏 / 喜欢 / 历史). */
 enum class UserTab { WORKS, FAVORITES, LIKES, HISTORY }
 
-/** What the guest page asks of its model (implemented by [UserPageViewModel]). */
+/** What the 用户 page asks of its model (implemented by [UserPageViewModel]). */
 internal interface UserPageIntents {
     fun activate(tab: UserTab)
 
     fun loadMore(tab: UserTab)
 
     fun retry(tab: UserTab)
+
+    /** 重试 after a failed read of the own profile. */
+    fun retryProfile() = Unit
 }
 
+/** The signed-in owner of the 用户 page: the account, and its stored profile shown until its own read answers. */
+@Immutable
+data class UserPageOwner(val accountId: String, val stored: AccountProfile?)
+
 /**
- * The 用户 guest page (N11): 收藏 lists the device favorites and 历史 the device history, 12 per
- * page, each page resolving through `readContentCard` only the entries it shows (D22: at most 12
- * reads in flight, a 404 entry is skipped, any other failure fails the page with 重试; the Web
- * resolves the whole list); 作品 and 喜欢 read nothing and are empty (profile-list.tsx resolves an
- * empty local list for them). A device list loads again (pages 1 through the last loaded, from the
- * stored list as it is now) each time its tab becomes active, as the Web reloads on every
- * activation. Nothing retries by itself. [scope] replaces `viewModelScope` in tests.
+ * The 用户 page.
+ *
+ * Signed out (N11): 收藏 lists the device favorites and 历史 the device history, 12 per page, each
+ * page resolving through `readContentCard` only the entries it shows (D22: at most 12 reads in
+ * flight, a 404 entry is skipped, any other failure fails the page with 重试; the Web resolves the
+ * whole list); 作品 and 喜欢 read nothing and are empty (profile-list.tsx resolves an empty local
+ * list for them).
+ *
+ * Signed in (A2b B19): the own profile ([header], read with the account's credential; the stored
+ * profile shows meanwhile, cache-first), 作品 (every own work, unavailable ones included, as the
+ * Web shows them to the owner), the server 收藏 and 喜欢 (12 per page) and this account's history.
+ *
+ * A list loads again (pages 1 through the last loaded) each time its tab becomes active, as the
+ * Web reloads on every activation. Each revision (ruling 15: a write, a merge round or an identity
+ * change) reads the own profile again and grows [refresh], so the page reloads its active list; an
+ * identity change also replaces the lists with the new reader's. Nothing retries by itself.
+ * [scope] replaces `viewModelScope` in tests.
  */
 internal class UserPageViewModel(
     private val sources: UserPageSources,
@@ -47,13 +77,41 @@ internal class UserPageViewModel(
         .stateIn(work, SharingStarted.Eagerly, sources.currentFeedLayout ?: FeedLayout.DEFAULT)
 
     val favorites: ProfileListPaging<ContentCard> = deviceList(sources::favorites)
-    val history: ProfileListPaging<ContentCard> = deviceList(sources::history)
 
-    /** The device list of [tab], or null for 作品 and 喜欢 (always [EMPTY]). */
+    private val mutableOwner = MutableStateFlow(ownerNow())
+
+    /** The signed-in owner, or null for the guest page. */
+    val owner: StateFlow<UserPageOwner?> = mutableOwner.asStateFlow()
+
+    private val mutableHeader = MutableStateFlow<ProfileHeader>(ProfileHeader.Loading)
+
+    /** The own profile (signed in). */
+    val header: StateFlow<ProfileHeader> = mutableHeader.asStateFlow()
+
+    private val mutableRefresh = MutableStateFlow(0L)
+
+    /** Grows with each revision: the page then loads its active list again. */
+    val refresh: StateFlow<Long> = mutableRefresh.asStateFlow()
+
+    /** The reader's history (the account's own, or the guest list), replaced on an identity change. */
+    var history: ProfileListPaging<ContentCard> = deviceList(sources::history)
+        private set
+
+    private var own: Map<UserTab, ProfileListPaging<ContentCard>> = ownLists(mutableOwner.value)
+    private var profileRead: Job? = null
+
+    init {
+        readProfile()
+        work.launch {
+            sources.revision.drop(1).collect { onRevision() }
+        }
+    }
+
+    /** The list of [tab] for the current reader, or null for a guest's 作品 and 喜欢 (always [EMPTY]). */
     fun list(tab: UserTab): ProfileListPaging<ContentCard>? = when (tab) {
-        UserTab.FAVORITES -> favorites
         UserTab.HISTORY -> history
-        UserTab.WORKS, UserTab.LIKES -> null
+        UserTab.FAVORITES -> own[tab] ?: favorites
+        UserTab.WORKS, UserTab.LIKES -> own[tab]
     }
 
     override fun activate(tab: UserTab) {
@@ -66,6 +124,69 @@ internal class UserPageViewModel(
 
     override fun retry(tab: UserTab) {
         list(tab)?.retry()
+    }
+
+    override fun retryProfile() {
+        if (mutableHeader.value !is ProfileHeader.Failed || profileRead?.isActive == true) return
+        readProfile()
+    }
+
+    private fun onRevision() {
+        val next = ownerNow()
+        if (next?.accountId != mutableOwner.value?.accountId) {
+            own = ownLists(next)
+            history = deviceList(sources::history)
+            mutableHeader.value = ProfileHeader.Loading
+        }
+        mutableOwner.value = next
+        readProfile()
+        mutableRefresh.value += 1
+    }
+
+    private fun ownerNow(): UserPageOwner? {
+        val identity = sources.identity.value
+        val accountId = identity.accountId ?: return null
+        return UserPageOwner(accountId, identity.profile?.takeIf { it.id == accountId })
+    }
+
+    private fun readProfile() {
+        val accountId = mutableOwner.value?.accountId ?: return
+        profileRead?.cancel()
+        if (mutableHeader.value is ProfileHeader.Failed) mutableHeader.value = ProfileHeader.Loading
+        profileRead = work.launch {
+            mutableHeader.value = try {
+                val profile = sources.author(accountId)
+                if (profile.id == accountId) ProfileHeader.Loaded(profile) else ProfileHeader.Failed(ReadingFailure.INVALID_RESPONSE)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // An unreachable Backend keeps the stored profile in view, with the error line.
+                ProfileHeader.Failed((error as? ReadingRequestException)?.failure ?: ReadingFailure.UNEXPECTED)
+            }
+        }
+    }
+
+    /** The account's server lists: 作品, 收藏 and 喜欢. */
+    private fun ownLists(owner: UserPageOwner?): Map<UserTab, ProfileListPaging<ContentCard>> {
+        val accountId = owner?.accountId ?: return emptyMap()
+        val works = ProfilePageSource { page, _ ->
+            val result = sources.works(accountId, page)
+            sources.recordWorks(result.items)
+            ProfilePage(result.items.map(WorkCards::card), result.total.toLong())
+        }
+        val favorites = ProfilePageSource { page, _ ->
+            val result = sources.ownFavorites(accountId, page)
+            ProfilePage(result.items, result.total)
+        }
+        val likes = ProfilePageSource { page, _ ->
+            val result = sources.ownLikes(accountId, page)
+            ProfilePage(result.items, result.total)
+        }
+        return mapOf(
+            UserTab.WORKS to ProfileListPaging(work, ProfilePageSizes.CONTENT, works, ::cardKey),
+            UserTab.FAVORITES to ProfileListPaging(work, ProfilePageSizes.CONTENT, favorites, ::cardKey),
+            UserTab.LIKES to ProfileListPaging(work, ProfilePageSizes.CONTENT, likes, ::cardKey),
+        )
     }
 
     /**

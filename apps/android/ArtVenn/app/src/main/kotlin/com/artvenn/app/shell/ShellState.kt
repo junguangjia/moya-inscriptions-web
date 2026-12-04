@@ -27,10 +27,14 @@ enum class DiscussionTab {
     @SerialName("topics") TOPICS,
 }
 
-/** A child view of the Settings layer (M07): 外观. 推荐 expands inline on the root, as on the Web. */
+/**
+ * A child view of the Settings layer (M07): 外观, and 切换账号 (A2b B11, where 添加账号 and 重新登录
+ * return, ruling 4). 推荐 expands inline on the root, as on the Web.
+ */
 @Serializable
 enum class SettingsChild {
     @SerialName("display") DISPLAY,
+    @SerialName("accounts") ACCOUNTS,
 }
 
 /** The people lists of a profile (N04): 关注 and 粉丝. */

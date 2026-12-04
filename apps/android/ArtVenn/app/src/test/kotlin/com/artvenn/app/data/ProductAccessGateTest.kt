@@ -40,7 +40,79 @@ class ProductAccessGateTest {
     private class Harness(scope: TestScope, val api: Api, initial: ProductAccessState = ProductAccessState.PUBLIC) {
         var foreground = true
         var reloads = 0
-        val gate = ProductAccessGate(scope.backgroundScope, api, { foreground }, { reloads++ }, initial)
+        var session = false
+        val gate = ProductAccessGate(scope.backgroundScope, api, { foreground }, { reloads++ }, initial, sessionHeld = { session })
+    }
+
+    private val granted = ProductAccess(ProductAccessMode.CLOSED_BETA, ProductAccessStanding.GRANTED)
+    private val restricted = ProductAccess(ProductAccessMode.CLOSED_BETA, ProductAccessStanding.RESTRICTED)
+
+    // A2b ruling 10, B17: with a session in closed beta, every return asks again, even under the product.
+    @Test
+    fun withASessionInClosedBetaEachReturnAsksAndAChangedAnswerReloadsWithOneQuestion() = runTest {
+        val harness = Harness(this, Api(granted, granted, restricted))
+        harness.session = true
+        harness.gate.onRefused(403)
+        runCurrent()
+        assertEquals("A 403 asks; granted keeps the product (and the session)", ProductAccessState.PUBLIC, harness.gate.view.value.state)
+        assertEquals(granted, harness.gate.answer.value)
+        harness.gate.onForeground()
+        runCurrent()
+        assertEquals(2, harness.api.calls)
+        assertEquals(0, harness.reloads)
+        // The account is no longer admitted: one question, then the restricted notice.
+        harness.gate.onForeground()
+        runCurrent()
+        assertEquals(3, harness.api.calls)
+        assertEquals(ProductAccessState.CLOSED_BETA, harness.gate.view.value.state)
+        assertEquals(restricted, harness.gate.answer.value)
+        assertEquals(1, harness.reloads)
+    }
+
+    @Test
+    fun publicModeAndASignedOutReaderNeverAskOnReturnUnderTheProduct() = runTest {
+        val harness = Harness(this, Api(public, granted))
+        harness.session = true
+        harness.gate.onRefused(403)
+        runCurrent()
+        harness.gate.onForeground()
+        runCurrent()
+        assertEquals("Public mode never asks", 1, harness.api.calls)
+        val signedOut = Harness(this, Api(granted))
+        signedOut.gate.onRefused(403)
+        runCurrent()
+        signedOut.gate.onForeground()
+        runCurrent()
+        assertEquals("No session: nothing asked", 1, signedOut.api.calls)
+    }
+
+    @Test
+    fun aSignOutFromTheRestrictedNoticeAsksAgainAndShowsSignInRequired() = runTest {
+        val harness = Harness(this, Api(restricted, closedBeta))
+        harness.session = true
+        harness.gate.onRefused(403)
+        runCurrent()
+        assertEquals(restricted, harness.gate.answer.value)
+        harness.session = false
+        harness.gate.onSessionChange()
+        runCurrent()
+        assertEquals(2, harness.api.calls)
+        // The same notice state: no reload, the answer tells the notices apart.
+        assertEquals(1, harness.reloads)
+        assertEquals(closedBeta, harness.gate.answer.value)
+    }
+
+    @Test
+    fun aSignInFromTheNoticeAsksAgainAndReloadsIntoTheProduct() = runTest {
+        val harness = Harness(this, Api(closedBeta, granted))
+        harness.gate.onRefused(401)
+        runCurrent()
+        harness.session = true
+        harness.gate.onSessionChange()
+        runCurrent()
+        assertEquals(2, harness.api.calls)
+        assertEquals(ProductAccessState.PUBLIC, harness.gate.view.value.state)
+        assertEquals(2, harness.reloads)
     }
 
     @Test

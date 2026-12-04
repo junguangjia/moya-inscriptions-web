@@ -15,6 +15,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.data.LocalProfileSources
+import com.artvenn.app.data.LocalSessionIdentity
 import com.artvenn.app.shell.ProfilePeople
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
@@ -62,6 +63,10 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
     val lists: Map<ProfileTab, ProfileListState<ContentCard>> =
         mapOf(ProfileTab.WORKS to works, ProfileTab.FAVORITES to favorites, ProfileTab.LIKES to likes)
     val people = layer.people
+    // A guest sees 登录后关注 (A2b B01); a signed-in reader's follow arrives with the social state.
+    val identities = LocalSessionIdentity.current
+    val guest = identities?.collectAsStateWithLifecycle()?.value?.accountId == null && identities != null
+    val signIn = remember(onAction) { { onAction(ShellAction.OpenSignIn()) } }
     Box(Modifier.fillMaxSize()) {
         // The profile stays composed under its people list (keeping its tab and scroll), hidden
         // from sight and accessibility, as the Web hides its pager while the list is open.
@@ -75,6 +80,7 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
             onOpenContent = openContent,
             onOpenPeople = openPeople,
             modifier = if (people == null) Modifier else Modifier.clearAndSetSemantics { }.graphicsLayer { alpha = 0f },
+            onSignInToFollow = signIn.takeIf { guest },
         )
         if (people != null) {
             val list = remember(model, people) { model.people(people) }

@@ -38,6 +38,15 @@ not have, or uses in a different place, for Owner review at acceptance.
 
 The appeal link 账号受限？提出申诉 of the sign-in footer is absent until A3 (ruling 20).
 
+## A2b: Android-only and new-place strings (session lifecycle, slice 5)
+
+| String | Location | Source and reason |
+| ------ | -------- | ----------------- |
+| 当前账户已变化，请返回后再退出。 | `access_sign_out_mismatch`: the closed-beta `restricted` notice, after an asserted 退出登录 that names another account | Android-only, approved in r7 ruling 28 (replaces the Web's 当前账户已在其他页面切换，请刷新页面后再退出。). The Web notice sends no assertion; natively every sign-out is asserted (ruling 7), so a mismatch can occur here. |
+| 登录 | `access_sign_in`: the closed-beta `sign_in_required` notice | `product-access-actions.tsx`. A2a showed the notice without it (A2a ruling 10); it now opens the sign-in layer over the notice (ruling 5). |
+| 重试合并 | `merge_retry`: the feedback bar, only on 部分本机收藏尚未导入，可重试 and 本机收藏仍保留，可重试合并 | `author-context.tsx`, which shows it on any notice containing 重试 (ruling 11 narrows it). |
+| 切换账号 | `settings_accounts`: the Settings child title where 添加账号 and 重新登录 return (ruling 4) | `profile-settings.tsx` page title; the page itself arrives with slice 6. |
+
 ## Development QA harness labels (debug build only)
 
 The scenario switcher uses the Web harness's English labels

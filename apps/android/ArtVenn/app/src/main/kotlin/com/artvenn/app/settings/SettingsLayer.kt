@@ -136,6 +136,7 @@ internal fun SettingsScreen(
     val title = when (child) {
         null -> stringResource(R.string.settings_title)
         SettingsChild.DISPLAY -> stringResource(R.string.settings_display)
+        SettingsChild.ACCOUNTS -> stringResource(R.string.settings_accounts)
     }
     val pages = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize().background(ArtVennDesign.colors.getValue("background-page"))) {
@@ -147,6 +148,9 @@ internal fun SettingsScreen(
                         when (child) {
                             null -> SettingsRoot(state, intents, onOpenChild, openUrl)
                             SettingsChild.DISPLAY -> DisplaySettings(state.preferences, intents)
+                            // 切换账号's page arrives with the signed-in Settings (A2b slice 6); until
+                            // then only the reset after 添加账号 lands here, on its title.
+                            SettingsChild.ACCOUNTS -> Unit
                         }
                     }
                 }

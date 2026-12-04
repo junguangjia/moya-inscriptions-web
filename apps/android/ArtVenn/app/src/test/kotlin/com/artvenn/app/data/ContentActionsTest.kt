@@ -6,6 +6,7 @@ import com.artvenn.reading.DeviceFavoriteToggle
 import com.artvenn.reading.DeviceFavoriteUndo
 import com.artvenn.reading.DeviceFavorites
 import kotlinx.coroutines.CompletableDeferred
+import com.artvenn.reading.social.FavoriteMergeNotice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -222,5 +223,40 @@ class ContentActionsTest {
         advanceUntilIdle()
         val third = SnapshotDeviceFavoritesStore(ReaderSnapshotStore({ root }, io).let { snapshots -> { snapshots } })
         assertEquals(listOf(work('1'), catalog), third.targets())
+    }
+
+    // A2b B18 and ruling 11: the merge notices share the feedback bar; only the two failures offer 重试合并.
+    @Test
+    fun mergeNoticesShareTheBarAndOnlyFailuresOfferTheirRetry() = runTest {
+        var retries = 0
+        val actions = ContentActions(
+            store = { MemoryFavoritesStore(DeviceFavorites.EMPTY) },
+            readState = states::read,
+            webOrigin = SHARE_WEB_ORIGIN,
+            scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()),
+            clock = { testScheduler.currentTime },
+            onRetryMerge = { retries++ },
+        )
+        actions.showMerge(FavoriteMergeNotice.MERGED)
+        assertEquals(ContentFeedback(merge = FavoriteMergeNotice.MERGED), actions.feedback.value)
+        actions.retryMerge()
+        assertEquals("No retry on a success", 0, retries)
+        actions.showMerge(FavoriteMergeNotice.OTHER_ACCOUNT)
+        actions.retryMerge()
+        assertEquals(0, retries)
+        for (failure in listOf(FavoriteMergeNotice.PARTIAL, FavoriteMergeNotice.FAILED)) {
+            actions.showMerge(failure)
+            actions.retryMerge()
+            assertEquals(null, actions.feedback.value.merge)
+        }
+        assertEquals(2, retries)
+        // A later toast replaces a merge notice; each clears after 6 s.
+        actions.showMerge(FavoriteMergeNotice.FAILED)
+        actions.signInToLike()
+        assertEquals(ContentFeedback(ContentNotice.SIGN_IN_TO_LIKE), actions.feedback.value)
+        actions.showMerge(FavoriteMergeNotice.MERGED)
+        runCurrent()
+        advanceTimeBy(DeviceFavoriteToggle.NOTICE_MILLIS + 1)
+        assertFalse(actions.feedback.value.visible)
     }
 }
