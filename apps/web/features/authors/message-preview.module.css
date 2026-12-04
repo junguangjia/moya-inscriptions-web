@@ -293,6 +293,13 @@
   color: var(--yoyi-color-text-secondary);
   font: 500 var(--yoyi-type-section-title-size)/1 var(--yoyi-font-editorial);
 }
+.avatarImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
 .avatar[data-tone="ink"] {
   background: var(--yoyi-color-ink-black);
   color: var(--yoyi-color-paper-light);

@@ -11,6 +11,7 @@ import type { T02pDevelopmentCatalogDestinationStates } from "./catalog-scenario
 const fixture = vi.hoisted(() => ({
   kind: "topic" as "topic" | "work" | "catalog",
   topicId: "synthetic-topic",
+  topicCovered: false,
   detailState: "missing" as "missing" | "loading" | "unavailable",
   author: null as null | {
     checking: boolean;
@@ -58,6 +59,10 @@ vi.mock("../product-shell/product-shell", () => ({
           onScrollTopChange: vi.fn(),
         }),
   useProductShell: () => ({
+    activeTopicId:
+      fixture.kind === "topic" && !fixture.topicCovered
+        ? fixture.topicId
+        : null,
     feedLayout: "double",
     platform: "phone",
     recoverUnavailableAuthContent: fixture.recover,
@@ -155,6 +160,7 @@ const render = async (topics = states.home.topics) =>
 beforeEach(() => {
   fixture.kind = "topic";
   fixture.topicId = "synthetic-topic";
+  fixture.topicCovered = false;
   fixture.detailState = "missing";
   fixture.author = null;
   fixture.overlay = null;
@@ -212,6 +218,23 @@ describe("authentication source recovery adapters", () => {
       expect(fixture.recover).toHaveBeenCalledOnce();
     },
   );
+
+  it("waits to recover a missing topic until it is the active reader", async () => {
+    fixture.restoring = true;
+    fixture.topicId = `article-${"b".repeat(32)}`;
+    fixture.topicCovered = true;
+    fixture.author = {
+      checking: false,
+      sessionError: false,
+      viewer: { id: "synthetic-confirmed-owner" },
+    };
+    await render();
+    expect(fixture.recover).not.toHaveBeenCalled();
+
+    fixture.topicCovered = false;
+    await render();
+    expect(fixture.recover).toHaveBeenCalledOnce();
+  });
 
   it("keeps ordinary topic readers mounted through initial and focus identity checks", async () => {
     fixture.topicId = `thread-${"d".repeat(32)}`;

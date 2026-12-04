@@ -7,10 +7,13 @@ import type { ReactNode } from "react";
 import { Icon } from "@moya/ui";
 import type { DiscussionTarget, NotificationItem } from "@moya/contracts";
 import { authorClient } from "../authors/author-data";
+import { useAuthorAvatarSources } from "../authors/author-avatar-sources";
 import { AuthorDialog } from "../authors/author-dialog";
 import { MyComments } from "../authors/author-profile";
 import { useAuthors } from "../authors/author-context";
 import { CategoryIcon } from "../authors/message-category-icon";
+import { MessageAvatar } from "../authors/message-avatar";
+import { avatarThumbSrc } from "../media/profile-image";
 import { useProductShell } from "../product-shell/product-shell";
 import type { PrimaryDestination } from "../shell/primary-shell";
 import { useNotifications } from "./notification-context";
@@ -22,6 +25,7 @@ import local from "./notifications.module.css";
 /** C supplies a stable adapter at the client composition boundary; no preview sender is imported here. */
 export interface DirectMessagePanelAdapter {
   render: (props: {
+    active: boolean;
     desktop?: boolean;
     onOpenProfile: (id: string) => void;
     onDepthChange: (depth: number) => void;
@@ -59,6 +63,7 @@ const labels = {
   comments: "评论",
   reports: "举报与系统通知",
 };
+
 export function LiveMessageTrigger({
   directMessages = unavailableDM,
 }: {
@@ -82,8 +87,10 @@ function AccountMessages({
     inbox = useNotifications();
   const dmUnread = directMessages.useUnreadConversationCount();
   const [open, setOpen] = useState(false),
+    [keepDirectPanel, setKeepDirectPanel] = useState(false),
     [closeRequested, setCloseRequested] = useState(false),
     [view, setView] = useState<View>("home"),
+    [followersPage, setFollowersPage] = useState(1),
     [commentTab, setCommentTab] = useState<"received" | "sent" | "mentions">(
       "received",
     ),
@@ -160,6 +167,14 @@ function AccountMessages({
   const confirmed = !author.checking && !author.sessionError && !!author.viewer;
   const incoming =
     view === "reactions" || (view === "comments" && commentTab !== "sent");
+  const avatarSource = useAuthorAvatarSources(
+    open && incoming && confirmed && inbox.page
+      ? inbox.page.items.flatMap((item) => {
+          const actor = item.actors[0];
+          return item.available && actor ? [actor.id] : [];
+        })
+      : [],
+  );
   // parallel-community-integration-qa: C's profile 私信 action stores an entry
   // request. The live host must open itself for it, as the scoped host did;
   // otherwise the request waits until the user opens 消息 by hand. Only the
@@ -211,11 +226,25 @@ function AccountMessages({
             ? `topic:${shell.activeTopicId}`
             : null;
       if (overlay) {
-        const entry = `${openRequest}:${overlay}`;
+        // A Thread post owns a local child entry under the same shell topic.
+        // Its Back can change only that entry, with no shell render to wake us.
+        const inTopic = overlay.startsWith("topic:");
+        const history = window.history.state;
+        if (
+          inTopic &&
+          (history?.kind !== "topic" || history.topicId !== shell.activeTopicId)
+        )
+          return;
+        const topicDepth = inTopic
+          ? (history.yoyiPreviewNavigation?.depth ?? 0)
+          : 0;
+        const entry = `${openRequest}:${overlay}:${topicDepth}`;
         if (closingEntry.current !== entry) {
           closingEntry.current = entry;
           window.history.back();
         }
+        if (inTopic && ++navigationAttempts < 120)
+          frame = requestAnimationFrame(tryOpen);
         return;
       }
       if (hostless) {
@@ -232,6 +261,7 @@ function AccountMessages({
       setView("home");
       setNotice("");
       setCloseRequested(false);
+      setKeepDirectPanel(false);
       setOpen(true);
     };
     // Observe actual isolation changes instead of giving up after a fixed
@@ -345,25 +375,43 @@ function AccountMessages({
       target.opened = true;
       return;
     }
-    if (target.opened) {
-      returning.current = null;
-      // parallel-community-integration-qa: an Article opens as a topic of the
-      // discussion destination, and closing it stays there. This host lives
-      // in the destination the reader came from, now hidden: return there
-      // before reopening, as the scoped host does, because a modal reopened
-      // inside a hidden destination blocks the whole page invisibly.
-      if (target.source && shell.activeDestination !== target.source)
-        shell.navigatePrimary(target.source);
-      setCloseRequested(false);
-      setOpen(true);
-    }
-  }, [shell.activeContent, shell.activeProfile, shell.activeTopicId]);
+    // Opening a work from a profile hides the profile until the reader goes
+    // Back. Wait for the shell to return to a primary page before reopening.
+    if (
+      !target.opened ||
+      shell.activeContent ||
+      shell.activeProfile ||
+      shell.activeTopicId ||
+      shell.activeEditor ||
+      shell.activeFeedViewer ||
+      shell.settingsOpen
+    )
+      return;
+    returning.current = null;
+    // Articles open in Discussion. Restore the destination that owns this
+    // message dialog before opening it again.
+    if (target.source && shell.activeDestination !== target.source)
+      shell.navigatePrimary(target.source);
+    setCloseRequested(false);
+    setKeepDirectPanel(false);
+    setOpen(true);
+  }, [
+    shell.activeContent,
+    shell.activeDestination,
+    shell.activeEditor,
+    shell.activeFeedViewer,
+    shell.activeProfile,
+    shell.activeTopicId,
+    shell.navigatePrimary,
+    shell.settingsOpen,
+  ]);
   const navigate = (target: DiscussionTarget | string) => {
     if (!confirmedRef.current) return;
     pending.current = target;
     setCloseRequested(true);
   };
   const select = (next: View) => {
+    if (next === "followers") setFollowersPage(1);
     setView(next);
     setNotice("");
     inbox.setFilter(
@@ -419,6 +467,7 @@ function AccountMessages({
           setView("home");
           inbox.setFilter("all");
           setCloseRequested(false);
+          setKeepDirectPanel(false);
           setOpen(true);
           inbox.revalidate();
         }}
@@ -434,8 +483,9 @@ function AccountMessages({
           </span>
         )}
       </button>
-      {open && (
+      {(open || keepDirectPanel) && (
         <AuthorDialog
+          active={open}
           title={directOpen && dmTitle ? dmTitle.label : labels[view]}
           titleContent={directOpen ? dmTitle?.content : undefined}
           className={styles.page}
@@ -450,10 +500,20 @@ function AccountMessages({
             setCloseRequested(false);
             const target = pending.current;
             pending.current = null;
+            // Visiting a participant's profile is an excursion from Messages.
+            // Keep the selected conversation, loaded history and composer draft.
+            setKeepDirectPanel(
+              view === "home" &&
+                typeof target === "string" &&
+                confirmedRef.current,
+            );
             if (target && confirmedRef.current)
               frame.current = requestAnimationFrame(() => {
                 frame.current = null;
-                if (!opener.current || !confirmedRef.current) return;
+                if (!opener.current || !confirmedRef.current) {
+                  setKeepDirectPanel(false);
+                  return;
+                }
                 const element = opener.current;
                 returning.current = {
                   kind:
@@ -582,6 +642,7 @@ function AccountMessages({
                     )}
                     <div className={local.directRegion}>
                       {directMessages.render({
+                        active: open,
                         desktop: shell.desktop,
                         onOpenProfile: navigate,
                         onDepthChange: setDmDepth,
@@ -601,7 +662,12 @@ function AccountMessages({
                   <MyReportingCases initialTab="notices" />
                 )}
                 {view === "followers" && (
-                  <Followers id={author.viewer.id} onOpen={navigate} />
+                  <Followers
+                    id={author.viewer.id}
+                    page={followersPage}
+                    onPageChange={setFollowersPage}
+                    onOpen={navigate}
+                  />
                 )}
                 {view === "comments" && (
                   <div
@@ -674,15 +740,15 @@ function AccountMessages({
                                           navigate(item.actors[0].id);
                                       }}
                                     >
-                                      <span
-                                        className={`${styles.avatar} ${styles.smallAvatar}`}
-                                        aria-hidden="true"
-                                      >
-                                        {item.actors[0]?.displayName.slice(
-                                          0,
-                                          1,
-                                        )}
-                                      </span>
+                                      <MessageAvatar
+                                        name={item.actors[0]?.displayName}
+                                        small
+                                        src={
+                                          item.actors[0]
+                                            ? avatarSource(item.actors[0].id)
+                                            : null
+                                        }
+                                      />
                                     </button>
                                     <div className={styles.commentBody}>
                                       <button
@@ -803,13 +869,16 @@ function AccountMessages({
 }
 function Followers({
   id,
+  page,
+  onPageChange,
   onOpen,
 }: {
   id: string;
+  page: number;
+  onPageChange: (page: number) => void;
   onOpen: (id: string) => void;
 }) {
-  const [page, setPage] = useState(1),
-    [result, setResult] = useState<Awaited<
+  const [result, setResult] = useState<Awaited<
       ReturnType<typeof authorClient.people>
     > | null>(null),
     [error, setError] = useState(false),
@@ -852,9 +921,10 @@ function Followers({
               className={styles.personLink}
               onClick={() => onOpen(person.id)}
             >
-              <span className={styles.avatar} aria-hidden="true">
-                {person.displayName.slice(0, 1)}
-              </span>
+              <MessageAvatar
+                name={person.displayName}
+                src={avatarThumbSrc(person.avatar)}
+              />
               <span>
                 <strong>
                   <UserIdentity
@@ -870,9 +940,11 @@ function Followers({
       </ul>
       {!result.items.length && <p className={styles.empty}>暂无粉丝</p>}
       <div className={local.tools}>
-        {page > 1 && <button onClick={() => setPage(page - 1)}>上一页</button>}
+        {page > 1 && (
+          <button onClick={() => onPageChange(page - 1)}>上一页</button>
+        )}
         {page * result.pageSize < result.total && (
-          <button onClick={() => setPage(page + 1)}>下一页</button>
+          <button onClick={() => onPageChange(page + 1)}>下一页</button>
         )}
       </div>
     </>

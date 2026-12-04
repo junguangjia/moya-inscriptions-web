@@ -59,8 +59,8 @@ const DetailMessage = ({
 const publicationDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "long" });
 
 /**
- * A work's first publication time with 已编辑 after a real content update. A
- * work never publicly exposed shows no time and no pending wording.
+ * A work's first publication time, or 编辑于 <date> after a real content
+ * update. A work never publicly exposed shows no time and no pending wording.
  */
 const WorkPublication = ({
   editedAt,
@@ -72,14 +72,28 @@ const WorkPublication = ({
   if (firstPublishedAt === null || firstPublishedAt === undefined) return null;
   const published = new Date(firstPublishedAt);
   if (Number.isNaN(published.getTime())) return null;
+  const edited =
+    editedAt !== null && editedAt !== undefined ? new Date(editedAt) : null;
+  if (
+    editedAt !== null &&
+    editedAt !== undefined &&
+    edited !== null &&
+    !Number.isNaN(edited.getTime())
+  ) {
+    return (
+      <p className={styles.publication} data-detail-publication="">
+        <span data-detail-edited="">编辑于</span>
+        <time dateTime={editedAt} suppressHydrationWarning>
+          {publicationDate.format(edited)}
+        </time>
+      </p>
+    );
+  }
   return (
     <p className={styles.publication} data-detail-publication="">
-      <time dateTime={firstPublishedAt}>
+      <time dateTime={firstPublishedAt} suppressHydrationWarning>
         {publicationDate.format(published)}
       </time>
-      {editedAt === null || editedAt === undefined ? null : (
-        <span data-detail-edited="">已编辑</span>
-      )}
     </p>
   );
 };

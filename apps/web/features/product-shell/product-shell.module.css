@@ -104,6 +104,10 @@
   min-height: 0;
 }
 
+.topicLayer[inert] {
+  visibility: hidden;
+}
+
 .loading {
   z-index: calc(var(--yoyi-z-index-overlay) + 10);
 }

@@ -108,7 +108,7 @@ export type ConversationsState =
   | { readonly state: "empty" }
   | { readonly state: "unavailable"; readonly message: string };
 
-export const useConversations = (enabled: boolean) => {
+export const useConversations = (enabled: boolean, active = true) => {
   const author = useAuthors();
   const [state, setState] = useState<ConversationsState>({ state: "loading" });
   const items = useRef<DirectConversation[]>([]);
@@ -150,7 +150,7 @@ export const useConversations = (enabled: boolean) => {
       epoch.current += 1;
     };
   }, [enabled, author.viewer?.id, refresh]);
-  useForegroundPoll(refresh, enabled && author.viewer !== null);
+  useForegroundPoll(refresh, active && enabled && author.viewer !== null);
   /** Optimistic local replacement after a participant command. */
   const replace = useCallback((conversation: DirectConversation) => {
     items.current = items.current.map((c) =>
@@ -191,7 +191,11 @@ export type ConversationViewState =
     }
   | { readonly state: "unavailable"; readonly message: string };
 
-export const useConversation = (id: string | null, enabled: boolean) => {
+export const useConversation = (
+  id: string | null,
+  enabled: boolean,
+  active = true,
+) => {
   const author = useAuthors();
   const viewerId = author.viewer?.id;
   const [state, setState] = useState<ConversationViewState>({
@@ -274,26 +278,41 @@ export const useConversation = (id: string | null, enabled: boolean) => {
       epoch.current += 1;
     };
   }, [enabled, id, author.viewer?.id, load]);
-  useForegroundPoll(poll, enabled && id !== null && author.viewer !== null);
+  useForegroundPoll(
+    poll,
+    active && enabled && id !== null && author.viewer !== null,
+  );
   // Mark the latest visible message as observed whenever the view shows it.
   const marked = useRef<number>(0);
   useEffect(() => {
-    if (state.state !== "populated" || !id) return;
+    if (
+      !active ||
+      state.state !== "populated" ||
+      !id ||
+      author.checking ||
+      author.sessionError ||
+      !sendsAs(viewerId)
+    )
+      return;
     const latest = state.messages[state.messages.length - 1]?.sequence ?? 0;
     if (latest <= marked.current || latest <= state.conversation.readSequence)
       return;
+    const previous = marked.current;
     marked.current = latest;
     const current = lifecycle.current;
     void authorClient.messages
       .read(id, latest, requestIdentity())
       .then((conversation) => {
-        if (current !== lifecycle.current) return;
+        if (current !== lifecycle.current || marked.current !== latest) return;
         setState((old) =>
           old.state === "populated" ? { ...old, conversation } : old,
         );
       })
-      .catch(() => undefined);
-  }, [id, state]);
+      .catch(() => {
+        if (current === lifecycle.current && marked.current === latest)
+          marked.current = previous;
+      });
+  }, [active, author.checking, author.sessionError, id, state, viewerId]);
   const loadOlder = useCallback(async () => {
     if (!id || oldest.current === null) return;
     const current = lifecycle.current;

@@ -38,6 +38,7 @@ const fixture: { thread: object; items: object[] } = {
   thread: populated,
   items: [work],
 };
+const account = vi.hoisted(() => ({ viewer: null as { id: string } | null }));
 vi.mock("./use-threads", () => ({
   useThread: () => ({ state: fixture.thread, retry: vi.fn() }),
   useThreadPosts: () => ({
@@ -50,10 +51,13 @@ vi.mock("./use-threads", () => ({
   }),
 }));
 vi.mock("./thread-data", () => ({
-  authorClient: { threads: { markRead: vi.fn(async () => undefined) } },
+  authorClient: {
+    account: () => account.viewer?.id ?? null,
+    threads: { markRead: vi.fn(async () => undefined) },
+  },
 }));
 vi.mock("../authors/author-context", () => ({
-  useAuthors: () => ({ viewer: null }),
+  useAuthors: () => account,
 }));
 vi.mock("../publishing/publishing-entry", () => ({
   usePublishingEntry: () => ({ openEditor: vi.fn(), checking: false }),
@@ -62,6 +66,7 @@ vi.mock("../publishing/publishing-provider", () => ({
   useSubmission: () => ({ state: { status: "idle" } }),
 }));
 import { ThreadDetail } from "./thread-detail";
+import { authorClient } from "./thread-data";
 import { readOwnWorkAudience } from "../authors/own-work-audience";
 // @ts-expect-error -- Vite serves the stylesheet's own text for a ?raw import.
 import threadDetailCss from "./thread-detail.module.css?raw";
@@ -85,12 +90,13 @@ const openPost = async (id = work.id) =>
       .querySelector<HTMLButtonElement>(`[data-thread-post="${id}"] button`)!
       .click(),
   );
-const element = ({ commentsHidden = false } = {}) => (
+const element = ({ commentsHidden = false, covered = false } = {}) => (
   <ThreadDetail
     id={`thread-${"2".repeat(32)}`}
     backButtonRef={createRef<HTMLButtonElement>()}
     onClose={onClose}
     renderComments={renderComments}
+    covered={covered}
     {...(commentsHidden ? { commentsHidden } : {})}
   />
 );
@@ -98,6 +104,8 @@ beforeEach(async () => {
   window.history.replaceState(null, "", "/");
   fixture.thread = populated;
   fixture.items = [work];
+  account.viewer = null;
+  vi.mocked(authorClient.threads.markRead).mockClear();
   node = document.createElement("div");
   document.body.append(node);
   root = createRoot(node);
@@ -114,6 +122,37 @@ afterEach(async () => {
 });
 
 describe("ThreadDetail posts", () => {
+  it("drops a covered post across accounts without consuming its child history", async () => {
+    account.viewer = { id: work.authorId };
+    await act(async () => root!.render(element()));
+    await openPost();
+    const threadEntry = window.history.state;
+    const post = `[data-thread-post-detail="${work.id}"]`;
+    expect(node.querySelector(post)).not.toBeNull();
+    const read = vi.mocked(authorClient.threads.markRead);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    window.history.pushState(
+      { ...threadEntry, kind: "profile" },
+      "",
+      "/#profile",
+    );
+    await act(async () => root!.render(element({ covered: true })));
+    account.viewer = { id: `user-${"4".repeat(32)}` };
+    fixture.items = [];
+    await act(async () => root!.render(element({ covered: true })));
+    expect(window.history.state.kind).toBe("profile");
+    expect(heading()).toBe("帖子");
+    expect(node.querySelector(post)).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+
+    window.history.replaceState(threadEntry, "", "/");
+    await act(async () => root!.render(element()));
+    expect(node.querySelector(post)).toBeNull();
+    expect(back().getAttribute("aria-label")).toBe("返回话题");
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it("opens a post inside the Thread with its images and the Work's comments", async () => {
     expect(heading()).toBe("话题");
     await openPost();
