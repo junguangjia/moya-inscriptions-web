@@ -84,6 +84,15 @@
     "increment": "A5"
   },
   {
+    "id": "readDevelopmentCatalogRendition",
+    "kind": "api",
+    "source": "GET /v1/development/catalog-renditions/{renditionId}",
+    "summary": "Read a published Development Catalog rendition or zoom block",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later Android task."
+  },
+  {
     "id": "getProductAccess",
     "kind": "api",
     "source": "GET /v1/community/access",

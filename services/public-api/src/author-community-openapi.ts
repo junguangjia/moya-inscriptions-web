@@ -213,20 +213,22 @@ const discoveryParameters = [
   },
 ];
 /** Routes served in Production too carry their own description. */
+const timelineReadPaths: Readonly<Record<string, string>> = {
+  "/v1/community/timeline":
+    "Read-only reference rows of the Home timeline, the same for every admitted viewer. The whole timeline has at most 5,000 rows and accepts no query. A row links a Catalog record and its image only while that record is published. Private, no-store.",
+  "/v1/community/timeline/post-counts":
+    "Counts of the posts each visible Home timeline row shows this viewer. Rows without visible posts are omitted. A count equals the post list total for that viewer. Accepts no query. Private, no-store.",
+  "/v1/community/timeline/{entryId}/posts":
+    "The posts attached to a visible Home timeline row that this viewer may see, newest attachment first: public works with active, unblocked authors, plus the viewer's own works outside the recycle bin. A hidden or unknown row answers 404. Private, no-store.",
+  "/v1/community/content/{type}/{id}/timeline-entry":
+    "The visible Home timeline row a work is attached to, or the row that links a published Catalog record, by id and titles. Entry is null when there is none. An unavailable target answers 404. Accepts no query. Private, no-store.",
+};
 const routeDescriptions: Readonly<Record<string, string>> = {
   "/v1/community/discover/queue":
     "Create or continue a private Discover queue. A continuation requires the original resume token in the JSON body and the same bound viewer. Unknown, expired or refused queues return the same 409. Off disables interest weighting.",
   "/v1/community/discover/interests":
     "Eligible interest options for this viewer. Private, no-store.",
-  "/v1/community/timeline":
-    "Read-only reference rows of the Home timeline, the same for every viewer; a row links a Catalog record and its image only while that record is published. Private and no-store.",
-  // timeline-posts-v1: per-viewer reads of posts attached to timeline rows.
-  "/v1/community/timeline/post-counts":
-    "How many posts each visible Home timeline row shows this viewer; rows with none are left out. A count always equals the total of that row's post list for the same viewer. Private and no-store.",
-  "/v1/community/timeline/{entryId}/posts":
-    "The posts attached to a visible Home timeline row that this viewer may see, newest attachment first: public works with active, unblocked authors, plus the viewer's own works outside the recycle bin. A hidden or unknown row answers 404. Private and no-store.",
-  "/v1/community/content/{type}/{id}/timeline-entry":
-    "The visible Home timeline row a work is attached to, or the row that links a published Catalog record, by id and titles; entry is null when there is none. A target this viewer may not see answers 404. Private and no-store.",
+  ...timelineReadPaths,
 };
 const operation = (
   name: string,
@@ -320,7 +322,8 @@ const operation = (
             : "A valid session is required",
         ),
     ...(a2bAuthorOperations.has(name) ||
-    Object.hasOwn(discussionDescriptions, name)
+    Object.hasOwn(discussionDescriptions, name) ||
+    Object.hasOwn(timelineReadPaths, path)
       ? { "403": closedBetaRestricted }
       : {}),
     "404": failure("Unavailable or private subject"),
@@ -790,10 +793,9 @@ authorCommunityPaths["/v1/community/media/{mediaId}/{rendition}"] = {
   },
 };
 
-// content-community-completion-v1: anonymous reads of the exact published
-// editorial revisions. Development only; absent in Production.
+// Read the exact published editorial projection when its port is configured.
 const editorialDescription =
-  "Published editorial content, Development only; absent in Production. Anonymous reads return only the exact currently published revision; drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Responses are private, no-store.";
+  "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store.";
 const editorialOperation = (
   name: string,
   path: string,
@@ -802,7 +804,7 @@ const editorialOperation = (
 ) => ({
   operationId: name,
   description: editorialDescription,
-  security: [{}],
+  security: [{}, { session: [] }],
   parameters: [
     ...[...path.matchAll(/\{([^}]+)\}/g)].map((m) => ({
       name: m[1],
@@ -815,7 +817,12 @@ const editorialOperation = (
   responses: {
     "200": response(output),
     "400": failure("Invalid query"),
+    "401": failure(
+      "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED.",
+    ),
+    "403": closedBetaRestricted,
     "404": failure("No published revision"),
+    "500": failure("Internal service error. ApiErrorCode INTERNAL_ERROR."),
     "503": failure("Service unavailable"),
   },
 });

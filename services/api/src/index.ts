@@ -1,4 +1,11 @@
-export { deriveCatalogPeriodLabel } from "./modules/catalog/application/catalog-read-projections.js";
+export {
+  deriveCatalogCardExcerpt,
+  deriveCatalogPeriodLabel,
+} from "./modules/catalog/application/catalog-read-projections.js";
+export type {
+  CatalogCardExcerpt,
+  CatalogCardExcerptSource,
+} from "./modules/catalog/application/catalog-read-projections.js";
 export { parseCatalogListQuery } from "./modules/catalog/transport/catalog-list-query-parser.js";
 export { parseCatalogSearchQuery } from "./modules/catalog/transport/catalog-search-query-parser.js";
 export type { CatalogSearchQuery } from "./modules/catalog/application/queries/catalog-search-query.js";

@@ -191,6 +191,9 @@ describe("PostgreSQL Catalog mapping and pagination", () => {
       summary: row.summary,
       periodLabel: "唐贞观十年（636）",
       province: { state: "VALUE", value: "陕西" },
+      scriptStyle: { state: "VALUE", value: "碑额篆书，正文楷书" },
+      excerpt: "Summary",
+      excerptSource: "summary",
     });
     const detail = mapCatalogDetailRow(
       row,
@@ -244,6 +247,50 @@ describe("PostgreSQL Catalog mapping and pagination", () => {
     expect(
       mapCatalogEntryRow({ ...row, period_label: null }, []),
     ).toMatchObject({ periodLabel: "唐 · 贞观十年" });
+    expect(
+      mapCatalogEntryRow(
+        { ...row, summary: null, description: "详情摘录" },
+        [],
+        undefined,
+        [
+          {
+            catalog_id: row.catalog_id,
+            position: 0,
+            name: "欧阳询",
+            role: "calligrapher",
+            attribution: "traditional",
+          },
+        ],
+      ),
+    ).toMatchObject({
+      excerpt: "详情摘录",
+      excerptSource: "description",
+      contributors: [
+        { name: "欧阳询", role: "calligrapher", attribution: "traditional" },
+      ],
+    });
+    expect(
+      mapCatalogEntryRow({ ...row, summary: null, description: null }, []),
+    ).toMatchObject({
+      excerpt: "第一行释文\n第二行释文",
+      excerptSource: "transcription",
+    });
+    const noExcerpt = mapCatalogEntryRow(
+      {
+        ...row,
+        summary: null,
+        description: null,
+        transcription: null,
+        transcription_state: "UNSUPPLIED",
+        script_style: null,
+        script_style_state: "UNKNOWN",
+      },
+      [],
+    );
+    expect(noExcerpt).not.toHaveProperty("excerpt");
+    expect(noExcerpt).not.toHaveProperty("excerptSource");
+    expect(noExcerpt.scriptStyle).toEqual({ state: "UNKNOWN" });
+    expect(noExcerpt.scriptStyle).not.toHaveProperty("value");
     const serialized = JSON.stringify(detail);
     for (const databaseField of [
       "raw_source",

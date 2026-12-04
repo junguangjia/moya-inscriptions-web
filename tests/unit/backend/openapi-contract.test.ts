@@ -170,6 +170,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "/v1/catalog/{catalogId}/comments/{commentId}/replies",
         "/v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks",
         "/v1/catalog-search",
+        "/v1/development/catalog-renditions/{renditionId}",
         "/v1/me",
         "/v1/community/access",
         "/v1/community/feedback",
@@ -418,6 +419,58 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "/v1/catalog/{catalogId}/comments/{commentId}/replies",
     ])
       expect(getOperation(operation)).not.toHaveProperty("security");
+  });
+
+  it("publishes Development rendition bytes and the closed-beta read errors", () => {
+    const rendition = getOperation(
+      "/v1/development/catalog-renditions/{renditionId}",
+    );
+    expect(rendition.operationId).toBe("readDevelopmentCatalogRendition");
+    expect(rendition.parameters).toMatchObject([
+      {
+        name: "renditionId",
+        required: true,
+        in: "path",
+        schema: { pattern: "^media-rendition-[0-9a-f]{32}$" },
+      },
+    ]);
+    const renditionResponses = asObject(rendition.responses);
+    expect(asObject(renditionResponses["200"]).content).toEqual({
+      "image/webp": { schema: { type: "string", format: "binary" } },
+      "image/jpeg": { schema: { type: "string", format: "binary" } },
+    });
+    expect(Object.keys(renditionResponses)).toEqual([
+      "200",
+      "401",
+      "403",
+      "404",
+      "500",
+      "503",
+    ]);
+    for (const path of [
+      "/v1/development/catalog-renditions/{renditionId}",
+      "/v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks",
+      "/v1/community/timeline",
+      "/v1/community/timeline/post-counts",
+      "/v1/community/timeline/{entryId}/posts",
+      "/v1/community/content/{type}/{id}/timeline-entry",
+      "/v1/community/editorial/articles",
+      "/v1/community/editorial/articles/{articleId}",
+      "/v1/community/editorial/collections",
+      "/v1/community/editorial/collections/{collectionId}",
+    ]) {
+      const operation = getOperation(path);
+      expect(operation.security).toEqual([{}, { session: [] }]);
+      for (const status of ["401", "403"]) {
+        expect(asObject(asObject(operation.responses)[status]).content).toEqual(
+          {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/ApiError" },
+            },
+          },
+        );
+      }
+    }
   });
 
   it("documents the comment operations, their session requirement and the pending outcome", () => {
@@ -1183,20 +1236,23 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     }
   });
 
-  it("exposes the bounded content fields only on CatalogDetail", () => {
+  it("exposes bounded card metadata on CatalogSummary and ContentCard while keeping long content fields on CatalogDetail", () => {
     const detailProperties = asObject(
       asObject(schemas.CatalogDetail).properties,
     );
     const summaryProperties = asObject(
       asObject(schemas.CatalogSummary).properties,
     );
-    const contentFields = [
-      "contributors",
-      "scriptStyle",
+    const contentCardProperties = asObject(
+      asObject(schemas.ContentCard).properties,
+    );
+    const cardSharedContentFields = ["contributors", "scriptStyle"];
+    const detailOnlyContentFields = [
       "transcription",
       "historicalContext",
       "scholarlyResearch",
     ];
+    const summaryOnlyFields = ["excerpt", "excerptSource"];
 
     expect(Object.keys(summaryProperties).sort()).toEqual(
       [
@@ -1207,12 +1263,16 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "summary",
         "periodLabel",
         "province",
+        ...cardSharedContentFields,
+        ...summaryOnlyFields,
         "representativeMedia",
       ].sort(),
     );
     expect(Object.keys(detailProperties).sort()).toEqual(
       [
-        ...Object.keys(summaryProperties),
+        ...Object.keys(summaryProperties).filter(
+          (name) => !summaryOnlyFields.includes(name),
+        ),
         "dynasty",
         "dateText",
         "prefecture",
@@ -1222,15 +1282,27 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "description",
         "sourceCitations",
         "media",
-        ...contentFields,
+        ...detailOnlyContentFields,
       ].sort(),
     );
 
-    for (const field of contentFields) {
+    for (const field of detailOnlyContentFields) {
       expect(detailProperties).toHaveProperty(field);
       expect(summaryProperties).not.toHaveProperty(field);
       expect(requiredProperties(schemas.CatalogDetail)).not.toContain(field);
     }
+    for (const field of cardSharedContentFields) {
+      expect(detailProperties).toHaveProperty(field);
+      expect(summaryProperties).toHaveProperty(field);
+      expect(contentCardProperties).toHaveProperty(field);
+      expect(requiredProperties(schemas.CatalogDetail)).not.toContain(field);
+    }
+    for (const field of summaryOnlyFields) {
+      expect(summaryProperties).toHaveProperty(field);
+      expect(detailProperties).not.toHaveProperty(field);
+      expect(contentCardProperties).toHaveProperty(field);
+    }
+    expect(contentCardProperties).toHaveProperty("periodLabel");
 
     expect(requiredProperties(schemas.CatalogSummary)).toEqual([
       "id",

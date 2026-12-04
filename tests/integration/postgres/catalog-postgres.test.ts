@@ -1594,16 +1594,24 @@ describe.sequential("PostgreSQL Catalog HTTP integration", () => {
       summary: "First summary",
       periodLabel: "Legacy period",
       province: "陕西",
+      contributors: [
+        { name: "魏徵", role: "textAuthor" },
+        { name: "欧阳询", role: "calligrapher" },
+      ],
+      scriptStyle: "碑额篆书，正文楷书",
+      excerpt: "First summary",
+      excerptSource: "summary",
     });
     for (const property of [
-      "contributors",
-      "scriptStyle",
+      "description",
       "transcription",
       "historicalContext",
       "scholarlyResearch",
     ]) {
       expect(summary).not.toHaveProperty(property);
     }
+    expect(detail).not.toHaveProperty("excerpt");
+    expect(detail).not.toHaveProperty("excerptSource");
     const serialized = JSON.stringify(detail);
     for (const privateTerm of [
       "script_style_state",

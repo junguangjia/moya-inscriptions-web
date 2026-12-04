@@ -63,11 +63,20 @@ export const buildCatalogSearchSql = ({
   // The tier is evaluated across the full matching set, before LIMIT/OFFSET.
   const listSql = `
     WITH ranked AS (${ranked})
-    SELECT entry.catalog_id, entry.kind, entry.title, entry.summary, entry.period_label,
+    SELECT entry.catalog_id, entry.kind, entry.title, entry.summary,
+      LEFT(entry.description, 400) AS description, entry.period_label,
       entry.dynasty, entry.dynasty_state, entry.date_text, entry.date_text_state,
       entry.province, entry.province_state, entry.prefecture, entry.prefecture_state,
       entry.county, entry.county_state, entry.current_location, entry.current_location_state,
-      entry.current_custodian, entry.current_custodian_state, ranked.search_rank
+      entry.current_custodian, entry.current_custodian_state,
+      entry.script_style, entry.script_style_state,
+      LEFT(entry.transcription, 400) AS transcription, entry.transcription_state,
+      CASE
+        WHEN to_regclass('catalog_contributors') IS NOT NULL
+          THEN has_table_privilege(to_regclass('catalog_contributors'), 'SELECT')
+        ELSE false
+      END AS has_contributors,
+      ranked.search_rank
     FROM ranked JOIN catalog_entries AS entry USING (catalog_id)
     ORDER BY ranked.search_rank ASC, entry.catalog_id COLLATE "C" ASC
     LIMIT $${values.length + 1}::integer OFFSET $${values.length + 2}::bigint
