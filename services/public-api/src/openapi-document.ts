@@ -474,7 +474,7 @@ export const openApiDocument: JsonObject = {
         operationId: "getCurrentUser",
         summary: "Current public user",
         description:
-          "Identifies the session owner behind the opaque bearer credential that the same-origin Web route relays from its HttpOnly cookie. Accepts no query parameters. Sessions are issued, validated, expired and revoked only by the Backend; Production has no sign-in path until a provider is separately authorized.",
+          "Identifies the session owner behind the opaque Bearer credential. The Web relay reads it from its HttpOnly cookie. Native clients supply it directly in Development. This identity check remains available to a closed-beta account without product access. It returns the profile only. Expiry comes from the original authentication grant. Accepts no query parameters.",
         security: [{ session: [] }],
         responses: {
           "200": jsonResponse(
@@ -499,7 +499,8 @@ export const openApiDocument: JsonObject = {
         operationId: "getProductAccess",
         summary: "Product access for the presented session",
         description:
-          "Answers whether the presented session may use the product right now. In `public` mode access is always granted. In `closed_beta` mode only explicitly approved accounts are granted; every other operation except readiness, the current user, this answer and the sign-in and sign-out operations then additionally answers 401 UNAUTHENTICATED without a valid session and 403 ACCESS_RESTRICTED for a valid session whose account is not approved. Carries no content and no account data. Accepts no query parameters.",
+          "Accepts an optional Bearer session and answers current product access standing. In public mode access is granted. In closed_beta mode an absent or unaccepted session yields sign_in_required, a valid unapproved account yields restricted, and an approved account yields granted. Protected operations return 401 UNAUTHENTICATED or 403 ACCESS_RESTRICTED for those first two states respectively. Bootstrap, termination and separately authorized boundaries keep their own rules. Carries no content and no account data. Accepts no query parameters.",
+        security: [{}, { session: [] }],
         responses: {
           "200": jsonResponse(
             "The access mode and this session's standing.",

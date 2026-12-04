@@ -19,9 +19,9 @@ without the JSON-RPC frame, which adds 44 bytes on the wire; it counts against
 is the `full` profile with its frame, plus 1000 bytes held for each native tool
 not listed yet (`admin_sensitive_read`); the registry test fails past the
 ceiling. The `admin_actions` index is the text of its tool result, against the
-9000-byte text cap, measured on every op tool with every switch open and no AI
-token placed, its largest form. The index also has an alarm: the registry test
-fails past 7200 bytes, 80% of the cap.
+9000-byte text cap, measured on every op tool with every switch open, no AI
+token placed and no process gate on, its largest form. The index also has an
+alarm: the registry test fails past 7200 bytes, 80% of the cap.
 
 | Measure                                                               | Bytes | Ceiling | Used | Left |
 | --------------------------------------------------------------------- | ----- | ------- | ---- | ---- |
@@ -29,7 +29,7 @@ fails past 7200 bytes, 80% of the cap.
 | tools/list, profile `operate`                                         | 9819  | 12000   | 82%  | 2181 |
 | tools/list, profile `full`                                            | 10626 | 12000   | 89%  | 1374 |
 | tools/list, profile `full` on the wire, with room for 1 tools to come | 11670 | 12000   | 97%  | 330  |
-| `admin_actions` index                                                 | 5595  | 9000    | 62%  | 3405 |
+| `admin_actions` index                                                 | 6033  | 9000    | 67%  | 2967 |
 
 | Tool                         | Bytes listed |
 | ---------------------------- | ------------ |
@@ -45,7 +45,7 @@ fails past 7200 bytes, 80% of the cap.
 | `admin_execute`              | 1200         |
 | `admin_execute_irreversible` | 806          |
 
-## Ops (137)
+## Ops (144)
 
 ### community (51)
 
@@ -125,7 +125,7 @@ fails past 7200 bytes, 80% of the cap.
 | `editorial.approve-article-batch`         | reversible                                                             | `admin_execute` | sync       | receipt          | none       |        | yes   |
 | `editorial.publish-approved-article`      | reversible                                                             | `admin_execute` | sync       | receipt          | none       |        | yes   |
 
-### list (28)
+### list (29)
 
 | Op                         | Class | Tool         | Completion | Recovery         | Credential | Switch | Built |
 | -------------------------- | ----- | ------------ | ---------- | ---------------- | ---------- | ------ | ----- |
@@ -157,6 +157,7 @@ fails past 7200 bytes, 80% of the cap.
 | `list.invitations`         | read  | `admin_read` | sync       | state_idempotent | community  |        | no    |
 | `list.masters`             | read  | `admin_read` | sync       | state_idempotent | base       |        | no    |
 | `list.runs`                | read  | `admin_read` | sync       | state_idempotent | none       |        | yes   |
+| `list.relations`           | read  | `admin_read` | sync       | state_idempotent | none       |        | yes   |
 
 ### catalog (5)
 
@@ -193,12 +194,23 @@ fails past 7200 bytes, 80% of the cap.
 | `collection.restore`   | reversible                                                             | `admin_execute`              | sync       | receipt  | none       |        | yes   |
 | `collection.duplicate` | irreversible                                                           | `admin_execute_irreversible` | sync       | receipt  | none       |        | no    |
 
-### media (2)
+### media (6)
 
-| Op                        | Class                                                            | Tool            | Completion | Recovery         | Credential | Switch | Built |
-| ------------------------- | ---------------------------------------------------------------- | --------------- | ---------- | ---------------- | ---------- | ------ | ----- |
-| `media.register_existing` | reversible; irreversible when the media id is not yet registered | `admin_execute` | sync       | state_idempotent | none       |        | yes   |
-| `media.update_metadata`   | reversible                                                       | `admin_execute` | sync       | cas_read_back    | none       |        | yes   |
+| Op                        | Class                                                            | Tool                         | Completion | Recovery         | Credential | Switch         | Built |
+| ------------------------- | ---------------------------------------------------------------- | ---------------------------- | ---------- | ---------------- | ---------- | -------------- | ----- |
+| `media.register_existing` | reversible; irreversible when the media id is not yet registered | `admin_execute`              | sync       | state_idempotent | none       |                | yes   |
+| `media.update_metadata`   | reversible                                                       | `admin_execute`              | sync       | cas_read_back    | none       |                | yes   |
+| `media.ingest_start`      | reversible                                                       | `admin_execute`              | sync       | state_idempotent | none       | catalog_ingest | yes   |
+| `media.ingest_complete`   | irreversible                                                     | `admin_execute_irreversible` | sync       | state_idempotent | none       | catalog_ingest | yes   |
+| `media.ingest_abandon`    | reversible                                                       | `admin_execute`              | sync       | state_idempotent | none       | catalog_ingest | yes   |
+| `media.ingest_verify`     | read                                                             | `admin_read`                 | sync       | state_idempotent | none       | catalog_ingest | yes   |
+
+### relation (2)
+
+| Op                | Class        | Tool                         | Completion | Recovery         | Credential | Switch | Built |
+| ----------------- | ------------ | ---------------------------- | ---------- | ---------------- | ---------- | ------ | ----- |
+| `relation.create` | reversible   | `admin_execute`              | sync       | state_idempotent | none       |        | yes   |
+| `relation.delete` | irreversible | `admin_execute_irreversible` | sync       | state_idempotent | none       |        | yes   |
 
 ### document (2)
 
@@ -291,10 +303,10 @@ here maps to the op of its own name.
 | `endpoint POST /editorial/media-upload/chunk/:uploadId/:index`                                   | outside-parity                                                      | bytes go through the local organization and its upload command (Issue #429) |
 | `endpoint POST /editorial/media-upload/stream/:uploadId/:offset`                                 | outside-parity                                                      | bytes go through the local organization and its upload command (Issue #429) |
 | `endpoint POST /editorial/media-upload/complete`                                                 | outside-parity                                                      | bytes go through the local organization and its upload command (Issue #429) |
-| `endpoint POST /editorial/media-ingest/start`                                                    | outside-parity                                                      | bytes go through the local organization and its upload command (Issue #429) |
-| `endpoint POST /editorial/media-ingest/complete`                                                 | outside-parity                                                      | bytes go through the local organization and its upload command (Issue #429) |
-| `endpoint POST /editorial/media-ingest/abandon`                                                  | outside-parity                                                      | bytes go through the local organization and its upload command (Issue #429) |
-| `endpoint POST /editorial/media-ingest/verify`                                                   | outside-parity                                                      | bytes go through the local organization and its upload command (Issue #429) |
+| `endpoint POST /editorial/media-ingest/start`                                                    | `media.ingest_start`                                                | the bytes go from the caller's machine straight to storage                  |
+| `endpoint POST /editorial/media-ingest/complete`                                                 | `media.ingest_complete`                                             |                                                                             |
+| `endpoint POST /editorial/media-ingest/abandon`                                                  | `media.ingest_abandon`                                              |                                                                             |
+| `endpoint POST /editorial/media-ingest/verify`                                                   | `media.ingest_verify`                                               |                                                                             |
 | `endpoint PUT /editorial/media-ingest/dev-put/:ingestId`                                         | dev-only                                                            | the Development store's stand-in for a signed PUT                           |
 | `endpoint GET /catalog-media-thumbnail`                                                          | `admin_view_media`                                                  |                                                                             |
 | `endpoint GET /access`                                                                           | human-ui                                                            | what the Admin screen may show this session                                 |
@@ -313,7 +325,7 @@ here maps to the op of its own name.
 | `collection editorial-identities`                                                                | `editorial.save-draft`                                              |                                                                             |
 | `collection editorial-approvals`                                                                 | `list.approvals`, `approval.revoke`                                 |                                                                             |
 | `collection editorial-receipts`                                                                  | `list.receipts`                                                     |                                                                             |
-| `collection catalog-relations`                                                                   | outside-parity                                                      | relation ops come later (#355)                                              |
+| `collection catalog-relations`                                                                   | `list.relations`, `relation.create`, `relation.delete`              |                                                                             |
 | `collection articles`                                                                            | `list.articles`, `editorial.save-article-draft`                     |                                                                             |
 | `collection article-collections`                                                                 | `list.collections`, `collection.save`                               |                                                                             |
 | `collection editorial-article-approvals`                                                         | `list.article_approvals`, `approval.revoke`                         |                                                                             |

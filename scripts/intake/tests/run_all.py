@@ -9,7 +9,7 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 sys.dont_write_bytecode = True
-MODULES = ('test_manifest', 'test_grouping', 'test_workbench')
+MODULES = ('test_manifest', 'test_grouping', 'test_workbench', 'test_upload')
 
 
 def main():

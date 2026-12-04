@@ -727,8 +727,8 @@ DO $$
 BEGIN
   IF to_regclass('community.discover_queues') IS NOT NULL THEN
     EXECUTE format('GRANT SELECT, INSERT, DELETE, UPDATE (viewer_id, last_used_at, last_fill_at, continued)
-      ON community.discover_queues TO %I',current_setting('moya.runtime_app_role'));
+      ON TABLE community.discover_queues TO %I',current_setting('moya.runtime_app_role'));
     EXECUTE format('GRANT SELECT, INSERT, DELETE, UPDATE (featured_order, fresh_at, labels, hot, run_key, ordinal, delivered_at)
-      ON community.discover_queue_rows TO %I',current_setting('moya.runtime_app_role'));
+      ON TABLE community.discover_queue_rows TO %I',current_setting('moya.runtime_app_role'));
   END IF;
 END $$;

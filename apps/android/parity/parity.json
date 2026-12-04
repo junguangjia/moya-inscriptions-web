@@ -304,6 +304,42 @@
     "increment": "A2"
   },
   {
+    "id": "createSignInChallenge",
+    "kind": "api",
+    "source": "POST /v1/community/auth/challenges",
+    "summary": "Start an authentication challenge",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later Android task."
+  },
+  {
+    "id": "verifySignInChallenge",
+    "kind": "api",
+    "source": "POST /v1/community/auth/challenges/verify",
+    "summary": "Verify the code for a purpose-bound challenge",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later Android task."
+  },
+  {
+    "id": "completeAuthFactor",
+    "kind": "api",
+    "source": "POST /v1/community/auth/factors/complete",
+    "summary": "Finish linking or replacing a login factor",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later Android task."
+  },
+  {
+    "id": "unlinkAuthFactor",
+    "kind": "api",
+    "source": "POST /v1/community/auth/factors/unlink",
+    "summary": "Remove a login factor after reauthentication",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later Android task."
+  },
+  {
     "id": "passwordSignIn",
     "kind": "api",
     "source": "POST /v1/community/auth/passwords/login",
@@ -318,6 +354,24 @@
     "summary": "Consume a password_reset proof and replace an existing account's password",
     "status": "pending",
     "increment": "A2"
+  },
+  {
+    "id": "registerPublicAccount",
+    "kind": "api",
+    "source": "POST /v1/community/auth/registrations",
+    "summary": "Finish registration with the verified handoff",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later Android task."
+  },
+  {
+    "id": "signOutPublicSession",
+    "kind": "api",
+    "source": "POST /v1/community/auth/sign-out",
+    "summary": "Revoke the presented public session",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later Android task."
   },
   {
     "id": "readAuthor",
@@ -1602,7 +1656,7 @@
     "summary": "Send and resend the ordinary sign-in and registration challenge.",
     "status": "pending",
     "increment": "A2",
-    "reason": "Pending publication of POST /v1/community/auth/challenges.",
+    "reason": "Android implementation pending; the authentication operation is published for Development.",
     "decision": "D3"
   },
   {
@@ -1612,7 +1666,7 @@
     "summary": "Verify an ordinary sign-in or registration challenge and honor the server's next step.",
     "status": "pending",
     "increment": "A2",
-    "reason": "Pending publication of POST /v1/community/auth/challenges/verify.",
+    "reason": "Android implementation pending; the authentication operation is published for Development.",
     "decision": "D3"
   },
   {
@@ -1622,7 +1676,7 @@
     "summary": "Complete explicit registration with studio name, agreement and the server-issued continuation.",
     "status": "pending",
     "increment": "A2",
-    "reason": "Pending publication of POST /v1/community/auth/registrations.",
+    "reason": "Android implementation pending; the authentication operation is published for Development.",
     "decision": "D3"
   },
   {
@@ -1666,7 +1720,7 @@
     "summary": "Sign out and revoke the active session while keeping other held accounts available.",
     "status": "pending",
     "increment": "A2",
-    "reason": "Pending publication of POST /v1/community/auth/sign-out.",
+    "reason": "Android implementation pending; the authentication operation is published for Development.",
     "decision": "D3"
   },
   {
@@ -1676,7 +1730,7 @@
     "summary": "Remove one held account or sign out all held accounts with per-session revocation and partial-failure handling.",
     "status": "pending",
     "increment": "A2",
-    "reason": "The Web cookie-management routes are Web-only. Native held-session revocation depends on publication of POST /v1/community/auth/sign-out.",
+    "reason": "Android implementation pending; the authentication operation is published for Development.",
     "decision": "D3"
   },
   {
@@ -1694,7 +1748,7 @@
     "summary": "Link or replace security factors with verified challenges and secure session reissue.",
     "status": "pending",
     "increment": "A2",
-    "reason": "Pending publication of POST /v1/community/auth/challenges, POST /v1/community/auth/challenges/verify and POST /v1/community/auth/factors/complete.",
+    "reason": "Android implementation pending; the authentication operation is published for Development.",
     "decision": "D3"
   },
   {
@@ -1704,7 +1758,7 @@
     "summary": "Unlink an eligible security factor after reauthentication.",
     "status": "pending",
     "increment": "A2",
-    "reason": "Pending publication of POST /v1/community/auth/challenges, POST /v1/community/auth/challenges/verify and POST /v1/community/auth/factors/unlink.",
+    "reason": "Android implementation pending; the authentication operation is published for Development.",
     "decision": "D3"
   },
   {
@@ -1910,7 +1964,7 @@
     "summary": "Show the account deletion flow, truthful result and preserved other-account state.",
     "status": "pending",
     "increment": "A3",
-    "reason": "The reauthentication path depends on publication of POST /v1/community/auth/challenges and POST /v1/community/auth/challenges/verify.",
+    "reason": "Android implementation pending; the authentication operation is published for Development.",
     "decision": "D3"
   },
   {

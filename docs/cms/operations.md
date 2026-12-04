@@ -10,6 +10,17 @@ B、正式迁移与切换尚未执行。本文保留 CMS 日常操作和恢复�
 
 Owner 在 Payload 原生后台编辑资料、比较版本及发布/撤回；修改后等待自动保存完成。未完成资料可以保存；发布前会列出缺失或不合法字段。释文使用纯文本，状态切换与文字必须一致。沿用既有契约的长度和首尾空白限制；非法输入会被拒绝，程序不会自动 trim 或改写原文，合法内部空白和换行按原值保存。媒体从原生上传/选择窗口加入有序快照，无需手工填写媒体身份或对象键。原图替换、删除和既有权利/顺序置信度修改被禁用；LOW 保留为提示，不由程序推测提升。
 
+一张图片可以出现在多条 Catalog 记录的图片列表里（共享图片，修订 2026-12-02 第 2 节第 2 项）。图片记录的
+`catalogId`
+是它的“归属记录”，即第一次上传时所在的记录；对象键、上传会话和自动化身份的范围都按归属记录计算，不因共享而改变。别的记录列出这张图时，保存者必须能编辑归属记录：Owner和
+`ai_operator` 可以编辑所有记录，`automation` 只限其范围；否则保存答 400
+`MEDIA_REFERENCE_INVALID`（发布时为
+`MEDIA_PUBLICATION_REFERENCE_INVALID`）。对象键、尺寸、SHA-256、权利和顺序置信度仍须与登记一致。每条记录各自保存这张图的位置、代表图、说明文字、拍摄范围和物件部位。草稿预览按读者的媒体读取权限显示共享图片（审核员可见）；`automation`
+读不到归属记录在其范围外的图片，所以它预览列出这种图片的记录时整个预览被拒（`MEDIA_REFERENCE_INVALID`）。同理，Owner 把归属记录在某个自动化身份范围外的图片加进其范围内的一条记录后，这个身份就不能再保存、预览、准备交付或执行已批准的批量发布这条记录，只改文字也不行。公开只经过列出它的已发布记录，每条已发布记录一行；私有
+`object`
+记录列出同一张图也从不公开，其范围、部位和说明不进入任何公开读取。撤回一条记录只去掉它自己的公开行，另一条已发布记录仍列出这张图时，图片保持公开。图片仍不能删除。原生选图窗口目前只列出归属本记录的图片；共享经 MCP 的草稿保存写入。深度缩放母版属于图片本身，见
+[Catalog deep zoom](../development/unified-media-pipeline-v1.md#catalog-deep-zoom-increment-4-slice)。
+
 “批次审核”页列出草稿与公开版本的字段差异、缺项和修订号。Owner 选择已经检查的记录及受限自动化身份，一次批准一个明确批次。Codex 执行批准时，变化的条目单独冲突，其他仍符合批准的条目可以完成。历史恢复产生新的草稿；恢复后需重新检查并发布才影响公众。
 
 自然语言入口示例：“把这批获准资料录入为草稿，保留原文与不确定性”；“修订这几条资料的来源说明，先让我看差异”；“上传这批已批准原图并关联到已有记录”；“执行后台已经批准的批次并报告失败项”。项目 Skill 位于
@@ -197,6 +208,21 @@ MiB 以内的文件自动改走既有续传通道，更大的文件以 `MEDIA_IN
 `--abandon`（见 [production](../../infra/production/README.md)
 增量 2 一节的回退说明）。原生上传和续传通道仍是 40 MiB / 8000 万像素。
 
+同一组操作也在 Admin MCP 上（修订 2026-12-02，Catalog intake upload）：
+`media.ingest_start`（可逆，返回已登记的图片或一次签名暂存 PUT）、
+`media.ingest_complete`（不可逆，先 `admin_preview` 再
+`admin_execute_irreversible`，一个新 media
+id 是一个对象）、`media.ingest_abandon` 和只读的
+`media.ingest_verify`。只有 Owner 和 `ai_operator`
+能用，审核员和自动化账号被拒绝；它们与 REST 路由共用同一进程的预算、互斥和未完成计数，开关关闭时回答
+`NOT_AVAILABLE`（`data.unavailable` 为 `ingest_off`）。签名地址只出现在
+`media.ingest_start` 的结果里，不进审计、运行记录、回执或日志。
+
+COS 模式下，Admin 用 `CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID` 和
+`CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY`
+配置独立的上传签名身份。该身份仅能向 `catalog-ingest/v1/*`
+写入对象，每张票据绑定一个暂存键。后端用原有 COS 身份读取、校验、复制和清理，继续使用既有的原图权限。签名配置缺失或复用后端凭据时，直传配置校验失败。
+
 开关打开后 Admin 另读两个 `on`/`off`
 设置：`CMS_CATALOG_INGEST_SERVER_SHA256`（默认 `on`，`complete`
 读取并哈希暂存对象；`off`
@@ -212,8 +238,10 @@ API 写法（`x-amz-copy-source`、`x-amz-copy-source-if-match`、`x-amz-metadat
 在复制之前检查暂存对象的 HEAD：Content-Type 与意图不同，或出现签名 PUT 从不写入的内容（`Content-Encoding`、`-Disposition`、`-Language`、`Cache-Control`、`Expires`、用户元数据、非标准存储类型、SSE-COS（AES256）以外的加密、签名标签以外的标签）时，删除暂存对象并以422
 `INGEST_STAGING_INVALID` 拒绝，`editorial/`
 下什么也不写；已有的最终对象出现这些内容时不读取，直接 500
-`INGEST_FINAL_INVALID`。预演由 Owner 在 CVM 上用 Admin 自己的代码运行（`apps/admin/scripts/catalog-ingest-probes.ts`，步骤见
-[production](../../infra/production/README.md)）。
+`INGEST_FINAL_INVALID`。#429 的 L2 验收按
+[生产手册](../../infra/production/README.md)
+执行。Owner 分别审批 CAM 变更和开关，核对两个身份的权限回读，并用 Admin
+MCP 验证一张合成图的正常上传、校验、私有草稿挂图和暂存清理。历史兼容性套件仅用于另行授权的隔离环境。
 
 以下三种结果需要 Owner 处理。日志只记固定类别，不含对象键、URL 或文件名；某个意图的最终对象键为
 `editorial/<catalogId 的 SHA-256>/<mediaId 的 SHA-256>-<sha256>.<jpg|png|webp>`（十六进制摘要）。

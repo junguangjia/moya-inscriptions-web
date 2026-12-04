@@ -130,6 +130,7 @@ export {
   adminOpMeta,
   classToolViolations,
   currentOpName,
+  gateOpen,
   isAdminOpName,
   lookupOp,
   nearestOps,
@@ -168,6 +169,8 @@ export {
   LINK_PARAMETER_RULES,
 } from "./locate-reference";
 export { EXECUTE_BUDGET_MS, withinBudget } from "./budget";
+export { EXECUTE_SLICES, sliceAllowsAnother } from "./runs/executor";
+export type { ExecuteSlice } from "./runs/executor";
 export {
   ANALYTICS_CACHE_MAX_BYTES,
   ANALYTICS_CACHE_TTL_MS,

@@ -8,6 +8,32 @@ const failure = (description: string) => ({
   description,
   content: { "application/json": { schema: reference("ApiError") } },
 });
+const closedBetaRestricted = failure(
+  "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED.",
+);
+const a2bAuthorOperations = new Set([
+  "readAuthor",
+  "readAuthorWorks",
+  "readAuthorFavorites",
+  "readAuthorLikes",
+  "readFollowers",
+  "readFollowing",
+  "readOwnContentState",
+  "readOwnBlocks",
+  "updateOwnProfile",
+  "updateOwnPrivacy",
+  "changeOwnAvatar",
+  "changeOwnBackground",
+  "setFollowing",
+  "setBlocking",
+  "setContentFavorite",
+  "setContentLike",
+  "mergeGuestFavorites",
+  "uploadOwnedMedia",
+  "readEligibleOwnedMedia",
+]);
+const authorRequestRules =
+  "Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.";
 const listParameters = [
   {
     name: "page",
@@ -159,7 +185,9 @@ const operation = (
   operationId: name,
   description:
     routeDescriptions[path] ??
-    "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+    (a2bAuthorOperations.has(name)
+      ? `Direct native use is available in Development before S1. ${authorRequestRules}`
+      : `Phase 4 Development only; absent in Production. ${authorRequestRules}`),
   security: privateOnly ? [{ session: [] }] : [{}, { session: [] }],
   parameters: [
     ...[...path.matchAll(/\{([^}]+)\}/g)].map((m) => ({
@@ -168,7 +196,8 @@ const operation = (
       required: true,
       schema: pathSchema(m[1]!),
     })),
-    ...(input && path !== "/v1/community/discover/queue"
+    ...((input && path !== "/v1/community/discover/queue") ||
+    name === "readOwnBlocks"
       ? [
           {
             name: "x-author-account",
@@ -218,7 +247,12 @@ const operation = (
     [output === "DiscussionSubmitResult" ? "201" : "200"]: output
       ? response(output)
       : { description: "Mutation and audit committed." },
-    "401": failure("A valid session is required"),
+    "401": failure(
+      a2bAuthorOperations.has(name) && (input || name === "readOwnBlocks")
+        ? "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+        : "A valid session is required",
+    ),
+    ...(a2bAuthorOperations.has(name) ? { "403": closedBetaRestricted } : {}),
     "404": failure("Unavailable or private subject"),
     "409": failure("Version or request identity conflict"),
     "422": failure("Strict input validation failed"),
@@ -564,6 +598,7 @@ authorCommunityPaths["/v1/community/media"] = {
         in: "header",
         required: false,
         schema: { type: "string" },
+        description: "Optional assertion of the authenticated account.",
       },
     ],
     requestBody: {
@@ -581,7 +616,10 @@ authorCommunityPaths["/v1/community/media"] = {
     },
     responses: {
       "201": response("AuthorMedia"),
-      "401": failure("Authentication required"),
+      "401": failure(
+        "Authentication required, or x-author-account does not name the presented session's account. ApiErrorCode UNAUTHENTICATED.",
+      ),
+      "403": closedBetaRestricted,
       "409": failure("Upload identity reused with different bytes"),
       "422": failure("Invalid or oversized PNG"),
       "503": failure("Service unavailable"),
@@ -605,7 +643,11 @@ authorCommunityPaths["/v1/community/media/{mediaId}"] = {
         },
       },
       "401": failure("Invalid credential"),
+      "403": closedBetaRestricted,
       "404": failure("Unavailable media"),
+      "422": failure(
+        "A query string was supplied. ApiErrorCode INVALID_INPUT.",
+      ),
       "503": failure("Service unavailable"),
     },
   },
@@ -666,6 +708,7 @@ authorCommunityPaths["/v1/community/media/{mediaId}/{rendition}"] = {
           "Authorized and unchanged: If-None-Match names the ETag of a current image. No body; private, no-store with the ETag.",
       },
       "401": failure("Invalid credential"),
+      "403": closedBetaRestricted,
       "404": failure("Unavailable rendition"),
       "416": {
         description:
@@ -1350,7 +1393,7 @@ authorCommunityPaths[
       false,
     ),
     description:
-      "Work publishing, Development only. One derivative of a media item for its edit key; sources and originals are never addressable. The owner reads its own items; anyone else only derivatives of an eligible public work. Supports one byte range; a Range header with another unit or several ranges is ignored and the whole derivative is sent. Accepts no query. Private, no-store with Vary: Authorization.",
+      "Direct native use is available in Development before S1. One derivative of a media item for its edit key; sources and originals are never addressable. The owner reads its own items; anyone else only derivatives of an eligible public work. Supports one byte range; a Range header with another unit or several ranges is ignored and the whole derivative is sent. Accepts no query. Private, no-store with Vary: Authorization.",
     parameters: [
       ...["itemId", "variant", "editKey"].map((name) => ({
         name,
@@ -1383,6 +1426,7 @@ authorCommunityPaths[
         },
       },
       "401": failure("Invalid credential"),
+      "403": closedBetaRestricted,
       "404": failure("Unavailable media"),
       "416": {
         description:

@@ -2,11 +2,11 @@
 
 One tool for every intake round. The agent that organizes a batch of photos
 writes one file, `manifest.json`; the Owner reviews and corrects it in the
-workbench; `export` gives the corrected result to the later upload step. The
-tool is the same for every batch. Only the data changes.
+workbench; `export` gives the corrected result, and `upload` takes it into the
+Catalog. The tool is the same for every batch. Only the data changes.
 
-It needs Python 3.9 or later and nothing else. Previews are made with macOS
-`sips`.
+It needs Python 3.9 or later and nothing else. Previews and upload copies are
+made with macOS `sips`.
 
 ## Commands
 
@@ -14,6 +14,7 @@ It needs Python 3.9 or later and nothing else. Previews are made with macOS
 python3 scripts/intake/intake.py validate <batch>
 python3 scripts/intake/intake.py review   <batch>
 python3 scripts/intake/intake.py export   <batch> --output reviewed.json
+python3 scripts/intake/intake.py upload   <batch> [--objects K,K | --sample N] [--execute]
 ```
 
 - `validate` checks the manifest and the files it names (existence, size and
@@ -22,6 +23,9 @@ python3 scripts/intake/intake.py export   <batch> --output reviewed.json
 - `review` opens the workbench at `http://127.0.0.1:54126/` (`--port` picks
   another port, `--read-only` saves nothing). Stop it with Ctrl-C.
 - `export` prints the manifest with the Owner's corrections applied.
+- `upload` takes the export into the Catalog through Admin MCP; see
+  [Upload](#upload). Without `--execute` it writes nothing outside the batch
+  directory.
 
 ## A batch directory
 
@@ -31,6 +35,7 @@ python3 scripts/intake/intake.py export   <batch> --output reviewed.json
   state/          the Owner's corrections; written only by the workbench
   cache/          previews made from the source photos; safe to delete
   candidates/     optional compressed copies proposed for upload
+  upload/         plan.json, journal-<target>.jsonl and copies/, written by `upload`
 ```
 
 The source photos stay where they are. `batch.sourceRoot` in the manifest names
@@ -173,11 +178,114 @@ Owner created has a key that starts with `user:`.
    shows that the manifest changed.
 4. A change to the vocabulary or the manifest's shape bumps `version`.
 
+## Upload
+
+`upload` is step D of #429 under the 2026-12-02 Catalog intake upload amendment
+(`docs/governance/amendments/2026-12-02-catalog-intake-upload.md`). It reads
+only the reviewed export: what `export` prints from `manifest.json` and
+`state/`, or a file `export --output` wrote (`--reviewed FILE`). Every object
+becomes a private `object` draft with its images, 拍摄范围, 物件部位 and 依据;
+each `parent` becomes a `part-of` relation and each typed relation is written
+with its direction. It never publishes, approves or prepares delivery, and it
+never changes a record it finds already there.
+
+```sh
+# 1. Dry-run: nothing leaves this machine. Pins the plan in <batch>/upload/plan.json.
+python3 scripts/intake/intake.py upload <batch> --objects SITE,STELE-A
+# 2. The same selection, written to the local Development Admin (the key file is chmod 600).
+python3 scripts/intake/intake.py upload <batch> --objects SITE,STELE-A --execute --key-file <key-file>
+# 3. Interrupted, or waiting for the Owner: run step 2 again.
+```
+
+- Selection: all objects, `--objects K,K` or `--sample N` (the same N every
+  time). A sub-object brings the wholes it is part of; a typed relation to an
+  object outside the run waits for a run that holds both.
+- Dry-run prints the counts (records, images, shared images, HEIC and turned
+  photos, `part-of` and typed relations, 依据 lines, 内部备注 overflow) and
+  every refusal. Any refusal stops the run before anything is written.
+  `--execute` runs only the plan the last dry-run pinned: if the export, the
+  selection, the copies or the environment changed, dry-run again.
+- The endpoint is `--endpoint` or `ARTVENN_ADMIN_MCP_ENDPOINT`, by default the
+  local Admin (`http://127.0.0.1:3002/api/mcp`). A Development run talks only to
+  a loopback, `*.localhost` or `*.test` host. `--environment production` also
+  needs an https endpoint and `--owner-approved-production`, which states the
+  Owner's approval of that upload; nothing in this tool gives it.
+- The key is `ARTVENN_ADMIN_MCP_KEY` or `--key-file` (chmod 600). It needs an
+  operator AI key with the full profile on an Admin with `CMS_CATALOG_INGEST` on
+  (`admin_whoami` shows `byteChannel.available`).
+
+What it sends:
+
+| Manifest                                                                                                                     | Catalog draft                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| batch id + object key                                                                                                        | `catalogId` `intake-<40 hex>` and `sourceId` `intake-src-<40 hex>`, from domain-separated SHA-256         |
+| `title`                                                                                                                      | `title`; `kind` is always `object` in manifest version 1                                                  |
+| the object's photos, in order                                                                                                | its image list, with 拍摄范围, 物件部位, representatives and the alt text 「标题·拍摄范围·部位」          |
+| photo content + copy recipe                                                                                                  | `mediaId` `intake-img-<40 hex>`: the same photo in a later batch is the same image                        |
+| `evidence`, free-text `kind` (「类型：…」), `known` (「标签：值」), `links` (「关联：…」), `sources` (「来源：…」), 可见文字 | 依据 lines; a photo's `visibleText` becomes 「可见文字（第N张）：…」 on every record that lists the photo |
+| `candidates` (「候选 …」), `open` (「待查：…」)                                                                              | 内部备注, at most 2,000 UTF-16 units; whole lines past that become 依据 lines with the same prefix        |
+| `parent`; `relations`                                                                                                        | `part-of` (the sub-object is the source); typed relations as written                                      |
+
+Never sent: `certainty`, `certaintyReason`, a photo's `observation`, `basis` and
+`open`, `isContext`, and the review notes. A photo marked `upload: skip` is left
+out, a `duplicateOf` photo stands for its original, and the 待归组 tray is not
+uploaded. A photo several objects list is uploaded once, under the first object
+in manifest order that lists it, and every other record lists the same image.
+
+Each text is trimmed as JavaScript trims (Unicode white space, U+FEFF and U+3000
+included), empty lines are dropped and lengths count UTF-16 units. An object
+with more than 200 依据 lines or a line over 8,000 units, a lone surrogate, a
+`part-of` chain deeper than 64, a mirrored EXIF orientation or a photo `sips`
+cannot convert is refused.
+
+Upload copies are made once and kept in `<batch>/upload/copies/`: JPEG at
+quality 82, the long edge at most 4,096 px (never enlarged), HEIC converted, the
+EXIF orientation and the manual rotation baked into the pixels. A `candidate` is
+sent as it is when it is an upright JPEG and the photo has no manual rotation.
+
+The order, each step reading the server first so that a repeat creates nothing:
+
+1. Images: `media.ingest_verify` finds what is registered (an Admin that does
+   not hash stored images, `CMS_CATALOG_INGEST_SERVER_SHA256=off`, is refused
+   here, before any write); for the rest, `media.ingest_start` signs one staging
+   address, the copy goes there directly, and a `media.ingest_complete` run
+   registers them, 24 at a time (the Admin holds at most 32 open uploads per
+   account; its hourly byte budget applies too).
+2. Records: `editorial.read-draft` by `catalogId` finds what exists; the rest
+   are created by one `editorial.save-draft` run, since binding a new
+   `catalogId` and `sourceId` cannot be undone.
+3. Relations: `list.relations` finds what exists; the rest go in
+   `relation.create` calls of at most 100.
+4. Read-back: each record compared with the plan (title and 内部备注 by their
+   hashes; images with their order, representatives, alt, 拍摄范围 and 物件部位;
+   every 依据 line), each image verified in storage, each relation present. A
+   record already there with other content is never changed: the command reports
+   it and ends `DONE_WITH_PROBLEMS` with exit status 1.
+
+A run that ends without succeeding (failed, partial, expired or cancelled) is
+never reused: the next invocation plans a new run for what is still missing.
+Images whose bytes are still staged are not uploaded again; an image whose
+staged bytes were lost (`INGEST_NOT_UPLOADED`) is staged again.
+
+What needs the Owner: these runs are irreversible. When a run holds more targets
+than the Owner's threshold, it waits: the command prints the run id and the
+Admin page (`/admin/mcp-control`) where the Owner confirms it, and exits with
+status 3. Run the same command again after the confirmation; an unconfirmed run
+expires after 24 hours and is planned again. A Production upload, and turning on
+`CMS_CATALOG_INGEST` there, are separate Owner approvals.
+
+`<batch>/upload/journal-<target>.jsonl` (one per Admin endpoint and environment)
+is append-only: run ids, states, codes, media ids and object keys. No key,
+endpoint or staging address is printed or journaled.
+
 ## Safety
 
-The server binds to `127.0.0.1`, answers only requests that carry the session
-cookie the page set, refuses a write from another origin, and has no upload,
-publish or delete route. The tool contains no network client.
+The workbench server binds to `127.0.0.1`, answers only requests that carry the
+session cookie the page set, refuses a write from another origin, and has no
+upload, publish or delete route. The only outbound network client is
+`upload.py`, which talks to the Admin endpoint it is given and to the staging
+addresses that Admin signs. It follows no redirect (one would carry the key to
+another host) and uses no environment proxy.
 
 ## Tests
 

@@ -94,7 +94,12 @@ export async function previewCatalogDetail(
   if (content.kind === PRIVATE_OBJECT_KIND)
     throw new APIError("PREVIEW_OBJECT_NOT_PUBLIC", 422);
   const kind = content.kind;
-  await validateCatalogMedia(req, content, { publishing: false });
+  // A preview changes nothing: the reader's media access decides (a shared
+  // image's home may be another record, amendment 2026-12-02).
+  await validateCatalogMedia(req, content, {
+    publishing: false,
+    access: "read",
+  });
   const resolved = new Map<MediaId, ResolvedMediaUrl>();
   if (content.media.length > 0) {
     const base = mediaBase();
@@ -102,12 +107,8 @@ export async function previewCatalogDetail(
       const subset = content.media.slice(offset, offset + 100);
       const registered = await req.payload.find({
         collection: "media",
-        where: {
-          and: [
-            { catalogId: { equals: content.catalogId } },
-            { mediaId: { in: subset.map(({ mediaId }) => mediaId) } },
-          ],
-        },
+        // By media id alone: a shared image's home is another record.
+        where: { mediaId: { in: subset.map(({ mediaId }) => mediaId) } },
         limit: 100,
         depth: 0,
         req,

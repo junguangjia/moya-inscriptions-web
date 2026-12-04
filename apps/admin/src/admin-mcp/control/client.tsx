@@ -47,6 +47,8 @@ const CONSEQUENCE_TEXT: Readonly<Record<AdminPreviewConsequence, string>> = {
   identity_bound_permanently:
     "每个新身份会永久绑定到它的记录，即使撤回，也不能再指向其他记录。",
   subject_notified: "每位当事人都会收到一条关于此操作的消息，消息无法撤回。",
+  relation_deleted_permanently:
+    "每条关系连同它的说明会被删除；关系没有版本记录，无法恢复。",
 };
 
 const STATE_TEXT: Readonly<Partial<Record<AdminRunState, string>>> = {

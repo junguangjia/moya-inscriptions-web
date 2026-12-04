@@ -86,6 +86,7 @@ export const ADMIN_PREVIEW_CONSEQUENCE_CODES = [
   "legal_hold_released",
   "identity_bound_permanently",
   "subject_notified",
+  "relation_deleted_permanently",
 ] as const;
 export type AdminPreviewConsequence =
   (typeof ADMIN_PREVIEW_CONSEQUENCE_CODES)[number];
@@ -109,6 +110,8 @@ export const ADMIN_PREVIEW_CONSEQUENCES: Readonly<
     "Each new identity is bound to its record for good: it can never name another record, even after a withdrawal.",
   subject_notified:
     "Each subject receives a message about this action, and a message cannot be recalled.",
+  relation_deleted_permanently:
+    "Each relation is deleted with its note: relations keep no versions, so nothing restores them.",
 };
 
 const runId = z.uuid();

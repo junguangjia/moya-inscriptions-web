@@ -34,11 +34,15 @@ const outsideParity = (why: string): AdminSurface => ({
 /**
  * Bytes and passwords never travel in a tool result, and no local companion carries
  * them (amendment 2026-11-29): files go through the local organization and its upload
- * command, and the rest stays with the existing CLIs.
+ * command, and the rest stays with the existing CLIs. The Catalog ingest routes are the
+ * one upload path with ops of their own (amendment 2026-12-02): they hand out a signed
+ * staging address, and the bytes go straight to storage.
  */
 const UPLOAD = outsideParity(
   "bytes go through the local organization and its upload command (Issue #429)",
 );
+const INGEST_BYTES =
+  "the bytes go from the caller's machine straight to storage";
 const LOCAL_CLI = outsideParity("local files: the existing CLI");
 
 const media = { tool: ["admin_view_media"] } as const;
@@ -72,10 +76,15 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
   "endpoint POST /editorial/media-upload/chunk/:uploadId/:index": UPLOAD,
   "endpoint POST /editorial/media-upload/stream/:uploadId/:offset": UPLOAD,
   "endpoint POST /editorial/media-upload/complete": UPLOAD,
-  "endpoint POST /editorial/media-ingest/start": UPLOAD,
-  "endpoint POST /editorial/media-ingest/complete": UPLOAD,
-  "endpoint POST /editorial/media-ingest/abandon": UPLOAD,
-  "endpoint POST /editorial/media-ingest/verify": UPLOAD,
+  // catalog-intake-upload-v1 (#454): the same operations, for the Owner and the
+  // operator AI; REST keeps automation within its scope.
+  "endpoint POST /editorial/media-ingest/start": {
+    op: ["media.ingest_start"],
+    note: INGEST_BYTES,
+  },
+  "endpoint POST /editorial/media-ingest/complete": op("media.ingest_complete"),
+  "endpoint POST /editorial/media-ingest/abandon": op("media.ingest_abandon"),
+  "endpoint POST /editorial/media-ingest/verify": op("media.ingest_verify"),
   "endpoint PUT /editorial/media-ingest/dev-put/:ingestId": devOnly(
     "the Development store's stand-in for a signed PUT",
   ),
@@ -115,11 +124,13 @@ export const ADMIN_SURFACES: Readonly<Record<string, AdminSurface>> = {
   "collection editorial-identities": op("editorial.save-draft"),
   "collection editorial-approvals": op("list.approvals", "approval.revoke"),
   "collection editorial-receipts": op("list.receipts"),
-  // catalog-relations-storage-v1 (#438): storage first; its ops are #355's.
-  "collection catalog-relations": {
-    excluded: "outside-parity",
-    why: "relation ops come later (#355)",
-  },
+  // catalog-relations-storage-v1 (#438) stored them; catalog-intake-upload-v1 (#454)
+  // adds their ops, for the Owner and the operator AI only.
+  "collection catalog-relations": op(
+    "list.relations",
+    "relation.create",
+    "relation.delete",
+  ),
   "collection articles": op("list.articles", "editorial.save-article-draft"),
   "collection article-collections": op("list.collections", "collection.save"),
   "collection editorial-article-approvals": op(

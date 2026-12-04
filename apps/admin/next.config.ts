@@ -51,6 +51,13 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   ...(harnessDistDir ? { distDir: harnessDistDir } : {}),
   ...(allowedDevOrigins.length > 0 ? { allowedDevOrigins } : {}),
+  // The Development ingest store's signed PUT carries its token in the query
+  // (src/media/ingest-dev-put.ts): keep it out of the dev request log.
+  logging: {
+    incomingRequests: {
+      ignore: [/^\/api\/editorial\/media-ingest\/dev-put\//u],
+    },
+  },
   headers: async () => [
     { source: "/admin/agent-connections/:path*", headers: NO_FRAMES },
     { source: "/agent-connections/:path*", headers: NO_FRAMES },

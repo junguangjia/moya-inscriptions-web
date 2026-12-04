@@ -340,6 +340,22 @@ export const CODE_GUIDE: AdminMcpCodeGuide = {
     hint: "The render backlog could not be read just now, so this has no number and it is not a zero. Retry shortly.",
     retryable: true,
   },
+  INGEST_NOT_UPLOADED: {
+    hint: "No bytes are staged for this intent, so nothing was registered. PUT the bytes to the address media.ingest_start gave (call it again if that one expired), then preview the completion again.",
+    retryable: false,
+  },
+  INGEST_BUSY: {
+    hint: "The ingest path is busy, so this target did not run. Retry shortly; nothing runs twice.",
+    retryable: true,
+  },
+  INGEST_DEADLINE_EXCEEDED: {
+    hint: "This target ran out of time before anything was registered. Retry shortly: bytes already copied are found again and registered once.",
+    retryable: true,
+  },
+  INGEST_STORAGE_UNAVAILABLE: {
+    hint: "The object store could not be reached just now, so nothing was registered. Retry shortly.",
+    retryable: true,
+  },
   OPERATION_REFUSED: {
     hint: "The operation refused this target; its row names why. Repeating the call unchanged meets the same refusal.",
     retryable: false,

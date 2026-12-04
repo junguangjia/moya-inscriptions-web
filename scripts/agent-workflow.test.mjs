@@ -170,7 +170,8 @@ describe("one canonical skill body per skill, one adapter per tool", () => {
     // entry is rewritten to fit the cap. The 2026-12-01 Personal Discover feed
     // registration fits by dropping the list's two-line lead-in.
     // 131 adds the Android registration and routing lines.
-    assert.ok(agents.split("\n").length <= 131, "root instructions stay brief");
+    // 132 adds the 2026-12-02 Catalog intake upload registration.
+    assert.ok(agents.split("\n").length <= 132, "root instructions stay brief");
   });
 });
 

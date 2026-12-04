@@ -7,12 +7,16 @@ import {
   authChallengeAcceptedSchema,
   authChallengeRequestSchema,
   authFactorCompleteRequestSchema,
+  authFactorUpdatedResultSchema,
+  authRegisteredResultSchema,
   authRegistrationRequestSchema,
   authPasswordLoginRequestSchema,
   authPasswordResetRequestSchema,
   authPasswordResetResultSchema,
+  authSignedInResultSchema,
   authUnlinkRequestSchema,
   authVerifyRequestSchema,
+  authVerifyResultSchema,
   publicUserDisplayNameSchema,
   publicUserIdSchema,
   publicUserProfileSchema,
@@ -85,10 +89,7 @@ const sessionBody = (session: {
   profile: publicUserProfileSchema.parse(session.profile),
 });
 
-/**
- * Authentication routes with composition-owned source forwarding authority. The session token in a success body is a server-to-server
- * grant; the same-origin Web route removes it before browser JavaScript.
- */
+/** Authentication routes with composition-owned source authority. Native direct issuance uses Development; the Web relay consumes the grant on the server. */
 export const handleCommunityAuth = async (
   request: IncomingMessage,
   response: ServerResponse,
@@ -310,12 +311,15 @@ export const handleCommunityAuth = async (
         sendJson(
           response,
           200,
-          { outcome: value.outcome, session: sessionBody(value.session) },
+          authSignedInResultSchema.parse({
+            outcome: value.outcome,
+            session: sessionBody(value.session),
+          }),
           noStore,
         );
         return;
       }
-      sendJson(response, 200, value, noStore);
+      sendJson(response, 200, authVerifyResultSchema.parse(value), noStore);
       return;
     }
     if (path === "passwords/login") {
@@ -335,7 +339,10 @@ export const handleCommunityAuth = async (
       sendJson(
         response,
         200,
-        { outcome: "signed_in", session: sessionBody(result.value) },
+        authSignedInResultSchema.parse({
+          outcome: "signed_in",
+          session: sessionBody(result.value),
+        }),
         noStore,
       );
       return;
@@ -401,7 +408,10 @@ export const handleCommunityAuth = async (
       sendJson(
         response,
         201,
-        { outcome: "registered", session: sessionBody(result.value) },
+        authRegisteredResultSchema.parse({
+          outcome: "registered",
+          session: sessionBody(result.value),
+        }),
         noStore,
       );
       return;
@@ -427,11 +437,11 @@ export const handleCommunityAuth = async (
       sendJson(
         response,
         200,
-        {
+        authFactorUpdatedResultSchema.parse({
           outcome: "updated",
           session: sessionBody(result.value.session),
-          account: authAccountSecuritySchema.parse(result.value.account),
-        },
+          account: result.value.account,
+        }),
         noStore,
       );
       return;
@@ -453,11 +463,11 @@ export const handleCommunityAuth = async (
       sendJson(
         response,
         200,
-        {
+        authFactorUpdatedResultSchema.parse({
           outcome: "updated",
           session: sessionBody(result.value.session),
-          account: authAccountSecuritySchema.parse(result.value.account),
-        },
+          account: result.value.account,
+        }),
         noStore,
       );
       return;

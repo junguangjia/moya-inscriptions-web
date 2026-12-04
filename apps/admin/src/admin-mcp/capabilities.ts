@@ -104,9 +104,9 @@ const reservedOnToolsList = () => {
 
 /**
  * What each budget holds now, from the registry and the tool list. The index is the
- * whole one, on every op tool with every switch open and no AI token placed, which
- * files each built community op under that code: its largest form, whatever this
- * process holds.
+ * whole one, on every op tool with every switch open, no AI token placed and no gate
+ * on, which files each built community op and each gated op under that code: its
+ * largest form, whatever this process holds.
  */
 export const adminMcpBudgets = () => ({
   toolsList: {
@@ -124,7 +124,14 @@ export const adminMcpBudgets = () => ({
   },
   index: {
     bytes: bytesOf(
-      okEnvelope(actionsIndex([...ADMIN_OP_TOOLS], EVERY_SWITCH, () => false)),
+      okEnvelope(
+        actionsIndex(
+          [...ADMIN_OP_TOOLS],
+          EVERY_SWITCH,
+          () => false,
+          () => false,
+        ),
+      ),
     ),
     cap: ADMIN_MCP_TEXT_CAP_BYTES,
     alarm: Math.floor(
@@ -151,7 +158,7 @@ const budgetSection = () => {
     ({ name, bytes }) => `| \`${name}\` | ${bytes} |`,
   );
   const toCome = reserved.toCome.map((name) => `\`${name}\``).join(", ");
-  return `## Budgets\n\nBytes of JSON. A tools/list figure is the JSON of the \`tools\` array alone, without the JSON-RPC frame, which adds ${toolsList.frame} bytes on the wire; it counts against \`ADMIN_MCP_TOKEN_BUDGET\` at 3 bytes a token. The row with room for tools to come is the \`full\` profile with its frame, plus ${ADMIN_MCP_TOOL_RESERVE_BYTES} bytes held for each native tool not listed yet (${toCome || "none"}); the registry test fails past the ceiling. The \`admin_actions\` index is the text of its tool result, against the ${index.cap}-byte text cap, measured on every op tool with every switch open and no AI token placed, its largest form. The index also has an alarm: the registry test fails past ${index.alarm} bytes, ${ADMIN_ACTIONS_INDEX_ALARM_SHARE * 100}% of the cap.\n\n| Measure | Bytes | Ceiling | Used | Left |\n| --- | --- | --- | --- | --- |\n${rows.join("\n")}\n\n| Tool | Bytes listed |\n| --- | --- |\n${tools.join("\n")}\n`;
+  return `## Budgets\n\nBytes of JSON. A tools/list figure is the JSON of the \`tools\` array alone, without the JSON-RPC frame, which adds ${toolsList.frame} bytes on the wire; it counts against \`ADMIN_MCP_TOKEN_BUDGET\` at 3 bytes a token. The row with room for tools to come is the \`full\` profile with its frame, plus ${ADMIN_MCP_TOOL_RESERVE_BYTES} bytes held for each native tool not listed yet (${toCome || "none"}); the registry test fails past the ceiling. The \`admin_actions\` index is the text of its tool result, against the ${index.cap}-byte text cap, measured on every op tool with every switch open, no AI token placed and no process gate on, its largest form. The index also has an alarm: the registry test fails past ${index.alarm} bytes, ${ADMIN_ACTIONS_INDEX_ALARM_SHARE * 100}% of the cap.\n\n| Measure | Bytes | Ceiling | Used | Left |\n| --- | --- | --- | --- | --- |\n${rows.join("\n")}\n\n| Tool | Bytes listed |\n| --- | --- |\n${tools.join("\n")}\n`;
 };
 
 const familyOf = (name: AdminOpName) => name.slice(0, name.indexOf("."));
@@ -163,7 +170,7 @@ const opRow = (name: AdminOpName) => {
     ...(entry.risesWhen ? [`irreversible when ${entry.risesWhen}`] : []),
     ...(entry.previewable === false ? ["plain admin_execute calls only"] : []),
   ].join("; ");
-  return `| \`${name}\` | ${klass} | \`${entry.tool}\` | ${entry.completion.kind} | ${entry.recovery} | ${entry.credential} | ${entry.sensitive ?? ""} | ${entry.run ? "yes" : "no"} |`;
+  return `| \`${name}\` | ${klass} | \`${entry.tool}\` | ${entry.completion.kind} | ${entry.recovery} | ${entry.credential} | ${entry.sensitive ?? entry.gate ?? ""} | ${entry.run ? "yes" : "no"} |`;
 };
 
 const OP_HEADER = `| Op | Class | Tool | Completion | Recovery | Credential | Switch | Built |

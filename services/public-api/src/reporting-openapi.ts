@@ -82,15 +82,67 @@ const binaryEvidence = {
     },
   },
 };
+const reportSubmission = (
+  operationId: "createReport" | "uploadPrivateReportEvidence",
+  result: string,
+  input: string,
+  parameters: unknown[],
+) => {
+  const submission = op(
+    operationId,
+    result,
+    input,
+    [
+      ...parameters,
+      {
+        name: "x-author-account",
+        in: "header",
+        required: false,
+        schema: ref("PublicUserId"),
+        description:
+          "Optional account assertion. A mismatch refuses the action.",
+      },
+    ],
+    "201",
+  );
+  return {
+    ...submission,
+    description:
+      submission.description +
+      (operationId === "createReport"
+        ? " Report JSON is capped at 64 KiB."
+        : " Attachment JSON is capped at 12 MiB. Case authorization is checked separately from general product access."),
+    responses: {
+      ...submission.responses,
+      "401": {
+        description:
+          "Missing/invalid session or account assertion mismatch. ApiErrorCode UNAUTHENTICATED.",
+        content: json("ApiError"),
+      },
+      ...(operationId === "createReport"
+        ? {
+            "403": {
+              description:
+                "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED.",
+              content: json("ApiError"),
+            },
+          }
+        : {}),
+      "500": {
+        description: "Unexpected reporting error. ApiErrorCode INTERNAL_ERROR.",
+        content: json("ApiError"),
+      },
+    },
+  };
+};
 export const reportingPaths: Record<string, unknown> = {
   [reports]: {
     get: op("listOwnReports", "CommunityReportPage", undefined, pagination),
-    post: op(
+    post: reportSubmission(
       "createReport",
       "CommunityReport",
       "CreateCommunityReportRequest",
       [],
-      "201",
     ),
   },
   [one]: {
@@ -113,12 +165,11 @@ export const reportingPaths: Record<string, unknown> = {
     ),
   },
   [`${one}/evidence`]: {
-    post: op(
+    post: reportSubmission(
       "uploadPrivateReportEvidence",
       "CommunityReportEvidence",
       "CommunityReportEvidenceUploadRequest",
       [path("caseId")],
-      "201",
     ),
   },
   [`${one}/evidence/{evidenceId}`]: { get: binaryEvidence },

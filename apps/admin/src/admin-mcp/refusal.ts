@@ -50,6 +50,7 @@ const ALREADY_IN_PLACE: ReadonlySet<string> = new Set([
   "ALREADY_REVOKED",
   "ALREADY_SET",
   "ALREADY_RELEASED",
+  "ALREADY_DELETED",
 ]);
 
 const fieldsOf = (error: object): readonly string[] => {
