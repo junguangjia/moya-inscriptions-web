@@ -301,3 +301,8 @@ private fun requireReportingUtcDateTime(value: String) {
     require(value.endsWith('Z'))
     requirePublishedOffsetDateTime(value)
 }
+
+public fun isPrivateReportEvidenceId(value: String): Boolean = REPORT_EVIDENCE_ID.matches(value)
+
+/** Canonical identifier issued for a reporting decision. */
+public fun isReportingDecisionId(value: String): Boolean = REPORT_DECISION_ID.matches(value)

@@ -2,12 +2,16 @@ package com.artvenn.network
 
 import com.artvenn.model.ApiError
 import com.artvenn.model.ApiErrorCode
+import com.artvenn.model.AppealCredential
+import com.artvenn.model.AppealSessionGrant
 import com.artvenn.model.AuthAccountDeletionRequest
 import com.artvenn.model.AuthAccountDeletionResult
 import com.artvenn.model.AuthAccountSecurity
 import com.artvenn.model.AuthCapabilities
 import com.artvenn.model.AuthChallengeAccepted
+import com.artvenn.model.AuthChallengePurpose
 import com.artvenn.model.AuthChallengeRequest
+import com.artvenn.model.AuthChannel
 import com.artvenn.model.AuthFactorCompleteRequest
 import com.artvenn.model.AuthFactorUpdated
 import com.artvenn.model.AuthPasswordLoginRequest
@@ -32,19 +36,24 @@ import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogPage
 import com.artvenn.model.CatalogSearchPage
 import com.artvenn.model.CommentLikeUpdate
+import com.artvenn.model.CommunityAppealSession
 import com.artvenn.model.CommunityReport
+import com.artvenn.model.CommunityReportAppealRequest
+import com.artvenn.model.CommunityReportEvidence
+import com.artvenn.model.CommunityReportEvidenceMimeType
+import com.artvenn.model.CommunityReportEvidenceUploadRequest
+import com.artvenn.model.CommunityReportMaterialRequest
 import com.artvenn.model.CommunityReportPage
+import com.artvenn.model.CommunityReportingDecision
 import com.artvenn.model.CommunityReportingDecisionPage
 import com.artvenn.model.CommunityReportingInbox
-import com.artvenn.model.ReportingReadResult
-import com.artvenn.model.isReportCaseId
-import com.artvenn.model.isReportingMessageId
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentCollectionPage
 import com.artvenn.model.ContentRelationUpdate
 import com.artvenn.model.ContentState
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
+import com.artvenn.model.CreateCommunityReportRequest
 import com.artvenn.model.DirectConversation
 import com.artvenn.model.DirectConversationActionCommand
 import com.artvenn.model.DirectConversationLookup
@@ -53,13 +62,12 @@ import com.artvenn.model.DirectMessage
 import com.artvenn.model.DirectMessagePage
 import com.artvenn.model.DirectMessageReadCommand
 import com.artvenn.model.DirectMessageUnread
-import com.artvenn.model.SendDirectMessageCommand
-import com.artvenn.model.isDirectConversationId
 import com.artvenn.model.DiscoverInterestOptions
 import com.artvenn.model.DiscoverQueuePage
 import com.artvenn.model.DiscoverQueueRequest
 import com.artvenn.model.DiscoveryPage
 import com.artvenn.model.DiscussionCreateRequest
+import com.artvenn.model.DiscussionImageIdentity
 import com.artvenn.model.DiscussionLocation
 import com.artvenn.model.DiscussionPage
 import com.artvenn.model.DiscussionReplyPage
@@ -70,12 +78,14 @@ import com.artvenn.model.FeedbackReceipt
 import com.artvenn.model.GuestFavoriteMerge
 import com.artvenn.model.HealthResponse
 import com.artvenn.model.InvalidPublicApiPayload
+import com.artvenn.model.MAX_REPORT_EVIDENCE_BYTES
 import com.artvenn.model.MentionLookupPage
 import com.artvenn.model.NotificationCursor
 import com.artvenn.model.NotificationFilter
 import com.artvenn.model.NotificationObservation
 import com.artvenn.model.NotificationPage
 import com.artvenn.model.NotificationReadCommand
+import com.artvenn.model.OwnCommentPage
 import com.artvenn.model.PrivacyUpdate
 import com.artvenn.model.ProductAccess
 import com.artvenn.model.ProfileUpdate
@@ -84,7 +94,9 @@ import com.artvenn.model.PublicApiDtoCodec
 import com.artvenn.model.PublicApiOperation
 import com.artvenn.model.PublicUserProfile
 import com.artvenn.model.RelationshipUpdate
+import com.artvenn.model.ReportingReadResult
 import com.artvenn.model.RequestIdentity
+import com.artvenn.model.SendDirectMessageCommand
 import com.artvenn.model.SessionCredential
 import com.artvenn.model.SessionSecurity
 import com.artvenn.model.SubmitFeedbackRequest
@@ -92,26 +104,35 @@ import com.artvenn.model.ThreadPage
 import com.artvenn.model.ThreadReadResult
 import com.artvenn.model.ThreadSummary
 import com.artvenn.model.UploadedMedia
-import com.artvenn.model.isThreadId
-import com.artvenn.model.isPublicUserId
-import com.artvenn.model.normalizeMentionLookupQuery
 import com.artvenn.model.UserWork
 import com.artvenn.model.WorkPage
+import com.artvenn.model.isDirectConversationId
+import com.artvenn.model.isPrivateReportEvidenceId
+import com.artvenn.model.isPublicUserId
+import com.artvenn.model.isReportCaseId
+import com.artvenn.model.isReportingDecisionId
+import com.artvenn.model.isReportingMessageId
+import com.artvenn.model.isThreadId
+import com.artvenn.model.normalizeMentionLookupQuery
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngineFactory
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.accept
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
@@ -120,17 +141,24 @@ import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.encodedPath
 import io.ktor.http.isSuccess
-import io.ktor.client.plugins.HttpTimeoutConfig
-import io.ktor.client.request.prepareRequest
-import io.ktor.client.statement.bodyAsChannel
+import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.charsets.TooLongLineException
+import io.ktor.utils.io.readBuffer
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
-import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.io.readByteArray
 
 private val NOTIFICATION_EVENT_STREAM = ContentType("text", "event-stream")
+
+private val DISCUSSION_WEBP = ContentType("image", "webp")
+private val DISCUSSION_BYTE_RANGE = Regex("""^bytes=(?:[0-9]{1,19}-[0-9]{0,19}|-[0-9]{1,19})$""")
+private val DISCUSSION_CONTENT_RANGE = Regex("""^bytes ([0-9]{1,19})-([0-9]{1,19})/([0-9]{1,19}|\*)$""")
+
+/** The validated range and byte length of an authorized WebP response. */
+public data class DiscussionImageResponse(public val contentLength: Long?, public val contentRange: String?)
 
 /** A Public API request failed. Messages carry no payload, URL, query, header or credential. */
 public sealed class PublicApiException(message: String) : Exception(message)
@@ -700,10 +728,10 @@ public class PublicApiClient private constructor(
     }
 
     private fun DiscussionTarget.discussionPath(): Map<String, String> =
-        mapOf("type" to requireNotNull(type.wire), "id" to id)
+        mapOf("type" to requireNotNull(type.wire), "id" to checkedCommentId(id))
 
     private fun checkedCommentId(id: String): String {
-        require(isPublicUserId(id))
+        require(isPublicUserId(id) && id != "." && id != "..")
         return id
     }
 
@@ -1242,6 +1270,326 @@ public class PublicApiClient private constructor(
         }
     }.buffer(Channel.CONFLATED)
 
+    public suspend fun readOwnComments(
+        credential: SessionCredential,
+        authorAccount: String,
+        page: Long? = null,
+        pageSize: Int? = null,
+        canonicalImages: Boolean = false,
+    ): OwnCommentPage = PublicApiDtoCodec.decodeOwnComments(
+        call(
+            PublicApiOperation.READ_OWN_COMMENTS,
+            query = discussionPageQuery(page, pageSize, maxPage = MAX_LIST_PAGE),
+            credential = credential,
+            authorAccount = authorAccount,
+            canonicalDiscussionImages = canonicalImages,
+        ),
+    )
+
+    /** The channel is scoped to [consume]. The caller decides how much to decode or retain. */
+    public suspend fun <T> readDiscussionImage(
+        identity: DiscussionImageIdentity,
+        range: String? = null,
+        credential: SessionCredential? = null,
+        authorAccount: String? = null,
+        consume: suspend (DiscussionImageResponse, ByteReadChannel) -> T,
+    ): T = discussionImageResponse(PublicApiOperation.READ_DISCUSSION_IMAGE, identity, range, credential, authorAccount, consume)
+
+    public suspend fun headDiscussionImage(
+        identity: DiscussionImageIdentity,
+        range: String? = null,
+        credential: SessionCredential? = null,
+        authorAccount: String? = null,
+    ): DiscussionImageResponse = discussionImageResponse(
+        PublicApiOperation.HEAD_DISCUSSION_IMAGE, identity, range, credential, authorAccount,
+    ) { response, _ -> response }
+
+    private suspend fun <T> discussionImageResponse(
+        operation: PublicApiOperation,
+        identity: DiscussionImageIdentity,
+        range: String?,
+        credential: SessionCredential?,
+        authorAccount: String?,
+        consume: suspend (DiscussionImageResponse, ByteReadChannel) -> T,
+    ): T {
+        require(range == null || DISCUSSION_BYTE_RANGE.matches(range))
+        require(authorAccount == null || (credential != null && isPublicUserId(authorAccount)))
+        val values = mapOf("commentId" to identity.commentId, "itemId" to identity.itemId, "variant" to identity.variant.wire)
+        val path = PATH_PARAMETER.replace(operation.pathTemplate) { values.getValue(it.groupValues[1]).encodeURLPathPart() }
+        val target = URLBuilder(base).apply { encodedPath = path }.build()
+        return try {
+            client.prepareRequest(target) {
+                method = HttpMethod.parse(operation.method)
+                accept(DISCUSSION_WEBP)
+                credential?.let { bearerAuth(it.value) }
+                authorAccount?.let { header(AUTHOR_ASSERTION_HEADER, it) }
+                range?.let { header(HttpHeaders.Range, it) }
+            }.execute { response ->
+                val status = response.status
+                if (!status.isSuccess()) throw PublicApiFailure(status.value, null)
+                if (!operation.acceptsSuccessStatus(status.value)) throw InvalidPublicApiPayload()
+                if (operation == PublicApiOperation.READ_DISCUSSION_IMAGE &&
+                    response.contentType()?.withoutParameters() != DISCUSSION_WEBP
+                ) throw InvalidPublicApiPayload()
+                val length = response.headers[HttpHeaders.ContentLength]?.let {
+                    it.toLongOrNull()?.takeIf { count -> count >= 0 } ?: throw InvalidPublicApiPayload()
+                }
+                val contentRange = if (status.value == 206) {
+                    checkedDiscussionContentRange(response.headers[HttpHeaders.ContentRange], length, range)
+                } else {
+                    null
+                }
+                consume(DiscussionImageResponse(length, contentRange), response.bodyAsChannel())
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: PublicApiException) {
+            throw failure
+        } catch (failure: InvalidPublicApiPayload) {
+            throw failure
+        } catch (failure: Exception) {
+            throw unreachable(failure)
+        }
+    }
+
+    /** Create a report as the asserted ordinary account. */
+    public suspend fun createReport(
+        request: CreateCommunityReportRequest,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): CommunityReport = PublicApiDtoCodec.decodeCommunityReport(
+        call(
+            PublicApiOperation.CREATE_REPORT,
+            body = PublicApiDtoCodec.encodeCreateReport(request),
+            credential = credential,
+            authorAccount = authorAccount,
+        ),
+    ).also {
+        if (it.target != request.target || it.kind != request.kind) throw InvalidPublicApiPayload()
+    }
+
+    /** Add material as the ordinary account that filed this case. */
+    public suspend fun supplementOwnReport(
+        caseId: String,
+        request: CommunityReportMaterialRequest,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): CommunityReport = PublicApiDtoCodec.decodeCommunityReport(
+        call(
+            PublicApiOperation.SUPPLEMENT_OWN_REPORT,
+            path = reportingCasePath(caseId),
+            body = PublicApiDtoCodec.encodeReportMaterial(request),
+            credential = credential,
+            authorAccount = authorAccount,
+        ),
+    ).also {
+        if (it.id != caseId) throw InvalidPublicApiPayload()
+    }
+
+    /** Case-only operation; the calling transport chooses the affected account's eligible credential. */
+    public suspend fun submitRightsStatement(
+        caseId: String,
+        request: CommunityReportMaterialRequest,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): CommunityReportingDecision = PublicApiDtoCodec.decodeCommunityReportingDecision(
+        call(
+            PublicApiOperation.SUBMIT_RIGHTS_STATEMENT,
+            path = reportingCasePath(caseId),
+            body = PublicApiDtoCodec.encodeReportMaterial(request),
+            credential = credential,
+            authorAccount = authorAccount,
+        ),
+    ).also {
+        if (it.caseId != caseId) throw InvalidPublicApiPayload()
+    }
+
+    /** Authenticated, case-scoped upload. The stable request ID is part of the published JSON body. */
+    public suspend fun uploadPrivateReportEvidence(
+        caseId: String,
+        request: CommunityReportEvidenceUploadRequest,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): CommunityReportEvidence = PublicApiDtoCodec.decodeCommunityReportEvidence(
+        call(
+            PublicApiOperation.UPLOAD_PRIVATE_REPORT_EVIDENCE,
+            path = reportingCasePath(caseId),
+            body = PublicApiDtoCodec.encodeReportEvidenceUpload(request),
+            credential = credential,
+            authorAccount = authorAccount,
+        ),
+    ).also {
+        val fixedPath = privateEvidencePath(caseId, it.id)
+        if (it.downloadPath != fixedPath || it.mimeType != request.mimeType.wire ||
+            it.size != request.size.toLong() || it.fileName != request.fileName || !it.sensitive
+        ) throw InvalidPublicApiPayload()
+    }
+
+    /**
+     * Fetch only this case's authorized attachment. The metadata route is an
+     * assertion, never a URL to follow. The returned bytes stay in memory.
+     */
+    public suspend fun readPrivateReportEvidence(
+        caseId: String,
+        evidence: CommunityReportEvidence,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): PrivateReportEvidenceContent {
+        require(isPublicUserId(authorAccount))
+        val path = privateEvidencePath(caseId, evidence.id)
+        require(evidence.downloadPath == path && evidence.size in 4..MAX_REPORT_EVIDENCE_BYTES.toLong())
+        val mediaType = CommunityReportEvidenceMimeType.fromWire(evidence.mimeType)
+            ?: throw IllegalArgumentException("Unsupported evidence media type")
+        val contentType = ContentType.parse(mediaType.wire)
+        val operation = PublicApiOperation.READ_PRIVATE_REPORT_EVIDENCE
+        val target = URLBuilder(base).apply { encodedPath = path }.build()
+        try {
+            return client.prepareRequest(target) {
+                method = HttpMethod.parse(operation.method)
+                accept(contentType)
+                bearerAuth(credential.value)
+                header(AUTHOR_ASSERTION_HEADER, authorAccount)
+                timeout {
+                    connectTimeoutMillis = 5_000
+                    requestTimeoutMillis = 15_000
+                    socketTimeoutMillis = 10_000
+                }
+            }.execute { response ->
+                val status = response.status
+                if (!status.isSuccess()) throw PublicApiFailure(status.value, null)
+                if (!operation.acceptsSuccessStatus(status.value) ||
+                    response.contentType()?.withoutParameters() != contentType ||
+                    response.headers[HttpHeaders.ContentLength]?.toLongOrNull() != evidence.size
+                ) throw InvalidPublicApiPayload()
+
+                val bytes = response.bodyAsChannel().readBuffer(evidence.size + 1).readByteArray()
+                if (bytes.size.toLong() != evidence.size || !mediaType.accepts(bytes)) {
+                    bytes.fill(0)
+                    throw InvalidPublicApiPayload()
+                }
+                PrivateReportEvidenceContent(mediaType, bytes)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: PublicApiException) {
+            throw failure
+        } catch (failure: InvalidPublicApiPayload) {
+            throw failure
+        } catch (failure: Exception) {
+            throw unreachable(failure)
+        }
+    }
+
+    private fun reportingCasePath(caseId: String): Map<String, String> {
+        require(isReportCaseId(caseId))
+        return mapOf("caseId" to caseId)
+    }
+
+    private fun privateEvidencePath(caseId: String, evidenceId: String): String {
+        require(isReportCaseId(caseId) && isPrivateReportEvidenceId(evidenceId))
+        return PublicApiOperation.READ_PRIVATE_REPORT_EVIDENCE.pathTemplate
+            .replace("{caseId}", caseId)
+            .replace("{evidenceId}", evidenceId)
+    }
+
+    /** Send a signed-out appeal challenge. This route only permits sign-in purpose. */
+    public suspend fun createAppealSignInChallenge(
+        channel: AuthChannel,
+        identifier: String,
+        idempotencyKey: String,
+    ): AuthChallengeAccepted {
+        val request = AuthChallengeRequest(channel, AuthChallengePurpose.SIGN_IN, idempotencyKey, identifier)
+        return PublicApiDtoCodec.decodeChallengeAccepted(
+            call(PublicApiOperation.CREATE_APPEAL_SIGN_IN_CHALLENGE, body = PublicApiDtoCodec.encodeChallengeRequest(request)),
+        )
+    }
+
+    public suspend fun verifyAppealSignInChallenge(request: AuthVerifyRequest): AppealSessionGrant =
+        PublicApiDtoCodec.decodeAppealSignInResult(
+            call(PublicApiOperation.VERIFY_APPEAL_SIGN_IN_CHALLENGE, body = PublicApiDtoCodec.encodeVerifyRequest(request)),
+        ).session
+
+    public suspend fun signInForAppeal(request: AuthPasswordLoginRequest): AppealSessionGrant =
+        PublicApiDtoCodec.decodeAppealSignInResult(
+            call(PublicApiOperation.SIGN_IN_FOR_APPEAL, body = PublicApiDtoCodec.encodePasswordLoginRequest(request)),
+        ).session
+
+    public suspend fun readOwnAppealSession(credential: AppealCredential): CommunityAppealSession =
+        PublicApiDtoCodec.decodeOwnAppealSession(
+            call(PublicApiOperation.READ_OWN_APPEAL_SESSION, appealCredential = credential),
+        )
+
+    /** No body. An absent or expired restricted grant has no ordinary sign-out effect. */
+    public suspend fun signOutAppealSession(credential: AppealCredential? = null) {
+        call(PublicApiOperation.SIGN_OUT_APPEAL_SESSION, appealCredential = credential)
+    }
+
+    /** Use the ordinary account's existing confirmed session and its matching assertion. */
+    public suspend fun appealReportingDecision(
+        decisionId: String,
+        request: CommunityReportAppealRequest,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): CommunityReportingDecision =
+        submitReportingAppeal(decisionId, request, authorAccount, credential, appealCredential = null)
+
+    /** This case endpoint explicitly allows an appeal grant, with its matching account assertion. */
+    public suspend fun appealReportingDecision(
+        decisionId: String,
+        request: CommunityReportAppealRequest,
+        credential: AppealCredential,
+        authorAccount: String,
+    ): CommunityReportingDecision =
+        submitReportingAppeal(decisionId, request, authorAccount, credential = null, appealCredential = credential)
+
+    private suspend fun submitReportingAppeal(
+        decisionId: String,
+        request: CommunityReportAppealRequest,
+        authorAccount: String,
+        credential: SessionCredential?,
+        appealCredential: AppealCredential?,
+    ): CommunityReportingDecision {
+        require(isReportingDecisionId(decisionId))
+        return PublicApiDtoCodec.decodeCommunityReportingDecision(
+            call(
+                PublicApiOperation.APPEAL_REPORTING_DECISION,
+                path = mapOf("decisionId" to decisionId),
+                body = PublicApiDtoCodec.encodeCommunityReportAppeal(request),
+                credential = credential,
+                authorAccount = authorAccount,
+                appealCredential = appealCredential,
+            ),
+        ).also {
+            if (it.decision.id != decisionId) throw InvalidPublicApiPayload()
+        }
+    }
+
+
+    private fun checkedDiscussionContentRange(value: String?, length: Long?, requested: String?): String {
+        val match = value?.let(DISCUSSION_CONTENT_RANGE::matchEntire) ?: throw InvalidPublicApiPayload()
+        val start = match.groupValues[1].toLongOrNull() ?: throw InvalidPublicApiPayload()
+        val end = match.groupValues[2].toLongOrNull() ?: throw InvalidPublicApiPayload()
+        val total = match.groupValues[3].toLongOrNull()?.takeIf { it > 0 } ?: throw InvalidPublicApiPayload()
+        val requestedBounds = requested?.removePrefix("bytes=")?.split('-', limit = 2)
+            ?: throw InvalidPublicApiPayload()
+        val (first, last) = requestedBounds
+        val expectedStart: Long
+        val expectedEnd: Long
+        if (first.isEmpty()) {
+            val suffix = last.toLongOrNull()?.takeIf { it > 0 } ?: throw InvalidPublicApiPayload()
+            expectedStart = (total - suffix).coerceAtLeast(0L)
+            expectedEnd = total - 1
+        } else {
+            expectedStart = first.toLongOrNull() ?: throw InvalidPublicApiPayload()
+            expectedEnd = if (last.isEmpty()) total - 1
+            else minOf(last.toLongOrNull() ?: throw InvalidPublicApiPayload(), total - 1)
+        }
+        if (end < start || start != expectedStart || end != expectedEnd ||
+            (length != null && end - start != length - 1)
+        ) throw InvalidPublicApiPayload()
+        return value
+    }
+
     private suspend fun command(
         operation: PublicApiOperation,
         body: String,
@@ -1306,15 +1654,19 @@ public class PublicApiClient private constructor(
         credential: SessionCredential? = null,
         authorAccount: String? = null,
         canonicalDiscussionImages: Boolean = false,
+        appealCredential: AppealCredential? = null,
         onSuccess: ((Int) -> Unit)? = null,
     ): String {
-        check(!operation.isImageRead && !operation.isEventStream)
+        check(!operation.isImageRead && !operation.isEventStream && !operation.isBinaryRead)
         check(body == null || upload == null)
         check((upload != null) == (requestId != null))
+        check(appealCredential == null || operation.acceptsAppealCredential)
+        check(credential == null || (appealCredential == null && !operation.isRestrictedAppealOnly))
+        val bearer = credential?.value ?: appealCredential?.value
         when (operation.security) {
-            SessionSecurity.NONE -> check(credential == null)
+            SessionSecurity.NONE -> check(bearer == null)
             SessionSecurity.OPTIONAL -> Unit
-            SessionSecurity.REQUIRED -> checkNotNull(credential)
+            SessionSecurity.REQUIRED -> checkNotNull(bearer)
         }
         if (authorAccount != null) {
             check(operation.acceptsAuthorAssertion)
@@ -1334,7 +1686,7 @@ public class PublicApiClient private constructor(
                     requestTimeoutMillis = 15_000
                     socketTimeoutMillis = 10_000
                 }
-                credential?.let { bearerAuth(it.value) }
+                bearer?.let { bearerAuth(it) }
                 authorAccount?.let { header(AUTHOR_ASSERTION_HEADER, it) }
                 if (canonicalDiscussionImages) header("x-yoyi-comment-images", "1")
                 for ((key, value) in query) {

@@ -386,6 +386,45 @@ public object PublicApiDtoCodec {
 
     public fun decodeReportingReadResult(body: String): ReportingReadResult = decode(body, ReportingReadResult.serializer())
 
+    public fun decodeOwnComments(body: String): OwnCommentPage = decode(body, OwnCommentPage.serializer())
+
+    public fun encodeCreateReport(request: CreateCommunityReportRequest): String =
+        boundedReportingJson(writer.encodeToString(CreateCommunityReportRequest.serializer(), request))
+
+    public fun encodeReportMaterial(request: CommunityReportMaterialRequest): String =
+        boundedReportingJson(writer.encodeToString(CommunityReportMaterialRequest.serializer(), request))
+
+    public fun encodeReportEvidenceUpload(request: CommunityReportEvidenceUploadRequest): String =
+        writer.encodeToString(ReportEvidenceUploadWire.serializer(), request.wire()).also {
+            // The Base64 value from the bounded factory is ASCII. The remaining
+            // fields have bounded lengths and keep the body under 12 MiB.
+            require(it.length <= 12 * 1024 * 1024)
+        }
+
+    public fun decodeCommunityReportEvidence(body: String): CommunityReportEvidence =
+        decode(body, CommunityReportEvidence.serializer())
+
+    public fun decodeCommunityReportingDecision(body: String): CommunityReportingDecision =
+        decode(body, CommunityReportingDecision.serializer())
+
+    private fun boundedReportingJson(body: String): String {
+        require(body.encodeToByteArray().size <= 64 * 1024)
+        return body
+    }
+
+    public fun decodeAppealSignInResult(body: String): AppealSignInResult =
+        decode(body, AppealSignInResult.serializer())
+
+    public fun decodeOwnAppealSession(body: String): CommunityAppealSession =
+        decode(body, CommunityAppealSession.serializer())
+
+    public fun encodeCommunityReportAppeal(request: CommunityReportAppealRequest): String {
+        val body = writer.encodeToString(CommunityReportAppealRequest.serializer(), request)
+        require(body.encodeToByteArray().size <= 65_536)
+        return body
+    }
+
+
     /** Decode any modeled type, for snapshots written by this client. */
     public fun <T> decodeWith(body: String, type: DeserializationStrategy<T>): T = decode(body, type)
 

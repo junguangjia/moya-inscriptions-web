@@ -472,12 +472,15 @@ private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
     check.json(PublicApiOperation.GET_PRODUCT_ACCESS, ProductAccess.serializer().descriptor, listOf("400", "500", "503"))
     sessionChecks(check)
     discussionChecks(check)
+    discussionMediaChecks(check)
     catalogCommentCompatibilityChecks(check)
     checkDirectMessageContract(check)
     threadChecks(check)
     notificationChecks(check)
     notificationStreamCheck(check)
     reportingChecks(check)
+    reportingCommandChecks(check)
+    restrictedAppealChecks(check)
     accountActionChecks(check)
     check.image(
         PublicApiOperation.READ_PROFILE_MEDIA_RENDITION, "image/webp", listOf("401", "404", "503"),
@@ -990,6 +993,119 @@ private fun notificationStreamCheck(check: PublicApiCompatibility) {
     )
 }
 
+private fun discussionMediaChecks(check: PublicApiCompatibility) {
+    val assertion = mapOf("x-author-account" to Sent.Identifier("user-", always = false))
+    val errors = listOf("401", "403", "404", "409", "422", "503")
+    check.json(
+        PublicApiOperation.READ_OWN_COMMENTS, OwnCommentPage.serializer().descriptor, errors,
+        query = mapOf("page" to Sent.Integers(1, 10_000), "pageSize" to Sent.Integers(1, 50)),
+        headers = assertion + ("x-yoyi-comment-images" to Sent.Strings(listOf("1"))),
+    )
+    for (operation in listOf(PublicApiOperation.READ_DISCUSSION_IMAGE, PublicApiOperation.HEAD_DISCUSSION_IMAGE)) {
+        check.discussionMedia(
+            operation,
+            path = mapOf(
+                "commentId" to Sent.Lengths(1, 128, noWhitespace = true, always = true),
+                "itemId" to Sent.Identifier("media-item-"),
+                "variant" to Sent.Strings(listOf("thumb", "display", "full"), always = true),
+            ),
+            headers = assertion + ("Range" to Sent.Echo()),
+        )
+    }
+}
+
+private fun reportingCommandChecks(check: PublicApiCompatibility) {
+    val caseErrors = listOf("401", "404", "409", "422", "500", "503")
+    val ordinaryErrors = caseErrors + "403"
+    val headers = mapOf("x-author-account" to Sent.Lengths(1, 128, noWhitespace = true, always = true))
+    val cases = mapOf("caseId" to Sent.Identifier("report-"))
+    val caseEvidence = cases + ("evidenceId" to Sent.Identifier("evidence-"))
+    val key = "11111111-1111-4111-8111-111111111111"
+    val target = CommunityReportTarget(CommunityReportTargetType.CATALOG, "catalog-fixture")
+    val createRequests = listOf(
+        CreateCommunityReportRequest.standard(target, CommunityReportReason.OTHER, key),
+        CreateCommunityReportRequest.quickComment("comment-" + "1".repeat(32), key),
+        CreateCommunityReportRequest.rightsNotice(target, "合成说明", "合成", "synthetic", "合成依据", key),
+    ).map(PublicApiDtoCodec::encodeCreateReport)
+    val material = RequestBody.Json(
+        CommunityReportMaterialRequest.serializer().descriptor,
+        listOf(PublicApiDtoCodec.encodeReportMaterial(CommunityReportMaterialRequest.create("合成材料", key))),
+    )
+    val evidence = CommunityReportEvidenceUploadRequest.fromBytes(
+        "synthetic.pdf", CommunityReportEvidenceMimeType.PDF, "%PDF-".encodeToByteArray(), key,
+    )
+
+    check.json(
+        PublicApiOperation.CREATE_REPORT, CommunityReport.serializer().descriptor, ordinaryErrors,
+        headers = headers, request = RequestBody.Json(CreateCommunityReportRequest.serializer().descriptor, createRequests),
+    )
+    check.json(
+        PublicApiOperation.SUPPLEMENT_OWN_REPORT, CommunityReport.serializer().descriptor, ordinaryErrors,
+        path = cases, headers = headers, request = material,
+    )
+    check.json(
+        PublicApiOperation.SUBMIT_RIGHTS_STATEMENT, CommunityReportingDecision.serializer().descriptor, caseErrors,
+        path = cases, headers = headers, request = material,
+    )
+    check.json(
+        PublicApiOperation.UPLOAD_PRIVATE_REPORT_EVIDENCE, CommunityReportEvidence.serializer().descriptor, caseErrors,
+        path = cases, headers = headers,
+        request = RequestBody.Json(
+            ReportEvidenceUploadWire.serializer().descriptor,
+            listOf(PublicApiDtoCodec.encodeReportEvidenceUpload(evidence)),
+        ),
+    )
+    check.privateEvidence(
+        PublicApiOperation.READ_PRIVATE_REPORT_EVIDENCE,
+        CommunityReportEvidenceMimeType.entries.map { it.wire },
+        caseErrors, caseEvidence, headers,
+    )
+}
+
+private fun restrictedAppealChecks(check: PublicApiCompatibility) {
+    val codec = PublicApiDtoCodec
+    val key = "11111111-1111-4111-8111-111111111111"
+    val authErrors = listOf("401", "409", "422", "500", "503")
+    val caseErrors = authErrors + "404"
+    val expiryErrors = listOf("401", "500", "503")
+    val assertion = mapOf("x-author-account" to Sent.Lengths(1, 128, noWhitespace = true, always = true))
+    check.json(
+        PublicApiOperation.CREATE_APPEAL_SIGN_IN_CHALLENGE, AuthChallengeAccepted.serializer().descriptor, authErrors,
+        request = RequestBody.Json(
+            AuthChallengeRequest.serializer().descriptor,
+            listOf(
+                codec.encodeChallengeRequest(AuthChallengeRequest(AuthChannel.EMAIL, AuthChallengePurpose.SIGN_IN, key, "appeal@example.test")),
+                codec.encodeChallengeRequest(AuthChallengeRequest(AuthChannel.PHONE, AuthChallengePurpose.SIGN_IN, key, "13000000000")),
+            ),
+        ),
+    )
+    check.json(
+        PublicApiOperation.VERIFY_APPEAL_SIGN_IN_CHALLENGE, AppealSignInResult.serializer().descriptor, authErrors,
+        request = RequestBody.Json(AuthVerifyRequest.serializer().descriptor, RequestSamples.verifications),
+    )
+    check.json(
+        PublicApiOperation.SIGN_IN_FOR_APPEAL, AppealSignInResult.serializer().descriptor, authErrors,
+        request = RequestBody.Json(AuthPasswordLoginRequest.serializer().descriptor, RequestSamples.passwordSignIns),
+    )
+    check.json(PublicApiOperation.READ_OWN_APPEAL_SESSION, CommunityAppealSession.serializer().descriptor, expiryErrors)
+    check.json(
+        PublicApiOperation.SIGN_OUT_APPEAL_SESSION, null, expiryErrors,
+        emptyResponses = listOf("204"),
+    )
+    check.json(
+        PublicApiOperation.APPEAL_REPORTING_DECISION, CommunityReportingDecision.serializer().descriptor, caseErrors,
+        path = mapOf("decisionId" to Sent.Identifier("report-decision-")),
+        headers = assertion,
+        request = RequestBody.Json(
+            CommunityReportAppealRequest.serializer().descriptor,
+            listOf("a", "a".repeat(10_000)).map {
+                codec.encodeCommunityReportAppeal(CommunityReportAppealRequest(it, key))
+            },
+        ),
+    )
+}
+
+
 private fun compatibilityReport(document: JsonObject): List<String> = compatibilityChecks(document).unmodeled.sorted()
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -1054,6 +1170,63 @@ private class PublicApiCompatibility(private val document: JsonObject) {
                 checkVariants(variants, shape, target)
             }
         }
+    }
+
+    fun privateEvidence(
+        op: PublicApiOperation,
+        mediaTypes: List<String>,
+        errors: List<String>,
+        path: Map<String, Sent>,
+        headers: Map<String, Sent>,
+    ) {
+        val label = "${op.method} ${op.pathTemplate}"
+        val (pathItem, operation) = operation(op)
+        checkSecurity(op, operation, label)
+        compatible(
+            operation["security"]?.jsonArray?.singleOrNull()?.jsonObject?.keys == setOf("session"),
+            "$label: evidence must require the session",
+        )
+        checkRequest(pathItem, operation, label, emptyMap(), path, null, headers, null)
+        compatible(parameters(pathItem, operation).keys.none { it.first == "query" }, "$label: unexpected evidence query")
+
+        val responses = operation.objectAt("responses")
+        val success = responses[op.successStatus.toString()]?.jsonObject?.let(::resolveObject)
+            ?: throw ContractBreak("$label response ${op.successStatus} is missing")
+        for (mediaType in mediaTypes) {
+            val shape = success.objectAt("content")[mediaType]?.jsonObject?.objectAt("schema")
+                ?: throw ContractBreak("$label: missing $mediaType")
+            compatible(
+                shape.text("type") == "string" && shape.text("format") == "binary",
+                "$label: incompatible evidence response",
+            )
+        }
+        for (status in errors) {
+            val response = responses[status]?.jsonObject?.let(::resolveObject)
+                ?: throw ContractBreak("$label response $status is missing")
+            val shape = response.objectAt("content").objectAt("application/json").objectAt("schema")
+            checkResponse(ApiErrorResponse.serializer().descriptor, shape, "$label response $status")
+        }
+    }
+
+    fun discussionMedia(op: PublicApiOperation, path: Map<String, Sent>, headers: Map<String, Sent>) {
+        val label = "${op.method} ${op.pathTemplate}"
+        val (pathItem, operation) = operation(op)
+        checkSecurity(op, operation, label)
+        checkRequest(pathItem, operation, label, emptyMap(), path, null, headers, null)
+        val responses = operation.objectAt("responses")
+        for (status in op.successStatuses) {
+            val result = responses[status.toString()]?.jsonObject?.let(::resolveObject)
+                ?: throw ContractBreak("$label response $status is missing")
+            if (op.method == "HEAD") {
+                compatible(result["content"]?.jsonObject.orEmpty().isEmpty(), "$label response $status must have no body")
+            } else {
+                compatible(result.objectAt("content").containsKey("image/webp"), "$label response $status has no WebP body")
+            }
+            if (status == 206) {
+                compatible(result.objectAt("headers").containsKey("Content-Range"), "$label partial response has no Content-Range")
+            }
+        }
+        check(listOf("401", "403", "404", "416", "422", "503").all(responses::containsKey))
     }
 
     /**

@@ -360,6 +360,65 @@ public enum class PublicApiOperation(
         "streamNotificationRefresh", "GET", "/v1/community/notifications/stream",
         SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
     ),
+    READ_OWN_COMMENTS(
+        "readOwnComments", "GET", "/v1/community/me/comments", SessionSecurity.REQUIRED,
+        acceptsAuthorAssertion = true,
+    ),
+    READ_DISCUSSION_IMAGE(
+        "readDiscussionImage", "GET", "/v1/community/discussion/images/{commentId}/{itemId}/{variant}",
+        SessionSecurity.OPTIONAL, acceptsAuthorAssertion = true, additionalSuccessStatus = 206,
+    ),
+    HEAD_DISCUSSION_IMAGE(
+        "headDiscussionImage", "HEAD", "/v1/community/discussion/images/{commentId}/{itemId}/{variant}",
+        SessionSecurity.OPTIONAL, acceptsAuthorAssertion = true, additionalSuccessStatus = 206,
+    ),
+
+    CREATE_REPORT(
+        "createReport", "POST", "/v1/community/reports",
+        SessionSecurity.REQUIRED, successStatus = 201, acceptsAuthorAssertion = true,
+    ),
+    SUPPLEMENT_OWN_REPORT(
+        "supplementOwnReport", "POST", "/v1/community/reports/{caseId}/materials",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    SUBMIT_RIGHTS_STATEMENT(
+        "submitRightsStatement", "POST", "/v1/community/reports/{caseId}/statements",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    UPLOAD_PRIVATE_REPORT_EVIDENCE(
+        "uploadPrivateReportEvidence", "POST", "/v1/community/reports/{caseId}/evidence",
+        SessionSecurity.REQUIRED, successStatus = 201, acceptsAuthorAssertion = true,
+    ),
+    READ_PRIVATE_REPORT_EVIDENCE(
+        "readPrivateReportEvidence", "GET", "/v1/community/reports/{caseId}/evidence/{evidenceId}",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+
+    // A3: restricted appeal authentication and the single mixed-scope appeal command.
+    CREATE_APPEAL_SIGN_IN_CHALLENGE(
+        "createAppealSignInChallenge", "POST", "/v1/community/auth/appeals/challenges",
+        SessionSecurity.NONE,
+    ),
+    VERIFY_APPEAL_SIGN_IN_CHALLENGE(
+        "verifyAppealSignInChallenge", "POST", "/v1/community/auth/appeals/verify",
+        SessionSecurity.NONE,
+    ),
+    SIGN_IN_FOR_APPEAL(
+        "signInForAppeal", "POST", "/v1/community/auth/appeals/login",
+        SessionSecurity.NONE,
+    ),
+    READ_OWN_APPEAL_SESSION(
+        "readOwnAppealSession", "GET", "/v1/community/auth/appeals/session",
+        SessionSecurity.REQUIRED,
+    ),
+    SIGN_OUT_APPEAL_SESSION(
+        "signOutAppealSession", "POST", "/v1/community/auth/appeals/sign-out",
+        SessionSecurity.OPTIONAL, successStatus = 204,
+    ),
+    APPEAL_REPORTING_DECISION(
+        "appealReportingDecision", "POST", "/v1/community/decisions/{decisionId}/appeals",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
     ;
 
     public fun acceptsSuccessStatus(status: Int): Boolean = status == successStatus || status == additionalSuccessStatus
@@ -369,6 +428,19 @@ public enum class PublicApiOperation(
     /** This response is consumed incrementally, never through the JSON client. */
     public val isEventStream: Boolean
         get() = this == STREAM_NOTIFICATION_REFRESH
+
+
+    /** Media that can require session authorization and never passes through an image URL loader. */
+    public val isBinaryRead: Boolean
+        get() = this == READ_DISCUSSION_IMAGE || this == HEAD_DISCUSSION_IMAGE || this == READ_PRIVATE_REPORT_EVIDENCE
+
+    /** These endpoints accept an appeal credential only, never ordinary account authorization. */
+    public val isRestrictedAppealOnly: Boolean
+        get() = this == READ_OWN_APPEAL_SESSION || this == SIGN_OUT_APPEAL_SESSION
+
+    /** Only the published, implemented restricted routes are authorized here. */
+    public val acceptsAppealCredential: Boolean
+        get() = isRestrictedAppealOnly || this == APPEAL_REPORTING_DECISION
 
 
     public val isImageRead: Boolean

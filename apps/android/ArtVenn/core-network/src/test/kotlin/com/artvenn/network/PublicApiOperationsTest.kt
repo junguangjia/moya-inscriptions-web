@@ -61,8 +61,9 @@ class PublicApiOperationsTest {
             PublicApiOperation.GET_PRODUCT_ACCESS -> """{"mode":"public","access":"granted"}"""
             else -> sessionOperationBody(operation) ?: discussionOperationBody(operation)
                 ?: DirectMessageTestWire.response(operation) ?: threadOperationBody(operation)
-                ?: NotificationTestWire.response(operation) ?: accountActionBody(operation)
-                ?: ReportingTestWire.response(operation) ?: error("Image reads never go through the JSON client")
+                ?: NotificationTestWire.response(operation) ?: accountActionBody(operation) ?: ownCommentOperationBody(operation)
+                ?: ReportingTestWire.response(operation) ?: ReportingCommandTestWire.response(operation)
+                ?: AppealTestWire.response(operation) ?: error("Image reads never go through the JSON client")
         }
         return operation to body
     }
@@ -78,11 +79,14 @@ class PublicApiOperationsTest {
         PublicApiClient("http://127.0.0.1:3001", HttpClient(engine) { configureForPublicApi() }).use { api ->
             api.callEverySessionOperation()
             api.callEveryDiscussionOperation()
+            api.callOwnCommentsOperation()
             DirectMessageTestWire.invokeEveryOperation(api)
             api.callEveryThreadOperation()
             NotificationTestWire.invokeEveryOperation(api)
             api.callEveryAccountAction()
             ReportingTestWire.invokeEveryOperation(api)
+            ReportingCommandTestWire.invokeEveryJsonCommand(api)
+            AppealTestWire.invokeEveryOperation(api)
             api.health()
             api.catalog(CatalogKind.CALLIGRAPHY, page = 1, pageSize = 24)
             api.searchCatalog("兰亭", page = 1, pageSize = 20)
@@ -102,7 +106,7 @@ class PublicApiOperationsTest {
             api.productAccess()
         }
         val imageReads = PublicApiOperation.entries.filter { it.isImageRead }.toSet()
-        assertEquals(PublicApiOperation.entries.filterNot { it.isImageRead || it.isEventStream }.toSet(), called)
+        assertEquals(PublicApiOperation.entries.filterNot { it.isImageRead || it.isEventStream || it.isBinaryRead }.toSet(), called)
         val reached = listOf(
             "/api/community/publishing/media/$item/viewer/base",
             "/api/community/media/x",
