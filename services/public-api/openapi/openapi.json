@@ -12421,6 +12421,60 @@
         "required": ["userId", "email", "phone", "capabilities"],
         "type": "object"
       },
+      "AuthAppealSignedInResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "const": "appeal_signed_in",
+            "type": "string"
+          },
+          "session": {
+            "additionalProperties": false,
+            "properties": {
+              "expiresAt": {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                "type": "string"
+              },
+              "profile": {
+                "additionalProperties": false,
+                "properties": {
+                  "displayName": {
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "handle": {
+                    "pattern": "^[a-z][a-z0-9-]{2,31}$",
+                    "type": "string"
+                  },
+                  "id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^\\S+$",
+                    "type": "string"
+                  },
+                  "studioName": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "handle", "displayName"],
+                "type": "object"
+              },
+              "token": {
+                "description": "Restricted appeal credential. Present it only in Authorization: Bearer for approved case operations. It cannot authorize ordinary product operations.",
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              }
+            },
+            "required": ["token", "expiresAt", "profile"],
+            "type": "object"
+          }
+        },
+        "required": ["outcome", "session"],
+        "type": "object"
+      },
       "AuthCapabilities": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -39848,7 +39902,7 @@
     },
     "/v1/community/auth/account/deletion": {
       "post": {
-        "description": "account-deletion-v1. Takes effect at once and cannot be undone. Requires the Session, x-author-account naming the Session's account and a single-use reauthenticate proof of a bound phone or email issued to this Session. One transaction revokes every Session, closes auth receipts, removes every login identity and the password credential (the phone and email are free to register again), anonymizes the profile (the handle stays reserved), removes the account's follows in both directions, the blocks it set (blocks other users set against it stay in force), its likes, favorites and comment likes, and withdraws its public content; works and media are purged in the background. Comments, replies and direct messages keep their text under the anonymized name. An exact retry with the same idempotency key returns the same result after the Session was revoked.",
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Takes effect at once and cannot be undone. Requires the Session, x-author-account naming the Session's account and a single-use reauthenticate proof of a bound phone or email issued to this Session. One transaction revokes every Session, closes auth receipts, removes every login identity and the password credential (the phone and email are free to register again), anonymizes the profile (the handle stays reserved), removes the account's follows in both directions, the blocks it set (blocks other users set against it stay in force), its likes, favorites and comment likes, and withdraws its public content; works and media are purged in the background. Comments, replies and direct messages keep their text under the anonymized name. Keep the original Bearer credential, confirmed account and request for a retry after an ambiguous result. The original credential and idempotency key recover the deletion receipt after revocation. This route remains reachable under closed beta so the receipt can be recovered.",
         "operationId": "deleteOwnAccount",
         "parameters": [
           {
@@ -39870,6 +39924,7 @@
               }
             }
           },
+          "description": "At most 4096 bytes of application/json.",
           "required": true
         },
         "responses": {
@@ -39891,7 +39946,7 @@
                 }
               }
             },
-            "description": "No valid Session of the confirmed active account, or a deleted account's non-matching retry. ApiErrorCode UNAUTHENTICATED."
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED, AUTH_UNAUTHENTICATED, AUTH_ACCOUNT_SUSPENDED."
           },
           "422": {
             "content": {
@@ -39901,7 +39956,7 @@
                 }
               }
             },
-            "description": "Missing, expired, consumed or foreign re-verification proof. ApiErrorCode INVALID_INPUT."
+            "description": "ApiErrorCode INVALID_INPUT. Reasons in error.message: AUTH_INVALID_IDENTIFIER, AUTH_PROOF_REJECTED."
           },
           "500": {
             "content": {
@@ -39911,7 +39966,7 @@
                 }
               }
             },
-            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -39921,7 +39976,7 @@
                 }
               }
             },
-            "description": "Re-verification is unavailable in this profile, or the service is unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED, AUTH_CHANNEL_UNAVAILABLE."
           }
         },
         "security": [
@@ -39934,7 +39989,7 @@
     },
     "/v1/community/auth/appeals/challenges": {
       "post": {
-        "description": "Only purpose sign_in is accepted. Provider availability and source/target attempt budgets remain unchanged.",
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Send purpose sign_in and the account's verified channel identifier. The challenge lasts five minutes, allows up to five attempts, and has a 60-second resend cooldown. Target, source and service-wide limits are 8, 20 and 200 sends per 15 minutes, respectively. Reuse a held continuation proof only for the matching challengeId. If a response with the proof was lost, wait until resendAvailableAt and start a fresh challenge with a new idempotency key.",
         "operationId": "createAppealSignInChallenge",
         "requestBody": {
           "content": {
@@ -39944,6 +39999,7 @@
               }
             }
           },
+          "description": "At most 4096 bytes of application/json.",
           "required": true
         },
         "responses": {
@@ -39955,7 +40011,7 @@
                 }
               }
             },
-            "description": "Existing challenge continuation."
+            "description": "Existing challenge continuation. Private, no-store."
           },
           "401": {
             "content": {
@@ -39965,7 +40021,7 @@
                 }
               }
             },
-            "description": "Generic invalid credentials. ApiErrorCode UNAUTHENTICATED."
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED."
           },
           "409": {
             "content": {
@@ -39975,7 +40031,7 @@
                 }
               }
             },
-            "description": "Attempt limit or state conflict. ApiErrorCode CONFLICT."
+            "description": "ApiErrorCode CONFLICT. Reasons in error.message: AUTH_RATE_LIMITED, AUTH_CODE_EXHAUSTED."
           },
           "422": {
             "content": {
@@ -39985,7 +40041,7 @@
                 }
               }
             },
-            "description": "Invalid input or purpose-bound proof. ApiErrorCode INVALID_INPUT."
+            "description": "ApiErrorCode INVALID_INPUT. Reasons in error.message: AUTH_INVALID_IDENTIFIER, AUTH_PROOF_REJECTED."
           },
           "500": {
             "content": {
@@ -39995,7 +40051,7 @@
                 }
               }
             },
-            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -40005,7 +40061,7 @@
                 }
               }
             },
-            "description": "Authentication unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED, AUTH_CHANNEL_UNAVAILABLE, AUTH_DELIVERY_FAILED, AUTH_DELIVERY_UNKNOWN."
           }
         },
         "summary": "Send an existing-account sign-in challenge without an ordinary session"
@@ -40013,7 +40069,7 @@
     },
     "/v1/community/auth/appeals/login": {
       "post": {
-        "description": "Existing identity verification and attempt budgets. A short-lived appeal-only server grant cannot authorize normal community reads or writes; Web stores it in a separate HttpOnly cookie.",
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Keep this 30-minute Bearer credential separate from ordinary account sessions. Use it only for restricted case access. The Web relay stores it in a separate HttpOnly cookie. Read capabilities for supported identifiers. Suspended accounts can use restricted sign-in. The password target, source and service-wide limits are 8, 20 and 200 attempts per 15 minutes, respectively. A manual retry spends that budget and may issue a fresh restricted session.",
         "operationId": "signInForAppeal",
         "requestBody": {
           "content": {
@@ -40023,11 +40079,19 @@
               }
             }
           },
+          "description": "At most 4096 bytes of application/json.",
           "required": true
         },
         "responses": {
           "200": {
-            "description": "Server-only appeal session grant. Relay removes the credential before browser delivery."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthAppealSignedInResult"
+                }
+              }
+            },
+            "description": "Restricted appeal session valid for 30 minutes. Private, no-store."
           },
           "401": {
             "content": {
@@ -40037,7 +40101,7 @@
                 }
               }
             },
-            "description": "Generic invalid credentials. ApiErrorCode UNAUTHENTICATED."
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED, AUTH_INVALID_CREDENTIALS."
           },
           "409": {
             "content": {
@@ -40047,7 +40111,7 @@
                 }
               }
             },
-            "description": "Attempt limit or state conflict. ApiErrorCode CONFLICT."
+            "description": "ApiErrorCode CONFLICT. Reasons in error.message: AUTH_RATE_LIMITED."
           },
           "422": {
             "content": {
@@ -40057,7 +40121,7 @@
                 }
               }
             },
-            "description": "Invalid input or purpose-bound proof. ApiErrorCode INVALID_INPUT."
+            "description": "ApiErrorCode INVALID_INPUT. Reasons in error.message: AUTH_INVALID_IDENTIFIER."
           },
           "500": {
             "content": {
@@ -40067,7 +40131,7 @@
                 }
               }
             },
-            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -40077,7 +40141,7 @@
                 }
               }
             },
-            "description": "Authentication unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED, AUTH_CHANNEL_UNAVAILABLE."
           }
         },
         "summary": "Verify a password for restricted case access"
@@ -40085,6 +40149,7 @@
     },
     "/v1/community/auth/appeals/session": {
       "get": {
+        "description": "Supply the restricted appeal Bearer credential to check its owner and expiry. Ordinary account credentials are refused here.",
         "operationId": "readOwnAppealSession",
         "responses": {
           "200": {
@@ -40095,7 +40160,7 @@
                 }
               }
             },
-            "description": "Identity metadata only, no credential."
+            "description": "Identity metadata only, no credential. Private, no-store."
           },
           "401": {
             "content": {
@@ -40105,27 +40170,7 @@
                 }
               }
             },
-            "description": "Generic invalid credentials. ApiErrorCode UNAUTHENTICATED."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Attempt limit or state conflict. ApiErrorCode CONFLICT."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Invalid input or purpose-bound proof. ApiErrorCode INVALID_INPUT."
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_UNAUTHENTICATED."
           },
           "500": {
             "content": {
@@ -40135,7 +40180,7 @@
                 }
               }
             },
-            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -40145,7 +40190,7 @@
                 }
               }
             },
-            "description": "Authentication unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED."
           }
         },
         "security": [
@@ -40158,10 +40203,11 @@
     },
     "/v1/community/auth/appeals/sign-out": {
       "post": {
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Supply the restricted appeal Bearer credential and send no body. An absent, expired or already-ended grant, or a credential with another scope, leaves ordinary account sessions untouched.",
         "operationId": "signOutAppealSession",
         "responses": {
           "204": {
-            "description": "Restricted session ended."
+            "description": "No active presented appeal session remains. Private, no-store."
           },
           "401": {
             "content": {
@@ -40171,27 +40217,7 @@
                 }
               }
             },
-            "description": "Generic invalid credentials. ApiErrorCode UNAUTHENTICATED."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Attempt limit or state conflict. ApiErrorCode CONFLICT."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Invalid input or purpose-bound proof. ApiErrorCode INVALID_INPUT."
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED."
           },
           "500": {
             "content": {
@@ -40201,7 +40227,7 @@
                 }
               }
             },
-            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -40211,14 +40237,21 @@
                 }
               }
             },
-            "description": "Authentication unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED."
           }
         },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ],
         "summary": "Revoke the restricted session without changing ordinary login"
       }
     },
     "/v1/community/auth/appeals/verify": {
       "post": {
+        "description": "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses. Keep this 30-minute Bearer credential separate from ordinary account sessions. Use it only for restricted case access. The Web relay stores it in a separate HttpOnly cookie. A successful verification consumes the challenge. If it succeeded but the grant was lost in transit, obtain a fresh challenge after cooldown.",
         "operationId": "verifyAppealSignInChallenge",
         "requestBody": {
           "content": {
@@ -40228,11 +40261,19 @@
               }
             }
           },
+          "description": "At most 4096 bytes of application/json.",
           "required": true
         },
         "responses": {
           "200": {
-            "description": "Server-only short-lived appeal grant; no ordinary session is issued."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthAppealSignedInResult"
+                }
+              }
+            },
+            "description": "Restricted appeal session valid for 30 minutes. Private, no-store."
           },
           "401": {
             "content": {
@@ -40242,7 +40283,7 @@
                 }
               }
             },
-            "description": "Generic invalid credentials. ApiErrorCode UNAUTHENTICATED."
+            "description": "ApiErrorCode UNAUTHENTICATED. Reasons in error.message: AUTH_SOURCE_UNTRUSTED, AUTH_ACCOUNT_SUSPENDED."
           },
           "409": {
             "content": {
@@ -40252,7 +40293,7 @@
                 }
               }
             },
-            "description": "Attempt limit or state conflict. ApiErrorCode CONFLICT."
+            "description": "ApiErrorCode CONFLICT. Reasons in error.message: AUTH_CODE_EXHAUSTED."
           },
           "422": {
             "content": {
@@ -40262,7 +40303,7 @@
                 }
               }
             },
-            "description": "Invalid input or purpose-bound proof. ApiErrorCode INVALID_INPUT."
+            "description": "ApiErrorCode INVALID_INPUT. Reasons in error.message: AUTH_INVALID_IDENTIFIER, AUTH_CODE_INVALID, AUTH_CODE_EXPIRED, AUTH_CODE_SUPERSEDED, AUTH_PROOF_REJECTED, AUTH_PROVENANCE_REJECTED, AUTH_INVITATION_REQUIRED, AUTH_INVITATION_INVALID."
           },
           "500": {
             "content": {
@@ -40272,7 +40313,7 @@
                 }
               }
             },
-            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
+            "description": "ApiErrorCode INTERNAL_ERROR. Reasons in error.message: INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -40282,7 +40323,7 @@
                 }
               }
             },
-            "description": "Authentication unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
+            "description": "ApiErrorCode SERVICE_UNAVAILABLE. Reasons in error.message: AUTH_NOT_CONFIGURED, AUTH_CHANNEL_UNAVAILABLE, AUTH_DELIVERY_FAILED, AUTH_DELIVERY_UNKNOWN."
           }
         },
         "summary": "Verify a sign-in challenge for restricted case access"
@@ -42206,13 +42247,14 @@
     },
     "/v1/community/decisions": {
       "get": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account.",
+        "description": "Private, no-store. Use an ordinary session or the separate restricted appeal Bearer. Case authorization applies independently of general closed-beta access. List decisions for the affected account, with its appeal and deliberately forwarded material.",
         "operationId": "listOwnReportingDecisions",
         "parameters": [
           {
             "in": "query",
             "name": "page",
             "schema": {
+              "default": 1,
               "maximum": 100000,
               "minimum": 1,
               "type": "integer"
@@ -42222,9 +42264,19 @@
             "in": "query",
             "name": "pageSize",
             "schema": {
+              "default": 20,
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Optional assertion of the account behind the supplied Bearer. A mismatch refuses the action.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicUserId"
             }
           }
         ],
@@ -42237,7 +42289,7 @@
                 }
               }
             },
-            "description": "Committed private result"
+            "description": "Authorized private result."
           },
           "401": {
             "content": {
@@ -42247,7 +42299,7 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or account assertion mismatch. ApiErrorCode UNAUTHENTICATED. Mismatched assertions return Account changed in error.message."
           },
           "404": {
             "content": {
@@ -42257,7 +42309,7 @@
                 }
               }
             },
-            "description": "Unavailable or foreign-owned case or evidence"
+            "description": "Unavailable or foreign-owned case, message, or evidence. ApiErrorCode ITEM_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -42267,7 +42319,7 @@
                 }
               }
             },
-            "description": "Case changed or request identity was reused"
+            "description": "Case changed or request identity was reused. ApiErrorCode CONFLICT."
           },
           "422": {
             "content": {
@@ -42277,7 +42329,17 @@
                 }
               }
             },
-            "description": "Invalid bounded input or forbidden target/action"
+            "description": "Invalid bounded input or unavailable target or action. ApiErrorCode INVALID_INPUT."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected reporting error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -42287,7 +42349,7 @@
                 }
               }
             },
-            "description": "Infrastructure is unavailable"
+            "description": "Infrastructure is unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
           }
         },
         "security": [
@@ -42300,7 +42362,7 @@
     },
     "/v1/community/decisions/{decisionId}/appeals": {
       "post": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account.",
+        "description": "Private, no-store. Use an ordinary session or the separate restricted appeal Bearer. Case authorization applies independently of general closed-beta access. Only the affected account may appeal its current, eligible decision. JSON is capped at 64 KiB. Retry an uncertain command with the same requestId and payload. Reuse with a different payload conflicts.",
         "operationId": "appealReportingDecision",
         "parameters": [
           {
@@ -42311,6 +42373,15 @@
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Optional assertion of the account behind the supplied Bearer. A mismatch refuses the action.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicUserId"
             }
           }
         ],
@@ -42333,7 +42404,7 @@
                 }
               }
             },
-            "description": "Committed private result"
+            "description": "Authorized private result."
           },
           "401": {
             "content": {
@@ -42343,7 +42414,7 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or account assertion mismatch. ApiErrorCode UNAUTHENTICATED. Mismatched assertions return Account changed in error.message."
           },
           "404": {
             "content": {
@@ -42353,7 +42424,7 @@
                 }
               }
             },
-            "description": "Unavailable or foreign-owned case or evidence"
+            "description": "Unavailable or foreign-owned case, message, or evidence. ApiErrorCode ITEM_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -42363,7 +42434,7 @@
                 }
               }
             },
-            "description": "Case changed or request identity was reused"
+            "description": "Case changed or request identity was reused. ApiErrorCode CONFLICT."
           },
           "422": {
             "content": {
@@ -42373,7 +42444,17 @@
                 }
               }
             },
-            "description": "Invalid bounded input or forbidden target/action"
+            "description": "Invalid bounded input or unavailable target or action. ApiErrorCode INVALID_INPUT."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected reporting error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -42383,7 +42464,7 @@
                 }
               }
             },
-            "description": "Infrastructure is unavailable"
+            "description": "Infrastructure is unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
           }
         },
         "security": [
@@ -44081,7 +44162,7 @@
     },
     "/v1/community/feedback": {
       "post": {
-        "description": "Requires a valid account session and x-author-account equal to that account. Saves trimmed text and up to three ready private feedback-purpose images atomically before returning the receipt. Images must be static, uploaded through a no-work temporary publishing session with purpose feedback, and at most 10 MiB each. Retry the same submissionId, message and ordered imageIds to recover the same receipt; changing text or images under the same identity returns CONFLICT. Accepts no query parameters. No public feedback read route exists.",
+        "description": "Requires a valid account session and x-author-account equal to that account. Saves trimmed text and up to three ready private feedback-purpose images atomically before returning the receipt. Images must be static, uploaded through a no-work temporary publishing session with purpose feedback, and at most 10 MiB each. Retry the same submissionId, message and ordered imageIds to recover the same receipt; changing text or images under the same identity returns CONFLICT. Accepts at most 64 KiB of JSON and no query parameters. No public feedback read route exists.",
         "operationId": "submitFeedback",
         "parameters": [
           {
@@ -44136,6 +44217,16 @@
             },
             "description": "Invalid session or missing/mismatched account header; error code UNAUTHENTICATED."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The session account is not admitted to closed beta; error code ACCESS_RESTRICTED."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -44155,6 +44246,16 @@
               }
             },
             "description": "Invalid feedback body; error code INVALID_INPUT."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected feedback error; error code INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -49608,9 +49709,19 @@
     },
     "/v1/community/reporting-inbox": {
       "get": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account.",
+        "description": "Private, no-store. Use the ordinary account session. Closed beta requires the account to be admitted. Return the current account's newest 100 case messages.",
         "operationId": "readReportingInbox",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Optional assertion of the account behind the supplied Bearer. A mismatch refuses the action.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicUserId"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -49620,7 +49731,7 @@
                 }
               }
             },
-            "description": "Committed private result"
+            "description": "Authorized private result."
           },
           "401": {
             "content": {
@@ -49630,7 +49741,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or account assertion mismatch. ApiErrorCode UNAUTHENTICATED. Mismatched assertions return Account changed in error.message."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The ordinary session is valid but the account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -49640,7 +49761,7 @@
                 }
               }
             },
-            "description": "Unavailable or foreign-owned case or evidence"
+            "description": "Unavailable or foreign-owned case, message, or evidence. ApiErrorCode ITEM_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -49650,7 +49771,7 @@
                 }
               }
             },
-            "description": "Case changed or request identity was reused"
+            "description": "Case changed or request identity was reused. ApiErrorCode CONFLICT."
           },
           "422": {
             "content": {
@@ -49660,7 +49781,17 @@
                 }
               }
             },
-            "description": "Invalid bounded input or forbidden target/action"
+            "description": "Invalid bounded input or unavailable target or action. ApiErrorCode INVALID_INPUT."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected reporting error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -49670,7 +49801,7 @@
                 }
               }
             },
-            "description": "Infrastructure is unavailable"
+            "description": "Infrastructure is unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
           }
         },
         "security": [
@@ -49683,7 +49814,7 @@
     },
     "/v1/community/reporting-inbox/{messageId}/read": {
       "post": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account.",
+        "description": "Private, no-store. Use the ordinary account session. Closed beta requires the account to be admitted. Mark only the current account's message as read. Repeating the command preserves its first read time. Send no body.",
         "operationId": "markReportingMessageRead",
         "parameters": [
           {
@@ -49694,6 +49825,15 @@
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Optional assertion of the account behind the supplied Bearer. A mismatch refuses the action.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicUserId"
             }
           }
         ],
@@ -49706,7 +49846,7 @@
                 }
               }
             },
-            "description": "Committed private result"
+            "description": "Authorized private result."
           },
           "401": {
             "content": {
@@ -49716,7 +49856,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or account assertion mismatch. ApiErrorCode UNAUTHENTICATED. Mismatched assertions return Account changed in error.message."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The ordinary session is valid but the account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -49726,7 +49876,7 @@
                 }
               }
             },
-            "description": "Unavailable or foreign-owned case or evidence"
+            "description": "Unavailable or foreign-owned case, message, or evidence. ApiErrorCode ITEM_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -49736,7 +49886,7 @@
                 }
               }
             },
-            "description": "Case changed or request identity was reused"
+            "description": "Case changed or request identity was reused. ApiErrorCode CONFLICT."
           },
           "422": {
             "content": {
@@ -49746,7 +49896,17 @@
                 }
               }
             },
-            "description": "Invalid bounded input or forbidden target/action"
+            "description": "Invalid bounded input or unavailable target or action. ApiErrorCode INVALID_INPUT."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected reporting error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -49756,7 +49916,7 @@
                 }
               }
             },
-            "description": "Infrastructure is unavailable"
+            "description": "Infrastructure is unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
           }
         },
         "security": [
@@ -49769,13 +49929,14 @@
     },
     "/v1/community/reports": {
       "get": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account.",
+        "description": "Private, no-store. Use the ordinary account session. Closed beta requires the account to be admitted. List only reports filed by the current account.",
         "operationId": "listOwnReports",
         "parameters": [
           {
             "in": "query",
             "name": "page",
             "schema": {
+              "default": 1,
               "maximum": 100000,
               "minimum": 1,
               "type": "integer"
@@ -49785,9 +49946,19 @@
             "in": "query",
             "name": "pageSize",
             "schema": {
+              "default": 20,
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Optional assertion of the account behind the supplied Bearer. A mismatch refuses the action.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicUserId"
             }
           }
         ],
@@ -49800,7 +49971,7 @@
                 }
               }
             },
-            "description": "Committed private result"
+            "description": "Authorized private result."
           },
           "401": {
             "content": {
@@ -49810,7 +49981,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or account assertion mismatch. ApiErrorCode UNAUTHENTICATED. Mismatched assertions return Account changed in error.message."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The ordinary session is valid but the account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -49820,7 +50001,7 @@
                 }
               }
             },
-            "description": "Unavailable or foreign-owned case or evidence"
+            "description": "Unavailable or foreign-owned case, message, or evidence. ApiErrorCode ITEM_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -49830,7 +50011,7 @@
                 }
               }
             },
-            "description": "Case changed or request identity was reused"
+            "description": "Case changed or request identity was reused. ApiErrorCode CONFLICT."
           },
           "422": {
             "content": {
@@ -49840,7 +50021,17 @@
                 }
               }
             },
-            "description": "Invalid bounded input or forbidden target/action"
+            "description": "Invalid bounded input or unavailable target or action. ApiErrorCode INVALID_INPUT."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected reporting error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -49850,7 +50041,7 @@
                 }
               }
             },
-            "description": "Infrastructure is unavailable"
+            "description": "Infrastructure is unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
           }
         },
         "security": [
@@ -49861,11 +50052,11 @@
         "tags": ["CommunityReporting"]
       },
       "post": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account. Report JSON is capped at 64 KiB.",
+        "description": "Private, no-store. Use the ordinary account session. Closed beta requires the account to be admitted. Report JSON is capped at 64 KiB. Retry an uncertain command with the same requestId and payload. Reuse with a different payload conflicts.",
         "operationId": "createReport",
         "parameters": [
           {
-            "description": "Optional account assertion. A mismatch refuses the action.",
+            "description": "Optional assertion of the account behind the supplied Bearer. A mismatch refuses the action.",
             "in": "header",
             "name": "x-author-account",
             "required": false,
@@ -49893,7 +50084,7 @@
                 }
               }
             },
-            "description": "Committed private result"
+            "description": "Authorized private result."
           },
           "401": {
             "content": {
@@ -49903,7 +50094,7 @@
                 }
               }
             },
-            "description": "Missing/invalid session or account assertion mismatch. ApiErrorCode UNAUTHENTICATED."
+            "description": "Missing or invalid session, or account assertion mismatch. ApiErrorCode UNAUTHENTICATED. Mismatched assertions return Account changed in error.message."
           },
           "403": {
             "content": {
@@ -49913,7 +50104,7 @@
                 }
               }
             },
-            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+            "description": "The ordinary session is valid but the account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -49923,7 +50114,7 @@
                 }
               }
             },
-            "description": "Unavailable or foreign-owned case or evidence"
+            "description": "Unavailable or foreign-owned case, message, or evidence. ApiErrorCode ITEM_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -49933,7 +50124,7 @@
                 }
               }
             },
-            "description": "Case changed or request identity was reused"
+            "description": "Case changed or request identity was reused. ApiErrorCode CONFLICT."
           },
           "422": {
             "content": {
@@ -49943,7 +50134,7 @@
                 }
               }
             },
-            "description": "Invalid bounded input or forbidden target/action"
+            "description": "Invalid bounded input or unavailable target or action. ApiErrorCode INVALID_INPUT."
           },
           "500": {
             "content": {
@@ -49963,7 +50154,7 @@
                 }
               }
             },
-            "description": "Infrastructure is unavailable"
+            "description": "Infrastructure is unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
           }
         },
         "security": [
@@ -49976,7 +50167,7 @@
     },
     "/v1/community/reports/{caseId}": {
       "get": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account.",
+        "description": "Private, no-store. Use an ordinary session or the separate restricted appeal Bearer. Case authorization applies independently of general closed-beta access. Only the reporter can read this case view.",
         "operationId": "readOwnReport",
         "parameters": [
           {
@@ -49987,6 +50178,15 @@
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Optional assertion of the account behind the supplied Bearer. A mismatch refuses the action.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicUserId"
             }
           }
         ],
@@ -49999,7 +50199,7 @@
                 }
               }
             },
-            "description": "Committed private result"
+            "description": "Authorized private result."
           },
           "401": {
             "content": {
@@ -50009,7 +50209,7 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or account assertion mismatch. ApiErrorCode UNAUTHENTICATED. Mismatched assertions return Account changed in error.message."
           },
           "404": {
             "content": {
@@ -50019,7 +50219,7 @@
                 }
               }
             },
-            "description": "Unavailable or foreign-owned case or evidence"
+            "description": "Unavailable or foreign-owned case, message, or evidence. ApiErrorCode ITEM_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -50029,7 +50229,7 @@
                 }
               }
             },
-            "description": "Case changed or request identity was reused"
+            "description": "Case changed or request identity was reused. ApiErrorCode CONFLICT."
           },
           "422": {
             "content": {
@@ -50039,7 +50239,17 @@
                 }
               }
             },
-            "description": "Invalid bounded input or forbidden target/action"
+            "description": "Invalid bounded input or unavailable target or action. ApiErrorCode INVALID_INPUT."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected reporting error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -50049,7 +50259,7 @@
                 }
               }
             },
-            "description": "Infrastructure is unavailable"
+            "description": "Infrastructure is unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
           }
         },
         "security": [
@@ -50062,7 +50272,7 @@
     },
     "/v1/community/reports/{caseId}/evidence": {
       "post": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account. Attachment JSON is capped at 12 MiB. Case authorization is checked separately from general product access.",
+        "description": "Private, no-store. Use an ordinary session or the separate restricted appeal Bearer. Case authorization applies independently of general closed-beta access. Provide base64 bytes of a JPEG, PNG, WebP, or PDF. JSON is capped at 12 MiB and decoded bytes at 8 MiB. Each uploader may attach up to ten files per case. The reporter can upload while its case is unresolved. The affected account can upload when its appeal is pending or the case is a rights notice with a decision. The server treats uploads as sensitive. An exact retry of a finished upload returns the existing metadata. An in-progress upload or changed payload with the same requestId conflicts.",
         "operationId": "uploadPrivateReportEvidence",
         "parameters": [
           {
@@ -50076,7 +50286,7 @@
             }
           },
           {
-            "description": "Optional account assertion. A mismatch refuses the action.",
+            "description": "Optional assertion of the account behind the supplied Bearer. A mismatch refuses the action.",
             "in": "header",
             "name": "x-author-account",
             "required": false,
@@ -50104,7 +50314,7 @@
                 }
               }
             },
-            "description": "Committed private result"
+            "description": "Authorized private result."
           },
           "401": {
             "content": {
@@ -50114,7 +50324,7 @@
                 }
               }
             },
-            "description": "Missing/invalid session or account assertion mismatch. ApiErrorCode UNAUTHENTICATED."
+            "description": "Missing or invalid session, or account assertion mismatch. ApiErrorCode UNAUTHENTICATED. Mismatched assertions return Account changed in error.message."
           },
           "404": {
             "content": {
@@ -50124,7 +50334,7 @@
                 }
               }
             },
-            "description": "Unavailable or foreign-owned case or evidence"
+            "description": "Unavailable or foreign-owned case, message, or evidence. ApiErrorCode ITEM_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -50134,7 +50344,7 @@
                 }
               }
             },
-            "description": "Case changed or request identity was reused"
+            "description": "Case changed or request identity was reused. ApiErrorCode CONFLICT."
           },
           "422": {
             "content": {
@@ -50144,7 +50354,7 @@
                 }
               }
             },
-            "description": "Invalid bounded input or forbidden target/action"
+            "description": "Invalid bounded input or unavailable target or action. ApiErrorCode INVALID_INPUT."
           },
           "500": {
             "content": {
@@ -50164,7 +50374,7 @@
                 }
               }
             },
-            "description": "Infrastructure is unavailable"
+            "description": "Infrastructure is unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
           }
         },
         "security": [
@@ -50177,7 +50387,7 @@
     },
     "/v1/community/reports/{caseId}/evidence/{evidenceId}": {
       "get": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account.",
+        "description": "Private, no-store. Use an ordinary session or the separate restricted appeal Bearer. Case authorization applies independently of general closed-beta access. Read only the supplied case's evidence uploaded by the authenticated account. Fetch the Backend-relative downloadPath with the same authorized Bearer. The response is an authenticated binary attachment with nosniff and no-store.",
         "operationId": "readPrivateReportEvidence",
         "parameters": [
           {
@@ -50198,6 +50408,15 @@
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Optional assertion of the account behind the supplied Bearer. A mismatch refuses the action.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicUserId"
             }
           }
         ],
@@ -50229,7 +50448,7 @@
                 }
               }
             },
-            "description": "Private authenticated attachment with nosniff and no-store"
+            "description": "Authorized private result."
           },
           "401": {
             "content": {
@@ -50239,7 +50458,7 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or account assertion mismatch. ApiErrorCode UNAUTHENTICATED. Mismatched assertions return Account changed in error.message."
           },
           "404": {
             "content": {
@@ -50249,7 +50468,7 @@
                 }
               }
             },
-            "description": "Unavailable or foreign-owned case or evidence"
+            "description": "Unavailable or foreign-owned case, message, or evidence. ApiErrorCode ITEM_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -50259,7 +50478,7 @@
                 }
               }
             },
-            "description": "Case changed or request identity was reused"
+            "description": "Case changed or request identity was reused. ApiErrorCode CONFLICT."
           },
           "422": {
             "content": {
@@ -50269,7 +50488,17 @@
                 }
               }
             },
-            "description": "Invalid bounded input or forbidden target/action"
+            "description": "Invalid bounded input or unavailable target or action. ApiErrorCode INVALID_INPUT."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected reporting error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -50279,7 +50508,7 @@
                 }
               }
             },
-            "description": "Infrastructure is unavailable"
+            "description": "Infrastructure is unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
           }
         },
         "security": [
@@ -50292,7 +50521,7 @@
     },
     "/v1/community/reports/{caseId}/materials": {
       "post": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account.",
+        "description": "Private, no-store. Use the ordinary account session. Closed beta requires the account to be admitted. The reporter may add material while the case permits supplements. JSON is capped at 64 KiB. Retry an uncertain command with the same requestId and payload. Reuse with a different payload conflicts.",
         "operationId": "supplementOwnReport",
         "parameters": [
           {
@@ -50303,6 +50532,15 @@
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Optional assertion of the account behind the supplied Bearer. A mismatch refuses the action.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicUserId"
             }
           }
         ],
@@ -50325,7 +50563,7 @@
                 }
               }
             },
-            "description": "Committed private result"
+            "description": "Authorized private result."
           },
           "401": {
             "content": {
@@ -50335,7 +50573,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or account assertion mismatch. ApiErrorCode UNAUTHENTICATED. Mismatched assertions return Account changed in error.message."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The ordinary session is valid but the account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -50345,7 +50593,7 @@
                 }
               }
             },
-            "description": "Unavailable or foreign-owned case or evidence"
+            "description": "Unavailable or foreign-owned case, message, or evidence. ApiErrorCode ITEM_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -50355,7 +50603,7 @@
                 }
               }
             },
-            "description": "Case changed or request identity was reused"
+            "description": "Case changed or request identity was reused. ApiErrorCode CONFLICT."
           },
           "422": {
             "content": {
@@ -50365,7 +50613,17 @@
                 }
               }
             },
-            "description": "Invalid bounded input or forbidden target/action"
+            "description": "Invalid bounded input or unavailable target or action. ApiErrorCode INVALID_INPUT."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected reporting error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -50375,7 +50633,7 @@
                 }
               }
             },
-            "description": "Infrastructure is unavailable"
+            "description": "Infrastructure is unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
           }
         },
         "security": [
@@ -50388,7 +50646,7 @@
     },
     "/v1/community/reports/{caseId}/statements": {
       "post": {
-        "description": "Private, no-store. Reporter reads expose only their own report and evidence. Affected users read only their decision, appeal and deliberately forwarded material. Restricted appeal sessions cannot create reports or add reporter supplements. Request identities are bound to the authenticated account.",
+        "description": "Private, no-store. Use an ordinary session or the separate restricted appeal Bearer. Case authorization applies independently of general closed-beta access. Only the affected account may submit a statement for a decided rights-notice case. JSON is capped at 64 KiB. Retry an uncertain command with the same requestId and payload. Reuse with a different payload conflicts.",
         "operationId": "submitRightsStatement",
         "parameters": [
           {
@@ -50399,6 +50657,15 @@
               "maxLength": 128,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Optional assertion of the account behind the supplied Bearer. A mismatch refuses the action.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicUserId"
             }
           }
         ],
@@ -50421,7 +50688,7 @@
                 }
               }
             },
-            "description": "Committed private result"
+            "description": "Authorized private result."
           },
           "401": {
             "content": {
@@ -50431,7 +50698,7 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Missing or invalid session, or account assertion mismatch. ApiErrorCode UNAUTHENTICATED. Mismatched assertions return Account changed in error.message."
           },
           "404": {
             "content": {
@@ -50441,7 +50708,7 @@
                 }
               }
             },
-            "description": "Unavailable or foreign-owned case or evidence"
+            "description": "Unavailable or foreign-owned case, message, or evidence. ApiErrorCode ITEM_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -50451,7 +50718,7 @@
                 }
               }
             },
-            "description": "Case changed or request identity was reused"
+            "description": "Case changed or request identity was reused. ApiErrorCode CONFLICT."
           },
           "422": {
             "content": {
@@ -50461,7 +50728,17 @@
                 }
               }
             },
-            "description": "Invalid bounded input or forbidden target/action"
+            "description": "Invalid bounded input or unavailable target or action. ApiErrorCode INVALID_INPUT."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unexpected reporting error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -50471,7 +50748,7 @@
                 }
               }
             },
-            "description": "Infrastructure is unavailable"
+            "description": "Infrastructure is unavailable. ApiErrorCode SERVICE_UNAVAILABLE."
           }
         },
         "security": [

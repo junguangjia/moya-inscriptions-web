@@ -201,6 +201,11 @@ describe("Production authentication source through its dedicated relay", () => {
       "factors/complete",
       "factors/unlink",
       "sign-out",
+      "appeals/challenges",
+      "appeals/verify",
+      "appeals/login",
+      "appeals/sign-out",
+      "account/deletion",
     ]) {
       const refused = await fetch(`${h.origin}/v1/community/auth/${suffix}`, {
         method: "POST",

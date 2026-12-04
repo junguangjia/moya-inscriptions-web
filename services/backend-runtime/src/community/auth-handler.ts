@@ -3,6 +3,8 @@ import {
   authAccountDeletionRequestSchema,
   authAccountDeletionResultSchema,
   authAccountSecuritySchema,
+  authAppealSignedInResultSchema,
+  communityAppealSessionSchema,
   authCapabilitiesSchema,
   authChallengeAcceptedSchema,
   authChallengeRequestSchema,
@@ -130,7 +132,12 @@ export const handleCommunityAuth = async (
         sendFailure(response, session.reason);
         return;
       }
-      sendJson(response, 200, session.value, noStore);
+      sendJson(
+        response,
+        200,
+        communityAppealSessionSchema.parse(session.value),
+        noStore,
+      );
       return;
     }
     if (path === "capabilities" && request.method === "GET") {
@@ -218,7 +225,10 @@ export const handleCommunityAuth = async (
       sendJson(
         response,
         200,
-        { outcome: "appeal_signed_in", session: sessionBody(result.value) },
+        authAppealSignedInResultSchema.parse({
+          outcome: "appeal_signed_in",
+          session: sessionBody(result.value),
+        }),
         noStore,
       );
       return;
@@ -244,10 +254,10 @@ export const handleCommunityAuth = async (
       sendJson(
         response,
         200,
-        {
+        authAppealSignedInResultSchema.parse({
           outcome: "appeal_signed_in",
           session: sessionBody(result.value.session),
-        },
+        }),
         noStore,
       );
       return;
