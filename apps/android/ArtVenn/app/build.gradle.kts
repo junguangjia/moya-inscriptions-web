@@ -73,6 +73,7 @@ android {
             buildConfigField("String", "BACKEND_ORIGIN", "\"$developmentBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$developmentWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "true")
+            buildConfigField("boolean", "DEVELOPMENT_AUTH", "true")
             // The Development-only link scheme (A1 ruling 7); its intent filter lives in
             // src/debug/AndroidManifest.xml. Every other variant routes no link.
             buildConfigField("String", "LINK_SCHEME", "\"artvenn-dev\"")
@@ -83,6 +84,7 @@ android {
             buildConfigField("String", "BACKEND_ORIGIN", "\"$releaseBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$releaseWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "false")
+            buildConfigField("boolean", "DEVELOPMENT_AUTH", "false")
             buildConfigField("String", "LINK_SCHEME", "\"\"")
             buildConfigField("boolean", "GLASS_BLUR_ALLOWED", "true")
         }
@@ -92,6 +94,7 @@ android {
             buildConfigField("String", "BACKEND_ORIGIN", "\"$developmentBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$developmentWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "true")
+            buildConfigField("boolean", "DEVELOPMENT_AUTH", "true")
             buildConfigField("String", "LINK_SCHEME", "\"\"")
             buildConfigField("boolean", "GLASS_BLUR_ALLOWED", "$benchmarkGlassBlur")
         }
@@ -100,6 +103,7 @@ android {
             buildConfigField("String", "BACKEND_ORIGIN", "\"$developmentBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$developmentWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "true")
+            buildConfigField("boolean", "DEVELOPMENT_AUTH", "true")
             buildConfigField("String", "LINK_SCHEME", "\"\"")
             buildConfigField("boolean", "GLASS_BLUR_ALLOWED", "true")
         }

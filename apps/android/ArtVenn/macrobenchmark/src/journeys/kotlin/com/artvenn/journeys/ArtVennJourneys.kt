@@ -1,8 +1,12 @@
 package com.artvenn.journeys
 
+import android.os.Build
+import android.os.ParcelFileDescriptor
 import androidx.benchmark.macro.MacrobenchmarkScope
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -66,7 +70,7 @@ enum class HomeFeedTab(internal val label: String) {
 private const val SCREEN_TIMEOUT_MS = 10_000L
 private const val CONTENT_TIMEOUT_MS = 30_000L
 private const val SHORT_TIMEOUT_MS = 1_500L
-private const val GALLERY_SEARCH_SCROLLS = 12
+private const val DISCOVER_SEARCH_SCROLLS = 12
 
 /**
  * A2b B23: with a session in the composition, a single tap on a 书法模式 stage image opens the
@@ -79,12 +83,14 @@ private const val STAGE_TAP_SUPPRESSION_MS = 500L
 
 /** The benchmark build's seeding hook (app/src/benchmarkRelease) and its success result. */
 private const val SEED_RECEIVER = "$APP_PACKAGE/.benchmark.SignedInSeedReceiver"
-private const val SEED_SUCCESS = "result=1"
+private const val SEED_SUCCESS = 1
+private const val SEED_FAILURE = 2
+private val BroadcastResultCode = Regex("""(?m)^Broadcast completed: result=(-?\d+)(?:[ ,]|$)""")
 
 /** The seeding hook's guest check (SignedInSeedReceiver.ACTION_CHECK_GUEST) and its results. */
 private const val CHECK_GUEST_ACTION = "com.artvenn.app.benchmark.CHECK_GUEST"
-private const val CHECK_GUEST_GUEST = "result=3"
-private const val CHECK_GUEST_SIGNED_IN = "result=4"
+private const val CHECK_GUEST_GUEST = 3
+private const val CHECK_GUEST_SIGNED_IN = 4
 
 /** Either layout of the 发现 feed. */
 private val DiscoverFeed: BySelector = By.res(Pattern.compile("discover-(posts|cards)"))
@@ -180,47 +186,43 @@ fun MacrobenchmarkScope.closeDetail() {
 }
 
 /**
- * In 书法模式, scrolls 发现 to the first post with a paged gallery (two or more images) and opens
- * the feed Viewer on it. Returns false when the loaded feed has no such post.
+ * Checks the initial viewport and each viewport left by scrolling. A false scroll result can
+ * still reveal the last item, so the final viewport gets one check before stopping.
  */
-fun MacrobenchmarkScope.openGalleryViewer(): Boolean {
+private inline fun MacrobenchmarkScope.findDiscoverPostElement(
+    selector: BySelector,
+    beforeSearch: () -> Unit = {},
+): UiObject2? {
     val posts = waitFor(By.res(Tags.DISCOVER_POSTS), "The 书法模式 posts")
     posts.setGestureMargins(device.displayWidth / 10, device.displayHeight / 5, device.displayWidth / 10, device.displayHeight / 4)
-    repeat(GALLERY_SEARCH_SCROLLS) {
-        // Tap only a settled feed: a tap that stops a fling never reaches the stage.
-        device.waitForIdle()
-        val gallery = device.findObject(By.res(Tags.POST_GALLERY))
-        if (gallery != null) {
-            // One tap only (B23): a second one within the window would be the double-tap like. A
-            // Viewer closed just before (a previous journey) leaves taps ignored for a moment.
-            Thread.sleep(STAGE_TAP_SUPPRESSION_MS)
-            gallery.click()
-            waitFor(By.res(Tags.VIEWER_PAGER), "The Viewer", SCREEN_TIMEOUT_MS + STAGE_TAP_WINDOW_MS)
-            return true
-        }
-        posts.scroll(Direction.DOWN, 0.6f)
+    var canScroll = true
+    for (scrolls in 0..DISCOVER_SEARCH_SCROLLS) {
+        beforeSearch()
+        device.findObject(selector)?.let { return it }
+        if (!canScroll || scrolls == DISCOVER_SEARCH_SCROLLS) return null
+        canScroll = posts.scroll(Direction.DOWN, 0.6f)
     }
-    return false
+    return null
 }
 
-/**
- * In 书法模式, scrolls 发现 to the first work post's author header and opens that author's profile
- * (A2a N01, N02), then waits for its 作品 grid with loaded cards. Returns false when the loaded feed
- * has no work post within reach.
- */
+/** Opens the feed Viewer on the first paged gallery in 书法模式 within the search range. */
+fun MacrobenchmarkScope.openGalleryViewer(): Boolean {
+    // A tap that stops a fling never reaches the stage.
+    val gallery = findDiscoverPostElement(By.res(Tags.POST_GALLERY)) { device.waitForIdle() } ?: return false
+    // One tap only (B23): a second one within the window would be the double-tap like. A
+    // Viewer closed just before (a previous journey) leaves taps ignored for a moment.
+    Thread.sleep(STAGE_TAP_SUPPRESSION_MS)
+    gallery.click()
+    waitFor(By.res(Tags.VIEWER_PAGER), "The Viewer", SCREEN_TIMEOUT_MS + STAGE_TAP_WINDOW_MS)
+    return true
+}
+
+/** Opens an author header in 书法模式 and waits for its loaded 作品 grid. */
 fun MacrobenchmarkScope.openAuthorProfile(): Boolean {
-    val posts = waitFor(By.res(Tags.DISCOVER_POSTS), "The 书法模式 posts")
-    posts.setGestureMargins(device.displayWidth / 10, device.displayHeight / 5, device.displayWidth / 10, device.displayHeight / 4)
-    repeat(GALLERY_SEARCH_SCROLLS) {
-        val author = device.findObject(By.res(Tags.POST_AUTHOR))
-        if (author != null) {
-            author.click()
-            waitFor(loaded(Tags.PROFILE_GRID), "The profile's loaded 作品 grid (does the author have public works?)", CONTENT_TIMEOUT_MS)
-            return true
-        }
-        posts.scroll(Direction.DOWN, 0.6f)
-    }
-    return false
+    val author = findDiscoverPostElement(By.res(Tags.POST_AUTHOR)) ?: return false
+    author.click()
+    waitFor(loaded(Tags.PROFILE_GRID), "The profile's loaded 作品 grid (does the author have public works?)", CONTENT_TIMEOUT_MS)
+    return true
 }
 
 /**
@@ -229,8 +231,8 @@ fun MacrobenchmarkScope.openAuthorProfile(): Boolean {
  * process, which the cold start measurement then kills.
  */
 fun MacrobenchmarkScope.seedSignedInAccount() {
-    val answer = device.executeShellCommand("am broadcast --include-stopped-packages -n $SEED_RECEIVER")
-    check(SEED_SUCCESS in answer) { "The signed-in seed was not stored (is this the benchmark build?)" }
+    val result = seedReceiverResult("Signed-in seed", action = null)
+    check(result == SEED_SUCCESS) { "Signed-in seed: unexpected broadcast result $result" }
 }
 
 /**
@@ -239,11 +241,42 @@ fun MacrobenchmarkScope.seedSignedInAccount() {
  * of the credential store and stores nothing. Run it in a setup block before the app is launched.
  */
 fun MacrobenchmarkScope.requireGuestReader() {
-    val answer = device.executeShellCommand("am broadcast --include-stopped-packages -a $CHECK_GUEST_ACTION -n $SEED_RECEIVER")
-    check(CHECK_GUEST_SIGNED_IN !in answer) {
+    val result = seedReceiverResult("Guest check", CHECK_GUEST_ACTION)
+    check(result != CHECK_GUEST_SIGNED_IN) {
         "An account is signed in on the benchmark build: sign out in 设置 before the guest cold start (apps/android/PERFORMANCE.md)"
     }
-    check(CHECK_GUEST_GUEST in answer) { "The guest check got no answer (is this the benchmark build?)" }
+    check(result == CHECK_GUEST_GUEST) { "Guest check: unexpected broadcast result $result" }
+}
+
+private fun MacrobenchmarkScope.seedReceiverResult(operation: String, action: String?): Int {
+    val command = buildString {
+        append("am broadcast --include-stopped-packages -n $SEED_RECEIVER")
+        if (action != null) append(" -a $action")
+    }
+    val (output, errors) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        val flags = Configurator.getInstance().uiAutomationFlags
+        val automation = InstrumentationRegistry.getInstrumentation().getUiAutomation(flags)
+        val (stdout, stdin, stderr) = automation.executeShellCommandRwe(command)
+        ParcelFileDescriptor.AutoCloseInputStream(stdout).bufferedReader().use { reader ->
+            ParcelFileDescriptor.AutoCloseInputStream(stderr).bufferedReader().use { errorReader ->
+                stdin.close()
+                reader.readText() to errorReader.readText()
+            }
+        }
+    } else {
+        device.executeShellCommand(command) to ""
+    }
+    val permissionDenied = sequenceOf(output, errors).any {
+        it.contains("Permission Denial", ignoreCase = true) || it.contains("Permission denied", ignoreCase = true)
+    }
+    check(!permissionDenied) { "$operation: shell permission denied when calling the benchmark receiver" }
+    val code = BroadcastResultCode.find(output)?.groupValues?.get(1)?.toIntOrNull()
+    checkNotNull(code) {
+        if (errors.isBlank()) "$operation: no ordered broadcast completion"
+        else "$operation: broadcast command reported a shell error"
+    }
+    check(code != SEED_FAILURE) { "$operation: benchmark receiver could not access its test account state (result $code)" }
+    return code
 }
 
 /**

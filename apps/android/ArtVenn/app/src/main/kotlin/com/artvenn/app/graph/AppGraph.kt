@@ -596,7 +596,7 @@ class AppGraph(
         PublicSignInSources(
             api = publicApi,
             transport = { sessionTransportHandle.value },
-            build = if (BuildConfig.DEBUG) AuthBuild.DEVELOPMENT else AuthBuild.RELEASE,
+            build = if (BuildConfig.DEVELOPMENT_AUTH) AuthBuild.DEVELOPMENT else AuthBuild.RELEASE,
             io = io,
         )
     }

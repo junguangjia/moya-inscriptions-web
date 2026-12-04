@@ -50,7 +50,9 @@ class ReleaseVariantContentTest {
                 zip.putNextEntry(ZipEntry("classes.dex"))
                 zip.write("dex\nLcom/artvenn/app/qa/QaShellActivity;\u0000http://127.0.0.1:3001".toByteArray())
                 zip.putNextEntry(ZipEntry("AndroidManifest.xml"))
-                zip.write("artvenn-dev".toByteArray(Charsets.UTF_16LE))
+                zip.write((
+                    "artvenn-dev\u0000com.artvenn.app.benchmark.SignedInSeedReceiver"
+                ).toByteArray(Charsets.UTF_16LE))
                 zip.putNextEntry(ZipEntry("resources.arsc"))
                 zip.write("由于艺 QA".toByteArray(Charsets.UTF_8))
                 zip.putNextEntry(ZipEntry("assets/qa/scenarios.json"))
@@ -63,6 +65,7 @@ class ReleaseVariantContentTest {
                     "classes.dex: 127.0.0.1",
                     "classes.dex: Lcom/artvenn/app/qa/",
                     "AndroidManifest.xml: artvenn-dev",
+                    "AndroidManifest.xml: com.artvenn.app.benchmark.SignedInSeedReceiver",
                     "resources.arsc: 由于艺 QA",
                     "assets/qa/scenarios.json: QA asset",
                 ),
@@ -92,6 +95,8 @@ internal object ReleaseContentScan {
         "qa.localhost",
         "Lcom/artvenn/app/qa/",
         "com.artvenn.app.qa",
+        "Lcom/artvenn/app/benchmark/SignedInSeedReceiver;",
+        "com.artvenn.app.benchmark.SignedInSeedReceiver",
         "由于艺 QA",
         "qa_launcher_label",
         "domain-config",
