@@ -2,10 +2,12 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import type { NotificationItem } from "@moya/contracts";
 import {
+  contentCardSchema,
   discussionPageSchema,
   discussionReplyPageSchema,
   notificationItemSchema,
   notificationPageSchema,
+  workSchema,
 } from "@moya/contracts/schemas";
 
 import { prepareFormalRoutes } from "./support/prepare-formal-routes";
@@ -32,6 +34,34 @@ const actor = {
   handle: "notification-author",
   displayName: "通知作者",
 };
+const actorWithoutAvatar = {
+  id: `user-${"4".repeat(32)}`,
+  handle: "notification-no-avatar",
+  displayName: "无头像读者",
+};
+const avatarId = `user-media-${"a".repeat(32)}`;
+const actorAvatar = {
+  id: avatarId,
+  src: `/api/community/media/${avatarId}`,
+  width: 1,
+  height: 1,
+};
+const avatarPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+  "base64",
+);
+const actorWork = workSchema.parse({
+  id: `work-${"3".repeat(32)}`,
+  authorId: actor.id,
+  authorName: actor.displayName,
+  title: "通知作者的作品",
+  text: "从点赞通知进入作者主页后打开这篇作品。",
+  media: [],
+  firstPublishedAt: WHEN,
+  version: 1,
+  canEdit: false,
+  available: true,
+});
 const passage = "笔势开张而结体端严，碑阴题名尤可玩味。".repeat(5);
 type Filter = "all" | "likes" | "comments" | "mentions";
 
@@ -73,6 +103,13 @@ const INACCESSIBLE_WORK = notification(6, "like", null, {
   target: { type: "work", id: PRIVATE_WORK },
 });
 const WITHDRAWN_COMMENT = notification(7, "reply", WITHDRAWN_ID);
+const MENTIONED = notification(8, "mention", ROOT_ID);
+const COMMENT_WITHOUT_AVATAR = notification(9, "comment", ROOT_ID, {
+  actors: [actorWithoutAvatar],
+});
+const MENTION_WITHOUT_AVATAR = notification(10, "mention", ROOT_ID, {
+  actors: [actorWithoutAvatar],
+});
 
 const reply = (n: number) => ({
   id: `comment-notification-reply-${n}`,
@@ -120,7 +157,7 @@ interface Fixture {
 
 async function installFixture(
   page: Page,
-  unavailable = false,
+  { unavailable = false, avatarActivity = false } = {},
 ): Promise<Fixture> {
   const baseURL = test.info().project.use.baseURL;
   if (typeof baseURL !== "string") throw new Error("Missing E2E base URL");
@@ -129,7 +166,14 @@ async function installFixture(
   await addSessionCookie(page.context(), baseURL);
   const items = unavailable
     ? [UNAVAILABLE, DELETED_CONTENT, INACCESSIBLE_WORK, WITHDRAWN_COMMENT]
-    : [CONTENT_LIKE, ROOT_COMMENT, PAGED_REPLY];
+    : [
+        CONTENT_LIKE,
+        ROOT_COMMENT,
+        PAGED_REPLY,
+        ...(avatarActivity
+          ? [MENTIONED, COMMENT_WITHOUT_AVATAR, MENTION_WITHOUT_AVATAR]
+          : []),
+      ];
   const read = new Set<string>();
   const observations = new Map<string, string[]>();
   const requests: Fixture["requests"] = [];
@@ -193,14 +237,34 @@ async function installFixture(
       return route.fulfill({ json: { unreadConversations: 0 } });
     if (path === "/api/community/messages")
       return route.fulfill({ json: { items: [], nextCursor: null } });
+    if (path === `/api/community/authors/${viewer.id}/followers`) {
+      const pageNumber = Number(url.searchParams.get("page") ?? "1");
+      return route.fulfill({
+        json: {
+          items: [
+            pageNumber === 1
+              ? { ...actorWithoutAvatar, avatar: null }
+              : { ...actor, avatar: actorAvatar },
+          ],
+          total: 2,
+          page: pageNumber,
+          pageSize: 1,
+        },
+      });
+    }
+    if (path === actorAvatar.src)
+      return route.fulfill({ contentType: "image/png", body: avatarPng });
     const profile = path.match(/^\/api\/community\/authors\/([^/]+)$/u);
     if (profile) {
-      const person = profile[1] === viewer.id ? viewer : actor;
+      const person = [viewer, actor, actorWithoutAvatar].find(
+        ({ id }) => id === profile[1],
+      );
+      if (!person) return route.fulfill({ status: 404, json: { error: {} } });
       return route.fulfill({
         json: {
           ...person,
           bio: "合成通知导航回归资料。",
-          avatar: null,
+          avatar: person.id === actor.id ? actorAvatar : null,
           isOwner: person.id === viewer.id,
           following: false,
           privacy: {
@@ -210,7 +274,7 @@ async function installFixture(
             likes: "public",
           },
           totals: {
-            works: 0,
+            works: person.id === actor.id ? 1 : 0,
             following: 0,
             followers: 0,
             favorites: 0,
@@ -220,6 +284,25 @@ async function installFixture(
         },
       });
     }
+    if (path === `/api/community/authors/${actor.id}/works`)
+      return route.fulfill({
+        json: { items: [actorWork], total: 1, page: 1, pageSize: 12 },
+      });
+    if (path === `/api/community/works/${actorWork.id}`)
+      return route.fulfill({ json: actorWork });
+    if (path === `/api/community/content/work/${actorWork.id}/card`)
+      return route.fulfill({
+        json: contentCardSchema.parse({
+          target: { type: "work", id: actorWork.id },
+          title: actorWork.title,
+          excerpt: actorWork.text,
+          aliases: [],
+          kind: null,
+          authorId: actor.id,
+          firstPublishedAt: WHEN,
+          media: null,
+        }),
+      });
     if (/^\/api\/community\/content\/(catalog|work)\/[^/]+\/state$/u.test(path))
       return route.fulfill({
         json: {
@@ -495,12 +578,59 @@ for (const preference of ["single", "double"] as const) {
   });
 }
 
+test("a work opened from a notification actor's profile keeps both Back steps", async ({
+  page,
+}) => {
+  await installFixture(page);
+  await page.goto("/");
+  await expect(page.locator("[data-product-boot]")).toHaveCount(0);
+  const likes = await openCategory(page, "likes");
+  const openLikes = page.locator(
+    'dialog[open] [data-message-view="reactions"]',
+  );
+  const notificationRow = likes.locator(
+    `[data-notification-id="${CONTENT_LIKE.id}"]`,
+  );
+  const avatar = notificationRow.getByRole("button", {
+    name: `打开${actor.displayName}的主页`,
+    exact: true,
+  });
+  const photo = avatar.locator("img");
+  await expect(photo).toHaveAttribute("src", actorAvatar.src);
+  await expect
+    .poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0);
+  await avatar.click();
+
+  const profile = page.locator(`[data-author-profile="${actor.id}"]`);
+  const work = profile
+    .locator(`[data-content-id="${actorWork.id}"]`)
+    .getByRole("button", { name: `打开${actorWork.title}`, exact: true });
+  await expect(work).toBeVisible();
+  await expect(openLikes).toHaveCount(0);
+  await work.click();
+
+  const detail = page.locator('[data-detail-state="loaded"]');
+  await expect(detail).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`workId=${actorWork.id}`));
+  await expect(openLikes).toHaveCount(0);
+  await detail.getByRole("button", { name: "返回", exact: true }).click();
+
+  await expect(work).toBeVisible();
+  await expect(detail).toHaveCount(0);
+  await expect(openLikes).toHaveCount(0);
+  await profile.getByRole("button", { name: "返回", exact: true }).click();
+
+  await expect(notificationRow).toBeVisible();
+  await expect(profile).toHaveCount(0);
+});
+
 test("unavailable, deleted, withdrawn and inaccessible notification targets stay in their message category", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const fixture = await installFixture(page, true);
+  const fixture = await installFixture(page, { unavailable: true });
   await page.goto("/");
   await expect(page.locator("[data-product-boot]")).toHaveCount(0);
   await expect(page.locator("[data-product-shell]")).toHaveAttribute(
@@ -544,4 +674,107 @@ test("unavailable, deleted, withdrawn and inaccessible notification targets stay
   ).toBe(true);
   await closeCategory(page, "comments");
   expect(errors).toEqual([]);
+});
+
+async function openActorWorkAndReturn(page: Page) {
+  const profile = page.locator(`[data-author-profile="${actor.id}"]`);
+  const work = profile
+    .locator(`[data-content-id="${actorWork.id}"]`)
+    .getByRole("button", { name: `打开${actorWork.title}`, exact: true });
+  await expect(work).toBeVisible();
+  await work.click();
+
+  const detail = page.locator('[data-detail-state="loaded"]');
+  await expect(detail).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`workId=${actorWork.id}`));
+  await expect(page.locator("dialog[open] [data-message-live]")).toHaveCount(0);
+  await detail.getByRole("button", { name: "返回", exact: true }).click();
+
+  await expect(work).toBeVisible();
+  await expect(detail).toHaveCount(0);
+  await expect(page.locator("dialog[open] [data-message-live]")).toHaveCount(0);
+  await profile.getByRole("button", { name: "返回", exact: true }).click();
+  await expect(profile).toHaveCount(0);
+}
+
+async function expectActorPhoto(button: Locator) {
+  const image = button.locator("img");
+  await expect(image).toHaveAttribute("src", actorAvatar.src);
+  await expect
+    .poll(() => image.evaluate((photo: HTMLImageElement) => photo.naturalWidth))
+    .toBe(1);
+}
+
+test("comment, reply and mention avatars open the actor's works and return to the same activity", async ({
+  page,
+}) => {
+  await installFixture(page, { avatarActivity: true });
+  await page.goto("/");
+  await expect(page.locator("[data-product-boot]")).toHaveCount(0);
+  const comments = await openCategory(page, "comments");
+  const avatar = (item: NotificationItem, name: string) =>
+    comments
+      .locator(`[data-notification-id="${item.id}"]`)
+      .getByRole("button", { name: `打开${name}的主页`, exact: true });
+  const received = comments.getByRole("tab", {
+    name: "收到的评论",
+    exact: true,
+  });
+  const mentions = comments.getByRole("tab", { name: "提到我", exact: true });
+  const initial = avatar(
+    COMMENT_WITHOUT_AVATAR,
+    actorWithoutAvatar.displayName,
+  );
+  await expect(initial).toHaveText("无");
+  await expect(initial.locator("img")).toHaveCount(0);
+
+  for (const item of [ROOT_COMMENT, PAGED_REPLY, MENTIONED]) {
+    if (item === MENTIONED) {
+      await mentions.click();
+      const mentionInitial = avatar(
+        MENTION_WITHOUT_AVATAR,
+        actorWithoutAvatar.displayName,
+      );
+      await expect(mentionInitial).toHaveText("无");
+      await expect(mentionInitial.locator("img")).toHaveCount(0);
+    }
+    const entry = avatar(item, actor.displayName);
+    await expectActorPhoto(entry);
+    await entry.click();
+    await openActorWorkAndReturn(page);
+    await expect(entry).toBeVisible();
+    await expect(item === MENTIONED ? mentions : received).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  }
+});
+
+test("a photographed follower on page two opens their work and returns to page two", async ({
+  page,
+}) => {
+  await installFixture(page);
+  await page.goto("/");
+  await expect(page.locator("[data-product-boot]")).toHaveCount(0);
+  await trigger(page).click();
+  await page
+    .getByRole("dialog", { name: "消息", exact: true })
+    .getByRole("button", { name: /^粉丝/u })
+    .click();
+  const fans = page.getByRole("dialog", { name: "粉丝", exact: true });
+  const firstPageEntry = fans.getByRole("button", { name: /无头像读者/u });
+  await expect(firstPageEntry.getByText("无", { exact: true })).toBeVisible();
+  await expect(firstPageEntry.locator("img")).toHaveCount(0);
+  await fans.getByRole("button", { name: "下一页", exact: true }).click();
+
+  const secondPageEntry = fans.getByRole("button", { name: /通知作者/u });
+  await expectActorPhoto(secondPageEntry);
+  await secondPageEntry.click();
+  await openActorWorkAndReturn(page);
+
+  await expect(secondPageEntry).toBeVisible();
+  await expect(firstPageEntry).toHaveCount(0);
+  await expect(
+    fans.getByRole("button", { name: "上一页", exact: true }),
+  ).toBeVisible();
 });

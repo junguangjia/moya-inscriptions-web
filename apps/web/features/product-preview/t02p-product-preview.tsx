@@ -282,8 +282,13 @@ const PreviewTopicOverlay = ({
   readonly topicsState: HomeSurfaceData["topics"];
   readonly renderDiscussion?: (target: DiscussionTarget) => ReactNode;
 }) => {
-  const { browseOnly, feedLayout, platform, recoverUnavailableAuthContent } =
-    useProductShell();
+  const {
+    activeTopicId,
+    browseOnly,
+    feedLayout,
+    platform,
+    recoverUnavailableAuthContent,
+  } = useProductShell();
   // Browse-only shows no comments and no 参与话题 (pc-browse-only-v1).
   const commentsHidden = browseOnly === true;
   const author = useOptionalAuthors();
@@ -305,8 +310,8 @@ const PreviewTopicOverlay = ({
     ? `${topicId}:auth:${confirmedReader.current ?? "checking"}`
     : topicId;
   const recover = useCallback(() => {
-    recoverUnavailableAuthContent();
-  }, [recoverUnavailableAuthContent]);
+    if (activeTopicId === topicId) recoverUnavailableAuthContent();
+  }, [activeTopicId, recoverUnavailableAuthContent, topicId]);
   const preview = useDiscussionPreview();
   if (preview && previewFeed(topicId))
     return (
@@ -322,6 +327,7 @@ const PreviewTopicOverlay = ({
       <ThreadDetail
         key={readerKey}
         id={topicId}
+        covered={activeTopicId !== topicId}
         backButtonRef={backButtonRef}
         onClose={onClose}
         {...(identityReady ? { onUnavailable: recover } : {})}

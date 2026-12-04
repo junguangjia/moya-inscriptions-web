@@ -214,6 +214,7 @@ const useDescriptionOverflow = (
 export function ThreadDetail({
   id,
   backButtonRef,
+  covered = false,
   commentsHidden = false,
   onClose,
   onOpened,
@@ -222,6 +223,8 @@ export function ThreadDetail({
 }: {
   id: string;
   backButtonRef: RefObject<HTMLButtonElement | null>;
+  /** The shell is showing a profile or a work above this Thread. */
+  covered?: boolean;
   /** Browse-only: no comments, no 参与话题 entry. */
   commentsHidden?: boolean;
   onClose: () => void;
@@ -232,23 +235,35 @@ export function ThreadDetail({
   renderComments?: (workId: string) => ReactNode;
 }) {
   const author = useAuthors();
+  const viewer = author.viewer?.id ?? null;
   // The open post keeps its Thread title, so a Thread reload never replaces
   // the post page (or its comment draft) with the Thread's loading state.
-  const [post, setPost] = useState<{
-    work: UserWork;
-    threadTitle: string;
-  } | null>(null);
+  const [openedPost, setPost] = useState<
+    | { viewer: string | null; work: UserWork; threadTitle: string }
+    | "unavailable"
+    | null
+  >(null);
+  const post =
+    openedPost && openedPost !== "unavailable" && openedPost.viewer === viewer
+      ? openedPost
+      : null;
+  // Keep the child history entry, but discard the previous viewer's Work
+  // snapshot. Calling Back still reveals the Thread list for the new viewer.
+  if (openedPost && openedPost !== "unavailable" && !post)
+    setPost("unavailable");
+  const readingPost = openedPost !== null;
   const detailScroll = useRef<HTMLDivElement>(null);
   const parentScroll = useRef(0);
   const navigation = usePreviewNavigationHistory({
-    depth: post ? 1 : 0,
+    depth: readingPost ? 1 : 0,
+    letShellRestoreParent: covered,
     onBack: () => setPost(null),
   });
   useLayoutEffect(() => {
-    if (!post && detailScroll.current)
+    if (!readingPost && detailScroll.current)
       detailScroll.current.scrollTop = parentScroll.current;
     backButtonRef.current?.focus({ preventScroll: true });
-  }, [post, backButtonRef]);
+  }, [readingPost, backButtonRef]);
   const { openEditor, checking } = usePublishingEntry();
   const submission = useSubmission();
   const [revision, setRevision] = useState(0);
@@ -285,13 +300,20 @@ export function ThreadDetail({
   }, [id, onOpened]);
   // Server read marker for the signed-in reader (never a client instant).
   useEffect(() => {
-    const viewer = author.viewer?.id ?? null;
-    if (thread.state.state !== "populated" || viewer === null) return;
+    if (
+      covered ||
+      thread.state.state !== "populated" ||
+      viewer === null ||
+      author.checking ||
+      author.sessionError ||
+      authorClient.account() !== viewer
+    )
+      return;
     const key = `${viewer}:${id}:${thread.state.thread.latestActivityAt ?? ""}`;
     if (marked.current === key) return;
     marked.current = key;
     void authorClient.threads.markRead(id).catch(() => undefined);
-  }, [author.viewer?.id, id, thread.state]);
+  }, [author.checking, author.sessionError, covered, id, thread.state, viewer]);
   // A confirmed submission from this Thread's composer refreshes its posts.
   const lastConfirmed = useRef<string | null>(null);
   const submissionState = submission.state;
@@ -304,7 +326,7 @@ export function ThreadDetail({
     setRevision((value) => value + 1);
     retryThread();
   }, [submissionState, retryThread]);
-  const title = post ? "帖子" : "话题";
+  const title = readingPost ? "帖子" : "话题";
   const threadTitle =
     thread.state.state === "populated" ? thread.state.thread.title : "";
   return (
@@ -322,12 +344,12 @@ export function ThreadDetail({
           onClick={() => {
             if (!navigation.requestBack()) onClose();
           }}
-          aria-label={post ? "返回话题" : "返回讨论"}
+          aria-label={readingPost ? "返回话题" : "返回讨论"}
         >
           <Icon name="back" aria-hidden="true" />
         </button>
         <h1>{title}</h1>
-        {commentsHidden ? (
+        {commentsHidden || (readingPost && !post) ? (
           <span />
         ) : (
           <ReportMenu
@@ -352,6 +374,10 @@ export function ThreadDetail({
                 ),
               })}
         />
+      ) : readingPost ? (
+        <p role="status" className={styles.notice}>
+          账号已变更，请返回话题后重新打开帖子。
+        </p>
       ) : (
         <div
           className={styles.detailScroll}
@@ -436,7 +462,7 @@ export function ThreadDetail({
                         recordOwnWorkAudience(work);
                         parentScroll.current =
                           detailScroll.current?.scrollTop ?? 0;
-                        setPost({ work, threadTitle });
+                        setPost({ viewer, work, threadTitle });
                       }}
                     />
                   ))}
