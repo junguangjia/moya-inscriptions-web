@@ -57,15 +57,26 @@ class QaLauncherActivity : ComponentActivity() {
         ArtVennWindowAppearance.apply(window, first.theme.appearance)
         setContent {
             PreferenceTheme(store.preferences, first) {
-                QaScenarioChooser(onOpen = { catalog, search -> startActivity(QaShellActivity.intent(this, catalog, search)) })
+                QaScenarioChooser(
+                    onOpen = { catalog, search -> startActivity(QaShellActivity.intent(this, catalog, search)) },
+                    onSignIn = { entry ->
+                        startActivity(QaShellActivity.intent(this, QaCatalogScenario.entries.first(), QaSearchScenarioName.DEFAULT, entry))
+                    },
+                )
             }
         }
     }
 }
 
-/** The Search scenario choice and the Catalog scenario rows that open the harness. */
+/**
+ * The Search scenario choice and the Catalog scenario rows that open the harness, then the
+ * sign-in entries (A2b slice 4), which open the harness with the sign-in layer on top.
+ */
 @Composable
-internal fun QaScenarioChooser(onOpen: (QaCatalogScenario, QaSearchScenarioName) -> Unit) {
+internal fun QaScenarioChooser(
+    onSignIn: (QaSignInEntry) -> Unit = {},
+    onOpen: (QaCatalogScenario, QaSearchScenarioName) -> Unit,
+) {
     var search by rememberSaveable { mutableStateOf(QaSearchScenarioName.DEFAULT) }
     val spacing = ArtVennDesign.spacing
     Column(
@@ -89,6 +100,12 @@ internal fun QaScenarioChooser(onOpen: (QaCatalogScenario, QaSearchScenarioName)
         QaCatalogScenario.entries.forEach { option ->
             Row(stringResource(option.label), selected = false) {
                 Modifier.clickable(role = Role.Button) { onOpen(option, search) }
+            }
+        }
+        Heading(stringResource(R.string.qa_sign_in_section), "section-title", Modifier.padding(top = spacing.getValue(6)))
+        QaSignInEntry.entries.forEach { entry ->
+            Row(stringResource(entry.label), selected = false) {
+                Modifier.clickable(role = Role.Button) { onSignIn(entry) }
             }
         }
     }

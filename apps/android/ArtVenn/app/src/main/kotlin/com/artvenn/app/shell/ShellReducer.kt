@@ -53,6 +53,12 @@ sealed interface ShellAction {
     /** A layer's own close control: the top layer only. */
     data class CloseLayer(val identity: String) : ShellAction
 
+    /**
+     * The sign-in layer (B01) over the screen that offers it: a bare destination, Settings, a
+     * Detail or a profile. Add mode ([addAccount], B12) opens only over Settings (切换账号).
+     */
+    data class OpenSignIn(val addAccount: Boolean = false) : ShellAction
+
     /** System or predictive back. */
     data object Back : ShellAction
 
@@ -81,6 +87,8 @@ sealed interface ShellAction {
  * - A people list opens only on the profile on top whose counts offered it; opening another
  *   profile or a Detail from there closes the list first (the Web's dialog consumes its entry
  *   before navigating), so Back from that layer returns to the bare profile.
+ * - The sign-in layer opens over a bare destination, Settings, a Detail or a profile (add mode only
+ *   over Settings), never over Search, a Viewer or itself; Back and success pop it.
  * - Back closes a Settings child view or a profile's people list, then the top layer, then returns
  *   to 首页 from another destination; on bare 首页 it is not handled and the app leaves.
  */
@@ -108,6 +116,7 @@ object ShellReducer {
         is ShellAction.ChangeViewerMedia -> changeViewerMedia(state, action.mediaId)
         is ShellAction.CloseLayer ->
             if (state.topLayer?.identity == action.identity) state.pop() else state
+        is ShellAction.OpenSignIn -> openSignIn(state, action.addAccount)
         ShellAction.Back -> back(state)
         is ShellAction.ApplyLink -> applyLink(state, action.link)
     }
@@ -156,6 +165,15 @@ object ShellReducer {
             is ShellLayer.Profile -> state.withoutPeople().pushOrReturn(ShellLayer.Profile(authorId))
             else -> state
         }
+    }
+
+    private fun openSignIn(state: ShellState, addAccount: Boolean): ShellState {
+        val allowed = when (state.topLayer) {
+            is ShellLayer.Settings -> true
+            null, is ShellLayer.Detail, is ShellLayer.WorkDetail, is ShellLayer.Profile -> !addAccount
+            else -> false
+        }
+        return if (allowed) state.push(ShellLayer.SignIn(addAccount)) else state
     }
 
     private fun openProfilePeople(state: ShellState, authorId: String, people: ProfilePeople): ShellState {

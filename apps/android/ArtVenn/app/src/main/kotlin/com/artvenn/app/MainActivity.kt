@@ -23,6 +23,7 @@ import com.artvenn.app.catalog.LocalListSources
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.LocalPostReads
 import com.artvenn.app.data.LocalProfileSources
+import com.artvenn.app.data.LocalSignInSources
 import com.artvenn.app.data.LocalUserPageSources
 import com.artvenn.app.data.LocalWorkDetailSources
 import com.artvenn.app.detail.LocalDetailSources
@@ -137,6 +138,7 @@ class MainActivity : ComponentActivity() {
                     LocalSettingsSources provides graph.settingsSourcesHandle,
                     LocalUserPageSources provides graph.userPageSourcesHandle,
                     LocalContentActions provides graph.contentActionsHandle,
+                    LocalSignInSources provides graph.signInSourcesHandle,
                 ) {
                     // The product, or the product access notice in its place after a refused read (N16).
                     ProductAccessRoute(graph.productAccessGate) { ShellRoute(shell) }

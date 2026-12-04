@@ -379,6 +379,168 @@
     <string name="access_unavailable_title">暂时无法访问</string>
     <string name="access_unavailable_text">服务暂时不可用，请稍后再试。</string>
 
+    <!-- Sign-in layer frame (A2b B01 to B08). apps/web/features/auth/auth-flow.tsx: the back
+         icon's label 返回原页面, the navigation label 认证导航, the step titles, the sign-in
+         subtitles, the channel group labels and pills, the password-only hint and the capability
+         notices (正在获取登录方式…, 暂时无法获取登录方式。 with the shared 重试, the unavailable
+         lines and 注册说明暂时不可用…). The wordmark is the shared access_wordmark. -->
+    <string name="signin_back">返回原页面</string>
+    <string name="signin_navigation">认证导航</string>
+    <string name="signin_title_profile">完善资料</string>
+    <string name="signin_title_new_password">设置新密码</string>
+    <string name="signin_title_set_password">设置密码</string>
+    <string name="signin_title_code">填写验证码</string>
+    <string name="signin_title_avatar">设置头像</string>
+    <string name="signin_title_reset_complete">密码已重置</string>
+    <string name="signin_title_find_password">找回密码</string>
+    <string name="signin_title_register">注册</string>
+    <string name="signin_title_add_account">添加账号</string>
+    <string name="signin_title_sign_in">登录</string>
+    <string name="signin_subtitle_add_account">登录后切换到这个账户，当前账户仍可在“切换账号”中切回。</string>
+    <string name="signin_subtitle_registration_closed">内测阶段暂不开放注册，已有账户可直接登录。</string>
+    <string name="signin_subtitle_invitation_only">内测阶段可凭邀请码注册，已有账户可直接登录。</string>
+    <string name="signin_subtitle_default">已有账户可直接登录。</string>
+    <string name="signin_channels_register">注册方式</string>
+    <string name="signin_channels_sign_in">登录方式</string>
+    <string name="signin_channel_email">邮箱</string>
+    <string name="signin_channel_phone">手机</string>
+    <string name="signin_password_only_hint">验证码登录、注册、找回密码和联系方式绑定暂不可用。请使用已开通的账号和密码登录。</string>
+    <string name="signin_capabilities_loading">正在获取登录方式…</string>
+    <string name="signin_capabilities_error">暂时无法获取登录方式。</string>
+    <string name="signin_email_unavailable">邮箱登录当前不可用。</string>
+    <string name="signin_phone_unavailable">手机登录当前不可用。</string>
+    <string name="signin_choose_other">请选择另一种方式。</string>
+    <string name="signin_try_later">请稍后再试。</string>
+    <string name="signin_registration_unavailable">注册说明暂时不可用，暂时无法创建账户。</string>
+
+    <!-- Sign-in fields and actions. apps/web/features/auth/auth-flow.tsx: the identifier labels and
+         placeholders, +86 and its hint, 邀请码, 密码, the code step (已发送至, 修改账号, 验证码,
+         6 位验证码, 重新发送, the resend countdown), the password step, 昵称, the agreement row,
+         the primary labels with their pending forms and countdown, the recovery actions, the
+         secondary row, 返回并重新验证, the footer (the appeal link waits for A3, ruling 20) and
+         返回登录. -->
+    <string name="signin_label_handle">账号</string>
+    <string name="signin_label_email_or_handle">邮箱或账号</string>
+    <string name="signin_label_email">邮箱地址</string>
+    <string name="signin_label_phone">手机号</string>
+    <string name="signin_placeholder_phone">11 位手机号</string>
+    <string name="signin_dial_code">+86</string>
+    <string name="signin_phone_hint">仅支持中国大陆手机号（+86）。</string>
+    <string name="signin_label_invitation">邀请码</string>
+    <string name="signin_placeholder_invitation">输入邀请码</string>
+    <string name="signin_label_password">密码</string>
+    <string name="signin_sent_to">已发送至 %1$s</string>
+    <string name="signin_change_account">修改账号</string>
+    <string name="signin_label_code">验证码</string>
+    <string name="signin_placeholder_code">6 位验证码</string>
+    <string name="signin_resend">重新发送</string>
+    <string name="signin_resend_countdown">%1$d 秒后可重发</string>
+    <string name="signin_label_new_password">新密码</string>
+    <string name="signin_label_confirm_password">确认密码</string>
+    <string name="signin_label_confirm_new_password">确认新密码</string>
+    <string name="signin_password_hint">6–20 个字符，包含大写字母和数字。</string>
+    <string name="signin_label_nickname">昵称</string>
+    <string name="signin_agree">我已阅读并同意</string>
+    <string name="signin_agreement">注册说明</string>
+    <string name="signin_pending_send">正在发送…</string>
+    <string name="signin_pending_verify">正在验证…</string>
+    <string name="signin_pending_confirm">正在创建…</string>
+    <string name="signin_pending_password_login">正在登录…</string>
+    <string name="signin_pending_reset">正在重置…</string>
+    <string name="signin_submit_sign_in">登录</string>
+    <string name="signin_submit_countdown">%1$d 秒后可重新获取</string>
+    <string name="signin_submit_send">发送验证码</string>
+    <string name="signin_submit_reset">重置密码</string>
+    <string name="signin_submit_next">下一步</string>
+    <string name="signin_submit_create">创建账户</string>
+    <string name="signin_submit_confirm_code">确认验证码</string>
+    <string name="signin_recover_login">去登录</string>
+    <string name="signin_recover_restart">重新验证</string>
+    <string name="signin_method_code">验证码登录</string>
+    <string name="signin_method_password">密码登录</string>
+    <string name="signin_forgot_password">忘记密码</string>
+    <string name="signin_back_to_verify">返回并重新验证</string>
+    <string name="signin_footer_has_account">已有账户？</string>
+    <string name="signin_footer_no_account">还没有账户？</string>
+    <string name="signin_footer_register">去注册</string>
+    <string name="signin_back_to_sign_in">返回登录</string>
+
+    <!-- 斋号. apps/web/features/authors/studio-name-field.tsx (斋号 and 选填, 名称 and 如：听雨,
+         称谓 and its choices, 自定义称谓 and its placeholder, the hint and 显示为). -->
+    <string name="studio_legend">斋号</string>
+    <string name="studio_optional">选填</string>
+    <string name="studio_name">名称</string>
+    <string name="studio_name_placeholder">如：听雨</string>
+    <string name="studio_suffix">称谓</string>
+    <string name="studio_suffix_other">其他</string>
+    <string name="studio_custom_suffix">自定义称谓</string>
+    <string name="studio_custom_placeholder">最多 2 字，如：书屋</string>
+    <string name="studio_hint">名称最多 5 字，称谓最多 2 字；留空即可。</string>
+    <string name="studio_preview">显示为</string>
+
+    <!-- 注册说明 view (ruling 26). apps/web/features/auth/auth-flow.tsx: the navigation label 注册说明,
+         返回填写, the Development draft title and its three paragraphs (the line break after
+         由于艺 renders as a space), and 版本：{version} for approved material. -->
+    <string name="agreement_back">返回填写</string>
+    <string name="agreement_development_title">开发环境注册说明</string>
+    <string name="agreement_development_1">这是开发环境草稿，不是已批准的用户协议或隐私政策。</string>
+    <string name="agreement_development_2">注册只创建由于艺 的公开账户，用来登录、绑定邮箱或手机号，以及继续使用现有的作品与评论功能。验证邮箱或手机号不是身份证实名，也不是人脸核验。</string>
+    <string name="agreement_development_3">正式上线前需要替换为已批准的法律文本。这里没有客服渠道。账号可以在“设置 → 账号与安全 → 注销账号”中自行注销；注销立即生效，不能恢复。</string>
+    <string name="agreement_version">版本：%1$s</string>
+
+    <!-- Registration avatar step (B06). apps/web/features/auth/registration-avatar.tsx (默认头像,
+         the 艺 fallback initial and 跳过). The picker, 选择照片 and 完成 arrive with the avatar
+         editor (slice 9). -->
+    <string name="registration_avatar_default">默认头像</string>
+    <string name="registration_avatar_fallback">艺</string>
+    <string name="registration_avatar_skip">跳过</string>
+
+    <!-- Sign-in messages. apps/web/features/auth/auth-flow.tsx: the reason table (reasons), the
+         generic 暂时无法完成…, 验证结果暂时无法确认…, the 连接中断… lines of each operation, the
+         challenge and verify outcomes, 账户创建结果暂时无法确认…, and the client checks. The add-mode
+         limit lines are the Web relay's refusals, shown natively before the request (ruling 6). -->
+    <string name="signin_error_channel_unavailable">这个登录方式暂时不可用，请选择其他方式。</string>
+    <string name="signin_error_invalid_identifier">请检查邮箱或手机号格式。</string>
+    <string name="signin_error_invalid_display_name">昵称需要 1 到 40 个字符。</string>
+    <string name="signin_error_invalid_password">密码需要 6–20 个字符，包含大写字母和数字。</string>
+    <string name="signin_error_invalid_studio_name">斋号名称最多 5 字，称谓需要 1 到 2 字。</string>
+    <string name="signin_error_invalid_credentials">账号或密码不正确，请重试或找回密码。</string>
+    <string name="signin_error_agreement_required">请先阅读并勾选注册说明。</string>
+    <string name="signin_error_rate_limited">操作过于频繁，请稍后重试。</string>
+    <string name="signin_error_code_exhausted">验证尝试次数已用完，请稍后重新获取验证码。</string>
+    <string name="signin_error_code_invalid">验证码不正确，请检查后重新输入。</string>
+    <string name="signin_error_code_expired">验证码已过期，请重新获取。</string>
+    <string name="signin_error_code_superseded">这次验证码已被替代，请重新获取验证码。</string>
+    <string name="signin_error_proof_rejected">这次验证已失效，请重新验证。</string>
+    <string name="signin_error_account_suspended">这个账户已停用。</string>
+    <string name="signin_error_unauthenticated">登录状态已失效，请重新验证。</string>
+    <string name="signin_error_delivery_failed">验证码没有发出，请稍后重新获取。</string>
+    <string name="signin_error_delivery_unknown">发送结果暂时无法确认，请稍后重新获取验证码。</string>
+    <string name="signin_error_provenance_rejected">这次验证无法继续，请重新验证。</string>
+    <string name="signin_error_not_configured">登录服务暂时不可用，请稍后重试。</string>
+    <string name="signin_error_invitation_required">请输入邀请码后注册。</string>
+    <string name="signin_error_invitation_invalid">邀请码无效、已过期或名额已用完，请联系邀请人。</string>
+    <string name="signin_error_account_limit">这台设备最多同时登录 3 个账户。请先在“切换账号”中移除一个账户，再添加。</string>
+    <string name="signin_error_account_state_unavailable">暂时无法确认这台设备上已登录的账户，请稍后重试。</string>
+    <string name="signin_error_generic">暂时无法完成，请稍后重试。</string>
+    <string name="signin_error_verify_result_unknown">验证结果暂时无法确认，请稍后再点确认。</string>
+    <string name="signin_error_thrown_send">连接中断，尚未确认验证码是否发出。请检查网络后重试。</string>
+    <string name="signin_error_thrown_verify">连接中断，尚未确认验证结果。请检查网络后重试。</string>
+    <string name="signin_error_thrown_confirm">连接中断，尚未确认账户是否创建。请检查网络后重试。</string>
+    <string name="signin_error_thrown_password_login">连接中断，尚未确认登录结果。请检查网络后重试。</string>
+    <string name="signin_error_thrown_reset">连接中断，尚未确认密码是否重置。请检查网络后重试。</string>
+    <string name="signin_error_send_cannot_continue">这次发送无法继续验证，请重新获取验证码。</string>
+    <string name="signin_error_verify_cannot_continue">这次验证无法继续，请重新验证。</string>
+    <string name="signin_error_already_registered">这个账号已经注册，请前往登录并重新验证。</string>
+    <string name="signin_error_registration_unconfirmed">账户创建结果暂时无法确认，请重新验证。</string>
+    <string name="signin_error_enter_valid_handle">请输入有效的账号。</string>
+    <string name="signin_error_enter_valid_email_or_handle">请输入有效的邮箱或账号。</string>
+    <string name="signin_error_enter_valid_email">请输入有效的邮箱地址。</string>
+    <string name="signin_error_enter_valid_phone">请输入 11 位中国大陆手机号。</string>
+    <string name="signin_error_enter_valid_invitation">请输入有效的邀请码。</string>
+    <string name="signin_error_enter_password">请输入密码。</string>
+    <string name="signin_error_password_mismatch">两次输入的密码不一致。</string>
+
     <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
     <string name="interim_title">尚未开放</string>
     <string name="interim_text">这部分内容将在后续版本中提供。</string>

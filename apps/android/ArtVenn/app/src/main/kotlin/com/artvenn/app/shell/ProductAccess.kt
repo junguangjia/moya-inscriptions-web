@@ -224,9 +224,9 @@ internal fun ProductAccessNotice(state: ProductAccessState, onRetry: () -> Unit,
     }
 }
 
-/** The logo (aria-hidden on the Web): decoration only. */
+/** The logo (aria-hidden on the Web): decoration only. Shared with the sign-in layer's brand row. */
 @Composable
-private fun BrandMark() {
+internal fun BrandMark() {
     Box(Modifier.size(MarkSize, MarkHeight).clipToBounds()) {
         Image(
             painter = painterResource(R.drawable.ic_launcher_foreground),
@@ -245,7 +245,7 @@ private fun BrandMark() {
  * so the recess shadow is left out).
  */
 @Composable
-private fun Wordmark() {
+internal fun Wordmark() {
     val colors = ArtVennDesign.colors
     val style = ArtVennDesign.type("body", editorial = true)
     val em = style.fontSize.value

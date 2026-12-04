@@ -29,10 +29,20 @@ not have, or uses in a different place, for Owner review at acceptance.
 | 上一张图像 / 下一张图像      | Viewer TalkBack custom actions                 | `catalog-viewer.tsx` edge buttons (desktop-only on the Web).                                                  |
 | 暂无{category}书帖           | 书帖 墨迹 and 拓本 empty title in the QA harness | `calligraphy-category-screen.tsx` category message.                                                           |
 
+## A2b: Web strings used in a new place (sign-in layer, slice 4)
+
+| String | Location | Web source and reason |
+| ------ | -------- | --------------------- |
+| 这台设备最多同时登录 3 个账户。请先在“切换账号”中移除一个账户，再添加。 | `signin_error_account_limit`: the sign-in layer in add mode | `auth-flow.tsx` (the Web relay's `AUTH_ACCOUNT_LIMIT`). Natively the limit is checked on the device before the add-mode password sign-in, registration and sign-in/register challenge, and after a verify that would grant a fourth session (ruling 6). |
+| 暂时无法确认这台设备上已登录的账户，请稍后重试。 | `signin_error_account_state_unavailable`: the sign-in layer in add mode, and any sign-in whose granted session could not be stored | `auth-flow.tsx` (the relay's `AUTH_ACCOUNT_STATE_UNAVAILABLE`). Natively also shown when the encrypted store cannot be written: the grant is signed out again and nothing is stored (ruling 1). |
+
+The appeal link 账号受限？提出申诉 of the sign-in footer is absent until A3 (ruling 20).
+
 ## Development QA harness labels (debug build only)
 
 The scenario switcher uses the Web harness's English labels
 (`apps/web/features/qa/t02p-qa-harness.tsx`): QA Catalog scenario, QA Search
 scenario, Visual, Small populated, Empty, Unavailable, Unexpected error, Search
-default, Search open, Search typing, Search empty. The release variant contains
-none of them.
+default, Search open, Search typing, Search empty. A2b slice 4 adds Android-only
+labels for the sign-in layer's QA entry: QA Sign-in, Sign in, Add account (the Web
+harness has no sign-in scenario). The release variant contains none of them.

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and earlier (allowBackup is false as well): nothing is backed up. -->
+<!-- Android 11 and earlier (allowBackup is false as well): nothing is backed up, the credential
+     store included (A2b ruling 1, criterion 4: noBackupFilesDir/credentials/accounts.json, which
+     the platform never backs up either). -->
 <full-backup-content>
     <exclude domain="root" path="." />
     <exclude domain="file" path="." />

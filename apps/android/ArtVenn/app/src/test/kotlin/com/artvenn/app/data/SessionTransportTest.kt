@@ -1,0 +1,215 @@
+package com.artvenn.app.data
+
+import com.artvenn.model.ContentRelationUpdate
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
+import com.artvenn.model.RequestIdentity
+import com.artvenn.reading.account.AccountProfile
+import com.artvenn.reading.account.AuthBuild
+import com.artvenn.reading.account.AuthChannel
+import com.artvenn.reading.account.IdentityStatus
+import com.artvenn.reading.account.PasswordIdentifier
+import com.artvenn.reading.account.SessionCredential
+import com.artvenn.reading.account.SessionGrant
+import com.artvenn.reading.account.SignInCompletion
+import com.artvenn.reading.account.SignInKind
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+
+/**
+ * The session transport (A2b rulings 2, 3 and 8; B09, B10, criterion 4): which credential goes on
+ * which call, the 401 re-check that makes a refused account a guest, writes refused without a
+ * confirmed account, and the sign-in calls carrying no credential.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SessionTransportTest {
+    private val backend = ScriptedBackend()
+    private val graph = sessionGraph(backend)
+    private val transport get() = graph.sessionTransportHandle.value
+    private val reader = AccountProfile(READER_ID, "reader", "读者甲")
+    private val bearer = "Bearer $SYNTHETIC_SESSION_VALUE"
+    private val like = ContentRelationUpdate(
+        RequestIdentity.next(),
+        ContentTarget(ContentTargetType.WORK, "work-" + "b".repeat(32)),
+        enabled = true,
+    )
+
+    private fun signIn() = runBlocking {
+        val grant = SessionGrant(SessionCredential(SYNTHETIC_SESSION_VALUE, "2026-12-10T00:00:00.000Z"), reader)
+        assertEquals(SignInCompletion.SignedIn(reader, null), transport.completeSignIn(grant, SignInKind.ORDINARY, emptySet()))
+    }
+
+    @Test
+    fun aGuestReadsAndIsRefusedWritesWithoutAnyRequest() = runBlocking {
+        backend.answer(ACCESS, 200, ACCESS_JSON)
+        transport.read { api, credential -> api.productAccess(credential) }
+        assertNull(backend.calls(ACCESS).single().authorization)
+        assertEquals(SessionRefusal.SIGN_IN_REQUIRED, refusal { transport.write { api, credential, account -> api.setContentLike(like, credential, account) } })
+        assertTrue(backend.calls(LIKE).isEmpty())
+    }
+
+    @Test
+    fun aSignInIsAnnouncedAndWritesWaitForTheIdentityCheck() = runBlocking {
+        val change = async(start = CoroutineStart.UNDISPATCHED) { transport.changes.first() }
+        signIn()
+        assertEquals(SessionChange.SignedIn(reader, null, SignInKind.ORDINARY), change.await())
+        assertEquals(IdentityStatus.CHECKING, transport.identity.value.status)
+        // Ruling 8: with no confirmed account the write is refused locally.
+        assertEquals(SessionRefusal.ACCOUNT_UNCONFIRMED, refusal { transport.write { api, credential, account -> api.setContentLike(like, credential, account) } })
+        assertTrue(backend.calls(LIKE).isEmpty())
+
+        backend.answer(ME, 200, READER_JSON)
+        val transition = transport.checkIdentity().await()!!
+        assertTrue(transition.confirmed)
+        assertEquals(IdentityStatus.CONFIRMED, transport.identity.value.status)
+        val check = backend.calls(ME).single()
+        assertEquals(bearer, check.authorization)
+        assertNull(check.assertion)
+
+        backend.answer(LIKE, 200, """{"saved":true}""")
+        transport.write { api, credential, account -> api.setContentLike(like, credential, account) }
+        val write = backend.calls(LIKE).single()
+        assertEquals(bearer, write.authorization)
+        assertEquals(READER_ID, write.assertion)
+    }
+
+    @Test
+    fun aReadRefusedTwiceMakesTheAppAGuestAndIsRepeatedWithoutTheCredential() = runBlocking {
+        signIn()
+        backend.answer(ACCESS, 401)
+        backend.answer(ACCESS, 200, ACCESS_JSON)
+        backend.answer(ME, 401, """{"error":{"code":"UNAUTHENTICATED","message":"AUTH_UNAUTHENTICATED","requestId":"r"}}""")
+        backend.answer(SIGN_OUT, 204, "")
+        transport.read { api, credential -> api.productAccess(credential) }
+        val reads = backend.calls(ACCESS)
+        assertEquals(2, reads.size)
+        assertEquals(bearer, reads[0].authorization)
+        assertNull(reads[1].authorization)
+        assertEquals(IdentityStatus.GUEST, transport.identity.value.status)
+        assertNull(transport.identity.value.accountId)
+        // Ruling 3: the refused credential is signed out with its own assertion, then deleted.
+        val signOut = backend.calls(SIGN_OUT).single()
+        assertEquals(bearer, signOut.authorization)
+        assertEquals(READER_ID, signOut.assertion)
+        assertNull(signOut.body?.takeIf { it.isNotEmpty() })
+        val snapshot = graph.credentialStore.snapshot()
+        assertNull(snapshot.current)
+        assertTrue(snapshot.records.isEmpty())
+    }
+
+    @Test
+    fun aReadRefusedOnlyOnceKeepsTheAccountAndFails() = runBlocking {
+        signIn()
+        backend.answer(ACCESS, 401)
+        backend.answer(ME, 200, READER_JSON)
+        try {
+            transport.read { api, credential -> api.productAccess(credential) }
+            fail("expected the refusal")
+        } catch (failure: com.artvenn.network.PublicApiFailure) {
+            assertEquals(401, failure.status)
+        }
+        assertEquals(1, backend.calls(ACCESS).size)
+        assertEquals(IdentityStatus.CONFIRMED, transport.identity.value.status)
+    }
+
+    @Test
+    fun aWriteRefusedTwiceAsksForSignIn() = runBlocking {
+        signIn()
+        backend.answer(ME, 200, READER_JSON)
+        backend.answer(ME, 401)
+        transport.checkIdentity().await()
+        backend.answer(LIKE, 401)
+        backend.answer(SIGN_OUT, 204, "")
+        assertEquals(SessionRefusal.SIGN_IN_REQUIRED, refusal { transport.write { api, credential, account -> api.setContentLike(like, credential, account) } })
+        // No write is repeated.
+        assertEquals(1, backend.calls(LIKE).size)
+        assertEquals(IdentityStatus.GUEST, transport.identity.value.status)
+    }
+
+    @Test
+    fun anUnansweredCheckSignsNobodyOutAndRefusesWrites() = runBlocking {
+        signIn()
+        backend.answer(ME, 503)
+        transport.checkIdentity().await()
+        assertEquals(IdentityStatus.UNAVAILABLE, transport.identity.value.status)
+        assertEquals(READER_ID, transport.identity.value.accountId)
+        assertEquals(reader, transport.identity.value.profile)
+        assertEquals(SessionRefusal.ACCOUNT_UNCONFIRMED, refusal { transport.write { api, credential, account -> api.setContentLike(like, credential, account) } })
+        assertTrue(backend.calls(SIGN_OUT).isEmpty())
+    }
+
+    @Test
+    fun theSignInCallsCarryNoCredentialAndNothingIsLogged() = runBlocking {
+        signIn()
+        backend.answer(PASSWORD_LOGIN, 200, SESSION_JSON)
+        backend.answer(
+            VERIFY,
+            200,
+            """{"outcome":"signed_in","session":{"token":"$SYNTHETIC_OTHER_VALUE","expiresAt":"2026-12-10T00:00:00.000Z","profile":$READER_JSON}}""",
+        )
+        val sources = PublicSignInSources(graph.publicApi, { transport }, AuthBuild.DEVELOPMENT, Dispatchers.IO)
+        val login = sources.passwordSignIn(PasswordIdentifier.EMAIL, "reader@example.test", SYNTHETIC_PASS, RequestIdentity.next())
+        val grant = (login as AuthResult.Done).value
+        assertEquals(reader, grant.profile)
+        val verified = sources.verify("challenge-" + "0".repeat(32), "123456", SYNTHETIC_SESSION_VALUE, RequestIdentity.next())
+        assertEquals("signed_in", (verified as AuthResult.Done).value.answer.outcome)
+        assertNull(backend.calls(PASSWORD_LOGIN).single().authorization)
+        assertNull(backend.calls(VERIFY).single().authorization)
+        // A granted session replacing the held one: the old credential is signed out first.
+        backend.answer(SIGN_OUT, 204, "")
+        assertTrue(sources.completeSignIn(grant, SignInKind.ORDINARY, emptySet()) is SignInCompletion.SignedIn)
+        // Criterion 4: no credential, password or proof in any URL or log line.
+        backend.seen.forEach { call ->
+            assertFalse(call.url, call.url.contains(SYNTHETIC_SESSION_VALUE) || call.url.contains(SYNTHETIC_OTHER_VALUE))
+        }
+        ShadowLog.getLogs().forEach { line ->
+            val text = "${line.tag} ${line.msg} ${line.throwable}"
+            assertFalse(text.contains(SYNTHETIC_SESSION_VALUE) || text.contains(SYNTHETIC_OTHER_VALUE) || text.contains(SYNTHETIC_PASS))
+        }
+    }
+
+    @Test
+    fun capabilitiesMapOntoTheSignInRules() = runBlocking {
+        backend.answer(
+            CAPABILITIES,
+            200,
+            """{"profile":"full-local","password":{"available":true,"identifiers":["email","handle","future"],"reason":null},""" +
+                """"email":{"available":true,"reason":null},"phone":{"available":false,"reason":"off"},"developmentOnly":true,""" +
+                """"registration":{"available":true,"agreement":{"version":"v1","title":"说明","body":"正文"},"reason":null,"invitationRequired":true}}""",
+        )
+        val sources = PublicSignInSources(graph.publicApi, { transport }, AuthBuild.DEVELOPMENT, Dispatchers.IO)
+        val capabilities = sources.capabilities()!!
+        assertEquals(setOf(PasswordIdentifier.EMAIL, PasswordIdentifier.HANDLE), capabilities.password!!.identifiers)
+        assertTrue(capabilities.available(AuthChannel.EMAIL))
+        assertFalse(capabilities.available(AuthChannel.PHONE))
+        assertTrue(capabilities.registration!!.invitationRequired)
+        assertEquals("v1", capabilities.registration!!.agreement!!.version)
+        backend.answer(CAPABILITIES, 503)
+        val other = ScriptedBackend().apply { answer(CAPABILITIES, 200, "{\"profile\":") }
+        assertNull(PublicSignInSources(sessionGraph(other).publicApi, { transport }, AuthBuild.DEVELOPMENT, Dispatchers.IO).capabilities())
+    }
+
+    private suspend fun refusal(block: suspend () -> Unit): SessionRefusal {
+        try {
+            block()
+        } catch (required: SessionRequired) {
+            return required.refusal
+        }
+        fail("expected a session refusal")
+        error("unreachable")
+    }
+}

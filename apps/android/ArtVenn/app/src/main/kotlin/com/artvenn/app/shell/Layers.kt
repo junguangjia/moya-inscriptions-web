@@ -34,6 +34,7 @@ import com.artvenn.app.detail.workDetailViewerResolution
 import com.artvenn.app.discover.feedViewerResolution
 import com.artvenn.app.search.SearchLayer
 import com.artvenn.app.settings.SettingsLayer
+import com.artvenn.app.signin.SignInLayer
 import com.artvenn.app.viewer.ViewerLayer
 import com.artvenn.app.viewer.ViewerResolution
 import com.artvenn.designsystem.ArtVennDesign
@@ -69,6 +70,7 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
                             is ShellLayer.WorkDetail -> WorkDetailLayer(layer, workViewerMediaId(layers, index, layer), onAction)
                             is ShellLayer.Profile -> ProfileLayer(layer, top, onAction)
                             is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer.owner, shellOwner, stores), onAction)
+                            is ShellLayer.SignIn -> SignInLayer(layer, onAction)
                         }
                     }
                 }
@@ -148,6 +150,8 @@ private fun LayerSurface(layer: ShellLayer, top: Boolean, content: @Composable (
         is ShellLayer.Detail, is ShellLayer.WorkDetail -> stringResource(R.string.detail_dialog_label)
         is ShellLayer.Profile -> stringResource(R.string.profile_dialog_label)
         is ShellLayer.Viewer -> stringResource(R.string.viewer_label)
+        is ShellLayer.SignIn ->
+            stringResource(if (layer.addAccount) R.string.signin_title_add_account else R.string.signin_title_sign_in)
     }
     val exposure = if (top) {
         Modifier.semantics {

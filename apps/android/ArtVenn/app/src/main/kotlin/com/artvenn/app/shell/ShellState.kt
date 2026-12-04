@@ -118,6 +118,17 @@ sealed interface ShellLayer {
         // One layer per Viewer: paging between images keeps the identity.
         override val identity: String get() = "viewer:${owner.identity}"
     }
+
+    /**
+     * The sign-in layer (A2b B01): full screen, popped back to its opener on success or 返回原页面.
+     * Only the add-mode flag is saved; its steps, inputs and proofs live in its ViewModel, so after
+     * process death it reopens at its first step with nothing kept (ruling 9, B34).
+     */
+    @Serializable
+    @SerialName("sign-in")
+    data class SignIn(val addAccount: Boolean = false) : ShellLayer {
+        override val identity: String get() = "sign-in"
+    }
 }
 
 /**

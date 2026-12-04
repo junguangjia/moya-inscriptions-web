@@ -8,6 +8,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import coil3.decode.Decoder
 import com.artvenn.app.data.CommunitySources
+import com.artvenn.app.data.CredentialFiles
+import com.artvenn.app.data.FileCredentialPersistence
+import com.artvenn.app.data.KeystoreCredentialCipher
+import com.artvenn.app.data.PublicSessionGateway
+import com.artvenn.app.data.PublicSignInSources
+import com.artvenn.app.data.SessionTransport
+import com.artvenn.app.data.SignInSources
 import com.artvenn.app.data.ContentActions
 import com.artvenn.app.data.DataStoreDiscoverProgressStore
 import com.artvenn.app.BuildConfig
@@ -45,6 +52,12 @@ import com.artvenn.reading.DiscoverProgressStore
 import com.artvenn.reading.DiscoverSnapshot
 import com.artvenn.reading.ProductAccessApi
 import com.artvenn.reading.ReaderIdentity
+import com.artvenn.reading.account.AccountSessions
+import com.artvenn.reading.account.AuthBuild
+import com.artvenn.reading.account.CredentialCipher
+import com.artvenn.reading.account.CredentialStore
+import com.artvenn.reading.account.PublicSessionState
+import com.artvenn.reading.account.SessionGateway
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -56,6 +69,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -63,7 +77,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Content and image caches are scoped to the reader identity, `guest` in A1. [network] is the
  * production configuration unless a test supplies a request observer and a fake network;
  * [imageDecoders] lets a JVM test decode without the platform's ImageDecoder. [webOrigin] is the
- * Web origin of policy and share links (D26); empty hides them.
+ * Web origin of policy and share links (D26); empty hides them. [credentialCipher] seals stored
+ * credentials (the Android Keystore key in the app; a JVM test passes a software cipher).
  */
 class AppGraph(
     context: Context,
@@ -71,6 +86,7 @@ class AppGraph(
     private val webOrigin: String = BuildConfig.WEB_ORIGIN,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val imageDecoders: List<Decoder.Factory> = emptyList(),
+    private val credentialCipher: () -> CredentialCipher = { KeystoreCredentialCipher() },
 ) {
     private val appContext: Context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + io)
@@ -279,6 +295,59 @@ class AppGraph(
     /** The preferences, interest options and policy links of Settings, created when Settings first opens. */
     val settingsSourcesHandle: Lazy<SettingsSources> = lazy {
         PublicSettingsSources(publicApi, { preferenceStore }, webOrigin, io)
+    }
+
+    // A2b sessions (rulings 1 to 3, B09, B10). Nothing here runs before it is first used: the
+    // first frame may read only [publicSession] (no cipher, no network; criterion 5).
+
+    private val credentialPersistence: FileCredentialPersistence by lazy {
+        FileCredentialPersistence({ CredentialFiles.store(appContext) }, io)
+    }
+
+    /**
+     * The stored current account and its public profile, read once off the main thread without
+     * the cipher. Unreadable bytes read as signed out.
+     */
+    val publicSession: Deferred<PublicSessionState> by lazy {
+        scope.async(start = CoroutineStart.LAZY) {
+            val bytes = try {
+                credentialPersistence.read()
+            } catch (_: java.io.IOException) {
+                null
+            }
+            CredentialStore.readPublic(bytes, Dispatchers.Default)
+        }
+    }
+
+    /** The encrypted, account-scoped credential store with its one serialized writer (B09). */
+    val credentialStore: CredentialStore by lazy {
+        CredentialStore(credentialPersistence, credentialCipher(), { UUID.randomUUID().toString() }, Dispatchers.Default)
+    }
+
+    private val sessionGateway: SessionGateway by lazy { PublicSessionGateway(publicApi, io) }
+
+    val accountSessions: AccountSessions by lazy { AccountSessions(credentialStore, sessionGateway) }
+
+    /** The session transport: which credential goes on which call, identity checks, session changes. */
+    val sessionTransportHandle: Lazy<SessionTransport> = lazy {
+        SessionTransport(
+            api = publicApi,
+            sessions = { accountSessions },
+            gateway = { sessionGateway },
+            publicState = { publicSession.await() },
+            scope = CoroutineScope(SupervisorJob() + io),
+            io = io,
+        )
+    }
+
+    /** The sign-in layer's calls, created when the layer first opens. */
+    val signInSourcesHandle: Lazy<SignInSources> = lazy {
+        PublicSignInSources(
+            api = publicApi,
+            transport = { sessionTransportHandle.value },
+            build = if (BuildConfig.DEBUG) AuthBuild.DEVELOPMENT else AuthBuild.RELEASE,
+            io = io,
+        )
     }
 
     private companion object {
