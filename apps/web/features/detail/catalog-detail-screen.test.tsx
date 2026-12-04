@@ -239,7 +239,7 @@ describe("CatalogDetailScreen", () => {
       /简介|释文|历史背景|学术研究|transcription|Viewer|Gallery/u,
     );
   });
-  it("marks a real content update as 已编辑 beside the first publication time", () => {
+  it("shows 编辑于 with the edit date after a real content update", () => {
     const work = (overrides: Record<string, unknown>) =>
       renderState({
         detail: {
@@ -262,19 +262,31 @@ describe("CatalogDetailScreen", () => {
         },
         state: "loaded",
       });
+    const publicationOf = (markup: string) =>
+      markup.slice(
+        markup.indexOf("data-detail-publication"),
+        markup.indexOf("</p>", markup.indexOf("data-detail-publication")),
+      );
 
-    const edited = work({ editedAt: "2026-09-12T08:00:00.000Z" });
-    const publication = edited.slice(
-      edited.indexOf("data-detail-publication"),
-      edited.indexOf("</p>", edited.indexOf("data-detail-publication")),
+    const edited = publicationOf(
+      work({ editedAt: "2026-09-12T08:00:00.000Z" }),
     );
-    expect(publication).toContain('dateTime="2026-09-10T08:00:00.000Z"');
-    expect(publication).toContain("2026年9月");
-    expect(publication).toContain("已编辑");
+    expect(edited).toContain('dateTime="2026-09-12T08:00:00.000Z"');
+    expect(edited).not.toContain('dateTime="2026-09-10T08:00:00.000Z"');
+    expect(edited).toContain('data-detail-edited=""');
+    expect(edited).toContain("编辑于");
+    expect(edited).toContain("2026年9月12日");
+    expect(edited.indexOf("编辑于")).toBeLessThan(edited.indexOf("<time"));
 
-    const unedited = work({});
-    expect(unedited).toContain("data-detail-publication");
-    expect(unedited).not.toContain("已编辑");
+    const unedited = publicationOf(work({}));
+    expect(unedited).toContain('dateTime="2026-09-10T08:00:00.000Z"');
+    expect(unedited).toContain("2026年9月10日");
+    expect(unedited).not.toContain("编辑于");
+    expect(unedited).not.toContain("data-detail-edited");
+
+    const invalidEdited = publicationOf(work({ editedAt: "not-a-date" }));
+    expect(invalidEdited).toContain('dateTime="2026-09-10T08:00:00.000Z"');
+    expect(invalidEdited).not.toContain("编辑于");
 
     // Never publicly exposed: no time and no pending wording.
     const notYetPublic = work({
