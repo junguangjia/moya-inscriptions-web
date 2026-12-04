@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DiscoverInterestOptions } from "@moya/contracts";
+// @ts-expect-error -- Vite serves the stylesheet's own text for a ?raw import.
+import authorCss from "../authors/author-styles.css?raw";
+// @ts-expect-error -- as above: the horizontal pager's stylesheet.
+import pagerCss from "../shell/horizontal-pager.module.css?raw";
+// @ts-expect-error -- as above: the settings view's stylesheet.
+import settingsCss from "./settings-view.module.css?raw";
 
 const { discoverInterests } = vi.hoisted(() => ({
   discoverInterests: vi.fn(),
@@ -175,19 +179,6 @@ describe("DiscoverInterestCard and DiscoverRecommendationSettings", () => {
   });
 
   it("opens ancestor touch-action along WebKit horizontal rail paths while locking siblings", () => {
-    const settingsCss = readFileSync(
-      path.resolve(import.meta.dirname, "settings-view.module.css"),
-      "utf8",
-    );
-    const pagerCss = readFileSync(
-      path.resolve(import.meta.dirname, "../shell/horizontal-pager.module.css"),
-      "utf8",
-    );
-    const authorCss = readFileSync(
-      path.resolve(import.meta.dirname, "../authors/author-styles.css"),
-      "utf8",
-    );
-
     expect(settingsCss).toMatch(
       /\.viewport:has\(\[data-settings-no-swipe\]\)[\s\S]*?touch-action:\s*pan-x pan-y pinch-zoom;/u,
     );
