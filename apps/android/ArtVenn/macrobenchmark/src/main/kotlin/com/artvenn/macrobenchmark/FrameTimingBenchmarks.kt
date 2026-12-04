@@ -10,6 +10,7 @@ import com.artvenn.journeys.HomeFeedTab
 import com.artvenn.journeys.Tags
 import com.artvenn.journeys.ensureFeedLayout
 import com.artvenn.journeys.launchToHome
+import com.artvenn.journeys.openAuthorProfile
 import com.artvenn.journeys.openGalleryViewer
 import com.artvenn.journeys.pageViewer
 import com.artvenn.journeys.selectHomeFeed
@@ -20,7 +21,9 @@ import org.junit.runner.RunWith
 
 /**
  * P2 frame timing (r5 Part 7) on the five A1 journeys: scrolling 发现 in 书法模式 and in 正常模式,
- * scrolling 碑刻, scrolling 书帖 全部, and paging in the Viewer. The budget holds when the 99th
+ * scrolling 碑刻, scrolling 书帖 全部, and paging in the Viewer; and on the A2a profile grid
+ * journey (r6 acceptance criterion 4): skimming an author's 作品 reading grid, which first
+ * collapses the profile's cover. The budget holds when the 99th
  * percentile of `frameOverrunMs` is at most 0 ms (or, on a device that reports no overrun, the 99th
  * percentile of `frameDurationCpuMs` within the display's frame budget). Each iteration starts the
  * app fresh and reaches its surface in the setup; only the gestures are measured.
@@ -70,6 +73,15 @@ class FrameTimingBenchmarks {
             check(openGalleryViewer()) { "发现 has no post with several images within reach; the Viewer journey needs one" }
         },
     ) { pageViewer() }
+
+    /** Opens the profile of the first work post's author from 书法模式 发现, then skims its 作品 grid. */
+    @Test
+    fun profileGridScroll() = measure(
+        setup = {
+            ensureFeedLayout(FeedLayoutChoice.CALLIGRAPHY_MODE)
+            check(openAuthorProfile()) { "发现 has no work post within reach; the profile journey needs one" }
+        },
+    ) { skimFeed(Tags.PROFILE_GRID) }
 
     private companion object {
         const val ITERATIONS = 5

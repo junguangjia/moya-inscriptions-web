@@ -5,10 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.artvenn.app.data.DetailSources
 import com.artvenn.model.CatalogDetail
+import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.CatalogDetailPresentation
 import com.artvenn.reading.CatalogDetailPresenter
 import com.artvenn.reading.CatalogDetailReading
 import com.artvenn.reading.DetailFailure
+import com.artvenn.reading.DeviceHistory
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.ReadingRequestException
@@ -49,12 +51,16 @@ sealed interface DetailUiState {
  * everything with the not-found state and drops the stored copy; any other failure keeps a stored
  * copy visible (M33) and otherwise shows its state. Nothing retries automatically: [retry] reads the
  * record once more per tap from a retryable failure. An id that cannot name a record is not found
- * without a request. [scope] replaces `viewModelScope` in tests.
+ * without a request. The record enters the device history once, when its own read first shows it
+ * (a stored copy is provisional until then, N12); when the device refuses that write, the entry
+ * is not marked recorded and [onHistoryRefused] shows 浏览记录无法保存在本机 (the Web's
+ * work-detail.tsx). [scope] replaces `viewModelScope` in tests.
  */
 class DetailViewModel(
     private val catalogId: String,
     private val sources: DetailSources,
     scope: CoroutineScope? = null,
+    private val onHistoryRefused: () -> Unit = {},
 ) : ViewModel() {
     private val work: CoroutineScope = scope ?: viewModelScope
 
@@ -66,6 +72,7 @@ class DetailViewModel(
         .stateIn(work, SharingStarted.Eagerly, sources.currentFeedLayout ?: FeedLayout.DEFAULT)
 
     private var loading: Job? = null
+    private var recorded = false
 
     init {
         loading = work.launch { load() }
@@ -103,6 +110,10 @@ class DetailViewModel(
         }
         mutableState.value = DetailUiState.Loaded(CatalogDetailPresenter.present(fresh))
         sources.store(fresh)
+        if (!recorded && DeviceHistory.recordable(ContentTargetType.CATALOG, provisional = false)) {
+            recorded = sources.recordOpened(catalogId)
+            if (!recorded) onHistoryRefused()
+        }
     }
 
     private suspend fun settle(hasStored: Boolean, failure: DetailFailure) {

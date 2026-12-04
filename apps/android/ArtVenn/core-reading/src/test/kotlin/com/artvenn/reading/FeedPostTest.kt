@@ -22,7 +22,7 @@ import kotlin.test.assertTrue
  * (stripProgress, stripIndex; the stage geometry cases live in CardCoverTest),
  * feed-post-media.test.ts, feed-post-dots.test.tsx (the dot window, sizes and weights; the seal
  * cases do not apply without colophons), feed-post-body.test.tsx (the accessible opening) and
- * content-card-post.test.tsx (the date and the parts under A1 ruling 1).
+ * content-card-post.test.tsx and feed-post.tsx (the date and the parts under the A2a rules).
  */
 class FeedPostTest {
     private fun work(
@@ -186,23 +186,25 @@ class FeedPostTest {
         assertEquals("", PostBody.collapsedOpening(""))
     }
 
-    // content-card-post.test.tsx under A1 ruling 1.
+    // content-card-post.test.tsx and feed-post.tsx under the A2a rules.
 
     @Test
-    fun aCatalogTitleOpensDetailAndAWorkTitleIsText() {
+    fun aCatalogOrWorkTitleOpensItsDetail() {
         assertEquals(PostHeading.Title("九成宫醴泉铭", opensDetail = true), FeedPostParts.heading(catalog()))
-        assertEquals(PostHeading.Title("春日临帖", opensDetail = false), FeedPostParts.heading(work()))
+        assertEquals(PostHeading.Title("春日临帖", opensDetail = true), FeedPostParts.heading(work()))
         // An untitled work: its body serves as the line.
         assertEquals(PostHeading.None, FeedPostParts.heading(work(title = "", excerpt = "正文开头")))
         assertEquals(PostHeading.Summary("开头"), FeedPostParts.heading(catalog(title = "").copy(excerpt = " 开头 ")))
     }
 
     @Test
-    fun theTrailingActionExpandsAnOverflowingBodyOrOpensACatalogDetail() {
+    fun theTrailingActionExpandsAnOverflowingBodyOrOpensTheDetail() {
         assertEquals(PostTrailing.EXPAND, FeedPostParts.trailing(work(excerpt = "长正文"), bodyOverflows = true))
+        // A body that fits opens the Detail itself: no trailing action.
         assertEquals(PostTrailing.NONE, FeedPostParts.trailing(work(excerpt = "短正文"), bodyOverflows = false))
-        // A work without body text: the Web's 查看详情 would open a work's Detail (ruling 1).
-        assertEquals(PostTrailing.NONE, FeedPostParts.trailing(work(title = "", excerpt = null), bodyOverflows = false))
+        // A work without body text ends in 查看详情, which opens its Detail.
+        assertEquals(PostTrailing.DETAIL, FeedPostParts.trailing(work(title = "", excerpt = null), bodyOverflows = false))
+        assertEquals(PostTrailing.DETAIL, FeedPostParts.trailing(work(excerpt = "  "), bodyOverflows = true))
         assertEquals(PostTrailing.DETAIL, FeedPostParts.trailing(catalog(), bodyOverflows = false))
         assertTrue(FeedPostParts.hasBody(work(excerpt = " 正文 ")))
         assertFalse(FeedPostParts.hasBody(work(excerpt = "  ")))

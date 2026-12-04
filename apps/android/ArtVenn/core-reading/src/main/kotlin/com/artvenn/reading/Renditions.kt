@@ -162,6 +162,13 @@ public object SlotDemand {
     public fun detailCarousel(stageWidthPx: Double, width: Long, height: Long): Double =
         roundUp(stageWidthPx * minOf(1.0, (4.0 / 3.0) * aspect(width, height)))
 
+    /**
+     * An image covering a [slotWidthPx] x [slotHeightPx] box (`object-fit: cover`, the profile
+     * cover): it draws at the larger of the box width and the box height times its aspect ratio.
+     */
+    public fun cover(slotWidthPx: Double, slotHeightPx: Double, width: Long, height: Long): Double =
+        roundUp(maxOf(slotWidthPx, slotHeightPx * aspect(width, height)))
+
     /** The Search result thumbnail: an 88 × 104 dp box covered by the image. */
     public fun inscriptionThumbnail(density: Double, width: Long, height: Long): Double =
         roundUp(maxOf(88.0, 104.0 * aspect(width, height)) * density)

@@ -29,6 +29,8 @@ export const SOURCES = {
   postActions: "apps/web/features/quick-actions/feed-post-actions.tsx",
   postActionStyles:
     "apps/web/features/quick-actions/feed-post-actions.module.css",
+  quickActionIcon:
+    "apps/web/features/quick-actions/quick-action-card-action.tsx",
 };
 
 // The icons the native shell draws (bottom bar, top tabs, header buttons, the
@@ -67,6 +69,13 @@ export const SETTINGS_ICONS = [
 export const POST_GLYPHS = {
   "post-expand": "EXPAND_PATH",
   "post-detail": "DETAIL_PATH",
+};
+// The share and favorite glyphs of the post row and the Detail actions: the
+// paths of QuickActionIcon in quick-action-card-action.tsx, drawn with the same
+// `.action svg` stroke rule (the favorite fills when active).
+export const QUICK_ACTION_GLYPHS = {
+  "post-share": "share",
+  "post-favorite": "favorite",
 };
 // Icons whose absolute subpaths become separate parts (the timeline glyph
 // draws axis and branches one by one, as brand.tsx splits them).
@@ -989,6 +998,29 @@ export function readPostGlyph(name, constant, tsx, css) {
   return readIcon(name, svgDocument(presentation, `<path d="${d}"/>`));
 }
 
+/**
+ * The favorite or share path of QuickActionIcon (the `action === "favorite"`
+ * branch, then the final share branch) with the `.action svg` stroke rule.
+ */
+export function readQuickActionGlyph(name, action, tsx, css) {
+  const start = tsx.indexOf("export const QuickActionIcon");
+  const paths =
+    start < 0
+      ? null
+      : /action === "favorite"\s*\?\s*"([^"]+)"\s*:\s*"([^"]+)"/u.exec(
+          tsx.slice(start),
+        );
+  const d =
+    action === "favorite" ? paths?.[1] : action === "share" ? paths?.[2] : null;
+  if (!d) throw new Error(`Quick action glyph ${name} is missing`);
+  return readPostGlyph(
+    name,
+    "QUICK_ACTION_PATH",
+    `const QUICK_ACTION_PATH = "${d}";`,
+    css,
+  );
+}
+
 /** The leading license comment of the vendored Settings icons, as Kotlin line comments. */
 export function settingsIconNotice(tsx) {
   const block = /\/\*\*([\s\S]*?)\*\//u.exec(tsx)?.[1];
@@ -1024,7 +1056,8 @@ export function generateIcons(icons, notice = "") {
     return `    /** ${source ?? `${SOURCES.icons}/${name}.svg`} */\n    val ${camel(name)}: List<GeneratedIconPart> =\n        listOf(\n${rendered.join("\n")}\n        )`;
   });
   return `// ${MARKER} from ${SOURCES.icons},
-// ${SOURCES.settingsIcons} and ${SOURCES.postActions}.
+// ${SOURCES.settingsIcons}, ${SOURCES.postActions} and
+// ${SOURCES.quickActionIcon}.
 // ${REGENERATE}${notice ? `\n//\n// The Settings icons (${SETTINGS_ICONS.join(", ")}) carry the notice of their source:\n//\n${notice}` : ""}
 package com.artvenn.designsystem
 
@@ -1075,6 +1108,7 @@ export async function generateAssets(directory = root) {
   const settingsIcons = text(SOURCES.settingsIcons);
   const postActions = text(SOURCES.postActions);
   const postActionStyles = text(SOURCES.postActionStyles);
+  const quickActionIcon = text(SOURCES.quickActionIcon);
   const icons = [
     ...ICONS.map((name) => ({
       name,
@@ -1090,6 +1124,16 @@ export async function generateAssets(directory = root) {
       source: `${SOURCES.postActions} (${constant})`,
       parts: readPostGlyph(name, constant, postActions, postActionStyles),
     })),
+    ...Object.entries(QUICK_ACTION_GLYPHS).map(([name, action]) => ({
+      name,
+      source: `${SOURCES.quickActionIcon} (QuickActionIcon ${action})`,
+      parts: readQuickActionGlyph(
+        name,
+        action,
+        quickActionIcon,
+        postActionStyles,
+      ),
+    })),
   ];
 
   const sourceFiles = [
@@ -1101,6 +1145,7 @@ export async function generateAssets(directory = root) {
     SOURCES.settingsIcons,
     SOURCES.postActions,
     SOURCES.postActionStyles,
+    SOURCES.quickActionIcon,
   ];
   const manifest = {
     generatedBy: "scripts/android-assets.mjs",

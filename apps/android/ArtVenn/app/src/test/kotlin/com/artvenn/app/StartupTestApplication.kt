@@ -25,6 +25,10 @@ class StartupTestApplication : ArtVennApplication() {
     val records = CopyOnWriteArrayList<RequestRecord>()
     val network = FakeNetwork(json = ::answer)
 
+    /** The `getProductAccess` answer (N16); public mode unless a test changes it. */
+    @Volatile
+    var access: String = PUBLIC_ACCESS
+
     /** The answer to the 发现 queue request; an empty first page unless a test sets one. */
     @Volatile
     var queueAnswer: String = EMPTY_QUEUE_PAGE
@@ -55,6 +59,7 @@ class StartupTestApplication : ArtVennApplication() {
             queueAnswer
         }
         "/v1/community/discover/interests" -> """{"options":[]}"""
+        "/v1/community/access" -> access
         "/v1/catalog/$CATALOG_ID" ->
             """{"id":"$CATALOG_ID","kind":"inscription","title":"合成碑刻","aliases":[],
                |"media":[{"id":"$MEDIA_ID","kind":"image","src":"$MEDIA/detail.png","alt":"合成图像","width":10,"height":10}],
@@ -69,6 +74,9 @@ class StartupTestApplication : ArtVennApplication() {
         const val QUEUE = "8f8d8a7e-1a2b-4c3d-8e9f-0a1b2c3d4e5f"
         const val CATALOG_ID = "startup-c1"
         const val MEDIA_ID = "startup-m1"
+        const val PUBLIC_ACCESS = """{"mode":"public","access":"granted"}"""
+        const val CLOSED_BETA_ACCESS = """{"mode":"closed_beta","access":"sign_in_required"}"""
+
         private const val GATE_MS = 10_000L
 
         // An empty first page: the first screen shows no card, so it needs no image.

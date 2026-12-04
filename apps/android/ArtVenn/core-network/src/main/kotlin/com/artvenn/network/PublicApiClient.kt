@@ -1,11 +1,15 @@
 package com.artvenn.network
 
 import com.artvenn.model.ApiError
+import com.artvenn.model.AuthorPeoplePage
+import com.artvenn.model.AuthorProfile
 import com.artvenn.model.CatalogDetail
 import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogPage
 import com.artvenn.model.CatalogSearchPage
 import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentCollectionPage
+import com.artvenn.model.ContentState
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.DiscoverInterestOptions
 import com.artvenn.model.DiscoverQueuePage
@@ -13,8 +17,11 @@ import com.artvenn.model.DiscoverQueueRequest
 import com.artvenn.model.DiscoveryPage
 import com.artvenn.model.HealthResponse
 import com.artvenn.model.InvalidPublicApiPayload
+import com.artvenn.model.ProductAccess
 import com.artvenn.model.PublicApiDtoCodec
 import com.artvenn.model.PublicApiOperation
+import com.artvenn.model.UserWork
+import com.artvenn.model.WorkPage
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngineFactory
@@ -152,6 +159,93 @@ public class PublicApiClient private constructor(
         )
     }
 
+    /** An author's profile. [authorId] must match the Web's author identifier. */
+    public suspend fun author(authorId: String): AuthorProfile {
+        requireAuthorId(authorId)
+        return PublicApiDtoCodec.decodeAuthor(call(PublicApiOperation.READ_AUTHOR, path = mapOf("authorId" to authorId)))
+    }
+
+    /** One page of an author's works, 12 per page as on the Web. */
+    public suspend fun authorWorks(authorId: String, page: Long): WorkPage {
+        requireAuthorId(authorId)
+        require(page in 1..MAX_LIST_PAGE)
+        return PublicApiDtoCodec.decodeAuthorWorks(
+            call(
+                PublicApiOperation.READ_AUTHOR_WORKS,
+                path = mapOf("authorId" to authorId),
+                query = mapOf("page" to page, "pageSize" to CONTENT_PAGE_SIZE),
+            ),
+        )
+    }
+
+    /** One page of an author's favorites, unfiltered as the profile asks (`search=` and `kind=all`). A private list answers 404. */
+    public suspend fun authorFavorites(authorId: String, page: Long): ContentCollectionPage =
+        contentCollection(PublicApiOperation.READ_AUTHOR_FAVORITES, authorId, page)
+
+    /** One page of an author's likes, unfiltered as the profile asks. A private list answers 404. */
+    public suspend fun authorLikes(authorId: String, page: Long): ContentCollectionPage =
+        contentCollection(PublicApiOperation.READ_AUTHOR_LIKES, authorId, page)
+
+    /** One page of an author's followers, 20 per page. A private list answers 404. */
+    public suspend fun followers(authorId: String, page: Long): AuthorPeoplePage =
+        people(PublicApiOperation.READ_FOLLOWERS, authorId, page)
+
+    /** One page of the authors an author follows, 20 per page. A private list answers 404. */
+    public suspend fun following(authorId: String, page: Long): AuthorPeoplePage =
+        people(PublicApiOperation.READ_FOLLOWING, authorId, page)
+
+    /** A published work. [workId] must match the Web's work identifier. */
+    public suspend fun work(workId: String): UserWork {
+        require(WORK_ID.matches(workId))
+        return PublicApiDtoCodec.decodeWork(call(PublicApiOperation.READ_EXISTING_WORK, path = mapOf("workId" to workId)))
+    }
+
+    /** The content state a guest's Detail actions read for their counts. */
+    public suspend fun contentState(type: ContentTargetType, id: String): ContentState {
+        when (type) {
+            ContentTargetType.CATALOG -> require(id.length in 1..128 && id.none(Char::isWhitespace))
+            ContentTargetType.WORK -> require(WORK_ID.matches(id))
+            ContentTargetType.UNKNOWN -> throw IllegalArgumentException("Unknown content type")
+        }
+        return PublicApiDtoCodec.decodeContentState(
+            call(PublicApiOperation.READ_OWN_CONTENT_STATE, path = mapOf("type" to type.pathValue, "id" to id)),
+        )
+    }
+
+    /** The product access answer. It takes no query. */
+    public suspend fun productAccess(): ProductAccess =
+        PublicApiDtoCodec.decodeProductAccess(call(PublicApiOperation.GET_PRODUCT_ACCESS))
+
+    private suspend fun contentCollection(
+        operation: PublicApiOperation,
+        authorId: String,
+        page: Long,
+    ): ContentCollectionPage {
+        requireAuthorId(authorId)
+        require(page in 1..MAX_LIST_PAGE)
+        return PublicApiDtoCodec.decodeContentCollection(
+            call(
+                operation,
+                path = mapOf("authorId" to authorId),
+                query = mapOf("page" to page, "pageSize" to CONTENT_PAGE_SIZE, "search" to "", "kind" to "all"),
+            ),
+        )
+    }
+
+    private suspend fun people(operation: PublicApiOperation, authorId: String, page: Long): AuthorPeoplePage {
+        requireAuthorId(authorId)
+        require(page in 1..MAX_LIST_PAGE)
+        return PublicApiDtoCodec.decodeAuthorPeople(
+            call(
+                operation,
+                path = mapOf("authorId" to authorId),
+                query = mapOf("page" to page, "pageSize" to PEOPLE_PAGE_SIZE),
+            ),
+        )
+    }
+
+    private fun requireAuthorId(authorId: String) = require(AUTHOR_ID.matches(authorId))
+
     private suspend fun call(
         operation: PublicApiOperation,
         path: Map<String, String> = emptyMap(),
@@ -210,6 +304,13 @@ public class PublicApiClient private constructor(
 
     private companion object {
         const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
+
+        /** The published page maximum of the author lists. */
+        const val MAX_LIST_PAGE = 10_000L
+        const val CONTENT_PAGE_SIZE = 12
+        const val PEOPLE_PAGE_SIZE = 20
+        val AUTHOR_ID = Regex("^user-[0-9a-f]{32}$")
+        val WORK_ID = Regex("^work-[0-9a-f]{32}$")
         val PATH_PARAMETER = Regex("\\{([A-Za-z]+)\\}")
     }
 }
@@ -226,7 +327,7 @@ public enum class ReadFailure {
     /** 404: the record does not exist or is not public. */
     NOT_FOUND,
 
-    /** 401, 403 or 503: the surface's unavailable state (A1 has no access notice). */
+    /** 401, 403 or 503: the surface's unavailable state. A 401 or 403 is also an access refusal ([isAccessRefusal]). */
     UNAVAILABLE,
 
     /** 409: a version or queue refusal. */
@@ -254,3 +355,10 @@ public fun classifyReadFailure(error: Throwable): ReadFailure = when (error) {
     is InvalidPublicApiPayload -> ReadFailure.INVALID_RESPONSE
     else -> ReadFailure.UNEXPECTED
 }
+
+/**
+ * True when [error] is a read refused with 401 or 403: the only answers after
+ * which the product access state is read (N16). Public mode never refuses.
+ */
+public fun isAccessRefusal(error: Throwable): Boolean =
+    error is PublicApiFailure && (error.status == 401 || error.status == 403)

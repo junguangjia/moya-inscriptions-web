@@ -31,6 +31,16 @@ public object PublicApiContract {
 @Target(AnnotationTarget.PROPERTY)
 public annotation class OmitItemWhenUnknown
 
+/**
+ * Marks an optional property whose explicit null differs from its absence, so
+ * the projection keeps the null instead of dropping it. The property's
+ * serializer must accept null (D24 otherwise reads an optional null as absent).
+ */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@SerialInfo
+@Target(AnnotationTarget.PROPERTY)
+public annotation class KeepExplicitNull
+
 /** Preserve an unfamiliar health status without treating it as OK. */
 @Serializable
 public enum class HealthStatus {
@@ -158,6 +168,21 @@ public object PublicApiDtoCodec {
     public fun decodeInterestOptions(body: String): DiscoverInterestOptions =
         decode(body, DiscoverInterestOptions.serializer())
 
+    public fun decodeAuthor(body: String): AuthorProfile = decode(body, AuthorProfile.serializer())
+
+    public fun decodeAuthorWorks(body: String): WorkPage = decode(body, WorkPage.serializer())
+
+    public fun decodeContentCollection(body: String): ContentCollectionPage =
+        decode(body, ContentCollectionPage.serializer())
+
+    public fun decodeAuthorPeople(body: String): AuthorPeoplePage = decode(body, AuthorPeoplePage.serializer())
+
+    public fun decodeWork(body: String): UserWork = decode(body, UserWork.serializer())
+
+    public fun decodeContentState(body: String): ContentState = decode(body, ContentState.serializer())
+
+    public fun decodeProductAccess(body: String): ProductAccess = decode(body, ProductAccess.serializer())
+
     public fun decodeError(body: String): ApiErrorResponse = decode(body, ApiErrorResponse.serializer())
 
     public fun encodeDiscoverQueueRequest(request: DiscoverQueueRequest): String =
@@ -206,7 +231,8 @@ private fun JsonElement.forReading(shape: SerialDescriptor): JsonElement {
                 for ((key, value) in this@forReading) {
                     val index = shape.getElementIndex(key)
                     if (index != CompositeDecoder.UNKNOWN_NAME &&
-                        !(value == JsonNull && shape.isElementOptional(index))
+                        !(value == JsonNull && shape.isElementOptional(index) &&
+                            shape.getElementAnnotations(index).none { it is KeepExplicitNull })
                     ) {
                         put(key, value.forReading(shape.getElementDescriptor(index)))
                     }

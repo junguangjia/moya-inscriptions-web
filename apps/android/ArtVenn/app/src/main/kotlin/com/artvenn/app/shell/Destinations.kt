@@ -49,6 +49,7 @@ import com.artvenn.app.catalog.CalligraphyPanel
 import com.artvenn.app.catalog.InscriptionsPanel
 import com.artvenn.app.discover.DiscoverPanel
 import com.artvenn.app.discover.ViewingImage
+import com.artvenn.app.profile.UserPage
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennHeaderIconButton
 import com.artvenn.designsystem.ArtVennIcons
@@ -58,6 +59,7 @@ import com.artvenn.designsystem.ArtVennTopTab
 import com.artvenn.designsystem.ArtVennTopTabs
 import com.artvenn.designsystem.HeaderIconButtonStyle
 import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.HomeFeed
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -123,6 +125,8 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
     val padding = panelPadding()
     val onAction by rememberUpdatedState(context.onAction)
     val openDetail: (String) -> Unit = remember { { catalogId -> onAction(ShellAction.OpenDetail(catalogId)) } }
+    val openWorkDetail: (String) -> Unit = remember { { workId -> onAction(ShellAction.OpenWorkDetail(workId)) } }
+    val openProfile: (String) -> Unit = remember { { authorId -> onAction(ShellAction.OpenProfile(authorId)) } }
     val openFeedViewer: (ContentTarget, String) -> Unit = remember {
         { target, mediaId -> onAction(ShellAction.OpenFeedViewer(target, mediaId)) }
     }
@@ -154,7 +158,7 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
             // A feed other than 发现 is composed, and so loads, only once it has been opened.
             if (feed in state.openedHomeFeeds) {
                 when (feed) {
-                    HomeFeed.DISCOVER -> DiscoverPanel(active, padding, openDetail, openFeedViewer, viewing = viewing)
+                    HomeFeed.DISCOVER -> DiscoverPanel(active, padding, openDetail, openWorkDetail, openProfile, openFeedViewer, viewing = viewing)
                     HomeFeed.TIMELINE -> InterimPanel(padding)
                     HomeFeed.INSCRIPTIONS -> InscriptionsPanel(active, padding, openDetail)
                     HomeFeed.CALLIGRAPHY -> CalligraphyPanel(active, padding, openDetail)
@@ -211,9 +215,23 @@ internal fun DiscussionDestination(state: ShellState, context: DestinationContex
     }
 }
 
-/** 用户: the search action and the 设置 entry over an interim body (M05). */
+/**
+ * 用户: the search action and the 设置 entry (M05) over the guest page (N11): the guest identity
+ * and the tabs 作品 / 收藏 / 喜欢 / 历史 with the device favorites and the device history. A card
+ * opens its Catalog or work Detail.
+ */
 @Composable
 internal fun UserDestination(context: DestinationContext, modifier: Modifier = Modifier) {
+    val onAction by rememberUpdatedState(context.onAction)
+    val openContent: (ContentTarget) -> Unit = remember {
+        { target ->
+            when (target.type) {
+                ContentTargetType.CATALOG -> onAction(ShellAction.OpenDetail(target.id))
+                ContentTargetType.WORK -> onAction(ShellAction.OpenWorkDetail(target.id))
+                ContentTargetType.UNKNOWN -> Unit
+            }
+        }
+    }
     val direction = LocalLayoutDirection.current
     val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
     val regionLabel = stringResource(R.string.user_region_label)
@@ -258,8 +276,29 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
                 )
             }
         }
-        InterimPanel(panelPadding())
+        UserPage(
+            active = context.visible,
+            contentPadding = userPagePadding(),
+            onOpenContent = openContent,
+            modifier = Modifier.weight(1f),
+        )
     }
+}
+
+/**
+ * The 用户 collections' padding: the profile panel's (`.panelContent`, --yoyi-space-4 above and at
+ * the sides) with the shell panel's bottom clearance for the navigation bar.
+ */
+@Composable
+private fun userPagePadding(): PaddingValues {
+    val spacing = ArtVennDesign.spacing
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    return PaddingValues(
+        start = spacing.getValue(4),
+        top = spacing.getValue(4),
+        end = spacing.getValue(4),
+        bottom = PanelPaddingBottom + bottom,
+    )
 }
 
 @Composable

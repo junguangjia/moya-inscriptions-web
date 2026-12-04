@@ -108,6 +108,104 @@
     <string name="post_day">%1$d月%2$d日</string>
     <string name="post_date">%1$d年%2$d月%3$d日</string>
 
+    <!-- Content actions (N09, N10, N13; r6 rulings 2, 4, 5): the group, 分享 and 收藏 of
+         apps/web/features/quick-actions/feed-post-actions.tsx (the post row) and
+         apps/web/features/authors/content-actions.tsx (the Detail row); no 喜欢, no 评论. The guest
+         favorite toasts and 撤销取消收藏 of apps/web/features/authors/author-context.tsx; the refused
+         device write of apps/web/features/authors/local-library.ts. -->
+    <string name="content_actions_label">内容操作</string>
+    <string name="content_action_share">分享</string>
+    <string name="content_action_favorite">收藏</string>
+    <string name="favorite_saved">已收藏在本机；登录后可合并到账户</string>
+    <string name="favorite_removed">已取消本机收藏</string>
+    <string name="favorite_restored">已恢复收藏</string>
+    <string name="favorite_undo">撤销取消收藏</string>
+    <string name="favorite_failed">本机存储未完成，请重试</string>
+    <!-- The refused device history write of a Catalog or work Detail (N12), shown in the same
+         feedback region: apps/web/features/authors/work-detail.tsx. -->
+    <string name="history_failed">浏览记录无法保存在本机</string>
+
+    <!-- Work post author header and body (A2a N01, N08). apps/web/features/authors/feed-post-author.tsx
+         (the author button's aria-label `查看 ${name} 的主页`, or 查看作者 without a name);
+         apps/web/features/authors/user-identity.tsx (the studio plaque's aria-label `斋号：${value}`);
+         apps/web/features/authors/feed-post-body.tsx (the body status lines; its opener 查看详情 and
+         重试 are the shared strings above). -->
+    <string name="post_author_open">查看 %1$s 的主页</string>
+    <string name="post_author_open_unknown">查看作者</string>
+    <string name="studio_name_label">斋号：%1$s</string>
+    <string name="post_body_loading">正文加载中…</string>
+    <string name="post_body_failed">正文暂时无法加载</string>
+
+    <!-- Author profile layer. apps/web/features/authors/author-profile.tsx (the profile region's
+         aria-label for another author, 作者主页). -->
+    <string name="profile_dialog_label">作者主页</string>
+
+    <!-- Author profile (A2a N02, N03). apps/web/features/authors/author-profile.tsx: 返回, the name
+         while unread (作者主页), the avatar's aria-label `${name}的头像`,
+         the IP line `IP 属地：${ipLocation ?? "属地暂不可用"}`, the 关注 / 粉丝 count buttons, 主页背景,
+         the 用户内容分类 tablist with 作品 / 收藏 / 喜欢, the compact summary
+         (`查看${name}的完整资料`, 资料, `返回${tab}展读`), `查看${tab}` and the scroll hint
+         `向下查看${tab}`. The error line uses the 碑刻 error strings above
+         (apps/web/lib/public-api/author-community-client.ts) and the shared 重试. -->
+    <string name="profile_back">返回</string>
+    <string name="profile_name_pending">作者主页</string>
+    <string name="profile_avatar_label">%1$s的头像</string>
+    <string name="profile_ip">IP 属地：%1$s</string>
+    <string name="profile_ip_unavailable">属地暂不可用</string>
+    <string name="profile_following">关注</string>
+    <string name="profile_followers">粉丝</string>
+    <string name="profile_cover_label">主页背景</string>
+    <string name="profile_tabs_label">用户内容分类</string>
+    <string name="profile_tab_works">作品</string>
+    <string name="profile_tab_favorites">收藏</string>
+    <string name="profile_tab_likes">喜欢</string>
+    <string name="profile_summary_open">查看%1$s的完整资料</string>
+    <string name="profile_summary_disclosure">资料</string>
+    <string name="profile_summary_return">返回%1$s展读</string>
+    <string name="profile_collection_entry">查看%1$s</string>
+    <string name="profile_scroll_hint">向下查看%1$s</string>
+
+    <!-- Profile content lists. apps/web/features/authors/profile-list.tsx (暂无可显示的内容 and the
+         reading grids' labels 作品展读 / 收藏展读 / 喜欢的作品 / 浏览历史; 正在加载…, 加载更多 and 重试 are the
+         shared strings above). -->
+    <string name="profile_list_empty">暂无可显示的内容</string>
+    <string name="profile_grid_works">作品展读</string>
+    <string name="profile_grid_favorites">收藏展读</string>
+    <string name="profile_grid_likes">喜欢的作品</string>
+    <string name="profile_grid_history">浏览历史</string>
+
+    <!-- 用户 guest page (A2a N11). apps/web/features/authors/author-profile.tsx (the guest name
+         访客 with `id = null`, the explanation line under it, the owner tab 历史); the avatar's
+         label is profile_avatar_label (`${name}的头像`). The favorites note is the Android copy
+         approved in r6 ruling 7 (apps/android/COPY.md) for the Web's 收藏保存在此浏览器；登录后可合并到账户。
+         清除浏览器数据可能移除本机收藏。 of apps/web/features/authors/profile-list.tsx. -->
+    <string name="user_guest_name">访客</string>
+    <string name="user_guest_line">无需登录即可浏览与搜索。登录后可跨设备收藏、喜欢、关注。</string>
+    <string name="user_tab_history">历史</string>
+    <string name="user_favorites_note">收藏保存在此设备；登录后可合并到账户。清除应用数据可能移除本机收藏。</string>
+
+    <!-- Reading card. apps/web/features/authors/profile-reading-card.tsx (the hidden ordinal
+         `第 ${position} 项`, 暂无可预览的内容, the image retry `重试图像：${label}`, the count badge
+         `${count} 张图像`; 暂无公开图像, 图像无法加载, 打开… and 重试 are the shared strings above). -->
+    <string name="reading_position">第 %1$d 项</string>
+    <string name="reading_empty">暂无可预览的内容</string>
+    <string name="reading_image_retry">重试图像：%1$s</string>
+    <string name="reading_image_count">%1$d 张图像</string>
+
+    <!-- People lists (A2a N04). apps/web/features/authors/people-list.tsx (titles 关注 / 粉丝, the
+         section labels 关注列表 / 粉丝列表, `已显示 ${loaded} / ${total} 位`, 暂无关注 / 暂无粉丝,
+         读取中…; 加载更多 and 重试 are the shared strings above); apps/web/features/authors/
+         author-dialog.tsx (返回). -->
+    <string name="people_back">返回</string>
+    <string name="people_title_following">关注</string>
+    <string name="people_title_followers">粉丝</string>
+    <string name="people_label_following">关注列表</string>
+    <string name="people_label_followers">粉丝列表</string>
+    <string name="people_shown">已显示 %1$d / %2$d 位</string>
+    <string name="people_empty_following">暂无关注</string>
+    <string name="people_empty_followers">暂无粉丝</string>
+    <string name="people_loading">读取中…</string>
+
     <!-- The interest card. apps/web/features/authors/discover-interest-card.tsx (label, heading,
          text, 隐私政策); apps/web/features/settings/discover-recommendations.tsx (the dimension
          legends, 完成 and 跳过). -->
@@ -196,6 +294,22 @@
     <string name="detail_media_label">图像</string>
     <string name="detail_carousel_counter">%1$d / %2$d</string>
 
+    <!-- Work Detail. apps/web/features/detail/catalog-detail-screen.tsx (the visually hidden heading
+         UNTITLED_WORK_HEADING, `WorkPublication`: the Intl zh-CN long date and 已编辑, the 作品性质
+         heading); apps/web/features/detail/catalog-detail-presentation.ts (the authorship labels
+         and the reference labels); apps/web/features/authors/work-detail.tsx (the non-owner notice). -->
+    <string name="work_detail_untitled">未命名作品</string>
+    <string name="work_detail_publication">%1$d年%2$d月%3$d日</string>
+    <string name="work_detail_edited">已编辑</string>
+    <string name="work_detail_authorship">作品性质</string>
+    <string name="work_authorship_original">原创</string>
+    <string name="work_authorship_copy_practice">临摹或练习</string>
+    <string name="work_authorship_material_sharing">素材分享</string>
+    <string name="work_reference_title">参考作品</string>
+    <string name="work_reference_original_author">原作者</string>
+    <string name="work_reference_source">来源</string>
+    <string name="work_detail_not_public">此作品当前不可公开访问。</string>
+
     <!-- Search composer. apps/web/features/search/search-presentation.tsx (the submit control's
          aria-label, the visually hidden field label, the placeholder with two U+2026, the close
          control's aria-label). -->
@@ -258,6 +372,15 @@
     <string name="settings_personalization">个性化推荐</string>
     <string name="settings_interests">兴趣方向</string>
     <string name="interest_clear">清空</string>
+
+    <!-- Product access notice (N16, r6 ruling 10). apps/web/features/product-access/
+         product-access-notice.tsx (the 由于艺 wordmark, the titles and descriptions); its 重试
+         (product-access-actions.tsx) is the shared string above. The 登录 action is absent in A2a. -->
+    <string name="access_wordmark">由于艺</string>
+    <string name="access_closed_beta_title">网站施工中</string>
+    <string name="access_closed_beta_text">内测请联系博主本人，小红书、B站、抖音、微信都可以。</string>
+    <string name="access_unavailable_title">暂时无法访问</string>
+    <string name="access_unavailable_text">服务暂时不可用，请稍后再试。</string>
 
     <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
     <string name="interim_title">尚未开放</string>

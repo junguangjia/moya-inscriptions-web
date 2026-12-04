@@ -24,6 +24,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * there, never on the main thread) and turns every failure into a [ReadingRequestException]
  * carrying the network layer's classification (`classifyReadFailure`) and, when the Backend
  * answered, its status. Cancellation passes through. Messages name only the classification.
+ * A read refused with 401 or 403 is also reported to the app's product access watcher (N16).
  */
 suspend fun <T> PublicApiAccess.reading(io: CoroutineDispatcher, block: suspend (PublicApiClient) -> T): T =
     withContext(io) {
@@ -32,6 +33,7 @@ suspend fun <T> PublicApiAccess.reading(io: CoroutineDispatcher, block: suspend 
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            reportFailure(error)
             throw ReadingRequestException(classifyReadFailure(error).reading, (error as? PublicApiFailure)?.status)
         }
     }

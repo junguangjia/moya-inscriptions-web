@@ -1,6 +1,7 @@
 package com.artvenn.app.graph
 
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -15,12 +16,14 @@ class SeenRequest(val method: String, val url: String, val path: String, val bod
 /**
  * A network that never leaves the process: an OkHttp interceptor placed after the observer that
  * answers every request itself. Image paths get a tiny synthetic PNG (or [image] with its type);
- * [json] answers JSON paths; paths in [failing] answer 404.
+ * [json] answers JSON paths; paths in [failing] answer 404 and paths in [refusing] answer their
+ * status (for example 401 or 403) with an empty error body.
  */
 class FakeNetwork(
     private val json: (path: String) -> String? = { null },
     val failing: MutableSet<String> = mutableSetOf(),
     private val image: Pair<ByteArray, String> = SYNTHETIC_PNG to "image/png",
+    val refusing: MutableMap<String, Int> = ConcurrentHashMap(),
 ) : Interceptor {
     val seen = CopyOnWriteArrayList<SeenRequest>()
 
@@ -32,6 +35,9 @@ class FakeNetwork(
         val path = request.url.encodedPath
         seen += SeenRequest(request.method, request.url.toString(), path, body)
         val builder = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+        refusing[path]?.let { status ->
+            return builder.code(status).message("Refused").body("{}".toResponseBody("application/json".toMediaType())).build()
+        }
         if (path in failing) {
             return builder.code(404).message("Not Found").body(ByteArray(0).toResponseBody("text/plain".toMediaType())).build()
         }

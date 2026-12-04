@@ -108,6 +108,9 @@ class QaSources(
 
         override suspend fun forget(catalogId: String) = Unit
 
+        // The QA harness keeps no device history.
+        override suspend fun recordOpened(catalogId: String): Boolean = true
+
         override val currentFeedLayout: FeedLayout? get() = layout()
 
         override val feedLayout: Flow<FeedLayout> get() = layoutFlow()

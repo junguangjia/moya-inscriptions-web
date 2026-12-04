@@ -20,6 +20,25 @@ class MediaSourcesTest {
     }
 
     @Test
+    fun profileRenditionRelayPathsMapToTheProfileImageRead() {
+        val media = "user-media-" + "a".repeat(32)
+        for (rendition in listOf("avatar-128", "avatar-512", "background-960", "background-1600")) {
+            val resolved = MediaSources.resolve("/api/community/media/$media/$rendition", backend, allowCleartext = true)
+            assertEquals("$backend/v1/community/media/$media/$rendition", resolved?.url)
+            assertEquals(PublicApiOperation.READ_PROFILE_MEDIA_RENDITION, resolved?.operation)
+        }
+        assertEquals(
+            PublicApiOperation.READ_ELIGIBLE_OWNED_MEDIA,
+            MediaSources.resolve("/api/community/media/$media", backend, allowCleartext = true)?.operation,
+        )
+        for (unmapped in listOf("/api/community/media/$media/avatar-64", "/api/community/media/$media/avatar-128/x")) {
+            assertNull(MediaSources.resolve(unmapped, backend, allowCleartext = true)?.operation, unmapped)
+        }
+        assertNull(MediaSources.resolve("/api/community/media/$media/avatar-128?x=1", backend, allowCleartext = true))
+        assertNull(MediaSources.resolve("/api/community/media/$media/avatar-128", backend, allowCleartext = false))
+    }
+
+    @Test
     fun absoluteUrlsAreFetchedExactlyAsReturned() {
         val signed = "https://media.example.test/a.webp?sig=1"
         assertEquals(ResolvedMediaSource(signed, null), MediaSources.resolve(signed, backend, allowCleartext = false))

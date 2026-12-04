@@ -64,6 +64,8 @@ class PublicDiscoverSources(
     webOrigin: String,
     private val io: CoroutineDispatcher,
 ) : DiscoverSources {
+    private val coldStartTaken = AtomicBoolean(false)
+
     override val queue = DiscoverQueueApi { request: DiscoverQueueRequest ->
         api.reading(io) { it.serveDiscoverQueue(request) }
     }
@@ -84,8 +86,10 @@ class PublicDiscoverSources(
         preferenceStore().setDiscover(preferences)
     }
 
-    private val coldStartTaken = AtomicBoolean(false)
-
+    /**
+     * The cold start's read the first time; a 发现 feed rebuilt later in the process (a product
+     * access reload, N16) reads the stored cards as they are now.
+     */
     override suspend fun storedSnapshot(): DiscoverSnapshot? =
         if (coldStartTaken.compareAndSet(false, true)) coldStartSnapshot.await() else snapshots().readDiscover()
 

@@ -16,6 +16,7 @@ import {
   ICONS,
   OUTPUTS,
   POST_GLYPHS,
+  QUICK_ACTION_GLYPHS,
   SETTINGS_ICONS,
   SOURCES,
   decodePng,
@@ -24,6 +25,7 @@ import {
   readBrand,
   readIcon,
   readPostGlyph,
+  readQuickActionGlyph,
   readSettingsIcon,
   renderPaperTile,
   runAssets,
@@ -221,6 +223,51 @@ test("the post's trailing glyphs keep the Web path constants and the action stro
   assert.equal(
     readPostGlyph("post-detail", "DETAIL_PATH", tsx, css)[0].d,
     "m9.5 5 7 7-7 7",
+  );
+});
+
+test("the share and favorite glyphs keep the QuickActionIcon paths and the action stroke", () => {
+  const tsx = read(SOURCES.quickActionIcon);
+  const css = read(SOURCES.postActionStyles);
+  assert.deepEqual(QUICK_ACTION_GLYPHS, {
+    "post-share": "share",
+    "post-favorite": "favorite",
+  });
+  const parts = (name, action) =>
+    readQuickActionGlyph(name, action, tsx, css).map(
+      ({ d, filled, strokeWidth, cap, join }) => [
+        d,
+        filled,
+        strokeWidth,
+        cap,
+        join,
+      ],
+    );
+  assert.deepEqual(parts("post-favorite", "favorite"), [
+    [
+      "m12 3.2 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9L6.6 20l1-6.1-4.4-4.3 6.1-.9L12 3.2Z",
+      false,
+      1.75,
+      "round",
+      "round",
+    ],
+  ]);
+  assert.deepEqual(parts("post-share", "share"), [
+    [
+      "M20.5 6.4 14.8 2v3.3C8.3 5.8 4.5 9 3.5 15.5c2.2-3.2 5.8-4.8 11.3-4.8V14l5.7-4.4V6.4Z",
+      false,
+      1.75,
+      "round",
+      "round",
+    ],
+  ]);
+  assert.throws(
+    () => readQuickActionGlyph("post-like", "like", tsx, css),
+    /missing/u,
+  );
+  assert.throws(
+    () => readQuickActionGlyph("post-share", "share", "const x = 1;", css),
+    /missing/u,
   );
 });
 

@@ -2,6 +2,7 @@ package com.artvenn.app.shell
 
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
+import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.reading.HomeFeed
 import com.artvenn.reading.LinkDestination
 import com.artvenn.reading.LinkLayer
@@ -25,8 +26,23 @@ sealed interface ShellAction {
 
     data class OpenDetail(val catalogId: String) : ShellAction
 
+    /** A published work's Detail (`openContent` with a work target). */
+    data class OpenWorkDetail(val workId: String) : ShellAction
+
+    /** An author's profile (`openProfile`). */
+    data class OpenProfile(val authorId: String) : ShellAction
+
+    /** The 关注 or 粉丝 list of the profile on top (N04). */
+    data class OpenProfilePeople(val authorId: String, val people: ProfilePeople) : ShellAction
+
+    /** The people list's own 返回: closes the list of the profile on top. */
+    data class CloseProfilePeople(val authorId: String) : ShellAction
+
     /** The Viewer on [mediaId] over the open Detail of the same record. */
     data class OpenDetailViewer(val catalogId: String, val mediaId: String) : ShellAction
+
+    /** The Viewer on [mediaId] over the open Detail of the same work (N07). */
+    data class OpenWorkDetailViewer(val workId: String, val mediaId: String) : ShellAction
 
     /** The Viewer on [mediaId] of a post in 发现, over the feed. */
     data class OpenFeedViewer(val target: ContentTarget, val mediaId: String) : ShellAction
@@ -47,15 +63,26 @@ sealed interface ShellAction {
 /**
  * The pure shell reducer. Guards and Back order follow
  * apps/web/features/product-shell/product-shell.tsx and docs history-router section 5,
- * reduced to the A1 layers. A refused action returns the same state instance.
+ * reduced to the A1 layers and the A2a profile and work Detail layers. A refused action returns
+ * the same state instance.
  *
  * - Destination and tab switches are refused under any layer (tabs add no Back entries).
  * - Search and Settings open only from a bare destination.
- * - Detail opens from a bare destination or from Search (Back returns to Search); the same
- *   record already open is a no-op. A link opens it too.
- * - The Viewer opens only over the Detail of its record, or over a 发现 post from bare 首页.
- * - Back closes a Settings child view, then the top layer, then returns to 首页 from another
- *   destination; on bare 首页 it is not handled and the app leaves.
+ * - A Catalog or work Detail opens from a bare destination, from Search (Back returns to Search)
+ *   or over a profile (Back returns to the profile); the same record already open is a no-op.
+ *   A link opens it too. A work's id must be `^work-[0-9a-f]{32}$`.
+ * - A profile opens from a bare destination, over a work or Catalog Detail or over another
+ *   profile, never over Search, Settings or a Viewer (`openProfile`); the author's id must be
+ *   `^user-[0-9a-f]{32}$`.
+ * - A profile or Detail already open lower in the stack is returned to (the layers above it
+ *   close) rather than opened twice, so every open layer keeps one identity.
+ * - The Viewer opens only over the Catalog or work Detail of its record, or over a 发现 post from
+ *   bare 首页.
+ * - A people list opens only on the profile on top whose counts offered it; opening another
+ *   profile or a Detail from there closes the list first (the Web's dialog consumes its entry
+ *   before navigating), so Back from that layer returns to the bare profile.
+ * - Back closes a Settings child view or a profile's people list, then the top layer, then returns
+ *   to 首页 from another destination; on bare 首页 it is not handled and the app leaves.
  */
 object ShellReducer {
     fun reduce(state: ShellState, action: ShellAction): ShellState = when (action) {
@@ -68,7 +95,15 @@ object ShellReducer {
         ShellAction.OpenSettings -> if (state.layers.isEmpty()) state.push(ShellLayer.Settings()) else state
         is ShellAction.OpenSettingsChild -> openSettingsChild(state, action.child)
         is ShellAction.OpenDetail -> openDetail(state, action.catalogId)
+        is ShellAction.OpenWorkDetail -> openWorkDetail(state, action.workId)
+        is ShellAction.OpenProfile -> openProfile(state, action.authorId)
+        is ShellAction.OpenProfilePeople -> openProfilePeople(state, action.authorId, action.people)
+        is ShellAction.CloseProfilePeople -> {
+            val top = state.topLayer as? ShellLayer.Profile
+            if (top == null || top.authorId != action.authorId || top.people == null) state else state.withoutPeople()
+        }
         is ShellAction.OpenDetailViewer -> openDetailViewer(state, action.catalogId, action.mediaId)
+        is ShellAction.OpenWorkDetailViewer -> openWorkDetailViewer(state, action.workId, action.mediaId)
         is ShellAction.OpenFeedViewer -> openFeedViewer(state, action.target, action.mediaId)
         is ShellAction.ChangeViewerMedia -> changeViewerMedia(state, action.mediaId)
         is ShellAction.CloseLayer ->
@@ -99,16 +134,52 @@ object ShellReducer {
 
     private fun openDetail(state: ShellState, catalogId: String): ShellState {
         if (!PlatformIdentity.isValid(catalogId)) return state
+        return openContentLayer(state, ShellLayer.Detail(catalogId))
+    }
+
+    private fun openWorkDetail(state: ShellState, workId: String): ShellState {
+        if (!CommunityIdentifiers.isWorkId(workId)) return state
+        return openContentLayer(state, ShellLayer.WorkDetail(workId))
+    }
+
+    /** A Detail over a bare destination, Search or a profile (closing its people list). */
+    private fun openContentLayer(state: ShellState, layer: ShellLayer): ShellState = when (state.topLayer) {
+        null, ShellLayer.Search -> state.pushOrReturn(layer)
+        is ShellLayer.Profile -> state.withoutPeople().pushOrReturn(layer)
+        else -> state
+    }
+
+    private fun openProfile(state: ShellState, authorId: String): ShellState {
+        if (!CommunityIdentifiers.isAuthorId(authorId)) return state
         return when (state.topLayer) {
-            null, ShellLayer.Search -> state.push(ShellLayer.Detail(catalogId))
+            null, is ShellLayer.Detail, is ShellLayer.WorkDetail -> state.pushOrReturn(ShellLayer.Profile(authorId))
+            is ShellLayer.Profile -> state.withoutPeople().pushOrReturn(ShellLayer.Profile(authorId))
             else -> state
         }
+    }
+
+    private fun openProfilePeople(state: ShellState, authorId: String, people: ProfilePeople): ShellState {
+        val top = state.topLayer as? ShellLayer.Profile ?: return state
+        if (top.authorId != authorId || top.people != null) return state
+        return state.copy(layers = state.layers.dropLast(1) + top.copy(people = people))
+    }
+
+    /** The profile on top without its people list (the same state when none is open). */
+    private fun ShellState.withoutPeople(): ShellState {
+        val top = topLayer as? ShellLayer.Profile
+        return if (top?.people == null) this else copy(layers = layers.dropLast(1) + top.copy(people = null))
     }
 
     private fun openDetailViewer(state: ShellState, catalogId: String, mediaId: String): ShellState {
         val top = state.topLayer as? ShellLayer.Detail ?: return state
         if (top.catalogId != catalogId || !PlatformIdentity.isValid(mediaId)) return state
         return state.push(ShellLayer.Viewer(ViewerOwner.Detail(catalogId), mediaId))
+    }
+
+    private fun openWorkDetailViewer(state: ShellState, workId: String, mediaId: String): ShellState {
+        val top = state.topLayer as? ShellLayer.WorkDetail ?: return state
+        if (top.workId != workId || !PlatformIdentity.isValid(mediaId)) return state
+        return state.push(ShellLayer.Viewer(ViewerOwner.WorkDetail(workId), mediaId))
     }
 
     private fun openFeedViewer(state: ShellState, target: ContentTarget, mediaId: String): ShellState {
@@ -130,6 +201,7 @@ object ShellReducer {
         return when {
             top is ShellLayer.Settings && top.child != null ->
                 state.copy(layers = state.layers.dropLast(1) + top.copy(child = null))
+            top is ShellLayer.Profile && top.people != null -> state.withoutPeople()
             top != null -> state.pop()
             state.destination != Destination.HOME -> state.copy(destination = Destination.HOME)
             else -> state
@@ -150,6 +222,8 @@ object ShellReducer {
                 ShellLayer.Detail(layer.catalogId),
                 ShellLayer.Viewer(ViewerOwner.Detail(layer.catalogId), layer.mediaId),
             )
+            is LinkLayer.Profile -> listOf(ShellLayer.Profile(layer.authorId))
+            is LinkLayer.WorkDetail -> listOf(ShellLayer.WorkDetail(layer.workId))
         }
         return state.copy(
             destination = Destination.HOME,
@@ -160,6 +234,20 @@ object ShellReducer {
     }
 
     private fun ShellState.push(layer: ShellLayer): ShellState = copy(layers = layers + layer)
+
+    /**
+     * [layer] on top: pushed, or, when the same layer is already open (on top: no change), the
+     * stack returns to it. The Web pushes a second history entry instead; one layer per identity
+     * keeps each layer's saved state and ViewModels its own.
+     */
+    private fun ShellState.pushOrReturn(layer: ShellLayer): ShellState {
+        val index = layers.indexOfFirst { it.identity == layer.identity }
+        return when {
+            index < 0 -> push(layer)
+            index == layers.lastIndex -> this
+            else -> copy(layers = layers.take(index + 1))
+        }
+    }
 
     private fun ShellState.pop(): ShellState = copy(layers = layers.dropLast(1))
 }

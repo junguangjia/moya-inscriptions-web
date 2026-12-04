@@ -392,6 +392,15 @@ identity and the Development QA entry, as a Draft PR. Independent review,
 required CI and the Owner's real-device acceptance (P1 to P3 and the `pair` and
 `device` rows) remain before merge.
 
+2026-12-02 increment A2a (revision r6 of Issue #447):
+
+A2 is split. A2a, "Signed-out social reading", adds the post author header, the
+author profile with its tabs and people lists, a work's Detail, share, device
+favorites and history on the 用户 guest page, and the product-access notice, as
+a Draft PR stacked on A1. A2b (accounts) waits for the Shared task
+`native-session-api-v1`, which publishes native session issuance and the sign-in
+operations.
+
 ## 下一步任务
 
 ```text

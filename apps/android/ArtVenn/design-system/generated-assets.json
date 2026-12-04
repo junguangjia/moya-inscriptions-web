@@ -23,7 +23,8 @@
     "packages/ui/src/assets/icons/empty.svg": "b8599724d3a08f2e5a6572cbf1ca69289a99cbe49bc9927baa41c1f49dbadb00",
     "apps/web/features/settings/settings-icons.tsx": "34301b84e3bf7cb3bfb72404603be5834311cee77703d267060305bb41dea703",
     "apps/web/features/quick-actions/feed-post-actions.tsx": "9e863689a84bb6cf3845fe1e9b20c8d5048aa1f3aa80d26d32bca4d664d44f0f",
-    "apps/web/features/quick-actions/feed-post-actions.module.css": "54eb35ad32bba0ec8182ff3637281768a42cf9bc95191c5a16145be3634d129d"
+    "apps/web/features/quick-actions/feed-post-actions.module.css": "54eb35ad32bba0ec8182ff3637281768a42cf9bc95191c5a16145be3634d129d",
+    "apps/web/features/quick-actions/quick-action-card-action.tsx": "8cc2e95a63a596eab5f8f97991af008441f772811a69d301227a788fee3b5f05"
   },
   "tiles": {
     "apps/android/ArtVenn/design-system/src/main/res/drawable-mdpi/artvenn_paper_light_tile.png": {

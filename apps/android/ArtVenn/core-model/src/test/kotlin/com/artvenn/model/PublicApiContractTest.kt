@@ -86,6 +86,76 @@ class PublicApiContractTest {
     }
 
     @Test
+    fun authorWorkStateAccessAndProfileImageReadsBreakWhenNarrowed() {
+        val authors = "paths/~1v1~1community~1authors~1{authorId}"
+        val favorites = "$authors~1favorites/get"
+        fun parameters(operation: String): JsonArray {
+            val (pathKey, method) = operation.removePrefix("paths/").split('/')
+            return contract.objectAt("paths").objectAt(unescape(pathKey)).objectAt(method).getValue("parameters").jsonArray
+        }
+        fun withParameter(operation: String, name: String, update: (JsonObject) -> JsonObject): Pair<String, JsonArray> =
+            "$operation/parameters" to JsonArray(
+                parameters(operation).map { if (it.jsonObject.text("name") == name) update(it.jsonObject) else it },
+            )
+        val rendition = "paths/~1v1~1community~1media~1{mediaId}~1{rendition}/get"
+        val schemas = "components/schemas"
+        val required = """{"name":"future","in":"query","required":true,"schema":{"type":"string"}}"""
+        val cases = listOf(
+            withParameter(favorites, "kind") { it.edit("schema/enum", JsonArray(listOf("inscription", "calligraphy").map(::JsonPrimitive))) } to
+                "request query kind: client value all is no longer accepted",
+            withParameter(favorites, "search") { it.edit("schema/minLength", JsonPrimitive(1)) } to
+                "request query search: client value  is no longer accepted",
+            withParameter("$authors~1works/get", "pageSize") { it.edit("schema/maximum", JsonPrimitive(10)) } to
+                "request query pageSize: client integers 12 to 12 are no longer accepted",
+            withParameter("$authors~1followers/get", "pageSize") { it.edit("schema/maximum", JsonPrimitive(12)) } to
+                "request query pageSize: client integers 20 to 20 are no longer accepted",
+            withParameter("$authors~1following/get", "page") { it.edit("schema/maximum", JsonPrimitive(100)) } to
+                "request query page: client integers 1 to 10000 are no longer accepted",
+            ("$schemas/PublicUserId/pattern" to JsonPrimitive("^usr_[0-9a-z]+$")) to
+                "request path authorId: the client's user-<32 hex digits> identifiers are no longer accepted",
+            withParameter("paths/~1v1~1community~1works~1{workId}/get", "workId") { it.edit("schema/pattern", JsonPrimitive("^w-[0-9a-f]{32}$")) } to
+                "request path workId: the client's work-<32 hex digits> identifiers are no longer accepted",
+            withParameter("paths/~1v1~1community~1content~1{type}~1{id}~1state/get", "type") { it.edit("schema/enum", JsonArray(listOf(JsonPrimitive("catalog")))) } to
+                "request path type: client value work is no longer accepted",
+            ("paths/~1v1~1community~1access/get/parameters" to JsonArray(listOf(Json.parseToJsonElement(required)))) to
+                "unsent requirement query future",
+            ("$favorites/responses/404" to null) to "GET /v1/community/authors/{authorId}/favorites response 404 is missing",
+            ("$authors/get/responses/401" to null) to "GET /v1/community/authors/{authorId} response 401 is missing",
+            ("$schemas/AuthorProfile/properties/totals/properties/followers" to JsonObject(mapOf("type" to JsonPrimitive("string")))) to
+                ".totals.followers: incompatible response type",
+            ("$schemas/AuthorProfile/required" to JsonArray(listOf("id", "handle").map(::JsonPrimitive))) to
+                ".displayName: DTO requires this property",
+            ("$schemas/AuthorPeoplePage/properties/items/items/properties/avatar" to null) to ".items[].avatar: missing response property",
+            ("$schemas/UserWork/properties/title" to null) to ".title: missing response property",
+            ("$schemas/UserWork/properties/coverSrc" to JsonObject(mapOf("type" to JsonPrimitive("integer")))) to
+                ".coverSrc: incompatible response type",
+            ("$schemas/ContentState/properties/favoriteCount" to null) to ".favoriteCount: missing response property",
+            ("$schemas/ProductAccess/properties/mode/type" to JsonPrimitive("integer")) to ".mode: incompatible response type",
+            withParameter(rendition, "rendition") { it.edit("schema/enum", JsonArray(listOf(JsonPrimitive("avatar-512")))) } to
+                "request path rendition: client value avatar-128 is no longer accepted",
+            ("$rendition/responses/200/content" to JsonObject(mapOf("image/png" to JsonObject(emptyMap())))) to "no image/webp content",
+            ("$rendition/responses/404" to null) to "response 404 is missing",
+        )
+        for ((edit, expected) in cases) {
+            val (path, replacement) = edit
+            assertContains(assertFailsWith<ContractBreak> { compatibilityReport(contract.edit(path, replacement)) }.message.orEmpty(), expected)
+        }
+    }
+
+    @Test
+    fun theAuthorAndWorkReadsReportUnmodeledFieldsAndAdditiveEnumValues() {
+        val notes = compatibilityReport(
+            contract.edit(
+                "components/schemas/AuthorProfile/properties/privacy/properties/likes/enum",
+                JsonArray(listOf("public", "private", "friends").map(::JsonPrimitive)),
+            ),
+        )
+        assertContains(notes, "GET /v1/community/authors/{authorId} response 200.privacy.likes: unmodeled response enum value friends")
+        assertContains(notes, "GET /v1/community/authors/{authorId} response 200.studioNameSuffix: unmodeled response property")
+        assertContains(notes, "GET /v1/community/works/{workId} response 200.visibility: unmodeled response property")
+    }
+
+    @Test
     fun additiveOperationsSchemasResponseFieldsAndEnumValuesPassAndAreReported() {
         val catalogKind = "components/schemas/CatalogPage/properties/items/items/properties/kind"
         val futureResponse = contract.objectAt("components").objectAt("schemas").objectAt("HealthResponse")
@@ -192,6 +262,9 @@ private sealed class Sent(val always: Boolean) {
     class Integers(val min: Long, val max: Long, always: Boolean = false) : Sent(always)
     class CatalogPage(always: Boolean = false) : Sent(always)
     class Echo(always: Boolean = false) : Sent(always)
+
+    /** A Web identifier: [prefix] then 32 lowercase hexadecimal digits. */
+    class Identifier(val prefix: String, always: Boolean = true) : Sent(always)
 }
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -243,6 +316,52 @@ private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
     check.json(
         PublicApiOperation.SERVE_DISCOVER_QUEUE, DiscoverQueuePage.serializer().descriptor, communityErrors,
         body = DiscoverQueueRequest.serializer().descriptor,
+    )
+    val author = mapOf("authorId" to Sent.Identifier("user-"))
+    val listPage = "page" to Sent.Integers(1, 10_000, always = true)
+    check.json(PublicApiOperation.READ_AUTHOR, AuthorProfile.serializer().descriptor, communityErrors, path = author)
+    check.json(
+        PublicApiOperation.READ_AUTHOR_WORKS, WorkPage.serializer().descriptor, communityErrors,
+        path = author,
+        query = mapOf(listPage, "pageSize" to Sent.Integers(12, 12, always = true)),
+    )
+    for (op in listOf(PublicApiOperation.READ_AUTHOR_FAVORITES, PublicApiOperation.READ_AUTHOR_LIKES)) {
+        check.json(
+            op, ContentCollectionPage.serializer().descriptor, communityErrors,
+            path = author,
+            query = mapOf(
+                listPage,
+                "pageSize" to Sent.Integers(12, 12, always = true),
+                "search" to Sent.Strings(listOf(""), always = true),
+                "kind" to Sent.Strings(listOf("all"), always = true),
+            ),
+        )
+    }
+    for (op in listOf(PublicApiOperation.READ_FOLLOWERS, PublicApiOperation.READ_FOLLOWING)) {
+        check.json(
+            op, AuthorPeoplePage.serializer().descriptor, communityErrors,
+            path = author,
+            query = mapOf(listPage, "pageSize" to Sent.Integers(20, 20, always = true)),
+        )
+    }
+    check.json(
+        PublicApiOperation.READ_EXISTING_WORK, UserWork.serializer().descriptor, communityErrors,
+        path = mapOf("workId" to Sent.Identifier("work-")),
+    )
+    check.json(
+        PublicApiOperation.READ_OWN_CONTENT_STATE, ContentState.serializer().descriptor, communityErrors,
+        path = mapOf(
+            "type" to Sent.Strings(listOf("catalog", "work"), always = true),
+            "id" to Sent.Lengths(1, 128, noWhitespace = true, always = true),
+        ),
+    )
+    check.json(PublicApiOperation.GET_PRODUCT_ACCESS, ProductAccess.serializer().descriptor, listOf("400", "500", "503"))
+    check.image(
+        PublicApiOperation.READ_PROFILE_MEDIA_RENDITION, "image/webp", listOf("401", "404", "503"),
+        path = mapOf(
+            "mediaId" to null,
+            "rendition" to Regex("^(?:avatar-128|avatar-512|background-960|background-1600)$"),
+        ),
     )
     check.image(
         PublicApiOperation.READ_PUBLISHING_MEDIA, "image/webp", listOf("401", "404", "503"),
@@ -315,6 +434,7 @@ private class PublicApiCompatibility(private val document: JsonObject) {
                 val samples = when (name) {
                     "itemId" -> listOf("media-item-" + "0".repeat(32))
                     "variant" -> listOf("thumb", "display", "full", "cover", "viewer")
+                    "rendition" -> listOf("avatar-128", "avatar-512", "background-960", "background-1600")
                     else -> listOf("base", "a".repeat(32))
                 }
                 for (value in samples) {
@@ -385,6 +505,10 @@ private class PublicApiCompatibility(private val document: JsonObject) {
                     "$at: the client's ${sent.min} to ${sent.max} characters are no longer accepted",
                 )
                 is Sent.Integers -> compatible(branches.any { acceptsIntegers(it, sent.min, sent.max) }, "$at: client integers ${sent.min} to ${sent.max} are no longer accepted")
+                is Sent.Identifier -> compatible(
+                    branches.any { acceptsIdentifier(it, sent.prefix) },
+                    "$at: the client's ${sent.prefix}<32 hex digits> identifiers are no longer accepted",
+                )
                 is Sent.Echo -> compatible(branches.any { possibleTypes(it)?.contains("string") != false && allowedValues(it) == null }, "$at: no longer accepts the value the Backend issued")
             }
         }
@@ -479,6 +603,20 @@ private class PublicApiCompatibility(private val document: JsonObject) {
                     (part["maxLength"]?.jsonPrimitive?.intOrNull ?: Int.MAX_VALUE) >= 16 &&
                     part.text("pattern") in setOf(null, "^[1-9]\\d*$", "^[1-9][0-9]*$", "^\\d+$", "^[0-9]+$")
             }
+
+    private fun acceptsIdentifier(parts: List<JsonObject>, prefix: String): Boolean {
+        val length = prefix.length + 32
+        return possibleTypes(parts)?.contains("string") != false &&
+            parts.all { part ->
+                // The client sends only identifiers the Web accepts; accept unrestricted
+                // non-blank strings and the same identifier grammar.
+                !hasUnprovenRequestConstraint(part) &&
+                    allowedValues(listOf(part)) == null &&
+                    (part["minLength"]?.jsonPrimitive?.intOrNull ?: 0) <= length &&
+                    (part["maxLength"]?.jsonPrimitive?.intOrNull ?: Int.MAX_VALUE) >= length &&
+                    part.text("pattern") in setOf(null, "^\\S+$", "\\S+", "^$prefix[0-9a-f]{32}$")
+            }
+    }
 
     private fun hasUnprovenRequestConstraint(part: JsonObject): Boolean =
         listOf("not", "if", "oneOf").any { it in part }

@@ -117,6 +117,22 @@ internal class FakeDetailSources(
         storedDetail = null
     }
 
+    /** The records the device history kept. */
+    val recorded = CopyOnWriteArrayList<String>()
+
+    /** Every history write asked for, kept or refused. */
+    val recordAttempts = CopyOnWriteArrayList<String>()
+
+    /** When true, the device refuses every history write. */
+    var refuseHistory = false
+
+    override suspend fun recordOpened(catalogId: String): Boolean {
+        recordAttempts += catalogId
+        if (refuseHistory) return false
+        recorded += catalogId
+        return true
+    }
+
     override val currentFeedLayout: FeedLayout get() = layouts.value
 
     override val feedLayout = layouts

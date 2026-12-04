@@ -7,8 +7,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 // The shell's single immutable state (M02 to M06), modeled on the Web's history states in
-// apps/web/features/product-shell/product-history.ts for the A1 subset: the primary
-// destination, the Home feed, the 讨论 tab and the stack of open layers.
+// apps/web/features/product-shell/product-history.ts for the A1 subset and the A2a profile and
+// work Detail entries: the primary destination, the Home feed, the 讨论 tab and the stack of
+// open layers.
 
 /** The primary destinations in the Web's order (primary-bottom-navigation.tsx). */
 @Serializable
@@ -32,7 +33,14 @@ enum class SettingsChild {
     @SerialName("display") DISPLAY,
 }
 
-/** What a Viewer opens over: a Detail (its Carousel) or a feed post in 发现 (M25, M26). */
+/** The people lists of a profile (N04): 关注 and 粉丝. */
+@Serializable
+enum class ProfilePeople {
+    @SerialName("following") FOLLOWING,
+    @SerialName("followers") FOLLOWERS,
+}
+
+/** What a Viewer opens over: a Catalog or work Detail (its stage or Carousel) or a feed post in 发现 (M25, M26, N07). */
 @Serializable
 sealed interface ViewerOwner {
     val identity: String
@@ -41,6 +49,13 @@ sealed interface ViewerOwner {
     @SerialName("detail")
     data class Detail(val catalogId: String) : ViewerOwner {
         override val identity: String get() = "detail:catalog:$catalogId"
+    }
+
+    /** A work Detail; its identity is the work Detail layer's, whose store holds the work. */
+    @Serializable
+    @SerialName("work-detail")
+    data class WorkDetail(val workId: String) : ViewerOwner {
+        override val identity: String get() = "detail:work:$workId"
     }
 
     @Serializable
@@ -77,6 +92,24 @@ sealed interface ShellLayer {
     @SerialName("detail")
     data class Detail(val catalogId: String) : ShellLayer {
         override val identity: String get() = "detail:catalog:$catalogId"
+    }
+
+    /**
+     * An author's profile (N02): a full-screen layer; Detail may open over it and Back returns to
+     * it. [people] is its open people list (N04), which Back closes first, as the Web's list dialog
+     * consumes its own history entry.
+     */
+    @Serializable
+    @SerialName("profile")
+    data class Profile(val authorId: String, val people: ProfilePeople? = null) : ShellLayer {
+        override val identity: String get() = "profile:$authorId"
+    }
+
+    /** A published work's Detail (N05). */
+    @Serializable
+    @SerialName("work-detail")
+    data class WorkDetail(val workId: String) : ShellLayer {
+        override val identity: String get() = "detail:work:$workId"
     }
 
     @Serializable

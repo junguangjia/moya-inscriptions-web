@@ -45,7 +45,7 @@ internal fun catalogItem(id: String, title: String = "合成碑刻$id", province
     province = province,
 )
 
-/** A work with an optional gallery and excerpt. */
+/** A work with an optional gallery and excerpt; without [authorId] its post has no author header. */
 internal fun workItem(
     id: String,
     title: String = "合成作品$id",
@@ -53,13 +53,14 @@ internal fun workItem(
     images: Int = 1,
     published: String? = null,
     live: Boolean? = null,
+    authorId: String? = null,
 ): ContentCard {
     val gallery = List(images) { CardGalleryItem("media-$id-$it", "https://media.example.test/$id-$it.webp", 600, 800) }
     return ContentCard(
         target = ContentTarget(ContentTargetType.WORK, id),
         title = title,
         aliases = emptyList(),
-        authorId = "author-$id",
+        authorId = authorId,
         firstPublishedAt = published,
         kind = ContentKind.CALLIGRAPHY,
         media = gallery.firstOrNull()?.let { CardMedia(it.id, it.src, it.width, it.height) },

@@ -27,7 +27,7 @@ only.
 | Gate | Budget | Measurement |
 | --- | --- | --- |
 | P1 Cold start | Median `timeToFullDisplayMs` at most 1200 ms over 10 cold starts with cached content | `StartupBenchmark.coldStartWithCachedDiscover` (`StartupTimingMetric`). The app reports fully drawn in the frame that first shows the cached 发现 cards. Before the first measured start, the journey launches the app once against the Development runtime to fill the cache, then kills the process. |
-| P2 Scrolling and paging | 99th percentile of `frameOverrunMs` at most 0 ms; on a device without overrun, 99th percentile of `frameDurationCpuMs` within the display's frame budget | `FrameTimingBenchmarks` (`FrameTimingMetric`), five iterations each: `discoverCalligraphyModeScroll` (发现 in 书法模式), `discoverNormalModeScroll` (发现 in 正常模式), `inscriptionsScroll` (碑刻), `calligraphyAllScroll` (书帖 全部), `viewerPaging` (feed Viewer over a 书法模式 post with several images). |
+| P2 Scrolling and paging | 99th percentile of `frameOverrunMs` at most 0 ms; on a device without overrun, 99th percentile of `frameDurationCpuMs` within the display's frame budget | `FrameTimingBenchmarks` (`FrameTimingMetric`), five iterations each: `discoverCalligraphyModeScroll` (发现 in 书法模式), `discoverNormalModeScroll` (发现 in 正常模式), `inscriptionsScroll` (碑刻), `calligraphyAllScroll` (书帖 全部), `viewerPaging` (feed Viewer over a 书法模式 post with several images), and from A2a `profileGridScroll` (an author profile grid opened from a 发现 post header). |
 | P3 Opening Detail | Median at most 150 ms from the tap to the Detail layer's first frame | `DetailOpenBenchmark.detailOpen` (`TraceSectionMetric` on the asynchronous `DetailOpen` section, `Mode.First`), 10 taps on the first 碑刻 card. The section begins in `ShellViewModel.dispatch` and ends in the Detail layer's first drawn frame (`detail/DetailOpenTrace.kt`). |
 | P4 Image requests | One rendition request per visible slot on first view, none on a warm revisit, `full` only from Viewer zoom | JVM tests on the request-counting hook: `ImageRequestCountTest` (all three cases), `ImageViewerTest.opensFittedWithoutFullAndAZoomThatNeedsItRequestsFullExactlyOnce`, `ImageViewerTest.peersLoadOnlyTheirFitCandidate`, `ImageSourcesTest.neverRequestsAZoomLevelInline`. |
 | P5 Startup isolation | Process start creates only what the first frame needs | JVM tests (Robolectric, `StartupTestApplication` with a request observer and a fake network): `StartupIsolationTest` checks two launches (a fresh reader, then the interest card settled). It also checks first use of Search, Settings with its interest options, Detail and the Viewer. `QaStartupIsolationTest` (debug unit tests) checks that no QA source is created. |
@@ -35,7 +35,7 @@ only.
 P6 (memory while preparing a Standard batch) moves to A4, where its feature
 lands.
 
-`viewerPaging` needs a 书法模式 发现 post with two or more images within twelve
+`profileGridScroll` needs a 发现 work post whose author has public works. `viewerPaging` needs a 书法模式 发现 post with two or more images within twelve
 scrolls of the top. It fails and says so when the Development data has none.
 `DetailOpenBenchmark` taps the first 碑刻 card. Its first tap opens the record
 fresh and later taps open it from the Detail cache. Both cases fall under P3.

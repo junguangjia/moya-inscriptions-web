@@ -40,6 +40,6 @@ class QaStartupIsolationTest {
     }
 
     private companion object {
-        const val WAIT_MS = 10_000L
+        const val WAIT_MS = 30_000L // generous under machine load; only bounds a hang
     }
 }

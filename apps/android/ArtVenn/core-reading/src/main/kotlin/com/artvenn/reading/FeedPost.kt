@@ -19,9 +19,10 @@ import kotlin.math.min
 // apps/web/features/authors/feed-post.tsx (heading, body, trailing action, PostDate),
 // feed-post-media.ts (feedPostMedia), feed-post-strip-geometry.ts (stripProgress, stripIndex),
 // feed-post-dots.tsx with apps/web/features/detail/media-dot-window.ts (the dot row) and
-// feed-post-body.tsx (collapsedOpening). The omissions of A1 ruling 1 apply: no author header,
-// no actions but the trailing one, no colophons (so no seal and no comments region), and a
-// work's title and body are text, not openers.
+// feed-post-body.tsx (collapsedOpening). Under the A2a rules a work's title, body and trailing
+// 查看详情 open its Detail as a Catalog item's do; still absent (A1 ruling 1, A2a rulings 2 and 3):
+// the actions but the trailing one, colophons (so no seal and no comments region), the like and
+// the long press.
 
 /** One image of a post's stage. [feed] is the author's framing, kept for works only. */
 public data class PostImage(
@@ -69,7 +70,7 @@ public enum class PostStage {
 
 /** The line under the stage. */
 public sealed interface PostHeading {
-    /** The title (two lines until expanded). Only a Catalog title opens Detail in A1. */
+    /** The title (two lines until expanded). A Catalog or work title opens its Detail (`打开{label}`). */
     public data class Title(public val text: String, public val opensDetail: Boolean) : PostHeading
 
     /** The opening of an untitled item that is not a work (two lines, never interactive). */
@@ -84,14 +85,14 @@ public enum class PostTrailing {
     /** 展开正文 / 收起正文: a work whose body overflows three lines. */
     EXPAND,
 
-    /** 查看详情: a Catalog item, which opens Detail. */
+    /** 查看详情: a Catalog item, or a work without body text, which opens its Detail. */
     DETAIL,
 
-    /** Nothing: a work whose body fits, or a work without body text (its Detail is a later increment). */
+    /** Nothing: a work whose body fits (its body opens the Detail). */
     NONE,
 }
 
-/** The parts of a post (feed-post.tsx) under A1 ruling 1. */
+/** The parts of a post (feed-post.tsx) under the A2a rules. */
 public object FeedPostParts {
     public fun stage(card: ContentCard): PostStage = when {
         FeedPostMedia.images(card).isNotEmpty() -> PostStage.IMAGES
@@ -103,7 +104,7 @@ public object FeedPostParts {
         val work = card.target.type == ContentTargetType.WORK
         val excerpt = CardText.excerpt(card)
         return when {
-            card.title.isNotEmpty() -> PostHeading.Title(card.title, opensDetail = card.target.type == ContentTargetType.CATALOG)
+            card.title.isNotEmpty() -> PostHeading.Title(card.title, opensDetail = card.target.type != ContentTargetType.UNKNOWN)
             work || excerpt.isEmpty() -> PostHeading.None
             else -> PostHeading.Summary(excerpt)
         }
@@ -114,12 +115,13 @@ public object FeedPostParts {
         card.target.type == ContentTargetType.WORK && CardText.excerpt(card).isNotEmpty()
 
     /**
-     * The trailing action. The Web offers 查看详情 for a work without body text too; opening a
-     * work's Detail is an omission of A1 ruling 1, so such a work has none.
+     * The trailing action (`FeedPostActions`): 查看详情 for a Catalog item and for a work without
+     * body text; 展开正文 for a work whose body overflows; otherwise none (the body opens Detail).
      */
     public fun trailing(card: ContentCard, bodyOverflows: Boolean): PostTrailing = when {
         card.target.type == ContentTargetType.CATALOG -> PostTrailing.DETAIL
-        hasBody(card) && bodyOverflows -> PostTrailing.EXPAND
+        !hasBody(card) -> PostTrailing.DETAIL
+        bodyOverflows -> PostTrailing.EXPAND
         else -> PostTrailing.NONE
     }
 
@@ -220,6 +222,16 @@ public object PublicationDate {
             month = published.monthValue,
             day = published.dayOfMonth,
         )
+    }
+
+    /**
+     * The day of [value] with its year always set (`Intl.DateTimeFormat("zh-CN", {dateStyle:
+     * "long"})`, the work Detail's publication line), or null when absent or unparsable.
+     */
+    public fun fullDay(value: String?, zone: ZoneId): PublicationDay? {
+        if (value.isNullOrEmpty()) return null
+        val published = (parse(value, zone) ?: return null).atZone(zone)
+        return PublicationDay(published.year, published.monthValue, published.dayOfMonth)
     }
 
     private fun parse(value: String, zone: ZoneId): Instant? =

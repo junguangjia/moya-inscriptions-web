@@ -119,9 +119,15 @@ internal fun PassedTrackingEffect(
  * armed the trigger are not laid out yet) and never counts as near the end.
  */
 @Composable
-internal fun ListNearEndEffect(state: LazyListState, itemCount: Int, armed: Boolean, onNearEnd: () -> Unit) {
+internal fun ListNearEndEffect(
+    state: LazyListState,
+    itemCount: Int,
+    armed: Boolean,
+    onNearEnd: () -> Unit,
+    thresholdDp: Int = NearEnd.THRESHOLD_DP,
+) {
     val density = LocalDensity.current
-    val threshold = with(density) { NearEnd.THRESHOLD_DP.dp.toPx() }
+    val threshold = with(density) { thresholdDp.dp.toPx() }
     val gap = with(density) { ArtVennCardDefaults.FeedGap.toPx() }
     val callback by rememberUpdatedState(onNearEnd)
     val near by remember(state, threshold, gap, itemCount) {

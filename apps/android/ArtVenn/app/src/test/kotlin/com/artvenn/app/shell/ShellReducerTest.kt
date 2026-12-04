@@ -255,6 +255,148 @@ class ShellReducerTest {
         assertEquals(emptyList<ShellLayer>(), home.layers)
     }
 
+    // A2a (N02, N05, N08, N15): product-shell.tsx openProfile and openContent for a work.
+    private val author = "user-" + "b".repeat(32)
+    private val otherAuthor = "user-" + "c".repeat(32)
+    private val workId = work.id
+
+    @Test
+    fun aProfileOpensFromABareDestinationAndWorkDetailOverIt() {
+        val profile = bare.then(ShellAction.OpenProfile(author))
+        assertEquals(listOf<ShellLayer>(ShellLayer.Profile(author)), profile.layers)
+        // The same profile on top: no change.
+        assertRefused(profile, ShellAction.OpenProfile(author))
+        // Detail opens over the profile; Back returns to it.
+        val detail = profile.then(ShellAction.OpenWorkDetail(workId))
+        assertEquals(listOf(ShellLayer.Profile(author), ShellLayer.WorkDetail(workId)), detail.layers)
+        assertRefused(detail, ShellAction.OpenWorkDetail(workId))
+        assertEquals(profile, detail.then(ShellAction.Back))
+        assertEquals(
+            listOf(ShellLayer.Profile(author), ShellLayer.Detail(catalog)),
+            profile.then(ShellAction.OpenDetail(catalog)).layers,
+        )
+        // From another destination too; Back closes the layer, then returns to 首页.
+        val user = bare.then(ShellAction.SelectDestination(Destination.USER), ShellAction.OpenProfile(author))
+        assertEquals(Destination.USER, user.destination)
+        assertEquals(Destination.HOME, user.then(ShellAction.Back, ShellAction.Back).destination)
+    }
+
+    @Test
+    fun aWorkDetailOpensFromAFeedPostAndItsAuthorRowOpensTheProfile() {
+        val detail = bare.then(ShellAction.OpenWorkDetail(workId))
+        assertEquals(listOf<ShellLayer>(ShellLayer.WorkDetail(workId)), detail.layers)
+        val profile = detail.then(ShellAction.OpenProfile(author))
+        assertEquals(listOf(ShellLayer.WorkDetail(workId), ShellLayer.Profile(author)), profile.layers)
+        // Another author's profile from a people list stacks; the same one already open is returned to.
+        val other = profile.then(ShellAction.OpenProfile(otherAuthor))
+        assertEquals(3, other.layers.size)
+        assertEquals(profile.layers, other.then(ShellAction.OpenProfile(author)).layers)
+        // Opening the work again from the profile returns to its open Detail: one layer per identity.
+        assertEquals(detail.layers, profile.then(ShellAction.OpenWorkDetail(workId)).layers)
+        // Search -> work Detail, as Search -> Detail.
+        assertEquals(
+            listOf(ShellLayer.Search, ShellLayer.WorkDetail(workId)),
+            bare.then(ShellAction.OpenSearch, ShellAction.OpenWorkDetail(workId)).layers,
+        )
+    }
+
+    @Test
+    fun profileAndWorkDetailKeepTheM06Exclusions() {
+        val search = bare.then(ShellAction.OpenSearch)
+        assertRefused(search, ShellAction.OpenProfile(author))
+        val settings = bare.then(ShellAction.OpenSettings)
+        assertRefused(settings, ShellAction.OpenProfile(author))
+        assertRefused(settings, ShellAction.OpenWorkDetail(workId))
+        val viewer = bare.then(ShellAction.OpenFeedViewer(work, "media-1"))
+        assertRefused(viewer, ShellAction.OpenProfile(author))
+        assertRefused(viewer, ShellAction.OpenWorkDetail(workId))
+        // A Catalog Detail over a work Detail or another Catalog Detail stays refused (as in A1).
+        assertRefused(bare.then(ShellAction.OpenWorkDetail(workId)), ShellAction.OpenDetail(catalog))
+        // Search, Settings and destination switches stay refused under the new layers.
+        val profile = bare.then(ShellAction.OpenProfile(author))
+        assertRefused(profile, ShellAction.OpenSearch)
+        assertRefused(profile, ShellAction.OpenSettings)
+        assertRefused(profile, ShellAction.SelectDestination(Destination.USER))
+        assertRefused(profile, ShellAction.OpenFeedViewer(work, "media-1"))
+    }
+
+    @Test
+    fun theViewerOpensOverAWorkDetailOfTheSameWorkOnly() {
+        val detail = bare.then(ShellAction.OpenWorkDetail(workId))
+        val viewer = detail.then(ShellAction.OpenWorkDetailViewer(workId, "item-1"))
+        assertEquals(
+            listOf(ShellLayer.WorkDetail(workId), ShellLayer.Viewer(ViewerOwner.WorkDetail(workId), "item-1")),
+            viewer.layers,
+        )
+        // Paging keeps one Viewer layer; Back returns to the work Detail.
+        assertEquals(ShellLayer.Viewer(ViewerOwner.WorkDetail(workId), "item-2"), viewer.then(ShellAction.ChangeViewerMedia("item-2")).topLayer)
+        assertEquals(detail.layers, viewer.then(ShellAction.Back).layers)
+        // Another work, an invalid media id, no work Detail on top, or a Viewer already open: refused.
+        assertRefused(detail, ShellAction.OpenWorkDetailViewer("work-" + "b".repeat(32), "item-1"))
+        assertRefused(detail, ShellAction.OpenWorkDetailViewer(workId, "item 1"))
+        assertRefused(bare, ShellAction.OpenWorkDetailViewer(workId, "item-1"))
+        assertRefused(detail.then(ShellAction.OpenProfile(author)), ShellAction.OpenWorkDetailViewer(workId, "item-1"))
+        assertRefused(viewer, ShellAction.OpenWorkDetailViewer(workId, "item-2"))
+        // A Catalog Detail's Viewer action does not open over a work Detail.
+        assertRefused(detail, ShellAction.OpenDetailViewer(workId, "item-1"))
+        // No profile over the Viewer.
+        assertRefused(viewer, ShellAction.OpenProfile(author))
+        assertEquals("viewer:detail:work:$workId", ShellLayer.Viewer(ViewerOwner.WorkDetail(workId), "m").identity)
+    }
+
+    @Test
+    fun identifiersFollowTheWebPatterns() {
+        for (id in listOf("", "user-1", "user-" + "B".repeat(32), "user-" + "b".repeat(31), " user-" + "b".repeat(32), "work-" + "b".repeat(32))) {
+            assertRefused(bare, ShellAction.OpenProfile(id))
+        }
+        for (id in listOf("", "work-1", "work-" + "A".repeat(32), "work-" + "a".repeat(33), author, "catalog-one")) {
+            assertRefused(bare, ShellAction.OpenWorkDetail(id))
+        }
+    }
+
+    @Test
+    fun profileAndWorkLinksOpenTheirLayersOverHome() {
+        val busy = bare.then(ShellAction.SelectDestination(Destination.USER), ShellAction.OpenSettings)
+        val profile = busy.then(ShellAction.ApplyLink(LinkDestination(layer = LinkLayer.Profile(author))))
+        assertEquals(Destination.HOME, profile.destination)
+        assertEquals(listOf<ShellLayer>(ShellLayer.Profile(author)), profile.layers)
+        val detail = busy.then(ShellAction.ApplyLink(LinkDestination(HomeFeed.CALLIGRAPHY, LinkLayer.WorkDetail(workId))))
+        assertEquals(HomeFeed.CALLIGRAPHY, detail.homeFeed)
+        assertEquals(listOf<ShellLayer>(ShellLayer.WorkDetail(workId)), detail.layers)
+    }
+
+    // N04: people-list.tsx and author-dialog.tsx (the list consumes its own history entry).
+    @Test
+    fun aPeopleListOpensOnTheProfileOnTopAndBackClosesItFirst() {
+        val profile = bare.then(ShellAction.OpenProfile(author))
+        val list = profile.then(ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWERS))
+        assertEquals(listOf<ShellLayer>(ShellLayer.Profile(author, ProfilePeople.FOLLOWERS)), list.layers)
+        // The identity is the profile's: its saved state and ViewModels stay.
+        assertEquals(ShellLayer.Profile(author).identity, list.topLayer?.identity)
+        assertTrue(list.handlesBack)
+        assertEquals(profile, list.then(ShellAction.Back))
+        assertEquals(profile, list.then(ShellAction.CloseProfilePeople(author)))
+        // Another author's list, a second list, or no profile on top: refused.
+        assertRefused(profile, ShellAction.OpenProfilePeople(otherAuthor, ProfilePeople.FOLLOWING))
+        assertRefused(list, ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWING))
+        assertRefused(bare, ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWING))
+        assertRefused(profile, ShellAction.CloseProfilePeople(author))
+        assertRefused(profile.then(ShellAction.OpenWorkDetail(workId)), ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWING))
+    }
+
+    @Test
+    fun aPeopleRowClosesTheListBeforeOpeningThatProfile() {
+        val list = bare.then(ShellAction.OpenProfile(author), ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWING))
+        val other = list.then(ShellAction.OpenProfile(otherAuthor))
+        assertEquals(listOf(ShellLayer.Profile(author), ShellLayer.Profile(otherAuthor)), other.layers)
+        assertEquals(listOf<ShellLayer>(ShellLayer.Profile(author)), other.then(ShellAction.Back).layers)
+        // A Detail opened from there closes the list too.
+        assertEquals(
+            listOf(ShellLayer.Profile(author), ShellLayer.WorkDetail(workId)),
+            list.then(ShellAction.OpenWorkDetail(workId)).layers,
+        )
+    }
+
     @Test
     fun layerIdentitiesAreStable() {
         assertEquals("search", ShellLayer.Search.identity)
@@ -262,5 +404,7 @@ class ShellReducerTest {
         assertEquals("detail:catalog:catalog-one", ShellLayer.Detail(catalog).identity)
         assertEquals("viewer:detail:catalog:catalog-one", ShellLayer.Viewer(ViewerOwner.Detail(catalog), "m").identity)
         assertEquals("viewer:feed-post:work:${work.id}", ShellLayer.Viewer(ViewerOwner.FeedPost(work), "m").identity)
+        assertEquals("profile:$author", ShellLayer.Profile(author).identity)
+        assertEquals("detail:work:${work.id}", ShellLayer.WorkDetail(work.id).identity)
     }
 }

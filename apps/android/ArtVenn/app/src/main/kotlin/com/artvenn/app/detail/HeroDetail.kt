@@ -38,10 +38,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.max
 import com.artvenn.app.R
+import com.artvenn.app.actions.DetailContentActions
+import com.artvenn.app.actions.hasDetailActions
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.CatalogDetailPresentation
 import com.artvenn.reading.DetailCitation
 import com.artvenn.reading.DetailSectionKey
+import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReadingChunks
 
 // The Hero composition of 正常模式 (the Web's phone composition without comments, M23):
@@ -79,10 +84,12 @@ const val HERO_DETAIL_TAG: String = "detail-hero"
 
 @Composable
 internal fun HeroDetail(detail: CatalogDetailPresentation, viewerMediaId: String?, onOpenViewer: (String) -> Unit) {
-    val pager = stagePager(detail.media, viewerMediaId)
+    val pager = stagePager(detail.media.map { it.id }, viewerMediaId)
     val chunks = remember(detail.sections) { detail.sections.map { it.key to ReadingChunks.split(it.text) } }
     val titles = detail.sections.associate { it.key to sectionTitle(it.key) }
     val sourcesTitle = stringResource(R.string.detail_sources)
+    val target = remember(detail.id) { ContentTarget(ContentTargetType.CATALOG, detail.id) }
+    val actions = hasDetailActions(target)
     LazyColumn(
         state = rememberLazyListState(),
         contentPadding = PaddingValues(bottom = ContentBottom),
@@ -93,6 +100,12 @@ internal fun HeroDetail(detail: CatalogDetailPresentation, viewerMediaId: String
         }
         item(key = "identity", contentType = "identity") {
             IdentityCard(detail, Modifier.padding(start = ContentInline, top = HeroGap, end = ContentInline))
+        }
+        // The actions slot after the identity (N13): 收藏 and 分享 with the favorite total.
+        if (actions) {
+            item(key = "actions", contentType = "actions") {
+                DetailContentActions(target, detail.title, FeedLayout.DOUBLE, Modifier.padding(start = ContentInline, top = HeroGap, end = ContentInline))
+            }
         }
         if (detail.hasReadingFlow) {
             chunks.forEachIndexed { index, (key, parts) ->
@@ -149,10 +162,10 @@ private fun LazyListScope.section(key: DetailSectionKey, title: String, parts: L
 }
 
 @Composable
-private fun sectionTextStyle(): TextStyle = ArtVennDesign.type("body").copy(lineHeight = 1.8.em)
+internal fun sectionTextStyle(): TextStyle = ArtVennDesign.type("body").copy(lineHeight = 1.8.em)
 
 @Composable
-private fun SectionHeading(title: String, modifier: Modifier = Modifier) {
+internal fun SectionHeading(title: String, modifier: Modifier = Modifier) {
     Text(
         text = title,
         color = ArtVennDesign.colors.getValue("text-primary"),
@@ -162,10 +175,11 @@ private fun SectionHeading(title: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun headingStyle(): TextStyle = ArtVennDesign.type("card-title").copy(fontWeight = FontWeight(650))
+internal fun headingStyle(): TextStyle = ArtVennDesign.type("card-title").copy(fontWeight = FontWeight(650))
 
+/** A Hero card: padding 24 dp, radius 16 dp, background-surface. */
 @Composable
-private fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun DetailCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier
             .fillMaxWidth()
@@ -181,7 +195,7 @@ private fun IdentityCard(detail: CatalogDetailPresentation, modifier: Modifier =
     val colors = ArtVennDesign.colors
     val primary = colors.getValue("text-primary")
     val secondary = colors.getValue("text-secondary")
-    Card(modifier) {
+    DetailCard(modifier) {
         Text(
             text = detail.title,
             color = primary,
@@ -198,13 +212,13 @@ private fun IdentityCard(detail: CatalogDetailPresentation, modifier: Modifier =
             Text(it, color = primary, style = ArtVennDesign.type("body").copy(lineHeight = 1.7.em), modifier = Modifier.padding(top = SummaryTop))
         }
         detail.aliasesText?.let {
-            Group {
+            DetailGroup {
                 Text(stringResource(R.string.detail_aliases), color = primary, style = headingStyle(), modifier = Modifier.padding(bottom = GroupLabelBottom))
                 Text(it, color = primary, style = ArtVennDesign.type("body"))
             }
         }
         if (detail.facts.isNotEmpty()) {
-            Group {
+            DetailGroup {
                 SectionHeading(stringResource(R.string.detail_facts))
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val labelWidth = max(FactLabelMin, (maxWidth - FactColumnGap) * FACT_LABEL_SHARE)
@@ -224,7 +238,7 @@ private fun IdentityCard(detail: CatalogDetailPresentation, modifier: Modifier =
 
 /** A separated group of the identity card (又名, 基本资料): 20 dp below a rule, 18 dp inside it. */
 @Composable
-private fun Group(content: @Composable ColumnScope.() -> Unit) {
+internal fun DetailGroup(content: @Composable ColumnScope.() -> Unit) {
     val rule = ArtVennDesign.colors.getValue("border-subtle")
     Column(
         Modifier
@@ -242,7 +256,7 @@ private fun SourcesCard(title: String, citations: List<DetailCitation>, modifier
     val colors = ArtVennDesign.colors
     val primary = colors.getValue("text-primary")
     val uriHandler = LocalUriHandler.current
-    Card(modifier) {
+    DetailCard(modifier) {
         SectionHeading(title)
         Column(verticalArrangement = Arrangement.spacedBy(SourceGap)) {
             for (citation in citations) {

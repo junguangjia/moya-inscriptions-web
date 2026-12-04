@@ -54,6 +54,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
 import com.artvenn.app.catalog.FooterButton
 import com.artvenn.app.data.DetailSources
+import com.artvenn.app.data.LocalContentActions
+import com.artvenn.app.data.historyRefused
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.viewer.ViewerContent
 import com.artvenn.app.viewer.ViewerImage
@@ -125,8 +127,9 @@ internal fun DetailLayer(layer: ShellLayer.Detail, viewerMediaId: String?, onAct
  */
 @Composable
 internal fun detailViewModel(catalogId: String, sources: Lazy<DetailSources>, owner: ViewModelStoreOwner?): DetailViewModel {
-    val factory = remember(sources, catalogId) {
-        viewModelFactory { initializer { DetailViewModel(catalogId, sources.value) } }
+    val notices = LocalContentActions.current
+    val factory = remember(sources, catalogId, notices) {
+        viewModelFactory { initializer { DetailViewModel(catalogId, sources.value, onHistoryRefused = notices.historyRefused()) } }
     }
     return if (owner == null) viewModel(factory = factory) else viewModel(viewModelStoreOwner = owner, factory = factory)
 }
@@ -167,8 +170,9 @@ private class FirstFrame {
     var drawn = false
 }
 
+/** Ends the DetailOpen trace of [identity] in the first frame drawn (P3), for a Catalog or work Detail. */
 @Composable
-private fun Modifier.endTraceOnFirstFrame(identity: String): Modifier {
+internal fun Modifier.endTraceOnFirstFrame(identity: String): Modifier {
     val frame = remember(identity) { FirstFrame() }
     return drawWithContent {
         drawContent()
@@ -211,8 +215,9 @@ internal fun DetailScreen(
     }
 }
 
+/** The Detail header: 返回 on the page color over a 1 dp rule (also the A2a placeholder layers'). */
 @Composable
-private fun DetailHeader(onBack: () -> Unit) {
+internal fun DetailHeader(onBack: () -> Unit) {
     val colors = ArtVennDesign.colors
     val rule = colors.getValue("border-subtle")
     val label = stringResource(R.string.detail_back)
@@ -247,7 +252,7 @@ internal fun windowHeight(): Dp = with(LocalDensity.current) { LocalWindowInfo.c
 
 /** The loading skeleton (the 正在加载资料 status): media, title and two text bars, static. */
 @Composable
-private fun DetailSkeleton() {
+internal fun DetailSkeleton() {
     val colors = ArtVennDesign.colors
     val muted = colors.getValue("background-muted")
     val elevated = colors.getValue("background-elevated")
@@ -278,7 +283,7 @@ private fun DetailSkeleton() {
  * [onRetry], when given, adds the 重试 button below (the list footer's button, M33).
  */
 @Composable
-private fun DetailMessage(failure: DetailFailure, onRetry: (() -> Unit)?) {
+internal fun DetailMessage(failure: DetailFailure, onRetry: (() -> Unit)?) {
     val colors = ArtVennDesign.colors
     val (title, text) = when (failure) {
         DetailFailure.NOT_FOUND -> R.string.detail_not_found_title to R.string.detail_not_found_text

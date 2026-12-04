@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.first
 internal const val CATALOG_GRID_TAG = "catalog-grid"
 
 private const val FOOTER_KEY = "footer"
+private const val HEADER_KEY = "header"
 private const val FOOTER_TYPE = "footer"
 
 /**
@@ -47,7 +48,8 @@ private const val FOOTER_TYPE = "footer"
  * at most the gap, as `layoutHomeMasonry` decides ([MasonryLayout.spanHonoured]); otherwise it
  * takes a column, leaving no hole. The grid measures cards in order, so the heights of the cards
  * before a spanning candidate are known (recorded as each card is measured) when it is placed.
- * Keys are stable ([key]) and every card declares its content type. [footer] spans the grid.
+ * Keys are stable ([key]) and every card declares its content type. [header], when given, spans
+ * the grid above the cards and [footer] below them.
  *
  * With [spanAtAlignedRows] (发现 in 正常模式) the full-width cards follow the aligned-rows rule
  * instead ([MasonryLayout.alignedFeatureAt]): the first card, and the next card once two ordinary
@@ -65,6 +67,7 @@ internal fun <T> CatalogMasonry(
     label: String?,
     modifier: Modifier = Modifier,
     spanAtAlignedRows: Boolean = false,
+    header: (@Composable () -> Unit)? = null,
     footer: @Composable () -> Unit,
     card: @Composable (item: T, slotWidthPx: Float, span: Boolean) -> Unit,
 ) {
@@ -94,6 +97,7 @@ internal fun <T> CatalogMasonry(
                 .testTag(CATALOG_GRID_TAG)
                 .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
         ) {
+            if (header != null) item(key = HEADER_KEY, contentType = HEADER_KEY, span = StaggeredGridItemSpan.FullLine) { header() }
             items(
                 count = currentItems.size,
                 key = { "card:${key(currentItems[it])}" },
@@ -165,15 +169,22 @@ private class SpanOracle<T>(
 }
 
 /**
- * Reports, while [armed], when the end of the grid comes within [NearEnd.THRESHOLD_DP] below the
- * viewport (the Web's sentinel with `rootMargin: 300px`), once per arming: the caller's state
- * change (a load starting) disarms it, and a settled list re-arms it, so a list still near its
- * end after a page loads asks again. A failure leaves it disarmed: nothing retries in a loop.
+ * Reports, while [armed], when the end of the grid comes within [thresholdDp] (by default
+ * [NearEnd.THRESHOLD_DP]) below the viewport (the Web's sentinel with `rootMargin: 300px`; the
+ * profile lists use 200), once per arming: the caller's state change (a load starting) disarms it,
+ * and a settled list re-arms it, so a list still near its end after a page loads asks again. A
+ * failure leaves it disarmed: nothing retries in a loop.
  */
 @Composable
-internal fun NearEndEffect(state: LazyStaggeredGridState, armed: Boolean, onNearEnd: () -> Unit, itemCount: Int? = null) {
+internal fun NearEndEffect(
+    state: LazyStaggeredGridState,
+    armed: Boolean,
+    onNearEnd: () -> Unit,
+    itemCount: Int? = null,
+    thresholdDp: Int = NearEnd.THRESHOLD_DP,
+) {
     val density = LocalDensity.current
-    val threshold = with(density) { NearEnd.THRESHOLD_DP.dp.toPx() }
+    val threshold = with(density) { thresholdDp.dp.toPx() }
     val gap = with(density) { ArtVennCardDefaults.FeedGap.toPx() }
     val callback by rememberUpdatedState(onNearEnd)
     val near by remember(state, threshold, gap, itemCount) {

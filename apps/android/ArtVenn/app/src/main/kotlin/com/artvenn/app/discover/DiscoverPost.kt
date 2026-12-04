@@ -2,12 +2,14 @@ package com.artvenn.app.discover
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.PagerState
@@ -25,19 +27,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
+import com.artvenn.app.actions.PostActionRow
+import com.artvenn.app.authors.PostAuthorHeader
+import com.artvenn.app.data.LocalPostReads
+import com.artvenn.app.data.PostBodyRead
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.MediaFallback
@@ -50,6 +62,7 @@ import com.artvenn.designsystem.ArtVennProvinceBadge
 import com.artvenn.designsystem.MotionDuration
 import com.artvenn.designsystem.MotionEasing
 import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.CardText
 import com.artvenn.reading.CoverFit
 import com.artvenn.reading.FeedPostMedia
@@ -64,11 +77,13 @@ import com.artvenn.reading.PublicationDate
 import java.time.Instant
 import java.time.ZoneId
 
-// The 书法模式 post (M12): apps/web/features/authors/feed-post.tsx, feed-post-stage.tsx,
-// feed-post-dots.tsx and feed-post-body.tsx with the styles of
-// apps/web/features/home/home-screen.module.css (1 px = 1 dp). A1 ruling 1: no author header,
-// no actions but the trailing one, no colophons or seal, no double-tap like, no long press; a
-// work's title and body are text.
+// The 书法模式 post (M12, N01, N08): apps/web/features/authors/feed-post.tsx, feed-post-author.tsx,
+// feed-post-stage.tsx, feed-post-dots.tsx and feed-post-body.tsx with the styles of
+// apps/web/features/home/home-screen.module.css (1 px = 1 dp). A work post has the author header
+// and its title and body open the work's Detail; the body shows the work's full text once read.
+// The action row has 分享 and 收藏 (N09, N10) before the trailing action. Still absent (A1 ruling 1,
+// A2a rulings 2 and 3): the follow button, 喜欢 and 评论, colophons and the seal, the double-tap like
+// and the long press.
 
 // .actions min 44 x 44 px buttons (48 dp touch targets here), glyph 24 px, stroke 1.75.
 private val ActionTarget = 48.dp
@@ -78,15 +93,17 @@ private val GlyphSize = 24.dp
 // generated into ArtVennIcons.PostExpand and ArtVennIcons.PostDetail.
 
 /**
- * One post. [onOpenDetail] is the Catalog opener (the title and 查看详情), null for a work;
- * [onOpenViewer] opens the feed Viewer on the tapped image (its index and media id), at once:
- * there is no double-tap like to wait for in A1. [viewerMediaId] is the image of the feed Viewer
+ * One post. [onOpenContent] opens the post's Detail (a Catalog record's, or a work's) from the
+ * title, a work's body and 查看详情; [onOpenProfile] opens the author's profile from a work's
+ * header. [onOpenViewer] opens the feed Viewer on the tapped image (its index and media id), at
+ * once: there is no double-tap like to wait for. [viewerMediaId] is the image of the feed Viewer
  * open on this post, which the stage follows (M26: Back returns to the same image).
  */
 @Composable
 internal fun DiscoverPost(
     card: ContentCard,
-    onOpenDetail: (() -> Unit)?,
+    onOpenContent: () -> Unit,
+    onOpenProfile: (String) -> Unit,
     onOpenViewer: (index: Int, mediaId: String) -> Unit,
     modifier: Modifier = Modifier,
     viewerMediaId: String? = null,
@@ -95,7 +112,10 @@ internal fun DiscoverPost(
     var expanded by rememberSaveable { mutableStateOf(false) }
     var overflow by remember { mutableStateOf(false) }
     val heading = remember(card) { FeedPostParts.heading(card) }
+    val work = card.target.type == ContentTargetType.WORK
     ArtVennPostFrame(modifier) {
+        val authorId = card.authorId
+        if (work && authorId != null) PostAuthorHeader(authorId, onOpenProfile = { onOpenProfile(authorId) })
         when (FeedPostParts.stage(card)) {
             PostStage.IMAGES -> PostImages(card, label, viewerMediaId, onOpenViewer)
             PostStage.MISSING -> Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
@@ -105,32 +125,38 @@ internal fun DiscoverPost(
             PostStage.NONE -> Unit
         }
         when (heading) {
-            is PostHeading.Title -> PostTitle(heading.text, label, expanded, onOpenDetail.takeIf { heading.opensDetail })
+            // A work's title opens its Detail too (A2a, N08), as on the Web.
+            is PostHeading.Title -> PostTitle(heading.text, label, expanded, onOpenContent)
             is PostHeading.Summary -> PostLine(heading.text, postTextStyle(), maxLines = 2)
             PostHeading.None -> Unit
         }
         if (FeedPostParts.hasBody(card)) {
-            PostBodyText(CardText.excerpt(card), expanded, onOverflow = { overflow = it })
+            WorkPostBody(card.target.id, CardText.excerpt(card), expanded, onOverflow = { overflow = it }, onOpen = onOpenContent)
         }
-        when (FeedPostParts.trailing(card, overflow)) {
-            PostTrailing.EXPAND -> TrailingRow {
-                val rotation by animateFloatAsState(
-                    targetValue = if (expanded) 180f else 0f,
-                    animationSpec = ArtVennMotion.spec(MotionDuration.FAST, MotionEasing.STANDARD, ArtVennDesign.reducedMotion),
-                    label = "expand",
-                )
-                TrailingButton(
-                    glyph = ArtVennIcons.PostExpand,
-                    label = stringResource(if (expanded) R.string.post_collapse else R.string.post_expand),
-                    rotation = rotation,
-                    onClick = { expanded = !expanded },
-                )
+        // The action row (N09, N10): 分享 and 收藏, then the trailing action; a work without body
+        // text ends in 查看详情, which opens its Detail (N08).
+        val trailing: (@Composable () -> Unit)? = when (FeedPostParts.trailing(card, overflow)) {
+            PostTrailing.EXPAND -> {
+                {
+                    val rotation by animateFloatAsState(
+                        targetValue = if (expanded) 180f else 0f,
+                        animationSpec = ArtVennMotion.spec(MotionDuration.FAST, MotionEasing.STANDARD, ArtVennDesign.reducedMotion),
+                        label = "expand",
+                    )
+                    TrailingButton(
+                        glyph = ArtVennIcons.PostExpand,
+                        label = stringResource(if (expanded) R.string.post_collapse else R.string.post_expand),
+                        rotation = rotation,
+                        onClick = { expanded = !expanded },
+                    )
+                }
             }
-            PostTrailing.DETAIL -> if (onOpenDetail != null) {
-                TrailingRow { TrailingButton(ArtVennIcons.PostDetail, stringResource(R.string.post_detail), 0f, onOpenDetail) }
+            PostTrailing.DETAIL -> {
+                { TrailingButton(ArtVennIcons.PostDetail, stringResource(R.string.post_detail), 0f, onOpenContent) }
             }
-            PostTrailing.NONE -> Unit
+            PostTrailing.NONE -> null
         }
+        PostActionRow(card.target, label, trailing)
         PostDay(card.firstPublishedAt)
     }
 }
@@ -138,22 +164,17 @@ internal fun DiscoverPost(
 @Composable
 private fun postTextStyle(): TextStyle = ArtVennDesign.type("body").copy(lineHeight = 1.5.em)
 
-/** .postTitle: padding 4 / 12 / 0, body size, line height 1.5, weight 600, two lines until expanded. */
+/** .postTitle: padding 4 / 12 / 0, body size, line height 1.5, weight 600, two lines until expanded; the `打开{label}` opener. */
 @Composable
-private fun PostTitle(text: String, label: String, expanded: Boolean, onOpen: (() -> Unit)?) {
+private fun PostTitle(text: String, label: String, expanded: Boolean, onOpen: () -> Unit) {
     val openLabel = stringResource(R.string.card_open, label)
-    val opener = if (onOpen == null) {
-        Modifier
-    } else {
-        Modifier
-            .clickable(role = Role.Button, onClick = onOpen)
-            .semantics { contentDescription = openLabel }
-    }
     PostLine(
         text = text,
         style = postTextStyle().copy(fontWeight = FontWeight.SemiBold),
         maxLines = if (expanded) Int.MAX_VALUE else 2,
-        modifier = opener,
+        modifier = Modifier
+            .clickable(role = Role.Button, onClick = onOpen)
+            .semantics { contentDescription = openLabel },
     )
 }
 
@@ -172,15 +193,119 @@ private fun PostLine(text: String, style: TextStyle, maxLines: Int, modifier: Mo
 }
 
 /**
- * A work's body (.postBody, .postBodyText): the card's excerpt (A1 does not read the full text,
- * which belongs to A2), body size, line height 1.8, three lines while collapsed. A collapsed body
- * that overflows exposes only its opening to accessibility (`collapsedOpening`).
+ * A work's body (`FeedPostBody`, N08): the card's excerpt at once, then the work's full text,
+ * read through `readExistingWork` once when the body first becomes visible (or is expanded), one
+ * read per work for every post. While expanded and reading it shows 正文加载中…; a failed read
+ * keeps the excerpt and shows 正文暂时无法加载 with 重试. The displayed text is covered by the
+ * transparent 查看详情 opener ([onOpen]); only the trailing action expands it.
+ */
+@Composable
+private fun WorkPostBody(workId: String, excerpt: String, expanded: Boolean, onOverflow: (Boolean) -> Unit, onOpen: () -> Unit) {
+    val reads = LocalPostReads.current?.value
+    val read = if (reads == null) {
+        null
+    } else {
+        val flow = remember(reads, workId) { reads.body(workId) }
+        flow.collectAsStateWithLifecycle(reads.bodyNow(workId)).value
+    }
+    // A text once shown stays while the post is composed, even when the bounded store drops it.
+    var held by remember(workId) { mutableStateOf<String?>(null) }
+    val loaded = (read as? PostBodyRead.Loaded)?.text
+    LaunchedEffect(loaded) { if (loaded != null) held = loaded }
+    val text = loaded ?: held
+    var visible by remember(workId) { mutableStateOf(false) }
+    val shouldRead = expanded || visible
+    LaunchedEffect(reads, workId, shouldRead) {
+        if (shouldRead && held == null) reads?.readBody(workId)
+    }
+    val displayed = text ?: excerpt
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coordinates ->
+                // Visible once any of it lies within the window and its clipping parents (the
+                // list's viewport, the Home pager's page): composing ahead does not count.
+                if (!visible) {
+                    val bounds = coordinates.boundsInWindow()
+                    if (bounds.width > 0f && bounds.height > 0f) visible = true
+                }
+            },
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            PostBodyText(displayed, expanded, onOverflow)
+            if (displayed.isNotBlank()) {
+                val openLabel = stringResource(R.string.post_detail)
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .clickable(role = Role.Button, onClick = onOpen)
+                        .semantics { contentDescription = openLabel },
+                )
+            }
+        }
+        when {
+            text != null -> Unit
+            read == PostBodyRead.Failed -> PostBodyStatus(failed = true, onRetry = { reads?.retryBody(workId) })
+            expanded -> PostBodyStatus(failed = false, onRetry = {})
+        }
+    }
+}
+
+/**
+ * .postBodyStatus: min-height 44, gap --yoyi-space-2, body-small in text-secondary, padded as
+ * .postBody; 正文加载中… (a polite status) or 正文暂时无法加载 (an assertive alert) with the
+ * underlined 重试 (.postBodyRetry, text-primary, 48 dp target).
+ */
+@Composable
+private fun PostBodyStatus(failed: Boolean, onRetry: () -> Unit) {
+    val colors = ArtVennDesign.colors
+    val spacing = ArtVennDesign.spacing
+    val style = ArtVennDesign.type("body-small")
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = StatusMinHeight)
+            .padding(horizontal = spacing.getValue(4)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.getValue(2)),
+    ) {
+        Text(
+            text = stringResource(if (failed) R.string.post_body_failed else R.string.post_body_loading),
+            color = colors.getValue("text-secondary"),
+            style = style,
+            modifier = Modifier.semantics { liveRegion = if (failed) LiveRegionMode.Assertive else LiveRegionMode.Polite },
+        )
+        if (failed) {
+            Box(
+                modifier = Modifier
+                    .heightIn(min = ActionTarget)
+                    .clickable(role = Role.Button, onClick = onRetry)
+                    .padding(horizontal = spacing.getValue(2)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.retry),
+                    color = colors.getValue("text-primary"),
+                    style = style.copy(textDecoration = TextDecoration.Underline),
+                )
+            }
+        }
+    }
+}
+
+// .postBodyStatus min-height 44 px.
+private val StatusMinHeight = 44.dp
+
+/**
+ * A work's body text (.postBody, .postBodyText): body size, line height 1.8, three lines while
+ * collapsed. A collapsed body that overflows exposes only its opening to accessibility
+ * (`collapsedOpening`). Each new [text] is measured again and its overflow reported.
  */
 @Composable
 private fun PostBodyText(text: String, expanded: Boolean, onOverflow: (Boolean) -> Unit) {
     var fitting by remember(text) { mutableStateOf<Int?>(null) }
-    var overflows by remember(text) { mutableStateOf(false) }
-    val opening = if (!expanded && overflows) PostBody.collapsedOpening(text, fitting) else null
+    var overflows by remember(text) { mutableStateOf<Boolean?>(null) }
+    val opening = if (!expanded && overflows == true) PostBody.collapsedOpening(text, fitting) else null
     Text(
         text = text,
         color = ArtVennDesign.colors.getValue("text-primary"),
@@ -202,18 +327,6 @@ private fun PostBodyText(text: String, expanded: Boolean, onOverflow: (Boolean) 
             .padding(start = ArtVennDesign.spacing.getValue(4), top = ArtVennDesign.spacing.getValue(2), end = ArtVennDesign.spacing.getValue(4))
             .then(if (opening != null) Modifier.clearAndSetSemantics { this.text = AnnotatedString(opening) } else Modifier),
     )
-}
-
-/** The action row (.actions, padding 0 4 px) with only the trailing action at its end. */
-@Composable
-private fun TrailingRow(content: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ArtVennDesign.spacing.getValue(2)),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Spacer(Modifier.weight(1f))
-        content()
-    }
 }
 
 @Composable

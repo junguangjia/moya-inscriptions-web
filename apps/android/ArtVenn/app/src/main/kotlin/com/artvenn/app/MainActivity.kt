@@ -20,6 +20,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.catalog.LocalListSources
+import com.artvenn.app.data.LocalContentActions
+import com.artvenn.app.data.LocalPostReads
+import com.artvenn.app.data.LocalProfileSources
+import com.artvenn.app.data.LocalUserPageSources
+import com.artvenn.app.data.LocalWorkDetailSources
 import com.artvenn.app.detail.LocalDetailSources
 import com.artvenn.app.discover.LocalDiscoverSources
 import com.artvenn.app.graph.AppGraph
@@ -27,6 +32,7 @@ import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.links.ShellLinks
 import com.artvenn.app.search.LocalSearchSources
 import com.artvenn.app.settings.LocalSettingsSources
+import com.artvenn.app.shell.ProductAccessRoute
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellRoute
 import com.artvenn.app.shell.ShellViewModel
@@ -92,6 +98,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // The product access question is asked only while the app is in the foreground (N16); a
+    // configuration change is not a return.
+    override fun onStart() {
+        super.onStart()
+        (application as ArtVennApplication).graph.setForeground(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) (application as ArtVennApplication).graph.setForeground(false)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -111,11 +129,17 @@ class MainActivity : ComponentActivity() {
                     LocalImagePipeline provides graph.imagePipelineHandle,
                     LocalListSources provides graph.listSourcesHandle,
                     LocalDiscoverSources provides graph.discoverSourcesHandle,
+                    LocalPostReads provides graph.postReadsHandle,
                     LocalDetailSources provides graph.detailSourcesHandle,
+                    LocalWorkDetailSources provides graph.workDetailSourcesHandle,
+                    LocalProfileSources provides graph.profileSourcesHandle,
                     LocalSearchSources provides graph.catalogSearchHandle,
                     LocalSettingsSources provides graph.settingsSourcesHandle,
+                    LocalUserPageSources provides graph.userPageSourcesHandle,
+                    LocalContentActions provides graph.contentActionsHandle,
                 ) {
-                    ShellRoute(shell)
+                    // The product, or the product access notice in its place after a refused read (N16).
+                    ProductAccessRoute(graph.productAccessGate) { ShellRoute(shell) }
                 }
             }
         }

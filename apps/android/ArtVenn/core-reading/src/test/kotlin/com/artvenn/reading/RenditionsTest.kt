@@ -191,6 +191,16 @@ class RenditionsTest {
         assertEquals(555.0, SlotDemand.inscriptionThumbnail(3.0, 1600, 900))
     }
 
+    // Android (record section 6): an image covering a box draws at the larger of the box width and
+    // the box height times its aspect ratio (the profile cover, top-anchored).
+    @Test
+    fun coversABoxByItsWidthOrItsCroppedHeight() {
+        assertEquals(1440.0, SlotDemand.cover(960.0, 1080.0, 1600, 1200))
+        assertEquals(960.0, SlotDemand.cover(960.0, 600.0, 1600, 1200))
+        assertEquals(960.0, SlotDemand.cover(960.0, 1410.0, 900, 1600))
+        assertEquals(1411.0, SlotDemand.cover(960.0, 1410.5, 1, 1))
+    }
+
     @Test
     fun scopesCacheIdentitiesToTheReaderAndIgnoresQueries() {
         val signed = "$origin/a.webp?sig=1#x"

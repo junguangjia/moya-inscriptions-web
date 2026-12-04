@@ -54,6 +54,17 @@ public object ArtVennIcons {
 
     /** The 书法模式 post's Detail glyph (feed-post-actions.tsx DETAIL_PATH). */
     public val PostDetail: ImageVector by lazy { vector("post-detail", GeneratedArtVennIcons.postDetail) }
+
+    /** 分享 on the post row and the Detail actions (quick-action-card-action.tsx QuickActionIcon). */
+    public val PostShare: ImageVector by lazy { vector("post-share", GeneratedArtVennIcons.postShare) }
+
+    /** 收藏 on the post row and the Detail actions, outlined (QuickActionIcon). */
+    public val PostFavorite: ImageVector by lazy { vector("post-favorite", GeneratedArtVennIcons.postFavorite) }
+
+    /** 收藏 while active: the same star filled as well as stroked (`svg[data-filled="true"]`). */
+    public val PostFavoriteFilled: ImageVector by lazy {
+        vector("post-favorite-filled", GeneratedArtVennIcons.postFavorite, filled = true)
+    }
 }
 
 /** The Settings icons: the Lucide subset of apps/web/features/settings/settings-icons.tsx. */
@@ -69,7 +80,7 @@ public object ArtVennSettingsIcons {
 // The mask paint; Icon(tint = ...) replaces it with the token color.
 private val MaskPaint = SolidColor(Color.Black)
 
-private fun vector(name: String, parts: List<GeneratedIconPart>): ImageVector =
+private fun vector(name: String, parts: List<GeneratedIconPart>, filled: Boolean = false): ImageVector =
     ImageVector.Builder(
         name = name,
         defaultWidth = 24.dp,
@@ -80,7 +91,7 @@ private fun vector(name: String, parts: List<GeneratedIconPart>): ImageVector =
         for (part in parts) {
             addPath(
                 pathData = addPathNodes(part.pathData),
-                fill = if (part.filled) MaskPaint else null,
+                fill = if (filled || part.filled) MaskPaint else null,
                 stroke = if (part.strokeWidth > 0f) MaskPaint else null,
                 strokeLineWidth = part.strokeWidth,
                 strokeLineCap = part.cap,
