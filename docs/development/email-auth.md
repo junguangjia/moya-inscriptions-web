@@ -131,6 +131,26 @@ continues to use its server relay and HttpOnly cookies.
   switching and a separate disposable account for destructive A3 acceptance. The
   legacy seeded handle flow remains separate from public authentication.
 
+Development restricted appeal sign-in uses `signInForAppeal` or
+`createAppealSignInChallenge` followed by `verifyAppealSignInChallenge`. It
+returns its own 30-minute credential. Keep it separate from the ordinary account
+slot and use it for the approved case operations. Call `readOwnAppealSession` to
+verify its identity and expiry and `signOutAppealSession` to end it. If an OTP
+verification succeeded and its grant was lost, obtain a fresh challenge after
+cooldown. The Web relay continues to keep this credential in its own HttpOnly
+cookie.
+
+Use the B1 `reauthenticate` challenge before self-service account deletion. If
+deletion's response is uncertain, retry with the same Bearer, account assertion
+and request before discarding the original credential. The deletion receipt
+remains readable through that exact retry after revocation. Use a disposable
+account for this test.
+
+For device acceptance of private case attachments, set
+`MOYA_REPORT_EVIDENCE_DIRECTORY` to an absolute, private directory owned by the
+Development process. Use synthetic case evidence. Download the returned
+Backend-relative `downloadPath` with the authorized case Bearer.
+
 `CommunitySessionService.identify` remains the current-user check. Revocation
 sets `community.sessions.revoked_at`. Factor replacement and unlinking revoke
 other sessions and issue a fresh one for the current device. Ordinary sign-in

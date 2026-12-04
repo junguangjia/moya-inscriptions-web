@@ -722,6 +722,17 @@ export const authSessionGrantSchema = z.strictObject({
 /** Legacy Development-only Web sign-in grant. */
 export const developmentSessionSchema = authSessionGrantSchema;
 
+/** The restricted Backend grant is distinct from the token-free Web result. */
+export const authAppealSignedInResultSchema = z.strictObject({
+  outcome: z.literal("appeal_signed_in"),
+  session: authSessionGrantSchema.extend({
+    token: sessionTokenSchema.meta({
+      description:
+        "Restricted appeal credential. Present it only in Authorization: Bearer for approved case operations. It cannot authorize ordinary product operations.",
+    }),
+  }),
+});
+
 export const authSignedInResultSchema = z.strictObject({
   outcome: z.literal("signed_in"),
   session: authSessionGrantSchema,

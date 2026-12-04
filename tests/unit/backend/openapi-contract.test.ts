@@ -792,6 +792,78 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     );
   });
 
+  it("documents restricted grants separately from token-free Web and identity responses", () => {
+    const reference = (name: string) => ({
+      "application/json": { schema: { $ref: `#/components/schemas/${name}` } },
+    });
+    for (const suffix of ["login", "verify"]) {
+      const operation = asObject(
+        asObject(paths[`/v1/community/auth/appeals/${suffix}`]).post,
+      );
+      const responses = asObject(operation.responses);
+      expect(asObject(responses["200"]).content).toEqual(
+        reference("AuthAppealSignedInResult"),
+      );
+      expect(asObject(responses["401"]).description).toContain(
+        "AUTH_SOURCE_UNTRUSTED",
+      );
+    }
+    const grant = schemas.AuthAppealSignedInResult;
+    expect(schemaProperty(grant, "outcome").const).toBe("appeal_signed_in");
+    expect(
+      schemaProperty(schemaProperty(grant, "session"), "token"),
+    ).toMatchObject({
+      pattern: "^[A-Za-z0-9_-]{43}$",
+      type: "string",
+    });
+    expect(
+      schemaProperty(schemas.CommunityAppealLoginResult, "session").properties,
+    ).not.toHaveProperty("token");
+    expect(
+      asObject(schemas.CommunityAppealSession).properties,
+    ).not.toHaveProperty("token");
+  });
+
+  it("keeps case-authorized operations separate from product admission", () => {
+    for (const path of [
+      "/v1/community/reports",
+      "/v1/community/reporting-inbox",
+      "/v1/community/reporting-inbox/{messageId}/read",
+      "/v1/community/reports/{caseId}/materials",
+      "/v1/community/feedback",
+    ]) {
+      for (const operation of Object.values(asObject(paths[path]))) {
+        const responses = asObject(asObject(operation).responses);
+        expect(asObject(responses["403"]).description).toContain(
+          "ACCESS_RESTRICTED",
+        );
+        expect(asObject(responses["500"]).description).toContain(
+          "INTERNAL_ERROR",
+        );
+      }
+    }
+    for (const path of [
+      "/v1/community/decisions",
+      "/v1/community/decisions/{decisionId}/appeals",
+      "/v1/community/reports/{caseId}",
+      "/v1/community/reports/{caseId}/statements",
+      "/v1/community/reports/{caseId}/evidence",
+      "/v1/community/reports/{caseId}/evidence/{evidenceId}",
+    ]) {
+      for (const operation of Object.values(asObject(paths[path]))) {
+        expect(asObject(operation).parameters).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              name: "x-author-account",
+              required: false,
+            }),
+          ]),
+        );
+        expect(asObject(operation).responses).not.toHaveProperty("403");
+      }
+    }
+  });
+
   it("documents self-service account deletion as a session command bound to the confirmed account", () => {
     // account-deletion-v1: no account identifier in the body; the Session,
     // the required x-author-account and a single-use proof bind it.

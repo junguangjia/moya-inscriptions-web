@@ -9,17 +9,6 @@ const failure = (description: string) => ({
   content: { "application/json": { schema: reference("ApiError") } },
 });
 
-const passwordFailures = {
-  "422": failure(
-    "Invalid input or purpose-bound proof. ApiErrorCode INVALID_INPUT.",
-  ),
-  "401": failure("Generic invalid credentials. ApiErrorCode UNAUTHENTICATED."),
-  "409": failure("Attempt limit or state conflict. ApiErrorCode CONFLICT."),
-  "500": failure("Internal service error. ApiErrorCode INTERNAL_ERROR."),
-  "503": failure(
-    "Authentication unavailable. ApiErrorCode SERVICE_UNAVAILABLE.",
-  ),
-};
 const commandBody = (name: string) => ({
   required: true,
   content: { "application/json": { schema: reference(name) } },
@@ -48,20 +37,27 @@ const directIssuance =
   "Direct native authentication is available in Development. Production auth POSTs require the existing trusted Web relay source. The Web relay removes credentials from browser responses.";
 const noStore = "Private, no-store.";
 
+const appealGrant = json(
+  "Restricted appeal session valid for 30 minutes. Private, no-store.",
+  "AuthAppealSignedInResult",
+);
+const appealUse =
+  "Keep this 30-minute Bearer credential separate from ordinary account sessions. Use it only for restricted case access. The Web relay stores it in a separate HttpOnly cookie.";
+
 export const authPaths = {
   "/v1/community/auth/appeals/login": {
     post: {
       operationId: "signInForAppeal",
       summary: "Verify a password for restricted case access",
-      description:
-        "Existing identity verification and attempt budgets. A short-lived appeal-only server grant cannot authorize normal community reads or writes; Web stores it in a separate HttpOnly cookie.",
-      requestBody: commandBody("AuthPasswordLoginRequest"),
+      description: `${directIssuance} ${appealUse} Read capabilities for supported identifiers. Suspended accounts can use restricted sign-in. The password target, source and service-wide limits are 8, 20 and 200 attempts per 15 minutes, respectively. A manual retry spends that budget and may issue a fresh restricted session.`,
+      requestBody: authBody("AuthPasswordLoginRequest"),
       responses: {
-        "200": {
-          description:
-            "Server-only appeal session grant. Relay removes the credential before browser delivery.",
-        },
-        ...passwordFailures,
+        "200": appealGrant,
+        "401": unauthenticated("AUTH_INVALID_CREDENTIALS"),
+        "409": authFailure("CONFLICT", "AUTH_RATE_LIMITED"),
+        "422": invalidInput(),
+        "500": internalError,
+        "503": unavailable("AUTH_CHANNEL_UNAVAILABLE"),
       },
     },
   },
@@ -70,15 +66,26 @@ export const authPaths = {
       operationId: "createAppealSignInChallenge",
       summary:
         "Send an existing-account sign-in challenge without an ordinary session",
-      description:
-        "Only purpose sign_in is accepted. Provider availability and source/target attempt budgets remain unchanged.",
-      requestBody: commandBody("AuthChallengeRequest"),
+      description: `${directIssuance} Send purpose sign_in and the account's verified channel identifier. The challenge lasts five minutes, allows up to five attempts, and has a 60-second resend cooldown. Target, source and service-wide limits are 8, 20 and 200 sends per 15 minutes, respectively. Reuse a held continuation proof only for the matching challengeId. If a response with the proof was lost, wait until resendAvailableAt and start a fresh challenge with a new idempotency key.`,
+      requestBody: authBody("AuthChallengeRequest"),
       responses: {
         "200": json(
-          "Existing challenge continuation.",
+          "Existing challenge continuation. Private, no-store.",
           "AuthChallengeAccepted",
         ),
-        ...passwordFailures,
+        "401": unauthenticated(),
+        "409": authFailure(
+          "CONFLICT",
+          "AUTH_RATE_LIMITED",
+          "AUTH_CODE_EXHAUSTED",
+        ),
+        "422": invalidInput("AUTH_PROOF_REJECTED"),
+        "500": internalError,
+        "503": unavailable(
+          "AUTH_CHANNEL_UNAVAILABLE",
+          "AUTH_DELIVERY_FAILED",
+          "AUTH_DELIVERY_UNKNOWN",
+        ),
       },
     },
   },
@@ -86,13 +93,27 @@ export const authPaths = {
     post: {
       operationId: "verifyAppealSignInChallenge",
       summary: "Verify a sign-in challenge for restricted case access",
-      requestBody: commandBody("AuthVerifyRequest"),
+      description: `${directIssuance} ${appealUse} A successful verification consumes the challenge. If it succeeded but the grant was lost in transit, obtain a fresh challenge after cooldown.`,
+      requestBody: authBody("AuthVerifyRequest"),
       responses: {
-        "200": {
-          description:
-            "Server-only short-lived appeal grant; no ordinary session is issued.",
-        },
-        ...passwordFailures,
+        "200": appealGrant,
+        "401": unauthenticated("AUTH_ACCOUNT_SUSPENDED"),
+        "409": authFailure("CONFLICT", "AUTH_CODE_EXHAUSTED"),
+        "422": invalidInput(
+          "AUTH_CODE_INVALID",
+          "AUTH_CODE_EXPIRED",
+          "AUTH_CODE_SUPERSEDED",
+          "AUTH_PROOF_REJECTED",
+          "AUTH_PROVENANCE_REJECTED",
+          "AUTH_INVITATION_REQUIRED",
+          "AUTH_INVITATION_INVALID",
+        ),
+        "500": internalError,
+        "503": unavailable(
+          "AUTH_CHANNEL_UNAVAILABLE",
+          "AUTH_DELIVERY_FAILED",
+          "AUTH_DELIVERY_UNKNOWN",
+        ),
       },
     },
   },
@@ -100,13 +121,17 @@ export const authPaths = {
     get: {
       operationId: "readOwnAppealSession",
       summary: "Read the verified appeal session owner",
+      description:
+        "Supply the restricted appeal Bearer credential to check its owner and expiry. Ordinary account credentials are refused here.",
       security: [{ session: [] }],
       responses: {
         "200": json(
-          "Identity metadata only, no credential.",
+          "Identity metadata only, no credential. Private, no-store.",
           "CommunityAppealSession",
         ),
-        ...passwordFailures,
+        "401": authFailure("UNAUTHENTICATED", "AUTH_UNAUTHENTICATED"),
+        "500": internalError,
+        "503": unavailable(),
       },
     },
   },
@@ -114,9 +139,16 @@ export const authPaths = {
     post: {
       operationId: "signOutAppealSession",
       summary: "Revoke the restricted session without changing ordinary login",
+      description: `${directIssuance} Supply the restricted appeal Bearer credential and send no body. An absent, expired or already-ended grant, or a credential with another scope, leaves ordinary account sessions untouched.`,
+      security: [{}, { session: [] }],
       responses: {
-        "204": { description: "Restricted session ended." },
-        ...passwordFailures,
+        "204": {
+          description:
+            "No active presented appeal session remains. Private, no-store.",
+        },
+        "401": unauthenticated(),
+        "500": internalError,
+        "503": unavailable(),
       },
     },
   },
@@ -405,8 +437,7 @@ export const authPaths = {
     post: {
       operationId: "deleteOwnAccount",
       summary: "Permanently delete the signed-in public account",
-      description:
-        "account-deletion-v1. Takes effect at once and cannot be undone. Requires the Session, x-author-account naming the Session's account and a single-use reauthenticate proof of a bound phone or email issued to this Session. One transaction revokes every Session, closes auth receipts, removes every login identity and the password credential (the phone and email are free to register again), anonymizes the profile (the handle stays reserved), removes the account's follows in both directions, the blocks it set (blocks other users set against it stay in force), its likes, favorites and comment likes, and withdraws its public content; works and media are purged in the background. Comments, replies and direct messages keep their text under the anonymized name. An exact retry with the same idempotency key returns the same result after the Session was revoked.",
+      description: `${directIssuance} Takes effect at once and cannot be undone. Requires the Session, x-author-account naming the Session's account and a single-use reauthenticate proof of a bound phone or email issued to this Session. One transaction revokes every Session, closes auth receipts, removes every login identity and the password credential (the phone and email are free to register again), anonymizes the profile (the handle stays reserved), removes the account's follows in both directions, the blocks it set (blocks other users set against it stay in force), its likes, favorites and comment likes, and withdraws its public content; works and media are purged in the background. Comments, replies and direct messages keep their text under the anonymized name. Keep the original Bearer credential, confirmed account and request for a retry after an ambiguous result. The original credential and idempotency key recover the deletion receipt after revocation. This route remains reachable under closed beta so the receipt can be recovered.`,
       security: [{ session: [] }],
       parameters: [
         {
@@ -418,22 +449,19 @@ export const authPaths = {
             "The account the client confirmed. A missing or different account is refused and nothing changes.",
         },
       ],
-      requestBody: commandBody("AuthAccountDeletionRequest"),
+      requestBody: authBody("AuthAccountDeletionRequest"),
       responses: {
         "200": json(
           "The account is deleted. No credential in the body.",
           "AuthAccountDeletionResult",
         ),
-        "401": failure(
-          "No valid Session of the confirmed active account, or a deleted account's non-matching retry. ApiErrorCode UNAUTHENTICATED.",
+        "401": unauthenticated(
+          "AUTH_UNAUTHENTICATED",
+          "AUTH_ACCOUNT_SUSPENDED",
         ),
-        "422": failure(
-          "Missing, expired, consumed or foreign re-verification proof. ApiErrorCode INVALID_INPUT.",
-        ),
-        "500": failure("Internal service error. ApiErrorCode INTERNAL_ERROR."),
-        "503": failure(
-          "Re-verification is unavailable in this profile, or the service is unavailable. ApiErrorCode SERVICE_UNAVAILABLE.",
-        ),
+        "422": invalidInput("AUTH_PROOF_REJECTED"),
+        "500": internalError,
+        "503": unavailable("AUTH_CHANNEL_UNAVAILABLE"),
       },
     },
   },
