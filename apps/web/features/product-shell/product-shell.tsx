@@ -144,6 +144,12 @@ const entryIdentity = (state: ProductHistoryState | null) =>
             : state.kind === "editor"
               ? `editor:${state.editorTarget.type}:${"id" in state.editorTarget ? state.editorTarget.id : ""}`
               : state.kind;
+const canCoverTopic = (state: ProductHistoryState | null) =>
+  state?.kind === "profile" ||
+  state?.kind === "detail" ||
+  state?.kind === "viewer" ||
+  state?.kind === "editor";
+
 const currentProductHistoryState = (state: ProductHistoryState) => {
   const articleEntry = (value: ProductHistoryState | null) =>
     value?.kind === "editor" &&
@@ -159,6 +165,12 @@ const currentProductHistoryState = (state: ProductHistoryState) => {
         ? window.history.state.__artvennEntry
         : requestIdentity(),
   };
+  if (
+    !canCoverTopic(state) ||
+    window.history.state?.__artvennDocument !== historyDocumentId
+  ) {
+    delete merged.__artvennTopicUnderlay;
+  }
   // Next's native History wrapper copies its router state. Supplying its
   // internal markers ourselves bypasses canonical URL synchronization.
   if (
@@ -534,6 +546,12 @@ export const ProductShell = ({
   // A Back already requested by a close; a second close must not leave the feed.
   const feedViewerBackRef = useRef(false);
   const topicIdRef = useRef<string | null>(null);
+  const topicEntryIdRef = useRef<string | null>(null);
+  const retainedTopicRef = useRef<{
+    id: string;
+    entryId: string;
+    opener: HTMLElement | null;
+  } | null>(null);
   const scrollPositionsRef = useRef<ScrollPositions>({
     user: 0,
     home: 0,
@@ -581,6 +599,7 @@ export const ProductShell = ({
     null,
   );
   const [activeTopicId, setActiveTopicId] = useState<string | null>(null);
+  const [retainedTopicId, setRetainedTopicId] = useState<string | null>(null);
   const [navigationMinimized, setNavigationMinimized] = useState(false);
   const [activeHomeScrollElement, setActiveHomeScrollElement] =
     useState<HTMLElement | null>(null);
@@ -1032,8 +1051,16 @@ export const ProductShell = ({
   );
 
   const setTopicVisibility = useCallback((topicId: string | null) => {
+    const entryId = window.history.state?.__artvennEntry;
     topicIdRef.current = topicId;
+    topicEntryIdRef.current =
+      topicId !== null && typeof entryId === "string" ? entryId : null;
     setActiveTopicId(topicId);
+  }, []);
+
+  const retainTopic = useCallback((topic: typeof retainedTopicRef.current) => {
+    retainedTopicRef.current = topic;
+    setRetainedTopicId(topic?.id ?? null);
   }, []);
 
   const registerTopicOpener = useCallback(
@@ -1376,18 +1403,25 @@ export const ProductShell = ({
   );
   const openProfile = useCallback(
     (authorId: string | null, opener: HTMLElement) => {
+      const topicId = topicIdRef.current;
+      const topicEntryId = topicEntryIdRef.current;
       if (
         !profileEnabled ||
         isBrowseOnlyEnforced() ||
         settingsOpenRef.current ||
         viewerMediaIdRef.current !== null ||
         feedViewerRef.current !== null ||
-        topicIdRef.current !== null ||
+        (topicId !== null &&
+          (authorId === null ||
+            topicEntryId === null ||
+            !opener.closest("[data-topic-layer]"))) ||
         editorRef.current !== null ||
         (authorId !== null && !/^user-[0-9a-f]{32}$/.test(authorId))
       )
         return;
-      saveCurrentEntry();
+      // The Thread child, if open, owns the current topic history entry.
+      // Keep that entry and its mounted reader while the profile covers it.
+      if (topicId === null) saveCurrentEntry();
       const destination = activeDestinationRef.current;
       const state = profileHistoryState(
         authorId,
@@ -1398,11 +1432,17 @@ export const ProductShell = ({
         scrollPositionsRef.current[destination],
       );
       profileOpenerRef.current = opener;
+      const entry = currentProductHistoryState(state);
+      if (topicEntryId !== null) entry.__artvennTopicUnderlay = topicEntryId;
       window.history.pushState(
-        currentProductHistoryState(state),
+        entry,
         "",
         profileLocation(window.location, authorId),
       );
+      if (topicId !== null && topicEntryId !== null) {
+        retainTopic({ id: topicId, entryId: topicEntryId, opener });
+        setTopicVisibility(null);
+      }
       setDetailVisibility(null);
       setViewerVisibility(null);
       setProfileVisibility(state);
@@ -1410,8 +1450,10 @@ export const ProductShell = ({
     [
       isBrowseOnlyEnforced,
       profileEnabled,
+      retainTopic,
       saveCurrentEntry,
       setDetailVisibility,
+      setTopicVisibility,
       setViewerVisibility,
       setProfileVisibility,
     ],
@@ -2672,6 +2714,30 @@ export const ProductShell = ({
       const wasTopicOpen = topicIdRef.current !== null;
       const wasProfileOpen = profileRef.current !== null;
       const wasEditorOpen = openEditorState !== null;
+      const retained = retainedTopicRef.current;
+      const returnsToRetainedTopic =
+        retained !== null &&
+        state?.kind === "topic" &&
+        event.state?.__artvennEntry === retained.entryId;
+      const nextTopicEntry = event.state?.__artvennTopicUnderlay;
+      if (
+        canCoverTopic(state) &&
+        event.state?.__artvennDocument === historyDocumentId &&
+        typeof nextTopicEntry === "string" &&
+        nextTopicEntry === (retained?.entryId ?? topicEntryIdRef.current)
+      ) {
+        const topicId = retained?.id ?? topicIdRef.current;
+        if (topicId !== null && retained === null) {
+          const opener = profileOpenerRef.current;
+          retainTopic({
+            id: topicId,
+            entryId: nextTopicEntry,
+            opener: opener?.closest("[data-topic-layer]") ? opener : null,
+          });
+        }
+      } else {
+        retainTopic(null);
+      }
       setProfileVisibility(null);
       if (
         !wasDetailOpen &&
@@ -2746,6 +2812,13 @@ export const ProductShell = ({
         setDetailVisibility(null);
         setViewerVisibility(null);
         setTopicVisibility(state.topicId);
+        if (returnsToRetainedTopic) {
+          const { opener } = retained;
+          window.requestAnimationFrame(() => {
+            if (opener?.isConnected && topicIdRef.current === state.topicId)
+              opener.focus({ preventScroll: true });
+          });
+        }
         return;
       }
 
@@ -2815,6 +2888,7 @@ export const ProductShell = ({
     restoreScroll,
     restoreSettingsFocus,
     restoreTopicFocus,
+    retainTopic,
     saveScroll,
     setDetailVisibility,
     setEditorVisibility,
@@ -2851,6 +2925,7 @@ export const ProductShell = ({
     if (editorRef.current !== null) setEditorVisibility(null);
     setProfileVisibility(null);
     setTopicVisibility(null);
+    retainTopic(null);
     detailSourceDestinationRef.current = "home";
     detailSourceScrollTopRef.current = 0;
     if (leaving) {
@@ -2873,6 +2948,7 @@ export const ProductShell = ({
     expandNavigation,
     isBrowseOnlyEnforced,
     restoreScroll,
+    retainTopic,
     saveScroll,
     setEditorVisibility,
     setProfileVisibility,
@@ -2977,6 +3053,7 @@ export const ProductShell = ({
   const cycleFeedLayout = () =>
     setFeedLayoutPreference(nextFeedLayoutPreference(feedLayout));
 
+  const mountedTopicId = activeTopicId ?? retainedTopicId;
   const contextValue: ProductShellContextValue = {
     activeCatalogId:
       activeContent?.type === "catalog" ? activeContent.id : null,
@@ -3128,13 +3205,20 @@ export const ProductShell = ({
             />
           ) : null}
 
-          {activeTopicId === null || renderTopicOverlay === undefined
-            ? null
-            : renderTopicOverlay({
+          {mountedTopicId !== null && renderTopicOverlay ? (
+            <div
+              className={styles.topicLayer}
+              data-topic-layer=""
+              inert={activeTopicId === null}
+              aria-hidden={activeTopicId === null || undefined}
+            >
+              {renderTopicOverlay({
                 backButtonRef: topicBackRef,
                 onClose: closeTopic,
-                topicId: activeTopicId,
+                topicId: mountedTopicId,
               })}
+            </div>
+          ) : null}
 
           {activeContent === null || renderDetailOverlay === undefined
             ? null
