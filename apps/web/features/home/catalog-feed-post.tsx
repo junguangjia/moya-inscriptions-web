@@ -1,7 +1,8 @@
 "use client";
-import { useMemo, useRef } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CatalogSummary } from "@moya/contracts";
+import { suppressFollowingPointerClicks } from "../authors/feed-post-click-guard";
 import { FeedPostStage } from "../authors/feed-post-stage";
 import type { FeedPostStageHandle } from "../authors/feed-post-stage";
 import { requestDetailComments } from "../detail/detail-comments-request";
@@ -13,20 +14,24 @@ import type { DetailMediaPresentation } from "../detail/catalog-detail-presentat
 import type { MediaPriority } from "../media/responsive-media";
 import { useOptionalProductShell } from "../product-shell/product-shell";
 import { FeedPostActions } from "../quick-actions/feed-post-actions";
+import type { FeedPostTrailingAction } from "../quick-actions/feed-post-actions";
 import { quickActionContentKey } from "../quick-actions/quick-action-types";
 import type { ContentQuickActionEnvironment } from "../quick-actions/quick-action-types";
 import { CatalogProvinceBadge, MediaFallback } from "./card-media-parts";
+import {
+  formatCatalogCardMeta,
+  resolveCatalogCardExcerpt,
+} from "./catalog-card-meta";
+import { FeedPostCatalogBody } from "./feed-post-catalog-body";
 import styles from "./home-screen.module.css";
 
 /**
- * A Catalog summary in the phone single-column feed (QA preview, Topics,
- * Search): the post style with its one representative image and no author
- * bar or comments region by default. An explicit QA renderer may supply
- * colophons in the same existing strip. Without a shell the image opens the record.
+ * A Catalog summary in the phone single-column feed (书帖, Topics, Search):
+ * the post style with its representative image, title, single-line metadata,
+ * collapsible ≤2-line reading excerpt (zero scroll-time requests), and actions.
  */
 export const CatalogFeedPost = ({
   item,
-  metadata,
   feedSpan,
   quickActions,
   onOpenCatalog,
@@ -35,8 +40,6 @@ export const CatalogFeedPost = ({
   colophon,
 }: {
   readonly item: CatalogSummary;
-  /** Kind and period, in place of a publication day. */
-  readonly metadata: string;
   readonly feedSpan: "full" | undefined;
   readonly quickActions: ContentQuickActionEnvironment | null;
   readonly onOpenCatalog?:
@@ -47,8 +50,15 @@ export const CatalogFeedPost = ({
 }) => {
   const stageRef = useRef<FeedPostStageHandle>(null);
   const shell = useOptionalProductShell();
+  const [expanded, setExpanded] = useState(false);
+  const [overflow, setOverflow] = useState(false);
+  const bodyId = useId();
   const content = { kind: "catalog", id: item.id, title: item.title } as const;
   const target = { type: "catalog", id: item.id } as const;
+  const catalogMeta = formatCatalogCardMeta(item);
+  const catalogExcerpt = resolveCatalogCardExcerpt(item);
+  const hasBody = catalogExcerpt !== null;
+  const expandable = hasBody && overflow;
   const media = useMemo((): DetailMediaPresentation[] => {
     const image = item.representativeMedia;
     return image === undefined
@@ -69,6 +79,19 @@ export const CatalogFeedPost = ({
     if (onOpenCatalog !== undefined && opener instanceof HTMLButtonElement)
       onOpenCatalog(item, opener);
   };
+  const openFromBody = (opener: HTMLButtonElement, pointer: boolean) => {
+    open(opener);
+    if (pointer) suppressFollowingPointerClicks();
+  };
+  const toggle = () => setExpanded((value) => !value);
+  const trailing: FeedPostTrailingAction = expandable
+    ? {
+        kind: "expand",
+        expanded,
+        controls: bodyId,
+        onToggle: toggle,
+      }
+    : { kind: "detail", onOpen: open };
   const liked =
     quickActions?.likedIds.includes(quickActionContentKey(content)) ?? false;
   const viewer = shell?.activeFeedViewer ?? null;
@@ -82,6 +105,7 @@ export const CatalogFeedPost = ({
       data-catalog-id={item.id}
       data-catalog-kind={item.kind}
       data-feed-post=""
+      data-feed-post-expanded={expanded ? "true" : undefined}
       role="listitem"
     >
       {media.length > 0 ? (
@@ -135,6 +159,22 @@ export const CatalogFeedPost = ({
           <span className={styles.postTitleText}>{item.title}</span>
         </button>
       </h3>
+      {catalogMeta === "" ? null : (
+        <p className={styles.postMeta} data-feed-post-meta="">
+          {catalogMeta}
+        </p>
+      )}
+      {hasBody ? (
+        <FeedPostCatalogBody
+          expanded={expanded}
+          id={bodyId}
+          isTranscription={catalogExcerpt.isTranscription}
+          label={item.title}
+          onOpen={onOpenCatalog === undefined ? undefined : openFromBody}
+          onOverflowChange={setOverflow}
+          text={catalogExcerpt.text}
+        />
+      ) : null}
       {onOpenCatalog === undefined ? null : (
         <FeedPostActions
           content={content}
@@ -145,10 +185,9 @@ export const CatalogFeedPost = ({
             requestDetailComments(item.id);
             open(opener);
           }}
-          trailing={{ kind: "detail", onOpen: open }}
+          trailing={trailing}
         />
       )}
-      {metadata === "" ? null : <p className={styles.postDate}>{metadata}</p>}
     </article>
   );
 };

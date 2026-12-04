@@ -129,4 +129,27 @@ describe("desktop right-hand vertical caption content", () => {
     expect(markup).toContain("opacity:0.9");
     expect(markup).toContain("真实内容");
   });
+  it("renders a vertical colophon rail beside the title when colophon is provided while keeping excerpt accessibility intact", () => {
+    const markup = renderToStaticMarkup(
+      <DesktopCardFrame
+        title="九成宫醴泉铭"
+        colophon="唐 · 欧阳询 · 楷书"
+        metadata="碑刻 · 陕西"
+        preview="维大唐贞观六年岁次壬辰。"
+        media={media}
+      />,
+    );
+    expect(markup).toContain('data-card-has-colophon=""');
+    expect(markup).toContain('data-card-colophon-rail=""');
+    expect(markup).toContain('data-card-colophon=""');
+    expect(markup).toContain("唐 · 欧阳询 · 楷书");
+    expect(markup).toContain("碑刻 · 陕西");
+    expect(markup).toContain('data-card-caption-excerpt=""');
+    expect(markup.indexOf("九成宫醴泉铭")).toBeLessThan(
+      markup.indexOf("唐 · 欧阳询 · 楷书"),
+    );
+    expect(markup.indexOf("唐 · 欧阳询 · 楷书")).toBeLessThan(
+      markup.indexOf("碑刻 · 陕西"),
+    );
+  });
 });

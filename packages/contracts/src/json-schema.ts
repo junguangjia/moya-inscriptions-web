@@ -11,6 +11,7 @@ import {
 import {
   notificationPageSchema,
   notificationReadSchema,
+  notificationReadResultSchema,
   mentionReferenceSchema,
   mentionLookupPageSchema,
   apiErrorCodeSchema,
@@ -44,6 +45,7 @@ import {
   authAccountDeletionRequestSchema,
   authAccountDeletionResultSchema,
   authAccountSecuritySchema,
+  authAppealSignedInResultSchema,
   authCapabilitiesSchema,
   authChallengeRequestSchema,
   authFactorCompleteRequestSchema,
@@ -300,6 +302,7 @@ import {
   threadReadResultSchema,
   proposeThreadCommandSchema,
   directConversationSchema,
+  directConversationLookupSchema,
   directConversationPageSchema,
   directMessageSchema,
   directMessagePageSchema,
@@ -340,6 +343,7 @@ import {
 export const authorCommunityJsonSchemas = {
   NotificationPage: toJsonSchema(notificationPageSchema),
   NotificationRead: toJsonSchema(notificationReadSchema),
+  NotificationReadResult: toJsonSchema(notificationReadResultSchema),
   MentionReference: toJsonSchema(mentionReferenceSchema),
   CommentImageInput: toJsonSchema(commentImageInputSchema),
   CommentImage: toJsonSchema(commentImageSchema),
@@ -406,6 +410,7 @@ export const authorCommunityJsonSchemas = {
   ProposeThreadCommand: toJsonSchema(proposeThreadCommandSchema),
   // content-community-completion-v1: direct messages.
   DirectConversation: toJsonSchema(directConversationSchema),
+  DirectConversationLookup: toJsonSchema(directConversationLookupSchema),
   DirectConversationPage: toJsonSchema(directConversationPageSchema),
   DirectMessage: toJsonSchema(directMessageSchema),
   DirectMessagePage: toJsonSchema(directMessagePageSchema),
@@ -463,6 +468,7 @@ export const authJsonSchemas = {
   AuthRegisteredResult: toJsonSchema(authRegisteredResultSchema),
   AuthPasswordLoginRequest: toJsonSchema(authPasswordLoginRequestSchema),
   AuthSignedInResult: toJsonSchema(authSignedInResultSchema),
+  AuthAppealSignedInResult: toJsonSchema(authAppealSignedInResultSchema),
   AuthPasswordResetRequest: toJsonSchema(authPasswordResetRequestSchema),
   AuthPasswordResetResult: toJsonSchema(authPasswordResetResultSchema),
   AuthAccountSecurity: toJsonSchema(authAccountSecuritySchema),

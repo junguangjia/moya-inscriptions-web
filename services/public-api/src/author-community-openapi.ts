@@ -1,4 +1,9 @@
-/** Phase 4 and work publishing application routes. Composition remains Development-only. */
+/** Public community and work publishing operations. */
+import {
+  COMMENT_IMAGE_CAPABILITY_HEADER,
+  COMMENT_IMAGE_CAPABILITY_VERSION,
+} from "@moya/contracts/comment-images-protocol";
+
 const reference = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const response = (schema: string) => ({
   description: "Committed result; private responses are never cached.",
@@ -11,6 +16,55 @@ const failure = (description: string) => ({
 const closedBetaRestricted = failure(
   "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED.",
 );
+const optionalAccountAssertion = {
+  name: "x-author-account",
+  in: "header",
+  required: false,
+  description:
+    "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+  schema: { type: "string" },
+};
+const accountRequired = failure(
+  "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED.",
+);
+const optionalSessionRefused = failure(
+  "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED.",
+);
+const nativeDevelopment =
+  "Direct native use is available in Development before S1.";
+const commentImageCapability = {
+  name: COMMENT_IMAGE_CAPABILITY_HEADER,
+  in: "header",
+  required: false,
+  description:
+    "Send 1 for inline images and the canonical comment text. Missing or other values get the legacy image-free representation, which may substitute display text for an image-only or deleted body. Vary includes this header and Authorization.",
+  schema: { type: "string", enum: [COMMENT_IMAGE_CAPABILITY_VERSION] },
+};
+const commentSubmissionRules =
+  "Send JSON with nonempty text or up to six ready static comment-purpose images (10 MiB each). Image offsets are nondecreasing UTF-16 positions in normalized text; item IDs must be distinct and requestId is required with images. With requestId, exact retries recover the committed result while it remains visible to the actor, and a changed command returns 409. Without requestId, a text-only submission creates no replay receipt. A pending moderation result is still 201 with awaitingApproval.";
+const discussionDescriptions: Readonly<Record<string, string>> = {
+  readDiscussion:
+    "Reads visible roots for a Catalog record, Work or published Article. Pagination pins the initial hot roots.",
+  readDiscussionReplies:
+    "Reads visible replies to a root on a Catalog record, Work or published Article.",
+  submitDiscussion: `Creates a root on a Catalog record, Work or published Article. ${commentSubmissionRules}`,
+  submitDiscussionReply: `Creates a reply under the specified root. An optional replyTo names an eligible sibling reply. ${commentSubmissionRules}`,
+  locateOwnDiscussion:
+    "Locates the signed-in account's comment using the same pinned roots as the discussion list.",
+  readOwnComments:
+    "Lists the signed-in account's retained comments and replies. A record may have a deleted body or an unavailable target. This does not recreate attachments or restore access.",
+  setCommentLike:
+    "Sets the signed-in account's like state for an eligible comment. Reuse requestId when retrying an unchanged command.",
+  deleteOwnCommentBody:
+    "Deletes the signed-in account's comment body and attached images. Reuse requestId when retrying an unchanged command.",
+};
+const imageNegotiatedDiscussion = new Set([
+  "readDiscussion",
+  "readDiscussionReplies",
+  "submitDiscussion",
+  "submitDiscussionReply",
+  "readOwnComments",
+]);
 const a2bAuthorOperations = new Set([
   "readAuthor",
   "readAuthorWorks",
@@ -159,20 +213,22 @@ const discoveryParameters = [
   },
 ];
 /** Routes served in Production too carry their own description. */
+const timelineReadPaths: Readonly<Record<string, string>> = {
+  "/v1/community/timeline":
+    "Read-only reference rows of the Home timeline, the same for every admitted viewer. The whole timeline has at most 5,000 rows and accepts no query. A row links a Catalog record and its image only while that record is published. Private, no-store.",
+  "/v1/community/timeline/post-counts":
+    "Counts of the posts each visible Home timeline row shows this viewer. Rows without visible posts are omitted. A count equals the post list total for that viewer. Accepts no query. Private, no-store.",
+  "/v1/community/timeline/{entryId}/posts":
+    "The posts attached to a visible Home timeline row that this viewer may see, newest attachment first: public works with active, unblocked authors, plus the viewer's own works outside the recycle bin. A hidden or unknown row answers 404. Private, no-store.",
+  "/v1/community/content/{type}/{id}/timeline-entry":
+    "The visible Home timeline row a work is attached to, or the row that links a published Catalog record, by id and titles. Entry is null when there is none. An unavailable target answers 404. Accepts no query. Private, no-store.",
+};
 const routeDescriptions: Readonly<Record<string, string>> = {
   "/v1/community/discover/queue":
     "Create or continue a private Discover queue. A continuation requires the original resume token in the JSON body and the same bound viewer. Unknown, expired or refused queues return the same 409. Off disables interest weighting.",
   "/v1/community/discover/interests":
     "Eligible interest options for this viewer. Private, no-store.",
-  "/v1/community/timeline":
-    "Read-only reference rows of the Home timeline, the same for every viewer; a row links a Catalog record and its image only while that record is published. Private and no-store.",
-  // timeline-posts-v1: per-viewer reads of posts attached to timeline rows.
-  "/v1/community/timeline/post-counts":
-    "How many posts each visible Home timeline row shows this viewer; rows with none are left out. A count always equals the total of that row's post list for the same viewer. Private and no-store.",
-  "/v1/community/timeline/{entryId}/posts":
-    "The posts attached to a visible Home timeline row that this viewer may see, newest attachment first: public works with active, unblocked authors, plus the viewer's own works outside the recycle bin. A hidden or unknown row answers 404. Private and no-store.",
-  "/v1/community/content/{type}/{id}/timeline-entry":
-    "The visible Home timeline row a work is attached to, or the row that links a published Catalog record, by id and titles; entry is null when there is none. A target this viewer may not see answers 404. Private and no-store.",
+  ...timelineReadPaths,
 };
 const operation = (
   name: string,
@@ -184,7 +240,9 @@ const operation = (
 ) => ({
   operationId: name,
   description:
-    routeDescriptions[path] ??
+    (discussionDescriptions[name] === undefined
+      ? routeDescriptions[path]
+      : `${nativeDevelopment} ${discussionDescriptions[name]} Private, no-store.`) ??
     (a2bAuthorOperations.has(name)
       ? `Direct native use is available in Development before S1. ${authorRequestRules}`
       : `Phase 4 Development only; absent in Production. ${authorRequestRules}`),
@@ -194,7 +252,10 @@ const operation = (
       name: m[1],
       in: "path",
       required: true,
-      schema: pathSchema(m[1]!),
+      schema:
+        m[1] === "type" && path.startsWith("/v1/community/discussion/")
+          ? { type: "string", enum: ["catalog", "work", "article"] }
+          : pathSchema(m[1]!),
     })),
     ...((input && path !== "/v1/community/discover/queue") ||
     name === "readOwnBlocks"
@@ -209,6 +270,10 @@ const operation = (
           },
         ]
       : []),
+    ...(name === "readOwnComments" || name === "locateOwnDiscussion"
+      ? [optionalAccountAssertion]
+      : []),
+    ...(imageNegotiatedDiscussion.has(name) ? [commentImageCapability] : []),
     ...(list === "discovery"
       ? discoveryParameters
       : list === "discussion"
@@ -247,12 +312,20 @@ const operation = (
     [output === "DiscussionSubmitResult" ? "201" : "200"]: output
       ? response(output)
       : { description: "Mutation and audit committed." },
-    "401": failure(
-      a2bAuthorOperations.has(name) && (input || name === "readOwnBlocks")
-        ? "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
-        : "A valid session is required",
-    ),
-    ...(a2bAuthorOperations.has(name) ? { "403": closedBetaRestricted } : {}),
+    "401": Object.hasOwn(discussionDescriptions, name)
+      ? privateOnly
+        ? accountRequired
+        : optionalSessionRefused
+      : failure(
+          a2bAuthorOperations.has(name) && (input || name === "readOwnBlocks")
+            ? "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+            : "A valid session is required",
+        ),
+    ...(a2bAuthorOperations.has(name) ||
+    Object.hasOwn(discussionDescriptions, name) ||
+    Object.hasOwn(timelineReadPaths, path)
+      ? { "403": closedBetaRestricted }
+      : {}),
     "404": failure("Unavailable or private subject"),
     "409": failure("Version or request identity conflict"),
     "422": failure("Strict input validation failed"),
@@ -720,10 +793,9 @@ authorCommunityPaths["/v1/community/media/{mediaId}/{rendition}"] = {
   },
 };
 
-// content-community-completion-v1: anonymous reads of the exact published
-// editorial revisions. Development only; absent in Production.
+// Read the exact published editorial projection when its port is configured.
 const editorialDescription =
-  "Published editorial content, Development only; absent in Production. Anonymous reads return only the exact currently published revision; drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Responses are private, no-store.";
+  "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store.";
 const editorialOperation = (
   name: string,
   path: string,
@@ -732,7 +804,7 @@ const editorialOperation = (
 ) => ({
   operationId: name,
   description: editorialDescription,
-  security: [{}],
+  security: [{}, { session: [] }],
   parameters: [
     ...[...path.matchAll(/\{([^}]+)\}/g)].map((m) => ({
       name: m[1],
@@ -745,7 +817,12 @@ const editorialOperation = (
   responses: {
     "200": response(output),
     "400": failure("Invalid query"),
+    "401": failure(
+      "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED.",
+    ),
+    "403": closedBetaRestricted,
     "404": failure("No published revision"),
+    "500": failure("Internal service error. ApiErrorCode INTERNAL_ERROR."),
     "503": failure("Service unavailable"),
   },
 });
@@ -812,7 +889,10 @@ const threadOperation = (
   method: "get" | "post" = "get",
 ) => ({
   operationId: name,
-  description: threadDescription,
+  description:
+    method === "post"
+      ? `${nativeDevelopment} Marks the latest activity observed by the server for the signed-in account. Send no query or activity timestamp; an empty JSON object is optional. ${threadDescription}`
+      : `${nativeDevelopment} ${threadDescription}`,
   security: method === "post" ? [{ session: [] }] : [{}, { session: [] }],
   parameters: [
     ...[...path.matchAll(/\{([^}]+)\}/g)].map((m) => ({
@@ -822,13 +902,13 @@ const threadOperation = (
       schema: pathSchema(m[1]!),
     })),
     ...parameters,
+    ...(method === "post" ? [optionalAccountAssertion] : []),
   ],
   responses: {
     "200": response(output),
-    "400": failure("Invalid query"),
-    ...(method === "post"
-      ? { "401": failure("A valid session is required") }
-      : {}),
+    "400": failure("Invalid query. ApiErrorCode INVALID_QUERY."),
+    "401": method === "post" ? accountRequired : optionalSessionRefused,
+    "403": closedBetaRestricted,
     "404": failure("Unavailable Thread"),
     "503": failure("Service unavailable"),
   },
@@ -915,18 +995,22 @@ authorCommunityPaths["/v1/community/threads/{threadId}/read"] = {
 };
 
 // content-community-completion-v1: one-to-one direct messages (Development only).
-const dmDescription =
-  "Direct messages, Development only; absent in Production. Every route requires the session; the sender is the session account. A new pair is a request: the initiator commits exactly one message until the recipient's committed reply activates it (later sends answer INVALID_INPUT dm_request_pending). Limits: 2,000 code points, 20 new conversations per UTC day, 20 accepted messages per minute (dm_daily_limit, dm_rate_limited). Hide is for the viewer only; read markers are monotonic and clamped. Responses are private, no-store.";
+const dmDescription = `${nativeDevelopment} Direct messages are scoped to the session account. Hide is for the viewer only; read markers are monotonic and clamped. Poll in the foreground at the Web cadence of 10 seconds, doubling after failures up to 60 seconds. The badge counts unread visible conversations. Responses are private, no-store.`;
 const dmOperation = (
   name: string,
   path: string,
-  output: string | null,
+  output: string,
   input: string | null,
   parameters: readonly Record<string, unknown>[] = [],
   status: "200" | "201" = "200",
 ) => ({
   operationId: name,
-  description: dmDescription,
+  description:
+    name === "sendDirectMessage"
+      ? `${dmDescription} Send exactly one of recipientId and conversationId. A new pair is a request: the initiator may commit one message until the recipient replies. Limits per sender: 2,000 Unicode code points after trimming per message, 20 new conversations per UTC day and 20 accepted messages per minute. Reuse requestId for an exact retry.`
+      : name === "findDirectConversationWith"
+        ? `${dmDescription} Returns the existing canonical conversation or null; never creates a conversation.`
+        : dmDescription,
   security: [{ session: [] }],
   parameters: [
     ...[...path.matchAll(/\{([^}]+)\}/g)].map((m) => ({
@@ -935,16 +1019,7 @@ const dmOperation = (
       required: true,
       schema: pathSchema(m[1]!),
     })),
-    ...(input
-      ? [
-          {
-            name: "x-author-account",
-            in: "header",
-            required: false,
-            schema: { type: "string" },
-          },
-        ]
-      : []),
+    optionalAccountAssertion,
     ...parameters,
   ],
   ...(input
@@ -956,12 +1031,22 @@ const dmOperation = (
       }
     : {}),
   responses: {
-    [status]: output ? response(output) : { description: "Committed." },
-    "401": failure("A valid session is required"),
+    [status]: response(output),
+    ...(input === null
+      ? {
+          "400": failure(
+            "Invalid query or lookup parameter. ApiErrorCode INVALID_QUERY.",
+          ),
+        }
+      : {}),
+    "401": accountRequired,
+    "403": closedBetaRestricted,
     "404": failure("Unavailable conversation"),
     "409": failure("Request identity reused with different content"),
     "422": failure(
-      "Refused: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid",
+      name === "sendDirectMessage"
+        ? "ApiErrorCode INVALID_INPUT. Reasons: dm_self, dm_recipient_unavailable, dm_blocked, dm_request_pending, dm_daily_limit, dm_rate_limited or dm_text_invalid. Invalid JSON, an oversized body or a query also refuses the command."
+        : "Invalid command or cursor. ApiErrorCode INVALID_INPUT.",
     ),
     "503": failure("Service unavailable"),
   },
@@ -1006,7 +1091,7 @@ authorCommunityPaths["/v1/community/messages/with/{authorId}"] = {
   get: dmOperation(
     "findDirectConversationWith",
     "/v1/community/messages/with/{authorId}",
-    null,
+    "DirectConversationLookup",
     null,
   ),
 };
@@ -1017,8 +1102,19 @@ authorCommunityPaths["/v1/community/messages/{conversationId}"] = {
     "DirectMessagePage",
     null,
     [
-      { name: "before", in: "query", schema: { type: "integer", minimum: 1 } },
-      { name: "after", in: "query", schema: { type: "integer", minimum: 0 } },
+      {
+        name: "before",
+        in: "query",
+        description: "Return only messages with a sequence below this value.",
+        schema: { type: "integer", minimum: 1 },
+      },
+      {
+        name: "after",
+        in: "query",
+        description:
+          "Return only messages with a sequence above this value. Use when polling.",
+        schema: { type: "integer", minimum: 0 },
+      },
       {
         name: "pageSize",
         in: "query",
@@ -1477,7 +1573,18 @@ authorCommunityPaths[
   },
 };
 
-// messaging-notification-foundation-v1: authenticated Development activity only.
+// messaging-notification-foundation-v1: owner-bound inbox and observation state.
+const notificationDescriptions: Readonly<Record<string, string>> = {
+  readNotifications:
+    "Reads the signed-in account's inbox and unread counts. Reuse the same filter with its cursor. Owner-bound cursors and observations expire after 30 minutes or a Backend restart. On 422 for an invalid cursor, reload the first page.",
+  markObservedNotificationsRead:
+    "Marks only the revisions covered by the supplied inbox or item observation. Use the observation from the viewed snapshot; pass neither a cursor nor a newer observation from a passive refresh. No query. Use an application/json body of at most 4096 bytes.",
+  lookupMentionPeople:
+    "Finds up to ten eligible accounts for a mention. Submit one q value of 2–40 Unicode code points after trimming, with no control characters.",
+};
+const notificationInternalError = failure(
+  "Unexpected notification error. ApiErrorCode INTERNAL_ERROR.",
+);
 for (const [path, method, id, result, body] of [
   [
     "/v1/community/notifications",
@@ -1490,7 +1597,7 @@ for (const [path, method, id, result, body] of [
     "/v1/community/notifications/read",
     "post",
     "markObservedNotificationsRead",
-    null,
+    "NotificationReadResult",
     "NotificationRead",
   ],
   [
@@ -1500,13 +1607,33 @@ for (const [path, method, id, result, body] of [
     "MentionLookupPage",
     null,
   ],
-] as const)
+] as const) {
+  const notification = operation(id, path, result, body, true);
   authorCommunityPaths[path] = {
-    [method]: operation(id, path, result, body, true),
+    [method]: {
+      ...notification,
+      description: `${nativeDevelopment} ${notificationDescriptions[id]} Private, no-store.`,
+      parameters: [optionalAccountAssertion],
+      responses: {
+        ...notification.responses,
+        "401": accountRequired,
+        "403": closedBetaRestricted,
+        ...(method === "post"
+          ? {
+              "404": {
+                description: "A query string was supplied. No response body.",
+              },
+            }
+          : {}),
+        "500": notificationInternalError,
+      },
+    },
   };
+}
 authorCommunityPaths["/v1/community/notifications"]!.get = {
   ...(authorCommunityPaths["/v1/community/notifications"]!.get as object),
   parameters: [
+    optionalAccountAssertion,
     {
       name: "filter",
       in: "query",
@@ -1533,6 +1660,7 @@ authorCommunityPaths["/v1/community/notifications"]!.get = {
 authorCommunityPaths["/v1/community/mentions"]!.get = {
   ...(authorCommunityPaths["/v1/community/mentions"]!.get as object),
   parameters: [
+    optionalAccountAssertion,
     {
       name: "q",
       in: "query",
@@ -1545,16 +1673,18 @@ authorCommunityPaths["/v1/community/notifications/stream"] = {
   get: {
     operationId: "streamNotificationRefresh",
     security: [{ session: [] }],
-    description:
-      "Development only; one backend process. Authenticated refresh signals, no bodies or resume IDs. Reconnect performs a bounded HTTP resync. Session is revalidated before each signal and every 15 seconds.",
+    parameters: [optionalAccountAssertion],
+    description: `${nativeDevelopment} Keep one foreground stream per account. The Backend sends event: refresh with data: {} on connect, on activity and every 15 seconds, after rechecking the session and closed-beta access. The event carries no inbox data or resume ID. Perform a bounded inbox refresh on the signal and when resuming. Reconnect with the Web backoff of 1 to 30 seconds. Passive refresh does not mark items read. At most 4 connections per account and 100 per Backend process. No query or Last-Event-ID.`,
     responses: {
       "200": {
         description: "Unbuffered private stream; disconnect cancels upstream.",
         content: { "text/event-stream": { schema: { type: "string" } } },
       },
-      "401": failure("Valid session required"),
+      "401": accountRequired,
+      "403": closedBetaRestricted,
       "422": failure("Queries and Last-Event-ID are not accepted"),
-      "503": failure("Connection bound reached"),
+      "500": notificationInternalError,
+      "503": failure("Connection bound reached or service unavailable"),
     },
   },
 };
@@ -1562,10 +1692,19 @@ authorCommunityPaths["/v1/community/notifications/stream"] = {
 // #358: derivatives remain private to the currently authorized comment audience.
 const commentImagePath =
   "/v1/community/discussion/images/{commentId}/{itemId}/{variant}";
+const commentImageContent = {
+  "image/webp": { schema: { type: "string", format: "binary" } },
+};
+const rangeResponseHeaders = {
+  "Content-Range": {
+    description:
+      "Returned byte range and complete size, or bytes */size for 416.",
+    schema: { type: "string" },
+  },
+};
 const commentImageRead = {
   ...operation("readDiscussionImage", commentImagePath, null, null, false),
-  description:
-    "Rechecks comment, root, target publication, blocks and moderation on every read. Own pending images are private; hidden or deleted bodies and removed threads are unavailable. Sources and arbitrary media IDs are never served. No query; private, no-store; GET/HEAD and one byte range supported.",
+  description: `${nativeDevelopment} Rechecks the comment, root, target publication, blocks and moderation on every read. Own pending images are private; hidden or deleted bodies and removed threads are unavailable. Serves only the ready derivative for a referenced attachment. Use the published Backend route for the comment image's /api/community/ path. No query; private, no-store with Vary: Authorization. Supports one byte range; another unit or several ranges are ignored.`,
   parameters: [
     ...["commentId", "itemId", "variant"].map((name) => ({
       name,
@@ -1576,6 +1715,7 @@ const commentImageRead = {
           ? { type: "string", enum: ["thumb", "display", "full"] }
           : pathSchema(name),
     })),
+    optionalAccountAssertion,
     {
       name: "Range",
       in: "header",
@@ -1586,18 +1726,41 @@ const commentImageRead = {
   responses: {
     "200": {
       description: "Authorized processed still image; private, no-store.",
-      content: {
-        "image/webp": { schema: { type: "string", format: "binary" } },
-      },
+      content: commentImageContent,
     },
-    "206": { description: "Authorized byte range" },
-    "401": failure("Invalid session"),
+    "206": {
+      description: "Authorized byte range.",
+      headers: rangeResponseHeaders,
+      content: commentImageContent,
+    },
+    "401": failure(
+      `${optionalSessionRefused.description} An account assertion must match the session.`,
+    ),
+    "403": closedBetaRestricted,
     "404": failure("Image or its comment/target unavailable"),
-    "416": failure("Unsatisfiable range"),
+    "416": {
+      description: "Malformed or unsatisfiable byte range. No response body.",
+      headers: rangeResponseHeaders,
+    },
+    "422": failure(
+      "Invalid comment, image or variant path, or a supplied query. ApiErrorCode INVALID_INPUT.",
+    ),
     "503": failure("Media unavailable"),
   },
 };
 authorCommunityPaths[commentImagePath] = {
   get: commentImageRead,
-  head: { ...commentImageRead, operationId: "headDiscussionImage" },
+  head: {
+    ...commentImageRead,
+    operationId: "headDiscussionImage",
+    responses: Object.fromEntries(
+      Object.entries(commentImageRead.responses).map(([status, result]) => [
+        status,
+        {
+          description: `${result.description} Headers only.`,
+          ...("headers" in result ? { headers: result.headers } : {}),
+        },
+      ]),
+    ),
+  },
 };
