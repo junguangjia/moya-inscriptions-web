@@ -21,6 +21,7 @@ import com.artvenn.reading.DiscoverSnapshot
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.ReadingRequestException
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -105,6 +106,9 @@ internal class FakeDiscoverSources(
     val cardAnswers = HashMap<String, ContentCard?>()
     val cardRequests = CopyOnWriteArrayList<String>()
 
+    /** Holds each card read (after it is recorded) until it returns. */
+    var cardGate: (suspend () -> Unit)? = null
+
     var options: List<DiscoverInterestOption>? = emptyList()
     var optionRequests = 0
 
@@ -115,6 +119,14 @@ internal class FakeDiscoverSources(
     val snapshotWrites = CopyOnWriteArrayList<DiscoverSnapshot>()
 
     val store = MemoryProgress()
+
+    /** The revalidations due (A2b ruling 15): bump it as a block, an unblock or an identity change would. */
+    val revalidationFlow = MutableStateFlow(0L)
+
+    /** Another source of the revalidations (a real [com.artvenn.app.data.RevisionBus]'s count), instead of [revalidationFlow]. */
+    var revalidationSource: Flow<Long>? = null
+
+    override val revalidations: Flow<Long> get() = revalidationSource ?: revalidationFlow
 
     override val progressStore: DiscoverProgressStore get() = store
 
@@ -139,6 +151,7 @@ internal class FakeDiscoverSources(
 
     override val cards = ContentCardReader { target ->
         cardRequests += target.id
+        cardGate?.invoke()
         if (!cardAnswers.containsKey(target.id)) throw ReadingRequestException(ReadingFailure.NETWORK)
         cardAnswers[target.id] ?: throw ReadingRequestException(ReadingFailure.NOT_FOUND, 404)
     }

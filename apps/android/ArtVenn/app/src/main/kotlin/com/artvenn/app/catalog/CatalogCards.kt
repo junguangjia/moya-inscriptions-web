@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.artvenn.app.R
+import com.artvenn.app.actions.ComposeContentState
 import com.artvenn.app.media.ArtVennImage
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageMedia
@@ -45,6 +46,8 @@ import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogSearchItem
 import com.artvenn.model.CatalogSummary
 import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
 import com.artvenn.model.FeedFrame
 import com.artvenn.reading.CardCover
 import com.artvenn.reading.CardText
@@ -159,6 +162,8 @@ internal fun InscriptionCard(
 ) {
     val label = CardText.label(card) ?: stringResource(R.string.card_untitled_work)
     val body = remember(card) { CardText.body(card) }
+    // Signed in, the card's own state is read while it is shown (A2b B21); it shows no control.
+    ComposeContentState(card.target)
     CardShell(label, card.province.takeIf { CardText.showsProvince(card) }, onOpen, modifier) {
         if (body is CardText.Body.TextOnly) {
             TextOnlyBlock(body)
@@ -208,6 +213,9 @@ internal fun CatalogRowCard(
     val metadata = item.periodLabel?.let { stringResource(R.string.catalog_card_metadata, kind, it) } ?: kind
     val density = LocalDensity.current.density.toDouble()
     val media = item.representativeMedia
+    // Signed in, the result's own state is read while it is shown, as the Web's live Catalog
+    // card does in Search (A2b B21); the row shows no control.
+    ComposeContentState(remember(item.id) { ContentTarget(ContentTargetType.CATALOG, item.id) })
     CardShell(item.title, item.province, onOpen, modifier, openModifier) {
         Box(Modifier.fillMaxWidth()) {
             Column(
@@ -266,6 +274,9 @@ internal fun CalligraphyCard(
         },
     )
     val metadata = item.periodLabel?.let { stringResource(R.string.catalog_card_metadata, kind, it) } ?: kind
+    // Signed in, the card's own state is read while it is shown (A2b B21, the Web's
+    // live-catalog-cards.tsx); it shows no control, and the long press (slice 8) finds it known.
+    ComposeContentState(remember(item.id) { ContentTarget(ContentTargetType.CATALOG, item.id) })
     CardShell(item.title, item.province, onOpen, modifier) {
         CardCoverBox(
             media = item.representativeMedia?.let(ImageMedia::of),

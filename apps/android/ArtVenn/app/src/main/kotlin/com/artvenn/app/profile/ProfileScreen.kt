@@ -162,7 +162,9 @@ internal fun tabLabel(tab: ProfileTab): String = stringResource(
  * compact summary once the identity has scrolled away. The tab, the cover's position and each
  * tab's scroll are saved with the layer. Each time a tab becomes active while the layer is on top
  * ([active]), its list loads again. [onOpenPeople] opens 关注 or 粉丝. For a guest,
- * [onSignInToFollow] shows 登录后关注, which opens the sign-in layer (A2b B01).
+ * [onSignInToFollow] shows 登录后关注, which opens the sign-in layer (A2b B01); for a signed-in
+ * reader on another author's profile, [relation] shows 关注 / 取消关注 and ⋯ 屏蔽 (B24, B26).
+ * [revision] is the app's revision: each bump loads the active tab again.
  */
 @Composable
 internal fun ProfileScreen(
@@ -176,6 +178,8 @@ internal fun ProfileScreen(
     onOpenPeople: (ProfilePeople) -> Unit,
     modifier: Modifier = Modifier,
     onSignInToFollow: (() -> Unit)? = null,
+    relation: ProfileRelation? = null,
+    revision: Long = 0L,
 ) {
     val tabs = ProfileTab.entries
     val reading = layout == FeedLayout.SINGLE
@@ -205,8 +209,9 @@ internal fun ProfileScreen(
     val progress = { scroll.layout?.let { ProfileCover.progress(it, scroll.top) } ?: if (photo) 0f else 1f }
     val readingReturn = reading && returningTab == tab && !condensed
 
-    // Each entry of a tab (and each return to the top of the stack) loads it again.
-    LaunchedEffect(tab, active) { if (active) intents.activate(tab) }
+    // Each entry of a tab (and each return to the top of the stack) loads it again, and so does
+    // each revision for the active tab (A2b: an unfavorited item leaves 收藏, an unliked one 喜欢).
+    LaunchedEffect(tab, active, revision) { if (active) intents.activate(tab) }
     // A return to the collections, or another tab, ends the summary's reading return.
     LaunchedEffect(condensed, tab) { if (condensed || returningTab != tab) returningTab = null }
     // While the cover is open the other tabs start at their tops (the Web keeps one page position).
@@ -278,6 +283,7 @@ internal fun ProfileScreen(
                     onRetry = intents::retryProfile,
                     modifier = Modifier.scrollable(scroll.header, Orientation.Vertical),
                     onSignInToFollow = onSignInToFollow,
+                    relation = relation,
                 )
             },
             tabs = {

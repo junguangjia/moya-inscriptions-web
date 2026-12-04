@@ -110,7 +110,7 @@
 
     <!-- Content actions (N09, N10, N13; r6 rulings 2, 4, 5): the group, 分享 and 收藏 of
          apps/web/features/quick-actions/feed-post-actions.tsx (the post row) and
-         apps/web/features/authors/content-actions.tsx (the Detail row); no 喜欢, no 评论. The guest
+         apps/web/features/authors/content-actions.tsx (the Detail row); 喜欢 is in the A2b group below, no 评论. The guest
          favorite toasts and 撤销取消收藏 of apps/web/features/authors/author-context.tsx; the refused
          device write of apps/web/features/authors/local-library.ts. -->
     <string name="content_actions_label">内容操作</string>
@@ -202,6 +202,32 @@
     <string name="people_empty_following">暂无关注</string>
     <string name="people_empty_followers">暂无粉丝</string>
     <string name="people_loading">读取中…</string>
+    <!-- Own people lists (A2b B25). apps/web/features/authors/people-list.tsx (the `canManage` branch:
+         全选, 正在加载全部名单…, 取消选择, `${action}所选（${n}）`, ` · 已选择 ${n} 位`,
+         `选择 ${name}（@${handle}）`, 取关 / 拉黑, the confirmations, 正在逐一处理，请稍候…,
+         正在读取完整名单，全选将在读取完成后生效。, `已完成 ${x} 位，未完成 ${y} 位`, 操作结果,
+         `${name}：${message}`, 已取关 / 已拉黑, 操作未完成, the stop line and 名单已变化，请重新读取后再全选). -->
+    <string name="people_select_all">全选</string>
+    <string name="people_selecting_all">正在加载全部名单…</string>
+    <string name="people_clear_selection">取消选择</string>
+    <string name="people_apply_following">取关所选（%1$d）</string>
+    <string name="people_apply_followers">拉黑所选（%1$d）</string>
+    <string name="people_selected">\u0020·\u0020已选择 %1$d 位</string>
+    <string name="people_select_row">选择 %1$s（@%2$s）</string>
+    <string name="people_action_following">取关</string>
+    <string name="people_action_followers">拉黑</string>
+    <string name="people_confirm_following">取消关注这 %1$d 位用户？</string>
+    <string name="people_confirm_followers">拉黑这 %1$d 位用户？双方的关注关系将移除。</string>
+    <string name="people_processing">正在逐一处理，请稍候…</string>
+    <string name="people_selecting_status">正在读取完整名单，全选将在读取完成后生效。</string>
+    <string name="people_outcome_summary">已完成 %1$d 位，未完成 %2$d 位</string>
+    <string name="people_outcomes_label">操作结果</string>
+    <string name="people_outcome">%1$s：%2$s</string>
+    <string name="people_done_following">已取关</string>
+    <string name="people_done_followers">已拉黑</string>
+    <string name="people_action_failed">操作未完成</string>
+    <string name="people_stopped">账户状态已变化，未继续处理剩余用户。请确认账户后重新读取名单。</string>
+    <string name="people_list_changed">名单已变化，请重新读取后再全选</string>
 
     <!-- The interest card. apps/web/features/authors/discover-interest-card.tsx (label, heading,
          text, 隐私政策); apps/web/features/settings/discover-recommendations.tsx (the dimension
@@ -398,6 +424,30 @@
     <string name="merge_retry">重试合并</string>
     <!-- A guest's like in a post row or the quick actions (A2b ruling 5). apps/web/features/authors/author-context.tsx. -->
     <string name="like_sign_in">登录后可以喜欢内容</string>
+
+    <!-- Signed-in social state (A2b B21, B24 to B26). apps/web/features/quick-actions/feed-post-actions.tsx
+         and apps/web/features/authors/content-actions.tsx (喜欢, 内容状态尚未确认，请稍后重试);
+         apps/web/features/authors/author-context.tsx (正在确认账户，请稍后重试, 喜欢未完成, 收藏未完成);
+         apps/web/features/authors/feed-post-author.tsx (关注, 已关注, 关注未完成);
+         apps/web/features/authors/author-profile.tsx (关注, 取消关注, 更多操作, `对 ${name} 的更多操作`,
+         屏蔽, `屏蔽 ${displayName}？双方的关注将移除。`, 屏蔽未完成). favorite_removed_account (已取消收藏)
+         is Android-only copy approved in A2b r7 rulings 17 and 28 (apps/android/COPY.md). -->
+    <string name="content_action_like">喜欢</string>
+    <string name="content_state_unknown">内容状态尚未确认，请稍后重试</string>
+    <string name="content_account_pending">正在确认账户，请稍后重试</string>
+    <string name="favorite_removed_account">已取消收藏</string>
+    <string name="like_failed">喜欢未完成</string>
+    <string name="favorite_command_failed">收藏未完成</string>
+    <string name="follow">关注</string>
+    <string name="follow_following">已关注</string>
+    <string name="follow_failed">关注未完成</string>
+    <string name="profile_follow">关注</string>
+    <string name="profile_unfollow">取消关注</string>
+    <string name="profile_more_actions">更多操作</string>
+    <string name="profile_more_menu">对 %1$s 的更多操作</string>
+    <string name="profile_block">屏蔽</string>
+    <string name="profile_block_confirm">屏蔽 %1$s？双方的关注将移除。</string>
+    <string name="block_failed">屏蔽未完成</string>
 
     <!-- Sign-in entries of the profiles (A2b B01). apps/web/features/authors/author-profile.tsx (the
          guest page's 登录 pill and 登录后关注 on another author's profile). -->

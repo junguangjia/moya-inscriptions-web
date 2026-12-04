@@ -26,6 +26,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artvenn.app.R
+import com.artvenn.app.actions.LocalSignInEntry
 import com.artvenn.app.detail.DetailLayer
 import com.artvenn.app.detail.WorkDetailLayer
 import com.artvenn.app.profile.ProfileLayer
@@ -54,13 +55,18 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
     // The shell's own store, where the 发现 feed keeps its ViewModel (the feed Viewer reads it).
     val shellOwner = LocalViewModelStoreOwner.current
     ForgetClosedLayers(holder, stores, layers)
+    // The Detail like and double tap of a guest open the sign-in layer over the Detail (A2b B01).
+    val signIn = remember(onAction) { { onAction(ShellAction.OpenSignIn()) } }
     layers.forEachIndexed { index, layer ->
         key(layer.identity) {
             val top = index == layers.lastIndex
             holder.SaveableStateProvider(layer.identity) {
                 // Each layer owns its ViewModels: they survive rotation and the layers above, and
                 // are cleared when the layer closes.
-                CompositionLocalProvider(LocalViewModelStoreOwner provides stores.ownerFor(layer.identity)) {
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides stores.ownerFor(layer.identity),
+                    LocalSignInEntry provides signIn,
+                ) {
                     LayerSurface(layer, top) {
                         when (layer) {
                             // Search keeps its model in the shell's store: closing keeps its results.

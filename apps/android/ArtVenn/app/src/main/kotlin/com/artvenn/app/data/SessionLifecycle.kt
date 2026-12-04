@@ -28,8 +28,27 @@ class RevisionBus {
     private val mutable = MutableStateFlow(0L)
     val revision: StateFlow<Long> = mutable.asStateFlow()
 
-    fun bump() {
+    private val content = MutableStateFlow(0L)
+
+    /**
+     * The bumps the per-content state store follows: every bump except an identity change (the
+     * store follows the session itself) and a like or favorite's own (the store re-reads that
+     * content and the other composed ones itself), so no composed content reads twice.
+     */
+    val contentRevision: StateFlow<Long> = content.asStateFlow()
+
+    private val revalidation = MutableStateFlow(0L)
+
+    /** Discover card revalidations due (ruling 15): only after a block, an unblock or an identity change. */
+    val revalidations: StateFlow<Long> = revalidation.asStateFlow()
+
+    fun bump(rereadContent: Boolean = true) {
         mutable.update { it + 1 }
+        if (rereadContent) content.update { it + 1 }
+    }
+
+    fun requestRevalidation() {
+        revalidation.update { it + 1 }
     }
 }
 
@@ -157,7 +176,10 @@ class SessionLifecycle(
     private fun onIdentity(state: IdentityState) {
         if (state.revision != seenRevision) {
             seenRevision = state.revision
-            revisions.bump()
+            // The content states follow the session themselves (they clear and re-read); 发现's
+            // cards revalidate after an identity change (ruling 15).
+            revisions.bump(rereadContent = false)
+            revisions.requestRevalidation()
         }
         val next = state.accountId ?: ReaderIdentity.GUEST
         val leaving = readerIdentity.value

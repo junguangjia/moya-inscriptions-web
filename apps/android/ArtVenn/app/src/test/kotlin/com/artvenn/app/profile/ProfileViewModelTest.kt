@@ -4,16 +4,19 @@ import com.artvenn.app.shell.ProfilePeople
 import com.artvenn.model.WorkPage
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReadingFailure
+import com.artvenn.reading.social.PeopleCommand
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -29,8 +32,10 @@ import org.junit.Test
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProfileViewModelTest {
-    private fun TestScope.model(sources: FakeProfileSources, id: String = OWNER) =
-        ProfileViewModel(id, sources, CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()))
+    private fun TestScope.model(sources: FakeProfileSources, id: String = OWNER, revisions: MutableStateFlow<Long>? = null) =
+        ProfileViewModel(id, sources, CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()), revisions)
+
+    private fun FakeProfileSources.authorReads(): Int = requests.count { it.startsWith("author:") }
 
     @Test
     fun theProfileLoadsAndIsKeptForTheProcess() = runTest {
@@ -210,5 +215,94 @@ class ProfileViewModelTest {
         sources.layoutFlow.value = FeedLayout.DOUBLE
         advanceUntilIdle()
         assertEquals(FeedLayout.DOUBLE, model.layout.value)
+    }
+
+    // A2b B24 to B26: a revision (a follow, a block, a people-list run) reads the profile again,
+    // as the Web's `authorRevision` dependency in author-profile.tsx does; the counts and the
+    // reader's `following` change only when that read answers.
+    @Test
+    fun aRevisionReadsTheProfileAgainKeepingTheShownOneUntilTheAnswer() = runTest {
+        val revisions = MutableStateFlow(4L)
+        val sources = FakeProfileSources().apply {
+            authors += Scripted.Value(authorProfile(followers = 2))
+            authors += Scripted.Value(authorProfile(followers = 3).copy(following = true))
+        }
+        val model = model(sources, revisions = revisions)
+        advanceUntilIdle()
+        val before = (model.header.value as ProfileHeader.Loaded).profile
+        assertFalse(before.following)
+        assertEquals(2, before.totals.followers)
+        assertEquals(1, sources.authorReads())
+
+        sources.gate = CompletableDeferred()
+        revisions.value = 5L
+        advanceUntilIdle()
+        // The re-read is under way: the header still shows the last answer, not 作者主页.
+        assertEquals(2, sources.authorReads())
+        assertSame(before, (model.header.value as ProfileHeader.Loaded).profile)
+
+        sources.gate!!.complete(Unit)
+        advanceUntilIdle()
+        val after = (model.header.value as ProfileHeader.Loaded).profile
+        assertTrue(after.following)
+        assertEquals(3, after.totals.followers)
+    }
+
+    @Test
+    fun theRevisionSeenAtTheStartIsNotAChange() = runTest {
+        val revisions = MutableStateFlow(9L)
+        val sources = FakeProfileSources().apply {
+            authors += Scripted.Value(authorProfile())
+            followers += Scripted.Value(peoplePage(listOf(person(1)), total = 1))
+        }
+        val model = model(sources, revisions = revisions)
+        val list = model.people(ProfilePeople.FOLLOWERS)
+        advanceUntilIdle()
+        assertTrue(model.header.value is ProfileHeader.Loaded)
+        assertEquals(1, list.state.value.items.size)
+        // One profile read and one list read: the first revision value is where the layer starts.
+        assertEquals(1, sources.authorReads())
+        assertEquals(listOf("followers:1"), sources.requests.filter { it.startsWith("followers") })
+    }
+
+    @Test
+    fun aRevisionReloadsTheOpenPeopleListAndTheOpenOwnList() = runTest {
+        val revisions = MutableStateFlow(0L)
+        val sources = FakeProfileSources().apply {
+            authors += Scripted.Value(authorProfile())
+            followers += Scripted.Value(peoplePage(listOf(person(1), person(2)), total = 2))
+            followers += Scripted.Value(peoplePage(listOf(person(2)), total = 1))
+            following += Scripted.Value(peoplePage(listOf(person(3), person(4)), total = 2))
+            following += Scripted.Value(peoplePage(listOf(person(4)), total = 1))
+        }
+        val model = model(sources, revisions = revisions)
+        val others = model.people(ProfilePeople.FOLLOWERS)
+        val own = model.ownPeople(
+            kind = ProfilePeople.FOLLOWING,
+            command = PeopleCommand { _, _, _ -> },
+            allowed = { true },
+            accountEpoch = { 1L },
+            onBlocked = {},
+            onChanged = {},
+        )
+        advanceUntilIdle()
+        assertEquals(2, others.state.value.items.size)
+        assertEquals(2, own.state.value.items.size)
+
+        revisions.value = 1L
+        advanceUntilIdle()
+        assertEquals(listOf(person(2).id), others.state.value.items.map { it.id })
+        assertEquals(listOf(person(4).id), own.state.value.items.map { it.id })
+        assertEquals(listOf("followers:1", "followers:1"), sources.requests.filter { it.startsWith("followers") })
+        assertEquals(listOf("following:1", "following:1"), sources.requests.filter { it.startsWith("following") })
+        assertEquals(2, sources.authorReads())
+
+        // A closed list is not read again by the next revision.
+        model.closePeople()
+        revisions.value = 2L
+        advanceUntilIdle()
+        assertEquals(2, sources.requests.count { it.startsWith("followers") })
+        assertEquals(2, sources.requests.count { it.startsWith("following") })
+        assertEquals(3, sources.authorReads())
     }
 }

@@ -19,6 +19,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 
 /**
  * What 发现 reads and writes (M11 to M17, M28): the queue and card reads and the interest options
@@ -57,6 +62,13 @@ interface DiscoverSources {
 
     /** The guest restart of [guestRestart] has started. */
     fun guestRestartStarted() {}
+
+    /**
+     * Ruling 15: a count that grows when the cards on screen are due a revalidation (after a
+     * block, an unblock or an identity change), emitted once no identity check is under way. The
+     * first value is the count when collection starts.
+     */
+    val revalidations: Flow<Long> get() = emptyFlow()
 }
 
 /** Sources without a session never restart as a guest. */
@@ -75,6 +87,7 @@ class PublicDiscoverSources(
     private val coldStartSnapshot: Deferred<DiscoverSnapshot?>,
     webOrigin: String,
     private val io: CoroutineDispatcher,
+    private val revisions: RevisionBus? = null,
 ) : DiscoverSources {
     private val coldStartTaken = AtomicBoolean(false)
 
@@ -108,9 +121,20 @@ class PublicDiscoverSources(
         }
     }
 
+    // With a session the card is read as the account (A2b): a blocked author's card answers 404,
+    // so the revalidation after a block removes it (ruling 15), as the Web's relay read does.
     override val cards = ContentCardReader { target: ContentTarget ->
-        api.reading<ContentCard>(io) { it.contentCard(target.type, target.id) }
+        transport().reading<ContentCard> { client, credential -> client.contentCard(target.type, target.id, credential) }
     }
+
+    override val revalidations: Flow<Long>
+        get() {
+            val bus = revisions ?: return emptyFlow()
+            return combine(bus.revalidations, transport().identity) { count, identity -> count to identity.checking }
+                .filter { (_, checking) -> !checking }
+                .map { (count, _) -> count }
+                .distinctUntilChanged()
+        }
 
     override val preferences: Flow<DevicePreferences> get() = preferenceStore().preferences
 

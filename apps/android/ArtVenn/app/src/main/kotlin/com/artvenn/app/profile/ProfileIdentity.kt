@@ -15,9 +15,17 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -32,6 +40,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -41,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.artvenn.app.R
+import com.artvenn.app.settings.SettingsConfirmDialog
 import com.artvenn.app.authors.StudioPlaque
 import com.artvenn.app.catalog.inscriptionsFailureMessage
 import com.artvenn.app.media.ImageMedia
@@ -48,6 +59,7 @@ import com.artvenn.app.shell.ProfilePeople
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennErrorLine
+import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.model.AuthorProfile
 import com.artvenn.model.ListPrivacy
@@ -76,6 +88,8 @@ private val PillHeight = 34.dp
 private val PillMinWidth = 68.dp
 private val PillShadow = 6.dp
 private const val PILL_SHADOW_ALPHA = 0.28f
+private const val SECONDARY_SURFACE_ALPHA = 0.88f
+private val MoreGlyph = 18.dp
 
 /** The identity panel's top padding with and without a photo (the avatar row's offset in it). */
 internal val PanelTopPhoto = 96.dp
@@ -110,6 +124,7 @@ internal fun ProfilePanel(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     onSignInToFollow: (() -> Unit)? = null,
+    relation: ProfileRelation? = null,
 ) {
     val spacing = ArtVennDesign.spacing
     val pageColors = ArtVennDesign.colors
@@ -161,6 +176,12 @@ internal fun ProfilePanel(
                         if (onSignInToFollow != null && !profile.isOwner) {
                             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                                 CoverPill(stringResource(R.string.profile_sign_in_to_follow), onSignInToFollow)
+                            }
+                        }
+                        // A signed-in reader on another author's profile (A2b B24, B26).
+                        if (relation != null && !profile.isOwner) {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                                RelationActions(profile.displayName, relation)
                             }
                         }
                     }
@@ -266,34 +287,131 @@ internal fun StoredIdentityPanel(
 }
 
 /**
+ * The cover bar's actions on another author's profile for a signed-in reader (B24, B26):
+ * [following] its `following`; [enabled] false while a follow of this author runs or the identity
+ * is checked (ruling 17's guard); [onFollow] sends the opposite; [onBlock] runs after 屏蔽's
+ * confirmation.
+ */
+@Immutable
+internal class ProfileRelation(val following: Boolean, val enabled: Boolean, val onFollow: () -> Unit, val onBlock: () -> Unit)
+
+/**
+ * `.coverActions` (gap --yoyi-space-3): 关注 (the primary pill) or 取消关注 (the secondary pill)
+ * with `aria-pressed`, then ⋯ 更多操作 whose menu 「对 {name} 的更多操作」 holds 屏蔽 only (ruling 20:
+ * 举报用户 is A3); 屏蔽 asks 「屏蔽 {name}？双方的关注将移除。」 with 取消 and 确定 (ruling 18). No
+ * 私信 (A3).
+ */
+@Composable
+private fun RelationActions(name: String, relation: ProfileRelation) {
+    var confirming by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)), verticalAlignment = Alignment.CenterVertically) {
+        if (relation.following) {
+            CoverPill(stringResource(R.string.profile_unfollow), relation.onFollow, pressed = true, enabled = relation.enabled, secondary = true)
+        } else {
+            CoverPill(stringResource(R.string.profile_follow), relation.onFollow, pressed = false, enabled = relation.enabled)
+        }
+        MoreMenu(name, onBlock = { confirming = true })
+    }
+    if (confirming) {
+        SettingsConfirmDialog(
+            text = stringResource(R.string.profile_block_confirm, name),
+            onDismiss = { confirming = false },
+            onConfirm = {
+                confirming = false
+                relation.onBlock()
+            },
+        )
+    }
+}
+
+/**
+ * `.moreButton`: a 34 dp round button (48 dp to the finger) in the secondary pill's colors with the
+ * 18 dp dots, named 更多操作, opening its menu (`.moreMenu`: elevated, the error-colored items 44 dp
+ * tall in body-small).
+ */
+@Composable
+private fun MoreMenu(name: String, onBlock: () -> Unit) {
+    val colors = ArtVennDesign.colors
+    var open by remember { mutableStateOf(false) }
+    val label = stringResource(R.string.profile_more_actions)
+    val menuLabel = stringResource(R.string.profile_more_menu, name)
+    Box {
+        Box(
+            Modifier
+                .size(CountMinSize)
+                .clickable(role = Role.Button, onClick = { open = !open })
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(PillHeight)
+                    .background(colors.getValue("background-surface").copy(alpha = SECONDARY_SURFACE_ALPHA), CircleShape)
+                    .border(1.dp, colors.getValue("border-default"), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(ArtVennIcons.ProfileMore, contentDescription = null, tint = colors.getValue("text-primary"), modifier = Modifier.size(MoreGlyph))
+            }
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = colors.getValue("background-elevated"),
+            modifier = Modifier.semantics { contentDescription = menuLabel },
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.profile_block), color = colors.getValue("error"), style = ArtVennDesign.type("body-small")) },
+                onClick = {
+                    open = false
+                    onBlock()
+                },
+            )
+        }
+    }
+}
+
+/**
  * A primary pill of the identity bar (`.coverActions > .coverButton.coverPrimary` over the
  * publishing `primaryButton`): 34 dp to the eye (48 dp to the finger), at least 68 dp wide, padded
  * space-5, seal-red with the inverse text in body-small 600 with 0.02em tracking, and a soft
  * seal-red shadow.
  */
 @Composable
-private fun CoverPill(label: String, onClick: () -> Unit) {
+private fun CoverPill(label: String, onClick: () -> Unit, pressed: Boolean? = null, enabled: Boolean = true, secondary: Boolean = false) {
     val colors = ArtVennDesign.colors
     val shape = CircleShape
     val sealRed = colors.getValue("seal-red")
     Box(
         Modifier
             .defaultMinSize(minWidth = CountMinSize, minHeight = CountMinSize)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(
+                if (pressed == null) Modifier else Modifier.semantics { toggleableState = if (pressed) ToggleableState.On else ToggleableState.Off },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .defaultMinSize(minWidth = PillMinWidth)
+                .then(if (secondary) Modifier else Modifier.defaultMinSize(minWidth = PillMinWidth))
                 .height(PillHeight)
-                .shadow(PillShadow, shape, ambientColor = sealRed.copy(alpha = PILL_SHADOW_ALPHA), spotColor = sealRed.copy(alpha = PILL_SHADOW_ALPHA))
-                .background(sealRed, shape)
+                .then(
+                    if (secondary) {
+                        // .coverButton:not(.coverPrimary): the surface at 88 % with a 1 px border-default.
+                        Modifier
+                            .background(colors.getValue("background-surface").copy(alpha = SECONDARY_SURFACE_ALPHA), shape)
+                            .border(1.dp, colors.getValue("border-default"), shape)
+                    } else {
+                        Modifier
+                            .shadow(PillShadow, shape, ambientColor = sealRed.copy(alpha = PILL_SHADOW_ALPHA), spotColor = sealRed.copy(alpha = PILL_SHADOW_ALPHA))
+                            .background(sealRed, shape)
+                    },
+                )
                 .padding(horizontal = ArtVennDesign.spacing.getValue(5)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = label,
-                color = colors.getValue("text-inverse"),
+                color = colors.getValue(if (secondary) "text-primary" else "text-inverse"),
                 style = ArtVennDesign.type("body-small").copy(fontWeight = FontWeight(600), letterSpacing = 0.02.em),
                 softWrap = false,
             )

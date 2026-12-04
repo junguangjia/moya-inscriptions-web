@@ -130,6 +130,15 @@ class PostReads(
         }
     }
 
+    /** Forgets the bodies of [workIds] (a blocked author's works, A2b B26). */
+    fun forgetBodies(workIds: Collection<String>) {
+        if (workIds.isEmpty()) return
+        while (true) {
+            val current = bodies.value
+            if (bodies.compareAndSet(current, current - workIds.toSet())) return
+        }
+    }
+
     /**
      * Forgets every author and body: a product access reload drops what this process held (N16),
      * so the rebuilt posts read again. A read still in flight lands afterwards as a fresh answer.

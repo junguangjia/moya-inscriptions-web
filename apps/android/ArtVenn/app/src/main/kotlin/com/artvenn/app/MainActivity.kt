@@ -23,6 +23,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.catalog.LocalListSources
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.LocalPostReads
+import com.artvenn.app.data.LocalSocialState
 import com.artvenn.app.data.LocalProfileSources
 import com.artvenn.app.data.LocalSessionIdentity
 import com.artvenn.app.data.LocalSignInSources
@@ -170,6 +171,7 @@ class MainActivity : ComponentActivity() {
                     LocalAccountSettingsSources provides graph.accountSettingsSourcesHandle,
                     LocalUserPageSources provides graph.userPageSourcesHandle,
                     LocalContentActions provides graph.contentActionsHandle,
+                    LocalSocialState provides graph.socialStateHandle,
                     LocalSignInSources provides graph.signInSourcesHandle,
                 ) {
                     // The product, or the product access notice in its place after a refused read

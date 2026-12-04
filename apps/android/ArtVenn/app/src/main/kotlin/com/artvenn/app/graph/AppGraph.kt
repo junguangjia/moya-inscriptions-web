@@ -48,6 +48,7 @@ import com.artvenn.app.data.PublicUserPageSources
 import com.artvenn.app.data.OwnedDiscoverProgressStore
 import com.artvenn.app.data.RevisionBus
 import com.artvenn.app.data.SessionLifecycle
+import com.artvenn.app.data.SocialState
 import com.artvenn.app.data.reading
 import com.artvenn.app.data.UserPageSources
 import com.artvenn.app.data.WorkDetailSources
@@ -263,7 +264,36 @@ class AppGraph(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             clock = SystemClock::elapsedRealtime,
             onRetryMerge = { sessionLifecycleHandle.value.check() },
+            onAccountUndo = { socialStateHandle.value.undoUnfavorite() },
         )
+    }
+
+    /**
+     * The signed-in social state (A2b B21, B24 to B26): the per-content states, the post headers,
+     * follow and block. Created when a post, card, Detail row or profile first asks; it reads
+     * nothing until a surface composes, and nothing while the identity is being checked.
+     */
+    val socialStateHandle: Lazy<SocialState> = lazy {
+        SocialState(
+            transport = { sessionTransportHandle.value },
+            revisions = revisions,
+            feedback = { contentActionsHandle.value },
+            forgetAuthor = ::forgetBlockedAuthor,
+            reportRefusal = { publicApi.reportFailure(it) },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        )
+    }
+
+    /**
+     * A blocked author (B26): their works held in this process and their kept work Details no
+     * longer seed Detail or post bodies, and their kept profile is dropped.
+     */
+    private suspend fun forgetBlockedAuthor(authorId: String) {
+        val works = knownWorks.forgetAuthor(authorId)
+        if (postReadsHandle.isInitialized()) postReadsHandle.value.forgetBodies(works)
+        if (profileSourcesHandle.isInitialized()) profileSourcesHandle.value.forgetAuthor(authorId)
+        val store = snapshots
+        works.forEach { store.removeWork(it) }
     }
 
     /** The 用户 guest page's device lists and card reads, created when the 用户 destination first opens. */
@@ -346,6 +376,7 @@ class AppGraph(
             coldStartSnapshot = discoverSnapshot,
             webOrigin = webOrigin.trim().trimEnd('/'),
             io = io,
+            revisions = revisions,
         )
     }
     val discoverSources: DiscoverSources by discoverSourcesHandle

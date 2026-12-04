@@ -19,6 +19,10 @@ import com.artvenn.reading.ReadingRequestException
 import com.artvenn.reading.WorkCards
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import com.artvenn.reading.social.OwnPeopleList
+import com.artvenn.reading.social.PeopleCommand
+import com.artvenn.reading.social.PeopleListKind
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +62,7 @@ internal class ProfileViewModel(
     private val authorId: String,
     private val sources: ProfileSources,
     scope: CoroutineScope? = null,
+    revisions: Flow<Long>? = null,
 ) : ViewModel(), ProfileIntents {
     private val work: CoroutineScope = scope ?: viewModelScope
 
@@ -73,9 +78,30 @@ internal class ProfileViewModel(
     private var profileRead: Job? = null
     private val lists = HashMap<ProfileTab, ProfileListPaging<ContentCard>>()
     private val people = HashMap<ProfilePeople, ProfileListPaging<AuthorPerson>>()
+    private val ownPeople = HashMap<ProfilePeople, OwnPeopleList>()
 
     init {
         profileRead = work.launch { readProfile() }
+        // A2b B24 to B26: each revision (a follow, a block, a like elsewhere) reads the profile
+        // again, its counts and `following` included, keeping the shown one meanwhile, and the
+        // open people list again (the Web's `authorRevision` dependency).
+        if (revisions != null) {
+            work.launch {
+                var seen: Long? = null
+                revisions.collect { revision ->
+                    val previous = seen
+                    seen = revision
+                    if (previous != null && previous != revision) onRevision()
+                }
+            }
+        }
+    }
+
+    private fun onRevision() {
+        profileRead?.cancel()
+        profileRead = work.launch { readProfile() }
+        people.values.forEach { it.load() }
+        ownPeople.values.forEach { it.load() }
     }
 
     /** 重试 after a failed profile read: one new read. */
@@ -130,9 +156,29 @@ internal class ProfileViewModel(
         ProfileListPaging(work, ProfilePageSizes.PEOPLE, peopleSource(kind)) { it.id }.also { it.load() }
     }
 
+    /**
+     * The own 关注 or 粉丝 list (B25) with its management, created (and first loaded) when it
+     * opens: [command] unfollows or blocks one person, [allowed] is a confirmed own list,
+     * [accountEpoch] changes with the account, [onBlocked] is told each blocked follower and
+     * [onChanged] runs once after a run with any success.
+     */
+    fun ownPeople(
+        kind: ProfilePeople,
+        command: PeopleCommand,
+        allowed: () -> Boolean,
+        accountEpoch: () -> Long,
+        onBlocked: (String) -> Unit,
+        onChanged: () -> Unit,
+    ): OwnPeopleList = ownPeople.getOrPut(kind) {
+        val listKind = if (kind == ProfilePeople.FOLLOWING) PeopleListKind.FOLLOWING else PeopleListKind.FOLLOWERS
+        OwnPeopleList(work, listKind, peopleSource(kind), command, allowed, accountEpoch, onBlocked, onChanged).also { it.load() }
+    }
+
     /** The people list closed: the next opening starts afresh, as the Web mounts a new list. */
     fun closePeople() {
         people.clear()
+        ownPeople.values.forEach { it.close() }
+        ownPeople.clear()
     }
 
     private fun contentSource(tab: ProfileTab): ProfilePageSource<ContentCard> = when (tab) {

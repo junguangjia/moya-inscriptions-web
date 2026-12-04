@@ -112,6 +112,9 @@ class DiscoverViewModel(
     private var started = false
     private var active = false
 
+    /** A revalidation came due while the panel was not active (a Detail or a profile above it). */
+    private var revalidationDue = false
+
     private val devicePreferences = MutableStateFlow(sources.latestPreferences)
     private val options = MutableStateFlow<List<DiscoverInterestOption>>(emptyList())
     private val draft = MutableStateFlow(InterestDraft(InterestChoices.EMPTY))
@@ -184,6 +187,7 @@ class DiscoverViewModel(
         }
         work.launch { storeChanges() }
         work.launch { restartAsGuest() }
+        work.launch { revalidateWhenDue() }
     }
 
     /**
@@ -204,6 +208,7 @@ class DiscoverViewModel(
                 feed.loadInitial()?.join()
             }
         }
+        revalidationDue = false
         return if (feed.state.value.firstLoadDue) feed.loadInitial() else feed.revalidate()
     }
 
@@ -263,6 +268,25 @@ class DiscoverViewModel(
             emptyList()
         }
     }
+
+    /**
+     * Ruling 15: after a block, an unblock or an identity change (once no identity check runs),
+     * the cards on screen are read again in batches of 12; a 404 removes a card and a failed batch
+     * keeps them all. While a Detail or a profile is open (the panel is not active) it waits, and
+     * the return to the panel revalidates (M17). The count when collection starts is not due.
+     */
+    private suspend fun revalidateWhenDue() {
+        var seen: Long? = null
+        sources.revalidations.collect { count ->
+            val previous = seen
+            seen = count
+            if (previous == null || count == previous) return@collect
+            if (active && started && !feed.state.value.firstLoadDue) feed.revalidate() else revalidationDue = true
+        }
+    }
+
+    /** Whether a revalidation waits for the panel to become active (tests read it). */
+    internal val revalidationPending: Boolean get() = revalidationDue
 
     /**
      * B20: once a load failed because the current account was refused, a new guest queue replaces

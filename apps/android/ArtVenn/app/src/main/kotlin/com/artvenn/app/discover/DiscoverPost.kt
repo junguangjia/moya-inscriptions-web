@@ -81,9 +81,9 @@ import java.time.ZoneId
 // feed-post-stage.tsx, feed-post-dots.tsx and feed-post-body.tsx with the styles of
 // apps/web/features/home/home-screen.module.css (1 px = 1 dp). A work post has the author header
 // and its title and body open the work's Detail; the body shows the work's full text once read.
-// The action row has 分享 and 收藏 (N09, N10) before the trailing action. Still absent (A1 ruling 1,
-// A2a rulings 2 and 3): the follow button, 喜欢 and 评论, colophons and the seal, the double-tap like
-// and the long press.
+// The action row has 喜欢, 分享 and 收藏 (N09, N10; A2b B21) before the trailing action, and a
+// signed-in reader's header has 关注 / 已关注 (B24). Still absent: 评论, colophons and the seal (A3),
+// and the double-tap like (A2b slice 8).
 
 // .actions min 44 x 44 px buttons (48 dp touch targets here), glyph 24 px, stroke 1.75.
 private val ActionTarget = 48.dp
@@ -133,7 +133,7 @@ internal fun DiscoverPost(
         if (FeedPostParts.hasBody(card)) {
             WorkPostBody(card.target.id, CardText.excerpt(card), expanded, onOverflow = { overflow = it }, onOpen = onOpenContent)
         }
-        // The action row (N09, N10): 分享 and 收藏, then the trailing action; a work without body
+        // The action row (N09, N10, B21): 喜欢, 分享 and 收藏, then the trailing action; a work without body
         // text ends in 查看详情, which opens its Detail (N08).
         val trailing: (@Composable () -> Unit)? = when (FeedPostParts.trailing(card, overflow)) {
             PostTrailing.EXPAND -> {

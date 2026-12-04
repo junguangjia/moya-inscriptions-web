@@ -64,6 +64,17 @@ The appeal link 账号受限？提出申诉 of the sign-in footer is absent unti
 The Web's cross-tab line 当前账户已变化，刷新页面后显示最新状态。 on 切换账号 is dropped (ruling 14).
 Ruling 20's rows (我的举报与申诉, 反馈与建议, 注销账号) and 编辑信息 (until the profile editor of slice 9) are absent.
 
+## A2b: Android-only and new-place strings (social state, slice 7)
+
+| String | Location | Source and reason |
+| ------ | -------- | ----------------- |
+| 已取消收藏 | `favorite_removed_account`: the feedback bar beside 撤销取消收藏 after a signed-in unfavorite | Android-only, approved in r7 rulings 17 and 28. The Web shows the undo button with no text (`author-context.tsx`). |
+| 取消 / 确定 | `dialog_cancel`, `dialog_confirm`, now also the dialogs 屏蔽 {name}？双方的关注将移除。 (profile ⋯ › 屏蔽), 取消关注这 N 位用户？ and 拉黑这 N 位用户？双方的关注关系将移除。 (the own 关注 / 粉丝 lists) | Android-only, approved in r7 ruling 28: the buttons of the Web's `window.confirm` (ruling 18). |
+| 喜欢 | `content_action_like`: the guest's post row (登录后可以喜欢内容) and the guest's Detail row (opens the sign-in layer) | `feed-post-actions.tsx` and `content-actions.tsx`. A2a left 喜欢 out for guests (A2a ruling 2); ruling 5 restores the Web's guest entries. |
+| 喜欢未完成 / 收藏未完成 / 关注未完成 / 屏蔽未完成 / 操作未完成 | `like_failed`, `favorite_command_failed`, `follow_failed`, `block_failed`, `people_action_failed`: when a social command gets no answer | `author-context.tsx`, `feed-post-author.tsx`, `author-profile.tsx` and `people-list.tsx` fallbacks. The Web shows the browser's raw fetch error there when the request throws; natively a connection failure shows the Web's fallback instead. |
+
+The profile ⋯ menu holds 屏蔽 only; 举报用户 and 私信 are absent until A3 (ruling 20).
+
 ## Development QA harness labels (debug build only)
 
 The scenario switcher uses the Web harness's English labels

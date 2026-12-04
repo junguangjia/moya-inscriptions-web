@@ -55,6 +55,14 @@ public object ArtVennIcons {
     /** The 书法模式 post's Detail glyph (feed-post-actions.tsx DETAIL_PATH). */
     public val PostDetail: ImageVector by lazy { vector("post-detail", GeneratedArtVennIcons.postDetail) }
 
+    /** 喜欢 on the post row and the Detail actions, outlined (QuickActionIcon QUICK_ACTION_LIKE_PATH). */
+    public val PostLike: ImageVector by lazy { vector("post-like", GeneratedArtVennIcons.postLike) }
+
+    /** 喜欢 while active: the same heart filled as well as stroked (`svg[data-filled="true"]`). */
+    public val PostLikeFilled: ImageVector by lazy {
+        vector("post-like-filled", GeneratedArtVennIcons.postLike, filled = true)
+    }
+
     /** 分享 on the post row and the Detail actions (quick-action-card-action.tsx QuickActionIcon). */
     public val PostShare: ImageVector by lazy { vector("post-share", GeneratedArtVennIcons.postShare) }
 
@@ -65,6 +73,9 @@ public object ArtVennIcons {
     public val PostFavoriteFilled: ImageVector by lazy {
         vector("post-favorite-filled", GeneratedArtVennIcons.postFavorite, filled = true)
     }
+
+    /** The profile's 更多操作 (⋯) opener (author-profile.tsx ProfileMoreMenu). */
+    public val ProfileMore: ImageVector by lazy { vector("profile-more", GeneratedArtVennIcons.profileMore) }
 }
 
 /** The Settings icons: the Lucide subset of apps/web/features/settings/settings-icons.tsx. */

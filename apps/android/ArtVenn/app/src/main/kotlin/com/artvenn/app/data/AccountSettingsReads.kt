@@ -212,6 +212,8 @@ class PublicAccountSettingsSources(
         transport().write { client, credential, account ->
             client.setBlocking(RelationshipUpdate(newKey(), targetId, enabled = false), credential, account)
         }
+        // Ruling 15: 发现's cards revalidate after an unblock.
+        revisions.requestRevalidation()
     }
 
     override fun bumpRevision() {

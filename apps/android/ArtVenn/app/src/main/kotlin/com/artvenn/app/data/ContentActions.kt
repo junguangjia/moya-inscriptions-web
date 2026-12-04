@@ -12,7 +12,9 @@ import com.artvenn.reading.DeviceFavoriteUndo
 import com.artvenn.reading.DeviceFavorites
 import com.artvenn.reading.ShareLinks
 import com.artvenn.reading.account.SessionNotice
+import com.artvenn.reading.social.ContentActionNotice
 import com.artvenn.reading.social.FavoriteMergeNotice
+import com.artvenn.reading.social.FavoriteUndoOffer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -61,8 +63,40 @@ data class ContentFeedback(
     val merge: FavoriteMergeNotice? = null,
     /** The one-time notice after a partial 退出所有账号 (A2b B15), in the same message slot. */
     val session: SessionNotice? = null,
+    /** A signed-in like, favorite, follow or block message (A2b B21, B24, B26), in the same message slot. */
+    val social: SocialMessage? = null,
+    /** 撤销取消收藏 after a signed-in unfavorite (A2b B21, ruling 17), open until it expires. */
+    val accountUndo: FavoriteUndoOffer? = null,
 ) {
-    val visible: Boolean get() = notice != null || undo != null || merge != null || session != null
+    val visible: Boolean get() = notice != null || undo != null || merge != null || session != null || social != null || accountUndo != null
+
+    /** Whether 撤销取消收藏 is offered (the device offer of a guest or the account offer). */
+    val undoOffered: Boolean get() = undo != null || accountUndo != null
+}
+
+/** What a signed-in social action says in the feedback bar (A2b B21, B24, B26). */
+@Immutable
+sealed interface SocialMessage {
+    /** A local notice of the content actions (ruling 17's 已取消收藏 among them). */
+    data class Notice(val notice: ContentActionNotice) : SocialMessage
+
+    /** A failed command: [failure]'s Web copy, else the fallback of [fallback]. */
+    data class Failed(val failure: CommandFailure, val fallback: SocialFallback) : SocialMessage
+}
+
+/** The Web's fallback line of a failed social command. */
+enum class SocialFallback {
+    /** 喜欢未完成 */
+    LIKE,
+
+    /** 收藏未完成 */
+    FAVORITE,
+
+    /** 关注未完成 */
+    FOLLOW,
+
+    /** 屏蔽未完成 */
+    BLOCK,
 }
 
 /**
@@ -92,6 +126,7 @@ class ContentActions(
     private val scope: CoroutineScope,
     private val clock: () -> Long,
     private val onRetryMerge: () -> Unit = {},
+    private val onAccountUndo: () -> Unit = {},
 ) {
     private val origin: String? = ShareLinks.origin(webOrigin)
 
@@ -105,6 +140,10 @@ class ContentActions(
     private var writing = false
     private var noticeJob: Job? = null
     private var undoJob: Job? = null
+    private var accountUndoJob: Job? = null
+
+    /** The time base of the undo offers ([clock]). */
+    fun now(): Long = clock()
 
     /** The share link of [target] (`<origin>/?catalogId=<id>#detail` or `?workId=`), or null without a Web origin. */
     fun shareLink(target: ContentTarget): String? = ShareLinks.content(origin, target)
@@ -140,7 +179,7 @@ class ContentActions(
      */
     fun showMerge(notice: FavoriteMergeNotice) {
         noticeJob?.cancel()
-        mutableFeedback.update { it.copy(notice = null, merge = notice, session = null) }
+        mutableFeedback.update { it.copy(notice = null, merge = notice, session = null, social = null) }
         noticeJob = scope.launch {
             delay(DeviceFavoriteToggle.NOTICE_MILLIS)
             mutableFeedback.update { it.copy(merge = null) }
@@ -153,11 +192,46 @@ class ContentActions(
      */
     fun showSessionNotice(notice: SessionNotice) {
         noticeJob?.cancel()
-        mutableFeedback.update { it.copy(notice = null, merge = null, session = notice) }
+        mutableFeedback.update { it.copy(notice = null, merge = null, session = notice, social = null) }
         noticeJob = scope.launch {
             delay(DeviceFavoriteToggle.NOTICE_MILLIS)
             mutableFeedback.update { it.copy(session = null) }
         }
+    }
+
+    /** A signed-in social message in the feedback bar for 6 s, replacing the message shown. */
+    fun showSocial(message: SocialMessage) {
+        noticeJob?.cancel()
+        mutableFeedback.update { it.copy(notice = null, merge = null, session = null, social = message) }
+        noticeJob = scope.launch {
+            delay(DeviceFavoriteToggle.NOTICE_MILLIS)
+            mutableFeedback.update { if (it.social == message) it.copy(social = null) else it }
+        }
+    }
+
+    /** Offers 撤销取消收藏 for a signed-in unfavorite until [offer] expires (in [now]'s time base). */
+    fun offerAccountUndo(offer: FavoriteUndoOffer) {
+        accountUndoJob?.cancel()
+        mutableFeedback.update { it.copy(accountUndo = offer) }
+        accountUndoJob = scope.launch {
+            delay((offer.expiresAtMillis - clock()).coerceAtLeast(0))
+            mutableFeedback.update { if (it.accountUndo == offer) it.copy(accountUndo = null) else it }
+        }
+    }
+
+    /** The account offer was spent (已恢复收藏). */
+    fun withdrawAccountUndo() {
+        accountUndoJob?.cancel()
+        mutableFeedback.update { it.copy(accountUndo = null) }
+    }
+
+    /** 撤销取消收藏 in the feedback bar: the account offer when one is open, else the device offer. */
+    fun undoOffered(): Boolean {
+        if (mutableFeedback.value.accountUndo != null) {
+            onAccountUndo()
+            return true
+        }
+        return undo()
     }
 
     /** 重试合并: the identity check runs again, then the merge; the notice closes. */
@@ -208,7 +282,7 @@ class ContentActions(
 
     private fun show(notice: ContentNotice) {
         noticeJob?.cancel()
-        mutableFeedback.update { it.copy(notice = notice, merge = null, session = null) }
+        mutableFeedback.update { it.copy(notice = notice, merge = null, session = null, social = null) }
         noticeJob = scope.launch {
             delay(DeviceFavoriteToggle.NOTICE_MILLIS)
             mutableFeedback.update { it.copy(notice = null) }

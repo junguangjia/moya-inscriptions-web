@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.artvenn.app.R
+import com.artvenn.app.actions.ComposeContentState
 import com.artvenn.app.media.ArtVennImage
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageMedia
@@ -118,6 +119,8 @@ internal fun ReadingCard(
     val vertical = remember(copy) { ReadingCardText.vertical(copy) }
     val hasCaption = card.title.isNotEmpty() || excerpt.isNotEmpty()
     val count = remember(card) { ReadingCardText.imageCount(card) }
+    // Signed in, the card's own state is read while it is shown (A2b B21); it shows no control.
+    ComposeContentState(card.target)
     Box(modifier.fillMaxWidth().height(height)) {
         if (onOpen != null) {
             Box(
