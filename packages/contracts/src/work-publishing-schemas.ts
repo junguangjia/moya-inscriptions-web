@@ -1399,6 +1399,24 @@ export const createPublishingSessionCommandSchema = z.strictObject({
 
 export const publishingSessionHeartbeatCommandSchema = z.strictObject({});
 
+/** Optional compare-and-reset command for recovery after an interrupted upload. */
+export const resetMediaComponentCommandSchema = z.strictObject({
+  requestId: requestIdSchema,
+  expectedAttempt: z
+    .string()
+    .regex(
+      /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/u,
+    )
+    .meta({
+      description:
+        "The persisted x-upload-attempt value for the interrupted transfer. Use the same value and requestId for an exact retry.",
+    })
+    .optional(),
+});
+
+/** A guarded reset would touch a later attempt or media that already arrived. */
+export const PUBLISHING_UPLOAD_ATTEMPT_CHANGED = "upload_attempt_changed";
+
 export const publishingSessionSchema = z.strictObject({
   id: publishingSessionIdSchema,
   state: publishingSessionStateSchema,
@@ -1614,6 +1632,9 @@ export type MediaClientSource = z.infer<typeof mediaClientSourceSchema>;
 export type PublishingHolder = z.infer<typeof publishingHolderSchema>;
 export type RegisterMediaItemCommand = z.infer<
   typeof registerMediaItemCommandSchema
+>;
+export type ResetMediaComponentCommand = z.infer<
+  typeof resetMediaComponentCommandSchema
 >;
 export type PublishingUploadResult = z.infer<
   typeof publishingUploadResultSchema

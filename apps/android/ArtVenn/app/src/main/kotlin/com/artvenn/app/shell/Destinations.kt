@@ -45,6 +45,8 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import com.artvenn.app.discussion.LocalThreadSources
+import com.artvenn.app.discussion.ThreadTopicPane
 import com.artvenn.app.R
 import com.artvenn.app.catalog.CalligraphyPanel
 import com.artvenn.app.catalog.InscriptionsPanel
@@ -193,6 +195,7 @@ internal fun DiscussionDestination(state: ShellState, context: DestinationContex
     }
     val pager = rememberPagerState(initialPage = state.discussionTab.ordinal) { feeds.size }
     FollowSelection(pager, state.discussionTab.ordinal) { context.onAction(ShellAction.SelectDiscussionTab(feeds[it])) }
+    val threadSources = LocalThreadSources.current
     val padding = panelPadding()
     Column(modifier.fillMaxSize()) {
         DestinationHeader(
@@ -212,9 +215,17 @@ internal fun DiscussionDestination(state: ShellState, context: DestinationContex
             modifier = Modifier.weight(1f).fillMaxWidth(),
             beyondViewportPageCount = feeds.size - 1,
             key = { feeds[it].name },
-        ) {
-            // These panels send no request in A1 (M04).
-            InterimPanel(padding)
+        ) { page ->
+            if (feeds[page] == DiscussionTab.THREADS && threadSources != null) {
+                ThreadTopicPane(
+                    sources = threadSources,
+                    active = context.visible && state.discussionTab == DiscussionTab.THREADS && pager.settledPage == page,
+                    padding = padding,
+                    onOpenWork = { context.onAction(ShellAction.OpenWorkDetail(it)) },
+                )
+            } else {
+                InterimPanel(padding)
+            }
         }
     }
 }

@@ -148,6 +148,7 @@ describe("contracts package surface", () => {
       "PublishingSnapshotPage",
       "PublishingUploadResult",
       "RegisterMediaItemCommand",
+      "ResetMediaComponentCommand",
       "ResolvePublishingConflictCommand",
       "RestorePublishingSnapshotCommand",
       "SavePublishingDraftCommand",

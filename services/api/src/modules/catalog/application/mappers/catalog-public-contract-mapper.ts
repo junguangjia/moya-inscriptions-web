@@ -26,6 +26,7 @@ import {
 } from "@moya/contracts/schemas";
 
 import { CatalogMediaResolutionError } from "../errors/catalog-media-resolution-error.js";
+import { deriveCatalogCardExcerpt } from "../catalog-read-projections.js";
 
 import type {
   CatalogDetailProjection,
@@ -332,6 +333,33 @@ export const mapCatalogSummary = (
   }
   const province = projectPublicText(projection.province);
   if (province !== undefined) summary.province = province;
+  if (
+    projection.contributors !== undefined &&
+    projection.contributors.length > 0
+  ) {
+    summary.contributors = projection.contributors.map(
+      ({ name, role, attribution }) => ({
+        name,
+        role,
+        ...(attribution === undefined ? {} : { attribution }),
+      }),
+    );
+  }
+  const scriptStyle = projectPublicText(projection.scriptStyle);
+  if (scriptStyle !== undefined) {
+    summary.scriptStyle = scriptStyle;
+  }
+  const derivedExcerpt =
+    projection.excerpt !== undefined && projection.excerptSource !== undefined
+      ? {
+          excerpt: projection.excerpt,
+          excerptSource: projection.excerptSource,
+        }
+      : deriveCatalogCardExcerpt({ summary: projection.summary });
+  if (derivedExcerpt !== undefined) {
+    summary.excerpt = derivedExcerpt.excerpt;
+    summary.excerptSource = derivedExcerpt.excerptSource;
+  }
   if (projection.representativeMedia !== undefined) {
     const representativeMedia = mapCatalogPublicMedia(
       projection.representativeMedia,
@@ -355,8 +383,13 @@ export const mapCatalogDetail = (
   renditionUrls: CatalogRenditionUrls = noRenditionUrls,
   zoomFrames: CatalogZoomFrames = noZoomFrames,
 ): CatalogDetail => {
-  const detail: CatalogDetail = {
+  const summaryBase = {
     ...mapCatalogSummary(projection, resolvedMedia, renditionUrls),
+  };
+  delete summaryBase.excerpt;
+  delete summaryBase.excerptSource;
+  const detail: CatalogDetail = {
+    ...summaryBase,
     sourceCitations: projection.sourceCitations.map(mapCatalogSourceCitation),
     media: projection.media.flatMap((media) => {
       const mapped = mapCatalogPublicMedia(

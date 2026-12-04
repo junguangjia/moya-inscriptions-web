@@ -471,6 +471,14 @@ private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
     )
     check.json(PublicApiOperation.GET_PRODUCT_ACCESS, ProductAccess.serializer().descriptor, listOf("400", "500", "503"))
     sessionChecks(check)
+    discussionChecks(check)
+    catalogCommentCompatibilityChecks(check)
+    checkDirectMessageContract(check)
+    threadChecks(check)
+    notificationChecks(check)
+    notificationStreamCheck(check)
+    reportingChecks(check)
+    accountActionChecks(check)
     check.image(
         PublicApiOperation.READ_PROFILE_MEDIA_RENDITION, "image/webp", listOf("401", "404", "503"),
         path = mapOf(
@@ -491,6 +499,109 @@ private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
         path = mapOf("mediaId" to null),
     )
     return check
+}
+
+/** A3 discussion and mention reads and writes against the B2 published contract. */
+private fun discussionChecks(check: PublicApiCompatibility) {
+    val errors = listOf("401", "403", "404", "409", "422", "503")
+    val target = mapOf(
+        "type" to Sent.Strings(listOf("catalog", "work", "article"), always = true),
+        "id" to Sent.Echo(always = true),
+    )
+    val commentId = Sent.Lengths(1, 128, noWhitespace = true, always = true)
+    val root = target + ("rootId" to commentId)
+    val assertion = mapOf("x-author-account" to Sent.Identifier("user-", always = false))
+    val imageNegotiation = mapOf("x-yoyi-comment-images" to Sent.Strings(listOf("1")))
+    val page = mapOf(
+        "page" to Sent.Integers(1, MAX_SAFE),
+        "pageSize" to Sent.Integers(1, 50),
+        "pinned" to Sent.Lengths(0, 386, noWhitespace = true, always = false),
+    )
+    val key = "123e4567-e89b-42d3-a456-426614174000"
+    val codec = PublicApiDtoCodec
+    check.json(
+        PublicApiOperation.READ_DISCUSSION, DiscussionPage.serializer().descriptor, errors,
+        path = target, query = page, headers = imageNegotiation,
+    )
+    check.json(
+        PublicApiOperation.READ_DISCUSSION_REPLIES, DiscussionReplyPage.serializer().descriptor, errors,
+        path = root, query = mapOf("page" to Sent.Integers(1, 10_000), "pageSize" to Sent.Integers(1, 50)),
+        headers = imageNegotiation,
+    )
+    check.json(
+        PublicApiOperation.LOCATE_OWN_DISCUSSION, DiscussionLocation.serializer().descriptor, errors,
+        path = target + ("commentId" to commentId), query = page, headers = assertion,
+    )
+    val allowedImage = CommentImageInput("media-item-" + "2".repeat(32), 0)
+    val allowedMention = MentionReference("user-" + "2".repeat(32), "reader", 0, 7)
+    val createSamples = listOf(
+        DiscussionCreateRequest("文"),
+        DiscussionCreateRequest("@reader", key, listOf(allowedImage), listOf(allowedMention)),
+    ).map(codec::encodeDiscussionCreate)
+    check.json(
+        PublicApiOperation.SUBMIT_DISCUSSION, DiscussionSubmitResult.serializer().descriptor, errors,
+        path = target, headers = assertion + imageNegotiation,
+        request = RequestBody.Json(DiscussionCreateRequest.serializer().descriptor, createSamples),
+    )
+    val replySamples = listOf(
+        DiscussionReplyRequest("文"),
+        DiscussionReplyRequest("@reader", key, "comment-" + "2".repeat(32), listOf(allowedImage), listOf(allowedMention)),
+    ).map(codec::encodeDiscussionReply)
+    check.json(
+        PublicApiOperation.SUBMIT_DISCUSSION_REPLY, DiscussionSubmitResult.serializer().descriptor, errors,
+        path = root, headers = assertion + imageNegotiation,
+        request = RequestBody.Json(DiscussionReplyRequest.serializer().descriptor, replySamples),
+    )
+    check.json(
+        PublicApiOperation.DELETE_OWN_COMMENT_BODY, DiscussionDeleted.serializer().descriptor, errors,
+        path = mapOf("commentId" to commentId), headers = assertion,
+        request = RequestBody.Json(DiscussionDeleteRequest.serializer().descriptor, listOf(codec.encodeDiscussionDelete(key))),
+    )
+    check.json(
+        PublicApiOperation.SET_COMMENT_LIKE, SavedResult.serializer().descriptor, errors,
+        path = mapOf("commentId" to commentId), headers = assertion,
+        request = RequestBody.Json(
+            CommentLikeUpdate.serializer().descriptor,
+            listOf(true, false).map { codec.encodeCommentLikeUpdate(CommentLikeUpdate(key, it)) },
+        ),
+    )
+    check.json(
+        PublicApiOperation.LOOKUP_MENTION_PEOPLE, MentionLookupPage.serializer().descriptor, errors + "500",
+        query = mapOf("q" to Sent.Lengths(2, 40, noWhitespace = false, always = true)), headers = assertion,
+    )
+}
+
+/** A3 retains the original Catalog routes and their distinct moderation success status. */
+private fun catalogCommentCompatibilityChecks(check: PublicApiCompatibility) {
+    val readErrors = listOf("400", "404", "500", "503")
+    val writeErrors = readErrors + listOf("401", "422")
+    val identifier = Sent.Lengths(1, 128, noWhitespace = true, always = true)
+    val path = mapOf("catalogId" to identifier)
+    val replyPath = path + ("commentId" to identifier)
+    val page = mapOf("page" to Sent.CatalogPage(), "pageSize" to Sent.Strings((1..50).map(Int::toString)))
+    val codec = PublicApiDtoCodec
+    check.json(
+        PublicApiOperation.LIST_CATALOG_COMMENTS, CatalogCommentPage.serializer().descriptor, readErrors,
+        path = path, query = page + ("pinned" to Sent.Lengths(1, 386, noWhitespace = true, always = false)),
+    )
+    check.json(
+        PublicApiOperation.LIST_CATALOG_COMMENT_REPLIES, CatalogCommentReplyPage.serializer().descriptor, readErrors,
+        path = replyPath, query = page,
+    )
+    check.json(
+        PublicApiOperation.CREATE_CATALOG_COMMENT, CatalogComment.serializer().descriptor, writeErrors,
+        path = path, request = RequestBody.Json(
+            DiscussionCreateRequest.serializer().descriptor,
+            listOf(codec.encodeDiscussionCreate(DiscussionCreateRequest("文"))),
+        ),
+    )
+    check.json(
+        PublicApiOperation.CREATE_CATALOG_COMMENT_REPLY, CatalogCommentReply.serializer().descriptor, writeErrors,
+        path = replyPath, request = RequestBody.Json(
+            DiscussionReplyRequest.serializer().descriptor,
+            listOf(codec.encodeDiscussionReply(DiscussionReplyRequest("文", replyTo = "comment-" + "b".repeat(32)))),
+        ),
+    )
 }
 
 /** The A2b operations (#468): auth, sessions, commands, the owned-media upload and the own blocked list. */
@@ -692,6 +803,193 @@ private object RequestSamples {
     }
 }
 
+@OptIn(ExperimentalSerializationApi::class)
+private fun checkDirectMessageContract(check: PublicApiCompatibility) {
+    val errors = listOf("401", "403", "404", "409", "422", "503")
+    val headers = mapOf("x-author-account" to Sent.Lengths(1, 128, noWhitespace = true, always = true))
+    val conversationPath = mapOf("conversationId" to Sent.Identifier("dm-"))
+    val pageSize = Sent.Integers(1, 50, always = true)
+    val conversationResponse = DirectConversation.serializer().descriptor
+    val codec = PublicApiDtoCodec
+    val key = "11111111-1111-4111-8111-111111111111"
+    val recipient = "user-" + "1".repeat(32)
+    val conversation = "dm-" + "2".repeat(32)
+
+    check.json(
+        PublicApiOperation.LIST_DIRECT_CONVERSATIONS, DirectConversationPage.serializer().descriptor, errors + "400",
+        query = mapOf("cursor" to Sent.Lengths(0, 200, noWhitespace = false, always = false), "pageSize" to pageSize),
+        headers = headers,
+    )
+    check.json(
+        PublicApiOperation.READ_DIRECT_MESSAGE_UNREAD, DirectMessageUnread.serializer().descriptor, errors + "400",
+        headers = headers,
+    )
+    check.json(
+        PublicApiOperation.FIND_DIRECT_CONVERSATION_WITH,
+        DirectConversationLookup.serializer().descriptor,
+        errors + "400",
+        path = mapOf("authorId" to Sent.Lengths(1, 128, noWhitespace = true, always = true)),
+        headers = headers,
+    )
+    check.json(
+        PublicApiOperation.READ_DIRECT_CONVERSATION, DirectMessagePage.serializer().descriptor, errors + "400",
+        query = mapOf("before" to Sent.Integers(1, MAX_SAFE), "after" to Sent.Integers(0, MAX_SAFE), "pageSize" to pageSize),
+        path = conversationPath,
+        headers = headers,
+    )
+    check.json(
+        PublicApiOperation.SEND_DIRECT_MESSAGE, DirectMessage.serializer().descriptor, errors,
+        headers = headers,
+        request = RequestBody.Json(
+            SendDirectMessageCommand.serializer().descriptor,
+            listOf(
+                codec.encodeSendDirectMessage(SendDirectMessageCommand(key, "墨", recipientId = recipient)),
+                codec.encodeSendDirectMessage(SendDirectMessageCommand(key, "墨".repeat(2_000), conversationId = conversation)),
+            ),
+        ),
+    )
+    check.json(
+        PublicApiOperation.READ_DIRECT_MESSAGES_UP_TO, conversationResponse, errors,
+        path = conversationPath,
+        headers = headers,
+        request = RequestBody.Json(
+            DirectMessageReadCommand.serializer().descriptor,
+            listOf(0L, MAX_SAFE).map { codec.encodeDirectMessageRead(DirectMessageReadCommand(key, it)) },
+        ),
+    )
+    val participantActionRequest = RequestBody.Json(
+        DirectConversationActionCommand.serializer().descriptor,
+        listOf(codec.encodeDirectConversationAction(DirectConversationActionCommand(key))),
+    )
+    for (operation in listOf(
+        PublicApiOperation.HIDE_DIRECT_CONVERSATION,
+        PublicApiOperation.UNHIDE_DIRECT_CONVERSATION,
+        PublicApiOperation.MUTE_DIRECT_CONVERSATION,
+        PublicApiOperation.UNMUTE_DIRECT_CONVERSATION,
+    )) {
+        check.json(
+            operation, conversationResponse, errors,
+            path = conversationPath, headers = headers, request = participantActionRequest,
+        )
+    }
+}
+
+private fun threadChecks(check: PublicApiCompatibility) {
+    val errors = listOf("400", "401", "403", "404", "503")
+    val assertion = mapOf("x-author-account" to Sent.Identifier("user-", always = false))
+    val path = mapOf("threadId" to Sent.Identifier("thread-"))
+    val size = "pageSize" to Sent.Integers(1, 50)
+    val response = ThreadSummary.serializer().descriptor
+    check.json(
+        PublicApiOperation.LIST_THREADS, ThreadPage.serializer().descriptor, errors,
+        query = mapOf("page" to Sent.Integers(1, MAX_SAFE), size, "anchor" to Sent.Echo()),
+    )
+    check.json(PublicApiOperation.READ_THREAD, response, errors, path = path)
+    check.json(
+        PublicApiOperation.LIST_THREAD_POSTS, WorkPage.serializer().descriptor, errors,
+        path = path, query = mapOf("page" to Sent.Integers(1, 10_000), size),
+    )
+    val key = "11111111-1111-4111-8111-111111111111"
+    val proposals = listOf(ProposeThreadCommand(key, "话题"), ProposeThreadCommand(key, "标题", "正文"))
+    check.json(
+        PublicApiOperation.PROPOSE_THREAD, response, errors + listOf("409", "422"),
+        headers = assertion, request = RequestBody.Json(
+            ProposeThreadCommand.serializer().descriptor, proposals.map(PublicApiDtoCodec::encodeProposeThread),
+        ),
+    )
+    check.json(PublicApiOperation.MARK_THREAD_READ, ThreadReadResult.serializer().descriptor, errors, path = path, headers = assertion)
+}
+
+private fun notificationChecks(check: PublicApiCompatibility) {
+    val errors = listOf("401", "403", "409", "422", "500", "503")
+    val assertion = mapOf("x-author-account" to Sent.Lengths(1, 128, noWhitespace = true, always = true))
+    check.json(
+        PublicApiOperation.READ_NOTIFICATIONS, NotificationPage.serializer().descriptor, errors + "404",
+        query = mapOf(
+            "filter" to Sent.Strings(NotificationFilter.entries.map(NotificationFilter::wire), always = true),
+            "limit" to Sent.Integers(1, 50, always = true),
+            "cursor" to Sent.Lengths(1, 4_096, noWhitespace = false, always = false),
+        ),
+        headers = assertion,
+    )
+    check.json(
+        PublicApiOperation.MARK_OBSERVED_NOTIFICATIONS_READ, NotificationReadResult.serializer().descriptor, errors,
+        headers = assertion,
+        request = RequestBody.Json(
+            NotificationReadCommand.serializer().descriptor,
+            listOf("s", "s".repeat(4_078)).map {
+                PublicApiDtoCodec.encodeNotificationRead(NotificationReadCommand(NotificationObservation(it)))
+            },
+        ),
+        emptyResponses = listOf("404"),
+    )
+}
+
+private fun accountActionChecks(check: PublicApiCompatibility) {
+    val key = "11111111-1111-4111-8111-111111111111"
+    val proof = AuthProof("synthetic_" + "x".repeat(33))
+    val assertion = mapOf("x-author-account" to Sent.Identifier("user-"))
+    val codec = PublicApiDtoCodec
+    check.json(
+        PublicApiOperation.SUBMIT_FEEDBACK, FeedbackReceipt.serializer().descriptor,
+        listOf("400", "401", "403", "409", "422", "500", "503"), headers = assertion,
+        request = RequestBody.Json(
+            SubmitFeedbackRequest.serializer().descriptor,
+            listOf(
+                codec.encodeSubmitFeedback(SubmitFeedbackRequest(key, "开发反馈")),
+                codec.encodeSubmitFeedback(SubmitFeedbackRequest(key, "开发反馈", listOf("media-item-" + "c".repeat(32)))),
+            ),
+        ),
+    )
+    check.json(
+        PublicApiOperation.DELETE_OWN_ACCOUNT, AuthAccountDeletionResult.serializer().descriptor,
+        listOf("401", "422", "500", "503"), headers = assertion,
+        request = RequestBody.Json(
+            AuthAccountDeletionRequest.serializer().descriptor,
+            listOf(codec.encodeAccountDeletion(AuthAccountDeletionRequest(proof, key))),
+        ),
+    )
+}
+
+private fun reportingChecks(check: PublicApiCompatibility) {
+    val caseErrors = listOf("401", "404", "409", "422", "500", "503")
+    val ordinaryErrors = caseErrors + "403"
+    val assertion = mapOf("x-author-account" to Sent.Lengths(1, 128, noWhitespace = true, always = true))
+    val page = mapOf(
+        "page" to Sent.Integers(1, 100_000, always = true),
+        "pageSize" to Sent.Integers(1, 100, always = true),
+    )
+
+    check.json(
+        PublicApiOperation.LIST_OWN_REPORTS, CommunityReportPage.serializer().descriptor, ordinaryErrors,
+        query = page, headers = assertion,
+    )
+    check.json(
+        PublicApiOperation.READ_OWN_REPORT, CommunityReport.serializer().descriptor, caseErrors,
+        path = mapOf("caseId" to Sent.Identifier("report-")), headers = assertion,
+    )
+    check.json(
+        PublicApiOperation.LIST_OWN_REPORTING_DECISIONS, CommunityReportingDecisionPage.serializer().descriptor,
+        caseErrors, query = page, headers = assertion,
+    )
+    check.json(
+        PublicApiOperation.READ_REPORTING_INBOX, CommunityReportingInbox.serializer().descriptor, ordinaryErrors,
+        headers = assertion,
+    )
+    check.json(
+        PublicApiOperation.MARK_REPORTING_MESSAGE_READ, ReportingReadResult.serializer().descriptor, ordinaryErrors,
+        path = mapOf("messageId" to Sent.Identifier("report-message-")), headers = assertion,
+    )
+}
+
+private fun notificationStreamCheck(check: PublicApiCompatibility) {
+    check.eventStream(
+        PublicApiOperation.STREAM_NOTIFICATION_REFRESH,
+        listOf("401", "403", "422", "500", "503"),
+        headers = mapOf("x-author-account" to Sent.Lengths(1, 128, noWhitespace = true, always = true)),
+    )
+}
+
 private fun compatibilityReport(document: JsonObject): List<String> = compatibilityChecks(document).unmodeled.sorted()
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -718,6 +1016,7 @@ private class PublicApiCompatibility(private val document: JsonObject) {
         headers: Map<String, Sent> = emptyMap(),
         request: RequestBody? = null,
         variants: Map<String, SerialDescriptor>? = null,
+        emptyResponses: List<String> = emptyList(),
     ) {
         val label = "${op.method} ${op.pathTemplate}"
         val (pathItem, operation) = operation(op)
@@ -725,9 +1024,19 @@ private class PublicApiCompatibility(private val document: JsonObject) {
         checkRequest(pathItem, operation, label, query, path, body, headers, request)
 
         val responses = operation.objectAt("responses")
-        val ok = "${op.successStatus}"
-        val okResponse = responses[ok]?.jsonObject ?: throw ContractBreak("$label response $ok is missing")
-        val responseTypes = listOfNotNull(success?.let { ok to it }) +
+        for (status in emptyResponses) {
+            val published = responses[status]?.jsonObject?.let(::resolveObject)
+                ?: throw ContractBreak("$label response $status is missing")
+            compatible(
+                published["content"]?.jsonObject.orEmpty().isEmpty(),
+                "$label response $status: expected no response body",
+            )
+        }
+        val successful = op.successStatuses.map(Int::toString)
+        for (status in successful) {
+            compatible(responses[status] is JsonObject, "$label response $status is missing")
+        }
+        val responseTypes = successful.mapNotNull { status -> success?.let { status to it } } +
             errors.map { it to ApiErrorResponse.serializer().descriptor }
         for ((status, descriptor) in responseTypes) {
             val target = "$label response $status"
@@ -737,10 +1046,13 @@ private class PublicApiCompatibility(private val document: JsonObject) {
             checkResponse(descriptor, shape, target)
         }
         if (variants != null) {
-            val target = "$label response $ok"
-            val shape = resolveObject(okResponse).objectAt("content").objectAt("application/json")["schema"]
-                ?.jsonObject ?: throw ContractBreak("$target: response schema is missing")
-            checkVariants(variants, shape, target)
+            for (status in successful) {
+                val target = "$label response $status"
+                val shape = resolveObject(responses.getValue(status).jsonObject)
+                    .objectAt("content").objectAt("application/json")["schema"]
+                    ?.jsonObject ?: throw ContractBreak("$target: response schema is missing")
+                checkVariants(variants, shape, target)
+            }
         }
     }
 
@@ -749,6 +1061,34 @@ private class PublicApiCompatibility(private val document: JsonObject) {
      * models matches its DTO; an unmodeled variant is reported (the client
      * reads it as UNKNOWN); a modeled variant that is no longer published breaks.
      */
+    fun eventStream(op: PublicApiOperation, errors: List<String>, headers: Map<String, Sent>) {
+        val label = "${op.method} ${op.pathTemplate}"
+        val (pathItem, operation) = operation(op)
+        checkSecurity(op, operation, label)
+        compatible(
+            operation["security"]?.jsonArray?.singleOrNull()?.jsonObject?.keys == setOf("session"),
+            "$label: stream must require the session",
+        )
+        checkRequest(pathItem, operation, label, emptyMap(), emptyMap(), null, headers, null)
+        compatible(
+            parameters(pathItem, operation).keys.none { it.first == "query" },
+            "$label: unexpected stream query",
+        )
+        val responses = operation.objectAt("responses")
+        val success = responses[op.successStatus.toString()]?.jsonObject?.let(::resolveObject)
+            ?: throw ContractBreak("$label response ${op.successStatus} is missing")
+        val stream = success.objectAt("content")["text/event-stream"]?.jsonObject
+            ?: throw ContractBreak("$label: missing text/event-stream")
+        compatible(stream.objectAt("schema").text("type") == "string", "$label: incompatible event stream")
+        for (status in errors) {
+            val response = responses[status]?.jsonObject?.let(::resolveObject)
+                ?: throw ContractBreak("$label response $status is missing")
+            val shape = response.objectAt("content").objectAt("application/json").objectAt("schema")
+            checkResponse(ApiErrorResponse.serializer().descriptor, shape, "$label response $status")
+        }
+    }
+
+
     private fun checkVariants(variants: Map<String, SerialDescriptor>, schema: JsonObject, at: String) {
         var root = schema
         while (root.text("\$ref") != null && root.size == 1) root = reference(root.text("\$ref")!!)

@@ -21,7 +21,7 @@
     "packages/ui/src/assets/icons/back.svg": "a3c3c4caa65ef56dce6f4c4c7f6f9a38d907563b89fe1b3ce8fc895129c5b799",
     "packages/ui/src/assets/icons/close.svg": "12f27442546b14fbb963a0dcc5fe3bad9830422fc9e858f71ceb1ce67b49173b",
     "packages/ui/src/assets/icons/empty.svg": "b8599724d3a08f2e5a6572cbf1ca69289a99cbe49bc9927baa41c1f49dbadb00",
-    "apps/web/features/settings/settings-icons.tsx": "34301b84e3bf7cb3bfb72404603be5834311cee77703d267060305bb41dea703",
+    "apps/web/features/settings/settings-icons.tsx": "5a9c42a84db3089aceb0d4765fa89daf29a143d0350d1fa79fbdec9080f41f1d",
     "apps/web/features/quick-actions/feed-post-actions.tsx": "9e863689a84bb6cf3845fe1e9b20c8d5048aa1f3aa80d26d32bca4d664d44f0f",
     "apps/web/features/quick-actions/feed-post-actions.module.css": "54eb35ad32bba0ec8182ff3637281768a42cf9bc95191c5a16145be3634d129d",
     "apps/web/features/quick-actions/quick-action-card-action.tsx": "8cc2e95a63a596eab5f8f97991af008441f772811a69d301227a788fee3b5f05",

@@ -2,6 +2,8 @@ package com.artvenn.network
 
 import com.artvenn.model.ApiError
 import com.artvenn.model.ApiErrorCode
+import com.artvenn.model.AuthAccountDeletionRequest
+import com.artvenn.model.AuthAccountDeletionResult
 import com.artvenn.model.AuthAccountSecurity
 import com.artvenn.model.AuthCapabilities
 import com.artvenn.model.AuthChallengeAccepted
@@ -20,26 +22,64 @@ import com.artvenn.model.AuthorProfile
 import com.artvenn.model.AvatarUpdate
 import com.artvenn.model.AvatarUpdateResult
 import com.artvenn.model.BackgroundUpdate
+import com.artvenn.model.CatalogComment
+import com.artvenn.model.CatalogCommentPage
+import com.artvenn.model.CatalogCommentReply
+import com.artvenn.model.CatalogCommentReplyPage
+import com.artvenn.model.CatalogCommentSubmission
 import com.artvenn.model.CatalogDetail
 import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogPage
 import com.artvenn.model.CatalogSearchPage
+import com.artvenn.model.CommentLikeUpdate
+import com.artvenn.model.CommunityReport
+import com.artvenn.model.CommunityReportPage
+import com.artvenn.model.CommunityReportingDecisionPage
+import com.artvenn.model.CommunityReportingInbox
+import com.artvenn.model.ReportingReadResult
+import com.artvenn.model.isReportCaseId
+import com.artvenn.model.isReportingMessageId
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentCollectionPage
 import com.artvenn.model.ContentRelationUpdate
 import com.artvenn.model.ContentState
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
+import com.artvenn.model.DirectConversation
+import com.artvenn.model.DirectConversationActionCommand
+import com.artvenn.model.DirectConversationLookup
+import com.artvenn.model.DirectConversationPage
+import com.artvenn.model.DirectMessage
+import com.artvenn.model.DirectMessagePage
+import com.artvenn.model.DirectMessageReadCommand
+import com.artvenn.model.DirectMessageUnread
+import com.artvenn.model.SendDirectMessageCommand
+import com.artvenn.model.isDirectConversationId
 import com.artvenn.model.DiscoverInterestOptions
 import com.artvenn.model.DiscoverQueuePage
 import com.artvenn.model.DiscoverQueueRequest
 import com.artvenn.model.DiscoveryPage
+import com.artvenn.model.DiscussionCreateRequest
+import com.artvenn.model.DiscussionLocation
+import com.artvenn.model.DiscussionPage
+import com.artvenn.model.DiscussionReplyPage
+import com.artvenn.model.DiscussionReplyRequest
+import com.artvenn.model.DiscussionSubmitResult
+import com.artvenn.model.DiscussionTarget
+import com.artvenn.model.FeedbackReceipt
 import com.artvenn.model.GuestFavoriteMerge
 import com.artvenn.model.HealthResponse
 import com.artvenn.model.InvalidPublicApiPayload
+import com.artvenn.model.MentionLookupPage
+import com.artvenn.model.NotificationCursor
+import com.artvenn.model.NotificationFilter
+import com.artvenn.model.NotificationObservation
+import com.artvenn.model.NotificationPage
+import com.artvenn.model.NotificationReadCommand
 import com.artvenn.model.PrivacyUpdate
 import com.artvenn.model.ProductAccess
 import com.artvenn.model.ProfileUpdate
+import com.artvenn.model.ProposeThreadCommand
 import com.artvenn.model.PublicApiDtoCodec
 import com.artvenn.model.PublicApiOperation
 import com.artvenn.model.PublicUserProfile
@@ -47,8 +87,14 @@ import com.artvenn.model.RelationshipUpdate
 import com.artvenn.model.RequestIdentity
 import com.artvenn.model.SessionCredential
 import com.artvenn.model.SessionSecurity
+import com.artvenn.model.SubmitFeedbackRequest
+import com.artvenn.model.ThreadPage
+import com.artvenn.model.ThreadReadResult
+import com.artvenn.model.ThreadSummary
 import com.artvenn.model.UploadedMedia
+import com.artvenn.model.isThreadId
 import com.artvenn.model.isPublicUserId
+import com.artvenn.model.normalizeMentionLookupQuery
 import com.artvenn.model.UserWork
 import com.artvenn.model.WorkPage
 import io.ktor.client.HttpClient
@@ -74,7 +120,17 @@ import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.encodedPath
 import io.ktor.http.isSuccess
+import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.request.prepareRequest
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.utils.io.charsets.TooLongLineException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.channelFlow
 import kotlin.coroutines.cancellation.CancellationException
+
+private val NOTIFICATION_EVENT_STREAM = ContentType("text", "event-stream")
 
 /** A Public API request failed. Messages carry no payload, URL, query, header or credential. */
 public sealed class PublicApiException(message: String) : Exception(message)
@@ -118,9 +174,22 @@ public class PublicApiClient private constructor(
     baseUrl: String,
     private val client: HttpClient,
     private val ownsClient: Boolean,
+    private val notificationStreamClient: (() -> HttpClient)? = null,
 ) : AutoCloseable {
     /** Use a client the caller owns, for example one on the app's shared connection pool. */
     public constructor(baseUrl: String, client: HttpClient) : this(baseUrl, client, ownsClient = false)
+
+    /**
+     * Use an additional lazy, Backend-only Public API client for event streams
+     * when the ordinary client's engine has an overall call timeout. Both
+     * clients are owned by the caller and use configureForPublicApi.
+     */
+    public constructor(
+        baseUrl: String,
+        client: HttpClient,
+        notificationStreamClient: () -> HttpClient,
+    ) : this(baseUrl, client, ownsClient = false, notificationStreamClient = notificationStreamClient)
+
 
     /** Create and own a client on [engine]. */
     public constructor(
@@ -489,6 +558,690 @@ public class PublicApiClient private constructor(
         )
     }
 
+    /**
+     * Discussion roots. A null [pinnedRootIds] lets the Backend select the current hot roots.
+     * An empty list explicitly pins none. Reuse the same roots when paging or locating a comment.
+     */
+    public suspend fun readDiscussion(
+        target: DiscussionTarget,
+        page: Long? = null,
+        pageSize: Int? = null,
+        pinnedRootIds: List<String>? = null,
+        canonicalImages: Boolean = false,
+        credential: SessionCredential? = null,
+    ): DiscussionPage = PublicApiDtoCodec.decodeDiscussionPage(
+        call(
+            PublicApiOperation.READ_DISCUSSION,
+            path = target.discussionPath(),
+            query = discussionPageQuery(page, pageSize, pinnedRootIds),
+            credential = credential,
+            canonicalDiscussionImages = canonicalImages,
+        ),
+    )
+
+    public suspend fun readDiscussionReplies(
+        target: DiscussionTarget,
+        rootId: String,
+        page: Long? = null,
+        pageSize: Int? = null,
+        canonicalImages: Boolean = false,
+        credential: SessionCredential? = null,
+    ): DiscussionReplyPage = PublicApiDtoCodec.decodeDiscussionReplyPage(
+        call(
+            PublicApiOperation.READ_DISCUSSION_REPLIES,
+            path = target.discussionPath() + ("rootId" to checkedCommentId(rootId)),
+            query = discussionPageQuery(page, pageSize, maxPage = MAX_LIST_PAGE),
+            credential = credential,
+            canonicalDiscussionImages = canonicalImages,
+        ),
+    )
+
+    public suspend fun locateOwnDiscussion(
+        target: DiscussionTarget,
+        commentId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+        page: Long? = null,
+        pageSize: Int? = null,
+        pinnedRootIds: List<String>? = null,
+    ): DiscussionLocation = PublicApiDtoCodec.decodeDiscussionLocation(
+        call(
+            PublicApiOperation.LOCATE_OWN_DISCUSSION,
+            path = target.discussionPath() + ("commentId" to checkedCommentId(commentId)),
+            query = discussionPageQuery(page, pageSize, pinnedRootIds),
+            credential = credential,
+            authorAccount = authorAccount,
+        ),
+    )
+
+    public suspend fun submitDiscussion(
+        target: DiscussionTarget,
+        request: DiscussionCreateRequest,
+        credential: SessionCredential,
+        authorAccount: String,
+        canonicalImages: Boolean = false,
+    ): DiscussionSubmitResult = PublicApiDtoCodec.decodeDiscussionSubmitResult(
+        call(
+            PublicApiOperation.SUBMIT_DISCUSSION,
+            path = target.discussionPath(),
+            body = PublicApiDtoCodec.encodeDiscussionCreate(request),
+            credential = credential,
+            authorAccount = authorAccount,
+            canonicalDiscussionImages = canonicalImages,
+        ),
+    )
+
+    public suspend fun submitDiscussionReply(
+        target: DiscussionTarget,
+        rootId: String,
+        request: DiscussionReplyRequest,
+        credential: SessionCredential,
+        authorAccount: String,
+        canonicalImages: Boolean = false,
+    ): DiscussionSubmitResult = PublicApiDtoCodec.decodeDiscussionSubmitResult(
+        call(
+            PublicApiOperation.SUBMIT_DISCUSSION_REPLY,
+            path = target.discussionPath() + ("rootId" to checkedCommentId(rootId)),
+            body = PublicApiDtoCodec.encodeDiscussionReply(request),
+            credential = credential,
+            authorAccount = authorAccount,
+            canonicalDiscussionImages = canonicalImages,
+        ),
+    )
+
+    public suspend fun deleteOwnCommentBody(
+        commentId: String,
+        requestId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+    ) {
+        PublicApiDtoCodec.decodeDiscussionDeleted(
+            call(
+                PublicApiOperation.DELETE_OWN_COMMENT_BODY,
+                path = mapOf("commentId" to checkedCommentId(commentId)),
+                body = PublicApiDtoCodec.encodeDiscussionDelete(requestId),
+                credential = credential,
+                authorAccount = authorAccount,
+            ),
+        )
+    }
+
+    public suspend fun setCommentLike(
+        commentId: String,
+        request: CommentLikeUpdate,
+        credential: SessionCredential,
+        authorAccount: String,
+    ) {
+        PublicApiDtoCodec.decodeSaved(
+            call(
+                PublicApiOperation.SET_COMMENT_LIKE,
+                path = mapOf("commentId" to checkedCommentId(commentId)),
+                body = PublicApiDtoCodec.encodeCommentLikeUpdate(request),
+                credential = credential,
+                authorAccount = authorAccount,
+            ),
+        )
+    }
+
+    public suspend fun lookupMentionPeople(
+        query: String,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): MentionLookupPage {
+        val normalized = normalizeMentionLookupQuery(query)
+        return PublicApiDtoCodec.decodeMentionLookupPage(
+            call(
+                PublicApiOperation.LOOKUP_MENTION_PEOPLE,
+                query = mapOf("q" to normalized),
+                credential = credential,
+                authorAccount = authorAccount,
+            ),
+        )
+    }
+
+    private fun DiscussionTarget.discussionPath(): Map<String, String> =
+        mapOf("type" to requireNotNull(type.wire), "id" to id)
+
+    private fun checkedCommentId(id: String): String {
+        require(isPublicUserId(id))
+        return id
+    }
+
+    private fun discussionPageQuery(
+        page: Long?,
+        pageSize: Int?,
+        pinnedRootIds: List<String>? = null,
+        maxPage: Long = MAX_SAFE_INTEGER,
+    ): Map<String, Any?> {
+        require(page == null || page in 1..maxPage)
+        require(pageSize == null || pageSize in 1..50)
+        val pinned = pinnedRootIds?.let { ids ->
+            require(ids.size <= 3 && ids.toSet().size == ids.size)
+            ids.joinToString(",") { id ->
+                require(',' !in id)
+                checkedCommentId(id)
+            }
+        }
+        return mapOf("page" to page, "pageSize" to pageSize, "pinned" to pinned)
+    }
+
+    /** The Catalog-only compatibility reads. Empty pinned roots are only supported by the modern route. */
+    public suspend fun listCatalogComments(
+        catalogId: String,
+        page: Long? = null,
+        pageSize: Int? = null,
+        pinnedRootIds: List<String>? = null,
+    ): CatalogCommentPage {
+        require(pinnedRootIds == null || pinnedRootIds.isNotEmpty())
+        return PublicApiDtoCodec.decodeCatalogCommentPage(
+            call(
+                PublicApiOperation.LIST_CATALOG_COMMENTS,
+                path = mapOf("catalogId" to checkedCommentId(catalogId)),
+                query = discussionPageQuery(page, pageSize, pinnedRootIds),
+            ),
+        )
+    }
+
+    public suspend fun listCatalogCommentReplies(
+        catalogId: String,
+        commentId: String,
+        page: Long? = null,
+        pageSize: Int? = null,
+    ): CatalogCommentReplyPage = PublicApiDtoCodec.decodeCatalogCommentReplyPage(
+        call(
+            PublicApiOperation.LIST_CATALOG_COMMENT_REPLIES,
+            path = mapOf("catalogId" to checkedCommentId(catalogId), "commentId" to checkedCommentId(commentId)),
+            query = discussionPageQuery(page, pageSize),
+        ),
+    )
+
+    public suspend fun createCatalogComment(
+        catalogId: String,
+        request: DiscussionCreateRequest,
+        credential: SessionCredential,
+    ): CatalogCommentSubmission<CatalogComment> = submitCatalogComment(
+        PublicApiOperation.CREATE_CATALOG_COMMENT,
+        mapOf("catalogId" to checkedCommentId(catalogId)),
+        PublicApiDtoCodec.encodeDiscussionCreate(request),
+        credential,
+        PublicApiDtoCodec::decodeCatalogComment,
+    )
+
+    public suspend fun createCatalogCommentReply(
+        catalogId: String,
+        commentId: String,
+        request: DiscussionReplyRequest,
+        credential: SessionCredential,
+    ): CatalogCommentSubmission<CatalogCommentReply> = submitCatalogComment(
+        PublicApiOperation.CREATE_CATALOG_COMMENT_REPLY,
+        mapOf("catalogId" to checkedCommentId(catalogId), "commentId" to checkedCommentId(commentId)),
+        PublicApiDtoCodec.encodeDiscussionReply(request),
+        credential,
+        PublicApiDtoCodec::decodeCatalogCommentReply,
+    )
+
+    private suspend fun <T> submitCatalogComment(
+        operation: PublicApiOperation,
+        path: Map<String, String>,
+        body: String,
+        credential: SessionCredential,
+        decode: (String) -> T,
+    ): CatalogCommentSubmission<T> {
+        var awaitingApproval = false
+        val response = call(operation, path = path, body = body, credential = credential) { status ->
+            awaitingApproval = status == 202
+        }
+        return CatalogCommentSubmission(decode(response), awaitingApproval)
+    }
+
+    // Direct messages are private. Every call carries the active account's
+    // assertion, including reads, so a switch cannot return another inbox.
+
+    public suspend fun listDirectConversations(
+        credential: SessionCredential,
+        authorAccount: String,
+        cursor: String? = null,
+        pageSize: Int = 20,
+    ): DirectConversationPage {
+        require(cursor == null || cursor.length <= 200)
+        require(pageSize in 1..50)
+        return PublicApiDtoCodec.decodeDirectConversationPage(
+            call(
+                PublicApiOperation.LIST_DIRECT_CONVERSATIONS,
+                query = mapOf("cursor" to cursor, "pageSize" to pageSize),
+                credential = credential,
+                authorAccount = authorAccount,
+            ),
+        )
+    }
+
+    public suspend fun readDirectMessageUnread(
+        credential: SessionCredential,
+        authorAccount: String,
+    ): DirectMessageUnread = PublicApiDtoCodec.decodeDirectMessageUnread(
+        call(PublicApiOperation.READ_DIRECT_MESSAGE_UNREAD, credential = credential, authorAccount = authorAccount),
+    )
+
+    /** Reads the existing pair. An absent pair stays null and is never created by this call. */
+    public suspend fun findDirectConversationWith(
+        authorId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): DirectConversationLookup {
+        require(isPublicUserId(authorId))
+        val result = PublicApiDtoCodec.decodeDirectConversationLookup(
+            call(
+                PublicApiOperation.FIND_DIRECT_CONVERSATION_WITH,
+                path = mapOf("authorId" to authorId),
+                credential = credential,
+                authorAccount = authorAccount,
+            ),
+        )
+        val conversation = result.conversation
+        if (conversation != null && conversation.participant.id != authorId) throw InvalidPublicApiPayload()
+        return result
+    }
+
+    /** The API returns newest first. Forward [before] for older messages or [after] for refresh. */
+    public suspend fun readDirectConversation(
+        conversationId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+        before: Long? = null,
+        after: Long? = null,
+        pageSize: Int = 30,
+    ): DirectMessagePage {
+        require(before == null || before in 1..MAX_SAFE_INTEGER)
+        require(after == null || after in 0..MAX_SAFE_INTEGER)
+        require(pageSize in 1..50)
+        val result = PublicApiDtoCodec.decodeDirectMessagePage(
+            call(
+                PublicApiOperation.READ_DIRECT_CONVERSATION,
+                path = directConversationPath(conversationId),
+                query = mapOf("before" to before, "after" to after, "pageSize" to pageSize),
+                credential = credential,
+                authorAccount = authorAccount,
+            ),
+        )
+        if (result.conversation.id != conversationId) throw InvalidPublicApiPayload()
+        return result
+    }
+
+    public suspend fun sendDirectMessage(
+        request: SendDirectMessageCommand,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): DirectMessage {
+        val result = PublicApiDtoCodec.decodeDirectMessage(
+            call(
+                PublicApiOperation.SEND_DIRECT_MESSAGE,
+                body = PublicApiDtoCodec.encodeSendDirectMessage(request),
+                credential = credential,
+                authorAccount = authorAccount,
+            ),
+        )
+        if (result.senderId != authorAccount ||
+            (request.conversationId != null && result.conversationId != request.conversationId)
+        ) throw InvalidPublicApiPayload()
+        return result
+    }
+
+    public suspend fun hideDirectConversation(
+        conversationId: String,
+        requestId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): DirectConversation = directConversationCommand(
+        PublicApiOperation.HIDE_DIRECT_CONVERSATION, conversationId, requestId, credential, authorAccount,
+    )
+
+    public suspend fun unhideDirectConversation(
+        conversationId: String,
+        requestId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): DirectConversation = directConversationCommand(
+        PublicApiOperation.UNHIDE_DIRECT_CONVERSATION, conversationId, requestId, credential, authorAccount,
+    )
+
+    public suspend fun muteDirectConversation(
+        conversationId: String,
+        requestId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): DirectConversation = directConversationCommand(
+        PublicApiOperation.MUTE_DIRECT_CONVERSATION, conversationId, requestId, credential, authorAccount,
+    )
+
+    public suspend fun unmuteDirectConversation(
+        conversationId: String,
+        requestId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): DirectConversation = directConversationCommand(
+        PublicApiOperation.UNMUTE_DIRECT_CONVERSATION, conversationId, requestId, credential, authorAccount,
+    )
+
+    public suspend fun readDirectMessagesUpTo(
+        conversationId: String,
+        request: DirectMessageReadCommand,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): DirectConversation = directConversationCommand(
+        PublicApiOperation.READ_DIRECT_MESSAGES_UP_TO,
+        conversationId,
+        credential,
+        authorAccount,
+        body = PublicApiDtoCodec.encodeDirectMessageRead(request),
+    )
+
+    private suspend fun directConversationCommand(
+        operation: PublicApiOperation,
+        conversationId: String,
+        requestId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): DirectConversation = directConversationCommand(
+        operation,
+        conversationId,
+        credential,
+        authorAccount,
+        body = PublicApiDtoCodec.encodeDirectConversationAction(DirectConversationActionCommand(requestId)),
+    )
+
+    private suspend fun directConversationCommand(
+        operation: PublicApiOperation,
+        conversationId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+        body: String,
+    ): DirectConversation {
+        val result = PublicApiDtoCodec.decodeDirectConversation(
+            call(
+                operation,
+                path = directConversationPath(conversationId),
+                body = body,
+                credential = credential,
+                authorAccount = authorAccount,
+            ),
+        )
+        if (result.id != conversationId) throw InvalidPublicApiPayload()
+        return result
+    }
+
+    private fun directConversationPath(conversationId: String): Map<String, String> {
+        require(isDirectConversationId(conversationId))
+        return mapOf("conversationId" to conversationId)
+    }
+
+    // A3: the published Thread index, detail, associated works and account read observation.
+
+    public suspend fun listThreads(
+        page: Long? = null,
+        pageSize: Int? = null,
+        anchor: String? = null,
+        credential: SessionCredential? = null,
+    ): ThreadPage {
+        require(page == null || page in 1..MAX_SAFE_INTEGER)
+        require(pageSize == null || pageSize in 1..50)
+        return PublicApiDtoCodec.decodeThreadPage(
+            call(
+                PublicApiOperation.LIST_THREADS,
+                query = mapOf("page" to page, "pageSize" to pageSize, "anchor" to anchor),
+                credential = credential,
+            ),
+        )
+    }
+
+    public suspend fun readThread(threadId: String, credential: SessionCredential? = null): ThreadSummary {
+        val result = PublicApiDtoCodec.decodeThreadSummary(
+            call(PublicApiOperation.READ_THREAD, path = threadPath(threadId), credential = credential),
+        )
+        if (result.id != threadId) throw InvalidPublicApiPayload()
+        return result
+    }
+
+    public suspend fun listThreadPosts(
+        threadId: String,
+        page: Long? = null,
+        pageSize: Int? = null,
+        credential: SessionCredential? = null,
+    ): WorkPage {
+        require(page == null || page in 1..MAX_LIST_PAGE)
+        require(pageSize == null || pageSize in 1..50)
+        return PublicApiDtoCodec.decodeAuthorWorks(
+            call(
+                PublicApiOperation.LIST_THREAD_POSTS,
+                path = threadPath(threadId),
+                query = mapOf("page" to page, "pageSize" to pageSize),
+                credential = credential,
+            ),
+        )
+    }
+
+    public suspend fun proposeThread(
+        request: ProposeThreadCommand,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): ThreadSummary = PublicApiDtoCodec.decodeThreadSummary(
+        call(
+            PublicApiOperation.PROPOSE_THREAD,
+            body = PublicApiDtoCodec.encodeProposeThread(request),
+            credential = credential,
+            authorAccount = authorAccount,
+        ),
+    )
+
+    public suspend fun markThreadRead(
+        threadId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): ThreadReadResult = PublicApiDtoCodec.decodeThreadReadResult(
+        call(
+            PublicApiOperation.MARK_THREAD_READ,
+            path = threadPath(threadId),
+            credential = credential,
+            authorAccount = authorAccount,
+        ),
+    )
+
+    private fun threadPath(threadId: String): Map<String, String> {
+        require(isThreadId(threadId))
+        return mapOf("threadId" to threadId)
+    }
+
+    /** A private inbox page. Reuse the same account and filter with the returned cursor. */
+    public suspend fun readNotifications(
+        credential: SessionCredential,
+        authorAccount: String,
+        filter: NotificationFilter = NotificationFilter.ALL,
+        limit: Int = 20,
+        cursor: NotificationCursor? = null,
+    ): NotificationPage {
+        require(limit in 1..50)
+        return PublicApiDtoCodec.decodeNotificationPage(
+            call(
+                PublicApiOperation.READ_NOTIFICATIONS,
+                query = mapOf("filter" to filter.wire, "limit" to limit, "cursor" to cursor?.value),
+                credential = credential,
+                authorAccount = authorAccount,
+            ),
+        )
+    }
+
+    /** Mark only the revisions in [observation], from the snapshot actually viewed. */
+    public suspend fun markObservedNotificationsRead(
+        observation: NotificationObservation,
+        credential: SessionCredential,
+        authorAccount: String,
+    ) {
+        PublicApiDtoCodec.decodeNotificationReadResult(
+            call(
+                PublicApiOperation.MARK_OBSERVED_NOTIFICATIONS_READ,
+                body = PublicApiDtoCodec.encodeNotificationRead(NotificationReadCommand(observation)),
+                credential = credential,
+                authorAccount = authorAccount,
+            ),
+        )
+    }
+
+
+
+    public suspend fun submitFeedback(
+        request: SubmitFeedbackRequest,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): FeedbackReceipt = PublicApiDtoCodec.decodeFeedbackReceipt(
+        call(
+            PublicApiOperation.SUBMIT_FEEDBACK,
+            body = PublicApiDtoCodec.encodeSubmitFeedback(request),
+            credential = credential,
+            authorAccount = authorAccount,
+        ),
+    )
+
+    /** Validate the receipt before the UI clears any of the confirmed account's local state. */
+    public suspend fun deleteOwnAccount(
+        request: AuthAccountDeletionRequest,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): AuthAccountDeletionResult = PublicApiDtoCodec.decodeAccountDeletion(
+        call(
+            PublicApiOperation.DELETE_OWN_ACCOUNT,
+            body = PublicApiDtoCodec.encodeAccountDeletion(request),
+            credential = credential,
+            authorAccount = authorAccount,
+        ),
+    )
+
+    /** Only reports filed by the asserted ordinary account. */
+    public suspend fun listOwnReports(
+        credential: SessionCredential,
+        authorAccount: String,
+        page: Long = 1,
+        pageSize: Int = 20,
+    ): CommunityReportPage = PublicApiDtoCodec.decodeCommunityReportPage(
+        call(
+            PublicApiOperation.LIST_OWN_REPORTS,
+            query = reportingPageQuery(page, pageSize),
+            credential = credential,
+            authorAccount = authorAccount,
+        ),
+    ).also {
+        if (it.page != page || it.pageSize != pageSize.toLong()) throw InvalidPublicApiPayload()
+    }
+
+    /** The asserted reporter's own case. No evidence download is started by this call. */
+    public suspend fun readOwnReport(
+        caseId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): CommunityReport {
+        require(isReportCaseId(caseId))
+        return PublicApiDtoCodec.decodeCommunityReport(
+            call(
+                PublicApiOperation.READ_OWN_REPORT,
+                path = mapOf("caseId" to caseId),
+                credential = credential,
+                authorAccount = authorAccount,
+            ),
+        ).also {
+            if (it.id != caseId) throw InvalidPublicApiPayload()
+        }
+    }
+
+    /** Separate case projection for the affected account. */
+    public suspend fun listOwnReportingDecisions(
+        credential: SessionCredential,
+        authorAccount: String,
+        page: Long = 1,
+        pageSize: Int = 20,
+    ): CommunityReportingDecisionPage = PublicApiDtoCodec.decodeCommunityReportingDecisionPage(
+        call(
+            PublicApiOperation.LIST_OWN_REPORTING_DECISIONS,
+            query = reportingPageQuery(page, pageSize),
+            credential = credential,
+            authorAccount = authorAccount,
+        ),
+    ).also {
+        if (it.page != page || it.pageSize != pageSize.toLong()) throw InvalidPublicApiPayload()
+    }
+
+    public suspend fun readReportingInbox(
+        credential: SessionCredential,
+        authorAccount: String,
+    ): CommunityReportingInbox = PublicApiDtoCodec.decodeCommunityReportingInbox(
+        call(PublicApiOperation.READ_REPORTING_INBOX, credential = credential, authorAccount = authorAccount),
+    )
+
+    /** No request body. The Backend preserves the original read time on an exact repeat. */
+    public suspend fun markReportingMessageRead(
+        messageId: String,
+        credential: SessionCredential,
+        authorAccount: String,
+    ): ReportingReadResult {
+        require(isReportingMessageId(messageId))
+        return PublicApiDtoCodec.decodeReportingReadResult(
+            call(
+                PublicApiOperation.MARK_REPORTING_MESSAGE_READ,
+                path = mapOf("messageId" to messageId),
+                credential = credential,
+                authorAccount = authorAccount,
+            ),
+        )
+    }
+
+    private fun reportingPageQuery(page: Long, pageSize: Int): Map<String, Any> {
+        require(page in 1..100_000 && pageSize in 1..100)
+        return mapOf("page" to page, "pageSize" to pageSize)
+    }
+
+    /**
+     * One connection to the Backend for the confirmed account. A refresh is
+     * only an invalidation signal. The foreground owner handles reload and retry.
+     */
+    public fun streamNotificationRefresh(
+        credential: SessionCredential,
+        authorAccount: String,
+    ): Flow<Unit> = channelFlow {
+        require(isPublicUserId(authorAccount))
+        val operation = PublicApiOperation.STREAM_NOTIFICATION_REFRESH
+        val target = URLBuilder(base).apply { encodedPath = operation.pathTemplate }.build()
+
+        try {
+            val streamClient = notificationStreamClient?.invoke() ?: client
+            streamClient.prepareRequest(target) {
+                method = HttpMethod.parse(operation.method)
+                accept(NOTIFICATION_EVENT_STREAM)
+                bearerAuth(credential.value)
+                header(AUTHOR_ASSERTION_HEADER, authorAccount)
+                timeout {
+                    connectTimeoutMillis = 5_000
+                    socketTimeoutMillis = 35_000
+                    requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                }
+            }.execute { response ->
+                val status = response.status
+                if (!status.isSuccess()) throw PublicApiFailure(status.value, null)
+                if (!operation.acceptsSuccessStatus(status.value) ||
+                    response.contentType()?.withoutParameters() != NOTIFICATION_EVENT_STREAM
+                ) throw InvalidPublicApiPayload()
+
+                response.bodyAsChannel().readNotificationRefreshes { send(Unit) }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: PublicApiException) {
+            throw failure
+        } catch (failure: InvalidPublicApiPayload) {
+            throw failure
+        } catch (_: TooLongLineException) {
+            throw InvalidPublicApiPayload()
+        } catch (failure: Exception) {
+            throw unreachable(failure)
+        }
+    }.buffer(Channel.CONFLATED)
+
     private suspend fun command(
         operation: PublicApiOperation,
         body: String,
@@ -552,8 +1305,10 @@ public class PublicApiClient private constructor(
         requestId: String? = null,
         credential: SessionCredential? = null,
         authorAccount: String? = null,
+        canonicalDiscussionImages: Boolean = false,
+        onSuccess: ((Int) -> Unit)? = null,
     ): String {
-        check(!operation.isImageRead)
+        check(!operation.isImageRead && !operation.isEventStream)
         check(body == null || upload == null)
         check((upload != null) == (requestId != null))
         when (operation.security) {
@@ -581,6 +1336,7 @@ public class PublicApiClient private constructor(
                 }
                 credential?.let { bearerAuth(it.value) }
                 authorAccount?.let { header(AUTHOR_ASSERTION_HEADER, it) }
+                if (canonicalDiscussionImages) header("x-yoyi-comment-images", "1")
                 for ((key, value) in query) {
                     if (value != null) parameter(key, value)
                 }
@@ -614,7 +1370,8 @@ public class PublicApiClient private constructor(
             }
             throw PublicApiFailure(response.status.value, error)
         }
-        if (response.status.value != operation.successStatus) throw InvalidPublicApiPayload()
+        if (!operation.acceptsSuccessStatus(response.status.value)) throw InvalidPublicApiPayload()
+        onSuccess?.invoke(response.status.value)
         return text
     }
 

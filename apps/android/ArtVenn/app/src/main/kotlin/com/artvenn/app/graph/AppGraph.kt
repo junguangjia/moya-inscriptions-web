@@ -1,6 +1,10 @@
 package com.artvenn.app.graph
 
 import android.content.Context
+import com.artvenn.app.discussion.DiscussionSources
+import com.artvenn.app.discussion.PublicDiscussionSources
+import com.artvenn.app.discussion.PublicThreadSources
+import com.artvenn.app.discussion.ThreadSources
 import android.os.SystemClock
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -333,6 +337,16 @@ class AppGraph(
     }
 
     /** The Detail read, the opened Details and the feed layout, created when a Detail first opens. */
+    /** The discussion source first binds only when the reader opens an actual Detail discussion. */
+    internal val discussionSourcesHandle: Lazy<DiscussionSources> = lazy {
+        PublicDiscussionSources(publicApi, { sessionTransportHandle.value }, io)
+    }
+
+    /** Created only by the exposed topic tab in the normal app shell. */
+    internal val threadSourcesHandle: Lazy<ThreadSources> = lazy {
+        PublicThreadSources(publicApi, { sessionTransportHandle.value }, io)
+    }
+
     val detailSourcesHandle: Lazy<DetailSources> = lazy {
         PublicDetailSources(publicApi, { snapshots }, { preferenceStore }, { deviceHistoryHandle.value }, io)
     }

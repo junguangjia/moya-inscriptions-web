@@ -6,6 +6,7 @@ import {
 import type { ContentCard as Card } from "@moya/contracts";
 import { CatalogCardMedia, CatalogProvinceBadge } from "../home/catalog-card";
 import type { CatalogCardVariant } from "../home/catalog-card";
+import { formatCatalogCardColophon } from "../home/catalog-card-meta";
 import { useFeedPostSlot, useMasonrySlot } from "../home/catalog-masonry";
 import { DesktopCardFrame } from "../home/desktop-card-frame";
 import type { MediaPriority } from "../media/responsive-media";
@@ -50,10 +51,17 @@ export const ContentCard = ({
     (item.title !== "" || excerpt !== "");
   const metadata = variant === "inscription" && item.kind === "inscription";
   const desktop = useMasonrySlot()?.desktop;
+  const desktopColophon =
+    desktop && item.target.type === "catalog"
+      ? formatCatalogCardColophon(item)
+      : undefined;
   if (desktop)
     return (
       <DesktopCardFrame
         title={item.title}
+        {...(desktopColophon === undefined
+          ? {}
+          : { colophon: desktopColophon })}
         metadata={[
           item.target.type === "work"
             ? "作品"

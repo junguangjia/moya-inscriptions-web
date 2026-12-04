@@ -417,11 +417,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--yoyi-space-3);
   margin: 4px 0 0;
   color: var(--yoyi-color-text-secondary);
   font-size: var(--yoyi-type-metadata-size);
   line-height: 1.5;
+}
+
+.publication [data-detail-edited] {
+  margin-inline-end: var(--yoyi-space-2);
 }
 
 .summary {

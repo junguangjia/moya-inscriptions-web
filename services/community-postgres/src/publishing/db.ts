@@ -241,6 +241,8 @@ export interface AuthorCommandOptions<T> {
   readonly record?: (result: T) => boolean;
   /** The audit subject derived from the result (for example a created id). */
   readonly auditSubject?: (result: T) => string;
+  /** Project a stored result when follow-up effects belong only to the first execution. */
+  readonly replay?: (result: T) => T;
 }
 
 /**
@@ -283,8 +285,12 @@ export const authorCommand = async <T>(
         "permanentlyDeleted" in receipt.result
       )
         throw new CommunityNotFoundError();
+      const result =
+        options.replay === undefined
+          ? receipt.result
+          : options.replay(receipt.result);
       await db.query("COMMIT");
-      return receipt.result;
+      return result;
     }
     const result = await run(db);
     if (options.record !== undefined && !options.record(result)) {

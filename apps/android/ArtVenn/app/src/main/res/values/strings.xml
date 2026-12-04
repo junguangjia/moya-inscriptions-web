@@ -962,4 +962,37 @@
     <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
     <string name="interim_title">尚未开放</string>
     <string name="interim_text">这部分内容将在后续版本中提供。</string>
+    <!-- Text comments, from the live Web comment section and discussion thread. -->
+    <string name="discussion_title">评论</string>
+    <string name="discussion_loading">正在加载评论</string>
+    <string name="discussion_not_open">这条资料暂不开放评论。</string>
+    <string name="discussion_read_failed">评论暂时无法加载，请稍后再试。</string>
+    <string name="discussion_empty">还没有评论，来说说你的看法。</string>
+    <string name="discussion_hot">热门</string>
+    <string name="discussion_latest">最新</string>
+    <string name="discussion_load_more">加载更多评论</string>
+    <string name="discussion_sign_in">登录后即可发表评论。</string>
+    <string name="discussion_send">发送</string>
+    <string name="discussion_sending">发送中…</string>
+    <string name="discussion_sent">已发送</string>
+    <string name="discussion_pending_review">已提交，待审核通过后才会显示。</string>
+    <string name="discussion_send_failed">发送失败，输入仍保留</string>
+    <string name="discussion_reply">回复</string>
+    <string name="discussion_replying_to">回复 %1$s</string>
+    <string name="discussion_load_replies">加载更多回复</string>
+    <!-- Live Threads, from the Web topic list and detail. -->
+    <string name="thread_empty">暂无话题</string>
+    <string name="thread_unavailable">话题暂时不可用</string>
+    <string name="thread_missing">话题不可见</string>
+    <string name="thread_closed">已关闭</string>
+    <string name="thread_read">已读</string>
+    <string name="thread_unread">未读</string>
+    <string name="thread_post_count">%1$d 条帖子</string>
+    <string name="thread_more">继续加载</string>
+    <string name="thread_back">返回讨论</string>
+    <string name="thread_posts">帖子</string>
+    <string name="thread_posts_loading">正在加载帖子…</string>
+    <string name="thread_posts_empty">还没有帖子。</string>
+    <string name="thread_posts_unavailable">帖子暂时不可用。</string>
+
 </resources>

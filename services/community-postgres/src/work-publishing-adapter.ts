@@ -19,6 +19,7 @@ import type {
   PublishingSession,
   PublishingSnapshotPage,
   RegisterMediaItemCommand,
+  ResetMediaComponentCommand,
   ResolvePublishingConflictCommand,
   RestorePublishingSnapshotCommand,
   SavePublishingDraftCommand,
@@ -273,7 +274,7 @@ export class PostgresWorkPublishingAdapter
     actorId: string,
     itemId: string,
     role: MediaComponentRole,
-    command: PublishingCommandIdentity,
+    command: ResetMediaComponentCommand,
     now: Date,
   ): Promise<PublishingItemChange> {
     return media.resetComponent(this.pool, actorId, itemId, role, command, now);

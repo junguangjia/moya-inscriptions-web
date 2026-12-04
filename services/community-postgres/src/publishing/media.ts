@@ -9,9 +9,11 @@ import type {
   PublishingHolder,
   PublishingMediaItem,
   RegisterMediaItemCommand,
+  ResetMediaComponentCommand,
 } from "@moya/contracts";
 import {
   PUBLISHING_MEDIA_PATH_PREFIX,
+  PUBLISHING_UPLOAD_ATTEMPT_CHANGED,
   FEEDBACK_IMAGE_LIMITS,
   COMMENT_IMAGE_LIMITS,
   publishingMediaItemSchema,
@@ -1156,17 +1158,18 @@ export const resetComponent = async (
   actorId: string,
   itemId: string,
   role: MediaComponentRole,
-  command: PublishingCommandIdentity,
+  command: ResetMediaComponentCommand,
   now: Date,
-): Promise<PublishingItemChange> =>
-  authorCommand(
+): Promise<PublishingItemChange> => {
+  const expectedAttempt = command.expectedAttempt?.toLowerCase();
+  return authorCommand<PublishingItemChange>(
     pool,
     {
       actorId,
       requestId: command.requestId,
       action: publishingAuthorActions.resetComponent,
       subjectId: itemId,
-      input: { role, ...command },
+      input: { role, ...command, expectedAttempt },
       now,
     },
     async (db) => {
@@ -1174,18 +1177,21 @@ export const resetComponent = async (
       const item = await lockOwnedItem(db, actorId, itemId);
       if (item.state !== "awaiting_upload" && item.state !== "failed")
         throw new CommunityConflictError(
-          "Only an item that is not processing or ready can retry a component",
+          expectedAttempt === undefined
+            ? "Only an item that is not processing or ready can retry a component"
+            : PUBLISHING_UPLOAD_ATTEMPT_CHANGED,
         );
       const component = (
         await db.query<{
           id: string;
           state: string;
+          upload_attempt: string | null;
           declared_bytes: string;
           received_bytes: string;
           reserved_bytes: string;
           blob_id: string | null;
         }>(
-          "SELECT id,state,declared_bytes,received_bytes,reserved_bytes,blob_id FROM community.media_components WHERE item_id=$1 AND role=$2 FOR UPDATE",
+          "SELECT id,state,upload_attempt::text AS upload_attempt,declared_bytes,received_bytes,reserved_bytes,blob_id FROM community.media_components WHERE item_id=$1 AND role=$2 FOR UPDATE",
           [itemId, role],
         )
       ).rows[0];
@@ -1196,6 +1202,13 @@ export const resetComponent = async (
           item: await selectMediaItem(db, actorId, itemId),
           cancelledComponentIds: [],
         };
+      if (
+        expectedAttempt !== undefined &&
+        (failed ||
+          component.state !== "receiving" ||
+          component.upload_attempt !== expectedAttempt)
+      )
+        throw new CommunityConflictError(PUBLISHING_UPLOAD_ATTEMPT_CHANGED);
       const declared = safeInteger(component.declared_bytes);
       // Declared bytes return to the reservation once they left it at commit;
       // a failed item also takes its derivative allowance again.
@@ -1240,7 +1253,11 @@ export const resetComponent = async (
           component.state === "receiving" ? [component.id] : [],
       };
     },
+    // A receipt replays only the item snapshot. Its original stop instruction
+    // could otherwise stop a newer transfer that started after the reset.
+    { replay: (result) => ({ ...result, cancelledComponentIds: [] }) },
   );
+};
 
 // ---------------------------------------------------------------------------
 // Worker: processing input and results

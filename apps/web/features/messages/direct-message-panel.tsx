@@ -4,7 +4,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Icon } from "@moya/ui";
 import type { DirectConversation } from "@moya/contracts";
+import { useAuthorAvatarSources } from "../authors/author-avatar-sources";
 import { useAuthors } from "../authors/author-context";
+import { MessageAvatar } from "../authors/message-avatar";
 import { requestIdentity } from "../shell/request-identity";
 import commentStyles from "../comments/comment-section.module.css";
 import styles from "../authors/message-preview.module.css";
@@ -23,27 +25,6 @@ import {
 const UNDO_NOTICE_MS = 4000;
 const TEXT_MAXIMUM = 2000;
 
-const initial = (name: string) => name.trim().slice(0, 1) || "友";
-
-const Avatar = ({ name, onOpen }: { name: string; onOpen?: () => void }) =>
-  onOpen ? (
-    <button
-      type="button"
-      className={`${styles.avatar} ${styles.smallAvatar}`}
-      aria-label={`查看${name}的主页`}
-      onClick={onOpen}
-    >
-      {initial(name)}
-    </button>
-  ) : (
-    <span
-      className={`${styles.avatar} ${styles.smallAvatar}`}
-      aria-hidden="true"
-    >
-      {initial(name)}
-    </span>
-  );
-
 /**
  * The open conversation's participant for the host's dialog header, as in the
  * accepted chat: a clickable avatar beside the nickname, no extra profile row.
@@ -56,10 +37,12 @@ export interface DirectMessageTitle {
 const HeaderTitle = ({
   name,
   studioName,
+  avatarSrc,
   onOpen,
 }: {
   name: string;
   studioName?: string | undefined;
+  avatarSrc: string | null;
   onOpen: (opener: HTMLElement) => void;
 }) => (
   <button
@@ -71,12 +54,12 @@ const HeaderTitle = ({
       onOpen(event.currentTarget);
     }}
   >
-    <span
-      className={`${styles.avatar} ${styles.smallAvatar} ${panelStyles.headerAvatar}`}
-      aria-hidden="true"
-    >
-      {initial(name)}
-    </span>
+    <MessageAvatar
+      name={name}
+      src={avatarSrc}
+      small
+      className={panelStyles.headerAvatar}
+    />
     <UserIdentity name={name} studioName={studioName} />
   </button>
 );
@@ -94,6 +77,7 @@ const useHostTitle = (
     studioName?: string | undefined;
   } | null,
   onOpenProfile: (userId: string, opener: HTMLElement) => void,
+  avatarSrc: string | null,
 ): boolean => {
   const open = useRef(onOpenProfile);
   open.current = onOpenProfile;
@@ -114,12 +98,13 @@ const useHostTitle = (
         <HeaderTitle
           name={name}
           studioName={studioName}
+          avatarSrc={avatarSrc}
           onOpen={(opener) => open.current(id, opener)}
         />
       ),
     });
     return () => (change.current ?? subscribed)?.(null);
-  }, [seam, id, name, studioName]);
+  }, [seam, id, name, studioName, avatarSrc]);
   return seam;
 };
 
@@ -245,6 +230,7 @@ type ChatTarget = {
     readonly id: string;
     readonly displayName: string;
     readonly studioName?: string | undefined;
+    readonly available?: boolean;
   };
   readonly conversationId?: string;
 };
@@ -255,13 +241,17 @@ type PairResolution =
 
 /** One frame and composer through pair resolution, history and first send. */
 const ConversationView = ({
+  active,
   target,
   onOpenProfile,
   onTitleChange,
+  avatarSrc,
 }: {
+  active: boolean;
   target: ChatTarget;
   onOpenProfile: (userId: string, opener: HTMLElement) => void;
   onTitleChange?: (title: DirectMessageTitle | null) => void;
+  avatarSrc: string | null;
 }) => {
   const author = useAuthors();
   const [resolution, setResolution] = useState<PairResolution>(() =>
@@ -289,7 +279,11 @@ const ConversationView = ({
     return () => controller.abort();
   }, [target.participant.id, target.conversationId, attempt]);
   const id = resolution.state === "ready" ? resolution.id : null;
-  const { state, loadOlder, send, refresh } = useConversation(id, id !== null);
+  const { state, loadOlder, send, refresh } = useConversation(
+    id,
+    id !== null,
+    active,
+  );
   const populated = id !== null && state.state === "populated" ? state : null;
   const participant = populated?.conversation.participant ?? target.participant;
   const isNew = resolution.state === "ready" && id === null;
@@ -302,7 +296,13 @@ const ConversationView = ({
   const pending = !isNew && populated === null;
   const stream = useRef<HTMLDivElement>(null);
   const count = populated?.messages.length ?? 0;
-  const titleInHost = useHostTitle(onTitleChange, participant, onOpenProfile);
+  const participantAvatar = participant.available === false ? null : avatarSrc;
+  const titleInHost = useHostTitle(
+    onTitleChange,
+    participant,
+    onOpenProfile,
+    participantAvatar,
+  );
   useEffect(() => {
     stream.current?.scrollTo?.({
       top: stream.current.scrollHeight,
@@ -324,16 +324,20 @@ const ConversationView = ({
     >
       {!titleInHost && (
         <div className={panelStyles.title}>
-          <Avatar
-            name={participant.displayName}
-            onOpen={() => {
-              const opener =
-                document.activeElement instanceof HTMLElement
-                  ? document.activeElement
-                  : document.body;
-              onOpenProfile(participant.id, opener);
-            }}
-          />
+          <button
+            type="button"
+            className={panelStyles.titleAvatarButton}
+            aria-label={`查看${participant.displayName}的主页`}
+            onClick={(event) =>
+              onOpenProfile(participant.id, event.currentTarget)
+            }
+          >
+            <MessageAvatar
+              name={participant.displayName}
+              src={participantAvatar}
+              small
+            />
+          </button>
           <strong>
             <UserIdentity
               name={participant.displayName}
@@ -450,6 +454,7 @@ const ConversationView = ({
 };
 
 export interface DirectMessagePanelProps {
+  readonly active?: boolean;
   /** Layout only: the existing conversation keeps owning its draft and requests. */
   readonly desktop?: boolean;
   /** Open straight into the conversation with this account (from a profile). */
@@ -476,6 +481,7 @@ export interface DirectMessagePanelProps {
  * conversation view over the same-origin API. Nothing here is a preview.
  */
 export const DirectMessagePanel = ({
+  active = true,
   desktop = false,
   openWith = null,
   onOpenProfile,
@@ -518,6 +524,7 @@ export const DirectMessagePanel = ({
   }
   const conversations = useConversations(
     author.viewer !== null && (target === null || desktop),
+    active,
   );
   const [undo, setUndo] = useState<{
     conversation: DirectConversation;
@@ -552,6 +559,18 @@ export const DirectMessagePanel = ({
     }, UNDO_NOTICE_MS);
     return () => window.clearTimeout(timer);
   }, [undo, notice]);
+  const list = conversations.state;
+  const avatarIds =
+    (desktop || target === null) && list.state === "populated"
+      ? list.items.flatMap(({ participant }) =>
+          participant.available ? [participant.id] : [],
+        )
+      : [];
+  if (target && target.participant.available !== false)
+    avatarIds.push(target.participant.id);
+  const avatarSource = useAuthorAvatarSources(
+    active && author.viewer ? avatarIds : [],
+  );
   // Background revalidation (window focus, reconnect) keeps the confirmed
   // account, so an open conversation and its draft stay mounted; only an
   // unknown account shows these states. A different account remounts the
@@ -569,7 +588,9 @@ export const DirectMessagePanel = ({
   const conversation = target ? (
     <ConversationView
       key={`${author.viewer.id}:${target.participant.id}:${target.key}`}
+      active={active}
       target={target}
+      avatarSrc={avatarSource(target.participant.id)}
       onOpenProfile={onOpenProfile}
       {...(onTitleChange && !desktop ? { onTitleChange } : {})}
     />
@@ -617,7 +638,6 @@ export const DirectMessagePanel = ({
       setNotice("操作未完成，请重试");
     }
   };
-  const list = conversations.state;
   const listPanel = (
     <div className={panelStyles.panel} data-dm-list="">
       {notice && (
@@ -670,9 +690,14 @@ export const DirectMessagePanel = ({
                 id={conversation.id}
                 name={name}
                 avatar={
-                  <span className={styles.avatar} aria-hidden="true">
-                    {initial(name)}
-                  </span>
+                  <MessageAvatar
+                    name={name}
+                    src={
+                      conversation.participant.available
+                        ? avatarSource(conversation.participant.id)
+                        : null
+                    }
+                  />
                 }
                 muted={conversation.muted}
                 label={`打开与${name}的私信${requestState(conversation)}${unread > 0 ? `，${unread} 条未读` : ""}${conversation.muted ? "，已静音" : ""}`}

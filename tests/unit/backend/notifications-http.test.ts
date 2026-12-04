@@ -11,7 +11,11 @@ import {
   startServer,
   stopServer,
 } from "@moya/backend-runtime";
-import { developmentSessionSchema } from "@moya/contracts/schemas";
+import {
+  developmentSessionSchema,
+  notificationPageSchema,
+  notificationReadResultSchema,
+} from "@moya/contracts/schemas";
 import { UnconfiguredStorageUrlResolver } from "@moya/image";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -161,10 +165,34 @@ describe("notification HTTP and actual SSE sockets", () => {
         headers,
       });
       expect(page.status).toBe(200);
-      expect(await page.json()).toMatchObject({
+      const inbox = notificationPageSchema.parse(await page.json());
+      expect(inbox).toMatchObject({
         items: [],
         unread: { total: 0, likes: 0, comments: 0, mentions: 0 },
       });
+      const markedRead = await fetch(
+        `${base}/v1/community/notifications/read`,
+        {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ observation: inbox.observation }),
+        },
+      );
+      expect(markedRead.status).toBe(200);
+      expect(
+        notificationReadResultSchema.parse(await markedRead.json()),
+      ).toEqual({ read: true });
+      const queriedRead = await fetch(
+        `${base}/v1/community/notifications/read?unexpected=1`,
+        {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ observation: inbox.observation }),
+        },
+      );
+      expect(queriedRead.status).toBe(404);
+      expect(queriedRead.headers.get("content-type")).toBeNull();
+      expect(await queriedRead.text()).toBe("");
       expect(
         (await fetch(`${base}/v1/community/mentions?q=dev`, { headers }))
           .status,

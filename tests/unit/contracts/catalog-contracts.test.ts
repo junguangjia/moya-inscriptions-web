@@ -40,6 +40,7 @@ import {
   catalogListTransportQuerySchema,
   catalogPageSchema,
   catalogSummarySchema,
+  contentCardSchema,
   mediaIdSchema,
   noQueryTransportSchema,
   publicMediaSchema,
@@ -785,23 +786,131 @@ describe("Catalog Content V1 citation scopes", () => {
 });
 
 describe("Catalog Content V1 summary and JSON Schema boundaries", () => {
-  const newDetailFields = [
-    "contributors",
-    "scriptStyle",
+  const detailOnlyLongFields = [
     "transcription",
     "historicalContext",
     "scholarlyResearch",
   ] as const;
+  const cardSharedContentFields = ["contributors", "scriptStyle"] as const;
+  const summaryOnlyExcerptFields = ["excerpt", "excerptSource"] as const;
 
-  it("keeps every new field out of CatalogSummary", () => {
+  it("keeps long Detail-only fields out of CatalogSummary while allowing bounded card fields", () => {
     expect(catalogSummarySchema.parse(catalogSummary)).toEqual(catalogSummary);
 
-    for (const property of newDetailFields) {
+    for (const property of [
+      ...detailOnlyLongFields,
+      "description",
+      "dynasty",
+      "dateText",
+      "currentCustodian",
+      "currentLocation",
+      "prefecture",
+      "county",
+    ]) {
       expect(
         catalogSummarySchema.safeParse({
           ...catalogSummary,
-          [property]: property === "contributors" ? [] : "not-summary-data",
+          [property]: "not-summary-data",
         }).success,
+      ).toBe(false);
+    }
+
+    const enrichedSummary = {
+      ...catalogSummary,
+      contributors: [
+        {
+          name: "王羲之",
+          role: "calligrapher" as const,
+          attribution: "traditional" as const,
+        },
+      ],
+      scriptStyle: "行书",
+      excerpt: "永和九年，岁在癸丑，暮春之初。",
+      excerptSource: "transcription" as const,
+    };
+    expect(catalogSummarySchema.parse(enrichedSummary)).toEqual(
+      enrichedSummary,
+    );
+
+    expect(
+      catalogSummarySchema.safeParse({
+        ...catalogSummary,
+        excerptSource: "summary",
+      }).success,
+    ).toBe(false);
+
+    for (const property of summaryOnlyExcerptFields) {
+      expect(
+        catalogDetailSchema.safeParse({
+          ...catalogSummary,
+          sourceCitations: [],
+          media: [],
+          [property]: property === "excerptSource" ? "summary" : "摘录",
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it("exposes Catalog card metadata on Catalog ContentCards only, never on User Works", () => {
+    const baseCatalogCard = {
+      target: { type: "catalog" as const, id: catalogSummary.id },
+      title: "九成宫醴泉铭",
+      aliases: [],
+      kind: "inscription" as const,
+      authorId: null,
+      firstPublishedAt: null,
+      media: null,
+    };
+    const enrichedCatalogCard = {
+      ...baseCatalogCard,
+      periodLabel: "唐 · 贞观六年",
+      contributors: [
+        { name: "欧阳询", role: "calligrapher" as const },
+        {
+          name: "魏徵",
+          role: "textAuthor" as const,
+          attribution: "traditional" as const,
+        },
+      ],
+      scriptStyle: "楷书",
+      excerpt: "维大唐贞观六年岁次壬辰四月己亥朔十六日甲寅。",
+      excerptSource: "transcription" as const,
+    };
+    expect(contentCardSchema.parse(enrichedCatalogCard)).toEqual(
+      enrichedCatalogCard,
+    );
+
+    expect(
+      contentCardSchema.safeParse({
+        ...baseCatalogCard,
+        excerptSource: "description",
+      }).success,
+    ).toBe(false);
+
+    const baseWorkCard = {
+      target: {
+        type: "work" as const,
+        id: `work-${"0".repeat(32)}`,
+      },
+      title: "临帖习作",
+      aliases: [],
+      kind: null,
+      authorId: `user-${"0".repeat(32)}`,
+      firstPublishedAt: "2026-01-01T00:00:00.000Z",
+      excerpt: "手记正文摘录",
+      media: null,
+    };
+    expect(contentCardSchema.parse(baseWorkCard)).toEqual(baseWorkCard);
+
+    for (const [field, value] of [
+      ["periodLabel", "唐"],
+      ["contributors", [{ name: "欧阳询", role: "calligrapher" }]],
+      ["scriptStyle", "楷书"],
+      ["excerptSource", "summary"],
+    ] as const) {
+      expect(
+        contentCardSchema.safeParse({ ...baseWorkCard, [field]: value })
+          .success,
       ).toBe(false);
     }
   });
@@ -835,7 +944,7 @@ describe("Catalog Content V1 summary and JSON Schema boundaries", () => {
     });
   });
 
-  it("represents all Detail-only fields as optional with exact JSON Schema bounds", () => {
+  it("represents all Detail-only and card-shared fields as optional with exact JSON Schema bounds", () => {
     expect(catalogDetailJsonSchema).toMatchObject({
       $schema: "https://json-schema.org/draft/2020-12/schema",
       type: "object",
@@ -875,10 +984,22 @@ describe("Catalog Content V1 summary and JSON Schema boundaries", () => {
     const summaryProperties = Object.keys(
       catalogSummaryJsonSchema.properties ?? {},
     );
+    const detailProperties = Object.keys(
+      catalogDetailJsonSchema.properties ?? {},
+    );
     const detailRequired = catalogDetailJsonSchema.required ?? [];
-    for (const property of newDetailFields) {
+    for (const property of detailOnlyLongFields) {
       expect(summaryProperties).not.toContain(property);
       expect(detailRequired).not.toContain(property);
+    }
+    for (const property of cardSharedContentFields) {
+      expect(summaryProperties).toContain(property);
+      expect(detailProperties).toContain(property);
+      expect(detailRequired).not.toContain(property);
+    }
+    for (const property of summaryOnlyExcerptFields) {
+      expect(summaryProperties).toContain(property);
+      expect(detailProperties).not.toContain(property);
     }
   });
 

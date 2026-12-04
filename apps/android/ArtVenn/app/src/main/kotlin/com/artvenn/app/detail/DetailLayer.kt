@@ -1,5 +1,6 @@
 package com.artvenn.app.detail
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +21,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +61,9 @@ import com.artvenn.app.catalog.FooterButton
 import com.artvenn.app.data.DetailSources
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.historyRefused
+import com.artvenn.app.discussion.DiscussionPane
+import com.artvenn.app.discussion.DiscussionPaneModel
+import com.artvenn.app.discussion.LocalDiscussionSources
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.viewer.ViewerContent
 import com.artvenn.app.viewer.ViewerImage
@@ -64,6 +72,8 @@ import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
+import com.artvenn.model.DiscussionTarget
+import com.artvenn.model.DiscussionTargetType
 import com.artvenn.reading.DetailFailure
 import com.artvenn.reading.FeedLayout
 
@@ -106,7 +116,12 @@ internal const val DETAIL_LAYER_TAG = "detail-layer"
  * trace ends in the layer's first drawn frame (P3).
  */
 @Composable
-internal fun DetailLayer(layer: ShellLayer.Detail, viewerMediaId: String?, onAction: (ShellAction) -> Unit) {
+internal fun DetailLayer(
+    layer: ShellLayer.Detail,
+    viewerMediaId: String?,
+    onAction: (ShellAction) -> Unit,
+    top: Boolean = true,
+) {
     val sources = LocalDetailSources.current
     val close = remember(layer.identity) { { onAction(ShellAction.CloseLayer(layer.identity)) } }
     val openViewer = remember(layer.catalogId) { { mediaId: String -> onAction(ShellAction.OpenDetailViewer(layer.catalogId, mediaId)) } }
@@ -118,7 +133,33 @@ internal fun DetailLayer(layer: ShellLayer.Detail, viewerMediaId: String?, onAct
     val model = detailViewModel(layer.catalogId, sources, LocalViewModelStoreOwner.current)
     val state by model.state.collectAsStateWithLifecycle()
     val layout by model.layout.collectAsStateWithLifecycle()
-    DetailScreen(state, layout, viewerMediaId, close, openViewer, model::retry, traced)
+    val discussionSources = LocalDiscussionSources.current
+    val readerState = rememberSaveableStateHolder()
+    var discussionOpen by rememberSaveable(layer.catalogId) { mutableStateOf(false) }
+    if (discussionOpen && discussionSources != null && state is DetailUiState.Loaded) {
+        val target = remember(layer.catalogId) { DiscussionTarget(DiscussionTargetType.CATALOG, layer.catalogId) }
+        val discussion: DiscussionPaneModel = viewModel(
+            key = "catalog-discussion:${layer.catalogId}",
+            factory = viewModelFactory { initializer { DiscussionPaneModel(discussionSources.value, target) } },
+        )
+        val closeDiscussion: () -> Unit = { if (!discussion.state.value.sending) discussionOpen = false }
+        BackHandler(enabled = top, onBack = closeDiscussion)
+        Column(traced.fillMaxSize()) {
+            DetailHeader(onBack = closeDiscussion)
+            DiscussionPane(
+                model = discussion,
+                onSignIn = { onAction(ShellAction.OpenSignIn()) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    } else {
+        readerState.SaveableStateProvider("catalog-detail-reading") {
+            DetailScreen(
+                state, layout, viewerMediaId, close, openViewer, model::retry, traced,
+                onOpenDiscussion = if (discussionSources != null) ({ discussionOpen = true }) else null,
+            )
+        }
+    }
 }
 
 /**
@@ -198,9 +239,10 @@ internal fun DetailScreen(
     onOpenViewer: (String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDiscussion: (() -> Unit)? = null,
 ) {
     Column(modifier.fillMaxSize()) {
-        DetailHeader(onBack)
+        DetailHeader(onBack, onOpenDiscussion = onOpenDiscussion.takeIf { state is DetailUiState.Loaded })
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (state) {
                 DetailUiState.Opening -> Unit
@@ -217,7 +259,7 @@ internal fun DetailScreen(
 
 /** The Detail header: 返回 on the page color over a 1 dp rule (also the A2a placeholder layers'). */
 @Composable
-internal fun DetailHeader(onBack: () -> Unit) {
+internal fun DetailHeader(onBack: () -> Unit, onOpenDiscussion: (() -> Unit)? = null) {
     val colors = ArtVennDesign.colors
     val rule = colors.getValue("border-subtle")
     val label = stringResource(R.string.detail_back)
@@ -242,6 +284,14 @@ internal fun DetailHeader(onBack: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(ArtVennIcons.Back, contentDescription = null, tint = colors.getValue("text-primary"), modifier = Modifier.size(BackIcon))
+        }
+        if (onOpenDiscussion != null) {
+            FooterButton(
+                text = stringResource(R.string.discussion_title),
+                enabled = true,
+                onClick = onOpenDiscussion,
+                modifier = Modifier.align(Alignment.CenterEnd).testTag("detail-comments-open"),
+            )
         }
     }
 }

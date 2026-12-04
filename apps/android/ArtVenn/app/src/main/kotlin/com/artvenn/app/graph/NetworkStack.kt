@@ -87,13 +87,26 @@ class NetworkStack(context: Context, private val config: NetworkConfig) {
         }
     }
 
-    /** The Public API on the configured origin, or null when no origin is configured. */
-    val publicApi: PublicApiClient? by lazy {
-        config.origin?.let { PublicApiClient(it, publicApiHttp) }
+    /** The same pool and policies, with a timeout appropriate for a long-lived response. */
+    internal val notificationStreamOkHttp: OkHttpClient by lazy {
+        okHttp.newBuilder().callTimeout(0, TimeUnit.MILLISECONDS).build()
     }
 
-    private fun OkHttpConfig.shareOkHttp() {
-        preconfigured = okHttp
+    private val notificationStreamHttp: HttpClient by lazy {
+        HttpClient(OkHttp) {
+            engine { shareOkHttp(notificationStreamOkHttp) }
+            configureForPublicApi()
+        }
+    }
+
+
+    /** The Public API on the configured origin, or null when no origin is configured. */
+    val publicApi: PublicApiClient? by lazy {
+        config.origin?.let { PublicApiClient(it, publicApiHttp) { notificationStreamHttp } }
+    }
+
+    private fun OkHttpConfig.shareOkHttp(client: OkHttpClient = okHttp) {
+        preconfigured = client
         // The engine's default configuration turns automatic retry back on; keep it off, and keep
         // OkHttp from following redirects whatever an engine default would do (criterion 4).
         config {

@@ -17,7 +17,7 @@ public enum class SessionSecurity {
  * requests only through these entries, the image pipeline reaches the image
  * reads only through [MediaSources], and the compatibility test checks each
  * entry against the published document, including its [security], its
- * [successStatus] and whether it declares the optional `x-author-account`
+ * success statuses and whether it declares the optional `x-author-account`
  * assertion header ([acceptsAuthorAssertion]).
  */
 public enum class PublicApiOperation(
@@ -27,6 +27,7 @@ public enum class PublicApiOperation(
     public val security: SessionSecurity,
     public val successStatus: Int = 200,
     public val acceptsAuthorAssertion: Boolean = false,
+    private val additionalSuccessStatus: Int? = null,
 ) {
     GET_HEALTH("getHealth", "GET", "/health", SessionSecurity.NONE),
     LIST_CATALOG("listCatalog", "GET", "/v1/catalog", SessionSecurity.NONE),
@@ -189,7 +190,186 @@ public enum class PublicApiOperation(
         SessionSecurity.REQUIRED,
         acceptsAuthorAssertion = true,
     ),
+
+    // A3: discussion reads, mutations and mentions (B2).
+    READ_DISCUSSION("readDiscussion", "GET", "/v1/community/discussion/{type}/{id}", SessionSecurity.OPTIONAL),
+    READ_DISCUSSION_REPLIES(
+        "readDiscussionReplies",
+        "GET",
+        "/v1/community/discussion/{type}/{id}/replies/{rootId}",
+        SessionSecurity.OPTIONAL,
+    ),
+    LOCATE_OWN_DISCUSSION(
+        "locateOwnDiscussion",
+        "GET",
+        "/v1/community/discussion/{type}/{id}/locate/{commentId}",
+        SessionSecurity.REQUIRED,
+        acceptsAuthorAssertion = true,
+    ),
+    SUBMIT_DISCUSSION(
+        "submitDiscussion",
+        "POST",
+        "/v1/community/discussion/{type}/{id}",
+        SessionSecurity.REQUIRED,
+        successStatus = 201,
+        acceptsAuthorAssertion = true,
+    ),
+    SUBMIT_DISCUSSION_REPLY(
+        "submitDiscussionReply",
+        "POST",
+        "/v1/community/discussion/{type}/{id}/replies/{rootId}",
+        SessionSecurity.REQUIRED,
+        successStatus = 201,
+        acceptsAuthorAssertion = true,
+    ),
+    DELETE_OWN_COMMENT_BODY(
+        "deleteOwnCommentBody",
+        "DELETE",
+        "/v1/community/discussion/items/{commentId}/body",
+        SessionSecurity.REQUIRED,
+        acceptsAuthorAssertion = true,
+    ),
+    SET_COMMENT_LIKE(
+        "setCommentLike",
+        "POST",
+        "/v1/community/discussion/items/{commentId}/like",
+        SessionSecurity.REQUIRED,
+        acceptsAuthorAssertion = true,
+    ),
+    LOOKUP_MENTION_PEOPLE(
+        "lookupMentionPeople",
+        "GET",
+        "/v1/community/mentions",
+        SessionSecurity.REQUIRED,
+        acceptsAuthorAssertion = true,
+    ),
+
+    // A3: Catalog comment compatibility routes, including the moderation status.
+    LIST_CATALOG_COMMENTS(
+        "listCatalogComments", "GET", "/v1/catalog/{catalogId}/comments", SessionSecurity.NONE,
+    ),
+    LIST_CATALOG_COMMENT_REPLIES(
+        "listCatalogCommentReplies", "GET", "/v1/catalog/{catalogId}/comments/{commentId}/replies", SessionSecurity.NONE,
+    ),
+    CREATE_CATALOG_COMMENT(
+        "createCatalogComment", "POST", "/v1/catalog/{catalogId}/comments", SessionSecurity.REQUIRED,
+        successStatus = 201, additionalSuccessStatus = 202,
+    ),
+    CREATE_CATALOG_COMMENT_REPLY(
+        "createCatalogCommentReply", "POST", "/v1/catalog/{catalogId}/comments/{commentId}/replies",
+        SessionSecurity.REQUIRED, successStatus = 201, additionalSuccessStatus = 202,
+    ),
+
+    // A3: private conversations and observed read state (B2).
+    LIST_DIRECT_CONVERSATIONS(
+        "listDirectConversations", "GET", "/v1/community/messages",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    SEND_DIRECT_MESSAGE(
+        "sendDirectMessage", "POST", "/v1/community/messages",
+        SessionSecurity.REQUIRED, successStatus = 201, acceptsAuthorAssertion = true,
+    ),
+    // Keep the explicit unread GET above {conversationId} for the contract test's route matcher.
+    READ_DIRECT_MESSAGE_UNREAD(
+        "readDirectMessageUnread", "GET", "/v1/community/messages/unread",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    FIND_DIRECT_CONVERSATION_WITH(
+        "findDirectConversationWith", "GET", "/v1/community/messages/with/{authorId}",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    READ_DIRECT_CONVERSATION(
+        "readDirectConversation", "GET", "/v1/community/messages/{conversationId}",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    HIDE_DIRECT_CONVERSATION(
+        "hideDirectConversation", "POST", "/v1/community/messages/{conversationId}/hide",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    UNHIDE_DIRECT_CONVERSATION(
+        "unhideDirectConversation", "POST", "/v1/community/messages/{conversationId}/unhide",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    MUTE_DIRECT_CONVERSATION(
+        "muteDirectConversation", "POST", "/v1/community/messages/{conversationId}/mute",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    UNMUTE_DIRECT_CONVERSATION(
+        "unmuteDirectConversation", "POST", "/v1/community/messages/{conversationId}/unmute",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    READ_DIRECT_MESSAGES_UP_TO(
+        "readDirectMessagesUpTo", "POST", "/v1/community/messages/{conversationId}/read",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+
+    // A3: discussion threads (B2).
+    LIST_THREADS("listThreads", "GET", "/v1/community/threads", SessionSecurity.OPTIONAL),
+    READ_THREAD("readThread", "GET", "/v1/community/threads/{threadId}", SessionSecurity.OPTIONAL),
+    LIST_THREAD_POSTS("listThreadPosts", "GET", "/v1/community/threads/{threadId}/posts", SessionSecurity.OPTIONAL),
+    PROPOSE_THREAD(
+        "proposeThread", "POST", "/v1/community/threads", SessionSecurity.REQUIRED,
+        successStatus = 201, acceptsAuthorAssertion = true,
+    ),
+    MARK_THREAD_READ(
+        "markThreadRead", "POST", "/v1/community/threads/{threadId}/read", SessionSecurity.REQUIRED,
+        acceptsAuthorAssertion = true,
+    ),
+
+    // A3: owner-scoped notification inbox and the read receipt for a viewed snapshot.
+    READ_NOTIFICATIONS(
+        "readNotifications", "GET", "/v1/community/notifications",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    MARK_OBSERVED_NOTIFICATIONS_READ(
+        "markObservedNotificationsRead", "POST", "/v1/community/notifications/read",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    SUBMIT_FEEDBACK(
+        "submitFeedback", "POST", "/v1/community/feedback", SessionSecurity.REQUIRED,
+        successStatus = 201, acceptsAuthorAssertion = true,
+    ),
+    DELETE_OWN_ACCOUNT(
+        "deleteOwnAccount", "POST", "/v1/community/auth/account/deletion", SessionSecurity.REQUIRED,
+        acceptsAuthorAssertion = true,
+    ),
+
+    // A3: actor-bound private case projections and reporting-inbox read receipt (B2).
+    LIST_OWN_REPORTS(
+        "listOwnReports", "GET", "/v1/community/reports",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    READ_OWN_REPORT(
+        "readOwnReport", "GET", "/v1/community/reports/{caseId}",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    LIST_OWN_REPORTING_DECISIONS(
+        "listOwnReportingDecisions", "GET", "/v1/community/decisions",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    READ_REPORTING_INBOX(
+        "readReportingInbox", "GET", "/v1/community/reporting-inbox",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    MARK_REPORTING_MESSAGE_READ(
+        "markReportingMessageRead", "POST", "/v1/community/reporting-inbox/{messageId}/read",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+
+    STREAM_NOTIFICATION_REFRESH(
+        "streamNotificationRefresh", "GET", "/v1/community/notifications/stream",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
     ;
+
+    public fun acceptsSuccessStatus(status: Int): Boolean = status == successStatus || status == additionalSuccessStatus
+
+    public val successStatuses: List<Int> get() = listOfNotNull(successStatus, additionalSuccessStatus)
+
+    /** This response is consumed incrementally, never through the JSON client. */
+    public val isEventStream: Boolean
+        get() = this == STREAM_NOTIFICATION_REFRESH
+
 
     public val isImageRead: Boolean
         get() = this == READ_PUBLISHING_MEDIA || this == READ_ELIGIBLE_OWNED_MEDIA || this == READ_PROFILE_MEDIA_RENDITION

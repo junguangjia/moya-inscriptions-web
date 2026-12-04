@@ -415,7 +415,7 @@ export const handleWorkPublishingRequest = async (
             actor,
             itemId,
             role,
-            command("requestIdentity", await body()),
+            command("resetComponent", await body()),
           ),
         );
         return;

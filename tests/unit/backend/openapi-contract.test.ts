@@ -170,6 +170,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "/v1/catalog/{catalogId}/comments/{commentId}/replies",
         "/v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks",
         "/v1/catalog-search",
+        "/v1/development/catalog-renditions/{renditionId}",
         "/v1/me",
         "/v1/community/access",
         "/v1/community/feedback",
@@ -418,6 +419,58 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "/v1/catalog/{catalogId}/comments/{commentId}/replies",
     ])
       expect(getOperation(operation)).not.toHaveProperty("security");
+  });
+
+  it("publishes Development rendition bytes and the closed-beta read errors", () => {
+    const rendition = getOperation(
+      "/v1/development/catalog-renditions/{renditionId}",
+    );
+    expect(rendition.operationId).toBe("readDevelopmentCatalogRendition");
+    expect(rendition.parameters).toMatchObject([
+      {
+        name: "renditionId",
+        required: true,
+        in: "path",
+        schema: { pattern: "^media-rendition-[0-9a-f]{32}$" },
+      },
+    ]);
+    const renditionResponses = asObject(rendition.responses);
+    expect(asObject(renditionResponses["200"]).content).toEqual({
+      "image/webp": { schema: { type: "string", format: "binary" } },
+      "image/jpeg": { schema: { type: "string", format: "binary" } },
+    });
+    expect(Object.keys(renditionResponses)).toEqual([
+      "200",
+      "401",
+      "403",
+      "404",
+      "500",
+      "503",
+    ]);
+    for (const path of [
+      "/v1/development/catalog-renditions/{renditionId}",
+      "/v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks",
+      "/v1/community/timeline",
+      "/v1/community/timeline/post-counts",
+      "/v1/community/timeline/{entryId}/posts",
+      "/v1/community/content/{type}/{id}/timeline-entry",
+      "/v1/community/editorial/articles",
+      "/v1/community/editorial/articles/{articleId}",
+      "/v1/community/editorial/collections",
+      "/v1/community/editorial/collections/{collectionId}",
+    ]) {
+      const operation = getOperation(path);
+      expect(operation.security).toEqual([{}, { session: [] }]);
+      for (const status of ["401", "403"]) {
+        expect(asObject(asObject(operation.responses)[status]).content).toEqual(
+          {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/ApiError" },
+            },
+          },
+        );
+      }
+    }
   });
 
   it("documents the comment operations, their session requirement and the pending outcome", () => {
@@ -739,6 +792,78 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     );
   });
 
+  it("documents restricted grants separately from token-free Web and identity responses", () => {
+    const reference = (name: string) => ({
+      "application/json": { schema: { $ref: `#/components/schemas/${name}` } },
+    });
+    for (const suffix of ["login", "verify"]) {
+      const operation = asObject(
+        asObject(paths[`/v1/community/auth/appeals/${suffix}`]).post,
+      );
+      const responses = asObject(operation.responses);
+      expect(asObject(responses["200"]).content).toEqual(
+        reference("AuthAppealSignedInResult"),
+      );
+      expect(asObject(responses["401"]).description).toContain(
+        "AUTH_SOURCE_UNTRUSTED",
+      );
+    }
+    const grant = schemas.AuthAppealSignedInResult;
+    expect(schemaProperty(grant, "outcome").const).toBe("appeal_signed_in");
+    expect(
+      schemaProperty(schemaProperty(grant, "session"), "token"),
+    ).toMatchObject({
+      pattern: "^[A-Za-z0-9_-]{43}$",
+      type: "string",
+    });
+    expect(
+      schemaProperty(schemas.CommunityAppealLoginResult, "session").properties,
+    ).not.toHaveProperty("token");
+    expect(
+      asObject(schemas.CommunityAppealSession).properties,
+    ).not.toHaveProperty("token");
+  });
+
+  it("keeps case-authorized operations separate from product admission", () => {
+    for (const path of [
+      "/v1/community/reports",
+      "/v1/community/reporting-inbox",
+      "/v1/community/reporting-inbox/{messageId}/read",
+      "/v1/community/reports/{caseId}/materials",
+      "/v1/community/feedback",
+    ]) {
+      for (const operation of Object.values(asObject(paths[path]))) {
+        const responses = asObject(asObject(operation).responses);
+        expect(asObject(responses["403"]).description).toContain(
+          "ACCESS_RESTRICTED",
+        );
+        expect(asObject(responses["500"]).description).toContain(
+          "INTERNAL_ERROR",
+        );
+      }
+    }
+    for (const path of [
+      "/v1/community/decisions",
+      "/v1/community/decisions/{decisionId}/appeals",
+      "/v1/community/reports/{caseId}",
+      "/v1/community/reports/{caseId}/statements",
+      "/v1/community/reports/{caseId}/evidence",
+      "/v1/community/reports/{caseId}/evidence/{evidenceId}",
+    ]) {
+      for (const operation of Object.values(asObject(paths[path]))) {
+        expect(asObject(operation).parameters).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              name: "x-author-account",
+              required: false,
+            }),
+          ]),
+        );
+        expect(asObject(operation).responses).not.toHaveProperty("403");
+      }
+    }
+  });
+
   it("documents self-service account deletion as a session command bound to the confirmed account", () => {
     // account-deletion-v1: no account identifier in the body; the Session,
     // the required x-author-account and a single-use proof bind it.
@@ -791,6 +916,118 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     });
     expect(JSON.stringify(schemas.AuthAccountDeletionResult)).not.toMatch(
       /token|session/iu,
+    );
+  });
+
+  it("documents native discussion targets, negotiated images and range delivery", () => {
+    const discussion = "/v1/community/discussion/{type}/{id}";
+    for (const [path, method] of [
+      [discussion, "get"],
+      [discussion, "post"],
+      [`${discussion}/replies/{rootId}`, "get"],
+      [`${discussion}/replies/{rootId}`, "post"],
+    ] as const) {
+      const operation = asObject(asObject(paths[path])[method]);
+      expect(operation.parameters).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: "type",
+            schema: { type: "string", enum: ["catalog", "work", "article"] },
+          }),
+          expect.objectContaining({
+            name: "x-yoyi-comment-images",
+            required: false,
+            schema: { type: "string", enum: ["1"] },
+          }),
+        ]),
+      );
+      expect(
+        asObject(asObject(operation.responses)["403"]).description,
+      ).toContain("ACCESS_RESTRICTED");
+    }
+    expect(
+      parameterMapFor("/v1/community/content/{type}/{id}/state").get("type"),
+    ).toHaveProperty("schema.enum", ["catalog", "work"]);
+    expect(
+      parameterMapFor(`${discussion}/locate/{commentId}`).get("type"),
+    ).toHaveProperty("schema.enum", ["catalog", "work", "article"]);
+    expect(
+      parameterMapFor("/v1/community/me/comments").has("x-yoyi-comment-images"),
+    ).toBe(true);
+
+    const images = asObject(
+      paths["/v1/community/discussion/images/{commentId}/{itemId}/{variant}"],
+    );
+    const get = asObject(asObject(images.get).responses);
+    const head = asObject(asObject(images.head).responses);
+    expect(get["206"]).toMatchObject({
+      headers: { "Content-Range": expect.any(Object) },
+      content: {
+        "image/webp": { schema: { type: "string", format: "binary" } },
+      },
+    });
+    expect(get["422"]).toBeDefined();
+    expect(head["206"]).toHaveProperty("headers.Content-Range");
+    for (const response of Object.values(head))
+      expect(response).not.toHaveProperty("content");
+  });
+
+  it("documents complete native messaging results and account-scoped requests", () => {
+    const operations = [
+      [
+        "/v1/community/messages/with/{authorId}",
+        "get",
+        "DirectConversationLookup",
+      ],
+      ["/v1/community/notifications/read", "post", "NotificationReadResult"],
+    ] as const;
+    for (const [path, method, schema] of operations) {
+      const operation = asObject(asObject(paths[path])[method]);
+      expect(asObject(operation.responses)["200"]).toMatchObject({
+        content: {
+          "application/json": {
+            schema: { $ref: `#/components/schemas/${schema}` },
+          },
+        },
+      });
+      expect(requiredProperties(schemas[schema])).toEqual([
+        method === "get" ? "conversation" : "read",
+      ]);
+    }
+    expect(schemaProperty(schemas.NotificationReadResult, "read").const).toBe(
+      true,
+    );
+    const notificationRead = asObject(
+      asObject(paths["/v1/community/notifications/read"]).post,
+    );
+    expect(asObject(notificationRead.responses)["404"]).toEqual({
+      description: "A query string was supplied. No response body.",
+    });
+    const conversations = getOperation("/v1/community/messages");
+    expect(asObject(conversations.responses)["400"]).toBeDefined();
+    for (const path of [
+      "/v1/community/messages",
+      "/v1/community/notifications/stream",
+      "/v1/community/mentions",
+    ]) {
+      const operation = getOperation(path);
+      expect(parameterMapFor(path).get("x-author-account")).toHaveProperty(
+        "required",
+        false,
+      );
+      expect(asObject(operation.responses)["403"]).toBeDefined();
+    }
+    expect(getOperation("/v1/community/threads").responses).toHaveProperty(
+      "401",
+    );
+    const markThread = asObject(
+      asObject(paths["/v1/community/threads/{threadId}/read"]).post,
+    );
+    expect(markThread).not.toHaveProperty("requestBody");
+    expect(markThread.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "x-author-account", required: false }),
+      ]),
     );
   });
 
@@ -1071,20 +1308,23 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     }
   });
 
-  it("exposes the bounded content fields only on CatalogDetail", () => {
+  it("exposes bounded card metadata on CatalogSummary and ContentCard while keeping long content fields on CatalogDetail", () => {
     const detailProperties = asObject(
       asObject(schemas.CatalogDetail).properties,
     );
     const summaryProperties = asObject(
       asObject(schemas.CatalogSummary).properties,
     );
-    const contentFields = [
-      "contributors",
-      "scriptStyle",
+    const contentCardProperties = asObject(
+      asObject(schemas.ContentCard).properties,
+    );
+    const cardSharedContentFields = ["contributors", "scriptStyle"];
+    const detailOnlyContentFields = [
       "transcription",
       "historicalContext",
       "scholarlyResearch",
     ];
+    const summaryOnlyFields = ["excerpt", "excerptSource"];
 
     expect(Object.keys(summaryProperties).sort()).toEqual(
       [
@@ -1095,12 +1335,16 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "summary",
         "periodLabel",
         "province",
+        ...cardSharedContentFields,
+        ...summaryOnlyFields,
         "representativeMedia",
       ].sort(),
     );
     expect(Object.keys(detailProperties).sort()).toEqual(
       [
-        ...Object.keys(summaryProperties),
+        ...Object.keys(summaryProperties).filter(
+          (name) => !summaryOnlyFields.includes(name),
+        ),
         "dynasty",
         "dateText",
         "prefecture",
@@ -1110,15 +1354,27 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "description",
         "sourceCitations",
         "media",
-        ...contentFields,
+        ...detailOnlyContentFields,
       ].sort(),
     );
 
-    for (const field of contentFields) {
+    for (const field of detailOnlyContentFields) {
       expect(detailProperties).toHaveProperty(field);
       expect(summaryProperties).not.toHaveProperty(field);
       expect(requiredProperties(schemas.CatalogDetail)).not.toContain(field);
     }
+    for (const field of cardSharedContentFields) {
+      expect(detailProperties).toHaveProperty(field);
+      expect(summaryProperties).toHaveProperty(field);
+      expect(contentCardProperties).toHaveProperty(field);
+      expect(requiredProperties(schemas.CatalogDetail)).not.toContain(field);
+    }
+    for (const field of summaryOnlyFields) {
+      expect(summaryProperties).toHaveProperty(field);
+      expect(detailProperties).not.toHaveProperty(field);
+      expect(contentCardProperties).toHaveProperty(field);
+    }
+    expect(contentCardProperties).toHaveProperty("periodLabel");
 
     expect(requiredProperties(schemas.CatalogSummary)).toEqual([
       "id",
@@ -1393,6 +1649,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(Object.keys(asObject(upload.responses)).sort()).toEqual([
       "200",
       "401",
+      "403",
       "404",
       "409",
       "413",
@@ -1579,6 +1836,32 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     });
     expect(asObject(schemas.PublishingMediaItem).properties).not.toHaveProperty(
       "processing",
+    );
+  });
+
+  it("documents guarded upload recovery and keeps the existing reset body valid", () => {
+    const path =
+      "/v1/community/publishing/items/{itemId}/components/{role}/reset";
+    const reset = asObject(asObject(paths[path]).post);
+    expect(reset.requestBody).toMatchObject({
+      required: true,
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/ResetMediaComponentCommand" },
+        },
+      },
+    });
+    expect(requiredProperties(schemas.ResetMediaComponentCommand)).toEqual([
+      "requestId",
+    ]);
+    expect(
+      schemaProperty(schemas.ResetMediaComponentCommand, "expectedAttempt"),
+    ).toMatchObject({ type: "string", pattern: expect.any(String) });
+    expect(asObject(asObject(reset.responses)["409"]).description).toContain(
+      "upload_attempt_changed",
+    );
+    expect(asObject(asObject(reset.responses)["403"]).description).toContain(
+      "ACCESS_RESTRICTED",
     );
   });
 

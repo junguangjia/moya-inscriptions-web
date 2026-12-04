@@ -32,6 +32,8 @@ import com.artvenn.app.data.LocalSignInSources
 import com.artvenn.app.data.LocalUserPageSources
 import com.artvenn.app.data.LocalWorkDetailSources
 import com.artvenn.app.detail.LocalDetailSources
+import com.artvenn.app.discussion.LocalDiscussionSources
+import com.artvenn.app.discussion.LocalThreadSources
 import com.artvenn.app.discover.LocalDiscoverSources
 import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.media.LocalImagePipeline
@@ -168,6 +170,8 @@ class MainActivity : ComponentActivity() {
                     LocalDiscoverSources provides graph.discoverSourcesHandle,
                     LocalPostReads provides graph.postReadsHandle,
                     LocalDetailSources provides graph.detailSourcesHandle,
+                    LocalDiscussionSources provides graph.discussionSourcesHandle,
+                    LocalThreadSources provides graph.threadSourcesHandle,
                     LocalWorkDetailSources provides graph.workDetailSourcesHandle,
                     LocalProfileSources provides graph.profileSourcesHandle,
                     LocalSearchSources provides graph.catalogSearchHandle,

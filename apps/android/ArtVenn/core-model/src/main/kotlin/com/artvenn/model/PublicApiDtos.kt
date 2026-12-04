@@ -271,6 +271,121 @@ public object PublicApiDtoCodec {
     public fun encodeBackgroundUpdate(request: BackgroundUpdate): String =
         nullWriter.encodeToString(BackgroundUpdate.serializer(), request)
 
+    public fun decodeCatalogCommentPage(body: String): CatalogCommentPage =
+        decode(body, CatalogCommentPage.serializer())
+
+    public fun decodeCatalogCommentReplyPage(body: String): CatalogCommentReplyPage =
+        decode(body, CatalogCommentReplyPage.serializer())
+
+    public fun decodeCatalogComment(body: String): CatalogComment =
+        decode(body, CatalogComment.serializer())
+
+    public fun decodeCatalogCommentReply(body: String): CatalogCommentReply =
+        decode(body, CatalogCommentReply.serializer())
+
+    public fun decodeDiscussionPage(body: String): DiscussionPage = decode(body, DiscussionPage.serializer())
+
+    public fun decodeDiscussionReplyPage(body: String): DiscussionReplyPage =
+        decode(body, DiscussionReplyPage.serializer())
+
+    public fun decodeDiscussionLocation(body: String): DiscussionLocation =
+        decode(body, DiscussionLocation.serializer())
+
+    public fun decodeDiscussionSubmitResult(body: String): DiscussionSubmitResult =
+        decode(body, DiscussionSubmitResult.serializer())
+
+    public fun decodeMentionLookupPage(body: String): MentionLookupPage = decode(body, MentionLookupPage.serializer())
+
+    public fun encodeDiscussionCreate(request: DiscussionCreateRequest): String =
+        writer.encodeToString(DiscussionCreateRequest.serializer(), request)
+
+    public fun encodeDiscussionReply(request: DiscussionReplyRequest): String =
+        writer.encodeToString(DiscussionReplyRequest.serializer(), request)
+
+    public fun encodeCommentLikeUpdate(request: CommentLikeUpdate): String =
+        writer.encodeToString(CommentLikeUpdate.serializer(), request)
+
+    public fun encodeDiscussionDelete(requestId: String): String =
+        writer.encodeToString(DiscussionDeleteRequest.serializer(), DiscussionDeleteRequest(requestId))
+
+    public fun decodeDiscussionDeleted(body: String) {
+        decode(body, DiscussionDeleted.serializer())
+    }
+
+    // A3: direct messages. Keep this inside PublicApiDtoCodec so the ordinary
+    // D24 projection and sanitized decoding apply to all private responses.
+    public fun decodeDirectConversationPage(body: String): DirectConversationPage =
+        decode(body, DirectConversationPage.serializer())
+
+    public fun decodeDirectConversationLookup(body: String): DirectConversationLookup =
+        decode(body, DirectConversationLookup.serializer())
+
+    public fun decodeDirectConversation(body: String): DirectConversation =
+        decode(body, DirectConversation.serializer())
+
+    public fun decodeDirectMessagePage(body: String): DirectMessagePage =
+        decode(body, DirectMessagePage.serializer())
+
+    public fun decodeDirectMessage(body: String): DirectMessage =
+        decode(body, DirectMessage.serializer())
+
+    public fun decodeDirectMessageUnread(body: String): DirectMessageUnread =
+        decode(body, DirectMessageUnread.serializer())
+
+    public fun encodeSendDirectMessage(request: SendDirectMessageCommand): String =
+        writer.encodeToString(SendDirectMessageCommand.serializer(), request)
+
+    public fun encodeDirectMessageRead(request: DirectMessageReadCommand): String =
+        writer.encodeToString(DirectMessageReadCommand.serializer(), request)
+
+    public fun encodeDirectConversationAction(request: DirectConversationActionCommand): String =
+        writer.encodeToString(DirectConversationActionCommand.serializer(), request)
+
+    public fun decodeThreadPage(body: String): ThreadPage = decode(body, ThreadPage.serializer())
+
+    public fun decodeThreadSummary(body: String): ThreadSummary = decode(body, ThreadSummary.serializer())
+
+    public fun decodeThreadReadResult(body: String): ThreadReadResult = decode(body, ThreadReadResult.serializer())
+
+    public fun encodeProposeThread(request: ProposeThreadCommand): String =
+        writer.encodeToString(ProposeThreadCommand.serializer(), request)
+
+    public fun decodeNotificationPage(body: String): NotificationPage = decode(body, NotificationPage.serializer())
+
+    public fun decodeNotificationReadResult(body: String): NotificationReadResult =
+        decode(body, NotificationReadResult.serializer())
+
+    public fun encodeNotificationRead(request: NotificationReadCommand): String {
+        val body = writer.encodeToString(NotificationReadCommand.serializer(), request)
+        require(body.encodeToByteArray().size <= 4_096)
+        return body
+    }
+
+
+    public fun encodeSubmitFeedback(request: SubmitFeedbackRequest): String =
+        writer.encodeToString(SubmitFeedbackRequest.serializer(), request)
+
+    public fun decodeFeedbackReceipt(body: String): FeedbackReceipt = decode(body, FeedbackReceipt.serializer())
+
+    public fun encodeAccountDeletion(request: AuthAccountDeletionRequest): String =
+        writer.encodeToString(AuthAccountDeletionRequest.serializer(), request)
+
+    public fun decodeAccountDeletion(body: String): AuthAccountDeletionResult =
+        decode(body, AuthAccountDeletionResult.serializer())
+
+    public fun decodeCommunityReport(body: String): CommunityReport = decode(body, CommunityReport.serializer())
+
+    public fun decodeCommunityReportPage(body: String): CommunityReportPage =
+        decode(body, CommunityReportPage.serializer())
+
+    public fun decodeCommunityReportingDecisionPage(body: String): CommunityReportingDecisionPage =
+        decode(body, CommunityReportingDecisionPage.serializer())
+
+    public fun decodeCommunityReportingInbox(body: String): CommunityReportingInbox =
+        decode(body, CommunityReportingInbox.serializer())
+
+    public fun decodeReportingReadResult(body: String): ReportingReadResult = decode(body, ReportingReadResult.serializer())
+
     /** Decode any modeled type, for snapshots written by this client. */
     public fun <T> decodeWith(body: String, type: DeserializationStrategy<T>): T = decode(body, type)
 
@@ -289,6 +404,19 @@ public object PublicApiDtoCodec {
             // and credentials. DTO validation messages never name a value; they are dropped as well.
             throw InvalidPublicApiPayload()
         }
+    }
+}
+
+private val PUBLISHED_OFFSET_DATE_TIME = Regex(
+    """^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]+)?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$""",
+)
+
+internal fun requirePublishedOffsetDateTime(value: String) {
+    require(PUBLISHED_OFFSET_DATE_TIME.matches(value))
+    try {
+        java.time.LocalDate.parse(value.substring(0, 10))
+    } catch (_: java.time.format.DateTimeParseException) {
+        throw IllegalArgumentException("Malformed published date-time")
     }
 }
 

@@ -7,10 +7,18 @@ import {
   parseRuntimeConfig,
   startBackendProcess,
 } from "@moya/backend-runtime";
+import {
+  apiErrorSchema,
+  developmentSessionSchema,
+} from "@moya/contracts/schemas";
 import { UnconfiguredStorageUrlResolver } from "@moya/image";
+import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { InMemoryCommunityIdentityPort } from "./community-identity-fixture.js";
+import {
+  fixtureUsers,
+  InMemoryCommunityIdentityPort,
+} from "./community-identity-fixture.js";
 
 import type {
   CatalogBlockReadTarget,
@@ -19,6 +27,7 @@ import type {
   PublishingMediaStorePort,
 } from "@moya/api";
 import type {
+  BackendApplicationOptions,
   BackendProcessHandle,
   NodeEnvironment,
 } from "@moya/backend-runtime";
@@ -48,14 +57,17 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const opened = (size = bytes.length): PublishingMediaReadResult => ({
+const opened = (
+  size = bytes.length,
+  content = bytes,
+): PublishingMediaReadResult => ({
   status: "ok",
   byteSize: size,
   start: 0,
   end: size - 1,
   contentLength: size,
   body: (async function* () {
-    yield bytes;
+    yield content;
   })(),
   close: vi.fn(async () => undefined),
 });
@@ -83,6 +95,7 @@ const delivery = (
 const start = async (
   nodeEnv: NodeEnvironment,
   renditions?: ReturnType<typeof delivery>,
+  productAccess?: BackendApplicationOptions["productAccess"],
 ) => {
   const handle = await startBackendProcess({
     listen: { host: "127.0.0.1", port: 0 },
@@ -91,6 +104,7 @@ const start = async (
       catalogQueryPort: createDevelopmentCatalogFixtureQueryPort(),
       storageUrlResolver: new UnconfiguredStorageUrlResolver(),
       communityIdentityPort: new InMemoryCommunityIdentityPort(),
+      ...(productAccess === undefined ? {} : { productAccess }),
       ...(renditions === undefined
         ? {}
         : {
@@ -135,32 +149,48 @@ const path = `/v1/development/catalog-renditions/${renditionId}`;
 
 describe("Development Catalog rendition route", () => {
   it("streams a Catalog block as image/jpeg only for a catalog_block target (catalog-deep-zoom-v1)", async () => {
+    const jpeg = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: "black" },
+    })
+      .jpeg()
+      .toBuffer();
     const block: CatalogBlockReadTarget = {
       kind: "catalog_block",
       storageKey,
       contentType: "image/jpeg",
-      byteSize: bytes.length,
+      byteSize: jpeg.length,
       sha256: "e".repeat(64),
     };
-    const renditions = delivery({ target: block });
+    const renditions = delivery({
+      target: block,
+      read: opened(jpeg.length, jpeg),
+    });
     const port = await start("development", renditions);
     const response = await raw(port, path);
     expect(response.status).toBe(200);
     expect(response.headers["content-type"]).toBe("image/jpeg");
     expect(response.headers["cache-control"]).toBe("private, no-store");
-    expect(response.body.equals(bytes)).toBe(true);
+    expect(response.body.equals(jpeg)).toBe(true);
   });
 
   it("streams the committed blob with its recorded type and length, private and never cached", async () => {
-    const renditions = delivery();
+    const webp = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: "black" },
+    })
+      .webp()
+      .toBuffer();
+    const renditions = delivery({
+      target: { ...target, byteSize: webp.length },
+      read: opened(webp.length, webp),
+    });
     const port = await start("development", renditions);
     const response = await raw(port, path);
     expect(response.status).toBe(200);
     expect(response.headers["content-type"]).toBe("image/webp");
-    expect(response.headers["content-length"]).toBe(String(bytes.length));
+    expect(response.headers["content-length"]).toBe(String(webp.length));
     expect(response.headers["cache-control"]).toBe("private, no-store");
     expect(response.headers["x-content-type-options"]).toBe("nosniff");
-    expect(response.body.equals(bytes)).toBe(true);
+    expect(response.body.equals(webp)).toBe(true);
     expect(renditions.resolve).toHaveBeenCalledWith(renditionId);
     expect(renditions.openRead).toHaveBeenCalledWith(storageKey);
   });
@@ -186,6 +216,47 @@ describe("Development Catalog rendition route", () => {
     const response = await fetch(named);
     expect(response.status).toBe(200);
     expect(Buffer.from(await response.arrayBuffer()).equals(bytes)).toBe(true);
+  });
+
+  it("checks closed-beta admission before resolving returned URLs", async () => {
+    const renditions = delivery();
+    const port = await start("development", renditions, {
+      mode: "closed_beta",
+      admits: async (id) => id === fixtureUsers.active.id,
+    });
+    const base = `http://127.0.0.1:${port}`;
+    const sessionHeaders = async (handle: string) => {
+      const response = await fetch(`${base}/v1/development/sign-in`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ handle }),
+      });
+      expect(response.status).toBe(201);
+      const { token } = developmentSessionSchema.parse(await response.json());
+      return { authorization: `Bearer ${token}` };
+    };
+
+    const anonymous = await fetch(`${base}${path}`);
+    expect(anonymous.status).toBe(401);
+    expect(apiErrorSchema.parse(await anonymous.json()).error.code).toBe(
+      "UNAUTHENTICATED",
+    );
+    const restricted = await fetch(`${base}${path}`, {
+      headers: await sessionHeaders(fixtureUsers.second.handle),
+    });
+    expect(restricted.status).toBe(403);
+    expect(apiErrorSchema.parse(await restricted.json()).error.code).toBe(
+      "ACCESS_RESTRICTED",
+    );
+    expect(renditions.resolve).not.toHaveBeenCalled();
+    expect(renditions.openRead).not.toHaveBeenCalled();
+
+    const admitted = await fetch(`${base}${path}`, {
+      headers: await sessionHeaders(fixtureUsers.active.handle),
+    });
+    expect(admitted.status).toBe(200);
+    expect(Buffer.from(await admitted.arrayBuffer()).equals(bytes)).toBe(true);
+    expect(renditions.resolve).toHaveBeenCalledExactlyOnceWith(renditionId);
   });
 
   it.each([
@@ -270,8 +341,10 @@ describe("Development Catalog rendition route", () => {
     const response = await raw(port, path);
     expect(response.status).toBe(404);
     expect(response.headers["cache-control"]).toBe("private, no-store");
-    expect(JSON.parse(response.body.toString("utf8"))).toEqual({
-      error: { status: 404, message: "Not Found" },
-    });
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    const decoded = apiErrorSchema.parse(
+      JSON.parse(response.body.toString("utf8")),
+    );
+    expect(decoded.error.code).toBe("ITEM_NOT_FOUND");
   });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,9 +31,16 @@ import panelStyles from "./direct-message-panel.module.css";
 const me = `user-${"1".repeat(32)}`;
 const other = `user-${"2".repeat(32)}`;
 const conversationId = `dm-${"c".repeat(32)}`;
+const avatarId = `user-media-${"a".repeat(32)}`;
+const avatarPath = `/api/community/media/${avatarId}`;
+const profilePath = `/api/community/authors/${other}`;
 const conversation = (over: Record<string, unknown> = {}) => ({
   id: conversationId,
-  participant: { id: other, displayName: "书法学徒", available: true },
+  participant: {
+    id: other,
+    displayName: "书法学徒",
+    available: participantAvailable,
+  },
   state: "requested",
   canSend: false,
   sendRefusal: "request_pending",
@@ -61,12 +68,34 @@ const message = (sequence: number, senderId: string, text: string) => ({
   createdAt: "2026-09-22T00:00:01.000Z",
 });
 let state: "requested" | "active" = "requested";
+let profileHasPhoto = false;
+let participantAvailable = true;
 /** When true every request fails as a browser without a network does. */
 let offline = false;
 /** When set, the server refuses a send with this 422 reason. */
 let refuseSendWith: string | null = null;
 const delayed = new Map<string, Promise<Response>>();
 const respond = (url: string, method: string, body: unknown) => {
+  if (url.endsWith(profilePath))
+    return {
+      id: other,
+      handle: "apprentice",
+      displayName: "书法学徒",
+      bio: "",
+      avatar: profileHasPhoto
+        ? { id: avatarId, src: avatarPath, width: 128, height: 128 }
+        : null,
+      isOwner: false,
+      following: false,
+      privacy: {
+        following: "public",
+        followers: "public",
+        favorites: "public",
+        likes: "public",
+      },
+      totals: { works: 0, following: 0, followers: 0, favorites: 0, likes: 0 },
+      nextAvatarChangeAt: null,
+    };
   if (url.endsWith("/api/community/messages/unread"))
     return { unreadConversations: 0 };
   if (url.includes("/api/community/messages?"))
@@ -144,6 +173,8 @@ let root: Root;
 beforeEach(() => {
   calls.length = 0;
   state = "requested";
+  profileHasPhoto = false;
+  participantAvailable = true;
   offline = false;
   refuseSendWith = null;
   delayed.clear();
@@ -373,6 +404,64 @@ const openFirstConversation = async () => {
 };
 
 describe("DirectMessagePanel rows, notices and header (C3 repair)", () => {
+  it.each([false, true])(
+    "shows the list and chat header avatars (desktop: %s) with one profile read",
+    async (desktop) => {
+      author.viewer = { id: me };
+      authorClient.setAccount(me);
+      profileHasPhoto = true;
+      const onOpenProfile = vi.fn();
+      const Host = () => {
+        const [title, setTitle] = useState<DirectMessageTitle | null>(null);
+        return (
+          <>
+            <div data-host-title="">{title?.content}</div>
+            <DirectMessagePanel
+              desktop={desktop}
+              onOpenProfile={onOpenProfile}
+              onTitleChange={setTitle}
+            />
+          </>
+        );
+      };
+      await act(async () => root.render(<Host />));
+      await flush();
+      expect(
+        node.querySelector(`[data-dm-row] img[src="${avatarPath}"]`),
+      ).not.toBeNull();
+
+      await openFirstConversation();
+      const titleSelector = desktop ? "[data-dm-view]" : "[data-host-title]";
+      const avatar = node.querySelector(
+        `${titleSelector} img[src="${avatarPath}"]`,
+      );
+      expect(avatar).not.toBeNull();
+      const opener = avatar!.closest("button")!;
+      await act(async () => opener.click());
+      expect(onOpenProfile).toHaveBeenCalledWith(other, opener);
+      expect(calls.filter(({ url }) => url.endsWith(profilePath))).toHaveLength(
+        1,
+      );
+    },
+  );
+
+  it("keeps an unavailable conversation participant's initial without reading their profile", async () => {
+    author.viewer = { id: me };
+    authorClient.setAccount(me);
+    participantAvailable = false;
+    await act(async () =>
+      root.render(<DirectMessagePanel onOpenProfile={vi.fn()} />),
+    );
+    await flush();
+
+    await openFirstConversation();
+    const avatar = node.querySelector(
+      '[data-dm-view] button[aria-label="查看书法学徒的主页"]',
+    );
+    expect(avatar?.textContent).toBe("书");
+    expect(avatar?.querySelector("img")).toBeNull();
+    expect(calls.some(({ url }) => url.endsWith(profilePath))).toBe(false);
+  });
   it("keeps a row's actions covered and disabled until ArrowLeft reveals them; Escape or the row closes them", async () => {
     author.viewer = { id: me };
     authorClient.setAccount(me);
@@ -914,6 +1003,41 @@ describe("DirectMessagePanel rows, notices and header (C3 repair)", () => {
       node.querySelector('textarea[aria-label="私信内容"]'),
     ).not.toBeNull();
     expect(node.querySelector("[data-dm-error]")).toBeNull();
+  });
+
+  it("marks messages read only after the suspended conversation and account are active", async () => {
+    author.viewer = { id: me };
+    authorClient.setAccount(me);
+    state = "active";
+    const historyPath = `/api/community/messages/${conversationId}?`;
+    let endRead!: (response: Response) => void;
+    delayed.set(historyPath, new Promise((resolve) => (endRead = resolve)));
+    const render = async (active: boolean) => {
+      await act(async () =>
+        root.render(
+          <DirectMessagePanel active={active} onOpenProfile={vi.fn()} />,
+        ),
+      );
+      await flush();
+    };
+    const receipts = () => calls.filter(({ url }) => url.endsWith("/read"));
+
+    await render(true);
+    await openFirstConversation();
+    await render(false);
+    endRead(new Response(JSON.stringify(respond(historyPath, "GET", null))));
+    await flush();
+    expect(receipts()).toHaveLength(0);
+
+    author.sessionError = true;
+    authorClient.setAccount(null);
+    await render(true);
+    expect(receipts()).toHaveLength(0);
+
+    author.sessionError = false;
+    authorClient.setAccount(me);
+    await render(true);
+    expect(receipts()).toHaveLength(1);
   });
 
   it.each(["checking", "sessionError"] as const)(
