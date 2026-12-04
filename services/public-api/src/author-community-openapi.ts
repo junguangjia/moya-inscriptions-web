@@ -1142,9 +1142,10 @@ authorCommunityPaths["/v1/community/messages/{conversationId}/read"] = {
 };
 
 const publishingDescription =
-  "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.";
+  "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.";
 const publishingFailures = {
   "401": failure("A valid session is required"),
+  "403": closedBetaRestricted,
   "404": failure(
     "Unavailable, private, deleted or not owned subject; includes a late write to a deleted draft",
   ),
@@ -1169,6 +1170,7 @@ interface PublishingOperationOptions {
   readonly created?: boolean;
   /** Replaces the generic CONFLICT description. */
   readonly conflict?: string;
+  readonly details?: string;
 }
 const publishingOperation = (
   name: string,
@@ -1180,7 +1182,10 @@ const publishingOperation = (
   const base = operation(name, path, output, input, true, options.list);
   return {
     ...base,
-    description: publishingDescription,
+    description:
+      options.details === undefined
+        ? publishingDescription
+        : `${publishingDescription} ${options.details}`,
     parameters: base.parameters.map((parameter) =>
       parameter?.name === "x-author-account" ? accountAssertion : parameter,
     ),
@@ -1350,7 +1355,11 @@ const publishingRoutes: readonly [
     "registerMediaItem",
     "PublishingMediaItem",
     "RegisterMediaItemCommand",
-    { created: true },
+    {
+      created: true,
+      details:
+        "For Standard stills use standard-image-v1. Reuse the original requestId and declaration after an unknown registration response. A successful replay returns the original item and component identities.",
+    },
   ],
   [
     "/v1/community/publishing/items/{itemId}",
@@ -1358,6 +1367,10 @@ const publishingRoutes: readonly [
     "readMediaItem",
     "PublishingMediaItem",
     null,
+    {
+      details:
+        "Read the current component state before deciding to retransmit after an unknown upload or reset answer. A received or verified component already has its bytes. An unavailable read leaves recovery unresolved.",
+    },
   ],
   [
     "/v1/community/publishing/items/{itemId}/progress",
@@ -1365,6 +1378,10 @@ const publishingRoutes: readonly [
     "readMediaItemProgress",
     "PublishingMediaItemProgress",
     null,
+    {
+      details:
+        "While processing is active, use the existing 1, 2, 3 and 5 second polling delays with a 5 second cap. Failed reads back off at 5, 8, 13, 20 and 30 seconds with a 30 second cap. Continue while preview or high-resolution processing is pending, including after a Standard preview is ready. Stop on cancellation, pause, or once neither lane needs polling.",
+    },
   ],
   [
     "/v1/community/publishing/items/{itemId}/processing/retry",
@@ -1372,6 +1389,10 @@ const publishingRoutes: readonly [
     "retryMediaItemProcessing",
     "PublishingMediaItemProgress",
     "RequestIdentity",
+    {
+      details:
+        "Retries eligible high-resolution processing of verified media and retains the existing previews. The client supplies no bytes.",
+    },
   ],
   [
     "/v1/community/publishing/items/{itemId}/cancel",
@@ -1385,7 +1406,13 @@ const publishingRoutes: readonly [
     "post",
     "resetMediaComponent",
     "PublishingMediaItem",
-    "RequestIdentity",
+    "ResetMediaComponentCommand",
+    {
+      conflict:
+        "CONFLICT with upload_attempt_changed when guarded recovery finds committed bytes, a different active attempt or a component that is no longer eligible. A reused request identity with different content or an unsafe explicit reset also conflicts.",
+      details:
+        "For interrupted transfers send expectedAttempt from the saved x-upload-attempt. The Backend resets that receiving attempt atomically. An already awaiting component is returned as is. Exact retries return the original item snapshot without stopping a newer transfer. After an unknown reset result, read current state before starting a fresh transfer. Omitting expectedAttempt retains the existing explicit reset behavior.",
+    },
   ],
   [
     "/v1/community/publishing/submissions",
@@ -1393,6 +1420,10 @@ const publishingRoutes: readonly [
     "submitWork",
     "WorkSubmissionResult",
     "WorkSubmissionCommand",
+    {
+      details:
+        "Persist one requestId and the immutable submission data. If the response is lost, query readWorkSubmissionReceipt before retrying. An exact retry uses the original requestId and submission data so it cannot create a second work.",
+    },
   ],
   [
     "/v1/community/publishing/submissions/{requestId}",
@@ -1400,17 +1431,25 @@ const publishingRoutes: readonly [
     "readWorkSubmissionReceipt",
     "WorkSubmissionReceipt",
     null,
+    {
+      details:
+        "Returns the committed confirmation for this account and requestId. A 404 means no receipt is currently available to that account. Retry an unconfirmed submission only with the same request identity and immutable payload.",
+    },
   ],
 ];
 // Permanently deleting an own work is a publishing command: the account
 // assertion is required like on every other publishing command.
 const deleteOperation = authorCommunityPaths["/v1/community/works/{workId}"]!
-  .delete as { readonly parameters: readonly { readonly name?: string }[] };
+  .delete as {
+  readonly parameters: readonly { readonly name?: string }[];
+  readonly responses: object;
+};
 authorCommunityPaths["/v1/community/works/{workId}"]!.delete = {
   ...deleteOperation,
   parameters: deleteOperation.parameters.map((parameter) =>
     parameter.name === "x-author-account" ? accountAssertion : parameter,
   ),
+  responses: { ...deleteOperation.responses, "403": closedBetaRestricted },
 };
 for (const [path, method, name, output, input, options] of publishingRoutes) {
   authorCommunityPaths[path] ??= {};
@@ -1431,7 +1470,7 @@ authorCommunityPaths["/v1/community/publishing/uploads/{componentId}"] = {
       null,
     ),
     description:
-      "Work publishing, Development only. One registered media component as a raw byte stream behind an attempt fence: content-length is required and must equal the declared component bytes, and the server checksum is authoritative. No automatic retry: a new attempt follows an explicit component reset. A cancelled or superseded attempt answers CONFLICT and stores nothing. A refusal (including an invalid session or account assertion) may be answered while bytes are still arriving: the answer does not announce a connection close; the server reads on and discards bytes until the body ends or a few seconds passed, and only then closes the connection, so a client that keeps sending longer sees the connection close after the answer. A transfer that delivers no bytes for two minutes is closed without an answer. Private, no-store.",
+      "Direct native use is available in Development before S1. Send one registered media component as a raw stream. Content-Length must equal the declared component size and the server checksum is authoritative. A cancelled or superseded attempt answers CONFLICT without storing bytes. After a lost answer to a fully sent transfer, read the item state for at most 30 seconds before considering one recovery attempt. Send a new attempt UUID with the complete body only when a successful read confirms missing bytes. Reset a still-receiving prior attempt with its persisted UUID first. A refusal may arrive during the upload. The server discards bytes for a bounded interval before closing the connection. A transfer with no bytes for two minutes closes without an answer. Private, no-store.",
     parameters: [
       {
         name: "componentId",
@@ -1445,7 +1484,7 @@ authorCommunityPaths["/v1/community/publishing/uploads/{componentId}"] = {
         in: "header",
         required: true,
         description:
-          "UUID of this transfer attempt; a later attempt supersedes it.",
+          "UUID of this transfer attempt. Persist it for guarded reset and use a fresh UUID for a new transfer.",
         schema: { type: "string", format: "uuid" },
       },
       {

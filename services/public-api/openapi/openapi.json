@@ -33861,6 +33861,24 @@
         "required": ["requestId"],
         "type": "object"
       },
+      "ResetMediaComponentCommand": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expectedAttempt": {
+            "description": "The persisted x-upload-attempt value for the interrupted transfer. Use the same value and requestId for an exact retry.",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          }
+        },
+        "required": ["requestId"],
+        "type": "object"
+      },
       "ResolvePublishingConflictCommand": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -47812,7 +47830,7 @@
     },
     "/v1/community/publishing/drafts": {
       "get": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "listPublishingDrafts",
         "parameters": [
           {
@@ -47856,6 +47874,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -47905,7 +47933,7 @@
         ]
       },
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "createPublishingDraft",
         "parameters": [
           {
@@ -47949,6 +47977,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -48000,7 +48038,7 @@
     },
     "/v1/community/publishing/drafts/{draftId}": {
       "delete": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "deletePublishingDraft",
         "parameters": [
           {
@@ -48054,6 +48092,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -48102,7 +48150,7 @@
         ]
       },
       "get": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "readPublishingDraft",
         "parameters": [
           {
@@ -48135,6 +48183,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -48186,7 +48244,7 @@
     },
     "/v1/community/publishing/drafts/{draftId}/history": {
       "get": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "readPublishingDraftHistory",
         "parameters": [
           {
@@ -48240,6 +48298,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -48290,7 +48358,7 @@
     },
     "/v1/community/publishing/drafts/{draftId}/readiness": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "checkPublishingDraftReadiness",
         "parameters": [
           {
@@ -48344,6 +48412,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -48394,7 +48472,7 @@
     },
     "/v1/community/publishing/drafts/{draftId}/resolve": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "resolvePublishingConflict",
         "parameters": [
           {
@@ -48448,6 +48526,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -48498,7 +48586,7 @@
     },
     "/v1/community/publishing/drafts/{draftId}/restore": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "restorePublishingSnapshot",
         "parameters": [
           {
@@ -48552,6 +48640,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -48602,7 +48700,7 @@
     },
     "/v1/community/publishing/drafts/{draftId}/save": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "savePublishingDraft",
         "parameters": [
           {
@@ -48656,6 +48754,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -48706,7 +48814,7 @@
     },
     "/v1/community/publishing/drafts/{draftId}/snapshot": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "savePublishingDraftNow",
         "parameters": [
           {
@@ -48760,6 +48868,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -48810,7 +48928,7 @@
     },
     "/v1/community/publishing/items": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. For Standard stills use standard-image-v1. Reuse the original requestId and declaration after an unknown registration response. A successful replay returns the original item and component identities.",
         "operationId": "registerMediaItem",
         "parameters": [
           {
@@ -48854,6 +48972,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -48905,7 +49033,7 @@
     },
     "/v1/community/publishing/items/{itemId}": {
       "get": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. Read the current component state before deciding to retransmit after an unknown upload or reset answer. A received or verified component already has its bytes. An unavailable read leaves recovery unresolved.",
         "operationId": "readMediaItem",
         "parameters": [
           {
@@ -48938,6 +49066,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -48989,7 +49127,7 @@
     },
     "/v1/community/publishing/items/{itemId}/cancel": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "cancelMediaItem",
         "parameters": [
           {
@@ -49043,6 +49181,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -49093,7 +49241,7 @@
     },
     "/v1/community/publishing/items/{itemId}/components/{role}/reset": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. For interrupted transfers send expectedAttempt from the saved x-upload-attempt. The Backend resets that receiving attempt atomically. An already awaiting component is returned as is. Exact retries return the original item snapshot without stopping a newer transfer. After an unknown reset result, read current state before starting a fresh transfer. Omitting expectedAttempt retains the existing explicit reset behavior.",
         "operationId": "resetMediaComponent",
         "parameters": [
           {
@@ -49129,7 +49277,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RequestIdentity"
+                "$ref": "#/components/schemas/ResetMediaComponentCommand"
               }
             }
           },
@@ -49156,6 +49304,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -49174,7 +49332,7 @@
                 }
               }
             },
-            "description": "Stale state (for example a draft already submitted or an ended session), or a request identity reused with different content"
+            "description": "CONFLICT with upload_attempt_changed when guarded recovery finds committed bytes, a different active attempt or a component that is no longer eligible. A reused request identity with different content or an unsafe explicit reset also conflicts."
           },
           "422": {
             "content": {
@@ -49206,7 +49364,7 @@
     },
     "/v1/community/publishing/items/{itemId}/processing/retry": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. Retries eligible high-resolution processing of verified media and retains the existing previews. The client supplies no bytes.",
         "operationId": "retryMediaItemProcessing",
         "parameters": [
           {
@@ -49260,6 +49418,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -49310,7 +49478,7 @@
     },
     "/v1/community/publishing/items/{itemId}/progress": {
       "get": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. While processing is active, use the existing 1, 2, 3 and 5 second polling delays with a 5 second cap. Failed reads back off at 5, 8, 13, 20 and 30 seconds with a 30 second cap. Continue while preview or high-resolution processing is pending, including after a Standard preview is ready. Stop on cancellation, pause, or once neither lane needs polling.",
         "operationId": "readMediaItemProgress",
         "parameters": [
           {
@@ -49343,6 +49511,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -49394,7 +49572,7 @@
     },
     "/v1/community/publishing/limits": {
       "get": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "readPublishingLimits",
         "parameters": [],
         "responses": {
@@ -49417,6 +49595,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -49607,7 +49795,7 @@
     },
     "/v1/community/publishing/sessions": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "createPublishingSession",
         "parameters": [
           {
@@ -49651,6 +49839,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -49702,7 +49900,7 @@
     },
     "/v1/community/publishing/sessions/{sessionId}/discard": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "discardPublishingSession",
         "parameters": [
           {
@@ -49756,6 +49954,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -49806,7 +50014,7 @@
     },
     "/v1/community/publishing/sessions/{sessionId}/heartbeat": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "renewPublishingSession",
         "parameters": [
           {
@@ -49860,6 +50068,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -49910,7 +50128,7 @@
     },
     "/v1/community/publishing/sessions/{sessionId}/readiness": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "checkPublishingSessionReadiness",
         "parameters": [
           {
@@ -49964,6 +50182,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -50014,7 +50242,7 @@
     },
     "/v1/community/publishing/submissions": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. Persist one requestId and the immutable submission data. If the response is lost, query readWorkSubmissionReceipt before retrying. An exact retry uses the original requestId and submission data so it cannot create a second work.",
         "operationId": "submitWork",
         "parameters": [
           {
@@ -50058,6 +50286,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -50109,7 +50347,7 @@
     },
     "/v1/community/publishing/submissions/{requestId}": {
       "get": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. Returns the committed confirmation for this account and requestId. A 404 means no receipt is currently available to that account. Retry an unconfirmed submission only with the same request identity and immutable payload.",
         "operationId": "readWorkSubmissionReceipt",
         "parameters": [
           {
@@ -50142,6 +50380,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -50193,7 +50441,7 @@
     },
     "/v1/community/publishing/uploads/{componentId}": {
       "post": {
-        "description": "Work publishing, Development only. One registered media component as a raw byte stream behind an attempt fence: content-length is required and must equal the declared component bytes, and the server checksum is authoritative. No automatic retry: a new attempt follows an explicit component reset. A cancelled or superseded attempt answers CONFLICT and stores nothing. A refusal (including an invalid session or account assertion) may be answered while bytes are still arriving: the answer does not announce a connection close; the server reads on and discards bytes until the body ends or a few seconds passed, and only then closes the connection, so a client that keeps sending longer sees the connection close after the answer. A transfer that delivers no bytes for two minutes is closed without an answer. Private, no-store.",
+        "description": "Direct native use is available in Development before S1. Send one registered media component as a raw stream. Content-Length must equal the declared component size and the server checksum is authoritative. A cancelled or superseded attempt answers CONFLICT without storing bytes. After a lost answer to a fully sent transfer, read the item state for at most 30 seconds before considering one recovery attempt. Send a new attempt UUID with the complete body only when a successful read confirms missing bytes. Reset a still-receiving prior attempt with its persisted UUID first. A refusal may arrive during the upload. The server discards bytes for a bounded interval before closing the connection. A transfer with no bytes for two minutes closes without an answer. Private, no-store.",
         "operationId": "uploadMediaComponent",
         "parameters": [
           {
@@ -50216,7 +50464,7 @@
             }
           },
           {
-            "description": "UUID of this transfer attempt; a later attempt supersedes it.",
+            "description": "UUID of this transfer attempt. Persist it for guarded reset and use a fresh UUID for a new transfer.",
             "in": "header",
             "name": "x-upload-attempt",
             "required": true,
@@ -50267,6 +50515,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -50328,7 +50586,7 @@
     },
     "/v1/community/publishing/works/{workId}/draft": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "openWorkEditDraft",
         "parameters": [
           {
@@ -50382,6 +50640,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -50432,7 +50700,7 @@
     },
     "/v1/community/publishing/works/{workId}/editable": {
       "get": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "readEditableWork",
         "parameters": [
           {
@@ -50465,6 +50733,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -50516,7 +50794,7 @@
     },
     "/v1/community/publishing/works/{workId}/timeline-entry": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "setWorkTimelineEntry",
         "parameters": [
           {
@@ -50570,6 +50848,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -50620,7 +50908,7 @@
     },
     "/v1/community/publishing/works/{workId}/visibility": {
       "post": {
-        "description": "Work publishing, Development only; absent in Production. Requires the session credential; responses are private, no-store with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query; list reads accept only page and pageSize, and other reads accept no query. A rule rejection answers INVALID_INPUT whose message is the rule code; a stale state answers CONFLICT; a conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. A readiness check names the holder's current content: the Backend starts any missing edit derivative at once and answers which item keys still wait or failed, plus the thumb edit key of ready edited items; it has no other effect and is not receipted.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt.",
         "operationId": "setWorkVisibility",
         "parameters": [
           {
@@ -50673,6 +50961,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -52819,6 +53117,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {

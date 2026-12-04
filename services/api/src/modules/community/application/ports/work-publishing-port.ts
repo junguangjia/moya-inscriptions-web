@@ -21,6 +21,7 @@ import type {
   PublishingSnapshotPage,
   PublishingUploadResult,
   RegisterMediaItemCommand,
+  ResetMediaComponentCommand,
   ResolvePublishingConflictCommand,
   RestorePublishingSnapshotCommand,
   SavePublishingDraftCommand,
@@ -698,13 +699,15 @@ export interface PublishingMediaOperations {
    * (`purge_blob` enqueued); a failed item returns to
    * `awaiting_upload` and its reservation is taken again (`capacity_exceeded`
    * when that no longer fits). Components of processing or ready items throw
-   * `CommunityConflictError`.
+   * `CommunityConflictError`. With an expected attempt, only that receiving
+   * transfer may be reset. An already awaiting component is safe to leave as
+   * is. Receipt replay returns the original item without stopping transfers.
    */
   resetComponent(
     actorId: string,
     itemId: string,
     role: MediaComponentRole,
-    command: PublishingCommandIdentity,
+    command: ResetMediaComponentCommand,
     now: Date,
   ): Promise<PublishingItemChange>;
   /**

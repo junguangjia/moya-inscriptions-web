@@ -31,6 +31,7 @@ import type {
   PublishingSnapshotPage,
   PublishingUploadResult,
   RegisterMediaItemCommand,
+  ResetMediaComponentCommand,
   ResolvePublishingConflictCommand,
   RestorePublishingSnapshotCommand,
   SavePublishingDraftCommand,
@@ -608,7 +609,7 @@ export class WorkPublishingService {
     actorId: string,
     itemId: string,
     role: MediaComponentRole,
-    command: PublishingCommandIdentity,
+    command: ResetMediaComponentCommand,
   ): Promise<PublishingMediaItem> {
     this.mediaStore();
     const before = this.transfers.mark();

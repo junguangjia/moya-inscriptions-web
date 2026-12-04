@@ -1307,6 +1307,47 @@ describe("work publishing author HTTP surface", () => {
     },
   );
 
+  it("bounds guarded resets and reports a stale attempt as an API conflict", async () => {
+    const fake = uploadPort(32 * KiB, {
+      resetComponent: () => {
+        throw new CommunityConflictError("upload_attempt_changed");
+      },
+    });
+    const { base, signIn } = await start({
+      port: fake.port,
+      store: new MemoryMediaStore(),
+    });
+    const token = await signIn();
+    const path = `${base}/v1/community/publishing/items/${itemId}/components/still/reset`;
+    const requestId = randomUUID();
+    await expectApiError(
+      await fetch(path, json(token, { requestId, expectedAttempt: "invalid" })),
+      422,
+      "INVALID_INPUT",
+    );
+    const expectedAttempt = randomUUID();
+    await expectApiError(
+      await fetch(
+        path,
+        json(token, { requestId, expectedAttempt }, "POST", other),
+      ),
+      401,
+      "UNAUTHENTICATED",
+    );
+    expect(fake.named("resetComponent")).toHaveLength(0);
+    const stale = await fetch(
+      path,
+      json(token, { requestId, expectedAttempt }),
+    );
+    await expectApiError(stale, 409, "CONFLICT", "upload_attempt_changed");
+    expect(fake.named("resetComponent")[0]?.args.slice(0, 4)).toEqual([
+      actor,
+      itemId,
+      "still",
+      { requestId, expectedAttempt },
+    ]);
+  });
+
   it("lets no other account hold a component while its ownership check runs", async () => {
     const store = new MemoryMediaStore();
     const declared = 64 * KiB;

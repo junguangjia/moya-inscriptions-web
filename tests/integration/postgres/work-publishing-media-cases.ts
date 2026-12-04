@@ -1607,6 +1607,132 @@ export const registerWorkPublishingMediaTests = (
       expect(await startedAt(done.id)).toEqual(at(day));
     });
 
+    it("declines guarded recovery if the component arrived while its item was awaiting other bytes", async () => {
+      const draft = await newDraft(a);
+      const item = await adapter.registerItem(
+        a,
+        liveCommand({ draftId: draft.id }),
+        t0,
+      );
+      const still = item.components.find(
+        (component) => component.role === "still",
+      )!;
+      const attempt = randomUUID();
+      const fence = await adapter.beginComponentUpload(
+        a,
+        still.id,
+        { attempt, contentLength: MiB, supersede: false },
+        at(second),
+      );
+      const before = await adapter.readItem(a, item.id);
+      expect(before.components).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: still.id, state: "receiving" }),
+        ]),
+      );
+
+      const stored = blobOf(MiB);
+      expect(
+        await adapter.commitComponentUpload(fence, stored, at(2 * second)),
+      ).toMatchObject({ status: "committed" });
+      const billed = await capacity(a);
+      await expect(
+        adapter.resetComponent(
+          a,
+          item.id,
+          "still",
+          { requestId: randomUUID(), expectedAttempt: attempt },
+          at(3 * second),
+        ),
+      ).rejects.toMatchObject({
+        name: "CommunityConflictError",
+        message: "upload_attempt_changed",
+      });
+      expect(await adapter.readItem(a, item.id)).toMatchObject({
+        state: "awaiting_upload",
+        components: expect.arrayContaining([
+          expect.objectContaining({
+            id: still.id,
+            state: "received",
+            receivedBytes: MiB,
+          }),
+        ]),
+      });
+      expect(await capacity(a)).toEqual(billed);
+    });
+
+    it("replays a guarded Standard reset without cancelling a newer upload", async () => {
+      const draft = await newDraft(a);
+      const item = await adapter.registerItem(
+        a,
+        staticCommand({ draftId: draft.id }),
+        t0,
+      );
+      const component = item.components[0]!;
+      const firstAttempt = randomUUID();
+      await adapter.beginComponentUpload(
+        a,
+        component.id,
+        { attempt: firstAttempt, contentLength: MiB, supersede: false },
+        at(second),
+      );
+      await expect(
+        adapter.resetComponent(
+          a,
+          item.id,
+          "still",
+          { requestId: randomUUID(), expectedAttempt: randomUUID() },
+          at(2 * second),
+        ),
+      ).rejects.toMatchObject({
+        name: "CommunityConflictError",
+        message: "upload_attempt_changed",
+      });
+      const command = {
+        requestId: randomUUID(),
+        expectedAttempt: firstAttempt.toUpperCase(),
+      };
+      const reset = await adapter.resetComponent(
+        a,
+        item.id,
+        "still",
+        command,
+        at(3 * second),
+      );
+      expect(reset.cancelledComponentIds).toEqual([component.id]);
+      const replacement = await adapter.beginComponentUpload(
+        a,
+        component.id,
+        { attempt: randomUUID(), contentLength: MiB, supersede: false },
+        at(4 * second),
+      );
+      expect(
+        await adapter.resetComponent(
+          a,
+          item.id,
+          "still",
+          { ...command, expectedAttempt: firstAttempt },
+          at(5 * second),
+        ),
+      ).toEqual({ item: reset.item, cancelledComponentIds: [] });
+      await expect(
+        adapter.resetComponent(
+          a,
+          item.id,
+          "still",
+          { ...command, expectedAttempt: replacement.attempt },
+          at(5 * second),
+        ),
+      ).rejects.toMatchObject({ name: "CommunityConflictError" });
+      expect(
+        await adapter.commitComponentUpload(
+          replacement,
+          blobOf(MiB),
+          at(6 * second),
+        ),
+      ).toMatchObject({ status: "committed" });
+    });
+
     it("records Backend upload timing, attempts and resends refused after commit", async () => {
       const draft = await newDraft(a);
       const item = await adapter.registerItem(

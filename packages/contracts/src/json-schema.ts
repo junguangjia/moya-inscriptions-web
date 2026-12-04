@@ -440,6 +440,7 @@ import {
   publishingSnapshotPageSchema,
   publishingUploadResultSchema,
   registerMediaItemCommandSchema,
+  resetMediaComponentCommandSchema,
   resolvePublishingConflictCommandSchema,
   restorePublishingSnapshotCommandSchema,
   savePublishingDraftCommandSchema,
@@ -488,6 +489,7 @@ export const workPublishingJsonSchemas = {
     publishingMediaProcessingProgressSchema,
   ),
   RegisterMediaItemCommand: toJsonSchema(registerMediaItemCommandSchema),
+  ResetMediaComponentCommand: toJsonSchema(resetMediaComponentCommandSchema),
   PublishingUploadResult: toJsonSchema(publishingUploadResultSchema),
   CreatePublishingDraftCommand: toJsonSchema(
     createPublishingDraftCommandSchema,
