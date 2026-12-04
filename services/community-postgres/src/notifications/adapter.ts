@@ -58,7 +58,7 @@ const readSql = `WITH source AS (${sourceFactsSql}
     (array_agg(jsonb_build_object('type',f.target_type,'id',f.target_id) ORDER BY f.revision DESC) FILTER(WHERE f.allowed))[1] AS target,
     (array_agg(f.comment_id ORDER BY f.revision DESC) FILTER(WHERE f.allowed))[1] AS comment_id,
     (array_agg(f.text ORDER BY f.revision DESC) FILTER(WHERE f.allowed))[1] AS text,
-    min(f.delivered_at) AS created_at
+    COALESCE(max(f.delivered_at) FILTER (WHERE f.allowed),max(f.delivered_at)) AS created_at
     FROM community.notification_groups g JOIN facts f ON f.group_id=g.id
     WHERE g.recipient_id=$1 GROUP BY g.id),
   page AS (SELECT * FROM grouped WHERE ($3::bigint IS NULL OR revision<$3::bigint)
