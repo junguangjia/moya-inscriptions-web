@@ -126,7 +126,7 @@ class ShellReducerTest {
     // product-shell.tsx openContent and the open/change Viewer calls: identifier rules.
     @Test
     fun refusesInvalidIdentifiers() {
-        for (id in listOf("", "invalid id", "c".repeat(129), "a　b", "a b")) {
+        for (id in listOf("", "invalid id", "c".repeat(129), "a\u3000b", "a\u00A0b")) {
             assertRefused(bare, ShellAction.OpenDetail(id))
         }
         val detail = bare.then(ShellAction.OpenDetail("c".repeat(128)))
@@ -196,6 +196,21 @@ class ShellReducerTest {
         assertEquals(Destination.DISCUSSION, closed.destination)
         assertTrue(closed.handlesBack)
         assertEquals(bare, closed.then(ShellAction.Back))
+    }
+
+    @Test
+    fun aFactorFlowOpensOnlyUnderAccountSecurityAndBackReturnsToIt() {
+        val settings = bare.then(ShellAction.OpenSettings)
+        assertRefused(settings, ShellAction.OpenSettingsChild(SettingsChild.FACTOR))
+        val security = settings.then(ShellAction.OpenSettingsChild(SettingsChild.SECURITY))
+        assertRefused(security, ShellAction.OpenSettingsChild(SettingsChild.PRIVACY))
+        val factor = security.then(ShellAction.OpenSettingsChild(SettingsChild.FACTOR))
+        assertEquals(ShellLayer.Settings(SettingsChild.FACTOR), factor.topLayer)
+        assertEquals(ShellLayer.Settings(SettingsChild.SECURITY), factor.then(ShellAction.Back).topLayer)
+        assertEquals(ShellLayer.Settings(), factor.then(ShellAction.Back, ShellAction.Back).topLayer)
+        assertEquals(ShellLayer.Settings(), factor.then(ShellAction.ShowSettingsRoot).topLayer)
+        assertRefused(settings, ShellAction.ShowSettingsRoot)
+        assertRefused(bare, ShellAction.ShowSettingsRoot)
     }
 
     @Test
@@ -406,5 +421,50 @@ class ShellReducerTest {
         assertEquals("viewer:feed-post:work:${work.id}", ShellLayer.Viewer(ViewerOwner.FeedPost(work), "m").identity)
         assertEquals("profile:$author", ShellLayer.Profile(author).identity)
         assertEquals("detail:work:${work.id}", ShellLayer.WorkDetail(work.id).identity)
+    }
+
+    // A2b ruling 4: a session reset closes every layer and lands on 首页 › 发现.
+    @Test
+    fun aSessionResetClosesEveryLayerAndLandsOnDiscover() {
+        val deep = bare.then(
+            ShellAction.SelectHomeFeed(HomeFeed.INSCRIPTIONS),
+            ShellAction.SelectDestination(Destination.USER),
+            ShellAction.OpenDetail(catalog),
+            ShellAction.OpenProfile("user-" + "b".repeat(32)),
+        )
+        val reset = deep.then(ShellAction.ResetSession(addAccount = false))
+        assertEquals(Destination.HOME, reset.destination)
+        assertEquals(HomeFeed.DISCOVER, reset.homeFeed)
+        assertEquals(emptyList<ShellLayer>(), reset.layers)
+        assertTrue(HomeFeed.INSCRIPTIONS in reset.openedHomeFeeds)
+        // 添加账号 and 重新登录 land on 设置 › 切换账号; Back returns to its root, then to 发现.
+        val added = deep.then(ShellAction.ResetSession(addAccount = true))
+        assertEquals(listOf<ShellLayer>(ShellLayer.Settings(SettingsChild.ACCOUNTS)), added.layers)
+        assertEquals(listOf<ShellLayer>(ShellLayer.Settings()), added.then(ShellAction.Back).layers)
+        assertEquals(emptyList<ShellLayer>(), added.then(ShellAction.Back, ShellAction.Back).layers)
+    }
+
+    // A2b B01: the Detail like and double tap hook (slice 7 calls it) opens sign-in over the Detail,
+    // and success or 返回原页面 returns to that Detail with its state.
+    @Test
+    fun theDetailSignInHookOpensOverTheDetailAndReturnsToIt() {
+        for (detail in listOf(ShellAction.OpenDetail(catalog), ShellAction.OpenWorkDetail(work.id))) {
+            val opened = bare.then(detail)
+            val signIn = opened.then(ShellAction.OpenSignIn())
+            assertEquals(ShellLayer.SignIn(), signIn.topLayer)
+            assertEquals(opened, signIn.then(ShellAction.CloseLayer(ShellLayer.SignIn().identity)))
+            assertEquals(opened, signIn.then(ShellAction.Back))
+        }
+    }
+
+    // A2b B17: the closed-beta notice's 登录 opens the sign-in layer over whatever the shell holds.
+    @Test
+    fun theNoticeSignInOpensOverAnyLayerOnce() {
+        val search = bare.then(ShellAction.OpenSearch)
+        assertRefused(search, ShellAction.OpenSignIn())
+        val over = search.then(ShellAction.OpenSignInFromNotice)
+        assertEquals(ShellLayer.SignIn(), over.topLayer)
+        assertRefused(over, ShellAction.OpenSignInFromNotice)
+        assertEquals(search, over.then(ShellAction.CloseLayer(ShellLayer.SignIn().identity)))
     }
 }

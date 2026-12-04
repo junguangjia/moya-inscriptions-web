@@ -26,14 +26,18 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artvenn.app.R
+import com.artvenn.app.actions.LocalSignInEntry
 import com.artvenn.app.detail.DetailLayer
 import com.artvenn.app.detail.WorkDetailLayer
+import com.artvenn.app.profile.AvatarEditorLayer
+import com.artvenn.app.profile.BackgroundEditorLayer
 import com.artvenn.app.profile.ProfileLayer
 import com.artvenn.app.detail.detailViewerResolution
 import com.artvenn.app.detail.workDetailViewerResolution
 import com.artvenn.app.discover.feedViewerResolution
 import com.artvenn.app.search.SearchLayer
 import com.artvenn.app.settings.SettingsLayer
+import com.artvenn.app.signin.SignInLayer
 import com.artvenn.app.viewer.ViewerLayer
 import com.artvenn.app.viewer.ViewerResolution
 import com.artvenn.designsystem.ArtVennDesign
@@ -53,22 +57,30 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
     // The shell's own store, where the 发现 feed keeps its ViewModel (the feed Viewer reads it).
     val shellOwner = LocalViewModelStoreOwner.current
     ForgetClosedLayers(holder, stores, layers)
+    // The Detail like and double tap of a guest open the sign-in layer over the Detail (A2b B01).
+    val signIn = remember(onAction) { { onAction(ShellAction.OpenSignIn()) } }
     layers.forEachIndexed { index, layer ->
         key(layer.identity) {
             val top = index == layers.lastIndex
             holder.SaveableStateProvider(layer.identity) {
                 // Each layer owns its ViewModels: they survive rotation and the layers above, and
                 // are cleared when the layer closes.
-                CompositionLocalProvider(LocalViewModelStoreOwner provides stores.ownerFor(layer.identity)) {
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides stores.ownerFor(layer.identity),
+                    LocalSignInEntry provides signIn,
+                ) {
                     LayerSurface(layer, top) {
                         when (layer) {
                             // Search keeps its model in the shell's store: closing keeps its results.
                             ShellLayer.Search -> SearchLayer(top, shellOwner, onAction)
-                            is ShellLayer.Settings -> SettingsLayer(layer, onAction)
+                            is ShellLayer.Settings -> SettingsLayer(layer, onAction, top)
                             is ShellLayer.Detail -> DetailLayer(layer, viewerMediaId(layers, index, layer), onAction)
                             is ShellLayer.WorkDetail -> WorkDetailLayer(layer, workViewerMediaId(layers, index, layer), onAction)
                             is ShellLayer.Profile -> ProfileLayer(layer, top, onAction)
                             is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer.owner, shellOwner, stores), onAction)
+                            is ShellLayer.SignIn -> SignInLayer(layer, onAction)
+                            is ShellLayer.AvatarEditor -> AvatarEditorLayer(layer, onAction)
+                            ShellLayer.BackgroundEditor -> BackgroundEditorLayer(onAction)
                         }
                     }
                 }
@@ -148,6 +160,10 @@ private fun LayerSurface(layer: ShellLayer, top: Boolean, content: @Composable (
         is ShellLayer.Detail, is ShellLayer.WorkDetail -> stringResource(R.string.detail_dialog_label)
         is ShellLayer.Profile -> stringResource(R.string.profile_dialog_label)
         is ShellLayer.Viewer -> stringResource(R.string.viewer_label)
+        is ShellLayer.SignIn ->
+            stringResource(if (layer.addAccount) R.string.signin_title_add_account else R.string.signin_title_sign_in)
+        is ShellLayer.AvatarEditor -> stringResource(R.string.avatar_change)
+        ShellLayer.BackgroundEditor -> stringResource(R.string.background_title)
     }
     val exposure = if (top) {
         Modifier.semantics {

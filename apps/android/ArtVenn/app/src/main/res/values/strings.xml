@@ -110,7 +110,7 @@
 
     <!-- Content actions (N09, N10, N13; r6 rulings 2, 4, 5): the group, 分享 and 收藏 of
          apps/web/features/quick-actions/feed-post-actions.tsx (the post row) and
-         apps/web/features/authors/content-actions.tsx (the Detail row); no 喜欢, no 评论. The guest
+         apps/web/features/authors/content-actions.tsx (the Detail row); 喜欢 is in the A2b group below, no 评论. The guest
          favorite toasts and 撤销取消收藏 of apps/web/features/authors/author-context.tsx; the refused
          device write of apps/web/features/authors/local-library.ts. -->
     <string name="content_actions_label">内容操作</string>
@@ -205,6 +205,32 @@
     <string name="people_empty_following">暂无关注</string>
     <string name="people_empty_followers">暂无粉丝</string>
     <string name="people_loading">读取中…</string>
+    <!-- Own people lists (A2b B25). apps/web/features/authors/people-list.tsx (the `canManage` branch:
+         全选, 正在加载全部名单…, 取消选择, `${action}所选（${n}）`, ` · 已选择 ${n} 位`,
+         `选择 ${name}（@${handle}）`, 取关 / 拉黑, the confirmations, 正在逐一处理，请稍候…,
+         正在读取完整名单，全选将在读取完成后生效。, `已完成 ${x} 位，未完成 ${y} 位`, 操作结果,
+         `${name}：${message}`, 已取关 / 已拉黑, 操作未完成, the stop line and 名单已变化，请重新读取后再全选). -->
+    <string name="people_select_all">全选</string>
+    <string name="people_selecting_all">正在加载全部名单…</string>
+    <string name="people_clear_selection">取消选择</string>
+    <string name="people_apply_following">取关所选（%1$d）</string>
+    <string name="people_apply_followers">拉黑所选（%1$d）</string>
+    <string name="people_selected">\u0020·\u0020已选择 %1$d 位</string>
+    <string name="people_select_row">选择 %1$s（@%2$s）</string>
+    <string name="people_action_following">取关</string>
+    <string name="people_action_followers">拉黑</string>
+    <string name="people_confirm_following">取消关注这 %1$d 位用户？</string>
+    <string name="people_confirm_followers">拉黑这 %1$d 位用户？双方的关注关系将移除。</string>
+    <string name="people_processing">正在逐一处理，请稍候…</string>
+    <string name="people_selecting_status">正在读取完整名单，全选将在读取完成后生效。</string>
+    <string name="people_outcome_summary">已完成 %1$d 位，未完成 %2$d 位</string>
+    <string name="people_outcomes_label">操作结果</string>
+    <string name="people_outcome">%1$s：%2$s</string>
+    <string name="people_done_following">已取关</string>
+    <string name="people_done_followers">已拉黑</string>
+    <string name="people_action_failed">操作未完成</string>
+    <string name="people_stopped">账户状态已变化，未继续处理剩余用户。请确认账户后重新读取名单。</string>
+    <string name="people_list_changed">名单已变化，请重新读取后再全选</string>
 
     <!-- The interest card. apps/web/features/authors/discover-interest-card.tsx (label, heading,
          text, 隐私政策); apps/web/features/settings/discover-recommendations.tsx (the dimension
@@ -375,12 +401,563 @@
 
     <!-- Product access notice (N16, r6 ruling 10). apps/web/features/product-access/
          product-access-notice.tsx (the 由于艺 wordmark, the titles and descriptions); its 重试
-         (product-access-actions.tsx) is the shared string above. The 登录 action is absent in A2a. -->
+         (product-access-actions.tsx) is the shared string above. -->
     <string name="access_wordmark">由于艺</string>
     <string name="access_closed_beta_title">网站施工中</string>
     <string name="access_closed_beta_text">内测请联系博主本人，小红书、B站、抖音、微信都可以。</string>
     <string name="access_unavailable_title">暂时无法访问</string>
     <string name="access_unavailable_text">服务暂时不可用，请稍后再试。</string>
+    <!-- Closed beta with a session (A2b B17). apps/web/features/product-access/product-access-notice.tsx
+         (the 当前账号 line: 当前账号：<strong>{displayName}</strong>（@{handle}）, in two parts around
+         the name) and product-access-actions.tsx (登录, 退出登录, 退出未能确认，请重试。).
+         access_sign_out_mismatch is Android-only copy approved in A2b r7 ruling 28 (apps/android/COPY.md). -->
+    <string name="access_sign_in">登录</string>
+    <string name="access_sign_out">退出登录</string>
+    <string name="access_sign_out_failed">退出未能确认，请重试。</string>
+    <string name="access_sign_out_mismatch">当前账户已变化，请返回后再退出。</string>
+    <string name="access_account_prefix">当前账号：</string>
+    <string name="access_account_handle">（@%1$s）</string>
+
+    <!-- The device favorites merge (A2b B18). apps/web/features/authors/author-context.tsx (the
+         merge notices and the feedback bar's 重试合并). -->
+    <string name="merge_merged">本机收藏已合并到账户</string>
+    <string name="merge_partial">部分本机收藏尚未导入，可重试</string>
+    <string name="merge_failed">本机收藏仍保留，可重试合并</string>
+    <string name="merge_other_account">另一个账户有待确认的本机收藏，请登录原账户继续合并</string>
+    <string name="merge_retry">重试合并</string>
+    <!-- A guest's like in a post row or the quick actions (A2b ruling 5). apps/web/features/authors/author-context.tsx. -->
+    <string name="like_sign_in">登录后可以喜欢内容</string>
+
+    <!-- Signed-in social state (A2b B21, B24 to B26). apps/web/features/quick-actions/feed-post-actions.tsx
+         and apps/web/features/authors/content-actions.tsx (喜欢, 内容状态尚未确认，请稍后重试);
+         apps/web/features/authors/author-context.tsx (正在确认账户，请稍后重试, 喜欢未完成, 收藏未完成);
+         apps/web/features/authors/feed-post-author.tsx (关注, 已关注, 关注未完成);
+         apps/web/features/authors/author-profile.tsx (关注, 取消关注, 更多操作, `对 ${name} 的更多操作`,
+         屏蔽, `屏蔽 ${displayName}？双方的关注将移除。`, 屏蔽未完成). favorite_removed_account (已取消收藏)
+         is Android-only copy approved in A2b r7 rulings 17 and 28 (apps/android/COPY.md). -->
+    <string name="content_action_like">喜欢</string>
+    <string name="content_state_unknown">内容状态尚未确认，请稍后重试</string>
+    <string name="content_account_pending">正在确认账户，请稍后重试</string>
+    <string name="favorite_removed_account">已取消收藏</string>
+    <string name="like_failed">喜欢未完成</string>
+    <string name="favorite_command_failed">收藏未完成</string>
+    <string name="follow">关注</string>
+    <string name="follow_following">已关注</string>
+    <string name="follow_failed">关注未完成</string>
+    <string name="profile_follow">关注</string>
+    <string name="profile_unfollow">取消关注</string>
+    <string name="profile_more_actions">更多操作</string>
+    <string name="profile_more_menu">对 %1$s 的更多操作</string>
+    <string name="profile_block">屏蔽</string>
+    <string name="profile_block_confirm">屏蔽 %1$s？双方的关注将移除。</string>
+    <string name="block_failed">屏蔽未完成</string>
+
+    <!-- The long-press quick actions (A2b B22, ruling 16). apps/web/features/quick-actions/quick-action-card-action.tsx:
+         the targets 喜欢 / 收藏 / 分享 (content_action_*), named 取消喜欢 / 取消收藏 while active; the same
+         names are the TalkBack custom actions of every fan card (ruling 16). The overlay's group label
+         drops the Web's "QA " prefix (ruling 16; apps/android/COPY.md). -->
+    <string name="quick_actions_label">内容快捷操作</string>
+    <string name="quick_action_unlike">取消喜欢</string>
+    <string name="quick_action_unfavorite">取消收藏</string>
+
+    <!-- Sign-in entries of the profiles (A2b B01). apps/web/features/authors/author-profile.tsx (the
+         guest page's 登录 pill and 登录后关注 on another author's profile). -->
+    <string name="user_sign_in">登录</string>
+    <string name="profile_sign_in_to_follow">登录后关注</string>
+    <!-- 切换账号 (A2b B11). apps/web/features/authors/profile-settings.tsx (the page title). -->
+    <string name="settings_accounts">切换账号</string>
+
+    <!-- Sign-in layer frame (A2b B01 to B08). apps/web/features/auth/auth-flow.tsx: the back
+         icon's label 返回原页面, the navigation label 认证导航, the step titles, the sign-in
+         subtitles, the channel group labels and pills, the password-only hint and the capability
+         notices (正在获取登录方式…, 暂时无法获取登录方式。 with the shared 重试, the unavailable
+         lines and 注册说明暂时不可用…). The wordmark is the shared access_wordmark. -->
+    <string name="signin_back">返回原页面</string>
+    <string name="signin_navigation">认证导航</string>
+    <string name="signin_title_profile">完善资料</string>
+    <string name="signin_title_new_password">设置新密码</string>
+    <string name="signin_title_set_password">设置密码</string>
+    <string name="signin_title_code">填写验证码</string>
+    <string name="signin_title_avatar">设置头像</string>
+    <string name="signin_title_reset_complete">密码已重置</string>
+    <string name="signin_title_find_password">找回密码</string>
+    <string name="signin_title_register">注册</string>
+    <string name="signin_title_add_account">添加账号</string>
+    <string name="signin_title_sign_in">登录</string>
+    <string name="signin_subtitle_add_account">登录后切换到这个账户，当前账户仍可在“切换账号”中切回。</string>
+    <string name="signin_subtitle_registration_closed">内测阶段暂不开放注册，已有账户可直接登录。</string>
+    <string name="signin_subtitle_invitation_only">内测阶段可凭邀请码注册，已有账户可直接登录。</string>
+    <string name="signin_subtitle_default">已有账户可直接登录。</string>
+    <string name="signin_channels_register">注册方式</string>
+    <string name="signin_channels_sign_in">登录方式</string>
+    <string name="signin_channel_email">邮箱</string>
+    <string name="signin_channel_phone">手机</string>
+    <string name="signin_password_only_hint">验证码登录、注册、找回密码和联系方式绑定暂不可用。请使用已开通的账号和密码登录。</string>
+    <string name="signin_capabilities_loading">正在获取登录方式…</string>
+    <string name="signin_capabilities_error">暂时无法获取登录方式。</string>
+    <string name="signin_email_unavailable">邮箱登录当前不可用。</string>
+    <string name="signin_phone_unavailable">手机登录当前不可用。</string>
+    <string name="signin_choose_other">请选择另一种方式。</string>
+    <string name="signin_try_later">请稍后再试。</string>
+    <string name="signin_registration_unavailable">注册说明暂时不可用，暂时无法创建账户。</string>
+
+    <!-- Sign-in fields and actions. apps/web/features/auth/auth-flow.tsx: the identifier labels and
+         placeholders, +86 and its hint, 邀请码, 密码, the code step (已发送至, 修改账号, 验证码,
+         6 位验证码, 重新发送, the resend countdown), the password step, 昵称, the agreement row,
+         the primary labels with their pending forms and countdown, the recovery actions, the
+         secondary row, 返回并重新验证, the footer (the appeal link waits for A3, ruling 20) and
+         返回登录. -->
+    <string name="signin_label_handle">账号</string>
+    <string name="signin_label_email_or_handle">邮箱或账号</string>
+    <string name="signin_label_email">邮箱地址</string>
+    <string name="signin_label_phone">手机号</string>
+    <string name="signin_placeholder_phone">11 位手机号</string>
+    <string name="signin_dial_code">+86</string>
+    <string name="signin_phone_hint">仅支持中国大陆手机号（+86）。</string>
+    <string name="signin_label_invitation">邀请码</string>
+    <string name="signin_placeholder_invitation">输入邀请码</string>
+    <string name="signin_label_password">密码</string>
+    <string name="signin_sent_to">已发送至 %1$s</string>
+    <string name="signin_change_account">修改账号</string>
+    <string name="signin_label_code">验证码</string>
+    <string name="signin_placeholder_code">6 位验证码</string>
+    <string name="signin_resend">重新发送</string>
+    <string name="signin_resend_countdown">%1$d 秒后可重发</string>
+    <string name="signin_label_new_password">新密码</string>
+    <string name="signin_label_confirm_password">确认密码</string>
+    <string name="signin_label_confirm_new_password">确认新密码</string>
+    <string name="signin_password_hint">6–20 个字符，包含大写字母和数字。</string>
+    <string name="signin_label_nickname">昵称</string>
+    <string name="signin_agree">我已阅读并同意</string>
+    <string name="signin_agreement">注册说明</string>
+    <string name="signin_pending_send">正在发送…</string>
+    <string name="signin_pending_verify">正在验证…</string>
+    <string name="signin_pending_confirm">正在创建…</string>
+    <string name="signin_pending_password_login">正在登录…</string>
+    <string name="signin_pending_reset">正在重置…</string>
+    <string name="signin_submit_sign_in">登录</string>
+    <string name="signin_submit_countdown">%1$d 秒后可重新获取</string>
+    <string name="signin_submit_send">发送验证码</string>
+    <string name="signin_submit_reset">重置密码</string>
+    <string name="signin_submit_next">下一步</string>
+    <string name="signin_submit_create">创建账户</string>
+    <string name="signin_submit_confirm_code">确认验证码</string>
+    <string name="signin_recover_login">去登录</string>
+    <string name="signin_recover_restart">重新验证</string>
+    <string name="signin_method_code">验证码登录</string>
+    <string name="signin_method_password">密码登录</string>
+    <string name="signin_forgot_password">忘记密码</string>
+    <string name="signin_back_to_verify">返回并重新验证</string>
+    <string name="signin_footer_has_account">已有账户？</string>
+    <string name="signin_footer_no_account">还没有账户？</string>
+    <string name="signin_footer_register">去注册</string>
+    <string name="signin_back_to_sign_in">返回登录</string>
+
+    <!-- 斋号. apps/web/features/authors/studio-name-field.tsx (斋号 and 选填, 名称 and 如：听雨,
+         称谓 and its choices, 自定义称谓 and its placeholder, the hint and 显示为). -->
+    <string name="studio_legend">斋号</string>
+    <string name="studio_optional">选填</string>
+    <string name="studio_name">名称</string>
+    <string name="studio_name_placeholder">如：听雨</string>
+    <string name="studio_suffix">称谓</string>
+    <string name="studio_suffix_other">其他</string>
+    <string name="studio_custom_suffix">自定义称谓</string>
+    <string name="studio_custom_placeholder">最多 2 字，如：书屋</string>
+    <string name="studio_hint">名称最多 5 字，称谓最多 2 字；留空即可。</string>
+    <string name="studio_preview">显示为</string>
+
+    <!-- 注册说明 view (ruling 26). apps/web/features/auth/auth-flow.tsx: the navigation label 注册说明,
+         返回填写, the Development draft title and its three paragraphs (the line break after
+         由于艺 renders as a space), and 版本：{version} for approved material. -->
+    <string name="agreement_back">返回填写</string>
+    <string name="agreement_development_title">开发环境注册说明</string>
+    <string name="agreement_development_1">这是开发环境草稿，不是已批准的用户协议或隐私政策。</string>
+    <string name="agreement_development_2">注册只创建由于艺 的公开账户，用来登录、绑定邮箱或手机号，以及继续使用现有的作品与评论功能。验证邮箱或手机号不是身份证实名，也不是人脸核验。</string>
+    <string name="agreement_development_3">正式上线前需要替换为已批准的法律文本。这里没有客服渠道。账号可以在“设置 → 账号与安全 → 注销账号”中自行注销；注销立即生效，不能恢复。</string>
+    <string name="agreement_version">版本：%1$s</string>
+
+    <!-- Registration avatar step (B06). apps/web/features/auth/registration-avatar.tsx (默认头像,
+         the 艺 fallback initial and 跳过); the rest of the step follows the profile background. -->
+    <string name="registration_avatar_default">默认头像</string>
+    <string name="registration_avatar_fallback">艺</string>
+    <string name="registration_avatar_skip">跳过</string>
+
+    <!-- Sign-in messages. apps/web/features/auth/auth-flow.tsx: the reason table (reasons), the
+         generic 暂时无法完成…, 验证结果暂时无法确认…, the 连接中断… lines of each operation, the
+         challenge and verify outcomes, 账户创建结果暂时无法确认…, and the client checks. The add-mode
+         limit lines are the Web relay's refusals, shown natively before the request (ruling 6). -->
+    <string name="signin_error_channel_unavailable">这个登录方式暂时不可用，请选择其他方式。</string>
+    <string name="signin_error_invalid_identifier">请检查邮箱或手机号格式。</string>
+    <string name="signin_error_invalid_display_name">昵称需要 1 到 40 个字符。</string>
+    <string name="signin_error_invalid_password">密码需要 6–20 个字符，包含大写字母和数字。</string>
+    <string name="signin_error_invalid_studio_name">斋号名称最多 5 字，称谓需要 1 到 2 字。</string>
+    <string name="signin_error_invalid_credentials">账号或密码不正确，请重试或找回密码。</string>
+    <string name="signin_error_agreement_required">请先阅读并勾选注册说明。</string>
+    <string name="signin_error_rate_limited">操作过于频繁，请稍后重试。</string>
+    <string name="signin_error_code_exhausted">验证尝试次数已用完，请稍后重新获取验证码。</string>
+    <string name="signin_error_code_invalid">验证码不正确，请检查后重新输入。</string>
+    <string name="signin_error_code_expired">验证码已过期，请重新获取。</string>
+    <string name="signin_error_code_superseded">这次验证码已被替代，请重新获取验证码。</string>
+    <string name="signin_error_proof_rejected">这次验证已失效，请重新验证。</string>
+    <string name="signin_error_account_suspended">这个账户已停用。</string>
+    <string name="signin_error_unauthenticated">登录状态已失效，请重新验证。</string>
+    <string name="signin_error_delivery_failed">验证码没有发出，请稍后重新获取。</string>
+    <string name="signin_error_delivery_unknown">发送结果暂时无法确认，请稍后重新获取验证码。</string>
+    <string name="signin_error_provenance_rejected">这次验证无法继续，请重新验证。</string>
+    <string name="signin_error_not_configured">登录服务暂时不可用，请稍后重试。</string>
+    <string name="signin_error_invitation_required">请输入邀请码后注册。</string>
+    <string name="signin_error_invitation_invalid">邀请码无效、已过期或名额已用完，请联系邀请人。</string>
+    <string name="signin_error_account_limit">这台设备最多同时登录 3 个账户。请先在“切换账号”中移除一个账户，再添加。</string>
+    <string name="signin_error_account_state_unavailable">暂时无法确认这台设备上已登录的账户，请稍后重试。</string>
+    <string name="signin_error_generic">暂时无法完成，请稍后重试。</string>
+    <string name="signin_error_verify_result_unknown">验证结果暂时无法确认，请稍后再点确认。</string>
+    <string name="signin_error_thrown_send">连接中断，尚未确认验证码是否发出。请检查网络后重试。</string>
+    <string name="signin_error_thrown_verify">连接中断，尚未确认验证结果。请检查网络后重试。</string>
+    <string name="signin_error_thrown_confirm">连接中断，尚未确认账户是否创建。请检查网络后重试。</string>
+    <string name="signin_error_thrown_password_login">连接中断，尚未确认登录结果。请检查网络后重试。</string>
+    <string name="signin_error_thrown_reset">连接中断，尚未确认密码是否重置。请检查网络后重试。</string>
+    <string name="signin_error_send_cannot_continue">这次发送无法继续验证，请重新获取验证码。</string>
+    <string name="signin_error_verify_cannot_continue">这次验证无法继续，请重新验证。</string>
+    <string name="signin_error_already_registered">这个账号已经注册，请前往登录并重新验证。</string>
+    <string name="signin_error_registration_unconfirmed">账户创建结果暂时无法确认，请重新验证。</string>
+    <string name="signin_error_enter_valid_handle">请输入有效的账号。</string>
+    <string name="signin_error_enter_valid_email_or_handle">请输入有效的邮箱或账号。</string>
+    <string name="signin_error_enter_valid_email">请输入有效的邮箱地址。</string>
+    <string name="signin_error_enter_valid_phone">请输入 11 位中国大陆手机号。</string>
+    <string name="signin_error_enter_valid_invitation">请输入有效的邀请码。</string>
+    <string name="signin_error_enter_password">请输入密码。</string>
+    <string name="signin_error_password_mismatch">两次输入的密码不一致。</string>
+
+    <!-- Signed-in and guest Settings (A2b B28). apps/web/features/authors/profile-settings.tsx (the
+         group headings 隐私 and 账户, the rows 列表隐私, 已屏蔽账户, 账号与安全, 切换账号 with their
+         summaries, 有未保存的更改, the guest block 正在读取账户设置…, 账户状态暂时无法确认，请重试。 and
+         登录后管理账户设置, the page title 验证登录方式, the sign-out confirm text and the
+         unfinished-work line 列表隐私有未保存的更改); apps/web/features/settings/product-settings-host.tsx
+         (账户资料暂时无法读取，请重试。); apps/web/features/authors/author-dialog.tsx (更改尚未保存，放弃这些更改？);
+         apps/web/features/authors/account-switcher.tsx (头像仍在保存 and the 「；」 joining the lines).
+         dialog_cancel and dialog_confirm are Android-only copy approved in r7 ruling 28 (the buttons
+         of the Web's window.confirm; apps/android/COPY.md). -->
+    <string name="settings_group_privacy">隐私</string>
+    <string name="settings_privacy">列表隐私</string>
+    <string name="settings_privacy_unsaved">有未保存的更改</string>
+    <string name="settings_blocks">已屏蔽账户</string>
+    <string name="settings_group_account">账户</string>
+    <string name="settings_security">账号与安全</string>
+    <string name="settings_security_summary">手机号、邮箱换绑</string>
+    <string name="settings_accounts_summary">添加、切换或退出账户</string>
+    <string name="settings_account_pending">正在读取账户设置…</string>
+    <string name="settings_account_session_error">账户状态暂时无法确认，请重试。</string>
+    <string name="settings_account_profile_error">账户资料暂时无法读取，请重试。</string>
+    <string name="settings_guest_sign_in">登录后管理账户设置</string>
+    <string name="settings_discard_changes">更改尚未保存，放弃这些更改？</string>
+    <string name="settings_discard_and_sign_out">更改尚未保存，放弃这些更改并退出登录？</string>
+    <string name="settings_handle">\@%1$s</string>
+    <string name="work_avatar_saving">头像仍在保存</string>
+    <string name="work_privacy_unsaved">列表隐私有未保存的更改</string>
+    <string name="work_separator">；</string>
+    <string name="dialog_cancel">取消</string>
+    <string name="dialog_confirm">确定</string>
+    <!-- 取消 of the inline confirmations and of the factor flow. apps/web/features/publishing/ui/drafts/drafts-shared.tsx
+         (ConfirmPanel) and apps/web/features/auth/account-security.tsx. -->
+    <string name="settings_confirm_cancel">取消</string>
+    <!-- Community command failures. apps/web/lib/public-api/author-community-client.ts (401 请先登录 and
+         the local refusal 请先确认当前账户; 404, 409 and the generic line are the 碑刻 strings above). -->
+    <string name="command_sign_in">请先登录</string>
+    <string name="command_unconfirmed">请先确认当前账户</string>
+
+    <!-- 列表隐私 (A2b B29). apps/web/features/authors/profile-settings.tsx (the list labels, 公开,
+         仅自己可见, the help, 保存隐私设置, 正在保存, 更改尚未保存, 隐私设置已保存, 保存失败，请重试。). -->
+    <string name="privacy_following">关注列表</string>
+    <string name="privacy_followers">粉丝列表</string>
+    <string name="privacy_favorites">收藏列表</string>
+    <string name="privacy_likes">喜欢列表</string>
+    <string name="privacy_public">公开</string>
+    <string name="privacy_private">仅自己可见</string>
+    <string name="privacy_help">只隐藏自己的列表，另一方的公开列表仍可能显示关系。浏览历史、我的评论与草稿始终私密。</string>
+    <string name="privacy_save">保存隐私设置</string>
+    <string name="privacy_saving">正在保存</string>
+    <string name="privacy_unsaved">更改尚未保存</string>
+    <string name="privacy_saved">隐私设置已保存</string>
+    <string name="privacy_save_failed">保存失败，请重试。</string>
+
+    <!-- 已屏蔽账户 (A2b B27). apps/web/features/authors/profile-settings.tsx (the help, 解除屏蔽, 暂无已屏蔽账户,
+         正在读取屏蔽列表…, 屏蔽列表暂时无法读取。, 该账号已注销，屏蔽将继续有效, 解除失败，请重试。; 加载更多 and
+         重试 are the shared strings above). -->
+    <string name="blocks_help">解除后不恢复关注；屏蔽不限制匿名访问公开内容。</string>
+    <string name="blocks_unblock">解除屏蔽</string>
+    <string name="blocks_empty">暂无已屏蔽账户</string>
+    <string name="blocks_loading">正在读取屏蔽列表…</string>
+    <string name="blocks_read_failed">屏蔽列表暂时无法读取。</string>
+    <string name="blocks_deleted">该账号已注销，屏蔽将继续有效</string>
+    <string name="blocks_unblock_failed">解除失败，请重试。</string>
+
+    <!-- 切换账号 (A2b B11 to B15). apps/web/features/authors/account-switcher.tsx (every line, label and
+         confirmation) and apps/web/features/authors/session-change.ts users (the one-time notice of a
+         partial 退出所有账号). accounts_help, accounts_switch_work and accounts_add_work are the
+         Android wording of r7 ruling 28 (apps/android/COPY.md). -->
+    <string name="accounts_loading">正在读取账户…</string>
+    <string name="accounts_unavailable">暂时无法读取这台设备上的账户。</string>
+    <string name="accounts_current">当前账户</string>
+    <string name="accounts_signed_out">未登录</string>
+    <string name="accounts_signed_out_hint">选择下面的账户切换，或添加账号。</string>
+    <string name="accounts_current_badge">当前</string>
+    <string name="accounts_others">其他账户</string>
+    <string name="accounts_reauth_suffix">" · 需重新登录"</string>
+    <string name="accounts_switch">切换</string>
+    <string name="accounts_switch_label">切换到「%1$s」</string>
+    <string name="accounts_reauth">重新登录</string>
+    <string name="accounts_reauth_label">重新登录「%1$s」</string>
+    <string name="accounts_remove">移除</string>
+    <string name="accounts_remove_label">移除「%1$s」</string>
+    <string name="accounts_none">还没有添加其他账户。</string>
+    <string name="accounts_reauth_help">登录已过期或失效的账户需要重新登录后才能切换，不再使用时可以移除。</string>
+    <string name="accounts_add">添加账号</string>
+    <string name="accounts_add_hint">登录另一个账户，之后可在这里切换。</string>
+    <string name="accounts_add_full">这台设备最多同时登录 3 个账户，请先移除一个账户。</string>
+    <string name="accounts_help">最多同时登录 3 个账户（含当前账户）。账户只保存在这台设备上，其他设备不受影响。</string>
+    <string name="accounts_updating">正在更新账户…</string>
+    <string name="accounts_sign_out_all">退出所有账号</string>
+    <string name="accounts_signing_out">正在退出</string>
+    <string name="accounts_unfinished_title">还有未完成的内容</string>
+    <string name="accounts_switch_work">%1$s。切换后会回到首页：未保存的更改会丢失，上传会暂停，回到这个账户后可继续。</string>
+    <string name="accounts_switch_confirm">仍然切换</string>
+    <string name="accounts_switching">正在切换</string>
+    <string name="accounts_add_work">%1$s。添加账号会先离开这个页面：未保存的更改会丢失，上传会暂停，回到这个账户后可继续。</string>
+    <string name="accounts_add_confirm">仍然添加</string>
+    <string name="accounts_adding">正在前往</string>
+    <string name="accounts_remove_title">移除「%1$s」？</string>
+    <string name="accounts_remove_text">这个账户会在这台设备上退出登录，其他设备不受影响。</string>
+    <string name="accounts_removing">正在移除</string>
+    <string name="accounts_sign_out_all_title">退出所有账号？</string>
+    <string name="accounts_sign_out_all_work">%1$s，未保存的更改会丢失。</string>
+    <string name="accounts_sign_out_all_text">这台设备上的所有账户都会退出登录，其他设备不受影响。</string>
+    <string name="accounts_reauth_error">「%1$s」的登录已失效，需要重新登录。</string>
+    <string name="accounts_not_found">这个账户已不在这台设备上。</string>
+    <string name="accounts_switch_failed">暂时无法切换账户，请检查网络后重试。</string>
+    <string name="accounts_remove_failed">暂时无法移除这个账户，请稍后重试。</string>
+    <string name="accounts_removed">已移除「%1$s」</string>
+    <string name="accounts_partial">部分账户未能确认退出，请重试。</string>
+    <string name="accounts_sign_out_unconfirmed">退出未能确认，请重试。</string>
+    <string name="session_partial_notice">已退出当前账号；另有 %1$d 个账号未能确认退出：%2$s。请到 设置 → 切换账号 再次退出。</string>
+
+    <!-- 账号与安全 (A2b B16, B33). apps/web/features/auth/account-security.tsx (the labels, states, notes,
+         actions, the explanation, the success lines, the flow titles, the progress list, the headings,
+         hints, placeholders, buttons and the reason copy). security_reason_stale_version is the Android
+         wording of r7 ruling 28 (apps/android/COPY.md); the 退出登录 failures are the access strings
+         above (access_sign_out_failed; access_sign_out_mismatch, ruling 28). -->
+    <string name="security_section">登录与安全</string>
+    <string name="security_email">邮箱</string>
+    <string name="security_phone">手机号</string>
+    <string name="security_state_unbound">未绑定</string>
+    <string name="security_state_verified">已验证</string>
+    <string name="security_state_unavailable">当前不可用</string>
+    <string name="security_state_pending">操作进行中</string>
+    <string name="security_loading">正在读取登录方式。</string>
+    <string name="security_not_open">登录方式暂未开放，或当前没有可用会话。</string>
+    <string name="security_read_failed">登录方式暂时无法读取，请重试。</string>
+    <string name="security_change_reread">变更已确认，请重新读取账户信息。</string>
+    <string name="security_usable">可用于登录当前账户</string>
+    <string name="security_unusable">此方式当前不可用</string>
+    <string name="security_link">绑定</string>
+    <string name="security_replace">换绑</string>
+    <string name="security_replace_label">换绑%1$s</string>
+    <string name="security_unlink">解除</string>
+    <string name="security_explanation">换绑时需先验证原联系方式，再验证新的手机号或邮箱。完成前，原绑定保持不变。</string>
+    <string name="security_replaced">%1$s换绑成功。下次请使用新的%1$s登录；其他设备需重新登录。</string>
+    <string name="security_linked">%1$s绑定成功。</string>
+    <string name="security_unlinked">%1$s解除绑定成功。</string>
+    <string name="security_sign_out">退出登录</string>
+    <string name="security_busy">处理中</string>
+    <string name="security_factor_title">验证登录方式</string>
+    <string name="security_title_link">绑定%1$s</string>
+    <string name="security_title_replace">换绑%1$s</string>
+    <string name="security_title_unlink">解除%1$s</string>
+    <string name="security_progress">绑定进度</string>
+    <string name="security_step_proof">验证身份</string>
+    <string name="security_step_identifier">填写新账号</string>
+    <string name="security_step_factor">确认绑定</string>
+    <string name="security_heading_proof_original">验证原%1$s</string>
+    <string name="security_heading_proof_current">验证当前%1$s</string>
+    <string name="security_heading_identifier">输入新%1$s</string>
+    <string name="security_heading_factor">验证新%1$s</string>
+    <string name="security_hint_identifier_replace">输入要更换的%1$s。这会留在当前账户。</string>
+    <string name="security_hint_identifier_link">输入要绑定的%1$s。这会留在当前账户。</string>
+    <string name="security_hint_before_code">验证当前的%1$s；获取验证码后继续。</string>
+    <string name="security_hint_factor_sent">验证码已发往 %1$s。</string>
+    <string name="security_hint_unlink">解除%1$s前，先验证当前的%2$s%3$s。</string>
+    <string name="security_hint_proof_sent">验证码已发往当前的%1$s%2$s。</string>
+    <string name="security_replace_help">原%1$s无法接收验证码时，暂时无法换绑。请先确认原联系方式可以正常使用。</string>
+    <string name="security_placeholder_email">输入新的邮箱地址</string>
+    <string name="security_placeholder_phone">输入新的中国大陆手机号</string>
+    <string name="security_send">发送验证码</string>
+    <string name="security_send_countdown">%1$d 秒后可发送</string>
+    <string name="security_confirm_replace">确认换绑</string>
+    <string name="security_verify_continue">验证并继续</string>
+    <string name="security_continue">继续</string>
+    <string name="security_resend">重新获取验证码</string>
+    <string name="security_resend_countdown">%1$d 秒后重新获取</string>
+    <string name="security_edit_identifier">修改%1$s</string>
+    <string name="security_restart">返回并重新验证</string>
+    <string name="security_reason_channel_unavailable">这个登录方式当前不可用。</string>
+    <string name="security_reason_invalid_identifier">请检查邮箱或手机号格式。</string>
+    <string name="security_reason_code_exhausted">尝试次数已用完，请稍后再试。</string>
+    <string name="security_reason_code_invalid">验证码不正确。</string>
+    <string name="security_reason_code_expired">验证码已过期，请重新获取。</string>
+    <string name="security_reason_code_superseded">这是较早的验证码，请使用最新的一封。</string>
+    <string name="security_reason_rate_limited">操作过于频繁，请稍后重新获取验证码。</string>
+    <string name="security_reason_proof_rejected">这次验证已失效，请重新开始。</string>
+    <string name="security_reason_identifier_conflict">这个联系方式无法绑定到当前账户。</string>
+    <string name="security_reason_last_factor">至少需要保留一种可用的登录方式。</string>
+    <string name="security_reason_stale_version">账户信息已变化，请重新验证。</string>
+    <string name="security_reason_unauthenticated">请重新登录。</string>
+    <string name="security_reason_delivery_failed">验证消息没有发出，请稍后重试。</string>
+    <string name="security_reason_delivery_unknown">发送结果不确定，请稍后再试，不要立刻重复提交。</string>
+    <string name="security_reason_provenance_rejected">这条验证记录不能在当前环境使用。</string>
+    <string name="security_reason_account_suspended">当前账户已停用，无法更改登录方式。</string>
+    <string name="security_reason_fallback">请求失败，请稍后重试。</string>
+    <string name="security_network">网络暂时不可用，请稍后重试。</string>
+    <string name="security_challenge_cannot_continue">这次验证无法继续，请重新获取验证码。</string>
+    <string name="security_proof_cannot_continue">这次验证不能继续，请重新开始。</string>
+    <string name="security_keep_one_factor">请先保留一种可用的登录方式。</string>
+    <string name="security_replace_proof_unavailable">原%1$s当前无法验证，暂时不能换绑。请在原联系方式恢复可用后重试。</string>
+
+    <!-- 编辑信息 and 编辑资料 (A2b B30). apps/web/features/authors/profile-settings.tsx (编辑信息);
+         apps/web/features/authors/profile-editor.tsx (编辑资料, 昵称, 现有斋号：{name}。填写新名称后替换。,
+         斋号, 修改斋号, 清除斋号, 简介, 账户名, 身份标识, the note, 尚未保存 / 已保存, 保存 / 正在保存…,
+         保存失败 and 资料已保存). The 斋号 field reuses the sign-in field's strings. -->
+    <string name="settings_edit_profile">编辑信息</string>
+    <string name="profile_editor_title">编辑资料</string>
+    <string name="profile_editor_name">昵称</string>
+    <string name="profile_editor_legacy_notice">现有斋号：%1$s。填写新名称后替换。</string>
+    <string name="profile_editor_studio">斋号</string>
+    <string name="profile_editor_change_studio">修改斋号</string>
+    <string name="profile_editor_clear_studio">清除斋号</string>
+    <string name="profile_editor_bio">简介</string>
+    <string name="profile_editor_handle">账户名</string>
+    <string name="profile_editor_id">身份标识</string>
+    <string name="profile_editor_note">昵称允许重名；身份标识保持不变。</string>
+    <string name="profile_editor_unsaved">尚未保存</string>
+    <string name="profile_editor_saved">已保存</string>
+    <string name="profile_editor_save">保存</string>
+    <string name="profile_editor_saving">正在保存…</string>
+    <string name="profile_editor_failed">保存失败</string>
+    <string name="profile_saved">资料已保存</string>
+
+    <!-- The photo source (A2b ruling 21) and the avatar (B31). apps/web/features/authors/avatar-image.ts
+         and profile-cover.ts (the source copy; 当前设备无法打开这张 HEIC 照片…, 当前设备无法打开这张照片…,
+         当前设备无法导出图像 and 当前设备导出的图像格式不支持 are r7 ruling 28's Android wording),
+         apps/web/features/authors/avatar-editor.tsx (更换头像, 待裁剪的头像照片, 正在打开照片…,
+         选择照片，调整你的头像。, 重新选择 and 重新选择头像照片, 保存头像, 正在确认账户…, the session alert,
+         重新确认账户, 图像无法打开，请重新选择, 头像尚未开始保存，请重试), apps/web/features/authors/crop-tools.tsx
+         and crop-gestures.ts (还原 and the touch hint), apps/web/features/authors/profile-cover-stage.tsx
+         (已放大到最大), apps/web/features/authors/avatar-save.ts and author-context.tsx (the refusals, the
+         status lines, 重试保存, 头像已更换; the lines naming a refresh, the browser or another page are
+         r7 ruling 28's Android wording). -->
+    <string name="photo_heic">当前设备无法打开这张 HEIC 照片，请在相册中导出为 JPG 后再选择</string>
+    <string name="photo_pixels">照片像素超出当前设备可处理的范围，请换一张</string>
+    <string name="photo_decode">当前设备无法打开这张照片，请换一张</string>
+    <string name="photo_blank">当前设备无法处理这张照片，请换一张</string>
+    <string name="photo_unreadable">图像无法打开，请重新选择</string>
+    <string name="avatar_change">更换头像</string>
+    <string name="avatar_editor_stage">待裁剪的头像照片</string>
+    <string name="avatar_editor_opening">正在打开照片…</string>
+    <string name="avatar_editor_prompt">选择照片，调整你的头像。</string>
+    <string name="avatar_editor_reselect">重新选择</string>
+    <string name="avatar_editor_reselect_label">重新选择头像照片</string>
+    <string name="avatar_editor_save">保存头像</string>
+    <string name="avatar_editor_checking">正在确认账户…</string>
+    <string name="avatar_editor_session">暂时无法确认账户，裁剪已保留。请检查网络后重试。</string>
+    <string name="avatar_editor_reconfirm">重新确认账户</string>
+    <string name="avatar_crop_not_ready">裁剪区域尚未就绪，请重试</string>
+    <string name="avatar_export_failed">图像导出失败，请重试</string>
+    <string name="avatar_export_context">当前设备无法导出图像</string>
+    <string name="avatar_export_unsupported">当前设备导出的图像格式不支持</string>
+    <string name="avatar_not_started">头像尚未开始保存，请重试</string>
+    <string name="avatar_refused_unconfirmed">正在确认账户，请稍后保存</string>
+    <string name="avatar_refused_saving">已有头像正在保存，请等待完成</string>
+    <string name="avatar_refused_storage">本机存储不可用，尚未开始保存。请释放设备存储空间后重试。</string>
+    <string name="avatar_status_pending">正在保存头像，回到应用后会继续。</string>
+    <string name="avatar_status_waiting">头像保存等待网络恢复，回到应用后会自动继续。</string>
+    <string name="avatar_status_conflict">头像未更换：保存状态冲突，请重新选择照片。</string>
+    <string name="avatar_status_not_accepted">头像未更换：服务器未接受图像，请重新选择照片。</string>
+    <string name="avatar_status_unreadable">无法读取本机头像保存记录，请检查设备存储。</string>
+    <string name="avatar_retry_save">重试保存</string>
+    <string name="avatar_changed">头像已更换</string>
+    <string name="avatar_changed_elsewhere">保存已确认，当前头像已在其他设备更新。</string>
+    <string name="crop_reset">还原</string>
+    <string name="crop_hint">拖动照片调整位置，双指缩放。</string>
+    <string name="crop_max_zoom">已放大到最大</string>
+
+    <!-- The profile background (A2b B32). apps/web/features/authors/author-profile.tsx (编辑主页背景);
+         apps/web/features/authors/profile-background-editor.tsx (the titles, the captions and the note,
+         移除背景, 更换照片 / 选择照片, 选择主页背景照片, 重新选择, 保存 / 保存中… / 重试保存, 取消,
+         确认移除 / 移除中… / 重试移除, the phase lines, the account lines, 照片和裁剪已保留。, the
+         account-change failures and the notices; 主页背景已保存，重新打开主页后显示 is r7 ruling 28's
+         Android wording); apps/web/features/authors/profile-cover-stage.tsx (预览设备, 手机, 电脑,
+         待裁剪的主页背景, 参考线 and its description, 照片分辨率较低…); apps/web/features/authors/profile-cover.ts
+         (`coverErrorMessage`: 图像处理失败… and the request failures). -->
+    <string name="background_edit">编辑主页背景</string>
+    <string name="background_title">主页背景</string>
+    <string name="background_crop_title">调整背景</string>
+    <string name="background_remove_title">移除背景</string>
+    <string name="background_devices">预览设备</string>
+    <string name="background_phone">手机</string>
+    <string name="background_desktop">电脑</string>
+    <string name="background_current">当前背景在%1$s上的效果</string>
+    <string name="background_none">尚未设置主页背景</string>
+    <string name="background_remove_caption">移除后主页将显示空白背景</string>
+    <string name="background_note">建议选择横向照片，重要内容放在画面中部偏上；不同机型显示范围略有差异。</string>
+    <string name="background_remove">移除背景</string>
+    <string name="background_change">更换照片</string>
+    <string name="background_choose">选择照片</string>
+    <string name="background_choose_label">选择主页背景照片</string>
+    <string name="background_stage">待裁剪的主页背景</string>
+    <string name="background_guides">参考线</string>
+    <string name="background_guides_help">亮处为%1$s显示范围，虚线为%2$s显示范围；重要内容请放在小框内。</string>
+    <string name="background_low_resolution">照片分辨率较低，在电脑大屏上可能不够清晰</string>
+    <string name="background_reselect">重新选择</string>
+    <string name="background_save">保存</string>
+    <string name="background_saving">保存中…</string>
+    <string name="background_retry_save">重试保存</string>
+    <string name="background_cancel">取消</string>
+    <string name="background_confirm_remove">确认移除</string>
+    <string name="background_removing">移除中…</string>
+    <string name="background_retry_remove">重试移除</string>
+    <string name="background_phase_export">正在处理图片…</string>
+    <string name="background_phase_upload">正在上传…</string>
+    <string name="background_phase_bind">正在保存…</string>
+    <string name="background_phase_refresh">正在更新主页…</string>
+    <string name="background_unconfirmed">正在确认账户，确认后可保存背景。</string>
+    <string name="background_session">暂时无法确认账户，照片和裁剪已保留。请检查网络后重试。</string>
+    <string name="background_kept">照片和裁剪已保留。</string>
+    <string name="background_fail_export">图像处理失败，背景尚未更改，请重试</string>
+    <string name="background_fail_unconfirmed">暂时无法确认账户，照片和裁剪已保留</string>
+    <string name="background_fail_session">登录状态已失效，背景尚未更改，请重新登录后再试</string>
+    <string name="background_fail_state">保存状态已变化，背景尚未更改，请重试</string>
+    <string name="background_fail_not_accepted">服务器未接受这张图片，背景尚未更改，请换一张</string>
+    <string name="background_fail_service">服务暂时不可用，背景尚未更改，请稍后重试</string>
+    <string name="background_fail_uncertain">无法确认是否已保存，请重试（不会重复保存）</string>
+    <string name="background_fail_timeout">上传超时，背景尚未更改，请检查网络后重试</string>
+    <string name="background_fail_network">网络连接失败，背景尚未更改，请重试</string>
+    <string name="background_fail_switched">账户已切换，背景尚未更改</string>
+    <string name="background_fail_epoch">账户状态已变化，无法确认是否已保存，请确认账户后重试（不会重复保存）</string>
+    <string name="background_updated">主页背景已更新</string>
+    <string name="background_removed">主页背景已移除</string>
+    <string name="background_saved_later">主页背景已保存，重新打开主页后显示</string>
+    <string name="background_saved">主页背景已保存</string>
+
+    <!-- The registration avatar step (A2b B06). apps/web/features/auth/registration-avatar.tsx (当前头像,
+         the account lines, 重新确认账户, 暂时无法获取头像设置。, 正在获取头像设置…, 选择照片 / 更换照片 and
+         完成; 默认头像, 艺 and 跳过 are above). 登录账户已变化，请返回原页面继续。 stays Web copy (ruling 28). -->
+    <string name="registration_avatar_current">当前头像</string>
+    <string name="registration_avatar_session">账户已创建，暂时无法确认登录状态。</string>
+    <string name="registration_avatar_signed_out">账户已创建，请重新登录后设置头像。</string>
+    <string name="registration_avatar_changed">登录账户已变化，请返回原页面继续。</string>
+    <string name="registration_avatar_failed">暂时无法获取头像设置。</string>
+    <string name="registration_avatar_loading">正在获取头像设置…</string>
+    <string name="registration_avatar_choose">选择照片</string>
+    <string name="registration_avatar_change">更换照片</string>
+    <string name="registration_avatar_done">完成</string>
 
     <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
     <string name="interim_title">尚未开放</string>

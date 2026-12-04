@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -31,6 +32,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.artvenn.app.data.OwnHeaderBoxes
+import com.artvenn.reading.media.CoverGeometry
+import com.artvenn.reading.media.HeaderAvatar
+import com.artvenn.reading.media.HeaderBox
+import com.artvenn.reading.media.HeaderName
+import com.artvenn.reading.media.PixelRect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -44,6 +54,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -66,6 +77,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.artvenn.app.R
@@ -78,6 +90,7 @@ import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentTarget
+import com.artvenn.model.ProfileMedia
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ProfileCover
 import com.artvenn.reading.ProfileListState
@@ -86,6 +99,7 @@ import com.artvenn.reading.ProfileMediaChoice
 import com.artvenn.reading.ProfilePageSizes
 import com.artvenn.reading.ProfileStage
 import com.artvenn.reading.SlotDemand
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -162,7 +176,12 @@ internal fun tabLabel(tab: ProfileTab): String = stringResource(
  * swipe pager of their collections in [layout], and the top bar with 返回 and, in 书法模式, the
  * compact summary once the identity has scrolled away. The tab, the cover's position and each
  * tab's scroll are saved with the layer. Each time a tab becomes active while the layer is on top
- * ([active]), its list loads again. [onOpenPeople] opens 关注 or 粉丝.
+ * ([active]), its list loads again. [onOpenPeople] opens 关注 or 粉丝. For a guest,
+ * [onSignInToFollow] shows 登录后关注, which opens the sign-in layer (A2b B01); for a signed-in
+ * reader on another author's profile, [relation] shows 关注 / 取消关注 and ⋯ 屏蔽 (B24, B26).
+ * [revision] is the app's revision: each bump loads the active tab again. With [media] (the reader's
+ * own profile, `ownProfile` in author-profile.tsx), the avatar is the 更换头像 entry (B31) and the
+ * 编辑主页背景 pencil opens the background editor (B32), as on the 用户 page.
  */
 @Composable
 internal fun ProfileScreen(
@@ -175,6 +194,10 @@ internal fun ProfileScreen(
     onOpenContent: (ContentTarget) -> Unit,
     onOpenPeople: (ProfilePeople) -> Unit,
     modifier: Modifier = Modifier,
+    onSignInToFollow: (() -> Unit)? = null,
+    relation: ProfileRelation? = null,
+    revision: Long = 0L,
+    media: OwnMediaEntries? = null,
 ) {
     val tabs = ProfileTab.entries
     val reading = layout == FeedLayout.SINGLE
@@ -191,21 +214,16 @@ internal fun ProfileScreen(
     var returningTab by rememberSaveable { mutableStateOf<ProfileTab?>(null) }
     val windowHeight = windowHeight()
 
-    val loaded = profile != null
-    val condensed by remember(scroll, loaded) {
-        derivedStateOf { scroll.layout?.let { ProfileCover.condensed(it, scroll.top, loaded) } == true }
-    }
-    val stage by remember(scroll) {
-        derivedStateOf { scroll.layout?.let { ProfileCover.stage(it, scroll.top) } ?: ProfileStage.CONTENT }
-    }
-    val passed by remember(scroll) {
-        derivedStateOf { scroll.layout?.let { ProfileCover.passed(it, scroll.top) } ?: !photo }
-    }
-    val progress = { scroll.layout?.let { ProfileCover.progress(it, scroll.top) } ?: if (photo) 0f else 1f }
+    val cover = rememberCoverView(scroll, photo, loaded = profile != null)
+    val condensed = cover.condensed
+    val stage = cover.stage
+    val passed = cover.passed
+    val progress = cover.progress
     val readingReturn = reading && returningTab == tab && !condensed
 
-    // Each entry of a tab (and each return to the top of the stack) loads it again.
-    LaunchedEffect(tab, active) { if (active) intents.activate(tab) }
+    // Each entry of a tab (and each return to the top of the stack) loads it again, and so does
+    // each revision for the active tab (A2b: an unfavorited item leaves 收藏, an unliked one 喜欢).
+    LaunchedEffect(tab, active, revision) { if (active) intents.activate(tab) }
     // A return to the collections, or another tab, ends the summary's reading return.
     LaunchedEffect(condensed, tab) { if (condensed || returningTab != tab) returningTab = null }
     // While the cover is open the other tabs start at their tops (the Web keeps one page position).
@@ -216,15 +234,7 @@ internal fun ProfileScreen(
         }
     }
     // Native snapping between the two resting places, once the cover and the collections rest.
-    LaunchedEffect(scroll, pager) {
-        snapshotFlow {
-            scroll.header.isScrollInProgress || grids.getValue(tabs[pager.currentPage]).isScrollInProgress || pager.isScrollInProgress
-        }.distinctUntilChanged().filter { !it }.collect {
-            val current = scroll.layout ?: return@collect
-            val target = ProfileCover.snapTarget(current, scroll.top)
-            if (target != scroll.top) scroll.moveTo(target, instant = reducedMotion)
-        }
-    }
+    CoverSnapping(scroll, pager, { grids.getValue(tabs[pager.currentPage]) }, reducedMotion)
 
     val enterCollection: () -> Unit = {
         coroutines.launch { scroll.moveTo(scroll.layout?.collapse ?: 0f, instant = reducedMotion) }
@@ -238,15 +248,7 @@ internal fun ProfileScreen(
     val page = colors.getValue("background-page")
     val shade = colors.getValue("paper-dark")
     val paper = { if (photo) lerp(shade, page, progress()) else page }
-    val metrics = ProfileFrameMetrics(
-        photo = photo,
-        reading = reading,
-        bar = BarHeight,
-        headTop = if (photo) PanelTopPhoto else ArtVennDesign.spacing.getValue(4),
-        pinShift = if (photo) ArtVennDesign.spacing.getValue(9) - ProfileCover.PIN_GAP.dp else ArtVennDesign.spacing.getValue(5) - ProfileCover.PIN_GAP.dp,
-        footGap = ArtVennDesign.spacing.getValue(9),
-        hintBottom = ArtVennDesign.spacing.getValue(3) - (HintHeight - 28.dp) / 2,
-    )
+    val metrics = profileFrameMetrics(photo, reading, BarHeight)
 
     Box(
         modifier
@@ -259,8 +261,7 @@ internal fun ProfileScreen(
             metrics = metrics,
             cover = {
                 if (background != null) {
-                    val media = remember(background) { ImageMedia(background.id, ProfileMediaChoice.cover(background), null) }
-                    CoverPhoto(media, scroll, progress, Modifier.scrollable(scroll.header, Orientation.Vertical))
+                    CoverPhoto(background, scroll, progress, Modifier.scrollable(scroll.header, Orientation.Vertical), ownerId = profile.takeIf { it.isOwner }?.id)
                 }
             },
             panel = {
@@ -276,6 +277,9 @@ internal fun ProfileScreen(
                     onOpenPeople = onOpenPeople,
                     onRetry = intents::retryProfile,
                     modifier = Modifier.scrollable(scroll.header, Orientation.Vertical),
+                    onSignInToFollow = onSignInToFollow,
+                    relation = relation,
+                    avatarEntry = media?.let { AvatarEntry(enabled = !it.avatarSaving, onClick = it.onChangeAvatar) },
                 )
             },
             tabs = {
@@ -312,7 +316,9 @@ internal fun ProfileScreen(
             hint = {
                 if (photo) ScrollHint(stage == ProfileStage.COVER, label, reducedMotion, enterCollection)
             },
+            onMeasured = ownHeaderReport(profile?.takeIf { it.isOwner && photo }?.id),
         )
+        if (media != null && profile?.isOwner == true) OwnerPencil(scroll, photo, BarHeight, media.onEditBackground, PROFILE_BACKGROUND_PENCIL_TAG)
         ProfileTopBar(
             photo = photo,
             passed = passed,
@@ -334,13 +340,98 @@ internal fun ProfileScreen(
 }
 
 /**
- * The photo layer: the cover image (the smallest rendition covering the cover, top-anchored) over
+ * Where the cover stands (author-profile.tsx): the identity condensed into the bar's summary, the
+ * stage (photo or collections), whether the bar has been passed, and the photo-to-paper progress.
+ * Shared by the profile layer and the own 用户 page, which compose the same cover.
+ */
+@Stable
+internal class CoverView(private val scroll: ProfileScroll, val photo: Boolean, loaded: Boolean) {
+    val condensed: Boolean by derivedStateOf { scroll.layout?.let { ProfileCover.condensed(it, scroll.top, loaded) } == true }
+    val stage: ProfileStage by derivedStateOf { scroll.layout?.let { ProfileCover.stage(it, scroll.top) } ?: ProfileStage.CONTENT }
+    val passed: Boolean by derivedStateOf { scroll.layout?.let { ProfileCover.passed(it, scroll.top) } ?: !photo }
+    val progress: () -> Float = { scroll.layout?.let { ProfileCover.progress(it, scroll.top) } ?: if (photo) 0f else 1f }
+}
+
+@Composable
+internal fun rememberCoverView(scroll: ProfileScroll, photo: Boolean, loaded: Boolean): CoverView =
+    remember(scroll, photo, loaded) { CoverView(scroll, photo, loaded) }
+
+/** Native snapping between the cover's two resting places, once the cover, [grid] and the pager rest. */
+@Composable
+internal fun CoverSnapping(scroll: ProfileScroll, pager: PagerState, grid: () -> LazyStaggeredGridState, reducedMotion: Boolean) {
+    val currentGrid by rememberUpdatedState(grid)
+    LaunchedEffect(scroll, pager) {
+        snapshotFlow {
+            scroll.header.isScrollInProgress || currentGrid().isScrollInProgress || pager.isScrollInProgress
+        }.distinctUntilChanged().filter { !it }.collect {
+            val current = scroll.layout ?: return@collect
+            val target = ProfileCover.snapTarget(current, scroll.top)
+            if (target != scroll.top) scroll.moveTo(target, instant = reducedMotion)
+        }
+    }
+}
+
+/** The cover's geometry under a bar of [bar] (the profile's top bar, or the 用户 header). */
+@Composable
+internal fun profileFrameMetrics(photo: Boolean, reading: Boolean, bar: Dp): ProfileFrameMetrics = ProfileFrameMetrics(
+    photo = photo,
+    reading = reading,
+    bar = bar,
+    headTop = if (photo) PanelTopPhoto else ArtVennDesign.spacing.getValue(4),
+    pinShift = if (photo) ArtVennDesign.spacing.getValue(9) - ProfileCover.PIN_GAP.dp else ArtVennDesign.spacing.getValue(5) - ProfileCover.PIN_GAP.dp,
+    footGap = ArtVennDesign.spacing.getValue(9),
+    hintBottom = ArtVennDesign.spacing.getValue(3) - (HintHeight - 28.dp) / 2,
+)
+
+/**
+ * The owner's 编辑主页背景 pencil over the profile (`.coverProfile > .backgroundEdit`): at the end,
+ * --yoyi-space-2 below the bar of height [bar], scrolling with the identity and passing under the
+ * bar (clipped there, so it takes no touch through it). Over the photo it wears the cover's dark
+ * theme; with a pinned photo it is out of reach once the collections stage begins
+ * (author-profile.tsx `inert` when `photo && !free && !onPhoto`).
+ */
+@Composable
+internal fun OwnerPencil(scroll: ProfileScroll, photo: Boolean, bar: Dp, onClick: () -> Unit, tag: String) {
+    val reachable by remember(scroll, photo) {
+        derivedStateOf {
+            val layout = scroll.layout
+            !photo || layout == null || layout.free || ProfileCover.stage(layout, scroll.top) == ProfileStage.COVER
+        }
+    }
+    val pencil: @Composable () -> Unit = {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(top = bar)
+                .clipToBounds(),
+        ) {
+            BackgroundPencil(
+                onClick = onClick,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset { IntOffset(0, -scroll.top.coerceIn(0f, scroll.layout?.collapse ?: 0f).roundToInt()) },
+                tag = tag,
+                reachable = reachable,
+            )
+        }
+    }
+    if (photo) ArtVennTheme(appearance = ArtVennAppearance.DARK, content = pencil) else pencil()
+}
+
+/** The test tag of the owner's pencil on the profile layer. */
+internal const val PROFILE_BACKGROUND_PENCIL_TAG = "profile-background-pencil"
+
+/**
+ * The photo layer: the cover image (the smallest rendition covering the slot in physical pixels,
+ * top-anchored, covering the cover; record section 6) over
  * paper-dark, its top melting into the status-bar tint, and the glass card where the identity
  * rests, arriving over the last 8 % of the way (the reduced-transparency card: the photo's shade at
  * 80 %, no blur). Colors sampled from the photo are not computed: the stylesheet defaults hold.
+ * On the owner's own cover ([ownerId]) the picture's arrival (or failure) is reported to the own
+ * header boxes: the background editor closes once the header shows its new picture (A2b B32).
  */
 @Composable
-private fun CoverPhoto(media: ImageMedia, scroll: ProfileScroll, progress: () -> Float, modifier: Modifier) {
+internal fun CoverPhoto(background: ProfileMedia, scroll: ProfileScroll, progress: () -> Float, modifier: Modifier, ownerId: String? = null) {
     val colors = ArtVennDesign.colors
     val shade = colors.getValue("paper-dark")
     val label = stringResource(R.string.profile_cover_label)
@@ -351,11 +442,17 @@ private fun CoverPhoto(media: ImageMedia, scroll: ProfileScroll, progress: () ->
             .background(shade)
             .semantics { contentDescription = label },
     ) {
-        // Record section 6: the smallest rendition covering the cropped, top-anchored photo.
+        // Every rendition is offered ([ProfileMediaChoice.bySlot]); record section 6: the slot's
+        // demand picks the smallest rendition covering the cropped, top-anchored photo.
+        val media = remember(background) { ImageMedia(background.id, ProfileMediaChoice.cover(background), null) }
         val demand = with(density) {
             SlotDemand.cover(maxWidth.toPx().toDouble(), maxHeight.toPx().toDouble(), media.responsive.width, media.responsive.height)
         }
-        ProfilePipelineImage(media, demand, ContentScale.Crop, Modifier.fillMaxSize(), alignment = Alignment.TopCenter)
+        val boxes = LocalOwnHeaderBoxes.current
+        val shown = remember(boxes, ownerId, media.id) {
+            if (boxes != null && ownerId != null) ({ boxes.showed(ownerId, media.id) }) else null
+        }
+        ProfilePipelineImage(media, demand, ContentScale.Crop, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, onSettled = shown)
         val barPx = with(density) { (BarHeight + ArtVennDesign.spacing.getValue(4)).toPx() }
         val cardInset = with(density) { (ArtVennDesign.spacing.getValue(5) - ProfileCover.CARD_PAD.dp).toPx() }
         val radius = with(density) { 20.dp.toPx() }
@@ -552,7 +649,7 @@ internal fun ProfileTabs(labels: List<String>, pager: PagerState, paper: () -> C
  * on the photo ([shown]); in the collections stage it fades out and takes no input.
  */
 @Composable
-private fun ScrollHint(shown: Boolean, tabLabel: String, reducedMotion: Boolean, onClick: () -> Unit) {
+internal fun ScrollHint(shown: Boolean, tabLabel: String, reducedMotion: Boolean, onClick: () -> Unit) {
     val alpha = remember { Animatable(0f) }
     val float = remember { Animatable(0f) }
     val currentShown by rememberUpdatedState(shown)
@@ -597,5 +694,52 @@ private fun ScrollHint(shown: Boolean, tabLabel: String, reducedMotion: Boolean,
         contentAlignment = Alignment.Center,
     ) {
         Chevron(down = true, color = color, size = HintIcon, strokeUnits = 2f)
+    }
+}
+
+/** The own header boxes of the app (A2b ruling 24); null where none are kept. */
+val LocalOwnHeaderBoxes = staticCompositionLocalOf<OwnHeaderBoxes?> { null }
+
+/**
+ * The report of the own header once laid out with its photo (ruling 24): the cover's width and
+ * height and the identity panel's top, in dp, with the reference's offsets inside the panel and its
+ * round controls at the same places from the edges.
+ */
+@Composable
+internal fun ownHeaderReport(ownerId: String?): ((Int, Int, Int) -> Unit)? {
+    val boxes = LocalOwnHeaderBoxes.current ?: return null
+    val id = ownerId ?: return null
+    val density = LocalDensity.current
+    return remember(boxes, id, density) {
+        { width: Int, cover: Int, panelTop: Int ->
+            with(density) { boxes.report(id, OwnHeaders.measured(width.toDp().value.toDouble(), cover.toDp().value.toDouble(), panelTop.toDp().value.toDouble())) }
+        }
+    }
+}
+
+/** The measured header box (pure, so it is tested on the JVM). */
+internal object OwnHeaders {
+    /**
+     * A header [width] × [height] dp whose identity panel starts at [panelTop]: the avatar and the
+     * name keep the reference's offsets from the panel's top and start, and the three round
+     * controls keep their distances from the top and the side edges (profile-cover.ts
+     * REFERENCE_HEADERS.phone).
+     */
+    fun measured(width: Double, height: Double, panelTop: Double): HeaderBox {
+        val reference = CoverGeometry.PHONE_HEADER
+        val avatarOffset = reference.avatar.y - reference.panelTop
+        val nameOffset = reference.name.y - reference.panelTop
+        return HeaderBox(
+            width = width,
+            height = height,
+            panelTop = panelTop,
+            avatar = HeaderAvatar(reference.avatar.x, panelTop + avatarOffset, reference.avatar.size),
+            name = HeaderName(reference.name.x, panelTop + nameOffset, reference.name.size),
+            controls = reference.controls.map { control ->
+                val fromEnd = reference.width - control.x
+                val x = if (control.x > reference.width / 2) width - fromEnd else control.x
+                PixelRect(x, control.y, control.width, control.height)
+            },
+        )
     }
 }

@@ -123,15 +123,16 @@ internal fun PeopleListScreen(
                 }
             }
             items(items, key = { "person:${it.id}" }, contentType = { "person" }) { person ->
-                PersonRow(person) { onOpenProfile(person.id) }
+                PersonRow(person, onOpen = { onOpenProfile(person.id) }, modifier = Modifier.fillMaxWidth())
             }
             item(key = "footer", contentType = "footer") { PeopleFooter(state, onLoadMore, onRetry) }
         }
     }
 }
 
+/** The list's header: 返回 (disabled unless [backEnabled]) and the title. */
 @Composable
-private fun PeopleHeader(title: String, onBack: () -> Unit) {
+internal fun PeopleHeader(title: String, onBack: () -> Unit, backEnabled: Boolean = true) {
     val colors = ArtVennDesign.colors
     val label = stringResource(R.string.people_back)
     val rule = colors.getValue("border-subtle")
@@ -151,7 +152,7 @@ private fun PeopleHeader(title: String, onBack: () -> Unit) {
             Modifier
                 .size(BackTarget)
                 .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onBack)
+                .clickable(enabled = backEnabled, role = Role.Button, onClick = onBack)
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
@@ -168,16 +169,18 @@ private fun PeopleHeader(title: String, onBack: () -> Unit) {
     }
 }
 
-/** A row: the 48 dp avatar (the smallest rendition covering it, else the first character), the name with its plaque, `@handle`. */
+/**
+ * A row: the 48 dp avatar (the smallest rendition covering it, else the first character), the name
+ * with its plaque, `@handle`; it opens the person unless [enabled] is false.
+ */
 @Composable
-private fun PersonRow(person: AuthorPerson, onOpen: () -> Unit) {
+internal fun PersonRow(person: AuthorPerson, onOpen: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val colors = ArtVennDesign.colors
     val avatar = remember(person.avatar) { person.avatar?.let { ImageMedia(it.id, ProfileAvatars.thumb(it), null) } }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .defaultMinSize(minHeight = RowMinHeight)
-            .clickable(role = Role.Button, onClick = onOpen)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
             .padding(vertical = ArtVennDesign.spacing.getValue(3)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(4)),

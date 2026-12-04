@@ -112,6 +112,36 @@ class ReaderSnapshotStore(
     suspend fun removeWork(workId: String): Boolean = locked { removeEntry(workName(workId)) }
 
     /**
+     * A blocked author (A2b B26): removes every stored work Detail of [authorId] and their cards
+     * from the stored 发现 snapshot, whichever process stored them. The bounded Detail set (at most
+     * [MAX_DETAILS] files) is scanned on [io]; Catalog Details and entries that do not read as a
+     * work are left as they are. Answers the removed work ids.
+     */
+    suspend fun forgetAuthor(authorId: String): List<String> = locked {
+        val index = detailIndex()
+        val removed = mutableListOf<String>()
+        for (name in index.keys.toList()) {
+            val file = File(root(), "$DETAILS_DIRECTORY/$name")
+            val work = peek(file, UserWork.serializer(), MAX_DETAIL_BYTES) ?: continue
+            if (work.authorId != authorId || name != workName(work.id)) continue
+            // The index follows the disk: an entry whose file could not be deleted stays indexed,
+            // so this process still sees it and a later call tries again.
+            if (file.delete() || !file.exists()) {
+                index.remove(name)
+                removed += work.id
+            }
+        }
+        val discover = File(root(), DISCOVER_FILE)
+        peek(discover, DiscoverSnapshot.serializer(), MAX_DISCOVER_BYTES)?.let { snapshot ->
+            val kept = snapshot.entries.filterNot { it.card.authorId == authorId }
+            if (kept.size != snapshot.entries.size) {
+                writeAtomically(discover, encode(DiscoverSnapshot.serializer(), snapshot.copy(entries = kept)))
+            }
+        }
+        removed
+    }
+
+    /**
      * The device history (N12), newest first: read from its file on first collection, then every
      * recorded change; empty after [clear].
      */
@@ -171,6 +201,20 @@ class ReaderSnapshotStore(
         historyState.value = emptyList()
         favoritesState.value = DeviceFavorites.EMPTY
         removed
+    }
+
+    /**
+     * Remove this identity's content caches (the 发现 cards, the first pages and the Details) and
+     * keep its device history and device favorites (A2b ruling 4: an account that leaves keeps its
+     * history on the device).
+     */
+    suspend fun clearContent(): Boolean = locked {
+        details = null
+        val root = root()
+        val kept = setOf(HISTORY_FILE, FAVORITES_FILE)
+        root.listFiles().orEmpty().filter { it.name !in kept }.fold(true) { all, file ->
+            (file.deleteRecursively() || !file.exists()) && all
+        }
     }
 
     private fun loadFavorites(): DeviceFavorites {
@@ -272,6 +316,22 @@ class ReaderSnapshotStore(
             null
         } catch (_: IllegalArgumentException) {
             file.delete()
+            null
+        }
+    }
+
+    /** Reads [file] as a [serializer] value without deleting anything: null when it does not read as one. */
+    private fun <T> peek(file: File, serializer: KSerializer<T>, maxBytes: Int): T? {
+        if (!file.isFile || file.length() > maxBytes) return null
+        return try {
+            PublicApiDtoCodec.decodeWith(file.readText(Charsets.UTF_8), serializer)
+        } catch (_: IOException) {
+            null
+        } catch (_: InvalidPublicApiPayload) {
+            null
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
             null
         }
     }

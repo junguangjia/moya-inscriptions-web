@@ -139,6 +139,7 @@ public enum class ApiErrorCode {
 @Serializable
 public data class ApiErrorResponse(public val error: ApiError)
 
+/** The published error envelope. For auth operations [message] is the machine reason (for example `AUTH_UNAUTHENTICATED`). */
 @Serializable
 public data class ApiError(
     public val code: ApiErrorCode,
@@ -188,15 +189,104 @@ public object PublicApiDtoCodec {
     public fun encodeDiscoverQueueRequest(request: DiscoverQueueRequest): String =
         writer.encodeToString(DiscoverQueueRequest.serializer(), request)
 
+    // A2b auth (#468).
+
+    public fun decodeAuthCapabilities(body: String): AuthCapabilities = decode(body, AuthCapabilities.serializer())
+
+    public fun decodeChallengeAccepted(body: String): AuthChallengeAccepted =
+        decode(body, AuthChallengeAccepted.serializer())
+
+    /** Choose the variant by `outcome`; an unfamiliar outcome is [AuthVerifyResult.Unknown]. */
+    public fun decodeVerifyResult(body: String): AuthVerifyResult = sanitized {
+        val json = Json.parseToJsonElement(body)
+        require(json is JsonObject)
+        val outcome = json["outcome"]
+        require(outcome is JsonPrimitive && outcome.isString)
+        val variant = AuthVerifyResult.outcomes[outcome.content] ?: return@sanitized AuthVerifyResult.Unknown
+        Json.decodeFromJsonElement(variant, json.forReading(variant.descriptor))
+    }
+
+    public fun decodeSessionResult(body: String): AuthSessionResult = decode(body, AuthSessionResult.serializer())
+
+    public fun decodePasswordResetResult(body: String): AuthPasswordResetResult =
+        decode(body, AuthPasswordResetResult.serializer())
+
+    public fun decodeFactorUpdated(body: String): AuthFactorUpdated = decode(body, AuthFactorUpdated.serializer())
+
+    public fun decodeAccountSecurity(body: String): AuthAccountSecurity = decode(body, AuthAccountSecurity.serializer())
+
+    public fun decodeCurrentUser(body: String): PublicUserProfile = decode(body, PublicUserProfile.serializer())
+
+    public fun encodeChallengeRequest(request: AuthChallengeRequest): String =
+        writer.encodeToString(AuthChallengeRequest.serializer(), request)
+
+    public fun encodeVerifyRequest(request: AuthVerifyRequest): String =
+        writer.encodeToString(AuthVerifyRequest.serializer(), request)
+
+    public fun encodePasswordLoginRequest(request: AuthPasswordLoginRequest): String =
+        writer.encodeToString(AuthPasswordLoginRequest.serializer(), request)
+
+    public fun encodeRegistrationRequest(request: AuthRegistrationRequest): String =
+        writer.encodeToString(AuthRegistrationRequest.serializer(), request)
+
+    public fun encodePasswordResetRequest(request: AuthPasswordResetRequest): String =
+        writer.encodeToString(AuthPasswordResetRequest.serializer(), request)
+
+    public fun encodeFactorCompleteRequest(request: AuthFactorCompleteRequest): String =
+        writer.encodeToString(AuthFactorCompleteRequest.serializer(), request)
+
+    public fun encodeUnlinkRequest(request: AuthUnlinkRequest): String =
+        writer.encodeToString(AuthUnlinkRequest.serializer(), request)
+
+    // A2b community commands.
+
+    public fun decodeSaved(body: String): SavedResult = decode(body, SavedResult.serializer())
+
+    public fun decodeGuestFavoriteMerge(body: String): GuestFavoriteMergeResult =
+        decode(body, GuestFavoriteMergeResult.serializer())
+
+    public fun decodeAvatarUpdate(body: String): AvatarUpdateResult = decode(body, AvatarUpdateResult.serializer())
+
+    public fun decodeUploadedMedia(body: String): UploadedMedia = decode(body, UploadedMedia.serializer())
+
+    public fun encodeContentRelationUpdate(request: ContentRelationUpdate): String =
+        writer.encodeToString(ContentRelationUpdate.serializer(), request)
+
+    public fun encodeRelationshipUpdate(request: RelationshipUpdate): String =
+        writer.encodeToString(RelationshipUpdate.serializer(), request)
+
+    public fun encodeGuestFavoriteMerge(request: GuestFavoriteMerge): String =
+        writer.encodeToString(GuestFavoriteMerge.serializer(), request)
+
+    public fun encodePrivacyUpdate(request: PrivacyUpdate): String =
+        writer.encodeToString(PrivacyUpdate.serializer(), request)
+
+    public fun encodeProfileUpdate(request: ProfileUpdate): String =
+        writer.encodeToString(ProfileUpdate.serializer(), request)
+
+    public fun encodeAvatarUpdate(request: AvatarUpdate): String =
+        writer.encodeToString(AvatarUpdate.serializer(), request)
+
+    /** The published body requires `mediaId`, so a removal writes an explicit null. */
+    public fun encodeBackgroundUpdate(request: BackgroundUpdate): String =
+        nullWriter.encodeToString(BackgroundUpdate.serializer(), request)
+
     /** Decode any modeled type, for snapshots written by this client. */
     public fun <T> decodeWith(body: String, type: DeserializationStrategy<T>): T = decode(body, type)
 
-    private fun <T> decode(body: String, type: DeserializationStrategy<T>): T {
+    private val nullWriter = Json { explicitNulls = true; encodeDefaults = true }
+
+    private fun <T> decode(body: String, type: DeserializationStrategy<T>): T = sanitized {
+        val json = Json.parseToJsonElement(body)
+        Json.decodeFromJsonElement(type, json.forReading(type.descriptor))
+    }
+
+    private inline fun <T> sanitized(block: () -> T): T {
         try {
-            val json = Json.parseToJsonElement(body)
-            return Json.decodeFromJsonElement(type, json.forReading(type.descriptor))
+            return block()
         } catch (_: IllegalArgumentException) {
-            // Serialization failures can contain the original payload, including resolved media URLs.
+            // Serialization failures can contain the original payload, including resolved media URLs
+            // and credentials. DTO validation messages never name a value; they are dropped as well.
             throw InvalidPublicApiPayload()
         }
     }

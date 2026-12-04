@@ -73,6 +73,7 @@ android {
             buildConfigField("String", "BACKEND_ORIGIN", "\"$developmentBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$developmentWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "true")
+            buildConfigField("boolean", "DEVELOPMENT_AUTH", "true")
             // The Development-only link scheme (A1 ruling 7); its intent filter lives in
             // src/debug/AndroidManifest.xml. Every other variant routes no link.
             buildConfigField("String", "LINK_SCHEME", "\"artvenn-dev\"")
@@ -83,6 +84,7 @@ android {
             buildConfigField("String", "BACKEND_ORIGIN", "\"$releaseBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$releaseWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "false")
+            buildConfigField("boolean", "DEVELOPMENT_AUTH", "false")
             buildConfigField("String", "LINK_SCHEME", "\"\"")
             buildConfigField("boolean", "GLASS_BLUR_ALLOWED", "true")
         }
@@ -92,6 +94,7 @@ android {
             buildConfigField("String", "BACKEND_ORIGIN", "\"$developmentBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$developmentWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "true")
+            buildConfigField("boolean", "DEVELOPMENT_AUTH", "true")
             buildConfigField("String", "LINK_SCHEME", "\"\"")
             buildConfigField("boolean", "GLASS_BLUR_ALLOWED", "$benchmarkGlassBlur")
         }
@@ -100,6 +103,7 @@ android {
             buildConfigField("String", "BACKEND_ORIGIN", "\"$developmentBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$developmentWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "true")
+            buildConfigField("boolean", "DEVELOPMENT_AUTH", "true")
             buildConfigField("String", "LINK_SCHEME", "\"\"")
             buildConfigField("boolean", "GLASS_BLUR_ALLOWED", "true")
         }
@@ -169,6 +173,16 @@ tasks.withType<Test>().configureEach {
 baselineProfile {
     automaticGenerationDuringBuild = false
     saveInSrc = true
+}
+
+// The Baseline Profile plugin points the benchmark build's manifest at src/release (the benchmark
+// build mirrors release). The benchmark build alone adds the P1 signed-in seeding hook
+// (src/benchmarkRelease/AndroidManifest.xml, apps/android/PERFORMANCE.md); src/release has no
+// manifest, so nothing of release is lost. finalizeDsl runs after the plugin's own configuration.
+androidComponents {
+    finalizeDsl { extension ->
+        extension.sourceSets.getByName("benchmarkRelease").manifest.srcFile("src/benchmarkRelease/AndroidManifest.xml")
+    }
 }
 
 dependencies {

@@ -39,12 +39,15 @@ import com.artvenn.reading.DiscoverEntry
 import com.artvenn.reading.DiscoverPreferences
 import com.artvenn.reading.DiscoverSnapshot
 import com.artvenn.reading.InterestCardRules
+import com.artvenn.reading.account.AccountProfile
+import com.artvenn.reading.account.SessionCredential
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,7 +61,9 @@ import org.robolectric.annotation.Config
  * and Search, Settings, the interest options (requested when the reader nears the interest card's
  * position), Detail, the Viewer, 碑刻 and 书帖 initialize on first use. Observed through the graph's
  * lazy handles, the activity's and the layers' ViewModel stores, and the request observer of
- * [StartupTestApplication]. Launches without a stored 发现 list show an empty first page.
+ * [StartupTestApplication]. Launches without a stored 发现 list show an empty first page. A signed-in
+ * launch shows the stored account and touches neither the Keystore nor the network before its first
+ * frame (A2b criterion 5).
  * No product access read happens at launch; it follows only a read refused with 401 or 403 (N16).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -73,12 +78,9 @@ class StartupIsolationTest {
 
     private fun operations() = app.records.map { it.operation }
 
-    /** Waits for a condition that work on other threads feeds, running the main Looper before each check. */
-    private fun waitLooping(condition: () -> Boolean) {
-        rule.waitUntil(WAIT_MS) {
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            condition()
-        }
+    @Before
+    fun startSignedOut() {
+        java.io.File(app.noBackupFilesDir, "credentials").deleteRecursively()
     }
 
     /**
@@ -87,8 +89,8 @@ class StartupIsolationTest {
      */
     private fun launchToFirstFrame(): ActivityScenario<MainActivity> {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
-        waitLooping { rule.showsDiscoverList() }
-        waitLooping { PublicApiOperation.SERVE_DISCOVER_QUEUE in operations() }
+        waitWithMainLooper { rule.showsDiscoverList() }
+        waitWithMainLooper { PublicApiOperation.SERVE_DISCOVER_QUEUE in operations() }
         rule.waitForIdle()
         return scenario
     }
@@ -130,14 +132,14 @@ class StartupIsolationTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 // The first frame of 发现 shows the stored cards while the queue answer is still held.
-                waitLooping { rule.showsDiscoverList() }
+                waitWithMainLooper { rule.showsDiscoverList() }
                 assertEquals(0, app.queueAnswers.get())
                 rule.onAllNodesWithText("合成碑刻1").assertCountEquals(1)
                 assertTrue("a cached card is on screen, so the image pipeline exists", graph.imagePipelineHandle.isInitialized())
                 assertOnlyOnScreenImagesRequested()
 
                 gate.countDown()
-                waitLooping { app.queueAnswers.get() == 1 }
+                waitWithMainLooper { app.queueAnswers.get() == 1 }
                 rule.waitForIdle()
                 // The answer serves the same cards: nothing more is fetched, and nothing else starts.
                 assertEquals(
@@ -169,7 +171,7 @@ class StartupIsolationTest {
     private fun assertOnlyOnScreenImagesRequested(): Int {
         val shown = SemanticsMatcher.expectValue(ImageSlotStateKey, ImageSlotState.SHOWN)
         val slots = SemanticsMatcher.keyIsDefined(ImageSlotStateKey)
-        waitLooping {
+        waitWithMainLooper {
             rule.layOutAll()
             val all = rule.onAllNodes(slots, useUnmergedTree = true).fetchSemanticsNodes().size
             all > 0 && rule.onAllNodes(shown, useUnmergedTree = true).fetchSemanticsNodes().size == all
@@ -226,10 +228,186 @@ class StartupIsolationTest {
     }
 
     @Test
+    fun `a guest launch checks no identity and opens no credential`() {
+        launchToFirstFrame().use {
+            waitWithMainLooper { graph.sessionLifecycleHandle.isInitialized() && graph.sessionLifecycle.started }
+            rule.waitForIdle()
+            assertFalse(PublicApiOperation.GET_CURRENT_USER in operations())
+            assertTrue("No cipher use for a guest", app.cipherUses.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a signed-in launch shows the stored account first and checks it only after the first frame`() {
+        app.storeSignedIn(
+            AccountProfile(StartupTestApplication.READER_ID, "reader", "读者甲"),
+            SessionCredential(SYNTHETIC_STARTUP_VALUE, "2026-12-10T00:00:00.000Z"),
+        )
+        // The identity answer is held until the first frame's account is asserted (C8): what the
+        // first frame shows cannot come from the check.
+        val answer = java.util.concurrent.CountDownLatch(1)
+        app.network.holding["/v1/me"] = answer
+        launchToFirstFrame().use { scenario ->
+            // Criterion 5: the first frame read only the stored account and its public profile.
+            assertEquals(StartupTestApplication.READER_ID, graph.readerIdentity)
+            val shown = graph.sessionTransportHandle.value.identity.value
+            assertEquals(StartupTestApplication.READER_ID, shown.accountId)
+            assertEquals("读者甲", shown.profile?.displayName)
+            assertFalse("Not yet confirmed", shown.canWrite)
+            waitWithMainLooper { PublicApiOperation.GET_CURRENT_USER in operations() }
+            assertFalse("Still unanswered", graph.sessionTransportHandle.value.identity.value.canWrite)
+            answer.countDown()
+            rule.waitForIdle()
+            // The marker is the first frame callback itself: the signed-in 发现 queue read, which
+            // needs the credential, waits for it instead of decrypting while the frame is pending.
+            assertTrue("The 发现 queue was read", app.requestTimes.any { it.first == "/v1/community/discover/queue" })
+            assertTrue("No request before the first frame", app.requestTimes.all { it.second })
+            assertTrue("A cipher use opened the credential", app.cipherUses.isNotEmpty())
+            assertTrue("No Keystore work before the first frame", app.cipherUses.all { it })
+            assertTrue("The key was asked for", app.keyUses.isNotEmpty())
+            assertTrue("No Keystore key before the first frame", app.keyUses.all { it })
+            assertEquals(1, operations().count { it == PublicApiOperation.GET_CURRENT_USER })
+            // The check confirmed the account; nothing else at launch.
+            waitWithMainLooper { graph.sessionTransportHandle.value.identity.value.canWrite }
+            assertFalse(PublicApiOperation.GET_PRODUCT_ACCESS in operations())
+            assertFalse("No device favorites: no merge", PublicApiOperation.MERGE_GUEST_FAVORITES in operations())
+            assertCreatedOnlyForTheFirstFrameSignedIn(scenario)
+        }
+    }
+
+    /**
+     * C8: with the identity answer held, the 用户 page already shows the stored account's display
+     * name (read at the cold start without the cipher), before the Backend has said anything.
+     */
+    @Test
+    fun `the 用户 page shows the stored account's name before any identity answer`() {
+        app.storeSignedIn(
+            AccountProfile(StartupTestApplication.READER_ID, "reader", "读者甲"),
+            SessionCredential(SYNTHETIC_STARTUP_VALUE, "2026-12-10T00:00:00.000Z"),
+        )
+        val answer = java.util.concurrent.CountDownLatch(1)
+        app.network.holding["/v1/me"] = answer
+        try {
+            launchToFirstFrame().use { scenario ->
+                scenario.onActivity {
+                    ViewModelProvider(it)[ShellViewModel::class.java].dispatch(ShellAction.SelectDestination(com.artvenn.app.shell.Destination.USER))
+                }
+                waitWithMainLooper { rule.onAllNodesWithText("读者甲", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+                assertFalse("No identity answer yet", graph.sessionTransportHandle.value.identity.value.canWrite)
+            }
+        } finally {
+            answer.countDown()
+        }
+    }
+
+    /**
+     * The P1 signed-in benchmark's case (a stored account the Backend refuses): the first frame shows
+     * the stored account with no Keystore work and no request; the check runs only after it, and the
+     * refused account leaves silently (ruling 3): the app is a guest with no layer and no notice.
+     */
+    @Test
+    fun `a refused stored account is checked only after the first frame and leaves silently`() {
+        app.storeSignedIn(
+            AccountProfile(StartupTestApplication.READER_ID, "reader", "读者甲"),
+            SessionCredential(SYNTHETIC_STARTUP_VALUE, "2026-12-10T00:00:00.000Z"),
+        )
+        app.network.refusing["/v1/me"] = 401
+        app.network.refusing["/v1/community/auth/sign-out"] = 401
+        // The refusal is held until the first frame's account is asserted, so the check cannot
+        // race the assertion.
+        val refusal = java.util.concurrent.CountDownLatch(1)
+        app.network.holding["/v1/me"] = refusal
+        launchToFirstFrame().use { scenario ->
+            // Criterion 5: the first frame shows the stored account, read without the cipher or the network.
+            assertEquals(StartupTestApplication.READER_ID, graph.readerIdentity)
+            waitWithMainLooper { PublicApiOperation.GET_CURRENT_USER in operations() }
+            refusal.countDown()
+            waitWithMainLooper { graph.sessionTransportHandle.value.identity.value.accountId == null }
+            rule.waitForIdle()
+            // The refused GET /v1/me is recorded like every other request (FakeNetwork's onRequest),
+            // and it, like every request, came after the first-frame marker.
+            assertTrue("The refused identity check was recorded", app.requestTimes.any { it.first == "/v1/me" })
+            assertTrue("The 发现 queue was read", app.requestTimes.any { it.first == "/v1/community/discover/queue" })
+            assertTrue("No request before the first frame", app.requestTimes.all { it.second })
+            assertTrue("No Keystore key before the first frame", app.keyUses.isNotEmpty() && app.keyUses.all { it })
+            assertTrue("No cipher use before the first frame", app.cipherUses.all { it })
+            assertEquals(1, operations().count { it == PublicApiOperation.GET_CURRENT_USER })
+            waitWithMainLooper { graph.readerIdentity == com.artvenn.reading.ReaderIdentity.GUEST }
+            // Silently: no sign-in layer, no layer at all, no product access read.
+            assertFalse("No sign-in layer", graph.signInSourcesHandle.isInitialized())
+            assertFalse(PublicApiOperation.GET_PRODUCT_ACCESS in operations())
+            scenario.read { activity ->
+                assertTrue(ViewModelProvider(activity)[ShellViewModel::class.java].state.value.layers.isEmpty())
+            }
+            assertTrue(rule.showsDiscoverList())
+        }
+    }
+
+    /**
+     * The splash's bound (MainActivity.FIRST_FRAME_TIMEOUT_MS, 400 ms): when the stored 发现 cards
+     * are slow to read (here their store is held), the splash does not wait for them. The content
+     * is not set while the clock stands before the bound (the positive control that the splash
+     * waited), and it is set once the bound passes, while the stored cards are still unread.
+     */
+    @Test
+    fun `the splash waits at most 400 ms for the stored 发现 cards`() {
+        val held = java.util.concurrent.CountDownLatch(1)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val store = app.graph.snapshotsFor(com.artvenn.reading.ReaderIdentity.GUEST)
+        val holder = Thread {
+            runBlocking {
+                store.updateFavorites {
+                    entered.countDown()
+                    held.await(MAIN_LOOPER_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    it
+                }
+            }
+        }.apply { start() }
+        try {
+            assertTrue(entered.await(MAIN_LOOPER_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS))
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val contentViews = {
+                    var count = 0
+                    scenario.onActivity { count = it.findViewById<android.view.ViewGroup>(android.R.id.content).childCount }
+                    count
+                }
+                val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                // The preferences arrive (real time passes; the main clock stands).
+                Thread.sleep(SETTLE_MS)
+                looper.idle()
+                looper.idleFor(java.time.Duration.ofMillis(300))
+                assertEquals("The splash still waits within the bound", 0, contentViews())
+                looper.idleFor(java.time.Duration.ofMillis(200))
+                waitWithMainLooper { contentViews() == 1 }
+                assertFalse("The stored 发现 cards are still being read", app.graph.discoverSnapshot.isCompleted)
+            }
+        } finally {
+            held.countDown()
+            holder.join(MAIN_LOOPER_WAIT_MS)
+        }
+    }
+
+    private fun assertCreatedOnlyForTheFirstFrameSignedIn(scenario: ActivityScenario<MainActivity>) {
+        assertFalse("Search", graph.catalogSearchHandle.isInitialized())
+        assertFalse("Settings", graph.settingsSourcesHandle.isInitialized())
+        assertFalse("No profile", graph.profileSourcesHandle.isInitialized())
+        assertFalse("No 用户 page", graph.userPageSourcesHandle.isInitialized())
+        assertFalse("No sign-in layer", graph.signInSourcesHandle.isInitialized())
+        assertFalse("No Detail shown: the device history is not opened", graph.deviceHistoryHandle.isInitialized())
+        // No post row on the (empty) first page and no notice: the social state of a signed-in
+        // reader does not make the feedback region build the content actions (F2).
+        assertFalse("No post row, Detail row or posted notice: no content actions", graph.contentActionsHandle.isInitialized())
+        assertEquals(null, graph.contentActionsHandle.built.value)
+        scenario.read { activity ->
+            assertTrue(ViewModelProvider(activity)[ShellViewModel::class.java].state.value.layers.isEmpty())
+        }
+    }
+
+    @Test
     fun `Search, Settings, the interest options, Detail and the Viewer are created on first use`() {
         launchToFirstFrame().use { scenario ->
             dispatch(scenario, ShellAction.OpenSearch)
-            waitLooping { graph.catalogSearchHandle.isInitialized() }
+            waitWithMainLooper { graph.catalogSearchHandle.isInitialized() }
             scenario.read { activity ->
                 assertTrue(productStore(activity).holds(SearchViewModel::class.java, SEARCH_MODEL_KEY))
             }
@@ -238,9 +416,9 @@ class StartupIsolationTest {
             dispatch(scenario, ShellAction.Back)
 
             dispatch(scenario, ShellAction.OpenSettings)
-            waitLooping { graph.settingsSourcesHandle.isInitialized() }
+            waitWithMainLooper { graph.settingsSourcesHandle.isInitialized() }
             val settings = ShellLayer.Settings().identity
-            waitLooping { scenario.read { layerStore(it, settings)?.holds(SettingsViewModel::class.java) == true } }
+            waitWithMainLooper { scenario.read { layerStore(it, settings)?.holds(SettingsViewModel::class.java) == true } }
             // Opening Settings reads no interest options; expanding 兴趣方向 does.
             rule.waitForIdle()
             val optionReads = operations().count { it == PublicApiOperation.GET_DISCOVER_INTEREST_OPTIONS }
@@ -248,15 +426,15 @@ class StartupIsolationTest {
                 val store = checkNotNull(layerStore(activity, settings))
                 ViewModelProvider.create(store, Absent)[SettingsViewModel::class.java].toggleInterestEditor()
             }
-            waitLooping { operations().count { it == PublicApiOperation.GET_DISCOVER_INTEREST_OPTIONS } == optionReads + 1 }
+            waitWithMainLooper { operations().count { it == PublicApiOperation.GET_DISCOVER_INTEREST_OPTIONS } == optionReads + 1 }
             dispatch(scenario, ShellAction.Back)
 
             assertFalse(graph.detailSourcesHandle.isInitialized())
             dispatch(scenario, ShellAction.OpenDetail(StartupTestApplication.CATALOG_ID))
-            waitLooping { graph.detailSourcesHandle.isInitialized() }
-            waitLooping { PublicApiOperation.GET_CATALOG in operations() }
+            waitWithMainLooper { graph.detailSourcesHandle.isInitialized() }
+            waitWithMainLooper { PublicApiOperation.GET_CATALOG in operations() }
             // The Detail's image is the first image shown: the pipeline exists from then on.
-            waitLooping {
+            waitWithMainLooper {
                 rule.layOutAll()
                 graph.imagePipelineHandle.isInitialized()
             }
@@ -264,7 +442,7 @@ class StartupIsolationTest {
             val viewer = ShellLayer.Viewer(ViewerOwner.Detail(StartupTestApplication.CATALOG_ID), StartupTestApplication.MEDIA_ID)
             scenario.read { assertFalse(layerStore(it, viewer.identity)?.holds(ViewerSession::class.java) == true) }
             dispatch(scenario, ShellAction.OpenDetailViewer(StartupTestApplication.CATALOG_ID, StartupTestApplication.MEDIA_ID))
-            waitLooping { scenario.read { layerStore(it, viewer.identity)?.holds(ViewerSession::class.java) == true } }
+            waitWithMainLooper { scenario.read { layerStore(it, viewer.identity)?.holds(ViewerSession::class.java) == true } }
 
             // Search is never asked for anything it was not given; 碑刻 and 书帖 were never opened.
             assertFalse(PublicApiOperation.SEARCH_CATALOG in operations())
@@ -281,11 +459,11 @@ class StartupIsolationTest {
             app.network.refusing["/v1/catalog/${StartupTestApplication.CATALOG_ID}"] = 401
             dispatch(scenario, ShellAction.OpenDetail(StartupTestApplication.CATALOG_ID))
 
-            // One question, then 网站施工中 in place of the product, without its 登录 action.
-            waitLooping { rule.showsAccessNotice() }
+            // One question, then 网站施工中 in place of the product, with its 登录 action (A2b B17).
+            waitWithMainLooper { rule.showsAccessNotice() }
             rule.onNodeWithText("网站施工中").assertIsDisplayed()
             rule.onNodeWithText("内测请联系博主本人，小红书、B站、抖音、微信都可以。").assertIsDisplayed()
-            rule.onAllNodesWithText("登录").assertCountEquals(0)
+            rule.onNodeWithText("登录").assertIsDisplayed()
             rule.onAllNodesWithText("重试").assertCountEquals(0)
             assertFalse("The product is not composed under the notice", rule.showsDiscoverList())
             assertEquals(1, operations().count { it == PublicApiOperation.GET_PRODUCT_ACCESS })
@@ -299,8 +477,8 @@ class StartupIsolationTest {
             val catalogReads = operations().count { it == PublicApiOperation.GET_CATALOG }
             scenario.moveToState(Lifecycle.State.CREATED)
             scenario.moveToState(Lifecycle.State.RESUMED)
-            waitLooping { !rule.showsAccessNotice() }
-            waitLooping { operations().count { it == PublicApiOperation.GET_CATALOG } == catalogReads + 1 }
+            waitWithMainLooper { !rule.showsAccessNotice() }
+            waitWithMainLooper { operations().count { it == PublicApiOperation.GET_CATALOG } == catalogReads + 1 }
             assertEquals(2, operations().count { it == PublicApiOperation.GET_PRODUCT_ACCESS })
             scenario.read { activity ->
                 assertTrue(ViewModelProvider(activity)[ShellViewModel::class.java].state.value.topLayer is ShellLayer.Detail)
@@ -314,13 +492,16 @@ class StartupIsolationTest {
         launchToFirstFrame().use { scenario ->
             app.network.refusing["/v1/catalog/${StartupTestApplication.CATALOG_ID}"] = 403
             dispatch(scenario, ShellAction.OpenDetail(StartupTestApplication.CATALOG_ID))
-            waitLooping { PublicApiOperation.GET_PRODUCT_ACCESS in operations() }
+            waitWithMainLooper { PublicApiOperation.GET_PRODUCT_ACCESS in operations() }
             rule.waitForIdle()
             assertFalse(rule.showsAccessNotice())
             assertEquals(0, graph.productAccessGate.value?.view?.value?.reloads)
             assertEquals(1, operations().count { it == PublicApiOperation.GET_PRODUCT_ACCESS })
         }
     }
+
+    /** The shared main-Looper wait (TestWaits.kt) with this class's bound. */
+    private fun waitWithMainLooper(condition: () -> Boolean) = rule.waitWithMainLooper(WAIT_MS, condition)
 
     private fun dispatch(scenario: ActivityScenario<MainActivity>, action: ShellAction) {
         scenario.onActivity { ViewModelProvider(it)[ShellViewModel::class.java].dispatch(action) }
@@ -342,6 +523,8 @@ class StartupIsolationTest {
 
     private companion object {
         const val WAIT_MS = 30_000L // generous under machine load; only bounds a hang
+        const val SYNTHETIC_STARTUP_VALUE = "synthetic_credentialUuuuuuuuuuuuuuuuuuuuuuu"
+        const val SETTLE_MS = 300L
 
         /** At least six: enough cards to fill a phone screen and reach the interest card's position. */
         const val STORED_CARDS = 8L

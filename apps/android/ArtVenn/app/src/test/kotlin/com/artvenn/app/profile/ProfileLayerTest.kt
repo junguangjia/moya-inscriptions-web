@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performClick
 import com.artvenn.app.data.LocalProfileSources
 import com.artvenn.app.shell.ProfilePeople
@@ -28,6 +29,10 @@ import com.artvenn.reading.ProfilePageSizes
 import com.artvenn.reading.ReadingFailure
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import com.artvenn.app.data.LocalSessionIdentity
+import com.artvenn.reading.account.AccountProfile
+import com.artvenn.reading.account.IdentityChecks
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,16 +54,36 @@ class ProfileLayerTest {
 
     private var shell by mutableStateOf(ShellState())
 
-    private fun shellWith(sources: FakeProfileSources, initial: ShellState) {
+    private val identity = MutableStateFlow(IdentityChecks.initial(null, null))
+
+    private fun shellWith(sources: FakeProfileSources, initial: ShellState, session: Boolean = false) {
         shell = initial
         rule.setContent {
             ArtVennTheme(ArtVennAppearance.LIGHT) {
-                CompositionLocalProvider(LocalProfileSources provides lazyOf(sources)) {
+                CompositionLocalProvider(
+                    LocalProfileSources provides lazyOf(sources),
+                    LocalSessionIdentity provides identity.takeIf { session },
+                ) {
                     ShellScreen(state = shell, onAction = { shell = ShellReducer.reduce(shell, it) })
                 }
             }
         }
         rule.waitForIdle()
+    }
+
+    // A2b B01: a guest on another author's profile sees 登录后关注, which opens the sign-in layer;
+    // a signed-in reader does not (the follow button arrives with the social state).
+    @Test
+    fun aGuestSignsInToFollowAndASignedInReaderSeesNoSignInEntry() {
+        shellWith(sources(), ShellState(layers = listOf(ShellLayer.Profile(OWNER))), session = true)
+        rule.onNodeWithText("登录后关注").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(ShellLayer.Profile(OWNER), ShellLayer.SignIn()), shell.layers)
+        shell = ShellReducer.reduce(shell, ShellAction.CloseLayer(ShellLayer.SignIn().identity))
+        identity.value = IdentityChecks.initial(FRIEND, AccountProfile(FRIEND, "synthetic-friend", "友人"))
+        rule.waitForIdle()
+        rule.onNodeWithText("作者").assertIsDisplayed()
+        rule.onAllNodesWithText("登录后关注").assertCountEquals(0)
     }
 
     private fun sources() = FakeProfileSources().apply {

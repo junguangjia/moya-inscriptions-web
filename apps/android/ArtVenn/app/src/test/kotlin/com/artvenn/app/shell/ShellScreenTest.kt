@@ -138,12 +138,14 @@ class ShellScreenTest {
         rule.onNodeWithContentDescription("主页管理").assertExists()
         rule.onNodeWithContentDescription("设置").assertIsDisplayed()
         rule.onNodeWithContentDescription("打开搜索").assertIsDisplayed()
-        // N11: the guest page replaces the A1 interim body; no sign-in entry.
+        // N11: the guest page replaces the A1 interim body; A2b B01: its 登录 opens the sign-in layer.
         rule.onNodeWithText("访客").assertIsDisplayed()
         listOf("作品", "收藏", "喜欢", "历史").forEach { tab(it).assertExists() }
         rule.onNodeWithText("暂无可显示的内容").assertIsDisplayed()
         rule.onAllNodesWithText("尚未开放").assertCountEquals(0)
-        rule.onAllNodesWithText("登录").assertCountEquals(0)
+        rule.onNodeWithText("登录").performClick()
+        rule.waitForIdle()
+        assertEquals(ShellLayer.SignIn(), state.topLayer)
     }
 
     @Test

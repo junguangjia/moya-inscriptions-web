@@ -401,6 +401,19 @@ a Draft PR stacked on A1. A2b (accounts) waits for the Shared task
 `native-session-api-v1`, which publishes native session issuance and the sign-in
 operations.
 
+2026-12-03 increment A2b (revision r7 of Issue #447):
+
+The Shared task `native-session-api-v1` merged as #468 and publishes native
+sessions for Development. A2b, "Accounts and social state", delivers sign-in,
+registration and password reset; up to three accounts with switching and
+sign-out; likes, server favorites with the device-favorites merge, quick actions
+and the double-tap like; follow and block; the signed-in 用户 page and Settings
+with factor changes; and avatar and background upload. It is delivered as a
+Draft PR stacked on A2a. Independent review, required CI and the Owner's
+real-device acceptance together with A1 and A2a (the signed-in P1, the
+own 用户 grid P2 and the `pair` and `device` rows) remain before merge.
+Production stays untouched until S1.
+
 ## 下一步任务
 
 ```text

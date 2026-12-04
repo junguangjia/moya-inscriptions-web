@@ -22,7 +22,14 @@ sealed interface ShellAction {
 
     data object OpenSettings : ShellAction
 
+    /** A Settings page one level below the page shown (a factor flow below 账号与安全). */
     data class OpenSettingsChild(val child: SettingsChild) : ShellAction
+
+    /**
+     * Settings back on its root (A2b B28: the account-scoped reset leaves an account's private
+     * pages when the account changes).
+     */
+    data object ShowSettingsRoot : ShellAction
 
     data class OpenDetail(val catalogId: String) : ShellAction
 
@@ -53,6 +60,37 @@ sealed interface ShellAction {
     /** A layer's own close control: the top layer only. */
     data class CloseLayer(val identity: String) : ShellAction
 
+    /**
+     * The sign-in layer (B01) over the screen that offers it: a bare destination, Settings, a
+     * Detail or a profile. Add mode ([addAccount], B12) opens only over Settings (切换账号).
+     */
+    data class OpenSignIn(val addAccount: Boolean = false) : ShellAction
+
+    /**
+     * The sign-in layer over the closed-beta notice (B17 `sign_in_required`): the product is not
+     * shown, so it opens over whatever the shell holds; success returns to it.
+     */
+    data object OpenSignInFromNotice : ShellAction
+
+    /**
+     * A session reset (ruling 4): every layer closes and 首页 › 发现 shows; [addAccount] lands on
+     * 设置 › 切换账号 instead (添加账号 and 重新登录).
+     */
+    data class ResetSession(val addAccount: Boolean) : ShellAction
+
+    /**
+     * The avatar editor on a picked [photo] (A2b B31): over the bare 用户 page, over a profile layer
+     * with no people list open (the entry shows only on the reader's own profile, as every own
+     * AuthorProfile carries it on the Web), or over the sign-in layer's registration avatar step (B06).
+     */
+    data class OpenAvatarEditor(val photo: String) : ShellAction
+
+    /**
+     * The background editor (A2b B32) over the bare 用户 page or over a profile layer with no
+     * people list open (the pencil shows only on the reader's own profile).
+     */
+    data object OpenBackgroundEditor : ShellAction
+
     /** System or predictive back. */
     data object Back : ShellAction
 
@@ -81,7 +119,14 @@ sealed interface ShellAction {
  * - A people list opens only on the profile on top whose counts offered it; opening another
  *   profile or a Detail from there closes the list first (the Web's dialog consumes its entry
  *   before navigating), so Back from that layer returns to the bare profile.
- * - Back closes a Settings child view or a profile's people list, then the top layer, then returns
+ * - The sign-in layer opens over a bare destination, Settings, a Detail or a profile (add mode only
+ *   over Settings), never over Search, a Viewer or itself; Back and success pop it.
+ * - A session reset closes every layer and shows 首页 › 发现 (or 设置 › 切换账号 after 添加账号).
+ * - The avatar editor opens over the bare 用户 destination, a profile layer with no people list
+ *   open (the reader's own: only it shows the entry) or the sign-in layer (its registration avatar
+ *   step); the background editor over the bare 用户 destination or such a profile layer.
+ * - A Settings page opens only from its parent page (the root, or 账号与安全 for a factor flow).
+ * - Back steps a Settings page to its parent or closes a profile's people list, then the top layer, then returns
  *   to 首页 from another destination; on bare 首页 it is not handled and the app leaves.
  */
 object ShellReducer {
@@ -94,6 +139,10 @@ object ShellReducer {
         ShellAction.OpenSearch -> if (state.layers.isEmpty()) state.push(ShellLayer.Search) else state
         ShellAction.OpenSettings -> if (state.layers.isEmpty()) state.push(ShellLayer.Settings()) else state
         is ShellAction.OpenSettingsChild -> openSettingsChild(state, action.child)
+        ShellAction.ShowSettingsRoot -> {
+            val top = state.topLayer as? ShellLayer.Settings
+            if (top?.child == null) state else state.copy(layers = state.layers.dropLast(1) + top.copy(child = null))
+        }
         is ShellAction.OpenDetail -> openDetail(state, action.catalogId)
         is ShellAction.OpenWorkDetail -> openWorkDetail(state, action.workId)
         is ShellAction.OpenProfile -> openProfile(state, action.authorId)
@@ -108,6 +157,26 @@ object ShellReducer {
         is ShellAction.ChangeViewerMedia -> changeViewerMedia(state, action.mediaId)
         is ShellAction.CloseLayer ->
             if (state.topLayer?.identity == action.identity) state.pop() else state
+        is ShellAction.OpenSignIn -> openSignIn(state, action.addAccount)
+        ShellAction.OpenSignInFromNotice ->
+            if (state.topLayer is ShellLayer.SignIn) state else state.push(ShellLayer.SignIn())
+        is ShellAction.ResetSession -> state.copy(
+            destination = Destination.HOME,
+            homeFeed = HomeFeed.DISCOVER,
+            layers = if (action.addAccount) listOf(ShellLayer.Settings(SettingsChild.ACCOUNTS)) else emptyList(),
+            openedHomeFeeds = state.openedHomeFeeds + HomeFeed.DISCOVER,
+        )
+        is ShellAction.OpenAvatarEditor -> when (val top = state.topLayer) {
+            null -> if (state.destination == Destination.USER) state.push(ShellLayer.AvatarEditor(action.photo)) else state
+            is ShellLayer.Profile -> if (top.people == null) state.push(ShellLayer.AvatarEditor(action.photo)) else state
+            is ShellLayer.SignIn -> state.push(ShellLayer.AvatarEditor(action.photo))
+            else -> state
+        }
+        ShellAction.OpenBackgroundEditor -> when (val top = state.topLayer) {
+            null -> if (state.destination == Destination.USER) state.push(ShellLayer.BackgroundEditor) else state
+            is ShellLayer.Profile -> if (top.people == null) state.push(ShellLayer.BackgroundEditor) else state
+            else -> state
+        }
         ShellAction.Back -> back(state)
         is ShellAction.ApplyLink -> applyLink(state, action.link)
     }
@@ -128,7 +197,7 @@ object ShellReducer {
 
     private fun openSettingsChild(state: ShellState, child: SettingsChild): ShellState {
         val top = state.topLayer as? ShellLayer.Settings ?: return state
-        if (top.child != null) return state
+        if (top.child != child.parent) return state
         return state.copy(layers = state.layers.dropLast(1) + top.copy(child = child))
     }
 
@@ -156,6 +225,15 @@ object ShellReducer {
             is ShellLayer.Profile -> state.withoutPeople().pushOrReturn(ShellLayer.Profile(authorId))
             else -> state
         }
+    }
+
+    private fun openSignIn(state: ShellState, addAccount: Boolean): ShellState {
+        val allowed = when (state.topLayer) {
+            is ShellLayer.Settings -> true
+            null, is ShellLayer.Detail, is ShellLayer.WorkDetail, is ShellLayer.Profile -> !addAccount
+            else -> false
+        }
+        return if (allowed) state.push(ShellLayer.SignIn(addAccount)) else state
     }
 
     private fun openProfilePeople(state: ShellState, authorId: String, people: ProfilePeople): ShellState {
@@ -200,7 +278,7 @@ object ShellReducer {
         val top = state.topLayer
         return when {
             top is ShellLayer.Settings && top.child != null ->
-                state.copy(layers = state.layers.dropLast(1) + top.copy(child = null))
+                state.copy(layers = state.layers.dropLast(1) + top.copy(child = top.child.parent))
             top is ShellLayer.Profile && top.people != null -> state.withoutPeople()
             top != null -> state.pop()
             state.destination != Destination.HOME -> state.copy(destination = Destination.HOME)

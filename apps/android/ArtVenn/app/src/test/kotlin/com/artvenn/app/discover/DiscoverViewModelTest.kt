@@ -17,6 +17,8 @@ import com.artvenn.reading.ReadingRequestException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -154,6 +156,58 @@ class DiscoverViewModelTest {
         assertEquals(2, sources.generation)
         assertNull(model.state.value.feed.failure)
         assertEquals(QUEUE_TWO, model.state.value.feed.cursor!!.queue)
+    }
+
+    @Test
+    fun aRefusedAccountsContinuedListRestartsAsAGuestQueueWithoutAnError() = runTest {
+        val model = model()
+        model.setActive(true)
+        advanceUntilIdle()
+        val shown = mutableListOf<DiscoverUiState>()
+        val watch = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect { shown += it } }
+        sources.refusals = 1
+        model.loadMore()
+        advanceUntilIdle()
+        watch.cancel()
+        // B20: the refused continuation, then a new guest queue from its first page.
+        assertEquals(3, sources.requests.size)
+        assertEquals(QUEUE_ONE, sources.requests[1].queue)
+        val restart = sources.requests[2]
+        assertNull(restart.queue)
+        assertNull(restart.token)
+        assertEquals(0L, restart.after)
+        assertTrue(restart.passed.isEmpty())
+        assertEquals(QUEUE_TWO, model.state.value.feed.cursor!!.queue)
+        assertEquals("the new list replaces the old one", (1L..12L).toList(), model.ordinals())
+        assertTrue("the failure is never shown", shown.none { it.feed.failure != null })
+        assertNull(model.state.value.feed.failure)
+        assertFalse(sources.restartFlow.value)
+    }
+
+    @Test
+    fun aRefusedAccountsFirstLoadWithoutARecordRestartsAsAGuestQueue() = runTest {
+        sources.refusals = 1
+        val model = model()
+        model.setActive(true)
+        advanceUntilIdle()
+        assertEquals(2, sources.requests.size)
+        assertTrue(sources.requests.all { it.queue == null && it.after == 0L })
+        assertNull(model.state.value.feed.failure)
+        assertEquals(QUEUE_ONE, model.state.value.feed.cursor!!.queue)
+        assertEquals((1L..12L).toList(), model.ordinals())
+    }
+
+    @Test
+    fun anOrdinaryRefusalStillOffersItsRestart() = runTest {
+        val model = model()
+        model.setActive(true)
+        advanceUntilIdle()
+        sources.failures += ReadingRequestException(409)
+        model.loadMore()
+        advanceUntilIdle()
+        // Not a refused account: nothing restarts on its own.
+        assertEquals(2, sources.requests.size)
+        assertTrue(model.state.value.feed.failure!!.restart)
     }
 
     @Test

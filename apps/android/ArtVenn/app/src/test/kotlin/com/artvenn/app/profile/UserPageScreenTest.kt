@@ -46,7 +46,7 @@ import org.robolectric.annotation.Config
 /**
  * The 用户 guest page's semantics tree and states (N11), against
  * apps/web/features/authors/author-profile.tsx with `id = null` (访客, the 访 avatar, the explanation
- * line, the owner tabs; the 登录 pill is absent in A2a) and profile-list.tsx (作品 and 喜欢 empty,
+ * line and its 登录 pill (A2b B01), the owner tabs) and profile-list.tsx (作品 and 喜欢 empty,
  * the 收藏 note above the device favorites, the 浏览历史 grid, the list states).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -73,6 +73,7 @@ class UserPageScreenTest {
 
     private val intents = RecordingIntents()
     private val opened = mutableListOf<ContentTarget>()
+    private var signIns = 0
     private var active by mutableStateOf(true)
     private var layout by mutableStateOf(FeedLayout.SINGLE)
     private var favorites by mutableStateOf(ProfileListState<ContentCard>(ProfilePageSizes.CONTENT))
@@ -96,6 +97,7 @@ class UserPageScreenTest {
                 intents = intents,
                 contentPadding = PaddingValues(),
                 onOpenContent = { opened += it },
+                onSignIn = { signIns++ },
             )
         }
     }
@@ -122,12 +124,16 @@ class UserPageScreenTest {
     private fun count(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().size
 
     @Test
-    fun theGuestIdentityShowsWithoutASignInEntry() {
+    fun theGuestIdentityShowsItsSignInPill() {
         show()
         rule.onNodeWithText("访客").assertIsDisplayed()
         rule.onNodeWithContentDescription("访客的头像").assertIsDisplayed()
         rule.onNodeWithText("无需登录即可浏览与搜索。登录后可跨设备收藏、喜欢、关注。").assertIsDisplayed()
-        for (absent in listOf("登录", "登录后关注", "关注", "粉丝", "返回")) {
+        // A2b B01: the guest page's 登录 pill opens the sign-in layer.
+        rule.onNodeWithText("登录").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertEquals(1, signIns)
+        for (absent in listOf("登录后关注", "关注", "粉丝", "返回")) {
             assertEquals(absent, 0, count(absent))
             assertEquals(absent, 0, rule.onAllNodesWithContentDescription(absent).fetchSemanticsNodes().size)
         }

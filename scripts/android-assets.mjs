@@ -31,6 +31,8 @@ export const SOURCES = {
     "apps/web/features/quick-actions/feed-post-actions.module.css",
   quickActionIcon:
     "apps/web/features/quick-actions/quick-action-card-action.tsx",
+  profileMenu: "apps/web/features/authors/author-profile.tsx",
+  profileMenuStyles: "apps/web/features/user/user-presentation.module.css",
 };
 
 // The icons the native shell draws (bottom bar, top tabs, header buttons, the
@@ -54,8 +56,10 @@ export const ICONS = [
   "empty",
 ];
 // The Lucide subset the Web vendors for Settings (row, chevron, checkmark and
-// theme preview icons), read from the glyph table of settings-icons.tsx with
-// the SettingsIcon <svg> presentation attributes.
+// theme preview icons, and the account rows of A2b: 列表隐私, 已屏蔽账户,
+// 账号与安全, 切换账号, 添加账号, the 邮箱 and 手机号 factor rows, 退出登录 and
+// the 列表隐私 rows), read from the glyph table of settings-icons.tsx with the
+// SettingsIcon <svg> presentation attributes.
 export const SETTINGS_ICONS = [
   "palette",
   "chevron-right",
@@ -63,6 +67,16 @@ export const SETTINGS_ICONS = [
   "monitor",
   "sun",
   "moon",
+  "lock-keyhole",
+  "ban",
+  "shield-check",
+  "users-round",
+  "user-round-plus",
+  "mail",
+  "smartphone",
+  "log-out",
+  "bookmark",
+  "heart",
 ];
 // The 书法模式 post's trailing glyphs: path constants of feed-post-actions.tsx,
 // drawn with the `.action svg` stroke rule of its CSS module.
@@ -70,13 +84,19 @@ export const POST_GLYPHS = {
   "post-expand": "EXPAND_PATH",
   "post-detail": "DETAIL_PATH",
 };
-// The share and favorite glyphs of the post row and the Detail actions: the
-// paths of QuickActionIcon in quick-action-card-action.tsx, drawn with the same
-// `.action svg` stroke rule (the favorite fills when active).
+// The like, share and favorite glyphs of the post row and the Detail actions:
+// the paths of QuickActionIcon in quick-action-card-action.tsx (the like heart
+// is its QUICK_ACTION_LIKE_PATH), drawn with the same `.action svg` stroke rule
+// (like and favorite fill when active).
 export const QUICK_ACTION_GLYPHS = {
+  "post-like": "like",
   "post-share": "share",
   "post-favorite": "favorite",
 };
+// The profile's 更多操作 (⋯) glyph: the <svg> of the ProfileMoreMenu opener in
+// author-profile.tsx, drawn with the `.moreButton svg` fill rule of
+// user-presentation.module.css.
+export const PROFILE_GLYPHS = ["profile-more"];
 // Icons whose absolute subpaths become separate parts (the timeline glyph
 // draws axis and branches one by one, as brand.tsx splits them).
 const SPLIT_SUBPATHS = new Set(["timeline"]);
@@ -981,37 +1001,52 @@ export function readSettingsIcon(name, tsx) {
   return readIcon(name, svgDocument(presentation, tsx.slice(start, end)));
 }
 
+/** The SVG presentation attributes a CSS rule body declares. */
+function rulePresentation(rule) {
+  const declaration = (property) =>
+    new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`, "u")
+      .exec(rule)?.[1]
+      .trim();
+  return Object.fromEntries(
+    ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin"]
+      .map((property) => [property, declaration(property)])
+      .filter(([, value]) => value !== undefined),
+  );
+}
+
 /** A path constant of feed-post-actions.tsx with the `.action svg` stroke rule. */
 export function readPostGlyph(name, constant, tsx, css) {
   const d = new RegExp(`const ${constant} = "([^"]+)";`, "u").exec(tsx)?.[1];
   const rule = /\.action svg\s*\{([^}]*)\}/u.exec(css)?.[1];
   if (!d || !rule) throw new Error(`Post glyph ${name} is missing`);
-  const declaration = (property) =>
-    new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`, "u")
-      .exec(rule)?.[1]
-      .trim();
-  const presentation = Object.fromEntries(
-    ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin"]
-      .map((property) => [property, declaration(property)])
-      .filter(([, value]) => value !== undefined),
+  return readIcon(
+    name,
+    svgDocument(rulePresentation(rule), `<path d="${d}"/>`),
   );
-  return readIcon(name, svgDocument(presentation, `<path d="${d}"/>`));
 }
 
 /**
- * The favorite or share path of QuickActionIcon (the `action === "favorite"`
- * branch, then the final share branch) with the `.action svg` stroke rule.
+ * The like, favorite or share path of QuickActionIcon (the `action === "like"`
+ * branch drawing QUICK_ACTION_LIKE_PATH, the `action === "favorite"` branch,
+ * then the final share branch) with the `.action svg` stroke rule.
  */
 export function readQuickActionGlyph(name, action, tsx, css) {
   const start = tsx.indexOf("export const QuickActionIcon");
-  const paths =
-    start < 0
-      ? null
-      : /action === "favorite"\s*\?\s*"([^"]+)"\s*:\s*"([^"]+)"/u.exec(
-          tsx.slice(start),
-        );
+  const icon = start < 0 ? "" : tsx.slice(start);
+  const paths = /action === "favorite"\s*\?\s*"([^"]+)"\s*:\s*"([^"]+)"/u.exec(
+    icon,
+  );
+  const like = /action === "like"\s*\?\s*QUICK_ACTION_LIKE_PATH\b/u.test(icon)
+    ? /export const QUICK_ACTION_LIKE_PATH =\s*"([^"]+)";/u.exec(tsx)?.[1]
+    : undefined;
   const d =
-    action === "favorite" ? paths?.[1] : action === "share" ? paths?.[2] : null;
+    action === "like"
+      ? like
+      : action === "favorite"
+        ? paths?.[1]
+        : action === "share"
+          ? paths?.[2]
+          : null;
   if (!d) throw new Error(`Quick action glyph ${name} is missing`);
   return readPostGlyph(
     name,
@@ -1019,6 +1054,24 @@ export function readQuickActionGlyph(name, action, tsx, css) {
     `const QUICK_ACTION_PATH = "${d}";`,
     css,
   );
+}
+
+/**
+ * The 更多操作 glyph of the profile: the <svg> body of the button labelled
+ * 更多操作 in author-profile.tsx, with the `.moreButton svg` presentation of
+ * user-presentation.module.css (its `fill`, and a stroke only if one is set).
+ */
+export function readProfileMoreGlyph(name, tsx, css) {
+  const opener = tsx.indexOf('aria-label="更多操作"');
+  const svg =
+    opener < 0
+      ? null
+      : /<svg\b([^>]*)>([\s\S]*?)<\/svg>/u.exec(tsx.slice(opener));
+  const rule = /\.moreButton svg\s*\{([^}]*)\}/u.exec(css)?.[1];
+  if (!svg || !rule) throw new Error(`Profile glyph ${name} is missing`);
+  if (attributes(svg[1]).viewBox !== "0 0 24 24")
+    throw new Error(`Profile glyph ${name} needs viewBox 0 0 24 24`);
+  return readIcon(name, svgDocument(rulePresentation(rule), svg[2]));
 }
 
 /** The leading license comment of the vendored Settings icons, as Kotlin line comments. */
@@ -1056,8 +1109,9 @@ export function generateIcons(icons, notice = "") {
     return `    /** ${source ?? `${SOURCES.icons}/${name}.svg`} */\n    val ${camel(name)}: List<GeneratedIconPart> =\n        listOf(\n${rendered.join("\n")}\n        )`;
   });
   return `// ${MARKER} from ${SOURCES.icons},
-// ${SOURCES.settingsIcons}, ${SOURCES.postActions} and
-// ${SOURCES.quickActionIcon}.
+// ${SOURCES.settingsIcons}, ${SOURCES.postActions},
+// ${SOURCES.quickActionIcon} and
+// ${SOURCES.profileMenu}.
 // ${REGENERATE}${notice ? `\n//\n// The Settings icons (${SETTINGS_ICONS.join(", ")}) carry the notice of their source:\n//\n${notice}` : ""}
 package com.artvenn.designsystem
 
@@ -1109,6 +1163,8 @@ export async function generateAssets(directory = root) {
   const postActions = text(SOURCES.postActions);
   const postActionStyles = text(SOURCES.postActionStyles);
   const quickActionIcon = text(SOURCES.quickActionIcon);
+  const profileMenu = text(SOURCES.profileMenu);
+  const profileMenuStyles = text(SOURCES.profileMenuStyles);
   const icons = [
     ...ICONS.map((name) => ({
       name,
@@ -1134,6 +1190,11 @@ export async function generateAssets(directory = root) {
         postActionStyles,
       ),
     })),
+    ...PROFILE_GLYPHS.map((name) => ({
+      name,
+      source: `${SOURCES.profileMenu} (ProfileMoreMenu)`,
+      parts: readProfileMoreGlyph(name, profileMenu, profileMenuStyles),
+    })),
   ];
 
   const sourceFiles = [
@@ -1146,6 +1207,8 @@ export async function generateAssets(directory = root) {
     SOURCES.postActions,
     SOURCES.postActionStyles,
     SOURCES.quickActionIcon,
+    SOURCES.profileMenu,
+    SOURCES.profileMenuStyles,
   ];
   const manifest = {
     generatedBy: "scripts/android-assets.mjs",

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +34,8 @@ import com.artvenn.app.media.LocalImagePipeline
 /**
  * An image through the pipeline that draws nothing until it loads and nothing when it fails (the
  * Web's `alt=""` profile images): the box behind it shows instead. [demandPx] is the slot's
- * physical width.
+ * physical width. [onSettled] hears when the picture is drawn or has failed (the Web's `load` and
+ * `error`), or at once when there is nothing to load.
  */
 @Composable
 internal fun ProfilePipelineImage(
@@ -41,9 +44,15 @@ internal fun ProfilePipelineImage(
     contentScale: ContentScale,
     modifier: Modifier = Modifier,
     alignment: Alignment = Alignment.Center,
+    onSettled: (() -> Unit)? = null,
 ) {
-    val pipeline = LocalImagePipeline.current?.value ?: return
-    val source = remember(pipeline, media, demandPx) { pipeline.inlineSource(media, demandPx) } ?: return
+    val settled by rememberUpdatedState(onSettled)
+    val pipeline = LocalImagePipeline.current?.value
+    val source = remember(pipeline, media, demandPx) { pipeline?.inlineSource(media, demandPx) }
+    if (pipeline == null || source == null) {
+        LaunchedEffect(media.id) { settled?.invoke() }
+        return
+    }
     var failed by remember(source.cacheIdentity) { mutableStateOf(false) }
     if (failed) return
     val request = remember(pipeline, source) { pipeline.request(source) }
@@ -53,7 +62,16 @@ internal fun ProfilePipelineImage(
         imageLoader = pipeline.imageLoader,
         contentScale = contentScale,
         alignment = alignment,
-        onState = { if (it is AsyncImagePainter.State.Error) failed = true },
+        onState = { state ->
+            when (state) {
+                is AsyncImagePainter.State.Error -> {
+                    failed = true
+                    settled?.invoke()
+                }
+                is AsyncImagePainter.State.Success -> settled?.invoke()
+                else -> Unit
+            }
+        },
         modifier = modifier,
     )
 }

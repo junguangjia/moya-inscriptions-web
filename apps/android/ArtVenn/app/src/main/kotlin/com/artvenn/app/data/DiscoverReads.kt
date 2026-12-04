@@ -10,10 +10,20 @@ import com.artvenn.reading.DiscoverPreferences
 import com.artvenn.reading.DiscoverProgressStore
 import com.artvenn.reading.DiscoverQueueApi
 import com.artvenn.reading.DiscoverSnapshot
+import com.artvenn.reading.ReadingFailure
+import com.artvenn.reading.ReadingRequestException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 
 /**
  * What 发现 reads and writes (M11 to M17, M28): the queue and card reads and the interest options
@@ -47,7 +57,27 @@ interface DiscoverSources {
     suspend fun storedSnapshot(): DiscoverSnapshot?
 
     suspend fun storeSnapshot(snapshot: DiscoverSnapshot)
+
+    /**
+     * B20: true from a queue read that failed because the Backend refused the current account (the
+     * transport's identity re-check refused it too, so the app is a guest now) until the next queue
+     * read starts. The feed then restarts as a new guest queue from its first page.
+     */
+    val guestRestart: StateFlow<Boolean> get() = NO_GUEST_RESTART
+
+    /** The guest restart of [guestRestart] has started. */
+    fun guestRestartStarted() {}
+
+    /**
+     * Ruling 15: a count that grows when the cards on screen are due a revalidation (after a
+     * block, an unblock or an identity change), emitted once no identity check is under way. The
+     * first value is the count when collection starts.
+     */
+    val revalidations: Flow<Long> get() = emptyFlow()
 }
+
+/** Sources without a session never restart as a guest. */
+private val NO_GUEST_RESTART: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
 
 /**
  * [DiscoverSources] on the app's Public API access, DataStore and snapshot store. Every read runs
@@ -57,22 +87,61 @@ interface DiscoverSources {
  */
 class PublicDiscoverSources(
     private val api: PublicApiAccess,
+    private val transport: () -> SessionTransport,
     override val progressStore: DiscoverProgressStore,
     private val preferenceStore: () -> DevicePreferenceStore,
     private val snapshots: () -> ReaderSnapshotStore,
     private val coldStartSnapshot: Deferred<DiscoverSnapshot?>,
     webOrigin: String,
     private val io: CoroutineDispatcher,
+    private val revisions: RevisionBus? = null,
 ) : DiscoverSources {
     private val coldStartTaken = AtomicBoolean(false)
 
-    override val queue = DiscoverQueueApi { request: DiscoverQueueRequest ->
-        api.reading(io) { it.serveDiscoverQueue(request) }
+    private val restart = MutableStateFlow(false)
+
+    override val guestRestart: StateFlow<Boolean> = restart.asStateFlow()
+
+    override fun guestRestartStarted() {
+        restart.value = false
     }
 
-    override val cards = ContentCardReader { target: ContentTarget ->
-        api.reading<ContentCard>(io) { it.contentCard(target.type, target.id) }
+    /**
+     * The queue carries the current account's credential (B20). When the Backend refuses it and
+     * the identity check then refuses the account (ruling 3), the request is not repeated with the
+     * account's queue: it fails as a refused queue (409) and raises [guestRestart]. A first load
+     * of a queue the account held is answered by the queue session itself with a new guest queue
+     * (`guestRecovery`), whose request clears the flag; in every other case (no record of the
+     * account, as right after a switch, or a continued list) the 发现 feed restarts as a new guest
+     * queue from its first page (DiscoverViewModel). Each queue read clears the flag as it starts.
+     */
+    override val queue = DiscoverQueueApi { request: DiscoverQueueRequest ->
+        restart.value = false
+        var carried = false
+        transport().reading { client, credential ->
+            if (carried && credential == null) {
+                restart.value = true
+                throw ReadingRequestException(ReadingFailure.CONFLICT, GUEST_RESTART_STATUS)
+            }
+            carried = credential != null
+            client.serveDiscoverQueue(request, credential)
+        }
     }
+
+    // With a session the card is read as the account (A2b): a blocked author's card answers 404,
+    // so the revalidation after a block removes it (ruling 15), as the Web's relay read does.
+    override val cards = ContentCardReader { target: ContentTarget ->
+        transport().reading<ContentCard> { client, credential -> client.contentCard(target.type, target.id, credential) }
+    }
+
+    override val revalidations: Flow<Long>
+        get() {
+            val bus = revisions ?: return emptyFlow()
+            return combine(bus.revalidations, transport().identity) { count, identity -> count to identity.checking }
+                .filter { (_, checking) -> !checking }
+                .map { (count, _) -> count }
+                .distinctUntilChanged()
+        }
 
     override val preferences: Flow<DevicePreferences> get() = preferenceStore().preferences
 
@@ -100,5 +169,8 @@ class PublicDiscoverSources(
     private companion object {
         /** apps/web/features/authors/discover-interest-card.tsx (`/policies/privacy`). */
         const val PRIVACY_PATH = "/policies/privacy"
+
+        /** A refused account's queue restarts as a guest queue, as a refused queue does. */
+        const val GUEST_RESTART_STATUS = 409
     }
 }

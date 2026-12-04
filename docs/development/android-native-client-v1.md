@@ -718,6 +718,659 @@ three times and on one unchanged retry; the test now waits up to 30 s. The A2a
 Draft is stacked on the A1 branch, so hosted CI runs only after it is retargeted
 to `main`.
 
+## A2b execution rules (r7)
+
+Status: approved by the Owner on 2026-12-03 (「按默认批准」) after one
+presentation of the writer's draft, which was prepared from the merged Web code
+under D21 (`origin/main` `97fb437d`, including the native session contract #468)
+and independently verified against the Web code, the contract and the governance
+texts. Authority: that Owner approval. This is revision r7 of Issue #447; it is
+mirrored in the record.
+
+### Part 1. Context
+
+- **Why A2b exists.** A2b is the signed-in half of A2, which the Owner split
+  from A2a on 2026-12-02. Its blocker was the Shared task
+  `native-session-api-v1` (#467). That task merged on 2026-12-03 as #468. It
+  publishes, for **Development only**, native session issuance and the sign-in
+  challenge, verify, registration, sign-out and factor operations (amendment
+  2026-12-03, "Native Session Public API v1").
+- **Production.** Every Production auth POST answers `401 AUTH_SOURCE_UNTRUSTED`
+  until S1, so A2b is a Development increment. The release variant ships the
+  same code but is not distributed before S1 (D18). A2b adds no Production
+  behavior.
+- **Base.** A1 (#453) and A2a (#460) are not merged yet. A2b starts from the A2a
+  head `225a14d9` on a new branch `claude/android-native-client-v1-a2b`. That
+  branch first merges `origin/main` (`97fb437d` or newer) so the contract pin
+  includes #468. In that merge the branch's `readEligibleOwnedMedia` row
+  (native, A1, D25) wins over main's pending row.
+- **Delivery.** A2b is a third Draft PR stacked on the A2a branch, so the Owner
+  can accept A1, A2a and A2b on one device session. After A1 and A2a merge, the
+  A2b PR is retargeted to `main`.
+- **Unchanged.** Everything in the amendments, the record and r1 to r6 that this
+  revision does not change stays in force. That includes the P1 to P5 gates, the
+  A1 and A2a rulings, the Draft delivery stop and the finite repair rounds.
+
+### Part 2. Task record fields (A2b)
+
+**Goal.** A signed-in reader on Android can do everything the Web phone does
+with an account, outside the increments named below:
+
+- sign-in by password or code, registration and password reset;
+- holding up to three accounts, with switching, adding, removing, signing out
+  and signing out of all;
+- the 需重新登录 state;
+- the closed-beta notices with a session;
+- the merge of device favorites into the account;
+- likes and server favorites, the long-press quick actions and the double-tap
+  like;
+- follow, block and unblock, and management of one's own 关注 and 粉丝 lists;
+- the signed-in 用户 page;
+- the signed-in Settings: 列表隐私, 已屏蔽账户, 账号与安全 with factor bind,
+  replace and unlink, 切换账号 and 编辑资料;
+- avatar and background upload with crop;
+- binding the account-owned Discover queue.
+
+**Non-goals.**
+
+- A3: account deletion (注销账号), the reporting and appeal actions
+  (举报, 我的举报与申诉, appeal sign-in), 反馈与建议, direct messages (私信),
+  comments and colophons.
+- A4: publishing, including the drafts card on one's own 作品 tab.
+- A6: Article agent connections.
+- S3: analytics.
+- S1: anything in Production.
+- Every non-Android change: Web, Admin, Backend, contracts, migrations,
+  `packages/**`, the lockfile and Production.
+
+**Approved module scope.**
+
+- As r5 Part 2: `apps/android/**` freely, plus the record, a dated status entry,
+  the verify and parity scripts and their tests, and new dependency-free
+  generators.
+- No new dependency category beyond D16.
+- The credential store uses the platform Android Keystore and `javax.crypto`
+  with the admitted persistence library.
+- Photo picking, decoding and PNG encoding use platform APIs.
+
+**Observable acceptance criteria.**
+
+1. **Validation.** The Android full profile passes within 600 s. The hosted
+   Android job passes on the exact head once the PR targets `main`.
+2. **Tests.** Every matrix row marked `test` has automated tests that fail when
+   the behavior breaks. Web unit tests in scope are ported as JVM cases. That
+   includes the auth flow, the account switcher, the content actions,
+   quick-action layout and timing, crop geometry, the cover export rungs, the
+   studio-name and password rules, and the merge batches.
+3. **Parity.** Every A2 parity row is `native`. That includes the six operations
+   #468 added as `unassigned`, which this revision assigns to A2. New operations
+   have tolerant codecs and compatibility checks. The client-callable set equals
+   the checked set.
+4. **Credential safety.** A session credential exists only in the encrypted,
+   account-scoped store. Tests prove it never appears in a URL, a log line, a
+   cache key, a crash or backup payload, saved UI state, a fixture or a
+   screenshot. App backup and device transfer exclude the store. Bearer is sent
+   only to the configured Backend origin.
+5. **Startup.**
+   - **P1** is re-measured on the signed-in cold start (median of 10).
+   - **P5** keeps its startup-isolation test. Before the first frame the app
+     reads only the current account's id and its public profile (display name,
+     handle and avatar reference), which are kept outside the encrypted payload.
+     No Keystore work and no network call happen before the first frame. The
+     identity check, the merge and any pending avatar save start after it.
+   - **P2 and P4** hold for the signed-in 用户 grids, the avatar renditions and
+     the cover renditions.
+6. **Frugality.** A toggle re-reads state only for composed items. A
+   same-account identity re-check does not refresh content. Nothing is polled in
+   the background. Lists keep Web page sizes.
+7. **Owner gates** (pending until done). Device acceptance of the `pair` and
+   `device` rows, together with A1 and A2a, on the Owner's Development runtime,
+   with test accounts the Owner registers through Mailpit.
+
+### Part 3. Proposed rulings for A2b (the Web cannot settle these for a native client)
+
+D22 applies: follow the Web first, then the Android convention that best serves
+the budgets, then the easiest reversible choice. Where a ruling deviates from
+the Web it says so, and Part 7 lists every such deviation.
+
+**Sessions and accounts**
+
+1. **Credential store.**
+   - Each held account keeps its `{credential, expiresAt}` encrypted with a
+     non-exportable Android Keystore AES-GCM key, in app-private storage
+     excluded from backup.
+   - Its id and public profile sit beside the payload, not inside it (criterion
+     5).
+   - One serialized writer makes every credential change: sign-in, add, switch,
+     remove, sign-out, sign-out-all, factor replacement and pending sign-outs.
+     It replaces the Web's cross-tab lock.
+   - The device holds at most **three accounts the Backend accepts**,
+     plus 需重新登录 rows and hidden credentials that are waiting for a sign-out
+     to be confirmed (rulings 3, 6 and 7). This is the native form of "Keep at
+     most three accounts locally" (email-auth.md, Sessions).
+2. **Validity comes from the Backend.**
+   - Every check is a `getCurrentUser` call. It runs after the first frame at
+     cold start, on every return to the foreground (single-flight; this replaces
+     the Web's window focus), and for every held account when 切换账号 opens.
+   - `expiresAt` is stored but never used to decide validity, as on the Web.
+   - A check that cannot reach the Backend never signs anyone out. The last
+     profile stays shown and writes are refused, using the Web's copy (for
+     example 「正在确认账户，请稍后重试」 for favorite).
+3. **The current account stops being accepted.** This covers a `getCurrentUser`
+   401, or a 401 on any request followed by a refused `getCurrentUser`.
+   - As on the Web, the app becomes a guest silently and the account leaves the
+     device list. It does not become a 需重新登录 row; only non-current accounts
+     do.
+   - A read is repeated without the credential. A write shows 「请先登录」.
+   - **Native rule, which differs from the Web:** the credential is not
+     discarded. It moves to a hidden pending-sign-out slot, and the writer sends
+     `signOutPublicSession` with it (ruling 7) until 204 or 401
+     `AUTH_UNAUTHENTICATED`, then deletes it. This closes an open factor-change
+     receipt or a suspended session (contract `signOutPublicSession`;
+     email-auth.md). Pending sign-outs are retried after the first frame at
+     launch and on return to the foreground.
+4. **After switch, sign-out and sign-out-all.** The Web reloads the document at
+   `/`. Android instead:
+   - closes every layer and clears the back stack;
+   - drops per-account in-memory caches;
+   - clears the leaving account's snapshot caches (cached first pages and
+     Details) and its image disk cache, as record section 6 and
+     `behavior-account-bounded-media-cache` require;
+   - keeps that account's local history and the device favorites;
+   - switches the reader identity and lands on 发现;
+   - then runs the identity check and the merge.
+
+   Adding an account or 重新登录 resets the same way but returns
+   to 设置 › 切换账号 with the new account current, as the Web does.
+
+5. **Sign-in entries return.**
+   - All the Web's entries come back: the 用户 guest page 登录, the
+     profile's 登录后关注, the closed-beta notice's 登录,
+     Settings' 登录后管理账户设置, and the Detail like and Detail double tap
+     (which navigate to sign-in).
+   - The post-row like and the quick-action like keep the Web's
+     toast 「登录后可以喜欢内容」 (D21).
+   - Sign-in is a full-screen layer. On success it pops back to the screen that
+     opened it, with that screen's state restored. It never resumes the guest
+     action, as on the Web.
+   - The Web's preflight (正在准备登录…) is not ported. It exists so the Web
+     never submits an auth write with a stale cookie. A native guest holds no
+     credential, and add mode never sends the current one.
+6. **The three-account limit is enforced locally.**
+   - The check runs before the add-mode password sign-in, registration and
+     sign-in/register challenge.
+   - At the limit, the add step first checks every held credential. Credentials
+     the Backend refuses are signed out to make room (ruling 7). One whose
+     sign-out is not confirmed stays listed as 需重新登录 and does not count, as
+     on the Web.
+   - The step is refused
+     with 「暂时无法确认这台设备上已登录的账户，请稍后重试。」 when the check of
+     the current account or any held account goes unanswered, or when the store
+     cannot be read.
+   - Over the limit it shows the Web relay's copy,
+     verbatim:「这台设备最多同时登录 3 个账户。请先在“切换账号”中移除一个账户，再添加。」
+   - A verify that grants a fourth session signs it out again.
+   - Re-adding or signing in again to a held account first signs out its old
+     credential. If that sign-out is not confirmed, the old credential is kept
+     hidden for retry.
+7. **Every native sign-out is asserted** (email-auth.md, Sessions; this is
+   stricter than the Web).
+   - It sends one `signOutPublicSession` per credential, with no body and with
+     the credential's own `x-author-account`.
+   - This covers the current account in 退出所有账号 and the 退出登录 on the
+     closed-beta `restricted` notice, where `getCurrentUser` names the account.
+   - The only cases without an assertion are the single retry after
+     `AUTH_ACCOUNT_SUSPENDED`, and a restricted notice whose account could not
+     be named.
+   - A credential is kept for retry until 204 or 401 `AUTH_UNAUTHENTICATED`.
+   - A removal or sign-out that is not confirmed keeps its row and shows the
+     Web's error copy.
+   - **Deviations from the Web:** the Web sends `{}`, sometimes omits the
+     assertion, never retries a suspended sign-out, and treats any refused 401
+     as ended.
+8. **Writes carry the assertion.**
+   - Every command and account-scoped read sends `x-author-account`, as on the
+     Web. With no confirmed account the client refuses locally,
+     with 「请先确认当前账户」 and no request.
+   - Each community command is one attempt per tap, with a fresh `requestId`.
+   - In the sign-in layer (sign-in, registration and reset), the Web's AuthFlow
+     key rules apply: the same payload reuses its key until a definite answer.
+   - The 账号与安全 steps keep the Web's own rules: a fresh key per request, and
+     a 60 s fallback cooldown when `resendAvailableAt` is missing. The exception
+     is ruling 24.
+9. **Timeouts and process death in the sign-in layer.**
+   - A connection failure is a thrown request: it shows the
+     Web's 「连接中断，尚未确认…」 copy for that step and keeps the key.
+   - A client timeout corresponds to the Web relay's 15 s upstream timeout: it
+     shows 「暂时无法完成，请稍后重试。」and keeps the key.
+   - In 账号与安全 a thrown request shows 「网络暂时不可用，请稍后重试。」, as
+     on the Web.
+   - Pending keys and remembered inputs do not survive process death, as on the
+     Web. The sign-in layer reopens at its first step.
+10. **Closed beta with a session.**
+    - `restricted` shows 网站施工中 with the account line and 退出登录 only.
+    - `sign_in_required` shows 登录.
+    - With a session in closed beta, product access is asked again on return to
+      the foreground and after a 403, as the Web watcher does. Public mode never
+      asks.
+    - A 403 `ACCESS_RESTRICTED` keeps the session.
+11. **Device favorites merge.**
+    - It runs after every confirmed identity check, chained so runs never
+      overlap, with the Web's rules: at most 5 rounds of up to 100 items,
+      reserved batches per account, and acknowledged items leave the device.
+    - The A2a device-favorites store gains the batch reservations. Notices use
+      the Web copy.
+    - **Deviation from the Web:** 「重试合并」 appears only on the two
+      merge-failure notices. The Web shows it on any toast containing 「重试」.
+12. **Discover queue.** One device slot tagged with its owner, as on the Web. A
+    guest queue is bound to the account at sign-in. Switching or signing out
+    starts a new queue.
+13. **Local history** stays per account, plus the guest list, each holding up to
+    200 entries. Removing an account does not clear its history, as on the Web.
+14. **Single process.** The Web's cross-tab lines are
+    dropped: 「当前账户已变化，刷新页面后显示最新状态。」 and「当前账户已在其他页面切换为「{name}」」.
+    Android has one process, and the serialized writer orders every change. The
+    A2b unfinished-work lines
+    are 「头像仍在保存」 and 「列表隐私有未保存的更改」. The publishing,
+    report-evidence and feedback lines arrive with their increments.
+
+**Social state**
+
+15. **State refresh.**
+    - One in-memory per-content state store, keyed by account and content.
+    - The revision is bumped by successful writes, merge rounds and identity
+      changes. A same-account re-check does not bump it.
+    - On a bump, composed items re-read; the others re-read when they next
+      compose.
+    - Discover cards revalidate (batches of 12; a 404 removes a card; a failed
+      batch keeps every card; waiting while Detail or a profile is open) only
+      after a block, an unblock or an identity change.
+    - **Deviation from the Web, for frugality:** the Web bumps on every
+      confirmation and revalidates on every bump.
+16. **Long press.**
+    - The Web's timings and geometry, in dp: 400 ms; 220 ms holding feedback; 10
+      dp tolerance; eight fans; a 32 dp hit radius with +10 dp hysteresis for
+      the current candidate; a 24 dp dead zone; and bounds of max(16 dp, the
+      inset) on each side, with insets from the window.
+    - **Additions to the Web:** the Android long-press haptic when the fan
+      opens, and TalkBack custom actions on every fan card named as the Web
+      targets (喜欢/取消喜欢, 收藏/取消收藏, 分享). The Web has no assistive
+      path to the fan.
+    - The overlay's label is 「内容快捷操作」, without the Web's "QA" prefix.
+17. **Port as the Web, with three corrections.**
+    - The profile follow button gets the post header's in-flight guard.
+    - The Catalog post double-tap burst uses the work post's condition (signed
+      in, state known, not busy, not checking). Guests see no burst, and an
+      already-liked post still bursts with no request.
+    - A signed-in unfavorite
+      shows 「已取消收藏」 beside 撤销取消收藏 (Android-only copy, D20).
+
+    Every other Web inconsistency is ported as
+    written: 关注/已关注 versus 取消关注, 屏蔽 versus 拉黑, count formatting,
+    and the guest like toast versus navigation.
+
+18. **Confirmations.** The Web's inline panels keep their copy (switch, add,
+    remove and sign-out-all). Where the Web uses `window.confirm` (屏蔽, the
+    bulk 取关/拉黑, discarding unsaved changes, signing out with unsaved
+    settings), Android shows a dialog with the Web's text and the
+    buttons 「取消」 and 「确定」 (Android-only, D20).
+19. **The feedback bar** stays one bar, 88 dp above the bottom, for 6 s, with
+    the Web's inline actions (撤销取消收藏, 重试合并 and 重试保存). The avatar
+    status replaces other messages while it is present.
+
+**Settings, profile and media**
+
+20. **Rows of later increments are absent, never disabled**, as A2a ruling 1
+    did:
+    - 我的举报与申诉, 反馈与建议, the 注销账号 row and the profile 私信 button
+      wait for A3.
+    - Every 举报 action entry waits for A3: the post menu, the Detail menu, and
+      the profile ⋯ menu, which shows 屏蔽 only. The A1 policy
+      link 举报与申诉说明 stays.
+    - Article agent connections wait for A6, and the drafts card waits for A4.
+    - The 账号与安全 page has no password row, as on the Web.
+21. **Photo source.**
+    - The system photo picker needs no storage permission. The document picker
+      is the fallback where the photo picker is unavailable.
+    - Decoding applies EXIF orientation.
+    - The Web's bounds stay: a 256 Mi px guard, a 16 Mi px decode, a 2048 px
+      display copy, and zoom from 1 to 3 with no slider.
+    - HEIC follows the platform decoder. Its error copy appears only when
+      decoding fails.
+22. **Export.**
+    - The avatar is a 512 × 512 sRGB PNG.
+    - The cover is a 4:3 sRGB PNG. The rungs are 1600, 1440, 1280 and 1024, each
+      capped at the crop's source width and de-duplicated, with the Web's blank
+      check. The size limits are 3 MiB soft and 4 MiB hard. The PNG is RGB when
+      the image is opaque.
+    - Both go through a port of the Web's PNG chunk normalization.
+    - No crop metadata is sent. The server makes every rendition.
+    - As on the Web, the cover overview and the header replica draw the owner's
+      original PNG through `readEligibleOwnedMedia`. Renditions are used
+      everywhere else.
+23. **The avatar save is a durable per-account intent**, as on the Web.
+    - The editor closes at once.
+    - The PNG and the ids are kept in app-private storage, not in the credential
+      store.
+    - The save resumes after the first frame at launch, on return to the
+      foreground and when connectivity returns, while the app is in the
+      foreground, with the Web's backoff from 2 s to 30 s.
+24. **Cover guides.**
+    - The 手机 tab measures the own-profile header once it is laid out, with the
+      Web's 390 × 844 reference as the fallback.
+    - The 电脑 tab always uses the Web's 960 × 800 desktop reference.
+    - The default tab is 手机 below 768 dp, as on the Web.
+25. **Factor changes.**
+    - `completeAuthFactor` and `unlinkAuthFactor` return a new session. The
+      writer replaces the stored credential atomically, and that replacement is
+      the change's success point.
+    - **Native rule, which differs from the Web:** these two commands keep their
+      idempotency key and payload after an uncertain answer, so an exact retry
+      recovers the grant while its receipt is open (contract; email-auth.md).
+      The Web mints a new key per tap.
+    - If the retry cannot recover the grant, or closed beta refuses the rotated
+      credential before replay, the next identity check applies ruling 3 and the
+      reader signs in again.
+    - Bearer is sent on `getAuthAccountSecurity`, on `createSignInChallenge` for
+      reauthenticate, link and replace, and on the two factor commands. It is
+      not sent on `verifySignInChallenge`, which declares no security.
+26. **Development agreement.**
+    - The debug build mirrors the Web Development build: it shows the hard-coded
+      draft (开发环境注册说明) and sends no version. Its third paragraph
+      names 设置 → 账号与安全 → 注销账号, which is absent until A3. This is
+      accepted because the draft text exists only in Development.
+    - The release build uses `capabilities.registration` and sends
+      `agreementVersion`. It treats `developmentOnly: true` as a capability
+      error, as the Web Production build does.
+27. **Input.**
+    - The Web's autocomplete hints map to Android autofill hints: username,
+      password, new password, one-time code, email, phone number and person
+      name. The invitation and 斋号 fields are excluded from autofill.
+    - There is no SMS retrieval; the Web has none either, and it would need Play
+      services (D2).
+    - Codes are never auto-submitted after six digits. A pasted code keeps its
+      first six digits.
+    - The 斋号 limits apply after IME composition ends.
+    - Nicknames count UTF-16 units. Passwords and 斋号 count code points.
+28. **Android-only copy for approval (D20).** These replace Web wording that
+    names the browser, a page, a refresh or another tab.
+
+| Web                                                                                                   | Android                                                                           |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 最多同时登录 3 个账户（含当前账户）。账户只保存在这台设备的浏览器中，其他设备不受影响。               | 最多同时登录 3 个账户（含当前账户）。账户只保存在这台设备上，其他设备不受影响。   |
+| …切换会重新载入页面：未保存的更改会丢失，上传会暂停，回到这个账户后可继续或从本机恢复。               | …切换后会回到首页：未保存的更改会丢失，上传会暂停，回到这个账户后可继续。         |
+| …添加账号会先离开这个页面：未保存的更改会丢失，上传会暂停，回到这个账户后可继续或从本机恢复。         | …添加账号会先离开这个页面：未保存的更改会丢失，上传会暂停，回到这个账户后可继续。 |
+| 当前账户已在其他页面切换，请刷新页面后再退出。 (409 on 退出登录; natively only an assertion mismatch) | 当前账户已变化，请返回后再退出。                                                  |
+| 账户信息已变化，请刷新后再试。 (AUTH_STALE_VERSION)                                                   | 账户信息已变化，请重新验证。                                                      |
+| 主页背景已保存，刷新后显示                                                                            | 主页背景已保存，重新打开主页后显示                                                |
+| 保存已确认，当前头像已在其他页面更新。                                                                | 保存已确认，当前头像已在其他设备更新。                                            |
+| 当前浏览器无法打开这张 HEIC 照片，请在相册中导出为 JPG 后再选择                                       | 当前设备无法打开这张 HEIC 照片，请在相册中导出为 JPG 后再选择                     |
+| 当前浏览器无法打开这张照片，请换一张                                                                  | 当前设备无法打开这张照片，请换一张                                                |
+| 当前浏览器无法导出图像 / 当前浏览器导出的图像格式不支持                                               | 当前设备无法导出图像 / 当前设备导出的图像格式不支持                               |
+| 本机存储不可用，尚未开始保存。请释放浏览器存储空间后重试。                                            | 本机存储不可用，尚未开始保存。请释放设备存储空间后重试。                          |
+| 无法读取本机头像保存记录，请检查浏览器存储设置。                                                      | 无法读取本机头像保存记录，请检查设备存储。                                        |
+| 正在保存头像，返回或刷新后会继续。                                                                    | 正在保存头像，回到应用后会继续。                                                  |
+| 头像保存等待网络恢复，返回或刷新后会自动继续。                                                        | 头像保存等待网络恢复，回到应用后会自动继续。                                      |
+| (signed-in unfavorite, no text)                                                                       | 已取消收藏                                                                        |
+| (window.confirm buttons)                                                                              | 取消 / 确定                                                                       |
+| QA 内容快捷操作                                                                                       | 内容快捷操作                                                                      |
+
+The label 「返回原页面」 and the
+string 「登录账户已变化，请返回原页面继续。」 stay as Web copy. Every other new
+string is Web copy, and `apps/android/COPY.md` lists the Web strings used in new
+places.
+
+### Part 4. A2b Behavior Matrix
+
+"Same (after S1)" in the Production column means the behavior is identical on
+formal data over HTTPS once S1 makes native sessions available. Before S1 the
+release variant is not distributed.
+
+| Scenario                                  | Development                                                                                                                                                                                                                                                                                                                                                                                                          | Production                                                            | Must Preserve                                                                                                                                                                                                                               |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B01 Sign-in entries and return            | Every Web entry opens the sign-in layer (ruling 5). Success pops back to the opener with its state. The back icon 「返回原页面」 leaves without change; it is disabled while a step other than send is pending.                                                                                                                                                                                                      | Same (after S1).                                                      | Never resumes the guest action. No preflight (ruling 5).                                                                                                                                                                                    |
+| B02 Capabilities and methods              | `getAuthCapabilities` on open picks the shown methods: password first, 验证码登录 and 忘记密码, the 邮箱/手机 pills, the password-only mode and its notice, the invitation field, and registration availability. States: loading, error with 重试, and the Web's unavailable notices.                                                                                                                                | Same (after S1). `developmentOnly` is a capability error (ruling 26). | Only the newest answer counts. Capabilities reload after AUTH_CHANNEL_UNAVAILABLE and the invitation reasons.                                                                                                                               |
+| B03 Password sign-in                      | The identifier (handle `^[a-z][a-z0-9-]{2,31}$`, email, or +86 phone) and 密码, with the Web's validation order and copy, and 「正在登录…」. Success stores the session (B09) and returns (B01).                                                                                                                                                                                                                     | Same (after S1).                                                      | AUTH_INVALID_CREDENTIALS copy for an unknown account and a wrong password alike. The creation policy is not applied on sign-in.                                                                                                             |
+| B04 Code send and verify                  | 发送验证码 with normalization: email ≤254, phone sent as +86 plus 11 digits. The cooldown comes only from `resendAvailableAt`. The code step: 已发送至, 修改账号, 重新发送, 6 digits, paste sanitizing, no auto-submit. Verify outcomes: signed_in, registration_required, password_reset_required, already_registered (去登录) and anything else (重新验证).                                                        | Same (after S1).                                                      | Continuation rules: a replayed challenge without a token keeps the held one only for the same `challengeId`.                                                                                                                                |
+| B05 Registration                          | The code step, then 设置密码 (6–20 code points with an uppercase letter and a digit, plus 确认密码), then 完善资料 (昵称 1–40; 斋号 5+2 with the 显示为 preview; the agreement checkbox and the 注册说明 view), then 「创建账户」, then the avatar step (B06).                                                                                                                                                       | Same (after S1), with the approved agreement version.                 | The agreement is unchecked after every new verification. 返回并重新验证 discards the handoff. A code sign-in with an unknown contact continues into registration, as on the Web.                                                            |
+| B06 Registration avatar step              | 设置头像: a 96 dp preview, then 选择照片 or 更换照片 through the avatar editor (B31), then 完成 or 跳过. The Web's account-check states.                                                                                                                                                                                                                                                                             | Same (after S1).                                                      | Shown only once the new profile is confirmed as owned. Nothing is written on skip.                                                                                                                                                          |
+| B07 Password reset                        | 忘记密码 → 找回密码 with a code → 设置新密码 → 重置密码 → 密码已重置 with 返回登录.                                                                                                                                                                                                                                                                                                                                  | Same (after S1).                                                      | No automatic sign-in. A held non-current credential of the reset account becomes 需重新登录 on its next check. If it is the current account, ruling 3 applies (the Web instead clears its current session on any reset outside add mode).   |
+| B08 Auth errors and retries               | The Web's reason → copy tables for the sign-in layer and for 账号与安全, with field versus form placement and the recovery actions 重新验证 and 去登录. Key and copy rules per rulings 8 and 9.                                                                                                                                                                                                                      | Same (after S1).                                                      | One operation at a time. Answers to a superseded step are ignored. Auth JSON ≤ 4096 bytes.                                                                                                                                                  |
+| B09 Credential store                      | Up to three accepted accounts, plus 需重新登录 rows and hidden pending sign-outs (ruling 1). Encrypted and isolated. Bearer only to the Backend origin. One serialized writer.                                                                                                                                                                                                                                       | Same (after S1).                                                      | Never in URLs, logs, caches, saved state, backups or fixtures (criterion 4).                                                                                                                                                                |
+| B10 Identity check                        | Runs after the first frame, on foreground return and when 切换账号 opens (ruling 2). The last confirmed profile is shown meanwhile. A refused current account makes the app a guest silently and queues its sign-out (ruling 3). If the Backend is unreachable, nobody is signed out and writes are refused.                                                                                                         | Same (after S1).                                                      | P1 and P5 (criterion 5). A late answer for another account is dropped.                                                                                                                                                                      |
+| B11 切换账号 page                         | 当前账户 (or 未登录 with its line); 其他账户 rows (切换, 重新登录 and 移除; 需重新登录 with its help line); 添加账号 (disabled at three, with the limit copy); the help line (ruling 28); the error and status lines; and 退出所有账号. States: 「正在读取账户…」, error with 重试, and 「正在更新账户…」. All actions are disabled while busy.                                                                      | Same (after S1).                                                      | `held` counts the current account plus the ready others. 需重新登录 rows do not count. The most recently left account comes first.                                                                                                          |
+| B12 Add account and 重新登录              | A confirmation if there is unfinished work, then the sign-in layer in add mode (添加账号 title and subtitle). Success makes the new account current, moves the previous one to 其他账户, and returns to 切换账号 (ruling 4). The limit and the room-making sign-outs follow ruling 6.                                                                                                                                | Same (after S1).                                                      | A held account's old credential is signed out before it is replaced. 重新登录 is disabled when three are held, as on the Web.                                                                                                               |
+| B13 Switch                                | A confirmation if there is unfinished work (还有未完成的内容 / 仍然切换), then a `getCurrentUser` target check, then the reset to 发现 (ruling 4). Failures: 需重新登录 with 「「{name}」的登录已失效，需要重新登录。」; 「这个账户已不在这台设备上。」; 「暂时无法切换账户，请检查网络后重试。」.                                                                                                                   | Same (after S1).                                                      | Switching never extends a session. Nothing changes on failure.                                                                                                                                                                              |
+| B14 Remove                                | Always confirmed (「移除「{name}」？」). An asserted sign-out of that credential (ruling 7), then 「已移除「{name}」」. On failure: 「暂时无法移除这个账户，请稍后重试。」 with the row kept.                                                                                                                                                                                                                        | Same (after S1).                                                      | No reset; the current account is unchanged.                                                                                                                                                                                                 |
+| B15 退出所有账号                          | Always confirmed, naming any unfinished work. Signs out every credential, each with its own assertion (ruling 7). Full success resets signed out. A partial result shows the Web's partial copy and the one-time notice after the reset.                                                                                                                                                                             | Same (after S1).                                                      | Unconfirmed credentials stay listed for retry.                                                                                                                                                                                              |
+| B16 退出登录 (账号与安全)                 | Enabled once `getAuthAccountSecurity` answers for the shown account. It asks for confirmation only when there are unsaved settings. An asserted sign-out resets signed out, and the other accounts stay listed. The mismatch copy (ruling 28) and 「退出未能确认，请重试。」.                                                                                                                                        | Same (after S1).                                                      | The current account leaves the list. It does not become a saved row.                                                                                                                                                                        |
+| B17 Closed beta and access with a session | `restricted`: 网站施工中, the 当前账号 line, and 退出登录 (asserted, ruling 7), which leads to sign_in_required. `sign_in_required`: 登录. Access is asked again on foreground return and after a 403 (ruling 10).                                                                                                                                                                                                   | Same (after S1). Public mode never asks.                              | A 403 keeps the session. No switcher on the notices, as on the Web.                                                                                                                                                                         |
+| B18 Device favorites merge                | After each confirmed check (ruling 11): batches, acknowledgements and the four Web notices. 重试合并 only on merge failures.                                                                                                                                                                                                                                                                                         | Same (after S1).                                                      | Replay-safe by `requestId`. Another account's reserved batch is never offered.                                                                                                                                                              |
+| B19 Signed-in 用户 page                   | Own profile: the 设置 icon, the 编辑主页背景 pencil, and tabs 作品 / 收藏 / 喜欢 / 历史 with server collections (12 per page) and this account's history. The guest bio and the 登录 pill disappear. Lists refetch on revision.                                                                                                                                                                                      | Same (after S1).                                                      | No drafts card (A4). 「浏览历史仅自己可见。」 on others' profiles is unchanged.                                                                                                                                                             |
+| B20 Discover queue binding                | The guest queue binds at sign-in. A switch or sign-out starts a new queue. A 401 restarts as a guest and re-checks identity.                                                                                                                                                                                                                                                                                         | Same (after S1).                                                      | The resume token travels only in request bodies.                                                                                                                                                                                            |
+| B21 Likes and favorites                   | Signed in, every post row, card and Detail reads `readOwnContentState`. Like and favorite stay disabled until the state is known, with no optimistic change. Success re-reads (ruling 15); a failed read-back hides that count. Counts show only when > 0, with the Web's formatting. Turning a favorite off arms 撤销取消收藏 for 6 s (copy from ruling 17). Failures show the Web toasts.                          | Same (after S1).                                                      | Counts are never computed locally. Guest device favorites never inflate counts.                                                                                                                                                             |
+| B22 Long-press quick actions              | On every 正常模式 card and 书法模式 profile card, a 400 ms hold opens the fan (喜欢, 收藏, 分享) at the press point, with the Web's geometry and cancel rules. Releasing over a target acts. A short tap opens Detail. Haptic and TalkBack actions per ruling 16.                                                                                                                                                    | Same (after S1).                                                      | No fan on 书法模式 home posts, which have the row. A release while busy does nothing; a release while the state is unknown shows the Web copy.                                                                                              |
+| B23 Double-tap like                       | On 书法模式 work and Catalog posts and the 书法模式 Detail stage, a second tap within 300 ms likes (never un-likes), with the 96 dp heart burst (720 ms; a still variant with reduced motion). More taps within 300 ms of a double tap are absorbed. A single tap opens the Viewer after 300 ms; TalkBack activation opens it at once and never likes. Taps are suppressed for 500 ms after the Viewer closes.       | Same (after S1).                                                      | A guest double tap on Detail navigates to sign-in; on a post it shows the toast (as on the Web). Catalog correction per ruling 17.                                                                                                          |
+| B24 Follow                                | Post header 关注 / 已关注: signed in, not self, in-flight guarded, and every post of that author updates. Profile 关注 / 取消关注 with the guard from ruling 17 and a re-read. Counts change only on re-read.                                                                                                                                                                                                        | Same (after S1).                                                      | No follow on one's own content. No mutual-follow indicator.                                                                                                                                                                                 |
+| B25 Own people lists                      | Own 关注 / 粉丝: 全选, 取消选择, 取关所选 / 拉黑所选 (N), checkboxes, the per-row 取关 / 拉黑, confirmation dialogs, sequential processing with progress and the outcome list. Paging: 20 per page with the A2a near-end loading and same-page retry, plus the Web's 加载更多. 全选 reads every page, with the failure copy 「名单已变化，请重新读取后再全选」.                                                      | Same (after S1).                                                      | Processing stops when the account or the list changes, with the Web copy. Back is disabled while processing.                                                                                                                                |
+| B26 Block                                 | Profile ⋯ → 屏蔽 (ruling 20), the confirmation 「屏蔽 {name}？双方的关注将移除。」, then `setBlocking`. On success: that author's cached works and Details are dropped, the revision is bumped, the profile closes, and Discover cards revalidate (ruling 15).                                                                                                                                                       | Same (after S1).                                                      | Both follow directions are removed server-side. No success toast.                                                                                                                                                                           |
+| B27 已屏蔽账户                            | The list (20 per page, 加载更多) and its help line. 解除屏蔽 without confirmation. 409 copy 「该账号已注销，屏蔽将继续有效」. Page 1 is read again afterwards.                                                                                                                                                                                                                                                       | Same (after S1).                                                      | Unblock does not restore follows.                                                                                                                                                                                                           |
+| B28 Signed-in Settings                    | The Web's root rows in order, minus ruling 20's absences. A page stack with 200 ms motion, right swipe back (24 dp edge exclusion), per-page scroll restore, a blocked state while writing, the dirty guard 「更改尚未保存，放弃这些更改？」, the account pending and error states, and the account-scoped reset.                                                                                                    | Same (after S1).                                                      | Guest Settings gains the Web's 隐私 and 账户 rows (minus ruling 20's absences). Their pages show the guest block (pending, error with 重试, 登录后管理账户设置). 切换账号 shows 未登录 with any held accounts. 外观 and 推荐 are unchanged. |
+| B29 列表隐私                              | Four selects (公开 / 仅自己可见), the help text, 保存隐私设置, the saved and dirty status, and the draft surviving child Back.                                                                                                                                                                                                                                                                                       | Same (after S1).                                                      | All four values are sent. Others see a private list as 内容不可用或此列表未公开.                                                                                                                                                            |
+| B30 编辑资料                              | 昵称; the legacy studio notice, 修改斋号 and 清除斋号; the 斋号 field; 简介 ≤500; read-only 账户名 and 身份标识; the note; the 尚未保存 / 已保存 status; 保存 and 「资料已保存」. The editor stays open after saving.                                                                                                                                                                                                | Same (after S1).                                                      | An untouched legacy studio name is preserved by omitting the fields.                                                                                                                                                                        |
+| B31 Avatar                                | Own avatar 更换头像 (disabled while a save is pending and not failed) → picker → the 更换头像 editor (round mask, drag and pinch, 还原, no slider) → 保存头像, which closes at once → the durable save (ruling 23) with the Web's status, backoff, rejection and 重试保存 copy → 「头像已更换」.                                                                                                                     | Same (after S1).                                                      | No daily limit. One intent per account. Back never prompts.                                                                                                                                                                                 |
+| B32 Background                            | The pencil opens the 主页背景 overview (the 手机 / 电脑 replica of the original PNG, and the notes) → 选择照片 / 更换照片 → 调整背景 (4:3, top-anchored guides, the safe rect, 参考线, the low-resolution and max-zoom notes) → 保存 with four phases and progress → the dialog closes when the header shows the new picture (15 s fallback). Also the 移除背景 flow, the Web failure table and its retry semantics. | Same (after S1).                                                      | Retry reuses the bytes and ids; after 409 or 404 it uses new ids. A stored background is never re-cropped.                                                                                                                                  |
+| B33 账号与安全 factors                    | The 邮箱 and 手机号 rows with masked values and states. 绑定 / 换绑 / 解除 where the capability allows. The explanation line. The flows: proof by reauthentication, then the new contact's code, then completion. The 绑定进度 list, cooldowns, the restart-required reasons, the success lines, and credential replacement (ruling 25).                                                                             | Same (after S1).                                                      | The proof channel is chosen as on the Web. The old binding stays until completion.                                                                                                                                                          |
+| B34 Restoration                           | The sign-in layer, Settings pages, editors and lists restore after rotation. After process death the sign-in layer restarts at its first step (ruling 9). Editors restore their open state where the Web keeps a draft.                                                                                                                                                                                              | Same (after S1).                                                      | No credential, proof or code is written to saved state.                                                                                                                                                                                     |
+
+Row to parity rows and evidence (`pair` = Web 390 px vs Android screenshot,
+`test` = automated test, `device` = acceptance device):
+
+| Row | Parity rows                                                                                                                                                                                                                  | Evidence           |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| B01 | behavior-supported-sign-in                                                                                                                                                                                                   | pair, test         |
+| B02 | getAuthCapabilities, behavior-supported-sign-in                                                                                                                                                                              | pair, test         |
+| B03 | passwordSignIn, behavior-password-sign-in                                                                                                                                                                                    | pair, test, device |
+| B04 | createSignInChallenge, verifySignInChallenge, behavior-sign-in-challenge-start, behavior-sign-in-challenge-verify                                                                                                            | pair, test, device |
+| B05 | registerPublicAccount, behavior-registration                                                                                                                                                                                 | pair, test, device |
+| B06 | behavior-registration, uploadOwnedMedia, changeOwnAvatar                                                                                                                                                                     | pair, test         |
+| B07 | resetPublicAccountPassword, behavior-password-sign-in                                                                                                                                                                        | pair, test         |
+| B08 | behavior-sign-in-challenge-verify                                                                                                                                                                                            | test               |
+| B09 | behavior-secure-session-and-account-isolation                                                                                                                                                                                | test               |
+| B10 | getCurrentUser, behavior-reauthentication-required                                                                                                                                                                           | test, device       |
+| B11 | behavior-switch-and-add-account                                                                                                                                                                                              | pair, test         |
+| B12 | behavior-switch-and-add-account                                                                                                                                                                                              | test, device       |
+| B13 | behavior-switch-and-add-account, behavior-account-bounded-media-cache                                                                                                                                                        | test, device       |
+| B14 | signOutPublicSession, behavior-remove-account-and-sign-out-all                                                                                                                                                               | test               |
+| B15 | signOutPublicSession, behavior-remove-account-and-sign-out-all                                                                                                                                                               | test               |
+| B16 | signOutPublicSession, behavior-sign-out-current                                                                                                                                                                              | pair, test         |
+| B17 | behavior-product-access (signed-in part)                                                                                                                                                                                     | pair, test         |
+| B18 | mergeGuestFavorites, behavior-favorites-including-guest-merge (merge part)                                                                                                                                                   | test, device       |
+| B19 | behavior-author-profile-and-grids (signed-in part)                                                                                                                                                                           | pair, test         |
+| B20 | behavior-discover-account-queue                                                                                                                                                                                              | test               |
+| B21 | setContentLike, setContentFavorite, behavior-likes                                                                                                                                                                           | pair, test, device |
+| B22 | behavior-card-quick-actions                                                                                                                                                                                                  | test, device       |
+| B23 | behavior-likes                                                                                                                                                                                                               | test, device       |
+| B24 | setFollowing, behavior-follow-and-block                                                                                                                                                                                      | pair, test         |
+| B25 | setFollowing, setBlocking, behavior-follow-and-block                                                                                                                                                                         | pair, test         |
+| B26 | setBlocking, behavior-follow-and-block                                                                                                                                                                                       | test               |
+| B27 | readOwnBlocks, setBlocking, behavior-follow-and-block                                                                                                                                                                        | pair, test         |
+| B28 | (settings frame for B29 to B33)                                                                                                                                                                                              | pair, test         |
+| B29 | updateOwnPrivacy, behavior-profile-privacy                                                                                                                                                                                   | pair, test         |
+| B30 | updateOwnProfile, behavior-profile-edit                                                                                                                                                                                      | pair, test         |
+| B31 | uploadOwnedMedia, changeOwnAvatar, behavior-profile-avatar-and-background                                                                                                                                                    | pair, test, device |
+| B32 | uploadOwnedMedia, changeOwnBackground, readEligibleOwnedMedia, behavior-profile-avatar-and-background                                                                                                                        | pair, test, device |
+| B33 | getAuthAccountSecurity, completeAuthFactor, unlinkAuthFactor, behavior-reauthentication-required, behavior-account-security-factor-display, behavior-account-security-factor-change, behavior-account-security-factor-unlink | pair, test         |
+| B34 | behavior-shell-navigation-history                                                                                                                                                                                            | test               |
+
+The reporting, deletion, feedback and appeal rows stay `pending` for A3.
+
+### Part 5. Slices (one commit each)
+
+1. **Record and base.** Record r7 in the Issue and the record. Merge
+   `origin/main`; the branch's `readEligibleOwnedMedia` row wins. Assign the six
+   #468 operations to A2 in parity.
+2. **Contracts.** Tolerant DTOs and compatibility checks for:
+   - the auth operations, `getCurrentUser` and `signOutPublicSession`;
+   - the commands (like, favorite, follow, block, merge, privacy, profile,
+     avatar and background);
+   - `uploadOwnedMedia`, `readOwnBlocks` and `getAuthAccountSecurity`.
+
+   Then refresh the contract pin.
+
+3. **Core logic,** with the ported Web tests:
+   - the credential store, its serialized writer and pending sign-outs;
+   - the account set and its limit;
+   - the identity checker and the session transport (Bearer, assertion, 401
+     handling);
+   - the per-content state store and revision, and the merge batches;
+   - the studio-name and password rules, quick-action layout and crop geometry;
+   - PNG normalization and the cover export rungs.
+4. **Sign-in layer.** Password, code, registration, reset and the agreement
+   view.
+5. **Session lifecycle in the shell:**
+   - identity checks and the reset (including clearing the leaving account's
+     caches);
+   - the restored sign-in entries and the access notices with a session;
+   - the signed-in 用户 page, Discover binding and the merge.
+6. **Settings:**
+   - the signed-in and guest root;
+   - 切换账号 (add, switch, remove and sign-out-all);
+   - 账号与安全 (退出登录 and the factor flows);
+   - 列表隐私 and 已屏蔽账户.
+7. **Social state.** Likes and favorites in rows, cards and Detail; follow in
+   the header and the profile; block; the own people lists.
+8. **Gestures.** The long-press quick actions and the double-tap like.
+9. **Profile media.** The profile editor, the avatar editor and its durable
+   save, the background editor, and the registration avatar step.
+10. **Closing slice:**
+    - performance: P1 signed-in cold start, P5 isolation, the P2 own-profile
+      grid journey and the P4 tests;
+    - the credential-safety tests;
+    - integration, parity, ledgers, the Draft PR, the handoff and the report.
+
+### Part 6. Stop conditions
+
+As r5 Part 10. In particular:
+
+- any need for an unpublished operation, or for a relay-only behavior with no
+  published equivalent;
+- any credential written outside the encrypted store;
+- anything requiring Production or S1;
+- a new dependency category;
+- a D24 compatibility break reported against the #468 contract.
+
+### Part 7. Owner decisions (2026-12-03, 「按默认批准」)
+
+1. Three stacked Draft PRs (A1 ← A2a ← A2b) accepted on one device session.
+2. The rulings that differ from the Web are approved as drafted: 3, 7 and 25
+   (native session rules from the contract and `email-auth.md`), B07 (a reset
+   does not clear another current account), 15 (frugality), and 11, 16 and 17
+   (corrections and accessibility).
+3. Ruling 3 follows the Web: the refused current account leaves the list
+   silently.
+4. The Android-only copy of ruling 28 is approved as listed.
+
+### A2b delivery notes
+
+Delivered in Development, against the native session contract (#468): sign-in by
+password or code, registration with its avatar step and password reset; up to
+three accounts with switching, adding, removing, signing out and signing out of
+all; the 需重新登录 state; the closed-beta notices with a session; the merge of
+device favorites; likes and server favorites in rows, cards and Detail, the
+long-press quick actions and the double-tap like; follow, block and unblock with
+the own 关注 and 粉丝 lists; the signed-in 用户 page; the signed-in Settings
+(列表隐私, 已屏蔽账户, 账号与安全 with factor bind, replace and
+unlink, 切换账号 and 编辑资料); avatar and background upload with crop; and the
+account-owned 发现 queue. Every A2 parity row is `native`. The release variant
+carries the same code and is not distributed before S1.
+
+Still absent in A2b, each restored by its increment and tracked by its parity
+row: account deletion, 举报 and 我的举报与申诉 with the appeal
+sign-in, 反馈与建议, 私信, comments and colophons (A3; the reporting, deletion,
+feedback and appeal rows stay `pending`); publishing and the drafts card on the
+own 作品 tab (A4); Article agent connections (A6); analytics (S3).
+
+Pending the Owner's device session (r7 criterion 7), with A1 and A2a:
+
+- `pair` rows (Web 390 px against Android screenshots): B01 to B07, B11, B16,
+  B17, B19, B21, B24, B25 and B27 to B33.
+- `device` rows: B03 to B05 (password, code and registration through Mailpit),
+  B10 and B12 (需重新登录 and the switch), B13 (the leaving account's caches),
+  B18 (the merge), B21 to B23 (likes, the quick actions and the double-tap
+  like), B31 and B32 (avatar and background upload).
+- The real Android Keystore path of the credential store: the JVM tests seal
+  through a software key at the same seam.
+- P1 on the signed-in cold start (`StartupBenchmark.coldStartSignedIn`, seeded
+  by a benchmark-build-only hook with a synthetic account the Backend refuses)
+  and P2 on the own 用户 grid (`FrameTimingBenchmarks.ownProfileGridScroll`,
+  which needs a test account with works signed in by hand); both compile and are
+  listed in `apps/android/PERFORMANCE.md`, which runs them in a fixed order of
+  three invocations (the own grid signed in, then the guest set with the guest
+  P1 start, then the signed-in P1 start); the guest start fails when an account
+  is current. The blur decision (M30) stays open until the same session.
+
+Android-only copy: the strings of ruling 28, as approved on 2026-12-03 (Part 7),
+and, in the debug build only, the Development QA harness labels listed in
+`apps/android/COPY.md`. `apps/android/COPY.md` lists them per slice with the Web
+strings used in new places (the native confirmation buttons 取消 / 确定, the
+signed-in 已取消收藏, the account limit and store messages of the sign-in layer,
+and the Web fallbacks shown when a command gets no answer).
+
+Decisions taken during the run (D22 unless named; one line each in the Decision
+log):
+
+- The base: `origin/main` reached A2b through A1 and then A2a, so each stacked
+  PR diff stays its own increment.
+- Contract: `x-author-account` is sent only where the contract declares it and
+  the Web sends it (the commands, the upload and the sign-out); `readOwnBlocks`
+  sends no assertion, as the Web. This is how ruling 8's "account-scoped reads"
+  reads against #468 (D23 note).
+- Store: a factor change's new credential is committed with one retry, then
+  signed out (`STORE_UNAVAILABLE`); a grant for an account no longer current is
+  signed out (ruling 7).
+- Store (review C1, the one exception to the keep-for-retry rule of rulings 3
+  and 7): a credential that can never be opened (a lost or regenerated Keystore
+  key, an older payload version) can be neither presented nor signed out, so it
+  is discarded locally and the reader sees the guest state; a store file that
+  cannot be decoded is moved aside (kept one generation, not deleted) and the
+  app continues from an empty store as a guest. Each payload is bound to its
+  record (AES-GCM additional data: the version byte and `entryId|accountId`;
+  payload version 2), so older payloads go the same way.
+- Stored profile: the public profile kept beside each sealed payload has no
+  avatar reference, because the contract's profile has none; criterion 5's
+  "avatar reference" is not stored.
+- Startup: every use of the account sessions waits for the first frame; the
+  merge starts after every confirmed identity check, including the re-check
+  after a 401.
+- Settings: the per-page focus restore on Back is left out (the scroll position
+  is restored); it goes to the A7 accessibility pass (D23).
+- Social state: A1 M17 (revalidating shown 发现 and 碑刻 cards when a panel
+  becomes active) stays, since ruling 15 limits only revision-driven
+  revalidation; 书帖 and Search cards hold content-state leases as the Web's
+  live catalog cards do.
+- Gestures: the 书法模式 stage's single tap opens the Viewer after the 300 ms
+  double-tap window (B23), a change from A1 and A2a; the benchmark journeys tap
+  once and wait for it. The heart burst has no drop shadow (no shadow token),
+  and the quick-action fan is drawn at the shell root rather than in a popup.
+- Profile media (D21): the own 用户 page shows the own cover with
+  the 编辑主页背景 pencil and the 更换头像 entry, as the Web's own profile
+  does. 编辑资料 is a Settings child page and the editors are shell layers; the
+  picked photo is never in saved state; the avatar intent is kept in app-private
+  files per account, across sign-out; connectivity callbacks use the normal
+  `ACCESS_NETWORK_STATE` permission; the crop pinch zooms around the frame
+  centre.
+- Closing slice: the signed-in P1 seed lives only in the benchmark build; the
+  profile cover requests the smallest listed background rendition that covers
+  its slot in physical pixels (record section 6: request frugality is a native
+  mapping rule kept by D21), not always the largest as the Web's `coverSrc`;
+  tests that wait on conditions fed by background threads run the main Looper
+  before each check through one shared helper.
+
+The local Android full profile passed after every A2b slice. The A2b Draft is
+stacked on the A2a branch, so hosted CI runs only after it is retargeted to
+`main`.
+
 ## A0 execution rules
 
 Slice 5 and acceptance criterion 8 cover a tolerant Health and Catalog GET codec
@@ -788,10 +1441,28 @@ for the benchmark variant follow the existing task authorization.
 | A2a: after a refused read, a failed or unfamiliar access answer shows 暂时无法访问 with 重试; a changed answer reloads the product with a fresh ViewModel store, keeping the shell's place and disk caches.                                                                                                         | N16; the Web watcher keeps the page when the question fails.                                                                                                    | Keep the product on a failed question.                                                                                      |
 | A2a: the 发现 work post body reads the full text once when it first becomes visible.                                                                                                                                                                                                                                | N08 and the Web; it resolves the A1 excerpt-only question.                                                                                                      | Read on expand only.                                                                                                        |
 | A2a (review #460 F1): profile avatars and the cover request the smallest listed rendition that covers their slot in physical pixels (record section 6), not the Web's single `avatarThumbSrc` (smallest) or `coverSrc` (largest); P4 request-counting tests cover the profile grid, avatars, cover and work Detail. | Record section 6 binds: request frugality is a native mapping rule kept by D21.                                                                                 | Request the Web's single rendition (the smallest avatar, the largest cover).                                                |
+| A2b: the stacked branches take origin/main through A1, then A2a, then A2b, so each stacked PR diff stays its own increment (r7 Part 1 named a direct merge into A2b).                                                                                                                                               | A direct merge into A2b would put every main change since A1 into the A2b diff.                                                                                 | Merge origin/main directly into the A2b branch.                                                                             |
+| A2b: `x-author-account` is sent only on the commands, the upload and the sign-out; `readOwnBlocks` sends no assertion, as the Web.                                                                                                                                                                                  | Ruling 8 against #468: the contract declares the assertion nowhere else, and the Web does not send it on `me/blocks` (D23 note).                                | Send it on further account-scoped reads once the contract declares them.                                                    |
+| A2b: a factor change's new credential is committed with one retry, then signed out (`STORE_UNAVAILABLE`); a grant for an account no longer current is signed out.                                                                                                                                                   | Ruling 7 and criterion 4: no credential is held outside the encrypted store.                                                                                    | Drop the retry and report the store failure at once.                                                                        |
+| A2b (review C1, writer decision): a credential that can never be opened is discarded locally (an exception to the keep-for-retry rule of rulings 3 and 7); an undecodable store file is moved aside, one generation kept, and the app is a guest.                                                                   | It can be neither presented nor signed out; keeping it would lock the account system until the app data is cleared.                                             | Keep it and show the store as unavailable.                                                                                  |
+| A2b: the Keystore cipher is tested through a software key at the same seam; the real AndroidKeyStore path is a device row.                                                                                                                                                                                          | Robolectric has no AndroidKeyStore provider.                                                                                                                    | An instrumented test on the device.                                                                                         |
+| A2b: every use of the account sessions waits for the first frame; the merge starts after every confirmed identity check, including the re-check after a 401.                                                                                                                                                        | Criterion 5 and ruling 11.                                                                                                                                      | Start the merge from the explicit check only.                                                                               |
+| A2b: the Settings per-page focus restore on Back is left out; the scroll position is restored.                                                                                                                                                                                                                      | Compose cannot focus a row without scrolling it into view (D23); the A7 accessibility pass takes it.                                                            | Restore focus with the row scrolled into view.                                                                              |
+| A2b: A1 M17 revalidation on panel reactivation stays; 书帖 and Search cards hold content-state leases.                                                                                                                                                                                                              | Ruling 15 limits only revision-driven revalidation; the Web's live catalog cards wrap Search too.                                                               | Revalidate on revisions only; drop the leases outside 发现 and 碑刻.                                                        |
+| A2b: the 书法模式 stage's single tap opens the Viewer after the 300 ms double-tap window; the benchmark journeys tap once and wait for it.                                                                                                                                                                          | B23 and the Web's `feed-post-stage.tsx`; a second tap would like the post.                                                                                      | Open at once when no session is in the composition (as now for guests).                                                     |
+| A2b: the heart burst has no drop shadow, and the quick-action fan is drawn by a host at the shell root, not a popup.                                                                                                                                                                                                | No shadow token and no literal colors; one overlay above the bars.                                                                                              | Add a shadow token; move the fan into a popup.                                                                              |
+| A2b: the own 用户 page shows the own cover with the 编辑主页背景 pencil and the 更换头像 entry.                                                                                                                                                                                                                     | D21: the Web's own profile shows them (B19 named only the icon, the pencil and the tabs).                                                                       | Show the B19 elements only.                                                                                                 |
+| A2b: 编辑资料 is a Settings child page and the avatar and background editors are shell layers; the picked photo is never in saved state.                                                                                                                                                                            | Back, restoration and criterion 4.                                                                                                                              | Make the editors Settings pages.                                                                                            |
+| A2b: the avatar intent lives in app-private files per account, kept across sign-out; connectivity resumes it through `ACCESS_NETWORK_STATE`.                                                                                                                                                                        | Ruling 23: a durable per-account intent, outside the credential store; a normal permission (no prompt).                                                         | Clear the intent at sign-out; resume only on foreground.                                                                    |
+| A2b: the crop pinch zooms around the frame centre.                                                                                                                                                                                                                                                                  | The Web zooms with a slider around the centre; the native editor has no slider (ruling 21).                                                                     | Zoom around the pinch focus.                                                                                                |
+| A2b: the signed-in P1 is seeded by a benchmark-build-only receiver (shell-only `DUMP` permission; its manifest set in `finalizeDsl`, as the Baseline Profile plugin maps it to `src/release`) with a synthetic account the Backend refuses.                                                                         | No real credential may reach a device file or the repository; the release and debug variants stay without the hook.                                             | Seed by signing in by hand before each run.                                                                                 |
+| A2b (review UI-03, writer decision; the Owner may choose the Web rule): profile avatars and the cover request the smallest listed rendition that covers their slot in physical pixels, not the Web's single `avatarThumbSrc` (smallest) or `coverSrc` (largest).                                                    | Record section 6 binds: request frugality is a native mapping rule kept by D21.                                                                                 | Request the Web's single rendition (the smallest avatar, the largest cover).                                                |
+| A2b: tests that wait on conditions fed by background threads run the main Looper before each check (`TestWaits.kt`).                                                                                                                                                                                                | On Robolectric nothing else runs the main Looper; such waits could hang under load.                                                                             | Return to `waitUntil` with explicit idling.                                                                                 |
 
 At A0, Web calls for sending and verifying sign-in challenges, registration,
 sign-out, and completing and unlinking authentication factors lack published
-operations. The parity matrix records the six paths and the affected rows.
+operations. The parity matrix records the six paths and the affected rows. #468
+published them for Development on 2026-12-03; A2b (r7) assigns them.
 
 ## Remaining Owner decisions
 

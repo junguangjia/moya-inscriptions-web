@@ -168,15 +168,25 @@ class ProfilePresentationTest {
         )
         val cover = ProfileMediaChoice.cover(background)
         assertEquals("/api/community/media/user-media-b/background-1600", cover.src)
-        // The cover's box decides: a window-tall portrait cover (360 x 800 dp at xxhdpi) crops a
-        // 4:3 photo to 3200 px wide, beyond every rendition, so the widest; a short wide box
-        // (900 x 500 px) is covered by 960.
+        // The cover's box decides (record section 6): the smallest rendition covering the cropped,
+        // top-anchored photo in physical pixels. A window-tall portrait cover (360 x 800 dp at
+        // xxhdpi) crops a 4:3 photo to 3200 px wide, beyond every rendition, so the widest; a short
+        // wide box (900 x 500 px) is covered by 960.
         val tall = SlotDemand.cover(1080.0, 2400.0, cover.width, cover.height)
         assertEquals(3200.0, tall)
         assertEquals("/api/community/media/user-media-b/background-1600", RenditionSelection.inlineRendition(cover, tall).src)
         val wide = SlotDemand.cover(900.0, 500.0, cover.width, cover.height)
         assertEquals(900.0, wide)
         assertEquals("/api/community/media/user-media-b/background-960", RenditionSelection.inlineRendition(cover, wide).src)
+        fun coverFor(widthPx: Double, heightPx: Double) =
+            RenditionSelection.inlineRendition(cover, SlotDemand.cover(widthPx, heightPx, cover.width, cover.height)).src
+        assertEquals("/api/community/media/user-media-b/background-960", coverFor(320.0, 400.0))
+        assertEquals("/api/community/media/user-media-b/background-960", coverFor(960.0, 720.0))
+        // A 390 dp phone at 3x needs 1170 px across: only background-1600 covers it.
+        assertEquals("/api/community/media/user-media-b/background-1600", coverFor(1170.0, 877.0))
+        assertEquals("/api/community/media/user-media-b/background-1600", coverFor(961.0, 500.0))
+        // Nothing covers it: the widest, never an upscaled smaller one and never the original.
+        assertEquals("/api/community/media/user-media-b/background-1600", coverFor(2000.0, 1500.0))
         assertEquals("/api/community/media/user-media-b", ProfileMediaChoice.cover(background.copy(renditions = emptyList())).src)
     }
 

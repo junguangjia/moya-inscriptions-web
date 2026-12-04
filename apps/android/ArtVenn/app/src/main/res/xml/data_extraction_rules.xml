@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12 and later: nothing goes to cloud backup or device transfer. Preferences,
-     interests, Discover queue progress and content and image caches stay on this device. -->
+     interests, Discover queue progress, content and image caches and the encrypted credential
+     store (A2b ruling 1, criterion 4: noBackupFilesDir/credentials/accounts.json; its Keystore key
+     never leaves the device) stay on this device. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="." />

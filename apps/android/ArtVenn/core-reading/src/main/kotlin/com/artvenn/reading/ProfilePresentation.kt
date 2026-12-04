@@ -185,9 +185,12 @@ public object ProfileMediaChoice {
     public fun header(media: ProfileMedia): ResponsiveMedia = bySlot(media)
 
     /**
-     * The cover photo, by slot: its demand is [SlotDemand.cover] of the cover's box (the photo is
-     * top-anchored and covers it). The Web's `coverSrc` is the largest rendition, else the original;
-     * on a portrait phone the window-tall cover box still selects the largest.
+     * The cover's one source for the photo, the compact cover and the frost, by slot: its demand is
+     * [SlotDemand.cover] of the cover's box in physical pixels (the photo is top-anchored and covers
+     * it), so the smallest listed rendition covering it is fetched without upscaling, else the
+     * widest; without renditions, the original. The Web's `coverSrc` always takes the largest
+     * (record section 6, kept by D21); a slot the smaller rendition covers never fetches the larger,
+     * while a window-tall portrait cover box still selects the largest.
      */
     public fun cover(media: ProfileMedia): ResponsiveMedia = bySlot(media)
 }

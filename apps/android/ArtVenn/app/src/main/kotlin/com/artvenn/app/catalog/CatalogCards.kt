@@ -1,7 +1,6 @@
 package com.artvenn.app.catalog
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,6 +26,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.artvenn.app.R
+import com.artvenn.app.actions.ComposeContentState
+import com.artvenn.app.actions.QuickActionCard
+import com.artvenn.app.actions.cardOpener
+import com.artvenn.app.actions.quickActionHolding
+import com.artvenn.app.actions.rememberQuickActionCard
 import com.artvenn.app.media.ArtVennImage
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageMedia
@@ -45,6 +46,8 @@ import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogSearchItem
 import com.artvenn.model.CatalogSummary
 import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
 import com.artvenn.model.FeedFrame
 import com.artvenn.reading.CardCover
 import com.artvenn.reading.CardText
@@ -53,7 +56,9 @@ import com.artvenn.reading.SlotDemand
 
 // The two-column card (M12) of 碑刻 (apps/web/features/authors/content-card.tsx, variant feed)
 // and 书帖 (apps/web/features/home/catalog-card.tsx CatalogCardPresentation, variant feed), with
-// the styles of apps/web/features/home/home-screen.module.css.
+// the styles of apps/web/features/home/home-screen.module.css. A card with an opener is a fan card
+// (A2b B22): a long press opens the quick actions; the Search row card is not (the Web's
+// `quickActions` apply to the feed variant only).
 
 /** .cardTitle: 15 px (a Web literal, not a token), weight 600, line height 1.45, two lines. */
 @Composable
@@ -117,7 +122,8 @@ private const val SPAN_ASPECT = 3.0 / 2.0
 /**
  * The card shell: the frame, the province badge in its top-end corner and, when the card opens
  * something, the transparent full-card button `打开{label}` above everything ([openModifier]
- * applies to that button, before its click handling).
+ * applies to that button, before its click handling). With [quickActions] the button is a fan
+ * card's (the long press, the TalkBack actions) and the card draws the holding border.
  */
 @Composable
 private fun CardShell(
@@ -126,10 +132,11 @@ private fun CardShell(
     onOpen: (() -> Unit)?,
     modifier: Modifier,
     openModifier: Modifier = Modifier,
+    quickActions: QuickActionCard? = null,
     content: @Composable () -> Unit,
 ) {
     val openLabel = stringResource(R.string.card_open, label)
-    Box(modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth().quickActionHolding(quickActions)) {
         ArtVennCardFrame { content() }
         ArtVennProvinceBadge(province)
         if (onOpen != null) {
@@ -137,8 +144,7 @@ private fun CardShell(
                 Modifier
                     .matchParentSize()
                     .then(openModifier)
-                    .semantics { contentDescription = openLabel }
-                    .clickable(role = Role.Button, onClick = onOpen),
+                    .cardOpener(openLabel, onOpen, quickActions),
             )
         }
     }
@@ -159,7 +165,10 @@ internal fun InscriptionCard(
 ) {
     val label = CardText.label(card) ?: stringResource(R.string.card_untitled_work)
     val body = remember(card) { CardText.body(card) }
-    CardShell(label, card.province.takeIf { CardText.showsProvince(card) }, onOpen, modifier) {
+    // Signed in, the card's own state is read while it is shown (A2b B21); it shows no control.
+    ComposeContentState(card.target)
+    val quickActions = if (onOpen != null) rememberQuickActionCard(card.target, label) else null
+    CardShell(label, card.province.takeIf { CardText.showsProvince(card) }, onOpen, modifier, quickActions = quickActions) {
         if (body is CardText.Body.TextOnly) {
             TextOnlyBlock(body)
             return@CardShell
@@ -208,6 +217,9 @@ internal fun CatalogRowCard(
     val metadata = item.periodLabel?.let { stringResource(R.string.catalog_card_metadata, kind, it) } ?: kind
     val density = LocalDensity.current.density.toDouble()
     val media = item.representativeMedia
+    // Signed in, the result's own state is read while it is shown, as the Web's live Catalog
+    // card does in Search (A2b B21); the row shows no control.
+    ComposeContentState(remember(item.id) { ContentTarget(ContentTargetType.CATALOG, item.id) })
     CardShell(item.title, item.province, onOpen, modifier, openModifier) {
         Box(Modifier.fillMaxWidth()) {
             Column(
@@ -266,7 +278,12 @@ internal fun CalligraphyCard(
         },
     )
     val metadata = item.periodLabel?.let { stringResource(R.string.catalog_card_metadata, kind, it) } ?: kind
-    CardShell(item.title, item.province, onOpen, modifier) {
+    // Signed in, the card's own state is read while it is shown (A2b B21, the Web's
+    // live-catalog-cards.tsx); it shows no control, and the long press (slice 8) finds it known.
+    val target = remember(item.id) { ContentTarget(ContentTargetType.CATALOG, item.id) }
+    ComposeContentState(target)
+    val quickActions = if (onOpen != null) rememberQuickActionCard(target, item.title) else null
+    CardShell(item.title, item.province, onOpen, modifier, quickActions = quickActions) {
         CardCoverBox(
             media = item.representativeMedia?.let(ImageMedia::of),
             feed = null,

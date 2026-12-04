@@ -27,8 +27,10 @@ class NetworkConfig(
 
 /**
  * The app's only network stack: one [OkHttpClient] (one connection pool, no automatic retry,
- * no logging interceptor) behind two Ktor clients that reuse it through the OkHttp engine's
- * `preconfigured` client. Every member is created on first use (P5).
+ * no logging interceptor, no redirect followed at the OkHttp level) behind two Ktor clients that
+ * reuse it through the OkHttp engine's `preconfigured` client. Every member is created on first
+ * use (P5). Redirects are Ktor's to follow: the Public API client follows none, so Bearer never
+ * reaches another host (criterion 4); the image client, which never carries a credential, does.
  */
 class NetworkStack(context: Context, private val config: NetworkConfig) {
     private val appContext = context.applicationContext
@@ -42,12 +44,27 @@ class NetworkStack(context: Context, private val config: NetworkConfig) {
         okhttp3.OkHttp.initialize(appContext)
         OkHttpClient.Builder()
             .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .connectTimeout(CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
             .readTimeout(READ_TIMEOUT_S, TimeUnit.SECONDS)
             .writeTimeout(WRITE_TIMEOUT_S, TimeUnit.SECONDS)
             .callTimeout(CALL_TIMEOUT_S, TimeUnit.SECONDS)
             .apply {
                 observation?.let { addInterceptor(it.interceptor) }
+                if (config.allowCleartext) {
+                    // Android allows cleartext only to Development loopback. adb reverse can hide
+                    // the Backend's idle socket closure, so keep these connections out of the pool.
+                    addNetworkInterceptor { chain ->
+                        val request = chain.request()
+                        val outgoing = if (request.url.isHttps) {
+                            request
+                        } else {
+                            request.newBuilder().header("Connection", "close").build()
+                        }
+                        chain.proceed(outgoing)
+                    }
+                }
                 config.interceptors.forEach(::addInterceptor)
             }
             .build()
@@ -77,8 +94,13 @@ class NetworkStack(context: Context, private val config: NetworkConfig) {
 
     private fun OkHttpConfig.shareOkHttp() {
         preconfigured = okHttp
-        // The engine's default configuration turns automatic retry back on; keep it off.
-        config { retryOnConnectionFailure(false) }
+        // The engine's default configuration turns automatic retry back on; keep it off, and keep
+        // OkHttp from following redirects whatever an engine default would do (criterion 4).
+        config {
+            retryOnConnectionFailure(false)
+            followRedirects(false)
+            followSslRedirects(false)
+        }
     }
 
     private companion object {

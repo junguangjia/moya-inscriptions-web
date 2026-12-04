@@ -79,6 +79,11 @@ public data class AuthorProfile(
     public val background: ProfileMedia? = null,
     public val ipLocation: String? = null,
     public val studioName: String? = null,
+    /**
+     * The ending of [studioName] (A2b, 编辑资料). A studio name without a
+     * suffix is a legacy name, which the editor keeps unless it is changed (B30).
+     */
+    public val studioNameSuffix: String? = null,
 )
 
 /** A row of a following or followers list. */

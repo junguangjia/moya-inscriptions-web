@@ -1,6 +1,8 @@
 package com.artvenn.app.profile
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,9 +15,17 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -27,9 +37,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -39,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.artvenn.app.R
+import com.artvenn.app.settings.SettingsConfirmDialog
 import com.artvenn.app.authors.StudioPlaque
 import com.artvenn.app.catalog.inscriptionsFailureMessage
 import com.artvenn.app.media.ImageMedia
@@ -46,6 +62,7 @@ import com.artvenn.app.shell.ProfilePeople
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennErrorLine
+import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.model.AuthorProfile
 import com.artvenn.model.ListPrivacy
@@ -70,6 +87,12 @@ private val AvatarLetterSize = 36.sp
 private val NameSize = 24.sp
 private val CountMinSize = 48.dp
 private val EntryMinHeight = 48.dp
+private val PillHeight = 34.dp
+private val PillMinWidth = 68.dp
+private val PillShadow = 6.dp
+private const val PILL_SHADOW_ALPHA = 0.28f
+private const val SECONDARY_SURFACE_ALPHA = 0.88f
+private val MoreGlyph = 18.dp
 
 /** The identity panel's top padding with and without a photo (the avatar row's offset in it). */
 internal val PanelTopPhoto = 96.dp
@@ -103,6 +126,9 @@ internal fun ProfilePanel(
     onOpenPeople: (ProfilePeople) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    onSignInToFollow: (() -> Unit)? = null,
+    relation: ProfileRelation? = null,
+    avatarEntry: AvatarEntry? = null,
 ) {
     val spacing = ArtVennDesign.spacing
     val pageColors = ArtVennDesign.colors
@@ -124,7 +150,7 @@ internal fun ProfilePanel(
         verticalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4))) {
-            ProfileAvatar(profile, name, photo, shade)
+            ProfileAvatar(profile, name, photo, shade, avatarEntry.takeIf { profile?.isOwner == true })
             OverPhoto(photo) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.getValue(1))) {
                     Text(
@@ -150,6 +176,18 @@ internal fun ProfilePanel(
                     ) {
                         if (reading && !photo) CollectionEntry(stringResource(R.string.profile_collection_entry, tabLabel), onEnterCollection)
                         Counts(profile, contentStage && photo, onOpenPeople)
+                        // A guest on another author's profile: 登录后关注 (A2b B01).
+                        if (onSignInToFollow != null && !profile.isOwner) {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                                CoverPill(stringResource(R.string.profile_sign_in_to_follow), onSignInToFollow)
+                            }
+                        }
+                        // A signed-in reader on another author's profile (A2b B24, B26).
+                        if (relation != null && !profile.isOwner) {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                                RelationActions(profile.displayName, relation)
+                            }
+                        }
                     }
                 }
             }
@@ -168,11 +206,11 @@ internal fun ProfilePanel(
 
 /**
  * The guest identity of the 用户 page (N11, author-profile.tsx with `id = null`): the 访 avatar on
- * seal-red (`访客的头像`), the name 访客 and the Web explanation line, laid out as an identity panel
- * without a photo. The Web's 登录 pill below the line is absent (r6 ruling 1).
+ * seal-red (`访客的头像`), the name 访客, the Web explanation line and, in its bar, the 登录 pill
+ * (A2b B01), laid out as an identity panel without a photo.
  */
 @Composable
-internal fun GuestPanel(modifier: Modifier = Modifier) {
+internal fun GuestPanel(onSignIn: () -> Unit, modifier: Modifier = Modifier) {
     val spacing = ArtVennDesign.spacing
     val colors = ArtVennDesign.colors
     val name = stringResource(R.string.user_guest_name)
@@ -193,6 +231,195 @@ internal fun GuestPanel(modifier: Modifier = Modifier) {
             )
         }
         BioLine(stringResource(R.string.user_guest_line), primaryText = false)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            CoverPill(stringResource(R.string.user_sign_in), onSignIn)
+        }
+    }
+}
+
+/**
+ * The own identity of the 用户 page before its own read answers (A2b B10, cache-first): the stored
+ * public profile (display name, studio name and `@handle`), laid out as the identity panel; after
+ * a failed read the error line with 重试 follows, and the stored profile stays.
+ */
+@Composable
+internal fun StoredIdentityPanel(
+    stored: com.artvenn.reading.account.AccountProfile?,
+    failure: com.artvenn.reading.ReadingFailure?,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = ArtVennDesign.spacing
+    val colors = ArtVennDesign.colors
+    val name = stored?.displayName ?: stringResource(R.string.profile_name_pending)
+    Column(
+        modifier = modifier
+            .testTag(PROFILE_IDENTITY_TAG)
+            .fillMaxWidth()
+            .padding(start = spacing.getValue(5), end = spacing.getValue(5), top = spacing.getValue(4), bottom = spacing.getValue(5)),
+        verticalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4))) {
+            ProfileAvatar(null, name, photo = false, shade = colors.getValue("paper-dark"))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.getValue(1))) {
+                Text(
+                    text = name,
+                    color = colors.getValue("text-primary"),
+                    style = ArtVennDesign.type("page-title", editorial = true).copy(fontSize = NameSize, lineHeight = 1.2.em),
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (stored != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.getValue(3)), verticalAlignment = Alignment.CenterVertically) {
+                        StudioPlaque(stored.studioName, prominent = true)
+                        Text(
+                            text = "@${stored.handle}",
+                            color = colors.getValue("text-secondary"),
+                            style = ArtVennDesign.type("body-small").copy(lineHeight = 1.5.em),
+                        )
+                    }
+                }
+            }
+        }
+        if (failure != null) {
+            ArtVennErrorLine(
+                message = stringResource(inscriptionsFailureMessage(failure)),
+                retryLabel = stringResource(R.string.retry),
+                onRetry = onRetry,
+            )
+        }
+    }
+}
+
+/**
+ * The cover bar's actions on another author's profile for a signed-in reader (B24, B26):
+ * [following] its `following`; [enabled] false while a follow of this author runs or the identity
+ * is checked (ruling 17's guard); [onFollow] sends the opposite; [onBlock] runs after 屏蔽's
+ * confirmation.
+ */
+@Immutable
+internal class ProfileRelation(val following: Boolean, val enabled: Boolean, val onFollow: () -> Unit, val onBlock: () -> Unit)
+
+/**
+ * `.coverActions` (gap --yoyi-space-3): 关注 (the primary pill) or 取消关注 (the secondary pill)
+ * with `aria-pressed`, then ⋯ 更多操作 whose menu 「对 {name} 的更多操作」 holds 屏蔽 only (ruling 20:
+ * 举报用户 is A3); 屏蔽 asks 「屏蔽 {name}？双方的关注将移除。」 with 取消 and 确定 (ruling 18). No
+ * 私信 (A3).
+ */
+@Composable
+private fun RelationActions(name: String, relation: ProfileRelation) {
+    var confirming by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)), verticalAlignment = Alignment.CenterVertically) {
+        if (relation.following) {
+            CoverPill(stringResource(R.string.profile_unfollow), relation.onFollow, pressed = true, enabled = relation.enabled, secondary = true)
+        } else {
+            CoverPill(stringResource(R.string.profile_follow), relation.onFollow, pressed = false, enabled = relation.enabled)
+        }
+        MoreMenu(name, onBlock = { confirming = true })
+    }
+    if (confirming) {
+        SettingsConfirmDialog(
+            text = stringResource(R.string.profile_block_confirm, name),
+            onDismiss = { confirming = false },
+            onConfirm = {
+                confirming = false
+                relation.onBlock()
+            },
+        )
+    }
+}
+
+/**
+ * `.moreButton`: a 34 dp round button (48 dp to the finger) in the secondary pill's colors with the
+ * 18 dp dots, named 更多操作, opening its menu (`.moreMenu`: elevated, the error-colored items 44 dp
+ * tall in body-small).
+ */
+@Composable
+private fun MoreMenu(name: String, onBlock: () -> Unit) {
+    val colors = ArtVennDesign.colors
+    var open by remember { mutableStateOf(false) }
+    val label = stringResource(R.string.profile_more_actions)
+    val menuLabel = stringResource(R.string.profile_more_menu, name)
+    Box {
+        Box(
+            Modifier
+                .size(CountMinSize)
+                .clickable(role = Role.Button, onClick = { open = !open })
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(PillHeight)
+                    .background(colors.getValue("background-surface").copy(alpha = SECONDARY_SURFACE_ALPHA), CircleShape)
+                    .border(1.dp, colors.getValue("border-default"), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(ArtVennIcons.ProfileMore, contentDescription = null, tint = colors.getValue("text-primary"), modifier = Modifier.size(MoreGlyph))
+            }
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = colors.getValue("background-elevated"),
+            modifier = Modifier.semantics { contentDescription = menuLabel },
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.profile_block), color = colors.getValue("error"), style = ArtVennDesign.type("body-small")) },
+                onClick = {
+                    open = false
+                    onBlock()
+                },
+            )
+        }
+    }
+}
+
+/**
+ * A primary pill of the identity bar (`.coverActions > .coverButton.coverPrimary` over the
+ * publishing `primaryButton`): 34 dp to the eye (48 dp to the finger), at least 68 dp wide, padded
+ * space-5, seal-red with the inverse text in body-small 600 with 0.02em tracking, and a soft
+ * seal-red shadow.
+ */
+@Composable
+private fun CoverPill(label: String, onClick: () -> Unit, pressed: Boolean? = null, enabled: Boolean = true, secondary: Boolean = false) {
+    val colors = ArtVennDesign.colors
+    val shape = CircleShape
+    val sealRed = colors.getValue("seal-red")
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = CountMinSize, minHeight = CountMinSize)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(
+                if (pressed == null) Modifier else Modifier.semantics { toggleableState = if (pressed) ToggleableState.On else ToggleableState.Off },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .then(if (secondary) Modifier else Modifier.defaultMinSize(minWidth = PillMinWidth))
+                .height(PillHeight)
+                .then(
+                    if (secondary) {
+                        // .coverButton:not(.coverPrimary): the surface at 88 % with a 1 px border-default.
+                        Modifier
+                            .background(colors.getValue("background-surface").copy(alpha = SECONDARY_SURFACE_ALPHA), shape)
+                            .border(1.dp, colors.getValue("border-default"), shape)
+                    } else {
+                        Modifier
+                            .shadow(PillShadow, shape, ambientColor = sealRed.copy(alpha = PILL_SHADOW_ALPHA), spotColor = sealRed.copy(alpha = PILL_SHADOW_ALPHA))
+                            .background(sealRed, shape)
+                    },
+                )
+                .padding(horizontal = ArtVennDesign.spacing.getValue(5)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                color = colors.getValue(if (secondary) "text-primary" else "text-inverse"),
+                style = ArtVennDesign.type("body-small").copy(fontWeight = FontWeight(600), letterSpacing = 0.02.em),
+                softWrap = false,
+            )
+        }
     }
 }
 
@@ -203,11 +430,67 @@ private fun OverPhoto(photo: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ProfileAvatar(profile: AuthorProfile?, name: String, photo: Boolean, shade: Color) {
+private fun ProfileAvatar(profile: AuthorProfile?, name: String, photo: Boolean, shade: Color, entry: AvatarEntry? = null) {
     val colors = ArtVennDesign.colors
     val media = remember(profile?.avatar) { profile?.avatar?.let { ImageMedia(it.id, ProfileMediaChoice.header(it), null) } }
     val label = stringResource(R.string.profile_avatar_label, name)
     val ring = if (photo) shade else colors.getValue("background-page")
+    if (entry != null) {
+        // The owner's 更换头像 entry (avatar-editor.tsx `AvatarEntry`): a button with the bottom band.
+        val changeLabel = stringResource(R.string.avatar_change)
+        Box(
+            Modifier
+                .size(AvatarSize)
+                .clip(CircleShape)
+                .testTag(PROFILE_AVATAR_ENTRY_TAG)
+                .clickable(enabled = entry.enabled, role = Role.Button, onClick = entry.onClick)
+                .clearAndSetSemantics {
+                    contentDescription = changeLabel
+                    role = Role.Button
+                    if (!entry.enabled) disabled()
+                },
+        ) {
+            ProfileAvatarCircle(media, name, photo, ring, Modifier)
+            Text(
+                text = changeLabel,
+                color = colors.getValue("text-inverse"),
+                style = ArtVennDesign.type("caption").copy(fontSize = EntryBandSize, lineHeight = 1.5.em),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(colors.getValue("ink-black").copy(alpha = ENTRY_BAND_ALPHA))
+                    .padding(vertical = EntryBandPadding),
+            )
+        }
+        return
+    }
+    ProfileAvatarCircle(
+        media,
+        name,
+        photo,
+        ring,
+        Modifier.clearAndSetSemantics {
+            contentDescription = label
+            role = Role.Image
+        },
+    )
+}
+
+/** The owner's 更换头像 entry on the own identity; [enabled] is false while a save is pending and has not failed. */
+@Immutable
+internal data class AvatarEntry(val enabled: Boolean, val onClick: () -> Unit)
+
+// .entryLabel: 11 px / 1.5 white on 65 % black, padded 3 px (avatar-editor.module.css).
+private val EntryBandSize = 11.sp
+private val EntryBandPadding = 3.dp
+private const val ENTRY_BAND_ALPHA = 0.65f
+
+internal const val PROFILE_AVATAR_ENTRY_TAG = "profile-avatar-entry"
+
+@Composable
+private fun ProfileAvatarCircle(media: ImageMedia?, name: String, photo: Boolean, ring: Color, modifier: Modifier) {
+    val colors = ArtVennDesign.colors
     AvatarCircle(
         media = media,
         letter = firstLetter(name),
@@ -218,13 +501,9 @@ private fun ProfileAvatar(profile: AuthorProfile?, name: String, photo: Boolean,
             fontWeight = FontWeight(650),
             color = colors.getValue("text-inverse"),
         ),
-        modifier = Modifier
+        modifier = modifier
             .then(if (photo) Modifier.shadow(AvatarShadow, CircleShape) else Modifier)
-            .border(AvatarRing, ring, CircleShape)
-            .clearAndSetSemantics {
-                contentDescription = label
-                role = Role.Image
-            },
+            .border(AvatarRing, ring, CircleShape),
     )
 }
 

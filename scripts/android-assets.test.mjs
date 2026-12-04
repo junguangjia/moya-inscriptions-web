@@ -16,6 +16,7 @@ import {
   ICONS,
   OUTPUTS,
   POST_GLYPHS,
+  PROFILE_GLYPHS,
   QUICK_ACTION_GLYPHS,
   SETTINGS_ICONS,
   SOURCES,
@@ -25,6 +26,7 @@ import {
   readBrand,
   readIcon,
   readPostGlyph,
+  readProfileMoreGlyph,
   readQuickActionGlyph,
   readSettingsIcon,
   renderPaperTile,
@@ -167,6 +169,16 @@ test("settings icons follow the vendored Lucide glyphs and the SettingsIcon stro
     "monitor",
     "sun",
     "moon",
+    "lock-keyhole",
+    "ban",
+    "shield-check",
+    "users-round",
+    "user-round-plus",
+    "mail",
+    "smartphone",
+    "log-out",
+    "bookmark",
+    "heart",
   ]);
   const chevron = readSettingsIcon("chevron-right", tsx);
   assert.deepEqual(
@@ -199,6 +211,15 @@ test("settings icons follow the vendored Lucide glyphs and the SettingsIcon stro
     ],
   );
   assert.equal(readSettingsIcon("sun", tsx).length, 9);
+  // The account rows (A2b): circles and rounded rects become paths as above.
+  assert.deepEqual(
+    readSettingsIcon("ban", tsx).map((part) => part.d),
+    ["M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z", "M4.929 4.929 19.07 19.071"],
+  );
+  assert.equal(
+    readSettingsIcon("mail", tsx).at(-1).d,
+    "M4 4H20A2 2 0 0 1 22 6V18A2 2 0 0 1 20 20H4A2 2 0 0 1 2 18V6A2 2 0 0 1 4 4Z",
+  );
   assert.throws(() => readSettingsIcon("missing-icon", tsx), /missing/u);
 });
 
@@ -226,10 +247,11 @@ test("the post's trailing glyphs keep the Web path constants and the action stro
   );
 });
 
-test("the share and favorite glyphs keep the QuickActionIcon paths and the action stroke", () => {
+test("the like, share and favorite glyphs keep the QuickActionIcon paths and the action stroke", () => {
   const tsx = read(SOURCES.quickActionIcon);
   const css = read(SOURCES.postActionStyles);
   assert.deepEqual(QUICK_ACTION_GLYPHS, {
+    "post-like": "like",
     "post-share": "share",
     "post-favorite": "favorite",
   });
@@ -261,13 +283,93 @@ test("the share and favorite glyphs keep the QuickActionIcon paths and the actio
       "round",
     ],
   ]);
+  // The heart is the exported QUICK_ACTION_LIKE_PATH the like branch draws.
+  assert.deepEqual(parts("post-like", "like"), [
+    [
+      "M12 20.4 4.5 13.2C1.1 9.9 3 4.5 7.5 4.5c1.9 0 3.5 1 4.5 2.4 1-1.4 2.6-2.4 4.5-2.4 4.5 0 6.4 5.4 3 8.7L12 20.4Z",
+      false,
+      1.75,
+      "round",
+      "round",
+    ],
+  ]);
+  // A heart constant the icon no longer draws, or no constant, is missing.
   assert.throws(
-    () => readQuickActionGlyph("post-like", "like", tsx, css),
+    () =>
+      readQuickActionGlyph(
+        "post-like",
+        "like",
+        tsx.replace(
+          /action === "like"\s*\?\s*QUICK_ACTION_LIKE_PATH/u,
+          "false",
+        ),
+        css,
+      ),
+    /missing/u,
+  );
+  assert.throws(
+    () =>
+      readQuickActionGlyph(
+        "post-like",
+        "like",
+        tsx.replace("export const QUICK_ACTION_LIKE_PATH", "const OTHER"),
+        css,
+      ),
+    /missing/u,
+  );
+  assert.throws(
+    () => readQuickActionGlyph("post-comment", "comment", tsx, css),
     /missing/u,
   );
   assert.throws(
     () => readQuickActionGlyph("post-share", "share", "const x = 1;", css),
     /missing/u,
+  );
+});
+
+test("the profile's more glyph keeps the ProfileMoreMenu circles and the moreButton fill", () => {
+  const tsx = read(SOURCES.profileMenu);
+  const css = read(SOURCES.profileMenuStyles);
+  assert.deepEqual(PROFILE_GLYPHS, ["profile-more"]);
+  const parts = readProfileMoreGlyph("profile-more", tsx, css);
+  // Three filled dots of radius 1.75 at x 5, 12 and 19 on y 12, without a stroke.
+  assert.equal(parts.length, 3);
+  for (const part of parts) {
+    assert.equal(part.filled, true);
+    assert.equal(part.strokeWidth, 0);
+  }
+  assert.deepEqual(
+    parts.map(({ d }) => Array.from(d.matchAll(/-?\d+(?:\.\d+)?/gu), Number)),
+    [5, 12, 19]
+      .map(
+        (cx) =>
+          readIcon(
+            "dot",
+            `<svg viewBox="0 0 24 24"><circle cx="${cx}" cy="12" r="1.75"/></svg>`,
+          )[0].d,
+      )
+      .map((d) => Array.from(d.matchAll(/-?\d+(?:\.\d+)?/gu), Number)),
+  );
+  assert.throws(
+    () => readProfileMoreGlyph("profile-more", "const x = 1;", css),
+    /missing/u,
+  );
+  assert.throws(
+    () =>
+      readProfileMoreGlyph("profile-more", tsx, ".other svg { fill: none; }"),
+    /missing/u,
+  );
+  assert.throws(
+    () =>
+      readProfileMoreGlyph(
+        "profile-more",
+        tsx.replace(
+          /(aria-label="更多操作"[\s\S]*?<svg viewBox=")0 0 24 24/u,
+          "$10 0 16 16",
+        ),
+        css,
+      ),
+    /viewBox/u,
   );
 });
 
@@ -283,6 +385,8 @@ test("check rejects missing, stale or tampered assets without rewriting them", a
   link("packages/ui/src/assets/icons");
   link("apps/web/features/settings");
   link("apps/web/features/quick-actions");
+  link("apps/web/features/authors");
+  link("apps/web/features/user");
   mkdirSync(join(directory, "packages/ui/src/assets/textures"), {
     recursive: true,
   });

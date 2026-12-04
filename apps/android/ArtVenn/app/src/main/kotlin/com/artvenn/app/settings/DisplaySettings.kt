@@ -152,6 +152,7 @@ private fun Choice(
             .clip(shape)
             .background(colors.getValue("background-surface"), shape)
             .border(1.dp, if (selected) accent else colors.getValue("border-subtle"), shape)
+            .settingsNoSwipe()
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
     ) {
         Column(

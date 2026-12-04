@@ -1,5 +1,6 @@
 package com.artvenn.app.detail
 
+import com.artvenn.app.waitWithMainLooper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -418,7 +419,7 @@ class WorkDetailScreenTest {
     fun restoredWorkDetailAndViewerLayersShowTheWorkAgain() {
         val sources = FakeWorkDetailSources(layout = FeedLayout.SINGLE).apply { answers += WorkAnswer.Value(detailWork(media = media)) }
         shellWith(sources, ShellState(layers = listOf(ShellLayer.WorkDetail(WORK_ID), viewer(media[2].id))))
-        rule.waitUntil(WAIT_MS) { sources.reads.isNotEmpty() }
+        rule.waitWithMainLooper(WAIT_MS) { sources.reads.isNotEmpty() }
         rule.waitForIdle()
         // The restored Viewer shows the work's image; it stays open over the restored Detail.
         rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "图像查看")).assertExists()
@@ -433,7 +434,7 @@ class WorkDetailScreenTest {
     fun aViewerRestoredOverAMissingWorkImageCloses() {
         val sources = FakeWorkDetailSources().apply { answers += WorkAnswer.Value(detailWork(media = media)) }
         shellWith(sources, ShellState(layers = listOf(ShellLayer.WorkDetail(WORK_ID), viewer("item-gone"))))
-        rule.waitUntil(WAIT_MS) { shell.layers.size == 1 }
+        rule.waitWithMainLooper(WAIT_MS) { shell.layers.size == 1 }
         assertEquals(listOf<ShellLayer>(ShellLayer.WorkDetail(WORK_ID)), shell.layers)
     }
 

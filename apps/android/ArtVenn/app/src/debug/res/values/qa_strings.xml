@@ -16,4 +16,8 @@
     <string name="qa_search_open">Search open</string>
     <string name="qa_search_typing">Search typing</string>
     <string name="qa_search_empty">Search empty</string>
+    <!-- A2b slice 4: the sign-in layer's QA entries (Android-only, listed in apps/android/COPY.md). -->
+    <string name="qa_sign_in_section">QA Sign-in</string>
+    <string name="qa_sign_in">Sign in</string>
+    <string name="qa_add_account">Add account</string>
 </resources>

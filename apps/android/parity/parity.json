@@ -244,8 +244,9 @@
     "kind": "api",
     "source": "GET /v1/community/auth/account",
     "summary": "Masked login factors for the current account",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); AccountSettingsSourcesTest, AccountSecurityTest, AccountSettingsScreenTest, SessionDtoCodecTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "deleteOwnAccount",
@@ -300,78 +301,87 @@
     "kind": "api",
     "source": "GET /v1/community/auth/capabilities",
     "summary": "Authentication channel capabilities",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SessionTransportTest, SignInFlowTest, SignInScreenTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "createSignInChallenge",
     "kind": "api",
     "source": "POST /v1/community/auth/challenges",
     "summary": "Start an authentication challenge",
-    "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SignInFlowTest, SignInViewModelTest, SignInScreenTest, SessionOperationsTest, PublicApiContractTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1)."
   },
   {
     "id": "verifySignInChallenge",
     "kind": "api",
     "source": "POST /v1/community/auth/challenges/verify",
     "summary": "Verify the code for a purpose-bound challenge",
-    "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SignInFlowTest, SignInViewModelTest, AccountSettingsSourcesTest (no Bearer), SessionOperationsTest, PublicApiContractTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1)."
   },
   {
     "id": "completeAuthFactor",
     "kind": "api",
     "source": "POST /v1/community/auth/factors/complete",
     "summary": "Finish linking or replacing a login factor",
-    "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); AccountSecurityTest, AccountSettingsSourcesTest, AccountSettingsViewModelTest, SessionOperationsTest, PublicApiContractTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1)."
   },
   {
     "id": "unlinkAuthFactor",
     "kind": "api",
     "source": "POST /v1/community/auth/factors/unlink",
     "summary": "Remove a login factor after reauthentication",
-    "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); AccountSecurityTest, AccountSettingsSourcesTest, AccountSettingsViewModelTest, SessionOperationsTest, PublicApiContractTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1)."
   },
   {
     "id": "passwordSignIn",
     "kind": "api",
     "source": "POST /v1/community/auth/passwords/login",
     "summary": "Password sign-in for an existing public account",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SignInViewModelTest, SignInScreenTest, SignInFocusTest, SessionTransportTest, CredentialSafetyTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "resetPublicAccountPassword",
     "kind": "api",
     "source": "POST /v1/community/auth/passwords/reset",
     "summary": "Consume a password_reset proof and replace an existing account's password",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SignInFlowTest, SignInViewModelTest, AccountSessionsTest (B07), SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "registerPublicAccount",
     "kind": "api",
     "source": "POST /v1/community/auth/registrations",
     "summary": "Finish registration with the verified handoff",
-    "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SignInFlowTest, SignInViewModelTest, SignInScreenTest, ProfileMediaScreenTest, SessionOperationsTest, PublicApiContractTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1)."
   },
   {
     "id": "signOutPublicSession",
     "kind": "api",
     "source": "POST /v1/community/auth/sign-out",
     "summary": "Revoke the presented public session",
-    "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); AccountSessionsTest, SessionTransportTest, SessionLifecycleTest, AccountSettingsScreenTest, SessionOperationsTest, PublicApiContractTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1)."
   },
   {
     "id": "readAuthor",
@@ -458,16 +468,18 @@
     "kind": "api",
     "source": "POST /v1/community/content/favorite",
     "summary": "Set Content Favorite",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); ContentStateStoreTest, SocialStateTest, SocialActionsScreenTest, QuickActionsScreenTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "setContentLike",
     "kind": "api",
     "source": "POST /v1/community/content/like",
     "summary": "Set Content Like",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); ContentStateStoreTest, SocialStateTest, SocialActionsScreenTest, PostDoubleTapScreenTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "listOwnReportingDecisions",
@@ -621,8 +633,9 @@
     "kind": "api",
     "source": "POST /v1/community/favorites/merge",
     "summary": "Merge Guest Favorites",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); FavoriteMergeRunnerTest, SessionLifecycleTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "submitFeedback",
@@ -647,24 +660,27 @@
     "kind": "api",
     "source": "POST /v1/community/me/avatar",
     "summary": "Change Own Avatar",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); AvatarSaveTest, AvatarSavesTest, AvatarResumeTest, ProfileMediaScreenTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "changeOwnBackground",
     "kind": "api",
     "source": "POST /v1/community/me/background",
     "summary": "Change Own Background",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); BackgroundEditorViewModelTest, CoverExportTest, ProfileMediaScreenTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "readOwnBlocks",
     "kind": "api",
     "source": "GET /v1/community/me/blocks",
     "summary": "Read Own Blocks",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); AccountSettingsSourcesTest, AccountSettingsScreenTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "readOwnComments",
@@ -679,24 +695,27 @@
     "kind": "api",
     "source": "POST /v1/community/me/privacy",
     "summary": "Update Own Privacy",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SettingsDraftsTest, AccountSettingsSourcesTest, AccountSettingsScreenTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "updateOwnProfile",
     "kind": "api",
     "source": "POST /v1/community/me/profile",
     "summary": "Update Own Profile",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); ProfileEditorViewModelTest, ProfileEditorScreenTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "uploadOwnedMedia",
     "kind": "api",
     "source": "POST /v1/community/media",
     "summary": "Upload Owned Media",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); AvatarSavesTest, BackgroundEditorViewModelTest, ProfilePngTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "readEligibleOwnedMedia",
@@ -1072,16 +1091,18 @@
     "kind": "api",
     "source": "POST /v1/community/relationships/block",
     "summary": "Set Blocking",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SocialStateTest, ProfileSocialScreenTest, AccountSettingsScreenTest, OwnPeopleListTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "setFollowing",
     "kind": "api",
     "source": "POST /v1/community/relationships/follow",
     "summary": "Set Following",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SocialStateTest, AuthorHeaderStoreTest, ProfileSocialScreenTest, OwnPeopleListScreenTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "readReportingInbox",
@@ -1241,8 +1262,9 @@
     "kind": "api",
     "source": "GET /v1/me",
     "summary": "Current public user",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); IdentityCheckTest, AccountSessionsTest, SessionTransportTest, SessionLifecycleTest, StartupIsolationTest, SessionOperationsTest, PublicApiContractTest"
   },
   {
     "id": "behavior-shell-bottom-navigation",
@@ -1366,8 +1388,9 @@
     "kind": "behavior",
     "source": "#447",
     "summary": "Offer the long-press quick actions on feed cards and posts.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); QuickActionsTest, QuickActionsScreenTest"
   },
   {
     "id": "behavior-content-share",
@@ -1638,25 +1661,28 @@
     "kind": "behavior",
     "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
     "summary": "Render the sign-in methods offered by the Backend with server limits and concise recovery states.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SignInScreenTest, SignInRulesTest, SignInLayerStateTest, ShellScreenTest"
   },
   {
     "id": "behavior-password-sign-in",
     "kind": "behavior",
     "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
     "summary": "Support the published password login and reset behavior with its existing validation.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SignInViewModelTest, SignInScreenTest, SignInFocusTest, SignInRulesTest"
   },
   {
     "id": "behavior-sign-in-challenge-start",
     "kind": "behavior",
     "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
     "summary": "Send and resend the ordinary sign-in and registration challenge.",
-    "status": "pending",
+    "status": "native",
     "increment": "A2",
-    "reason": "Android implementation pending; the authentication operation is published for Development.",
+    "evidence": "A2b (r7); SignInFlowTest, SignInViewModelTest, SignInScreenTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1).",
     "decision": "D3"
   },
   {
@@ -1664,9 +1690,10 @@
     "kind": "behavior",
     "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
     "summary": "Verify an ordinary sign-in or registration challenge and honor the server's next step.",
-    "status": "pending",
+    "status": "native",
     "increment": "A2",
-    "reason": "Android implementation pending; the authentication operation is published for Development.",
+    "evidence": "A2b (r7); SignInFlowTest, SignInViewModelTest, SignInScreenTest, SignInLayerRestorationTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1).",
     "decision": "D3"
   },
   {
@@ -1674,9 +1701,10 @@
     "kind": "behavior",
     "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
     "summary": "Complete explicit registration with studio name, agreement and the server-issued continuation.",
-    "status": "pending",
+    "status": "native",
     "increment": "A2",
-    "reason": "Android implementation pending; the authentication operation is published for Development.",
+    "evidence": "A2b (r7); SignInFlowTest, SignInViewModelTest, SignInScreenTest, ProfileMediaScreenTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1).",
     "decision": "D3"
   },
   {
@@ -1684,8 +1712,9 @@
     "kind": "behavior",
     "source": "docs/community/account-switching-v1.md#session-storage",
     "summary": "Keep opaque sessions protected per account and preserve active-account isolation.",
-    "status": "pending",
+    "status": "native",
     "increment": "A2",
+    "evidence": "A2b (r7); CredentialStoreTest, CredentialStorageTest, CredentialBackupRulesTest, CredentialSafetyTest, SessionTransportTest, StartupIsolationTest",
     "reason": "Android protects sessions with an app-local encrypted store and a Keystore-held key.",
     "decision": "D3"
   },
@@ -1694,33 +1723,37 @@
     "kind": "behavior",
     "source": "docs/community/account-switching-v1.md#behavior-matrix",
     "summary": "Switch among up to three held accounts, preserving account isolation and refusal of a fourth account.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); AccountSessionsTest, AccountSwitcherRulesTest, AccountSettingsScreenTest, SessionLifecycleTest"
   },
   {
     "id": "behavior-reauthentication-required",
     "kind": "behavior",
     "source": "docs/community/account-switching-v1.md#behavior-matrix",
     "summary": "Show 需重新登录 for expired, revoked or deleted held sessions without false success.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); IdentityCheckTest, AccountSwitcherRulesTest, AccountSecurityTest, AccountSettingsScreenTest"
   },
   {
     "id": "behavior-discover-account-queue",
     "kind": "behavior",
     "source": "docs/community/discover-personal-feed-v1.md#48-ownership-lifetime-and-cleanup",
     "summary": "Continue and restore an eligible guest queue after sign-in, start a fresh queue on sign-out or owner change, and recover as a guest on an expired session.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); DiscoverBindingTest, DiscoverViewModelTest"
   },
   {
     "id": "behavior-sign-out-current",
     "kind": "behavior",
     "source": "docs/community/account-switching-v1.md#behavior-matrix",
     "summary": "Sign out and revoke the active session while keeping other held accounts available.",
-    "status": "pending",
+    "status": "native",
     "increment": "A2",
-    "reason": "Android implementation pending; the authentication operation is published for Development.",
+    "evidence": "A2b (r7); SessionTransportTest, SessionLifecycleTest, AccountSettingsScreenTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1).",
     "decision": "D3"
   },
   {
@@ -1728,9 +1761,10 @@
     "kind": "behavior",
     "source": "docs/community/account-switching-v1.md#behavior-matrix",
     "summary": "Remove one held account or sign out all held accounts with per-session revocation and partial-failure handling.",
-    "status": "pending",
+    "status": "native",
     "increment": "A2",
-    "reason": "Android implementation pending; the authentication operation is published for Development.",
+    "evidence": "A2b (r7); AccountSessionsTest, AccountSettingsViewModelTest, SessionLifecycleTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1).",
     "decision": "D3"
   },
   {
@@ -1738,17 +1772,19 @@
     "kind": "behavior",
     "source": "docs/community/settings-ui-redesign-v1.md#behavior-matrix",
     "summary": "Show the account security factors, their masked states and channel availability.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); AccountSecurityTest, AccountSettingsViewModelTest, AccountSettingsScreenTest"
   },
   {
     "id": "behavior-account-security-factor-change",
     "kind": "behavior",
     "source": "docs/community/settings-ui-redesign-v1.md#behavior-matrix",
     "summary": "Link or replace security factors with verified challenges and secure session reissue.",
-    "status": "pending",
+    "status": "native",
     "increment": "A2",
-    "reason": "Android implementation pending; the authentication operation is published for Development.",
+    "evidence": "A2b (r7); AccountSecurityTest, AccountSettingsViewModelTest, AccountSettingsScreenTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1).",
     "decision": "D3"
   },
   {
@@ -1756,9 +1792,10 @@
     "kind": "behavior",
     "source": "docs/community/settings-ui-redesign-v1.md#behavior-matrix",
     "summary": "Unlink an eligible security factor after reauthentication.",
-    "status": "pending",
+    "status": "native",
     "increment": "A2",
-    "reason": "Android implementation pending; the authentication operation is published for Development.",
+    "evidence": "A2b (r7); AccountSecurityTest, AccountSettingsViewModelTest, AccountSettingsScreenTest",
+    "reason": "Development only before S1: Production auth POSTs answer 401 AUTH_SOURCE_UNTRUSTED until native sessions ship (r7 Part 1).",
     "decision": "D3"
   },
   {
@@ -1775,24 +1812,27 @@
     "kind": "behavior",
     "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
     "summary": "Edit the current profile with the published constraints and feedback.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); ProfileEditorViewModelTest, ProfileEditorScreenTest"
   },
   {
     "id": "behavior-profile-avatar-and-background",
     "kind": "behavior",
     "source": "docs/community/profile-cover-upload-redesign-v1.md#behavior-matrix",
     "summary": "Select, crop, save and display avatar or profile background with the correct framing, privacy and fallback.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); AvatarSaveTest, CropGeometryTest, CoverExportTest, ProfileMediaScreenTest, ProfileImageRequestTest"
   },
   {
     "id": "behavior-profile-privacy",
     "kind": "behavior",
     "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
     "summary": "Apply account privacy choices and honor their effects on exposed profile content and relationships.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SettingsDraftsTest, AccountSettingsScreenTest"
   },
   {
     "id": "behavior-favorites-including-guest-merge",
@@ -1808,16 +1848,18 @@
     "kind": "behavior",
     "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
     "summary": "Show like state and counts and apply the existing action and failure behavior.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); ContentStateStoreTest, SocialStateTest, PostTapGateTest, PostDoubleTapScreenTest"
   },
   {
     "id": "behavior-follow-and-block",
     "kind": "behavior",
     "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
     "summary": "Follow, unfollow, block and unblock with the existing relationship and privacy constraints.",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A2",
+    "evidence": "A2b (r7); SocialStateTest, AuthorHeaderStoreTest, ProfileSocialScreenTest, OwnPeopleListScreenTest"
   },
   {
     "id": "behavior-catalog-comments",

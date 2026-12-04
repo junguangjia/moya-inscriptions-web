@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.artvenn.app.R
 import com.artvenn.app.actions.DetailContentActions
 import com.artvenn.app.actions.hasDetailActions
+import com.artvenn.app.actions.rememberDetailDoubleTap
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.MediaFallback
@@ -93,7 +94,7 @@ internal fun CalligraphyDetail(detail: CatalogDetailPresentation, viewerMediaId:
             modifier = Modifier.widthIn(max = ReadingWidth).fillMaxSize().testTag(CALLIGRAPHY_DETAIL_TAG),
         ) {
             item(key = "media", contentType = "media") {
-                CalligraphyMedia(detail, pager, onOpenViewer)
+                CalligraphyMedia(detail, pager, viewerMediaId != null, onOpenViewer)
             }
             if (actions) {
                 item(key = "actions", contentType = "actions") {
@@ -135,7 +136,7 @@ internal fun stagePager(ids: List<String>, viewerMediaId: String?): PagerState? 
 }
 
 @Composable
-private fun CalligraphyMedia(detail: CatalogDetailPresentation, pager: PagerState?, onOpenViewer: (String) -> Unit) {
+private fun CalligraphyMedia(detail: CatalogDetailPresentation, pager: PagerState?, viewerOpen: Boolean, onOpenViewer: (String) -> Unit) {
     if (detail.media.isEmpty()) {
         MediaFallback(ImageSlotState.MISSING, detail.title, Modifier.fillMaxWidth().aspectRatio(MISSING_RATIO))
         return
@@ -148,6 +149,9 @@ private fun CalligraphyMedia(detail: CatalogDetailPresentation, pager: PagerStat
         framingOf = { _, _ -> ImageFraming.Contain },
         labelOf = { detail.media[it].alt },
         onOpenViewer = { _, mediaId -> onOpenViewer(mediaId) },
+        // The stage's double tap likes (B23); a guest's opens the sign-in layer.
+        doubleTap = rememberDetailDoubleTap(remember(detail.id) { ContentTarget(ContentTargetType.CATALOG, detail.id) }),
+        viewerOpen = viewerOpen,
     )
 }
 

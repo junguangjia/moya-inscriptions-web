@@ -1,19 +1,23 @@
 package com.artvenn.journeys
 
+import android.os.Build
+import android.os.ParcelFileDescriptor
 import androidx.benchmark.macro.MacrobenchmarkScope
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.util.regex.Pattern
 
-// The A1 journeys shared by the macrobenchmarks (measurement) and the Baseline Profile producer
-// (profile generation): the same UiAutomator steps over the benchmark build of the product, which
-// reads the Development runtime over `adb reverse` (apps/android/PERFORMANCE.md). Selectors are
-// the app's test tags, exposed as resource ids (`testTagsAsResourceId` at the shell root). The
-// design-system bars carry no tags, so their entries are found by their zh-Hans copy inside the
-// labelled bar (app/src/main/res/values/strings.xml).
+// The A1, A2a and A2b journeys shared by the macrobenchmarks (measurement) and the Baseline Profile
+// producer (profile generation): the same UiAutomator steps over the benchmark build of the
+// product, which reads the Development runtime over `adb reverse` (apps/android/PERFORMANCE.md).
+// Selectors are the app's test tags, exposed as resource ids (`testTagsAsResourceId` at the shell
+// root). The design-system bars carry no tags, so their entries are found by their zh-Hans copy
+// inside the labelled bar (app/src/main/res/values/strings.xml).
 
 const val APP_PACKAGE: String = "com.artvenn.app"
 
@@ -32,6 +36,8 @@ object Tags {
     const val FEED_LAYOUT_DOUBLE: String = "feed-layout-double"
     const val POST_AUTHOR: String = "post-author"
     const val PROFILE_GRID: String = "profile-grid"
+    const val USER_PAGE: String = "user-page"
+    const val USER_BACKGROUND_PENCIL: String = "user-background-pencil"
 }
 
 /** The zh-Hans copy of the untagged bar entries (strings.xml names in comments). */
@@ -64,7 +70,29 @@ enum class HomeFeedTab(internal val label: String) {
 private const val SCREEN_TIMEOUT_MS = 10_000L
 private const val CONTENT_TIMEOUT_MS = 30_000L
 private const val SHORT_TIMEOUT_MS = 1_500L
-private const val GALLERY_SEARCH_SCROLLS = 12
+private const val DISCOVER_SEARCH_SCROLLS = 12
+
+/**
+ * A2b B23: with a session in the composition, a single tap on a 书法模式 stage image opens the
+ * Viewer only after the 300 ms double-tap window (a second tap within it would like the post), and
+ * taps are ignored for 500 ms after the Viewer closes. A journey taps a stage once, after the feed
+ * has settled, and allows for the window on top of the screen wait.
+ */
+private const val STAGE_TAP_WINDOW_MS = 300L
+private const val STAGE_TAP_SUPPRESSION_MS = 500L
+
+/** The benchmark build's seeding hook (app/src/benchmarkRelease) and its success result. */
+private const val SEED_RECEIVER = "$APP_PACKAGE/.benchmark.SignedInSeedReceiver"
+private const val ACTIVATION_ACTIVITY = "$APP_PACKAGE/.benchmark.BenchmarkActivationActivity"
+private const val RECEIVER_NOT_DELIVERED = 0
+private const val SEED_SUCCESS = 1
+private const val SEED_FAILURE = 2
+private val BroadcastResultCode = Regex("""(?m)^Broadcast completed: result=(-?\d+)(?:[ ,]|$)""")
+
+/** The seeding hook's guest check (SignedInSeedReceiver.ACTION_CHECK_GUEST) and its results. */
+private const val CHECK_GUEST_ACTION = "com.artvenn.app.benchmark.CHECK_GUEST"
+private const val CHECK_GUEST_GUEST = 3
+private const val CHECK_GUEST_SIGNED_IN = 4
 
 /** Either layout of the 发现 feed. */
 private val DiscoverFeed: BySelector = By.res(Pattern.compile("discover-(posts|cards)"))
@@ -160,42 +188,127 @@ fun MacrobenchmarkScope.closeDetail() {
 }
 
 /**
- * In 书法模式, scrolls 发现 to the first post with a paged gallery (two or more images) and opens
- * the feed Viewer on it. Returns false when the loaded feed has no such post.
+ * Checks the initial viewport and each viewport left by scrolling. A false scroll result can
+ * still reveal the last item, so the final viewport gets one check before stopping.
  */
-fun MacrobenchmarkScope.openGalleryViewer(): Boolean {
+private inline fun MacrobenchmarkScope.findDiscoverPostElement(
+    selector: BySelector,
+    beforeSearch: () -> Unit = {},
+): UiObject2? {
     val posts = waitFor(By.res(Tags.DISCOVER_POSTS), "The 书法模式 posts")
     posts.setGestureMargins(device.displayWidth / 10, device.displayHeight / 5, device.displayWidth / 10, device.displayHeight / 4)
-    repeat(GALLERY_SEARCH_SCROLLS) {
-        val gallery = device.findObject(By.res(Tags.POST_GALLERY))
-        if (gallery != null) {
-            gallery.click()
-            waitFor(By.res(Tags.VIEWER_PAGER), "The Viewer")
-            return true
-        }
-        posts.scroll(Direction.DOWN, 0.6f)
+    var canScroll = true
+    for (scrolls in 0..DISCOVER_SEARCH_SCROLLS) {
+        beforeSearch()
+        device.findObject(selector)?.let { return it }
+        if (!canScroll || scrolls == DISCOVER_SEARCH_SCROLLS) return null
+        canScroll = posts.scroll(Direction.DOWN, 0.6f)
     }
-    return false
+    return null
+}
+
+/** Opens the feed Viewer on the first paged gallery in 书法模式 within the search range. */
+fun MacrobenchmarkScope.openGalleryViewer(): Boolean {
+    // A tap that stops a fling never reaches the stage.
+    val gallery = findDiscoverPostElement(By.res(Tags.POST_GALLERY)) { device.waitForIdle() } ?: return false
+    // One tap only (B23): a second one within the window would be the double-tap like. A
+    // Viewer closed just before (a previous journey) leaves taps ignored for a moment.
+    Thread.sleep(STAGE_TAP_SUPPRESSION_MS)
+    gallery.click()
+    waitFor(By.res(Tags.VIEWER_PAGER), "The Viewer", SCREEN_TIMEOUT_MS + STAGE_TAP_WINDOW_MS)
+    return true
+}
+
+/** Opens an author header in 书法模式 and waits for its loaded 作品 grid. */
+fun MacrobenchmarkScope.openAuthorProfile(): Boolean {
+    val author = findDiscoverPostElement(By.res(Tags.POST_AUTHOR)) ?: return false
+    author.click()
+    waitFor(loaded(Tags.PROFILE_GRID), "The profile's loaded 作品 grid (does the author have public works?)", CONTENT_TIMEOUT_MS)
+    return true
 }
 
 /**
- * In 书法模式, scrolls 发现 to the first work post's author header and opens that author's profile
- * (A2a N01, N02), then waits for its 作品 grid with loaded cards. Returns false when the loaded feed
- * has no work post within reach.
+ * Benchmark build only (A2b P1): stores a synthetic signed-in account through the app's seeding hook,
+ * which the Backend refuses after the first frame. Run it in a setup block: it starts the app's
+ * process, which the cold start measurement then kills.
  */
-fun MacrobenchmarkScope.openAuthorProfile(): Boolean {
-    val posts = waitFor(By.res(Tags.DISCOVER_POSTS), "The 书法模式 posts")
-    posts.setGestureMargins(device.displayWidth / 10, device.displayHeight / 5, device.displayWidth / 10, device.displayHeight / 4)
-    repeat(GALLERY_SEARCH_SCROLLS) {
-        val author = device.findObject(By.res(Tags.POST_AUTHOR))
-        if (author != null) {
-            author.click()
-            waitFor(loaded(Tags.PROFILE_GRID), "The profile's loaded 作品 grid (does the author have public works?)", CONTENT_TIMEOUT_MS)
-            return true
-        }
-        posts.scroll(Direction.DOWN, 0.6f)
+fun MacrobenchmarkScope.seedSignedInAccount() {
+    val result = seedReceiverResult("Signed-in seed", action = null)
+    check(result == SEED_SUCCESS) { "Signed-in seed: unexpected broadcast result $result" }
+}
+
+/**
+ * Benchmark build only (A2b P1): fails unless the reader is a guest (no current account), so the guest
+ * cold start never measures a signed-in start. Asks the app's seeding hook, which reads the public part
+ * of the credential store and stores nothing. Run it in a setup block before the app is launched.
+ */
+fun MacrobenchmarkScope.requireGuestReader() {
+    val result = seedReceiverResult("Guest check", CHECK_GUEST_ACTION)
+    check(result != CHECK_GUEST_SIGNED_IN) {
+        "An account is signed in on the benchmark build: sign out in 设置 before the guest cold start (apps/android/PERFORMANCE.md)"
     }
-    return false
+    check(result == CHECK_GUEST_GUEST) { "Guest check: unexpected broadcast result $result" }
+}
+
+private fun MacrobenchmarkScope.seedReceiverResult(operation: String, action: String?): Int {
+    val command = buildString {
+        append("am broadcast --include-stopped-packages -n $SEED_RECEIVER")
+        if (action != null) append(" -a $action")
+    }
+    val firstResult = orderedBroadcastResult(command, operation)
+    if (firstResult != RECEIVER_NOT_DELIVERED) return firstResult
+
+    // Some devices suppress broadcasts to a stopped package even when explicitly included.
+    // Activate without opening MainActivity, which could otherwise revalidate a stored account.
+    val (output, _) = benchmarkShellResult("am start -W -n $ACTIVATION_ACTIVITY", "$operation activation")
+    check(output.lineSequence().any { it.trim() == "Status: ok" }) {
+        "$operation: benchmark package activation did not complete"
+    }
+    return orderedBroadcastResult(command, operation)
+}
+
+private fun MacrobenchmarkScope.orderedBroadcastResult(command: String, operation: String): Int {
+    val (output, errors) = benchmarkShellResult(command, operation)
+    val code = BroadcastResultCode.find(output)?.groupValues?.get(1)?.toIntOrNull()
+    checkNotNull(code) {
+        if (errors.isBlank()) "$operation: no ordered broadcast completion"
+        else "$operation: broadcast command reported a shell error"
+    }
+    check(code != SEED_FAILURE) { "$operation: benchmark receiver could not access its test account state (result $code)" }
+    return code
+}
+
+private fun MacrobenchmarkScope.benchmarkShellResult(command: String, operation: String): Pair<String, String> {
+    val (output, errors) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        val flags = Configurator.getInstance().uiAutomationFlags
+        val automation = InstrumentationRegistry.getInstrumentation().getUiAutomation(flags)
+        val (stdout, stdin, stderr) = automation.executeShellCommandRwe(command)
+        ParcelFileDescriptor.AutoCloseInputStream(stdout).bufferedReader().use { reader ->
+            ParcelFileDescriptor.AutoCloseInputStream(stderr).bufferedReader().use { errorReader ->
+                stdin.close()
+                reader.readText() to errorReader.readText()
+            }
+        }
+    } else {
+        device.executeShellCommand(command) to ""
+    }
+    val permissionDenied = sequenceOf(output, errors).any {
+        it.contains("Permission Denial", ignoreCase = true) || it.contains("Permission denied", ignoreCase = true)
+    }
+    check(!permissionDenied) { "$operation: shell permission denied during benchmark setup" }
+    return output to errors
+}
+
+/**
+ * Opens the 用户 destination of the account signed in on the device (A2b B19) and waits for its own
+ * 作品 grid with loaded cards. Fails when no account is signed in (the own page shows the 编辑主页背景
+ * pencil; the guest page does not) or when the account has no works.
+ */
+fun MacrobenchmarkScope.openOwnUserPage() {
+    entry(Copy.NAVIGATION, Copy.USER).click()
+    waitFor(By.res(Tags.USER_PAGE), "The 用户 page")
+    waitFor(By.res(Tags.USER_BACKGROUND_PENCIL), "The own 用户 page (sign in on the benchmark build first)", CONTENT_TIMEOUT_MS)
+    waitFor(By.res(Tags.USER_PAGE).hasDescendant(loaded(Tags.PROFILE_GRID)), "The own loaded 作品 grid (does the account have works?)", CONTENT_TIMEOUT_MS)
 }
 
 /** Pages the open Viewer to the next image and back, twice (P2). */

@@ -27,6 +27,17 @@ class KnownWorks {
         works.remove(workId)
     }
 
+    /**
+     * Forgets every work of [authorId] (a block, A2b B26: they no longer seed Detail or post
+     * bodies); answers the forgotten work ids.
+     */
+    @Synchronized
+    fun forgetAuthor(authorId: String): List<String> {
+        val ids = works.values.filter { it.authorId == authorId }.map { it.id }
+        ids.forEach(works::remove)
+        return ids
+    }
+
     /** Forgets every work: a product access reload drops what this process held (N16). */
     @Synchronized
     fun clear() {

@@ -1,5 +1,6 @@
 package com.artvenn.app.media
 
+import com.artvenn.app.waitWithMainLooper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -134,7 +135,7 @@ class ImageRequestCountTest {
         val before = network.seen.size
         val next = listOf(landscape("c", "?sig=synthetic_next") to 10_000.0, landscape("d", "") to 100.0)
         graph.imagePipeline.prefetchCards(next)
-        rule.waitUntil(WAIT_MS) { network.seen.size == before + 2 }
+        rule.waitWithMainLooper(WAIT_MS) { network.seen.size == before + 2 }
         val fetched = network.seen.drop(before).map { it.path }.sorted()
         assertEquals(listOf("/c/1600x900.webp", "/d/480x270.webp"), fetched)
         assertFalse(records.any { it.rendition?.beyondAnchor == true })

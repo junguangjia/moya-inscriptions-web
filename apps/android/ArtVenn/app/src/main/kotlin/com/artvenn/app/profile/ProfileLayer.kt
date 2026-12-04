@@ -1,5 +1,6 @@
 package com.artvenn.app.profile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -15,6 +16,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.data.LocalProfileSources
+import com.artvenn.app.data.LocalSessionIdentity
+import com.artvenn.app.data.LocalSocialState
 import com.artvenn.app.shell.ProfilePeople
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
@@ -52,7 +55,10 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
         ProfileScreen(ProfileHeader.Loading, FeedLayout.DEFAULT, emptyMap(), top, NoProfileIntents, close, openContent, openPeople)
         return
     }
-    val factory = remember(sources, layer.authorId) { viewModelFactory { initializer { ProfileViewModel(layer.authorId, sources.value) } } }
+    val social = LocalSocialState.current?.value
+    val factory = remember(sources, layer.authorId, social) {
+        viewModelFactory { initializer { ProfileViewModel(layer.authorId, sources.value, revisions = social?.revision) } }
+    }
     val model: ProfileViewModel = viewModel(factory = factory)
     val header by model.header.collectAsStateWithLifecycle()
     val layout by model.layout.collectAsStateWithLifecycle()
@@ -62,6 +68,41 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
     val lists: Map<ProfileTab, ProfileListState<ContentCard>> =
         mapOf(ProfileTab.WORKS to works, ProfileTab.FAVORITES to favorites, ProfileTab.LIKES to likes)
     val people = layer.people
+    // A guest sees 登录后关注 (A2b B01); a signed-in reader sees 关注 / 取消关注 and ⋯ 屏蔽 on another
+    // author's profile (B24, B26) and manages the own lists (B25).
+    val identities = LocalSessionIdentity.current
+    val viewerId = identities?.collectAsStateWithLifecycle()?.value?.accountId
+    val guest = viewerId == null && identities != null
+    val signIn = remember(onAction) { { onAction(ShellAction.OpenSignIn()) } }
+    val session = social?.session?.collectAsStateWithLifecycle()?.value
+    val revision = social?.revision?.collectAsStateWithLifecycle()?.value ?: 0L
+    val profile = (header as? ProfileHeader.Loaded)?.profile
+    val relation = if (social != null && session?.signedIn == true && profile != null && !profile.isOwner) {
+        val headers by social.headers.state.collectAsStateWithLifecycle()
+        val following = profile.following
+        ProfileRelation(
+            following = following,
+            // Ruling 17: the post header's guard; the label changes only when the re-read answers.
+            enabled = !headers.isFollowing(layer.authorId) && !session.checking,
+            onFollow = { social.followAsync(layer.authorId, enabled = !following) },
+            onBlock = { social.blockAsync(layer.authorId, onBlocked = close) },
+        )
+    } else {
+        null
+    }
+    // `canManage`: the reader's own profile; `allowed` waits for the confirmed account.
+    val manages = social != null && session?.accountId == layer.authorId && profile?.isOwner == true
+    // `ownProfile` (author-profile.tsx): every own profile carries 更换头像 and 编辑主页背景 (A2b B31,
+    // B32), whose editors open over this layer. Only the own profile reaches the media sources.
+    val own = viewerId != null && viewerId == layer.authorId && profile?.isOwner == true
+    val media = if (own) {
+        rememberOwnMediaEntries(
+            onOpenAvatarEditor = { photo -> onAction(ShellAction.OpenAvatarEditor(photo)) },
+            onEditBackground = { onAction(ShellAction.OpenBackgroundEditor) },
+        )
+    } else {
+        null
+    }
     Box(Modifier.fillMaxSize()) {
         // The profile stays composed under its people list (keeping its tab and scroll), hidden
         // from sight and accessibility, as the Web hides its pager while the list is open.
@@ -75,8 +116,38 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
             onOpenContent = openContent,
             onOpenPeople = openPeople,
             modifier = if (people == null) Modifier else Modifier.clearAndSetSemantics { }.graphicsLayer { alpha = 0f },
+            onSignInToFollow = signIn.takeIf { guest },
+            relation = relation,
+            revision = revision,
+            media = media,
         )
-        if (people != null) {
+        if (people != null && manages) {
+            val list = remember(model, people, social) {
+                model.ownPeople(
+                    kind = people,
+                    command = social.peopleCommand,
+                    allowed = { social.confirmedAccountId == layer.authorId },
+                    accountEpoch = { social.accountEpoch },
+                    onBlocked = social::blockedFollower,
+                    onChanged = social::peopleChanged,
+                )
+            }
+            val state by list.state.collectAsStateWithLifecycle()
+            // Back waits while a run is processing (`dismissible={!mutating}`).
+            BackHandler(enabled = state.processing) {}
+            OwnPeopleListScreen(
+                kind = people,
+                list = list,
+                allowed = session.accountId == layer.authorId && !session.checking && !session.unavailable,
+                onBack = { onAction(ShellAction.CloseProfilePeople(layer.authorId)) },
+                onOpenProfile = { authorId -> onAction(ShellAction.OpenProfile(authorId)) },
+                modifier = Modifier.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent()
+                    }
+                },
+            )
+        } else if (people != null) {
             val list = remember(model, people) { model.people(people) }
             val state by list.state.collectAsStateWithLifecycle()
             PeopleListScreen(

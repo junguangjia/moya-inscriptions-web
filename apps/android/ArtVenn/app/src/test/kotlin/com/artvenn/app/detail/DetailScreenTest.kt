@@ -1,5 +1,6 @@
 package com.artvenn.app.detail
 
+import com.artvenn.app.waitWithMainLooper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -555,7 +556,7 @@ class DetailScreenTest {
             sources,
             ShellState(layers = listOf(ShellLayer.Detail("catalog-complete"), ShellLayer.Viewer(ViewerOwner.Detail("catalog-complete"), "media-gone"))),
         )
-        rule.waitUntil(WAIT_MS) { shell.layers.size == 1 }
+        rule.waitWithMainLooper(WAIT_MS) { shell.layers.size == 1 }
         assertEquals(listOf<ShellLayer>(ShellLayer.Detail("catalog-complete")), shell.layers)
     }
 

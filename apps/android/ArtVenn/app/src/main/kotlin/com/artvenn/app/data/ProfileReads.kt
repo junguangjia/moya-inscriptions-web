@@ -7,13 +7,12 @@ import com.artvenn.model.ContentCollectionPage
 import com.artvenn.model.UserWork
 import com.artvenn.model.WorkPage
 import com.artvenn.reading.FeedLayout
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
- * The reads of an author profile (N02 to N04) for a signed-out reader: `readAuthor`,
+ * The reads of an author profile (N02 to N04): `readAuthor`,
  * `readAuthorWorks`, `readAuthorFavorites`, `readAuthorLikes`, `readFollowers` and `readFollowing`
  * on the Public API (12 or 20 per page, as the client fixes them). Failures arrive as
  * [com.artvenn.reading.ReadingRequestException]; nothing retries. The profiles read in this process
@@ -53,27 +52,29 @@ interface ProfileSources {
     val feedLayout: Flow<FeedLayout>
 }
 
-/** [ProfileSources] on the app's Public API access, off the main thread. */
+/**
+ * [ProfileSources] on the session transport (the current account's credential when one is held,
+ * A2b B19), off the main thread.
+ */
 class PublicProfileSources(
-    private val api: PublicApiAccess,
+    private val transport: () -> SessionTransport,
     private val known: KnownWorks,
     private val preferences: () -> DevicePreferenceStore,
-    private val io: CoroutineDispatcher,
 ) : ProfileSources {
     private val profiles = LinkedHashMap<String, AuthorProfile>()
 
-    override suspend fun author(authorId: String): AuthorProfile = api.reading(io) { it.author(authorId) }
+    override suspend fun author(authorId: String): AuthorProfile = transport().reading { api, credential -> api.author(authorId, credential) }
 
-    override suspend fun works(authorId: String, page: Long): WorkPage = api.reading(io) { it.authorWorks(authorId, page) }
+    override suspend fun works(authorId: String, page: Long): WorkPage = transport().reading { api, credential -> api.authorWorks(authorId, page, credential) }
 
     override suspend fun favorites(authorId: String, page: Long): ContentCollectionPage =
-        api.reading(io) { it.authorFavorites(authorId, page) }
+        transport().reading { api, credential -> api.authorFavorites(authorId, page, credential) }
 
-    override suspend fun likes(authorId: String, page: Long): ContentCollectionPage = api.reading(io) { it.authorLikes(authorId, page) }
+    override suspend fun likes(authorId: String, page: Long): ContentCollectionPage = transport().reading { api, credential -> api.authorLikes(authorId, page, credential) }
 
-    override suspend fun followers(authorId: String, page: Long): AuthorPeoplePage = api.reading(io) { it.followers(authorId, page) }
+    override suspend fun followers(authorId: String, page: Long): AuthorPeoplePage = transport().reading { api, credential -> api.followers(authorId, page, credential) }
 
-    override suspend fun following(authorId: String, page: Long): AuthorPeoplePage = api.reading(io) { it.following(authorId, page) }
+    override suspend fun following(authorId: String, page: Long): AuthorPeoplePage = transport().reading { api, credential -> api.following(authorId, page, credential) }
 
     @Synchronized
     override fun cachedAuthor(authorId: String): AuthorProfile? = profiles[authorId]

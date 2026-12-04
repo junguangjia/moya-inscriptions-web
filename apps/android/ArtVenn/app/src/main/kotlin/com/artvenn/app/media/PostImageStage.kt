@@ -1,7 +1,11 @@
 package com.artvenn.app.media
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,17 +16,31 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -44,14 +62,33 @@ import com.artvenn.designsystem.MediaSlotSurface
 import com.artvenn.reading.FeedSlides
 import com.artvenn.reading.PostImage
 import com.artvenn.reading.SlotDemand
+import com.artvenn.reading.media.PostTapGate
+import com.artvenn.reading.media.PostTapResult
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 // The right-to-left image stage of apps/web/features/authors/feed-post-stage.tsx with its dots
 // (feed-post-dots.tsx), shared by the 书法模式 post (M12) and the Calligraphy Detail (M24), with
 // the styles of apps/web/features/home/home-screen.module.css (.postStage, .postDots: min-height
-// 24 px, padding-top --yoyi-space-2). A1 ruling 1: no double-tap like, so a tap opens the Viewer
-// at once.
+// 24 px, padding-top --yoyi-space-2). With a double tap (A2b B23) the stage's taps run through the
+// core-reading PostTapGate (`tap` and the `viewerOpen` effect of feed-post-stage.tsx): a single
+// tap opens the Viewer after 300 ms, a second tap within them is the double tap (with the heart
+// burst when enabled), further taps of that burst are absorbed, TalkBack and keyboard activation
+// open the Viewer at once and never like, and taps are ignored for 500 ms after the Viewer closes
+// or after a touch moved the strip by 10 px or more (the `onScroll` handler: the pending single tap
+// is dropped). Without one (no session in the composition) a tap opens the Viewer at once, as in A1.
 private val DotsWebHeight = 28.dp
+
+/**
+ * The double tap of a stage (A2b B23): [onDoubleTap] runs on every double tap; the heart bursts
+ * when [burst] (the Web's `burstEnabled`).
+ */
+internal class PostDoubleTap(val burst: Boolean, val onDoubleTap: () -> Unit)
+
+/** The stage taps' monotonic clock in milliseconds (the Web's `performance.now()`); tests use the test clock. */
+internal val LocalTapClock = staticCompositionLocalOf<() -> Long> { SystemClock::uptimeMillis }
 
 /** The test tag of a post's paged gallery (several images), for the Viewer benchmark journey. */
 internal const val POST_GALLERY_TAG = "post-gallery"
@@ -63,8 +100,9 @@ internal const val POST_GALLERY_TAG = "post-gallery"
  * image (no paging, no dots). [framingOf] frames an image in the stage of the given height/width
  * ratio; [labelOf] is the image's label (the post title, or the Detail image's alt) for
  * `查看图像：label`, `图像无法加载：label` and the dots. A tap on an image opens the Viewer on it
- * through [onOpenViewer] (index, media id), unless it failed. [live] badges the first image;
- * [overlay] draws over the stage (the province badge).
+ * through [onOpenViewer] (index, media id), unless it failed: at once without [doubleTap], else
+ * through the tap gate. [viewerOpen] is a Viewer open over this stage. [live] badges the first
+ * image; [overlay] draws over the stage (the province badge).
  */
 @Composable
 internal fun PostImageStage(
@@ -75,8 +113,12 @@ internal fun PostImageStage(
     onOpenViewer: (Int, String) -> Unit,
     modifier: Modifier = Modifier,
     live: Boolean = false,
+    doubleTap: PostDoubleTap? = null,
+    viewerOpen: Boolean = false,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
+    var burst by remember { mutableIntStateOf(0) }
+    val tap = rememberStageTap(doubleTap, viewerOpen, onOpenViewer) { burst += 1 }
     val first = images.first().responsive
     val ratio = FeedSlides.stageAspect(first.width.toDouble(), first.height.toDouble())
     BoxWithConstraints(
@@ -88,15 +130,17 @@ internal fun PostImageStage(
     ) {
         val demand = SlotDemand.postStage(constraints.maxWidth.toDouble())
         if (pager == null) {
-            StageSlide(images[0], 0, 1, framingOf(images[0], ratio), demand, labelOf(0), live, onOpenViewer)
+            StageSlide(images[0], 0, 1, framingOf(images[0], ratio), demand, labelOf(0), live, tap)
         } else {
             val mediaLabel = stringResource(R.string.post_media_label)
+            val strip = rememberStripTouch(pager, tap)
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 HorizontalPager(
                     state = pager,
                     key = { images[it].id },
                     modifier = Modifier
                         .fillMaxSize()
+                        .stripTouch(strip)
                         .nestedScroll(KeepSwipesLocal)
                         .semantics {
                             contentDescription = mediaLabel
@@ -105,12 +149,14 @@ internal fun PostImageStage(
                         },
                 ) { page ->
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        StageSlide(images[page], page, images.size, framingOf(images[page], ratio), demand, labelOf(page), live, onOpenViewer)
+                        StageSlide(images[page], page, images.size, framingOf(images[page], ratio), demand, labelOf(page), live, tap)
                     }
                 }
             }
         }
         overlay()
+        // Each double tap restarts the heart; it removes itself when its animation ends.
+        if (burst > 0) key(burst) { HeartBurst(onEnd = { burst = 0 }) }
     }
     if (pager != null) {
         val scope = rememberCoroutineScope()
@@ -138,7 +184,141 @@ internal val KeepSwipesLocal = object : NestedScrollConnection {
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = Velocity(available.x, 0f)
 }
 
-/** One image of the stage. A tap opens the Viewer on it, unless it failed. */
+/**
+ * What a tap on image (index, media id) does: [StageTap.tap] with `assistive` for TalkBack and
+ * keyboard activation (the Web's `detail === 0`). [StageTap.stripMoved]: a touch moved the strip by
+ * the tap tolerance; the pending single tap is dropped and taps are suppressed briefly.
+ */
+private interface StageTap {
+    fun tap(index: Int, mediaId: String, assistive: Boolean)
+
+    fun stripMoved()
+}
+
+/**
+ * The strip's touch watch (the `onScroll` handler of feed-post-stage.tsx): while a touch is down
+ * on the strip, a strip offset [PostTapGate.TAP_TOLERANCE_PX] (dp, as Web px) or more from the
+ * offset at its start reports [StageTap.stripMoved]. Applied with [stripTouch]; the touch is
+ * observed, never consumed.
+ */
+@Composable
+private fun rememberStripTouch(pager: PagerState, tap: StageTap): StripTouch {
+    val tolerancePx = with(LocalDensity.current) { PostTapGate.TAP_TOLERANCE_PX.toFloat().dp.toPx() }
+    val currentTap by rememberUpdatedState(tap)
+    val touch = remember(pager, tolerancePx) { StripTouch(pager, tolerancePx) { currentTap.stripMoved() } }
+    LaunchedEffect(touch) {
+        snapshotFlow { touch.offsetPx() }.collect(touch::check)
+    }
+    return touch
+}
+
+/** Watches each touch on the strip for [touch] (see [rememberStripTouch]). */
+private fun Modifier.stripTouch(touch: StripTouch): Modifier = pointerInput(touch) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        touch.active = true
+        touch.moved = false
+        touch.startOffset = touch.offsetPx()
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Final)
+            // The strip as of this event, also when its offset flow has not been collected yet.
+            touch.check(touch.offsetPx())
+        } while (event.changes.any { it.pressed })
+        touch.active = false
+    }
+}
+
+/** One touch on the strip: whether it is down, the strip offset at its start, and whether it moved it. */
+private class StripTouch(
+    private val pager: PagerState,
+    private val tolerancePx: Float,
+    private val onMoved: () -> Unit,
+) {
+    var active = false
+    var moved = false
+    var startOffset = 0f
+
+    fun offsetPx(): Float =
+        (pager.currentPage + pager.currentPageOffsetFraction) * (pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing)
+
+    fun check(offset: Float) {
+        if (active && !moved && abs(offset - startOffset) >= tolerancePx) {
+            moved = true
+            onMoved()
+        }
+    }
+}
+
+/**
+ * The stage's taps: without [doubleTap] the Viewer opens at once; with it, through the tap gate,
+ * the delayed single tap, the double tap ([onBurst] when it bursts) and the suppression after the
+ * Viewer closes ([viewerOpen] turning false).
+ */
+@Composable
+private fun rememberStageTap(
+    doubleTap: PostDoubleTap?,
+    viewerOpen: Boolean,
+    onOpenViewer: (Int, String) -> Unit,
+    onBurst: () -> Unit,
+): StageTap {
+    val gate = remember { PostTapGate() }
+    val clock = LocalTapClock.current
+    val scope = rememberCoroutineScope()
+    val currentDoubleTap by rememberUpdatedState(doubleTap)
+    val open by rememberUpdatedState(onOpenViewer)
+    val burst by rememberUpdatedState(onBurst)
+    val pending = remember { arrayOfNulls<Job>(1) }
+    val wasOpen = remember { booleanArrayOf(viewerOpen) }
+    LaunchedEffect(viewerOpen) {
+        if (viewerOpen) {
+            gate.viewerOpened()
+            pending[0]?.cancel()
+        } else if (wasOpen[0]) {
+            // The tap that closed the Viewer must not reopen it.
+            gate.viewerClosed(clock())
+        }
+        wasOpen[0] = viewerOpen
+    }
+    return remember(gate, scope, clock) {
+        object : StageTap {
+            override fun tap(index: Int, mediaId: String, assistive: Boolean) {
+                val handler = currentDoubleTap
+                if (handler == null) {
+                    open(index, mediaId)
+                    return
+                }
+                when (gate.tap(clock(), assistive)) {
+                    PostTapResult.OPEN_VIEWER_NOW -> open(index, mediaId)
+                    PostTapResult.PENDING -> {
+                        pending[0]?.cancel()
+                        pending[0] = scope.launch {
+                            delay(PostTapGate.DOUBLE_TAP_MS)
+                            val due = gate.pendingDeadline ?: return@launch
+                            if (gate.takeDue(due)) open(index, mediaId)
+                        }
+                    }
+                    PostTapResult.DOUBLE_TAP -> {
+                        pending[0]?.cancel()
+                        handler.onDoubleTap()
+                        if (handler.burst) burst()
+                    }
+                    PostTapResult.ABSORBED, PostTapResult.SUPPRESSED -> Unit
+                }
+            }
+
+            override fun stripMoved() {
+                // Only the gated taps wait; without a double tap a tap has already opened the Viewer.
+                if (currentDoubleTap == null) return
+                gate.stripMoved(clock())
+                pending[0]?.cancel()
+            }
+        }
+    }
+}
+
+private val ActivationKeys = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
+
+/** One image of the stage. A tap goes to [tap], unless the image failed. */
 @Composable
 private fun StageSlide(
     image: PostImage,
@@ -148,25 +328,31 @@ private fun StageSlide(
     demand: Double,
     label: String,
     live: Boolean,
-    onOpenViewer: (Int, String) -> Unit,
+    tap: StageTap,
 ) {
     var slot by remember(image.id) { mutableStateOf(ImageSlotState.PLACEHOLDER) }
     val failed = slot == ImageSlotState.FAILED
     val viewLabel = stringResource(R.string.post_view_image, label)
     val slideLabel = if (count > 1) stringResource(R.string.post_slide_label, index + 1, count) else null
-    val open = { onOpenViewer(index, image.id) }
     Box(Modifier.fillMaxSize()) {
-        // The image button (`查看图像：label`); a failed image keeps its fallback and no button.
+        // The image button (`查看图像：label`); a failed image keeps its fallback and no button. A
+        // touch tap is timed by the gate; TalkBack and keyboard activation are assistive.
         val button = if (failed) {
             Modifier
         } else {
             Modifier
-                .clickable(role = Role.Button, onClick = open)
+                .pointerInput(image.id, tap) { detectTapGestures(onTap = { tap.tap(index, image.id, assistive = false) }) }
+                .onKeyEvent { event ->
+                    if (event.key !in ActivationKeys) return@onKeyEvent false
+                    if (event.type == KeyEventType.KeyUp) tap.tap(index, image.id, assistive = true)
+                    true
+                }
+                .focusable()
                 .clearAndSetSemantics {
                     contentDescription = viewLabel
                     if (slideLabel != null) stateDescription = slideLabel
                     role = Role.Button
-                    onClick { open(); true }
+                    onClick { tap.tap(index, image.id, assistive = true); true }
                 }
         }
         Box(Modifier.fillMaxSize().then(button)) {
