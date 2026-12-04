@@ -241,8 +241,9 @@ class AppGraph(
     }
 
     /**
-     * The stored 发现 cards, read once off the main thread. The cold start waits for it (within its
-     * bound) so the first frame can show cached cards; the 发现 feed restores from the same read.
+     * The stored 发现 cards, read once per process off the main thread. The cold start waits for it
+     * (within its bound) so the first frame can show cached cards, and the process's first 发现 feed
+     * restores from the same read; a later 发现 (a warm relaunch) reads the store again.
      */
     val discoverSnapshot: Deferred<DiscoverSnapshot?> by lazy {
         scope.async(start = CoroutineStart.LAZY) { snapshots.readDiscover() }

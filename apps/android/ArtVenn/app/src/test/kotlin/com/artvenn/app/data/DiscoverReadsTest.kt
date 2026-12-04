@@ -4,6 +4,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.artvenn.app.discover.DiscoverViewModel
 import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.graph.NetworkConfig
+import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentKind
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
+import com.artvenn.model.RankingVersion
+import com.artvenn.reading.DiscoverEntry
+import com.artvenn.reading.DiscoverSnapshot
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
@@ -104,6 +111,25 @@ class DiscoverReadsTest {
         }
     }
 
+    // M28, A1 ruling 5: a warm relaunch (a new 发现 in a live process) restores what the previous
+    // 发现 stored, not the cards read when the process started.
+    @Test
+    fun aWarmRelaunchReadsTheCurrentSnapshotNotTheColdStartRead() = runBlocking {
+        val graph = AppGraph(context, NetworkConfig(backendOrigin = BACKEND, allowCleartext = false, interceptors = listOf(network)), webOrigin = "")
+        val first = DiscoverSnapshot(QUEUE, listOf(entry(1), entry(2)))
+        assertTrue(graph.snapshots.writeDiscover(first))
+        // The cold start: the splash waits for the process's read, and the first 发现 restores from it.
+        assertEquals(first, graph.discoverSnapshot.await())
+        assertEquals(first, graph.discoverSources.storedSnapshot())
+        // That 发现 stores newer cards; the activity finishes while the process lives on.
+        val second = DiscoverSnapshot(OTHER_QUEUE, listOf(entry(3)))
+        assertTrue(graph.snapshots.writeDiscover(second))
+        assertEquals("the relaunched 发现 sees the current cards", second, graph.discoverSources.storedSnapshot())
+        assertTrue(graph.snapshots.writeDiscover(null))
+        assertNull(graph.discoverSources.storedSnapshot())
+        assertTrue("reading the store sends nothing", urls.isEmpty())
+    }
+
     @Test
     fun thePolicyLinkUsesTheWebOrigin() {
         val graph = AppGraph(context, NetworkConfig(backendOrigin = BACKEND, allowCleartext = false, interceptors = listOf(network)), webOrigin = "https://web.example.test/")
@@ -114,7 +140,14 @@ class DiscoverReadsTest {
     private companion object {
         const val BACKEND = "https://api.example.test"
         const val QUEUE = "6f8d8a7e-1a2b-4c3d-8e9f-0a1b2c3d4e5f"
+        const val OTHER_QUEUE = "7f8d8a7e-1a2b-4c3d-8e9f-0a1b2c3d4e5f"
         const val WAIT_MS = 10_000L
+
+        fun entry(n: Long) = DiscoverEntry(
+            ContentCard(ContentTarget(ContentTargetType.CATALOG, "stele-$n"), "合成碑刻$n", emptyList(), null, null, ContentKind.INSCRIPTION, null),
+            n,
+            RankingVersion.OPEN,
+        )
 
         fun card(n: Int) =
             """{"target":{"type":"catalog","id":"stele-$n"},"title":"合成碑刻$n","aliases":[],"authorId":null,"firstPublishedAt":null,"kind":"inscription","media":null}"""
