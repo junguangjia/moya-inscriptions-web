@@ -29,6 +29,7 @@ import com.artvenn.app.data.PublicSignInSources
 import com.artvenn.app.data.SessionTransport
 import com.artvenn.app.data.SignInSources
 import com.artvenn.app.data.ContentActions
+import com.artvenn.app.data.ContentActionsHandle
 import com.artvenn.app.data.DataStoreDiscoverProgressStore
 import com.artvenn.app.BuildConfig
 import com.artvenn.app.data.DetailSources
@@ -271,11 +272,12 @@ class AppGraph(
     }
 
     /**
-     * Share and device favorites (N09, N10, N13), created when a post row, a Detail row or the
-     * feedback region first asks; it builds nothing else until used: the device favorites are read
+     * Share and device favorites (N09, N10, N13) and the feedback region's toasts, created when a
+     * post row, a Detail row or a refused history write first asks (the feedback region only
+     * watches [ContentActionsHandle.built], so launch builds nothing); it builds nothing else until used: the device favorites are read
      * when a 收藏 button first shows, the guest state only by a Detail's actions.
      */
-    val contentActionsHandle: Lazy<ContentActions> = lazy {
+    val contentActionsHandle: ContentActionsHandle = ContentActionsHandle {
         ContentActions(
             store = { deviceFavoritesHandle.value },
             readState = { target -> publicApi.reading(io) { it.contentState(target.type, target.id) } },
@@ -376,9 +378,10 @@ class AppGraph(
     }
 
     /**
-     * The stored 发现 cards of the starting reader identity, read once off the main thread. The
-     * cold start waits for it (within its bound) so the first frame can show cached cards; the 发现
-     * feed restores from the same read.
+     * The stored 发现 cards of the starting reader identity, read once per process off the main
+     * thread. The cold start waits for it (within its bound) so the first frame can show cached
+     * cards, and the process's first 发现 feed restores from the same read; a later 发现 (a warm
+     * relaunch) reads the store again.
      */
     val discoverSnapshot: Deferred<DiscoverSnapshot?> by lazy {
         scope.async(start = CoroutineStart.LAZY) {

@@ -49,6 +49,11 @@ interface DiscoverSources {
 
     suspend fun setDiscoverPreferences(preferences: DiscoverPreferences)
 
+    /**
+     * The stored 发现 cards as they are now. The first call of the process takes the cold start's
+     * read (the one the splash waited for); every later call (a new 发现 after a warm relaunch in a
+     * live process) reads the store again, so it sees what the previous 发现 stored.
+     */
     suspend fun storedSnapshot(): DiscoverSnapshot?
 
     suspend fun storeSnapshot(snapshot: DiscoverSnapshot)
@@ -77,6 +82,8 @@ private val NO_GUEST_RESTART: StateFlow<Boolean> = MutableStateFlow(false).asSta
 /**
  * [DiscoverSources] on the app's Public API access, DataStore and snapshot store. Every read runs
  * on [io]; the resume token travels only inside the queue request body (acceptance criterion 7).
+ * [coldStartSnapshot] is the process's first read of the stored cards; only the first
+ * [storedSnapshot] uses it.
  */
 class PublicDiscoverSources(
     private val api: PublicApiAccess,

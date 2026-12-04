@@ -17,7 +17,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.LocalWorkDetailSources
+import com.artvenn.app.data.historyRefused
 import com.artvenn.app.data.WorkDetailSources
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.shell.ShellAction
@@ -59,8 +61,9 @@ internal fun WorkDetailLayer(layer: ShellLayer.WorkDetail, viewerMediaId: String
 /** The work Detail ViewModel of [workId] in [owner] (the layer's store), shared with the Viewer above. */
 @Composable
 internal fun workDetailViewModel(workId: String, sources: Lazy<WorkDetailSources>, owner: ViewModelStoreOwner?): WorkDetailViewModel {
-    val factory = remember(sources, workId) {
-        viewModelFactory { initializer { WorkDetailViewModel(workId, sources.value) } }
+    val notices = LocalContentActions.current
+    val factory = remember(sources, workId, notices) {
+        viewModelFactory { initializer { WorkDetailViewModel(workId, sources.value, onHistoryRefused = notices.historyRefused()) } }
     }
     return if (owner == null) viewModel(factory = factory) else viewModel(viewModelStoreOwner = owner, factory = factory)
 }

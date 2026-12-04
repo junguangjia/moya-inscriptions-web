@@ -69,6 +69,27 @@ class MediaSourcesTest {
     }
 
     @Test
+    fun percentEncodedDotSegmentsAreRejectedInAnyCase() {
+        val rejected = listOf(
+            "/api/community/%2e%2e/%2e%2e/admin/x",
+            "/api/community/%2E%2E/admin",
+            "/api/community/media/%2e",
+            "/api/community/media/%2E",
+            "/api/community/.%2e/admin",
+            "/api/community/%2e./admin",
+            "/api/community/.%2E/admin",
+            "/api/community/%2e%2E/admin",
+            "/api/community/media/./a",
+        )
+        for (raw in rejected) assertNull(MediaSources.resolve(raw, backend, allowCleartext = true), raw)
+        // An encoded dot inside a longer segment is no dot segment; it is passed through unchanged.
+        assertEquals(
+            "$backend/v1/community/media/a%2eb",
+            MediaSources.resolve("/api/community/media/a%2eb", backend, allowCleartext = true)?.url,
+        )
+    }
+
+    @Test
     fun cacheIdentityDropsVolatileQueriesAndFragments() {
         assertEquals("https://m.test/a.webp", MediaSources.cacheIdentity("https://m.test/a.webp?sig=2#x"))
         assertEquals(MediaSources.cacheIdentity("https://m.test/a?s=1"), MediaSources.cacheIdentity("https://m.test/a?s=2"))

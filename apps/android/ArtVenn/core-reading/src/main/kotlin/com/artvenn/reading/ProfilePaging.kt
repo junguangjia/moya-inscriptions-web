@@ -157,6 +157,9 @@ public object DeviceContentList {
     public const val BATCH_SIZE: Int = 12
 
     /**
+     * Prepared for A2b (A2a pages through [resolvePage] and has no caller of this whole-list read;
+     * A2b's review re-examines it with [DeviceFavoriteBatch]).
+     *
      * Read the card of every target, in order, in sequential batches of [BATCH_SIZE] read in
      * parallel. A 404 skips that entry; any other failure fails the whole list (it is rethrown),
      * so an uncertain answer never becomes a partial collection, and the targets are never

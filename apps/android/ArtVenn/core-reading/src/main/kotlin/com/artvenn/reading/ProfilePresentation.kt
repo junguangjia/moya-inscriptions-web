@@ -154,33 +154,45 @@ public object ProfileCover {
         if (top < layout.collapse - 1f) top else max(layout.collapse, nextSaved ?: 0f)
 }
 
-/** The images of a profile's header and cover (profile-image.ts). */
+/**
+ * The images of a profile's avatars and cover (profile-image.ts), chosen by slot (record section 6:
+ * the smallest listed rendition that covers the slot in physical pixels). Every surface offers all
+ * of the profile's renditions to the A1 picker ([RenditionSelection.inlineRendition]) and the slot's
+ * measured demand decides. The Web fixes the 48 px-or-less avatars to the smallest rendition
+ * (`avatarThumbSrc`) and the cover to the largest (`coverSrc`); under D22 Android follows the record's
+ * request rule instead, so a 36 dp avatar at xxxhdpi (144 px) gets a rendition that covers it, and
+ * a cover gets the rendition that covers its cropped box. Reversal: return the smallest (avatars)
+ * or the largest (cover) rendition alone, without the other candidates.
+ */
 public object ProfileMediaChoice {
     /**
-     * `avatarImage(media, 80)`: the header avatar chooses among all renditions (the Web's
-     * `srcset` with `sizes="80px"`), the largest being the anchor; without renditions, the
-     * original. Profile renditions never list the original.
+     * Every rendition (ascending by width, then height, one per width) offered to the slot picker,
+     * the widest being the anchor; without renditions, the original alone. Profile renditions never
+     * list the original. One rendition, or a source with whitespace or a comma (the Web's `srcset`
+     * limit, kept by the picker), gives that anchor.
      */
-    public fun header(media: ProfileMedia): ResponsiveMedia {
-        val candidates = media.renditions.orEmpty().map { RenditionCandidate(it.src, it.width, it.height) }
-        val largest = candidates.maxWithOrNull(compareBy({ it.width }, { it.height }))
+    public fun bySlot(media: ProfileMedia): ResponsiveMedia {
+        val candidates = media.renditions.orEmpty()
+            .map { RenditionCandidate(it.src, it.width, it.height) }
+            .sortedWith(compareBy<RenditionCandidate> { it.width }.thenBy { it.height })
+            .distinctBy { it.width }
+        val widest = candidates.lastOrNull()
             ?: return ResponsiveMedia(media.src, media.width.toLong(), media.height.toLong(), null)
-        return ResponsiveMedia(largest.src, largest.width.toLong(), largest.height.toLong(), candidates)
+        return ResponsiveMedia(widest.src, widest.width.toLong(), widest.height.toLong(), candidates)
     }
 
+    /** `avatarImage(media, 80)`: the header avatar (the Web's `srcset` with `sizes="80px"`), by slot. */
+    public fun header(media: ProfileMedia): ResponsiveMedia = bySlot(media)
+
     /**
-     * The cover's one source for the photo, the compact cover and the frost (`coverSrc`), chosen by
-     * the native request rule (record section 6, kept by D21): the smallest listed rendition that
-     * covers the slot ([slotWidthPx] by [slotHeightPx] physical pixels, cropped top-anchored) without
-     * upscaling, else the largest; without renditions, the original. The Web's `coverSrc` always
-     * takes the largest; natively a phone whose slot the smaller one covers never fetches the larger.
+     * The cover's one source for the photo, the compact cover and the frost, by slot: its demand is
+     * [SlotDemand.cover] of the cover's box in physical pixels (the photo is top-anchored and covers
+     * it), so the smallest listed rendition covering it is fetched without upscaling, else the
+     * widest; without renditions, the original. The Web's `coverSrc` always takes the largest
+     * (record section 6, kept by D21); a slot the smaller rendition covers never fetches the larger,
+     * while a window-tall portrait cover box still selects the largest.
      */
-    public fun cover(media: ProfileMedia, slotWidthPx: Double, slotHeightPx: Double): ResponsiveMedia {
-        val renditions = media.renditions.orEmpty().sortedWith(compareBy({ it.width }, { it.height }))
-        val chosen = renditions.firstOrNull { it.width >= slotWidthPx && it.height >= slotHeightPx } ?: renditions.lastOrNull()
-            ?: return ResponsiveMedia(media.src, media.width.toLong(), media.height.toLong(), null)
-        return ResponsiveMedia(chosen.src, chosen.width.toLong(), chosen.height.toLong(), null)
-    }
+    public fun cover(media: ProfileMedia): ResponsiveMedia = bySlot(media)
 }
 
 /** The text rules of a 书法模式 profile card (`ProfileReadingCard`). */

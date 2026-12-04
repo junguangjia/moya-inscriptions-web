@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.artvenn.app.actions.ContentNoticeHost
 import com.artvenn.app.data.ContentActions
+import com.artvenn.app.data.ContentActionsHandle
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.LocalProfileMediaSources
 import com.artvenn.app.data.MemoryFavoritesStore
@@ -487,8 +488,10 @@ class ProfileMediaScreenTest {
             clock = { 0L },
             onRetryAvatar = { retries.incrementAndGet() },
         )
+        // Built before the host composes, as anything posting a message builds them first.
+        val handle = ContentActionsHandle { actions }.also { it.value }
         content {
-            CompositionLocalProvider(LocalContentActions provides lazyOf(actions)) { ContentNoticeHost() }
+            CompositionLocalProvider(LocalContentActions provides handle) { ContentNoticeHost() }
         }
         rule.runOnUiThread { actions.showSocial(SocialMessage.Failed(CommandFailure(CommandMessage.FALLBACK, null), SocialFallback.LIKE)) }
         settle()

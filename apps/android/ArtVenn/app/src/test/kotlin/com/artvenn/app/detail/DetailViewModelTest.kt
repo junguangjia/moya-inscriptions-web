@@ -19,8 +19,8 @@ import org.junit.Test
 /** Catalog Detail's states and cache rules (M22, M28, M33) through its ViewModel, on fake sources. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class DetailViewModelTest {
-    private fun TestScope.model(sources: FakeDetailSources, id: String = "catalog-complete") =
-        DetailViewModel(id, sources, CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()))
+    private fun TestScope.model(sources: FakeDetailSources, id: String = "catalog-complete", onHistoryRefused: () -> Unit = {}) =
+        DetailViewModel(id, sources, CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()), onHistoryRefused)
 
     private fun DetailViewModel.loaded() = (state.value as DetailUiState.Loaded).detail
 
@@ -178,6 +178,33 @@ class DetailViewModelTest {
         sources.gate!!.complete(Unit)
         advanceUntilIdle()
         assertEquals(listOf("catalog-complete"), sources.recorded)
+    }
+
+    @Test
+    fun aRefusedHistoryWriteIsNotMarkedRecordedAndSaysSo() = runTest {
+        // work-detail.tsx: recordLocalHistory throws -> author.notify("浏览记录无法保存在本机").
+        val sources = FakeDetailSources().apply {
+            answers += DetailAnswer.Value(completeDetail())
+            refuseHistory = true
+        }
+        var refusals = 0
+        val model = model(sources, onHistoryRefused = { refusals++ })
+        advanceUntilIdle()
+        // The record is still shown; the device kept nothing and the reader is told once.
+        assertEquals("完整详情", model.loaded().title)
+        assertEquals(listOf("catalog-complete"), sources.recordAttempts)
+        assertTrue(sources.recorded.isEmpty())
+        assertEquals(1, refusals)
+    }
+
+    @Test
+    fun aKeptHistoryWriteSaysNothing() = runTest {
+        val sources = FakeDetailSources().apply { answers += DetailAnswer.Value(completeDetail()) }
+        var refusals = 0
+        model(sources, onHistoryRefused = { refusals++ })
+        advanceUntilIdle()
+        assertEquals(listOf("catalog-complete"), sources.recorded)
+        assertEquals(0, refusals)
     }
 
     @Test

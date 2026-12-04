@@ -102,13 +102,27 @@ class ReadingDtoCodecTest {
         assertFalse(page.toString().contains(SYNTHETIC_RESUME))
     }
 
+    /**
+     * The codec is pure and runs on its caller's thread; the off-main-thread guarantee belongs to
+     * the callers (core-network and the app decode on IO). This checks the decode and bounds its
+     * cost generously, so only a pathological regression fails, never a slow machine.
+     */
     @Test
-    fun decodesAFullListPageOffTheMainThreadWithinAMeasuredCost() {
+    fun decodesAFullQueuePageWithinAGenerousCostBound() {
         val body = queuePage(*Array(24) { card(id = "catalog-$it") })
         repeat(20) { PublicApiDtoCodec.decodeDiscoverQueue(body) }
         val runs = 50
-        val nanos = measureNanoTime { repeat(runs) { PublicApiDtoCodec.decodeDiscoverQueue(body) } }
-        println("Decode cost of a 24-item queue page: ${"%.3f".format(nanos / runs / 1e6)} ms on the JVM")
+        var decoded = 0
+        val nanos = measureNanoTime { repeat(runs) { decoded += PublicApiDtoCodec.decodeDiscoverQueue(body).items.size } }
+        val millisPerPage = nanos / runs / 1e6
+        println("Decode cost of a 24-item queue page: ${"%.3f".format(millisPerPage)} ms on the JVM")
+        assertEquals(24 * runs, decoded)
+        assertTrue(millisPerPage < MAX_DECODE_MS_PER_PAGE, "decode took $millisPerPage ms per page")
+    }
+
+    private companion object {
+        /** Far above the measured cost (well under 1 ms on a development machine). */
+        const val MAX_DECODE_MS_PER_PAGE = 50.0
     }
 }
 

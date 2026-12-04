@@ -12,6 +12,7 @@ import com.artvenn.model.RankingVersion
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import kotlin.test.Test
@@ -166,6 +167,68 @@ class DiscoverFeedTest {
         assertEquals(3, api.requests.size)
         assertNull(api.requests.last().queue)
         assertFalse(feed.state.value.ended)
+    }
+
+    /** Device storage whose writes wait on [gate] while it is set, as DataStore's IO writes do. */
+    private class GatedProgressStore(private val inner: DiscoverProgressStore) : DiscoverProgressStore {
+        var gate: CompletableDeferred<Unit>? = null
+        var waitingWrites = 0
+
+        override suspend fun read(): String? = inner.read()
+
+        override suspend fun write(value: String?) {
+            gate?.let { pending ->
+                waitingWrites++
+                pending.await()
+            }
+            inner.write(value)
+        }
+    }
+
+    // M15 on Android: saving suspends, so pass reports overlap each other and other list changes
+    // (here a revalidation that refreshes a card's text while the first save waits). Each report
+    // judges the list as it is after its save, so the one confirming request still follows once
+    // every card is passed.
+    @Test
+    fun overlappingPassReportsStillConfirmOnceEveryCardIsPassed() = runTest {
+        val api = ScriptedQueue { q ->
+            if (q.queue == null) queuePage(listOf(fixtureCard(1), fixtureCard(2)), listOf(1, 2), hasMore = false, created = true)
+            else queuePage(emptyList(), emptyList(), hasMore = false)
+        }
+        val gated = GatedProgressStore(store)
+        val refreshed = ContentCardReader { target -> catalogCard(target.id, "新" + target.id) }
+        val feed = DiscoverFeed(this, DiscoverQueueSession(gated, api), refreshed, { preferences }, { untouched })
+        feed.loadInitial()
+        advanceUntilIdle()
+        assertEquals(1, api.requests.size)
+
+        val gate = CompletableDeferred<Unit>()
+        gated.gate = gate
+        feed.reportPassed(listOf(1))
+        runCurrent()
+        // Report A is suspended inside its save; report B arrives meanwhile with the last card.
+        assertEquals(1, gated.waitingWrites)
+        feed.reportPassed(listOf(2))
+        runCurrent()
+        // The list changes while both reports wait.
+        feed.revalidate()
+        runCurrent()
+        assertEquals("新fixture-1", feed.state.value.entries.first().card.title)
+        assertFalse(feed.state.value.allPassed)
+        assertEquals(1, api.requests.size)
+
+        gated.gate = null
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf<Long>(0, 2), api.requests.map { it.after })
+        assertEquals(QUEUE_ID, api.requests.last().queue)
+        assertTrue(feed.state.value.ended)
+        assertTrue(DiscoverQueueRecordCodec.decode(store.value)!!.progress.covers(2))
+
+        // Reporting again after the end sends nothing more.
+        feed.reportPassed(listOf(1, 2))
+        advanceUntilIdle()
+        assertEquals(2, api.requests.size)
     }
 
     // DFT 7: waits for unpassed cards when an ordinary load finds the remaining candidates withdrawn.

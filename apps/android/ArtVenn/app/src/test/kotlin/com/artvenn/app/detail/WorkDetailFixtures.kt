@@ -108,8 +108,17 @@ internal class FakeWorkDetailSources(
         storedWork = null
     }
 
-    override suspend fun recordOpened(workId: String) {
+    /** Every history write asked for, kept or refused. */
+    val recordAttempts = CopyOnWriteArrayList<String>()
+
+    /** When true, the device refuses every history write. */
+    var refuseHistory = false
+
+    override suspend fun recordOpened(workId: String): Boolean {
+        recordAttempts += workId
+        if (refuseHistory) return false
         recorded += workId
+        return true
     }
 
     override val currentFeedLayout: FeedLayout get() = layouts.value

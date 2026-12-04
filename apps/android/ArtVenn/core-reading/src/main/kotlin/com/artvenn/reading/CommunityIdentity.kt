@@ -20,16 +20,10 @@ public object CommunityIdentifiers {
 /** The image each small profile surface loads. */
 public object ProfileAvatars {
     /**
-     * `avatarThumbSrc`: an avatar drawn at 48 dp or less loads its smallest rendition (by width,
-     * then height), else the original. Profile renditions (`avatar-128`, `avatar-512`) do not list
-     * the original among them, so the chosen source is the image's only candidate.
+     * An avatar drawn at 48 dp or less (a post header, a work Detail's author row, the people list,
+     * the profile summary). The Web's `avatarThumbSrc` loads the smallest rendition (by width, then
+     * height), else the original; Android offers every rendition and the slot picks the smallest
+     * that covers it ([ProfileMediaChoice.bySlot], record section 6, D22).
      */
-    public fun thumb(media: ProfileMedia): ResponsiveMedia {
-        val smallest = media.renditions.orEmpty().minWithOrNull(compareBy({ it.width }, { it.height }))
-        return if (smallest == null) {
-            ResponsiveMedia(media.src, media.width.toLong(), media.height.toLong(), null)
-        } else {
-            ResponsiveMedia(smallest.src, smallest.width.toLong(), smallest.height.toLong(), null)
-        }
-    }
+    public fun thumb(media: ProfileMedia): ResponsiveMedia = ProfileMediaChoice.bySlot(media)
 }

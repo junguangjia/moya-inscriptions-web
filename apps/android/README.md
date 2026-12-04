@@ -26,11 +26,22 @@ The release variant is unsigned.
 ## Runtime configuration
 
 The Backend and Web origins come from the untracked
-`apps/android/ArtVenn/local.properties`: `artvenn.backendOrigin` and
-`artvenn.webOrigin`. The debug and benchmark variants default to
-`http://127.0.0.1:3001` and `http://127.0.0.1:3000`. The release variant has no
-committed default and accepts HTTPS origins only. Cleartext traffic is allowed
-to loopback only, and only in the debug and benchmark variants.
+`apps/android/ArtVenn/local.properties`, with separate keys for each variant
+family:
+
+- `artvenn.developmentBackendOrigin` and `artvenn.developmentWebOrigin` set the
+  debug and benchmark variants. They default to `http://127.0.0.1:3001` and
+  `http://127.0.0.1:3000` and accept HTTP or HTTPS origins.
+- `artvenn.releaseBackendOrigin` and `artvenn.releaseWebOrigin` set the release
+  variant. They have no committed default and accept HTTPS origins only.
+
+The former shared keys `artvenn.backendOrigin` and `artvenn.webOrigin` are
+refused at configuration. Cleartext traffic is allowed to loopback only, and
+only in the debug and benchmark variants: their network security configs permit
+cleartext to `127.0.0.1` and `localhost` and nothing else. A Development origin
+such as `http://<LAN address>:3001` therefore configures (with a build warning)
+but every request to it is refused at runtime. Use HTTPS for any other host, or
+keep the loopback origin and map the port with `adb reverse` (below).
 
 ## Development connection
 

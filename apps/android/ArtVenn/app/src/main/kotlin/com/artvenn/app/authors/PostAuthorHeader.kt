@@ -75,6 +75,9 @@ private val NameGap = 2.dp
 /** The test tag of a post's author header. */
 internal const val POST_AUTHOR_TAG = "post-author"
 
+/** The 36 dp avatar circle of a post header or a work Detail's author row (tests measure it). */
+internal const val POST_AVATAR_TAG = "post-avatar"
+
 /**
  * The author header of a work post by [authorId]: one button with the avatar (the profile-media
  * rendition, else the name's first character) and the name above the studio plaque, named
@@ -230,7 +233,10 @@ private fun FollowButton(follow: HeaderFollow) {
 internal fun PostAvatar(avatar: ImageMedia?, name: String, modifier: Modifier = Modifier) {
     val colors = ArtVennDesign.colors
     Box(
-        modifier
+        // The tag sits outside [modifier], which may clear the avatar's semantics (the author row).
+        Modifier
+            .testTag(POST_AVATAR_TAG)
+            .then(modifier)
             .size(AvatarSize)
             .clip(CircleShape)
             .background(colors.getValue("background-muted")),

@@ -29,8 +29,8 @@ import org.junit.Test
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkDetailViewModelTest {
-    private fun TestScope.model(sources: FakeWorkDetailSources, id: String = WORK_ID) =
-        WorkDetailViewModel(id, sources, CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()))
+    private fun TestScope.model(sources: FakeWorkDetailSources, id: String = WORK_ID, onHistoryRefused: () -> Unit = {}) =
+        WorkDetailViewModel(id, sources, CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()), onHistoryRefused)
 
     private fun WorkDetailViewModel.loaded() = (state.value as WorkDetailUiState.Loaded).detail
 
@@ -200,6 +200,32 @@ class WorkDetailViewModelTest {
             assertEquals(WorkDetailUiState.Failed(WorkDetailFailure.NOT_FOUND), model.state.value)
             assertTrue(sources.reads.isEmpty())
         }
+    }
+
+    @Test
+    fun aRefusedHistoryWriteIsNotMarkedRecordedAndSaysSo() = runTest {
+        // work-detail.tsx: recordLocalHistory throws -> author.notify("浏览记录无法保存在本机").
+        val sources = FakeWorkDetailSources().apply {
+            answers += WorkAnswer.Value(detailWork())
+            refuseHistory = true
+        }
+        var refusals = 0
+        val model = model(sources, onHistoryRefused = { refusals++ })
+        advanceUntilIdle()
+        assertEquals("春日临帖", model.loaded().title)
+        assertEquals(listOf(WORK_ID), sources.recordAttempts)
+        assertTrue(sources.recorded.isEmpty())
+        assertEquals(1, refusals)
+    }
+
+    @Test
+    fun aKeptHistoryWriteSaysNothing() = runTest {
+        val sources = FakeWorkDetailSources().apply { answers += WorkAnswer.Value(detailWork()) }
+        var refusals = 0
+        model(sources, onHistoryRefused = { refusals++ })
+        advanceUntilIdle()
+        assertEquals(listOf(WORK_ID), sources.recorded)
+        assertEquals(0, refusals)
     }
 
     @Test

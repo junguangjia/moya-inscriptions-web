@@ -170,8 +170,8 @@ internal fun PeopleHeader(title: String, onBack: () -> Unit, backEnabled: Boolea
 }
 
 /**
- * A row: the 48 dp avatar (its smallest rendition, else the first character), the name with its
- * plaque, `@handle`; it opens the person unless [enabled] is false.
+ * A row: the 48 dp avatar (the smallest rendition covering it, else the first character), the name
+ * with its plaque, `@handle`; it opens the person unless [enabled] is false.
  */
 @Composable
 internal fun PersonRow(person: AuthorPerson, onOpen: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {

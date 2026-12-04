@@ -8,6 +8,11 @@ import com.artvenn.app.graph.RequestRecord
 import com.artvenn.app.data.CredentialFiles
 import com.artvenn.app.data.FileCredentialPersistence
 import com.artvenn.app.data.KeystoreCredentialCipher
+import com.artvenn.model.CardMedia
+import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentKind
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.account.AccountProfile
 import com.artvenn.reading.account.CredentialCipher
 import com.artvenn.reading.account.CredentialRole
@@ -15,6 +20,9 @@ import com.artvenn.reading.account.CredentialStore
 import com.artvenn.reading.account.SessionCredential
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.SecretKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -22,7 +30,8 @@ import kotlinx.coroutines.runBlocking
 /**
  * The product application with an observed graph (P5, acceptance criterion 6): every request the
  * shared client starts is recorded (operation or image identity only) and answered in process by a
- * [FakeNetwork] with synthetic data. Nothing else differs from [ArtVennApplication].
+ * [FakeNetwork] with synthetic data. Nothing else differs from [ArtVennApplication]. A test may set
+ * the 发现 queue answer and hold it behind a gate, to look at the first frame before it arrives.
  */
 class StartupTestApplication : ArtVennApplication() {
     val records = CopyOnWriteArrayList<RequestRecord>()
@@ -31,6 +40,17 @@ class StartupTestApplication : ArtVennApplication() {
     /** The `getProductAccess` answer (N16); public mode unless a test changes it. */
     @Volatile
     var access: String = PUBLIC_ACCESS
+
+    /** The answer to the 发现 queue request; an empty first page unless a test sets one. */
+    @Volatile
+    var queueAnswer: String = EMPTY_QUEUE_PAGE
+
+    /** While set, the queue answer waits (on the network thread) until it opens. */
+    @Volatile
+    var queueGate: CountDownLatch? = null
+
+    /** How many queue answers have passed the gate. */
+    val queueAnswers = AtomicInteger()
 
     /** The graph this application built, or null while nothing has asked for it. */
     @Volatile
@@ -109,9 +129,11 @@ class StartupTestApplication : ArtVennApplication() {
     }
 
     private fun answerPath(path: String): String? = answers[path] ?: when (path) {
-        // An empty first page: the first screen shows no card, so it needs no image.
-        "/v1/community/discover/queue" ->
-            """{"items":[],"ordinals":[],"hasMore":false,"queue":"$QUEUE","rankingVersion":"d1:open","token":"synthetic_next"}"""
+        "/v1/community/discover/queue" -> {
+            queueGate?.await(GATE_MS, TimeUnit.MILLISECONDS)
+            queueAnswers.incrementAndGet()
+            queueAnswer
+        }
         "/v1/community/discover/interests" -> """{"options":[]}"""
         "/v1/community/access" -> access
         "/v1/me" -> """{"id":"$READER_ID","handle":"reader","displayName":"读者甲"}"""
@@ -132,5 +154,38 @@ class StartupTestApplication : ArtVennApplication() {
         const val READER_ID = "user-cccccccccccccccccccccccccccccccc"
         const val PUBLIC_ACCESS = """{"mode":"public","access":"granted"}"""
         const val CLOSED_BETA_ACCESS = """{"mode":"closed_beta","access":"sign_in_required"}"""
+
+        private const val GATE_MS = 10_000L
+
+        // An empty first page: the first screen shows no card, so it needs no image.
+        const val EMPTY_QUEUE_PAGE =
+            """{"items":[],"ordinals":[],"hasMore":false,"queue":"$QUEUE","rankingVersion":"d1:open","token":"synthetic_next"}"""
+
+        /** The device's queue record for [QUEUE] with nothing passed (the Web's stored shape). */
+        const val STORED_QUEUE_RECORD =
+            """{"queue":"$QUEUE","token":"synthetic_stored","owner":null,"after":0,"passed":[]}"""
+
+        /** A synthetic Catalog card with one portrait image (600 x 800, no renditions). */
+        fun card(n: Long): ContentCard = ContentCard(
+            target = ContentTarget(ContentTargetType.CATALOG, "startup-card-$n"),
+            title = "合成碑刻$n",
+            aliases = emptyList(),
+            authorId = null,
+            firstPublishedAt = null,
+            kind = ContentKind.INSCRIPTION,
+            media = CardMedia(id = "startup-media-$n", src = imageSource(n), width = 600, height = 800),
+        )
+
+        fun imageSource(n: Long): String = "$MEDIA/startup-card-$n.png"
+
+        /** The continuation page of [QUEUE] serving the [cards] again, with more to come. */
+        fun queuePage(cards: LongRange): String {
+            val items = cards.joinToString(",") { n ->
+                """{"target":{"type":"catalog","id":"startup-card-$n"},"title":"合成碑刻$n","aliases":[],"authorId":null,""" +
+                    """"firstPublishedAt":null,"kind":"inscription",""" +
+                    """"media":{"id":"startup-media-$n","src":"${imageSource(n)}","width":600,"height":800}}"""
+            }
+            return """{"items":[$items],"ordinals":[${cards.joinToString(",")}],"hasMore":true,"queue":"$QUEUE","rankingVersion":"d1:open"}"""
+        }
     }
 }

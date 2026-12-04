@@ -61,8 +61,12 @@ public data class DeviceFavoriteEntry(
 )
 
 /**
- * Favorites reserved for one account's merge request (`GuestBatch`). A2a only keeps the shape
- * so stored batches survive; the merge itself (`mergeGuestFavorites`) is A2b.
+ * Favorites reserved for one account's merge request (`GuestBatch`). The batch model (this
+ * shape, [DeviceFavorites.pendingBatch], [DeviceFavorites.hasOtherBatch],
+ * [DeviceFavorites.acknowledge], [DeviceFavorites.forgetAccount] and the codec's batch fields) is
+ * prepared for A2b, which adds the merge (`mergeGuestFavorites`) and its callers. A2a has no
+ * caller: it writes no batch, so a store it created holds none. A2b's review re-examines this
+ * model, with [DeviceHistory.key] and [DeviceContentList.resolve], before A2b uses it.
  */
 public data class DeviceFavoriteBatch(
     public val accountId: String,
@@ -299,7 +303,11 @@ public object DeviceHistory {
     /** At most this many entries are read back (the Web's read bound). */
     public const val MAX_READ: Int = 500
 
-    /** The Web's storage key for [userId] (`guest` for a signed-out reader). */
+    /**
+     * The Web's storage key for [userId] (`guest` for a signed-out reader). Prepared for A2b's
+     * per-account history; A2a has no caller (its history is one snapshot file under the reader
+     * identity), so A2b's review re-examines it with the batch model of [DeviceFavoriteBatch].
+     */
     public fun key(userId: String?): String = "artvenn.phase4.history.${userId ?: ReaderIdentity.GUEST}.v1"
 
     /**

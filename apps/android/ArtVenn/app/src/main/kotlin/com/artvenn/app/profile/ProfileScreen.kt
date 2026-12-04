@@ -98,6 +98,7 @@ import com.artvenn.reading.ProfileAvatars
 import com.artvenn.reading.ProfileMediaChoice
 import com.artvenn.reading.ProfilePageSizes
 import com.artvenn.reading.ProfileStage
+import com.artvenn.reading.SlotDemand
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -441,12 +442,11 @@ internal fun CoverPhoto(background: ProfileMedia, scroll: ProfileScroll, progres
             .background(shade)
             .semantics { contentDescription = label },
     ) {
-        val demand = with(density) { maxWidth.toPx().toDouble() }
-        // The cover slot has a fixed size (ProfileFrame measures it once per layout).
-        val slotWidth = constraints.maxWidth.toDouble()
-        val slotHeight = constraints.maxHeight.toDouble()
-        val media = remember(background, slotWidth, slotHeight) {
-            ImageMedia(background.id, ProfileMediaChoice.cover(background, slotWidth, slotHeight), null)
+        // Every rendition is offered ([ProfileMediaChoice.bySlot]); record section 6: the slot's
+        // demand picks the smallest rendition covering the cropped, top-anchored photo.
+        val media = remember(background) { ImageMedia(background.id, ProfileMediaChoice.cover(background), null) }
+        val demand = with(density) {
+            SlotDemand.cover(maxWidth.toPx().toDouble(), maxHeight.toPx().toDouble(), media.responsive.width, media.responsive.height)
         }
         val boxes = LocalOwnHeaderBoxes.current
         val shown = remember(boxes, ownerId, media.id) {
