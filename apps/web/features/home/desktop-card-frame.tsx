@@ -23,6 +23,7 @@ export const desktopCardTitleParts = (title: string) => {
 export const DesktopCardFrame = ({
   title,
   metadata,
+  colophon,
   media,
   preview,
   action,
@@ -30,12 +31,15 @@ export const DesktopCardFrame = ({
 }: Omit<HTMLAttributes<HTMLElement>, "title"> & {
   readonly title: string;
   readonly metadata: string;
+  /** Optional vertical bibliographic colophon (`period · contributor · script`) placed in the left rail column beside the title. */
+  readonly colophon?: string | undefined;
   readonly media?: ReactNode;
   readonly preview?: string;
   readonly action?: ReactNode;
 }) => {
   const slot = useMasonrySlot()?.desktop;
   const excerpt = preview?.trim() ?? "";
+  const trimmedColophon = colophon?.trim() ?? "";
   const descriptionId = useId();
   const hasDescription = Boolean(media && excerpt !== "");
   const parts = desktopCardTitleParts(title);
@@ -60,7 +64,11 @@ export const DesktopCardFrame = ({
         } as CSSProperties
       }
     >
-      <div className={styles.caption} data-card-caption="">
+      <div
+        className={styles.caption}
+        data-card-caption=""
+        data-card-has-colophon={trimmedColophon !== "" ? "" : undefined}
+      >
         {title === "" ? null : (
           <h3 className={styles.title} title={title}>
             <span className={styles.titlePrimary} data-card-title-primary="">
@@ -82,7 +90,22 @@ export const DesktopCardFrame = ({
             {excerpt}
           </p>
         ) : null}
-        {metadata === "" ? null : (
+        {trimmedColophon !== "" ? (
+          <div className={styles.colophonRail} data-card-colophon-rail="">
+            <p
+              className={styles.colophonText}
+              data-card-colophon=""
+              title={trimmedColophon}
+            >
+              {trimmedColophon}
+            </p>
+            {metadata === "" ? null : (
+              <p className={styles.colophonKind} title={metadata}>
+                {metadata}
+              </p>
+            )}
+          </div>
+        ) : metadata === "" ? null : (
           <p className={styles.metadata} title={metadata}>
             {metadata}
           </p>
