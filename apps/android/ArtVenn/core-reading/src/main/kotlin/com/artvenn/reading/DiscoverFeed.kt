@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -94,6 +96,9 @@ public class DiscoverFeed(
     private var epoch = 0
     private var failedLoad: Pair<Boolean, Boolean>? = null
     private var confirmedBoundary: String? = null
+
+    /** Pass reports apply one at a time, in the order they arrive. */
+    private val passes = Mutex()
 
     /**
      * A1 ruling 5: before the first load, show the stored cards of the stored
@@ -224,13 +229,22 @@ public class DiscoverFeed(
             .mapNotNull { page.ordinals.getOrNull(it) }
     }
 
-    private suspend fun applyPasses(ordinals: Collection<Long>) {
-        val snapshot = mutableState.value
-        val queue = snapshot.start?.queue ?: return
-        val stored = session.savePassed(queue, ordinals) ?: return
-        if (stored.queue != queue || mutableState.value !== snapshot) return
-        val allPassed = snapshot.entries.isNotEmpty() && snapshot.entries.all { stored.covers(it.ordinal) }
-        mutableState.value = snapshot.copy(allPassed = allPassed)
+    /**
+     * Saves [ordinals] as passed, then judges the list as it is after the save. Saving suspends
+     * (device storage), so the list may have changed meanwhile: [allPassed] is computed from the
+     * latest state and the cumulative stored progress, never from the state the report saw, so a
+     * report that overlaps another still leads to the confirmation once every card is passed.
+     * Reports are serialized so each judgment sees the progress of every earlier report.
+     */
+    private suspend fun applyPasses(ordinals: Collection<Long>) = passes.withLock {
+        val queue = mutableState.value.start?.queue ?: return@withLock
+        val stored = session.savePassed(queue, ordinals) ?: return@withLock
+        if (stored.queue != queue) return@withLock
+        // No suspension from here on: the read and the write below are one step on the scope's dispatcher.
+        val latest = mutableState.value
+        if (latest.start?.queue != queue) return@withLock
+        val allPassed = latest.entries.isNotEmpty() && latest.entries.all { stored.covers(it.ordinal) }
+        if (latest.allPassed != allPassed) mutableState.value = latest.copy(allPassed = allPassed)
         confirmIfDue()
     }
 

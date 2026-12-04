@@ -34,7 +34,7 @@ public object MediaSources {
             if (!isOrigin(origin, allowCleartext)) return null
             val rest = raw.removePrefix(RELAY_PREFIX)
             if (rest.isEmpty() || rest.any { it.isWhitespace() || it == '?' || it == '#' || it == '\\' } ||
-                rest.split('/').any { it.isEmpty() || it == "." || it == ".." }
+                rest.split('/').any { it.isEmpty() || isDotSegment(it) }
             ) {
                 return null
             }
@@ -58,6 +58,18 @@ public object MediaSources {
      * and fragment, so volatile signatures do not split one image.
      */
     public fun cacheIdentity(url: String): String = url.substringBefore('#').substringBefore('?')
+
+    /**
+     * A `.` or `..` segment, literal or percent-encoded in any case (`%2e`, `.%2E`, ...): URL
+     * libraries such as OkHttp's `HttpUrl` resolve both forms, which would move the request
+     * outside `/v1/community/`.
+     */
+    private fun isDotSegment(segment: String): Boolean {
+        val decoded = encodedDot.replace(segment, ".")
+        return decoded == "." || decoded == ".."
+    }
+
+    private val encodedDot = Regex("%2e", RegexOption.IGNORE_CASE)
 
     private fun isOrigin(origin: String, allowCleartext: Boolean): Boolean {
         val uri = parse(origin) ?: return false

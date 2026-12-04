@@ -8,19 +8,35 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Origins come from untracked local configuration (apps/android/ArtVenn/local.properties):
-// artvenn.backendOrigin and artvenn.webOrigin. The debug and benchmark variants fall back
-// to Development loopback; the release variant has no committed default.
+// Origins come from untracked local configuration (apps/android/ArtVenn/local.properties),
+// with separate keys per variant family so one never leaks into the other:
+// - artvenn.developmentBackendOrigin and artvenn.developmentWebOrigin for the debug and
+//   benchmark variants (HTTP or HTTPS), defaulting to Development loopback;
+// - artvenn.releaseBackendOrigin and artvenn.releaseWebOrigin for the release variant
+//   (HTTPS only), with no committed default.
 val localConfig = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.isFile) file.inputStream().use(::load)
+}
+// The former shared keys set both families at once; refuse them rather than guess which one meant.
+listOf("artvenn.backendOrigin", "artvenn.webOrigin").forEach { key ->
+    require(localConfig.getProperty(key) == null) {
+        "$key is no longer read: use artvenn.development* or artvenn.release* origin keys (apps/android/README.md)"
+    }
 }
 fun origin(key: String, fallback: String): String =
     (localConfig.getProperty(key) ?: fallback).trim().trimEnd('/').also { value ->
         require(value.isEmpty() || Regex("^https?://[^/?#@\\s]+$").matches(value)) { "Invalid $key" }
     }
-val developmentBackend = origin("artvenn.backendOrigin", "http://127.0.0.1:3001")
-val developmentWeb = origin("artvenn.webOrigin", "http://127.0.0.1:3000")
+val developmentBackend = origin("artvenn.developmentBackendOrigin", "http://127.0.0.1:3001")
+val developmentWeb = origin("artvenn.developmentWebOrigin", "http://127.0.0.1:3000")
+// The debug and benchmark network security configs allow cleartext to 127.0.0.1 and localhost
+// only, so an HTTP origin on any other host configures but is refused at runtime: say so now.
+listOf("artvenn.developmentBackendOrigin" to developmentBackend, "artvenn.developmentWebOrigin" to developmentWeb)
+    .filter { (_, value) -> value.startsWith("http://") && value.removePrefix("http://").substringBefore(':') !in setOf("127.0.0.1", "localhost") }
+    .forEach { (key, _) ->
+        logger.warn("$key is HTTP on a host other than 127.0.0.1 or localhost: cleartext to it is refused at runtime (apps/android/README.md)")
+    }
 // M30: the benchmark build blurs the navigation glass on eligible devices unless built with
 // -Partvenn.benchmarkGlassBlur=false, which measures the opaque fallback on the same device
 // (apps/android/PERFORMANCE.md). Every other variant keeps blur allowed.
@@ -28,10 +44,10 @@ val benchmarkGlassBlur = providers.gradleProperty("artvenn.benchmarkGlassBlur").
     require(value == null || value == "true" || value == "false") { "artvenn.benchmarkGlassBlur must be true or false" }
     value != "false"
 }
-val releaseBackend = origin("artvenn.backendOrigin", "")
-val releaseWeb = origin("artvenn.webOrigin", "")
-require(!releaseBackend.startsWith("http:") && !releaseWeb.startsWith("http:")) {
-    "The release variant reaches HTTPS origins only"
+val releaseBackend = origin("artvenn.releaseBackendOrigin", "")
+val releaseWeb = origin("artvenn.releaseWebOrigin", "")
+require(listOf(releaseBackend, releaseWeb).all { it.isEmpty() || it.startsWith("https://") }) {
+    "The release variant reaches HTTPS origins only (artvenn.releaseBackendOrigin, artvenn.releaseWebOrigin)"
 }
 
 android {

@@ -13,6 +13,7 @@ import com.artvenn.reading.DiscoverSnapshot
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * What 发现 reads and writes (M11 to M17, M28): the queue and card reads and the interest options
@@ -38,6 +39,11 @@ interface DiscoverSources {
 
     suspend fun setDiscoverPreferences(preferences: DiscoverPreferences)
 
+    /**
+     * The stored 发现 cards as they are now. The first call of the process takes the cold start's
+     * read (the one the splash waited for); every later call (a new 发现 after a warm relaunch in a
+     * live process) reads the store again, so it sees what the previous 发现 stored.
+     */
     suspend fun storedSnapshot(): DiscoverSnapshot?
 
     suspend fun storeSnapshot(snapshot: DiscoverSnapshot)
@@ -46,6 +52,8 @@ interface DiscoverSources {
 /**
  * [DiscoverSources] on the app's Public API access, DataStore and snapshot store. Every read runs
  * on [io]; the resume token travels only inside the queue request body (acceptance criterion 7).
+ * [coldStartSnapshot] is the process's first read of the stored cards; only the first
+ * [storedSnapshot] uses it.
  */
 class PublicDiscoverSources(
     private val api: PublicApiAccess,
@@ -76,7 +84,10 @@ class PublicDiscoverSources(
         preferenceStore().setDiscover(preferences)
     }
 
-    override suspend fun storedSnapshot(): DiscoverSnapshot? = coldStartSnapshot.await()
+    private val coldStartTaken = AtomicBoolean(false)
+
+    override suspend fun storedSnapshot(): DiscoverSnapshot? =
+        if (coldStartTaken.compareAndSet(false, true)) coldStartSnapshot.await() else snapshots().readDiscover()
 
     override suspend fun storeSnapshot(snapshot: DiscoverSnapshot) {
         snapshots().writeDiscover(snapshot)
