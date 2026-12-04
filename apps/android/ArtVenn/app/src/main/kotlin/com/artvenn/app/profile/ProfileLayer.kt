@@ -71,7 +71,8 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
     // A guest sees 登录后关注 (A2b B01); a signed-in reader sees 关注 / 取消关注 and ⋯ 屏蔽 on another
     // author's profile (B24, B26) and manages the own lists (B25).
     val identities = LocalSessionIdentity.current
-    val guest = identities?.collectAsStateWithLifecycle()?.value?.accountId == null && identities != null
+    val viewerId = identities?.collectAsStateWithLifecycle()?.value?.accountId
+    val guest = viewerId == null && identities != null
     val signIn = remember(onAction) { { onAction(ShellAction.OpenSignIn()) } }
     val session = social?.session?.collectAsStateWithLifecycle()?.value
     val revision = social?.revision?.collectAsStateWithLifecycle()?.value ?: 0L
@@ -91,6 +92,17 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
     }
     // `canManage`: the reader's own profile; `allowed` waits for the confirmed account.
     val manages = social != null && session?.accountId == layer.authorId && profile?.isOwner == true
+    // `ownProfile` (author-profile.tsx): every own profile carries 更换头像 and 编辑主页背景 (A2b B31,
+    // B32), whose editors open over this layer. Only the own profile reaches the media sources.
+    val own = viewerId != null && viewerId == layer.authorId && profile?.isOwner == true
+    val media = if (own) {
+        rememberOwnMediaEntries(
+            onOpenAvatarEditor = { photo -> onAction(ShellAction.OpenAvatarEditor(photo)) },
+            onEditBackground = { onAction(ShellAction.OpenBackgroundEditor) },
+        )
+    } else {
+        null
+    }
     Box(Modifier.fillMaxSize()) {
         // The profile stays composed under its people list (keeping its tab and scroll), hidden
         // from sight and accessibility, as the Web hides its pager while the list is open.
@@ -107,6 +119,7 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
             onSignInToFollow = signIn.takeIf { guest },
             relation = relation,
             revision = revision,
+            media = media,
         )
         if (people != null && manages) {
             val list = remember(model, people, social) {

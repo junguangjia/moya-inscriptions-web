@@ -574,8 +574,7 @@
     <string name="agreement_version">版本：%1$s</string>
 
     <!-- Registration avatar step (B06). apps/web/features/auth/registration-avatar.tsx (默认头像,
-         the 艺 fallback initial and 跳过). The picker, 选择照片 and 完成 arrive with the avatar
-         editor (slice 9). -->
+         the 艺 fallback initial and 跳过); the rest of the step follows the profile background. -->
     <string name="registration_avatar_default">默认头像</string>
     <string name="registration_avatar_fallback">艺</string>
     <string name="registration_avatar_skip">跳过</string>
@@ -818,6 +817,144 @@
     <string name="security_proof_cannot_continue">这次验证不能继续，请重新开始。</string>
     <string name="security_keep_one_factor">请先保留一种可用的登录方式。</string>
     <string name="security_replace_proof_unavailable">原%1$s当前无法验证，暂时不能换绑。请在原联系方式恢复可用后重试。</string>
+
+    <!-- 编辑信息 and 编辑资料 (A2b B30). apps/web/features/authors/profile-settings.tsx (编辑信息);
+         apps/web/features/authors/profile-editor.tsx (编辑资料, 昵称, 现有斋号：{name}。填写新名称后替换。,
+         斋号, 修改斋号, 清除斋号, 简介, 账户名, 身份标识, the note, 尚未保存 / 已保存, 保存 / 正在保存…,
+         保存失败 and 资料已保存). The 斋号 field reuses the sign-in field's strings. -->
+    <string name="settings_edit_profile">编辑信息</string>
+    <string name="profile_editor_title">编辑资料</string>
+    <string name="profile_editor_name">昵称</string>
+    <string name="profile_editor_legacy_notice">现有斋号：%1$s。填写新名称后替换。</string>
+    <string name="profile_editor_studio">斋号</string>
+    <string name="profile_editor_change_studio">修改斋号</string>
+    <string name="profile_editor_clear_studio">清除斋号</string>
+    <string name="profile_editor_bio">简介</string>
+    <string name="profile_editor_handle">账户名</string>
+    <string name="profile_editor_id">身份标识</string>
+    <string name="profile_editor_note">昵称允许重名；身份标识保持不变。</string>
+    <string name="profile_editor_unsaved">尚未保存</string>
+    <string name="profile_editor_saved">已保存</string>
+    <string name="profile_editor_save">保存</string>
+    <string name="profile_editor_saving">正在保存…</string>
+    <string name="profile_editor_failed">保存失败</string>
+    <string name="profile_saved">资料已保存</string>
+
+    <!-- The photo source (A2b ruling 21) and the avatar (B31). apps/web/features/authors/avatar-image.ts
+         and profile-cover.ts (the source copy; 当前设备无法打开这张 HEIC 照片…, 当前设备无法打开这张照片…,
+         当前设备无法导出图像 and 当前设备导出的图像格式不支持 are r7 ruling 28's Android wording),
+         apps/web/features/authors/avatar-editor.tsx (更换头像, 待裁剪的头像照片, 正在打开照片…,
+         选择照片，调整你的头像。, 重新选择 and 重新选择头像照片, 保存头像, 正在确认账户…, the session alert,
+         重新确认账户, 图像无法打开，请重新选择, 头像尚未开始保存，请重试), apps/web/features/authors/crop-tools.tsx
+         and crop-gestures.ts (还原 and the touch hint), apps/web/features/authors/profile-cover-stage.tsx
+         (已放大到最大), apps/web/features/authors/avatar-save.ts and author-context.tsx (the refusals, the
+         status lines, 重试保存, 头像已更换; the lines naming a refresh, the browser or another page are
+         r7 ruling 28's Android wording). -->
+    <string name="photo_heic">当前设备无法打开这张 HEIC 照片，请在相册中导出为 JPG 后再选择</string>
+    <string name="photo_pixels">照片像素超出当前设备可处理的范围，请换一张</string>
+    <string name="photo_decode">当前设备无法打开这张照片，请换一张</string>
+    <string name="photo_blank">当前设备无法处理这张照片，请换一张</string>
+    <string name="photo_unreadable">图像无法打开，请重新选择</string>
+    <string name="avatar_change">更换头像</string>
+    <string name="avatar_editor_stage">待裁剪的头像照片</string>
+    <string name="avatar_editor_opening">正在打开照片…</string>
+    <string name="avatar_editor_prompt">选择照片，调整你的头像。</string>
+    <string name="avatar_editor_reselect">重新选择</string>
+    <string name="avatar_editor_reselect_label">重新选择头像照片</string>
+    <string name="avatar_editor_save">保存头像</string>
+    <string name="avatar_editor_checking">正在确认账户…</string>
+    <string name="avatar_editor_session">暂时无法确认账户，裁剪已保留。请检查网络后重试。</string>
+    <string name="avatar_editor_reconfirm">重新确认账户</string>
+    <string name="avatar_crop_not_ready">裁剪区域尚未就绪，请重试</string>
+    <string name="avatar_export_failed">图像导出失败，请重试</string>
+    <string name="avatar_export_context">当前设备无法导出图像</string>
+    <string name="avatar_export_unsupported">当前设备导出的图像格式不支持</string>
+    <string name="avatar_not_started">头像尚未开始保存，请重试</string>
+    <string name="avatar_refused_unconfirmed">正在确认账户，请稍后保存</string>
+    <string name="avatar_refused_saving">已有头像正在保存，请等待完成</string>
+    <string name="avatar_refused_storage">本机存储不可用，尚未开始保存。请释放设备存储空间后重试。</string>
+    <string name="avatar_status_pending">正在保存头像，回到应用后会继续。</string>
+    <string name="avatar_status_waiting">头像保存等待网络恢复，回到应用后会自动继续。</string>
+    <string name="avatar_status_conflict">头像未更换：保存状态冲突，请重新选择照片。</string>
+    <string name="avatar_status_not_accepted">头像未更换：服务器未接受图像，请重新选择照片。</string>
+    <string name="avatar_status_unreadable">无法读取本机头像保存记录，请检查设备存储。</string>
+    <string name="avatar_retry_save">重试保存</string>
+    <string name="avatar_changed">头像已更换</string>
+    <string name="avatar_changed_elsewhere">保存已确认，当前头像已在其他设备更新。</string>
+    <string name="crop_reset">还原</string>
+    <string name="crop_hint">拖动照片调整位置，双指缩放。</string>
+    <string name="crop_max_zoom">已放大到最大</string>
+
+    <!-- The profile background (A2b B32). apps/web/features/authors/author-profile.tsx (编辑主页背景);
+         apps/web/features/authors/profile-background-editor.tsx (the titles, the captions and the note,
+         移除背景, 更换照片 / 选择照片, 选择主页背景照片, 重新选择, 保存 / 保存中… / 重试保存, 取消,
+         确认移除 / 移除中… / 重试移除, the phase lines, the account lines, 照片和裁剪已保留。, the
+         account-change failures and the notices; 主页背景已保存，重新打开主页后显示 is r7 ruling 28's
+         Android wording); apps/web/features/authors/profile-cover-stage.tsx (预览设备, 手机, 电脑,
+         待裁剪的主页背景, 参考线 and its description, 照片分辨率较低…); apps/web/features/authors/profile-cover.ts
+         (`coverErrorMessage`: 图像处理失败… and the request failures). -->
+    <string name="background_edit">编辑主页背景</string>
+    <string name="background_title">主页背景</string>
+    <string name="background_crop_title">调整背景</string>
+    <string name="background_remove_title">移除背景</string>
+    <string name="background_devices">预览设备</string>
+    <string name="background_phone">手机</string>
+    <string name="background_desktop">电脑</string>
+    <string name="background_current">当前背景在%1$s上的效果</string>
+    <string name="background_none">尚未设置主页背景</string>
+    <string name="background_remove_caption">移除后主页将显示空白背景</string>
+    <string name="background_note">建议选择横向照片，重要内容放在画面中部偏上；不同机型显示范围略有差异。</string>
+    <string name="background_remove">移除背景</string>
+    <string name="background_change">更换照片</string>
+    <string name="background_choose">选择照片</string>
+    <string name="background_choose_label">选择主页背景照片</string>
+    <string name="background_stage">待裁剪的主页背景</string>
+    <string name="background_guides">参考线</string>
+    <string name="background_guides_help">亮处为%1$s显示范围，虚线为%2$s显示范围；重要内容请放在小框内。</string>
+    <string name="background_low_resolution">照片分辨率较低，在电脑大屏上可能不够清晰</string>
+    <string name="background_reselect">重新选择</string>
+    <string name="background_save">保存</string>
+    <string name="background_saving">保存中…</string>
+    <string name="background_retry_save">重试保存</string>
+    <string name="background_cancel">取消</string>
+    <string name="background_confirm_remove">确认移除</string>
+    <string name="background_removing">移除中…</string>
+    <string name="background_retry_remove">重试移除</string>
+    <string name="background_phase_export">正在处理图片…</string>
+    <string name="background_phase_upload">正在上传…</string>
+    <string name="background_phase_bind">正在保存…</string>
+    <string name="background_phase_refresh">正在更新主页…</string>
+    <string name="background_unconfirmed">正在确认账户，确认后可保存背景。</string>
+    <string name="background_session">暂时无法确认账户，照片和裁剪已保留。请检查网络后重试。</string>
+    <string name="background_kept">照片和裁剪已保留。</string>
+    <string name="background_fail_export">图像处理失败，背景尚未更改，请重试</string>
+    <string name="background_fail_unconfirmed">暂时无法确认账户，照片和裁剪已保留</string>
+    <string name="background_fail_session">登录状态已失效，背景尚未更改，请重新登录后再试</string>
+    <string name="background_fail_state">保存状态已变化，背景尚未更改，请重试</string>
+    <string name="background_fail_not_accepted">服务器未接受这张图片，背景尚未更改，请换一张</string>
+    <string name="background_fail_service">服务暂时不可用，背景尚未更改，请稍后重试</string>
+    <string name="background_fail_uncertain">无法确认是否已保存，请重试（不会重复保存）</string>
+    <string name="background_fail_timeout">上传超时，背景尚未更改，请检查网络后重试</string>
+    <string name="background_fail_network">网络连接失败，背景尚未更改，请重试</string>
+    <string name="background_fail_switched">账户已切换，背景尚未更改</string>
+    <string name="background_fail_epoch">账户状态已变化，无法确认是否已保存，请确认账户后重试（不会重复保存）</string>
+    <string name="background_updated">主页背景已更新</string>
+    <string name="background_removed">主页背景已移除</string>
+    <string name="background_saved_later">主页背景已保存，重新打开主页后显示</string>
+    <string name="background_saved">主页背景已保存</string>
+
+    <!-- The registration avatar step (A2b B06). apps/web/features/auth/registration-avatar.tsx (当前头像,
+         the account lines, 重新确认账户, 暂时无法获取头像设置。, 正在获取头像设置…, 选择照片 / 更换照片 and
+         完成; 默认头像, 艺 and 跳过 are above). 登录账户已变化，请返回原页面继续。 stays Web copy (ruling 28). -->
+    <string name="registration_avatar_current">当前头像</string>
+    <string name="registration_avatar_session">账户已创建，暂时无法确认登录状态。</string>
+    <string name="registration_avatar_signed_out">账户已创建，请重新登录后设置头像。</string>
+    <string name="registration_avatar_changed">登录账户已变化，请返回原页面继续。</string>
+    <string name="registration_avatar_failed">暂时无法获取头像设置。</string>
+    <string name="registration_avatar_loading">正在获取头像设置…</string>
+    <string name="registration_avatar_choose">选择照片</string>
+    <string name="registration_avatar_change">更换照片</string>
+    <string name="registration_avatar_done">完成</string>
 
     <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
     <string name="interim_title">尚未开放</string>

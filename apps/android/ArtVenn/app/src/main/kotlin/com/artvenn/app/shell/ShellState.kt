@@ -5,6 +5,7 @@ import com.artvenn.model.ContentTarget
 import com.artvenn.reading.HomeFeed
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 // The shell's single immutable state (M02 to M06), modeled on the Web's history states in
 // apps/web/features/product-shell/product-history.ts for the A1 subset and the A2a profile and
@@ -29,7 +30,7 @@ enum class DiscussionTab {
 
 /**
  * A page of the Settings layer below the root (M07, A2b B28): 外观, 列表隐私, 已屏蔽账户, 账号与安全
- * and 切换账号 sit one level down (where 添加账号 and 重新登录 return, ruling 4); a factor flow
+ * 切换账号 and 编辑资料 sit one level down (where 添加账号 and 重新登录 return, ruling 4); a factor flow
  * (绑定, 换绑 or 解除) sits under 账号与安全, as the Web's depth 2 (profile-settings.tsx). 推荐
  * expands inline on the root, as on the Web. [parent] is the page Back returns to (null: the root).
  */
@@ -41,6 +42,9 @@ enum class SettingsChild(val parent: SettingsChild? = null) {
     @SerialName("blocks") BLOCKS,
     @SerialName("security") SECURITY,
     @SerialName("factor") FACTOR(SECURITY),
+
+    /** 编辑资料 (B30), from the root's 编辑信息; Back returns to the root, as the Web's editor returns to Settings. */
+    @SerialName("edit") EDIT_PROFILE,
 }
 
 /** The people lists of a profile (N04): 关注 and 粉丝. */
@@ -127,6 +131,25 @@ sealed interface ShellLayer {
     data class Viewer(val owner: ViewerOwner, val mediaId: String) : ShellLayer {
         // One layer per Viewer: paging between images keeps the identity.
         override val identity: String get() = "viewer:${owner.identity}"
+    }
+
+    /**
+     * 更换头像 (A2b B31, B06): the avatar editor over the 用户 page, the own profile layer or the
+     * registration avatar step.
+     * [photo] is the picked photo's URI, kept in memory only: after process death the editor
+     * reopens without it (选择照片，调整你的头像。), as nothing of a chosen file outlives the Web page.
+     */
+    @Serializable
+    @SerialName("avatar-editor")
+    data class AvatarEditor(@Transient val photo: String? = null) : ShellLayer {
+        override val identity: String get() = "avatar-editor"
+    }
+
+    /** 主页背景 (A2b B32): the background editor over the 用户 page or the own profile layer, opening at its overview. */
+    @Serializable
+    @SerialName("background-editor")
+    data object BackgroundEditor : ShellLayer {
+        override val identity: String get() = "background-editor"
     }
 
     /**

@@ -38,6 +38,7 @@ import com.artvenn.app.R
 import com.artvenn.app.authors.StudioPlaque
 import com.artvenn.app.data.CommandFailure
 import com.artvenn.app.data.CommandMessage
+import com.artvenn.app.profile.ProfileMediaIcons
 import com.artvenn.app.shell.SettingsChild
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennSettingsIcons
@@ -52,6 +53,8 @@ import com.artvenn.reading.social.PrivacyStatus
 // row's shield-check and the privacy rows' `privacyIcons`.
 
 internal const val PRIVACY_SAVE_TAG = "settings-privacy-save"
+
+internal const val SETTINGS_EDIT_PROFILE_TAG = "settings-edit-profile"
 
 internal fun privacySelectTag(list: PrivacyList): String = "settings-privacy-${list.name.lowercase()}"
 
@@ -106,6 +109,17 @@ internal fun AccountRows(
                 enabled = enabled,
                 onOpen = onOpenChild,
             )
+            // 编辑信息 (B30) in its Web place, after 切换账号 (我的举报与申诉 is absent until A3).
+            NavigationRow(
+                SettingsChild.EDIT_PROFILE,
+                ProfileMediaIcons.userRoundPen(),
+                stringResource(R.string.settings_edit_profile),
+                null,
+                divided = true,
+                enabled = enabled,
+                onOpen = onOpenChild,
+                tag = SETTINGS_EDIT_PROFILE_TAG,
+            )
         }
     }
     if (!account.access.ownProfile) GuestBlock(account.access, onSignIn, onRetry)
@@ -120,8 +134,14 @@ private fun NavigationRow(
     divided: Boolean,
     enabled: Boolean,
     onOpen: (SettingsChild) -> Unit,
+    tag: String? = null,
 ) {
-    SettingsRow(divided = divided, onClick = { onOpen(child) }, enabled = enabled) {
+    SettingsRow(
+        divided = divided,
+        onClick = { onOpen(child) },
+        enabled = enabled,
+        modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
+    ) {
         RowIcon(icon)
         RowText(label, summary)
         RowChevron()

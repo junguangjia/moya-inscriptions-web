@@ -78,6 +78,19 @@ sealed interface ShellAction {
      */
     data class ResetSession(val addAccount: Boolean) : ShellAction
 
+    /**
+     * The avatar editor on a picked [photo] (A2b B31): over the bare 用户 page, over a profile layer
+     * with no people list open (the entry shows only on the reader's own profile, as every own
+     * AuthorProfile carries it on the Web), or over the sign-in layer's registration avatar step (B06).
+     */
+    data class OpenAvatarEditor(val photo: String) : ShellAction
+
+    /**
+     * The background editor (A2b B32) over the bare 用户 page or over a profile layer with no
+     * people list open (the pencil shows only on the reader's own profile).
+     */
+    data object OpenBackgroundEditor : ShellAction
+
     /** System or predictive back. */
     data object Back : ShellAction
 
@@ -109,6 +122,9 @@ sealed interface ShellAction {
  * - The sign-in layer opens over a bare destination, Settings, a Detail or a profile (add mode only
  *   over Settings), never over Search, a Viewer or itself; Back and success pop it.
  * - A session reset closes every layer and shows 首页 › 发现 (or 设置 › 切换账号 after 添加账号).
+ * - The avatar editor opens over the bare 用户 destination, a profile layer with no people list
+ *   open (the reader's own: only it shows the entry) or the sign-in layer (its registration avatar
+ *   step); the background editor over the bare 用户 destination or such a profile layer.
  * - A Settings page opens only from its parent page (the root, or 账号与安全 for a factor flow).
  * - Back steps a Settings page to its parent or closes a profile's people list, then the top layer, then returns
  *   to 首页 from another destination; on bare 首页 it is not handled and the app leaves.
@@ -150,6 +166,17 @@ object ShellReducer {
             layers = if (action.addAccount) listOf(ShellLayer.Settings(SettingsChild.ACCOUNTS)) else emptyList(),
             openedHomeFeeds = state.openedHomeFeeds + HomeFeed.DISCOVER,
         )
+        is ShellAction.OpenAvatarEditor -> when (val top = state.topLayer) {
+            null -> if (state.destination == Destination.USER) state.push(ShellLayer.AvatarEditor(action.photo)) else state
+            is ShellLayer.Profile -> if (top.people == null) state.push(ShellLayer.AvatarEditor(action.photo)) else state
+            is ShellLayer.SignIn -> state.push(ShellLayer.AvatarEditor(action.photo))
+            else -> state
+        }
+        ShellAction.OpenBackgroundEditor -> when (val top = state.topLayer) {
+            null -> if (state.destination == Destination.USER) state.push(ShellLayer.BackgroundEditor) else state
+            is ShellLayer.Profile -> if (top.people == null) state.push(ShellLayer.BackgroundEditor) else state
+            else -> state
+        }
         ShellAction.Back -> back(state)
         is ShellAction.ApplyLink -> applyLink(state, action.link)
     }

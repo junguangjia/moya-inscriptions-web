@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.artvenn.app.data.LocalProfileMediaSources
 import com.artvenn.app.data.LocalSignInSources
 import com.artvenn.app.data.SignInSources
 import com.artvenn.app.shell.ShellAction
@@ -28,8 +29,10 @@ import com.artvenn.reading.account.AuthBuild
 @Composable
 internal fun SignInLayer(layer: ShellLayer.SignIn, onAction: (ShellAction) -> Unit) {
     val sources = LocalSignInSources.current ?: remember { lazyOf(UnavailableSignInSources) }
-    val model = signInViewModel(sources, layer.addAccount, LocalViewModelStoreOwner.current)
+    val owner = LocalViewModelStoreOwner.current
+    val model = signInViewModel(sources, layer.addAccount, owner)
     val state by model.state.collectAsStateWithLifecycle()
+    val profileSources = LocalProfileMediaSources.current
     LaunchedEffect(state.closed) {
         if (state.closed) onAction(ShellAction.CloseLayer(layer.identity))
     }
@@ -39,7 +42,23 @@ internal fun SignInLayer(layer: ShellLayer.SignIn, onAction: (ShellAction) -> Un
             else -> model.returnToSource()
         }
     }
-    SignInScreen(state, model)
+    // B06: the avatar step through the avatar editor, once the new account exists.
+    val created = state.createdAccountId
+    val avatarStep: (@Composable () -> Unit)? = if (profileSources != null && created != null) {
+        {
+            RegistrationAvatar(
+                sources = profileSources,
+                accountId = created,
+                name = state.createdName,
+                owner = owner,
+                onChoosePhoto = { photo -> onAction(ShellAction.OpenAvatarEditor(photo)) },
+                onComplete = model::completeAvatar,
+            )
+        }
+    } else {
+        null
+    }
+    SignInScreen(state, model, avatarStep)
 }
 
 @Composable

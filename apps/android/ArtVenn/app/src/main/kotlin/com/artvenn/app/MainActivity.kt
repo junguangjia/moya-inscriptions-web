@@ -23,6 +23,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.catalog.LocalListSources
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.LocalPostReads
+import com.artvenn.app.data.LocalProfileMediaSources
+import com.artvenn.app.profile.LocalOwnHeaderBoxes
 import com.artvenn.app.data.LocalSocialState
 import com.artvenn.app.data.LocalProfileSources
 import com.artvenn.app.data.LocalSessionIdentity
@@ -143,6 +145,8 @@ class MainActivity : ComponentActivity() {
                 withFrameNanos { }
                 graph.firstFrameShown()
                 lifecycle.afterFirstFrame()
+                // A2b ruling 23: the avatar save resumes only after the first frame.
+                graph.afterFirstFrame()
             }
             // A session reset (ruling 4) closes the layers and lands on 发现 or 切换账号.
             val reset by lifecycle.resets.collectAsStateWithLifecycle()
@@ -173,6 +177,8 @@ class MainActivity : ComponentActivity() {
                     LocalContentActions provides graph.contentActionsHandle,
                     LocalSocialState provides graph.socialStateHandle,
                     LocalSignInSources provides graph.signInSourcesHandle,
+                    LocalProfileMediaSources provides graph.profileMediaSourcesHandle,
+                    LocalOwnHeaderBoxes provides graph.ownHeaderBoxes,
                 ) {
                     // The product, or the product access notice in its place after a refused read
                     // (N16, B17); each reset rebuilds the product from nothing.

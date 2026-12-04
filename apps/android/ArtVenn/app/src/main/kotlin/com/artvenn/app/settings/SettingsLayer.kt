@@ -62,6 +62,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
 import com.artvenn.app.data.AccountSettingsSources
+import com.artvenn.app.data.LocalProfileMediaSources
+import com.artvenn.app.data.ProfileMediaSources
 import com.artvenn.app.data.SettingsSources
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
@@ -115,7 +117,7 @@ internal class AccountActions(
 )
 
 /** A `window.confirm` of Settings (ruling 18). */
-private enum class Discard { CLOSE, SIGN_OUT }
+private enum class Discard { CLOSE, SIGN_OUT, EDIT, LEAVE_EDITOR }
 
 /**
  * The Settings layer of [layer] (M06, M07, A2b B28): its ViewModels live in the layer's own store,
@@ -129,14 +131,31 @@ private enum class Discard { CLOSE, SIGN_OUT }
 internal fun SettingsLayer(layer: ShellLayer.Settings, onAction: (ShellAction) -> Unit, top: Boolean = true) {
     val sources = LocalSettingsSources.current
     val accountSources = LocalAccountSettingsSources.current
+    val profileSources = LocalProfileMediaSources.current
     val owner = LocalViewModelStoreOwner.current
     val child = layer.child
-    val openChild = remember(onAction) { { next: SettingsChild -> onAction(ShellAction.OpenSettingsChild(next)) } }
     val model = sources?.let { settingsViewModel(it, owner) }
     val state = model?.state?.collectAsStateWithLifecycle()?.value ?: SettingsUiState()
     val accountModel = accountSources?.let { accountSettingsViewModel(it, owner) }
     val account = accountModel?.state?.collectAsStateWithLifecycle()?.value
+    val editorModel = profileSources?.let { profileEditorViewModel(it, owner, accountModel) }
+    val editor = editorModel?.state?.collectAsStateWithLifecycle()?.value
     var discard by remember { mutableStateOf<Discard?>(null) }
+    // 编辑信息 with unsaved 列表隐私 asks first (profile-settings.tsx `requestEdit`).
+    val openChild = remember(onAction, accountModel) {
+        { next: SettingsChild ->
+            if (next == SettingsChild.EDIT_PROFILE && accountModel?.state?.value?.dirty == true) {
+                discard = Discard.EDIT
+            } else {
+                onAction(ShellAction.OpenSettingsChild(next))
+            }
+        }
+    }
+    // The editor opens on the owner's profile; leaving it drops its draft.
+    val ownerProfile = account?.access?.owner
+    LaunchedEffect(child, ownerProfile?.id) {
+        if (child == SettingsChild.EDIT_PROFILE) ownerProfile?.let { editorModel?.open(it) } else editorModel?.close()
+    }
 
     LaunchedEffect(child) {
         // The root's own state (the expanded editor) does not outlive a visit to a child view.
@@ -163,6 +182,7 @@ internal fun SettingsLayer(layer: ShellLayer.Settings, onAction: (ShellAction) -
         when {
             now?.blocked == true -> Unit
             child == SettingsChild.FACTOR -> if (accountModel?.cancelFlow() != false) onAction(ShellAction.Back)
+            child == SettingsChild.EDIT_PROFILE && editorModel?.state?.value?.dirty == true -> discard = Discard.LEAVE_EDITOR
             child == null && now?.dirty == true -> discard = Discard.CLOSE
             else -> onAction(ShellAction.Back)
         }
@@ -190,6 +210,8 @@ internal fun SettingsLayer(layer: ShellLayer.Settings, onAction: (ShellAction) -
         account = account,
         accountIntents = accountModel ?: NoAccountIntents,
         accountActions = actions,
+        editor = editor,
+        editorIntents = editorModel ?: NoEditorIntents,
     )
     when (discard) {
         Discard.CLOSE -> SettingsConfirmDialog(
@@ -208,11 +230,42 @@ internal fun SettingsLayer(layer: ShellLayer.Settings, onAction: (ShellAction) -
                 accountModel?.signOut()
             },
         )
+        Discard.EDIT -> SettingsConfirmDialog(
+            text = stringResource(R.string.settings_discard_changes),
+            onDismiss = { discard = null },
+            onConfirm = {
+                discard = null
+                accountModel?.discardPrivacy()
+                onAction(ShellAction.OpenSettingsChild(SettingsChild.EDIT_PROFILE))
+            },
+        )
+        Discard.LEAVE_EDITOR -> SettingsConfirmDialog(
+            text = stringResource(R.string.settings_discard_changes),
+            onDismiss = { discard = null },
+            onConfirm = {
+                discard = null
+                onAction(ShellAction.Back)
+            },
+        )
         null -> Unit
     }
 }
 
 private object NoSettingsIntents : SettingsIntents
+
+private object NoEditorIntents : ProfileEditorIntents
+
+@Composable
+private fun profileEditorViewModel(
+    sources: Lazy<ProfileMediaSources>,
+    owner: ViewModelStoreOwner?,
+    account: AccountSettingsViewModel?,
+): ProfileEditorViewModel {
+    val factory = remember(sources, account) {
+        viewModelFactory { initializer { ProfileEditorViewModel(sources.value, onSaved = { account?.refreshOwner() }) } }
+    }
+    return if (owner != null) viewModel(viewModelStoreOwner = owner, factory = factory) else viewModel(factory = factory)
+}
 
 private object NoAccountIntents : AccountSettingsIntents
 
@@ -244,6 +297,8 @@ internal fun SettingsScreen(
     account: AccountSettingsState? = null,
     accountIntents: AccountSettingsIntents = NoAccountIntents,
     accountActions: AccountActions = AccountActions(),
+    editor: ProfileEditorState? = null,
+    editorIntents: ProfileEditorIntents = NoEditorIntents,
 ) {
     val title = when (child) {
         null -> stringResource(R.string.settings_title)
@@ -253,6 +308,7 @@ internal fun SettingsScreen(
         SettingsChild.BLOCKS -> stringResource(R.string.settings_blocks)
         SettingsChild.SECURITY -> stringResource(R.string.settings_security)
         SettingsChild.FACTOR -> factorTitle(account?.security?.flow)
+        SettingsChild.EDIT_PROFILE -> stringResource(R.string.profile_editor_title)
     }
     val pages = rememberSaveableStateHolder()
     val blocked = account?.blocked == true
@@ -280,6 +336,9 @@ internal fun SettingsScreen(
                                 SettingsChild.ACCOUNTS -> if (account != null) AccountSwitcherPage(account, accountIntents, accountActions.onAdd)
                                 SettingsChild.PRIVACY -> PrivatePage(account, accountActions, accountIntents) { PrivacyPage(it, accountIntents) }
                                 SettingsChild.BLOCKS -> PrivatePage(account, accountActions, accountIntents) { BlocksPage(it, accountIntents) }
+                                SettingsChild.EDIT_PROFILE -> PrivatePage(account, accountActions, accountIntents) {
+                                    if (editor != null) ProfileEditorPage(editor, editorIntents)
+                                }
                                 SettingsChild.SECURITY, SettingsChild.FACTOR -> PrivatePage(account, accountActions, accountIntents) {
                                     if (child == SettingsChild.FACTOR && it.security.flow != null) {
                                         FactorPage(it, accountIntents)

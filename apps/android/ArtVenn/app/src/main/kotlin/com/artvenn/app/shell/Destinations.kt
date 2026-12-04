@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -50,11 +51,14 @@ import com.artvenn.app.catalog.InscriptionsPanel
 import com.artvenn.app.discover.DiscoverPanel
 import com.artvenn.app.discover.ViewingImage
 import com.artvenn.app.profile.UserPage
+import com.artvenn.app.profile.UserPageHeader
+import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennHeaderIconButton
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennInterimState
 import com.artvenn.designsystem.ArtVennTabIcons
+import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.designsystem.ArtVennTopTab
 import com.artvenn.designsystem.ArtVennTopTabs
 import com.artvenn.designsystem.HeaderIconButtonStyle
@@ -236,6 +240,46 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
     val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
     val regionLabel = stringResource(R.string.user_region_label)
     val actionsLabel = stringResource(R.string.user_actions_label)
+    // The 用户 header lies over the page (the Web's `.header.coverHeader`): opaque on the page,
+    // transparent over the own cover's photo until the cover has passed under it.
+    val header = UserPageHeader(HeaderMinHeight) { overPhoto, passed, paper ->
+        val tinted = overPhoto && !passed
+        val row: @Composable () -> Unit = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (tinted) Modifier else Modifier.drawBehind { drawRect(paper()) })
+                    .heightIn(min = HeaderMinHeight)
+                    .padding(
+                        start = max(UserHeaderInline, sides.calculateLeftPadding(direction)),
+                        end = max(UserHeaderInline, sides.calculateRightPadding(direction)),
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(UserHeaderGap),
+            ) {
+                // The 用户 header's direct buttons take the page tint (user-presentation.module.css
+                // `.header.coverHeader > button`), the search trigger included.
+                SearchAction(context, HeaderIconButtonStyle.TINTED)
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier.semantics {
+                        contentDescription = actionsLabel
+                        isTraversalGroup = true
+                    },
+                ) {
+                    ArtVennHeaderIconButton(
+                        icon = ArtVennIcons.Settings,
+                        contentDescription = stringResource(R.string.settings_open),
+                        onClick = { context.onAction(ShellAction.OpenSettings) },
+                        style = HeaderIconButtonStyle.TINTED,
+                        modifier = Modifier.focusRequester(context.settingsFocus),
+                    )
+                }
+            }
+        }
+        // Over the photo the header wears the cover's dark theme, as the profile layer's bar does.
+        if (tinted) ArtVennTheme(appearance = ArtVennAppearance.DARK, content = row) else row()
+    }
     Column(
         modifier
             .fillMaxSize()
@@ -244,38 +288,12 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
                 isTraversalGroup = true
             },
     ) {
-        Row(
-            modifier = Modifier
+        Spacer(
+            Modifier
                 .fillMaxWidth()
                 .background(ArtVennDesign.colors.getValue("background-page"))
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .heightIn(min = HeaderMinHeight)
-                .padding(
-                    start = max(UserHeaderInline, sides.calculateLeftPadding(direction)),
-                    end = max(UserHeaderInline, sides.calculateRightPadding(direction)),
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(UserHeaderGap),
-        ) {
-            // The 用户 header's direct buttons take the page tint (user-presentation.module.css
-            // `.header.coverHeader > button`), the search trigger included.
-            SearchAction(context, HeaderIconButtonStyle.TINTED)
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier.semantics {
-                    contentDescription = actionsLabel
-                    isTraversalGroup = true
-                },
-            ) {
-                ArtVennHeaderIconButton(
-                    icon = ArtVennIcons.Settings,
-                    contentDescription = stringResource(R.string.settings_open),
-                    onClick = { context.onAction(ShellAction.OpenSettings) },
-                    style = HeaderIconButtonStyle.TINTED,
-                    modifier = Modifier.focusRequester(context.settingsFocus),
-                )
-            }
-        }
+                .windowInsetsTopHeight(WindowInsets.statusBars),
+        )
         UserPage(
             active = context.visible,
             contentPadding = userPagePadding(),
@@ -287,6 +305,10 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
                 onAction(ShellAction.OpenProfile(accountId))
                 onAction(ShellAction.OpenProfilePeople(accountId, people))
             },
+            // The own media editors (A2b B31, B32) open over the 用户 page.
+            onOpenAvatarEditor = { photo -> onAction(ShellAction.OpenAvatarEditor(photo)) },
+            onEditBackground = { onAction(ShellAction.OpenBackgroundEditor) },
+            topBar = header,
         )
     }
 }

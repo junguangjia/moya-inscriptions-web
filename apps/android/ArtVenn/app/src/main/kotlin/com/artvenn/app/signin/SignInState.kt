@@ -68,6 +68,8 @@ data class SignInUiState(
     val pending: SignInOperation? = null,
     /** The new account's display name on the avatar step (its initial is the preview). */
     val createdName: String? = null,
+    /** The new account's id: the avatar step continues only while it is the confirmed account (B06). */
+    val createdAccountId: String? = null,
     val focus: FocusRequest? = null,
     /** The layer is done: success or 返回原页面. The layer pops back to its opener. */
     val closed: Boolean = false,

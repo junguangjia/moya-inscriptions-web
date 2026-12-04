@@ -121,6 +121,7 @@ internal fun ProfileFrame(
     pager: @Composable () -> Unit,
     hint: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    onMeasured: ((width: Int, cover: Int, panelTop: Int) -> Unit)? = null,
 ) {
     Layout(
         contents = listOf(cover, panel, tabs, pager, hint),
@@ -155,6 +156,7 @@ internal fun ProfileFrame(
             ),
         )
         scroll.update(layout)
+        onMeasured?.invoke(width, section, panelTop)
         val pinnedTabs = section - layout.collapse.roundToInt()
         val pagerHeight = max(0, height - pinnedTabs - tabsHeight)
         val pagers = pagerMeasurables.map { it.measure(Constraints.fixed(width, pagerHeight)) }

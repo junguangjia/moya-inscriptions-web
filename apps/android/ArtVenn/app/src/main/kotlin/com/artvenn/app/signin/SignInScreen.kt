@@ -163,7 +163,11 @@ internal object CodeInputTransformation : InputTransformation {
 
 /** The stateless sign-in layer: the agreement view or the flow. */
 @Composable
-internal fun SignInScreen(state: SignInUiState, intents: SignInIntents) {
+internal fun SignInScreen(
+    state: SignInUiState,
+    intents: SignInIntents,
+    avatarStep: (@Composable () -> Unit)? = null,
+) {
     val focus = remember { SignInFocus() }
     val keyboard = LocalSoftwareKeyboardController.current
     // Focus on step change (auth-flow.tsx:325-341): the input steps focus their input and show the
@@ -207,7 +211,7 @@ internal fun SignInScreen(state: SignInUiState, intents: SignInIntents) {
         Panel(PanelMaxWidth) {
             Intro(state, focus.heading.takeIf { state.step == SignInStep.AVATAR || state.step == SignInStep.RESET_COMPLETE })
             when (state.step) {
-                SignInStep.AVATAR -> AvatarStep(state, intents)
+                SignInStep.AVATAR -> if (avatarStep != null) avatarStep() else AvatarStep(state, intents)
                 SignInStep.RESET_COMPLETE ->
                     PrimaryAction(stringResource(R.string.signin_back_to_sign_in), true, SIGNIN_PRIMARY_TAG) {
                         intents.changeMethod(SignInMethod.PASSWORD)
@@ -697,7 +701,10 @@ private fun AgreementRow(state: SignInUiState, intents: SignInIntents, enabled: 
     }
 }
 
-/** The registration avatar step (B06). The picker and the editor arrive in slice 9: 跳过 only. */
+/**
+ * The registration avatar step without the profile sources (B06): the default preview and 跳过
+ * only. With them, the layer shows [RegistrationAvatar].
+ */
 @Composable
 private fun AvatarStep(state: SignInUiState, intents: SignInIntents) {
     val colors = ArtVennDesign.colors

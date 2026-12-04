@@ -67,10 +67,10 @@ private const val DISABLED_ROW_ALPHA = 0.5f
 /**
  * The root (M07, A2b B28): 偏好 with 外观 and its summary; 推荐 with the 个性化推荐 switch and
  * 兴趣方向 with its inline editor; with the account part ([account], absent where no session
- * exists) 隐私 (列表隐私, 已屏蔽账户) and 账户 (账号与安全, 切换账号), for a guest too, followed by
+ * exists) 隐私 (列表隐私, 已屏蔽账户) and 账户 (账号与安全, 切换账号, 编辑信息), for a guest too, followed by
  * the guest block unless the owner's profile is shown; 帮助与规则 with the two policy rows when a
- * Web origin is configured (D26). Ruling 20's rows (我的举报与申诉, 反馈与建议) are absent, and
- * 编辑信息 arrives with the profile editor (slice 9). Every row but 外观 is disabled while the
+ * Web origin is configured (D26). Ruling 20's rows (我的举报与申诉, 反馈与建议) are absent; 编辑信息
+ * follows 切换账号 (B30). Every row but 外观 is disabled while the
  * account is pending, and every row while Settings is blocked.
  */
 @Composable

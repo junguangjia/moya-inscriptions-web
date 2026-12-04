@@ -37,6 +37,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -125,6 +128,7 @@ internal fun ProfilePanel(
     modifier: Modifier = Modifier,
     onSignInToFollow: (() -> Unit)? = null,
     relation: ProfileRelation? = null,
+    avatarEntry: AvatarEntry? = null,
 ) {
     val spacing = ArtVennDesign.spacing
     val pageColors = ArtVennDesign.colors
@@ -146,7 +150,7 @@ internal fun ProfilePanel(
         verticalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4))) {
-            ProfileAvatar(profile, name, photo, shade)
+            ProfileAvatar(profile, name, photo, shade, avatarEntry.takeIf { profile?.isOwner == true })
             OverPhoto(photo) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.getValue(1))) {
                     Text(
@@ -426,11 +430,67 @@ private fun OverPhoto(photo: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ProfileAvatar(profile: AuthorProfile?, name: String, photo: Boolean, shade: Color) {
+private fun ProfileAvatar(profile: AuthorProfile?, name: String, photo: Boolean, shade: Color, entry: AvatarEntry? = null) {
     val colors = ArtVennDesign.colors
     val media = remember(profile?.avatar) { profile?.avatar?.let { ImageMedia(it.id, ProfileMediaChoice.header(it), null) } }
     val label = stringResource(R.string.profile_avatar_label, name)
     val ring = if (photo) shade else colors.getValue("background-page")
+    if (entry != null) {
+        // The owner's 更换头像 entry (avatar-editor.tsx `AvatarEntry`): a button with the bottom band.
+        val changeLabel = stringResource(R.string.avatar_change)
+        Box(
+            Modifier
+                .size(AvatarSize)
+                .clip(CircleShape)
+                .testTag(PROFILE_AVATAR_ENTRY_TAG)
+                .clickable(enabled = entry.enabled, role = Role.Button, onClick = entry.onClick)
+                .clearAndSetSemantics {
+                    contentDescription = changeLabel
+                    role = Role.Button
+                    if (!entry.enabled) disabled()
+                },
+        ) {
+            ProfileAvatarCircle(media, name, photo, ring, Modifier)
+            Text(
+                text = changeLabel,
+                color = colors.getValue("text-inverse"),
+                style = ArtVennDesign.type("caption").copy(fontSize = EntryBandSize, lineHeight = 1.5.em),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(colors.getValue("ink-black").copy(alpha = ENTRY_BAND_ALPHA))
+                    .padding(vertical = EntryBandPadding),
+            )
+        }
+        return
+    }
+    ProfileAvatarCircle(
+        media,
+        name,
+        photo,
+        ring,
+        Modifier.clearAndSetSemantics {
+            contentDescription = label
+            role = Role.Image
+        },
+    )
+}
+
+/** The owner's 更换头像 entry on the own identity; [enabled] is false while a save is pending and has not failed. */
+@Immutable
+internal data class AvatarEntry(val enabled: Boolean, val onClick: () -> Unit)
+
+// .entryLabel: 11 px / 1.5 white on 65 % black, padded 3 px (avatar-editor.module.css).
+private val EntryBandSize = 11.sp
+private val EntryBandPadding = 3.dp
+private const val ENTRY_BAND_ALPHA = 0.65f
+
+internal const val PROFILE_AVATAR_ENTRY_TAG = "profile-avatar-entry"
+
+@Composable
+private fun ProfileAvatarCircle(media: ImageMedia?, name: String, photo: Boolean, ring: Color, modifier: Modifier) {
+    val colors = ArtVennDesign.colors
     AvatarCircle(
         media = media,
         letter = firstLetter(name),
@@ -441,13 +501,9 @@ private fun ProfileAvatar(profile: AuthorProfile?, name: String, photo: Boolean,
             fontWeight = FontWeight(650),
             color = colors.getValue("text-inverse"),
         ),
-        modifier = Modifier
+        modifier = modifier
             .then(if (photo) Modifier.shadow(AvatarShadow, CircleShape) else Modifier)
-            .border(AvatarRing, ring, CircleShape)
-            .clearAndSetSemantics {
-                contentDescription = label
-                role = Role.Image
-            },
+            .border(AvatarRing, ring, CircleShape),
     )
 }
 

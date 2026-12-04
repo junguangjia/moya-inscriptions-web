@@ -2,10 +2,24 @@ package com.artvenn.app.profile
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import com.artvenn.app.data.OwnHeaderBoxes
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,6 +35,8 @@ import com.artvenn.reading.ProfilePageSizes
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.account.AccountProfile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -107,5 +123,77 @@ class OwnPageScreenTest {
         rule.onNodeWithText("重试").performClick()
         rule.waitForIdle()
         assertEquals("retryProfile", calls.last())
+    }
+
+    private fun showOwn(profile: com.artvenn.model.AuthorProfile, boxes: OwnHeaderBoxes, media: OwnMediaEntries) {
+        val loaded = ProfileListState<ContentCard>(ProfilePageSizes.CONTENT, page = 1)
+        header = ProfileHeader.Loaded(profile)
+        rule.setContent {
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                CompositionLocalProvider(LocalOwnHeaderBoxes provides boxes) {
+                    OwnPage(
+                        owner = owner,
+                        header = header,
+                        layout = FeedLayout.DEFAULT,
+                        lists = UserTab.entries.associateWith { loaded },
+                        active = true,
+                        intents = intents,
+                        contentPadding = PaddingValues(),
+                        onOpenContent = {},
+                        onOpenPeople = { _, _ -> },
+                        media = media,
+                        topBar = UserPageHeader(52.dp) { overPhoto, passed, _ ->
+                            Text(if (overPhoto && !passed) "设置（照片上）" else "设置（页面上）")
+                        },
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun theOwnPageShowsItsCoverWithThePencilAndTheAvatarEntryUnderTheUserHeader() {
+        val boxes = OwnHeaderBoxes()
+        val avatarTaps = AtomicInteger()
+        val pencilTaps = AtomicInteger()
+        showOwn(mediaProfile(background = background(MEDIA_ONE)), boxes, OwnMediaEntries(false, { avatarTaps.incrementAndGet() }, { pencilTaps.incrementAndGet() }))
+        // The Web's own AuthorProfile: the cover photo with the 用户 header over it, the four tabs kept.
+        rule.onNodeWithContentDescription("主页背景").assertExists()
+        rule.onNodeWithText("设置（照片上）").assertExists()
+        listOf("作品", "收藏", "喜欢", "历史").forEach { rule.onNodeWithText(it).assertExists() }
+        rule.onNodeWithTag(USER_BACKGROUND_PENCIL_TAG)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("编辑主页背景")))
+            .performClick()
+        rule.onNodeWithTag(PROFILE_AVATAR_ENTRY_TAG)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("更换头像")))
+            .performClick()
+        assertEquals(1, pencilTaps.get())
+        assertEquals(1, avatarTaps.get())
+        // Ruling 24: this cover is the measured own header, and it reports the picture it shows.
+        val box = assertNotNull(boxes.of(MEDIA_OWNER_ID))
+        assertTrue(box.width > 0 && box.panelTop in 0.0..box.height)
+        runBlocking { withTimeout(WAIT_MS) { boxes.awaitShown(MEDIA_OWNER_ID, MEDIA_ONE) } }
+    }
+
+    @Test
+    fun withoutABackgroundTheOwnPageKeepsThePaperHeaderAndStillOffersThePencil() {
+        val boxes = OwnHeaderBoxes()
+        showOwn(mediaProfile(), boxes, OwnMediaEntries(true, {}, {}))
+        rule.onAllNodesWithContentDescription("主页背景").assertCountEquals(0)
+        rule.onNodeWithText("设置（页面上）").assertExists()
+        rule.onNodeWithTag(USER_BACKGROUND_PENCIL_TAG).assertExists()
+        rule.onNodeWithTag(PROFILE_AVATAR_ENTRY_TAG).assertIsNotEnabled()
+        // No photo: the reference header applies (nothing measured).
+        assertNull(boxes.of(MEDIA_OWNER_ID))
+    }
+
+    private fun <T : Any> assertNotNull(value: T?): T {
+        org.junit.Assert.assertNotNull(value)
+        return value!!
+    }
+
+    private companion object {
+        const val WAIT_MS = 5_000L
     }
 }

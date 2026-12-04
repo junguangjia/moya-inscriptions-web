@@ -60,6 +60,8 @@ import com.artvenn.app.data.ContentNotice
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.LocalSocialState
 import com.artvenn.app.data.SocialFallback
+import com.artvenn.app.data.ProfileNotice
+import com.artvenn.reading.media.AvatarSaveMessage
 import com.artvenn.app.data.SocialMessage
 import com.artvenn.app.data.SocialState
 import com.artvenn.app.settings.commandText
@@ -479,8 +481,13 @@ internal fun ContentNoticeHost(modifier: Modifier = Modifier) {
     val merge = feedback.merge
     val session = feedback.session
     val social = feedback.social
+    val avatar = feedback.avatar
+    val profile = feedback.profile
     val message = when {
+        // The avatar status replaces every other message while it is present (ruling 19).
+        avatar != null -> stringResource(avatarStatusMessage(avatar.message))
         session != null -> stringResource(R.string.session_partial_notice, session.count, session.quotedNames)
+        profile != null -> stringResource(profileNoticeMessage(profile))
         merge != null -> stringResource(mergeMessage(merge))
         social != null -> socialMessage(social)
         else -> when (feedback.notice) {
@@ -495,6 +502,7 @@ internal fun ContentNoticeHost(modifier: Modifier = Modifier) {
     // One action: 重试合并 on the two merge failures (ruling 11), else 撤销取消收藏 while offered
     // (the account offer of a signed-in unfavorite, or the device offer of a guest).
     val retryMerge = merge?.offersRetry == true
+    val retryAvatar = avatar?.failed == true
     Box(
         modifier
             .fillMaxWidth()
@@ -505,11 +513,18 @@ internal fun ContentNoticeHost(modifier: Modifier = Modifier) {
         ArtVennToast(
             message = message,
             actionLabel = when {
+                avatar != null -> if (retryAvatar) stringResource(R.string.avatar_retry_save) else null
                 retryMerge -> stringResource(R.string.merge_retry)
                 feedback.undoOffered -> stringResource(R.string.favorite_undo)
                 else -> null
             },
-            onAction = { if (retryMerge) actions.retryMerge() else actions.undoOffered() },
+            onAction = {
+                when {
+                    avatar != null -> actions.retryAvatar()
+                    retryMerge -> actions.retryMerge()
+                    else -> actions.undoOffered()
+                }
+            },
         )
     }
 }
@@ -535,6 +550,26 @@ private fun socialMessage(message: SocialMessage): String = when (message) {
             SocialFallback.BLOCK -> R.string.block_failed
         },
     )
+}
+
+/** The avatar status line (avatar-save.ts; r7 ruling 28 for the lines naming a refresh or the browser). */
+internal fun avatarStatusMessage(message: AvatarSaveMessage): Int = when (message) {
+    AvatarSaveMessage.PENDING -> R.string.avatar_status_pending
+    AvatarSaveMessage.WAITING_FOR_NETWORK -> R.string.avatar_status_waiting
+    AvatarSaveMessage.CONFLICT -> R.string.avatar_status_conflict
+    AvatarSaveMessage.NOT_ACCEPTED -> R.string.avatar_status_not_accepted
+    AvatarSaveMessage.UNREADABLE_RECORD -> R.string.avatar_status_unreadable
+}
+
+/** The profile editors' notices (profile-editor.tsx, author-context.tsx, profile-background-editor.tsx). */
+private fun profileNoticeMessage(notice: ProfileNotice): Int = when (notice) {
+    ProfileNotice.PROFILE_SAVED -> R.string.profile_saved
+    ProfileNotice.AVATAR_CHANGED -> R.string.avatar_changed
+    ProfileNotice.AVATAR_ELSEWHERE -> R.string.avatar_changed_elsewhere
+    ProfileNotice.BACKGROUND_UPDATED -> R.string.background_updated
+    ProfileNotice.BACKGROUND_REMOVED -> R.string.background_removed
+    ProfileNotice.BACKGROUND_SAVED_LATER -> R.string.background_saved_later
+    ProfileNotice.BACKGROUND_SAVED -> R.string.background_saved
 }
 
 /** The Web copy of a merge notice (author-context.tsx). */

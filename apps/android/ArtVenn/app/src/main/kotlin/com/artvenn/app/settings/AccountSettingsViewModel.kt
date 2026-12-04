@@ -330,6 +330,12 @@ interface AccountSettingsIntents {
     fun restartFlow() {}
 
     fun signOut() {}
+
+    /** 编辑信息 after 更改尚未保存，放弃这些更改？: the 列表隐私 draft returns to the saved values. */
+    fun discardPrivacy() {}
+
+    /** The profile was edited: the owner's profile is read again, the page staying as it is. */
+    fun refreshOwner() {}
 }
 
 /**
@@ -501,6 +507,29 @@ class AccountSettingsViewModel(
                 if (fresh || (entered && last != null)) loadSecurity()
             }
             else -> Unit
+        }
+    }
+
+    override fun discardPrivacy() {
+        mutable.update { state -> if (state.mutationBusy) state else state.copy(privacy = PrivacyDraft.open(state.access.accountId, state.privacy.saved)) }
+    }
+
+    override fun refreshOwner() {
+        val access = current.access
+        val id = access.accountId ?: return
+        if (access.owner == null) return
+        work.launch {
+            val profile = try {
+                sources.ownProfile(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@launch
+            }
+            if (profile.id != id || !profile.isOwner) return@launch
+            mutable.update { state ->
+                if (state.access.accountId != id || state.access.owner == null) state else state.copy(access = state.access.copy(owner = profile))
+            }
         }
     }
 
@@ -1105,7 +1134,7 @@ class AccountSettingsViewModel(
         const val PHONE_MAX = 24
 
         /** An account's private pages: the guest block replaces them for anyone else. */
-        val PRIVATE_PAGES = setOf(SettingsChild.PRIVACY, SettingsChild.BLOCKS, SettingsChild.SECURITY, SettingsChild.FACTOR)
+        val PRIVATE_PAGES = setOf(SettingsChild.PRIVACY, SettingsChild.BLOCKS, SettingsChild.SECURITY, SettingsChild.FACTOR, SettingsChild.EDIT_PROFILE)
     }
 }
 

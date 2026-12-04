@@ -12,6 +12,7 @@ import com.artvenn.reading.DeviceFavoriteUndo
 import com.artvenn.reading.DeviceFavorites
 import com.artvenn.reading.ShareLinks
 import com.artvenn.reading.account.SessionNotice
+import com.artvenn.reading.media.AvatarSaveStatus
 import com.artvenn.reading.social.ContentActionNotice
 import com.artvenn.reading.social.FavoriteMergeNotice
 import com.artvenn.reading.social.FavoriteUndoOffer
@@ -67,8 +68,17 @@ data class ContentFeedback(
     val social: SocialMessage? = null,
     /** 撤销取消收藏 after a signed-in unfavorite (A2b B21, ruling 17), open until it expires. */
     val accountUndo: FavoriteUndoOffer? = null,
+    /** A notice of the profile editors (A2b B30 to B32), in the same message slot. */
+    val profile: ProfileNotice? = null,
+    /**
+     * The current account's avatar status (A2b ruling 19, B31): while present it replaces the other
+     * messages, and a failed save offers 重试保存.
+     */
+    val avatar: AvatarSaveStatus? = null,
 ) {
-    val visible: Boolean get() = notice != null || undo != null || merge != null || session != null || social != null || accountUndo != null
+    val visible: Boolean
+        get() = notice != null || undo != null || merge != null || session != null || social != null || accountUndo != null ||
+            profile != null || avatar != null
 
     /** Whether 撤销取消收藏 is offered (the device offer of a guest or the account offer). */
     val undoOffered: Boolean get() = undo != null || accountUndo != null
@@ -127,6 +137,7 @@ class ContentActions(
     private val clock: () -> Long,
     private val onRetryMerge: () -> Unit = {},
     private val onAccountUndo: () -> Unit = {},
+    private val onRetryAvatar: () -> Unit = {},
 ) {
     private val origin: String? = ShareLinks.origin(webOrigin)
 
@@ -179,7 +190,7 @@ class ContentActions(
      */
     fun showMerge(notice: FavoriteMergeNotice) {
         noticeJob?.cancel()
-        mutableFeedback.update { it.copy(notice = null, merge = notice, session = null, social = null) }
+        mutableFeedback.update { it.copy(notice = null, merge = notice, session = null, social = null, profile = null) }
         noticeJob = scope.launch {
             delay(DeviceFavoriteToggle.NOTICE_MILLIS)
             mutableFeedback.update { it.copy(merge = null) }
@@ -192,7 +203,7 @@ class ContentActions(
      */
     fun showSessionNotice(notice: SessionNotice) {
         noticeJob?.cancel()
-        mutableFeedback.update { it.copy(notice = null, merge = null, session = notice, social = null) }
+        mutableFeedback.update { it.copy(notice = null, merge = null, session = notice, social = null, profile = null) }
         noticeJob = scope.launch {
             delay(DeviceFavoriteToggle.NOTICE_MILLIS)
             mutableFeedback.update { it.copy(session = null) }
@@ -202,11 +213,32 @@ class ContentActions(
     /** A signed-in social message in the feedback bar for 6 s, replacing the message shown. */
     fun showSocial(message: SocialMessage) {
         noticeJob?.cancel()
-        mutableFeedback.update { it.copy(notice = null, merge = null, session = null, social = message) }
+        mutableFeedback.update { it.copy(notice = null, merge = null, session = null, social = message, profile = null) }
         noticeJob = scope.launch {
             delay(DeviceFavoriteToggle.NOTICE_MILLIS)
             mutableFeedback.update { if (it.social == message) it.copy(social = null) else it }
         }
+    }
+
+    /** A profile editor's notice for 6 s, replacing the message shown (author-context.tsx `notify`). */
+    fun showProfile(notice: ProfileNotice) {
+        noticeJob?.cancel()
+        mutableFeedback.update { it.copy(notice = null, merge = null, session = null, social = null, profile = notice) }
+        noticeJob = scope.launch {
+            delay(DeviceFavoriteToggle.NOTICE_MILLIS)
+            mutableFeedback.update { if (it.profile == notice) it.copy(profile = null) else it }
+        }
+    }
+
+    /** The current account's avatar status line, or null to remove it (ruling 19). */
+    fun setAvatarStatus(status: AvatarSaveStatus?) {
+        mutableFeedback.update { if (it.avatar == status) it else it.copy(avatar = status) }
+    }
+
+    /** 重试保存 in the feedback bar, offered while the avatar save failed. */
+    fun retryAvatar() {
+        if (mutableFeedback.value.avatar?.failed != true) return
+        onRetryAvatar()
     }
 
     /** Offers 撤销取消收藏 for a signed-in unfavorite until [offer] expires (in [now]'s time base). */
@@ -282,7 +314,7 @@ class ContentActions(
 
     private fun show(notice: ContentNotice) {
         noticeJob?.cancel()
-        mutableFeedback.update { it.copy(notice = notice, merge = null, session = null, social = null) }
+        mutableFeedback.update { it.copy(notice = notice, merge = null, session = null, social = null, profile = null) }
         noticeJob = scope.launch {
             delay(DeviceFavoriteToggle.NOTICE_MILLIS)
             mutableFeedback.update { it.copy(notice = null) }

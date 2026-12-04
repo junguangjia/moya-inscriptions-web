@@ -105,13 +105,13 @@ class AccountSettingsScreenTest {
         val order = listOf(
             "偏好", "外观", "推荐", "个性化推荐", "兴趣方向",
             "隐私", "列表隐私", "已屏蔽账户",
-            "账户", "账号与安全", "手机号、邮箱换绑", "切换账号", "添加、切换或退出账户",
+            "账户", "账号与安全", "手机号、邮箱换绑", "切换账号", "添加、切换或退出账户", "编辑信息",
             "登录后管理账户设置",
             "帮助与规则", "服务条款与社区规则", "举报与申诉说明",
         )
         val tops = order.map(::top)
         assertEquals("rows follow the Web's order", tops.sorted(), tops)
-        for (absent in listOf("我的举报与申诉", "编辑信息", "反馈与建议", "注销账号")) rule.onNodeWithText(absent).assertDoesNotExist()
+        for (absent in listOf("我的举报与申诉", "反馈与建议", "注销账号")) rule.onNodeWithText(absent).assertDoesNotExist()
         rule.onNodeWithText("隐私").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         rule.onNodeWithText("登录后管理账户设置").performScrollTo().performClick()
         rule.waitForIdle()

@@ -473,7 +473,7 @@ class SettingsScreenTest {
         assertEquals(SettingsPageDirection.BACK, settingsPageDirection(SettingsChild.DISPLAY, null))
         assertEquals(SettingsPageDirection.BACK, settingsPageDirection(SettingsChild.FACTOR, null))
         assertEquals(SettingsPageDirection.NONE, settingsPageDirection(SettingsChild.SECURITY, SettingsChild.SECURITY))
-        assertEquals(listOf(0, 1, 1, 1, 1, 1, 2), listOf<SettingsChild?>(null, *SettingsChild.entries.filter { it != SettingsChild.FACTOR }.toTypedArray(), SettingsChild.FACTOR).map(::settingsPageDepth))
+        assertEquals(listOf(0, 1, 1, 1, 1, 1, 1, 2), listOf<SettingsChild?>(null, *SettingsChild.entries.filter { it != SettingsChild.FACTOR }.toTypedArray(), SettingsChild.FACTOR).map(::settingsPageDepth))
     }
 
     private companion object {

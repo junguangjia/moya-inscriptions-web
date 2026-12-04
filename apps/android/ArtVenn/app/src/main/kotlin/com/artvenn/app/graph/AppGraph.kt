@@ -8,6 +8,17 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import coil3.decode.Decoder
 import com.artvenn.app.data.AccountSettingsSources
+import com.artvenn.app.data.AvatarSaves
+import com.artvenn.app.data.FileAvatarSaveStore
+import com.artvenn.app.data.OwnHeaderBoxes
+import com.artvenn.app.data.ProfileMediaSources
+import com.artvenn.app.data.ProfileNotice
+import com.artvenn.app.data.PublicAvatarSaveRequests
+import com.artvenn.app.data.PublicProfileMediaSources
+import com.artvenn.app.media.PlatformPhotoTools
+import com.artvenn.app.media.ProfilePhotoTools
+import android.net.ConnectivityManager
+import android.net.Network
 import com.artvenn.app.data.CommunitySources
 import com.artvenn.app.data.PublicAccountSettingsSources
 import com.artvenn.app.data.CredentialFiles
@@ -78,9 +89,11 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -175,9 +188,15 @@ class AppGraph(
      */
     fun setForeground(visible: Boolean) {
         val was = foreground.getAndSet(visible)
-        if (!visible || was) return
+        if (!visible) {
+            if (was && avatarSavesHandle.isInitialized()) avatarSavesHandle.value.pause()
+            return
+        }
+        if (was) return
         if (productAccessHandle.isInitialized()) productAccessHandle.value.onForeground()
         if (sessionLifecycleHandle.isInitialized()) sessionLifecycleHandle.value.onForeground()
+        // A2b ruling 23: the avatar save resumes on every return to the foreground.
+        if (avatarSavesHandle.isInitialized()) avatarSavesHandle.value.resume()
     }
 
     /**
@@ -265,6 +284,7 @@ class AppGraph(
             clock = SystemClock::elapsedRealtime,
             onRetryMerge = { sessionLifecycleHandle.value.check() },
             onAccountUndo = { socialStateHandle.value.undoUnfavorite() },
+            onRetryAvatar = { avatarSavesHandle.value.retry() },
         )
     }
 
@@ -407,7 +427,115 @@ class AppGraph(
      * transport it reaches exists from the cold start's session read.
      */
     val accountSettingsSourcesHandle: Lazy<AccountSettingsSources> = lazy {
-        PublicAccountSettingsSources(publicApi, { sessionTransportHandle.value }, revisions, io)
+        PublicAccountSettingsSources(publicApi, { sessionTransportHandle.value }, revisions, io, avatarSavesHandle.value.saving)
+    }
+
+    // A2b profile media (B30 to B32, B06; rulings 21 to 24). Nothing here runs before the first
+    // frame: the avatar save is created and resumed only after it ([afterFirstFrame]).
+
+    /** The own header as last laid out by the own profile (ruling 24). */
+    val ownHeaderBoxes: OwnHeaderBoxes = OwnHeaderBoxes()
+
+    /** The avatar intents in app-private files (`filesDir/avatar-save/`), never the credential store. */
+    private val avatarSaveStore: FileAvatarSaveStore by lazy {
+        FileAvatarSaveStore({ FileAvatarSaveStore.directory(appContext.filesDir) }, io)
+    }
+
+    /**
+     * The durable avatar save (ruling 23), created on first use; it starts reading and resuming the
+     * current account's intent once the first frame is on screen.
+     */
+    val avatarSavesHandle: Lazy<AvatarSaves> = lazy {
+        AvatarSaves(
+            store = avatarSaveStore,
+            requests = PublicAvatarSaveRequests({ sessionTransportHandle.value }, avatarSaveStore::png) { publicApi.reportFailure(it) },
+            identity = sessionTransportHandle.value.identity,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            isForeground = foreground::get,
+            onStatus = { status ->
+                // The feedback bar is created only when there is a status to show.
+                if (status != null || contentActionsHandle.isInitialized()) contentActionsHandle.value.setAvatarStatus(status)
+            },
+            onSaved = { accountId, selectedIsCurrent ->
+                forgetOwnProfile(accountId)
+                revisions.bump()
+                contentActionsHandle.value.showProfile(if (selectedIsCurrent) ProfileNotice.AVATAR_CHANGED else ProfileNotice.AVATAR_ELSEWHERE)
+            },
+        ).also { saves -> if (firstFrame.isCompleted) startAvatarSaves(saves) }
+    }
+
+    private val photoTools: ProfilePhotoTools by lazy { PlatformPhotoTools(appContext, io) }
+
+    /** What the profile editors reach, created when an editor or an own entry first asks. */
+    val profileMediaSourcesHandle: Lazy<ProfileMediaSources> = lazy {
+        PublicProfileMediaSources(
+            transport = { sessionTransportHandle.value },
+            avatars = { avatarSavesHandle.value },
+            photoTools = { photoTools },
+            revisions = revisions,
+            feedback = { contentActionsHandle.value },
+            forgetOwn = ::forgetOwnProfile,
+            headers = ownHeaderBoxes,
+            reportRefusal = { publicApi.reportFailure(it) },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        )
+    }
+
+    /** The own profile changed: its kept copy is dropped so every surface reads it again. */
+    private fun forgetOwnProfile(accountId: String) {
+        if (profileSourcesHandle.isInitialized()) profileSourcesHandle.value.forgetAuthor(accountId)
+    }
+
+    private val avatarSavesStarted = AtomicBoolean(false)
+    private val avatarAccountWatched = AtomicBoolean(false)
+
+    /**
+     * After the first frame (criterion 5, ruling 23): a signed-in launch reads and resumes its
+     * avatar intent; a guest launch builds nothing, and only waits for an account: the first sign-in
+     * (or a stored account read later) starts the avatar save, so a pending intent resumes on its
+     * confirmation, on each return to the foreground and on connectivity without any surface
+     * having asked for it.
+     */
+    fun afterFirstFrame() {
+        val signedIn = sessionTransportHandle.isInitialized() && sessionTransportHandle.value.identity.value.accountId != null
+        if (avatarSavesHandle.isInitialized() || signedIn) {
+            startAvatarSaves(avatarSavesHandle.value)
+        } else if (sessionTransportHandle.isInitialized()) {
+            watchForAccount(sessionTransportHandle.value)
+        }
+    }
+
+    /** Starts the avatar save once [transport] holds an account (after the first frame only). */
+    private fun watchForAccount(transport: SessionTransport) {
+        if (avatarSavesStarted.get() || !avatarAccountWatched.compareAndSet(false, true)) return
+        // Dispatched (not immediate): it may be called while the transport itself is being built.
+        CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+            transport.identity.first { it.accountId != null }
+            startAvatarSaves(avatarSavesHandle.value)
+        }
+    }
+
+    private fun startAvatarSaves(saves: AvatarSaves) {
+        if (!avatarSavesStarted.compareAndSet(false, true)) return
+        saves.start()
+        watchConnectivity(saves)
+    }
+
+    /** Connectivity regained while in the foreground resumes the avatar save (ruling 23). */
+    private fun watchConnectivity(saves: AvatarSaves) {
+        val manager = appContext.getSystemService(ConnectivityManager::class.java) ?: return
+        val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        try {
+            manager.registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        main.launch { saves.resume() }
+                    }
+                },
+            )
+        } catch (_: RuntimeException) {
+            // Without connectivity callbacks the foreground return and the backoff still resume it.
+        }
     }
 
     // A2b sessions (rulings 1 to 3, B09, B10). Nothing here runs before it is first used: the
@@ -451,7 +579,11 @@ class AppGraph(
             scope = CoroutineScope(SupervisorJob() + io),
             io = io,
             firstFrame = ::awaitFirstFrame,
-        )
+        ).also { transport ->
+            // A transport first built after the first frame (a guest's first sign-in) watches for
+            // the account that starts the avatar save; before it, [afterFirstFrame] decides.
+            if (firstFrame.isCompleted) watchForAccount(transport)
+        }
     }
 
     /** The sign-in layer's calls, created when the layer first opens. */

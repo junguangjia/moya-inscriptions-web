@@ -449,7 +449,13 @@ class SignInViewModel(
                             complete(grant) {
                                 clearProof()
                                 update {
-                                    it.copy(passwordText = "", passwordConfirm = "", createdName = grant.profile.displayName, step = SignInStep.AVATAR)
+                                    it.copy(
+                                        passwordText = "",
+                                        passwordConfirm = "",
+                                        createdName = grant.profile.displayName,
+                                        createdAccountId = grant.profile.id,
+                                        step = SignInStep.AVATAR,
+                                    )
                                 }
                             }
                         }
