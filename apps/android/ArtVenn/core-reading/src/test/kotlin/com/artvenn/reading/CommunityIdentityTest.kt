@@ -9,10 +9,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The community identifiers (product-shell.tsx, `userIdSchema` / `workIdSchema`) and the avatar
- * thumbnail, ported from apps/web/features/media/profile-image.test.ts ("draws a small avatar from
- * the smallest rendition", "keeps the original src without renditions", "uses published URLs as
- * given").
+ * The community identifiers (product-shell.tsx, `userIdSchema` / `workIdSchema`) and the small
+ * avatar, ported from apps/web/features/media/profile-image.test.ts ("keeps the original src without
+ * renditions", "uses published URLs as given"). Where the Web draws a small avatar from the smallest
+ * rendition, Android offers every rendition and the slot picks the smallest covering one (record
+ * section 6, D22).
  */
 class CommunityIdentityTest {
     @Test
@@ -32,10 +33,25 @@ class CommunityIdentityTest {
     private fun rendition(suffix: String, size: Int) = CardRendition("$source/$suffix", size, size, CatalogRenditionType.WEBP)
 
     @Test
-    fun drawsASmallAvatarFromTheSmallestRendition() {
+    fun offersEveryRenditionAndTheSlotPicksTheSmallestCoveringOne() {
         val media = ProfileMedia("avatar", source, 1024, 1024, listOf(rendition("avatar-512", 512), rendition("avatar-128", 128)))
-        assertEquals(ResponsiveMedia("$source/avatar-128", 128, 128, null), ProfileAvatars.thumb(media))
-        // By width, then height.
+        val thumb = ProfileAvatars.thumb(media)
+        assertEquals(
+            ResponsiveMedia(
+                "$source/avatar-512",
+                512,
+                512,
+                listOf(RenditionCandidate("$source/avatar-128", 128, 128), RenditionCandidate("$source/avatar-512", 512, 512)),
+            ),
+            thumb,
+        )
+        // 36 dp at xxhdpi (108 px) and at xxxhdpi (144 px); the 48 dp people-list avatar at xxxhdpi.
+        assertEquals("$source/avatar-128", RenditionSelection.inlineRendition(thumb, 108.0).src)
+        assertEquals("$source/avatar-512", RenditionSelection.inlineRendition(thumb, 144.0).src)
+        assertEquals("$source/avatar-512", RenditionSelection.inlineRendition(thumb, 192.0).src)
+        // Beyond every rendition: the widest.
+        assertEquals("$source/avatar-512", RenditionSelection.inlineRendition(thumb, 600.0).src)
+        // One per width (the lower height kept), so a tie leaves a single candidate.
         val tied = ProfileMedia(
             "avatar",
             source,
@@ -43,7 +59,7 @@ class CommunityIdentityTest {
             1024,
             listOf(CardRendition("$source/tall", 128, 200, CatalogRenditionType.WEBP), CardRendition("$source/short", 128, 120, CatalogRenditionType.WEBP)),
         )
-        assertEquals("$source/short", ProfileAvatars.thumb(tied).src)
+        assertEquals("$source/short", RenditionSelection.inlineRendition(ProfileAvatars.thumb(tied), 108.0).src)
     }
 
     @Test

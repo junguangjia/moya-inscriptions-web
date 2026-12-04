@@ -108,6 +108,11 @@ class StartupIsolationTest {
         assertFalse("No profile: no profile reads", graph.profileSourcesHandle.isInitialized())
         assertFalse("No 用户 page: no device lists or card reads", graph.userPageSourcesHandle.isInitialized())
         assertFalse("No post shown and no favorite toggled: the device favorites are not read", graph.deviceFavoritesHandle.isInitialized())
+        // The feedback region is composed in every frame but builds no content actions (F2).
+        assertFalse("No post row, Detail row or posted notice: no content actions", graph.contentActionsHandle.isInitialized())
+        assertEquals(null, graph.contentActionsHandle.built.value)
+        assertFalse("No work Detail: no work Detail reads", graph.workDetailSourcesHandle.isInitialized())
+        assertFalse("No Detail shown: the device history is not opened", graph.deviceHistoryHandle.isInitialized())
         // N16: no access read at launch; the watcher exists only after a refused read.
         assertFalse("Product access", PublicApiOperation.GET_PRODUCT_ACCESS in operations())
         assertFalse("No refusal: no product access watcher", graph.productAccessHandle.isInitialized())

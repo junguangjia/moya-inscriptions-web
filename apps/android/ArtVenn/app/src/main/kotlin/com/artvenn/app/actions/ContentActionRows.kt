@@ -348,11 +348,14 @@ internal class ContentCountViewModel(target: ContentTarget, read: suspend (Conte
 /**
  * The feedback region (the Web's `.phase4-feedback`): the current toast and 撤销取消收藏, 88 dp
  * above the bottom of the window, centred, over every layer. Nothing is drawn while there is
- * nothing to say.
+ * nothing to say. It never builds the content actions (P5): it waits until a post row, a Detail
+ * row or a posted notice built them, and only then reads their feedback.
  */
 @Composable
 internal fun ContentNoticeHost(modifier: Modifier = Modifier) {
-    val actions = contentActions() ?: return
+    val handle = LocalContentActions.current ?: return
+    val built by handle.built.collectAsStateWithLifecycle()
+    val actions = built ?: return
     val feedback by actions.feedback.collectAsStateWithLifecycle()
     if (!feedback.visible) return
     val message = when (feedback.notice) {
@@ -360,6 +363,7 @@ internal fun ContentNoticeHost(modifier: Modifier = Modifier) {
         ContentNotice.REMOVED -> stringResource(R.string.favorite_removed)
         ContentNotice.RESTORED -> stringResource(R.string.favorite_restored)
         ContentNotice.FAILED -> stringResource(R.string.favorite_failed)
+        ContentNotice.HISTORY_FAILED -> stringResource(R.string.history_failed)
         null -> ""
     }
     Box(

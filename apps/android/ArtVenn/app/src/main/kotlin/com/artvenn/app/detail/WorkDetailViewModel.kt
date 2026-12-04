@@ -47,7 +47,8 @@ sealed interface WorkDetailUiState {
  * received in this process opens at once; otherwise the stored copy is read, and the work shows
  * from it at once (both provisional, N05). Every open then reads the work once: a valid answer
  * replaces what is shown, is kept in memory and on the device, and records the work in the device
- * history once if it is available (N12). A failure that means the reader may not read the work
+ * history once if it is available (N12; a refused write is not marked recorded and
+ * [onHistoryRefused] shows 浏览记录无法保存在本机, as the Web's work-detail.tsx). A failure that means the reader may not read the work
  * (401, 403, 404) forgets every kept copy and replaces what is shown (未找到这项资料 for 404,
  * 暂时无法加载资料 otherwise); any other failure (5xx, no answer, an invalid payload, a 200 for
  * another work) keeps a shown copy, still provisional, and otherwise shows 暂时无法加载资料.
@@ -59,6 +60,7 @@ class WorkDetailViewModel(
     private val workId: String,
     private val sources: WorkDetailSources,
     scope: CoroutineScope? = null,
+    private val onHistoryRefused: () -> Unit = {},
 ) : ViewModel() {
     private val work: CoroutineScope = scope ?: viewModelScope
 
@@ -124,8 +126,8 @@ class WorkDetailViewModel(
         mutableState.value = WorkDetailUiState.Loaded(detail)
         sources.store(fresh)
         if (!recorded && DeviceHistory.recordable(ContentTargetType.WORK, detail.provisional, detail.available)) {
-            recorded = true
-            sources.recordOpened(workId)
+            recorded = sources.recordOpened(workId)
+            if (!recorded) onHistoryRefused()
         }
     }
 

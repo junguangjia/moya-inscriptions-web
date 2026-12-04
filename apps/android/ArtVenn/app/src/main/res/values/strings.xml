@@ -121,6 +121,9 @@
     <string name="favorite_restored">已恢复收藏</string>
     <string name="favorite_undo">撤销取消收藏</string>
     <string name="favorite_failed">本机存储未完成，请重试</string>
+    <!-- The refused device history write of a Catalog or work Detail (N12), shown in the same
+         feedback region: apps/web/features/authors/work-detail.tsx. -->
+    <string name="history_failed">浏览记录无法保存在本机</string>
 
     <!-- Work post author header and body (A2a N01, N08). apps/web/features/authors/feed-post-author.tsx
          (the author button's aria-label `查看 ${name} 的主页`, or 查看作者 without a name);

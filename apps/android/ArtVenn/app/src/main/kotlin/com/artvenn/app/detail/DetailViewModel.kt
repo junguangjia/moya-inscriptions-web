@@ -52,12 +52,15 @@ sealed interface DetailUiState {
  * copy visible (M33) and otherwise shows its state. Nothing retries automatically: [retry] reads the
  * record once more per tap from a retryable failure. An id that cannot name a record is not found
  * without a request. The record enters the device history once, when its own read first shows it
- * (a stored copy is provisional until then, N12). [scope] replaces `viewModelScope` in tests.
+ * (a stored copy is provisional until then, N12); when the device refuses that write, the entry
+ * is not marked recorded and [onHistoryRefused] shows 浏览记录无法保存在本机 (the Web's
+ * work-detail.tsx). [scope] replaces `viewModelScope` in tests.
  */
 class DetailViewModel(
     private val catalogId: String,
     private val sources: DetailSources,
     scope: CoroutineScope? = null,
+    private val onHistoryRefused: () -> Unit = {},
 ) : ViewModel() {
     private val work: CoroutineScope = scope ?: viewModelScope
 
@@ -108,8 +111,8 @@ class DetailViewModel(
         mutableState.value = DetailUiState.Loaded(CatalogDetailPresenter.present(fresh))
         sources.store(fresh)
         if (!recorded && DeviceHistory.recordable(ContentTargetType.CATALOG, provisional = false)) {
-            recorded = true
-            sources.recordOpened(catalogId)
+            recorded = sources.recordOpened(catalogId)
+            if (!recorded) onHistoryRefused()
         }
     }
 

@@ -25,8 +25,11 @@ interface DetailSources {
     /** Drop the stored copy of a record that answered 404. */
     suspend fun forget(catalogId: String)
 
-    /** Record the record in the device history: it is shown from its own read (N12). */
-    suspend fun recordOpened(catalogId: String)
+    /**
+     * Record the record in the device history: it is shown from its own read (N12). False when the
+     * device refused the write (the history is unchanged).
+     */
+    suspend fun recordOpened(catalogId: String): Boolean
 
     /** The layout known now (null before the preferences were first read), then every change. */
     val currentFeedLayout: FeedLayout?
@@ -53,9 +56,8 @@ class PublicDetailSources(
         snapshots().removeDetail(catalogId)
     }
 
-    override suspend fun recordOpened(catalogId: String) {
+    override suspend fun recordOpened(catalogId: String): Boolean =
         history().record(ContentTarget(ContentTargetType.CATALOG, catalogId))
-    }
 
     override val currentFeedLayout: FeedLayout? get() = preferences().latest?.effectiveFeedLayout
 

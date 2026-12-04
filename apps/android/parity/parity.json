@@ -1278,7 +1278,7 @@
     "summary": "Restore destination scroll, Detail scroll, and opener focus when returning. Use Android back and predictive back.",
     "status": "native",
     "increment": "A1",
-    "evidence": "#453; ShellReducerTest, ShellRestorationTest, SearchScreenTest, DetailScreenTest"
+    "evidence": "#453; ShellReducerTest, ShellRestorationTest, SearchScreenTest, DetailScreenTest; #460 (N15, profile and work Detail layers): ShellReducerTest, ShellRestorationTest"
   },
   {
     "id": "behavior-shell-modal-focus",
@@ -1580,7 +1580,7 @@
     "summary": "Resolve shared Web URL shapes to the same content in the app. Host association is tracked separately.",
     "status": "native",
     "increment": "A1",
-    "evidence": "#453; LinkRouterTest, ShellLinksTest"
+    "evidence": "#453; LinkRouterTest, ShellLinksTest; #460 (N14, profile and work Detail links): LinkRouterTest, ShellReducerTest"
   },
   {
     "id": "behavior-navigation-functional-glass",

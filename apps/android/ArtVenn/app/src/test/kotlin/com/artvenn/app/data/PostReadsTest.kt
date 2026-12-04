@@ -3,6 +3,7 @@ package com.artvenn.app.data
 import com.artvenn.model.CardRendition
 import com.artvenn.model.CatalogRenditionType
 import com.artvenn.model.ProfileMedia
+import com.artvenn.reading.RenditionSelection
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -65,7 +66,7 @@ class PostReadsTest {
     }
 
     @Test
-    fun theAvatarIsItsSmallestRenditionElseTheOriginal() = runTest(UnconfinedTestDispatcher()) {
+    fun theAvatarOffersItsRenditionsToTheSlotElseTheOriginal() = runTest(UnconfinedTestDispatcher()) {
         val reads = reads()
         val one = authorId('3')
         val two = authorId('4')
@@ -76,9 +77,13 @@ class PostReadsTest {
         reads.readAuthor(two)
         runCurrent()
         val thumb = (reads.authorNow(one) as PostAuthor.Known).avatar!!
-        assertEquals("/api/community/media/m/avatar-128", thumb.responsive.src)
-        assertEquals(128L, thumb.responsive.width)
-        assertNull(thumb.responsive.renditions)
+        // Every rendition, ascending, the widest as the anchor: the slot's demand picks (record section 6).
+        assertEquals("/api/community/media/m/avatar-512", thumb.responsive.src)
+        assertEquals(512L, thumb.responsive.width)
+        assertEquals(listOf(128, 512), thumb.responsive.renditions!!.map { it.width })
+        assertEquals("/api/community/media/m/avatar-128", RenditionSelection.inlineRendition(thumb.responsive, 108.0).src)
+        assertEquals("/api/community/media/m/avatar-512", RenditionSelection.inlineRendition(thumb.responsive, 144.0).src)
+        assertNull((reads.authorNow(two) as PostAuthor.Known).avatar!!.responsive.renditions)
         assertEquals("/api/community/media/n", (reads.authorNow(two) as PostAuthor.Known).avatar!!.responsive.src)
     }
 

@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.Flow
 /**
  * The device favorites (r6 ruling 5, N10): newest first, at most 500, stored only on the device
  * under the reader identity and cleared with it (the Web guest store `artvenn.phase4.local.v1` of
- * local-library.ts, with its merge batches kept for A2b). The 用户 收藏 tab reads [targets]; the
+ * local-library.ts; its merge batch model is prepared for A2b). The 用户 收藏 tab reads [targets]; the
  * post row and the Detail actions toggle through [update] with
  * [com.artvenn.reading.DeviceFavoriteToggle]. Every read and write runs off the main thread.
  */

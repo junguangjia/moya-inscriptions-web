@@ -1,6 +1,7 @@
 package com.artvenn.app.actions
 
 import android.content.Intent
+import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -32,11 +33,19 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import com.artvenn.app.data.ContentActions
+import com.artvenn.app.data.ContentActionsHandle
+import com.artvenn.app.data.ContentNotice
+import com.artvenn.app.data.LocalWorkDetailSources
 import com.artvenn.app.data.FakeContentStates
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.MemoryFavoritesStore
 import com.artvenn.app.data.SHARE_WEB_ORIGIN
 import com.artvenn.app.detail.CALLIGRAPHY_DETAIL_TAG
+import com.artvenn.app.detail.DetailAnswer
+import com.artvenn.app.detail.FakeDetailSources
+import com.artvenn.app.detail.FakeWorkDetailSources
+import com.artvenn.app.detail.LocalDetailSources
+import com.artvenn.app.detail.WorkAnswer
 import com.artvenn.app.detail.DetailScreen
 import com.artvenn.app.detail.DetailUiState
 import com.artvenn.app.detail.HERO_DETAIL_TAG
@@ -51,6 +60,7 @@ import com.artvenn.app.discover.QUEUE_ONE
 import com.artvenn.app.discover.SYNTHETIC_RESUME_ONE
 import com.artvenn.app.discover.catalogItem
 import com.artvenn.app.discover.workItem
+import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellReducer
 import com.artvenn.app.shell.ShellScreen
 import com.artvenn.app.shell.ShellState
@@ -71,6 +81,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -118,7 +130,7 @@ class ContentActionsScreenTest {
     @Composable
     private fun Provided(actions: ContentActions, content: @Composable () -> Unit) {
         ArtVennTheme(ArtVennAppearance.LIGHT) {
-            CompositionLocalProvider(LocalContentActions provides lazyOf(actions)) { content() }
+            CompositionLocalProvider(LocalContentActions provides ContentActionsHandle { actions }) { content() }
         }
     }
 
@@ -371,5 +383,93 @@ class ContentActionsScreenTest {
         rule.waitForIdle()
         rule.onAllNodesWithTag(CONTENT_ACTIONS_TAG).assertCountEquals(0)
         assertNull(states.requests.firstOrNull())
+    }
+
+    // The feedback region (F2, P5) and the refused device history write (N12, work-detail.tsx).
+
+    /** The shell over [initial] with the content actions behind [handle] and the Detail reads given. */
+    private fun shellWithHandle(
+        handle: ContentActionsHandle,
+        initial: ShellState = ShellState(),
+        detail: FakeDetailSources? = null,
+        work: FakeWorkDetailSources? = null,
+    ) {
+        shell = initial
+        rule.setContent {
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                CompositionLocalProvider(
+                    LocalContentActions provides handle,
+                    LocalDetailSources provides detail?.let { lazyOf(it) },
+                    LocalWorkDetailSources provides work?.let { lazyOf(it) },
+                ) {
+                    ShellScreen(state = shell, onAction = { shell = ShellReducer.reduce(shell, it) })
+                }
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun theFeedbackRegionBuildsNoContentActionsUntilSomethingIsPosted() {
+        var built = 0
+        val handle = ContentActionsHandle { built++; actions() }
+        shellWithHandle(handle)
+        assertFalse("The shell's first frame builds no content actions", handle.isInitialized())
+        assertEquals(0, built)
+        rule.onAllNodesWithText("浏览记录无法保存在本机").assertCountEquals(0)
+
+        rule.runOnUiThread { handle.value.post(ContentNotice.HISTORY_FAILED) }
+        rule.waitForIdle()
+        rule.onNodeWithText("浏览记录无法保存在本机").assertExists()
+        assertEquals(1, built)
+    }
+
+    @Test
+    fun aCatalogDetailWhoseHistoryWriteIsRefusedShowsTheWebToast() {
+        val detail = FakeDetailSources().apply {
+            answers += DetailAnswer.Value(completeDetail())
+            refuseHistory = true
+        }
+        shellWithHandle(ContentActionsHandle { actions() }, ShellReducer.reduce(ShellState(), ShellAction.OpenDetail("catalog-complete")), detail = detail)
+        waitWithMainLooper { detail.recordAttempts.isNotEmpty() }
+        rule.waitForIdle()
+        rule.onNodeWithText("浏览记录无法保存在本机").assertExists()
+        assertTrue("Nothing kept", detail.recorded.isEmpty())
+        assertEquals(listOf("catalog-complete"), detail.recordAttempts)
+    }
+
+    @Test
+    fun aCatalogDetailWhoseHistoryWriteIsKeptShowsNoToast() {
+        val detail = FakeDetailSources().apply { answers += DetailAnswer.Value(completeDetail()) }
+        shellWithHandle(ContentActionsHandle { actions() }, ShellReducer.reduce(ShellState(), ShellAction.OpenDetail("catalog-complete")), detail = detail)
+        waitWithMainLooper { detail.recorded.isNotEmpty() }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("浏览记录无法保存在本机").assertCountEquals(0)
+    }
+
+    @Test
+    fun aWorkDetailWhoseHistoryWriteIsRefusedShowsTheWebToast() {
+        val work = FakeWorkDetailSources().apply {
+            answers += WorkAnswer.Value(detailWork())
+            refuseHistory = true
+        }
+        shellWithHandle(ContentActionsHandle { actions() }, ShellReducer.reduce(ShellState(), ShellAction.OpenWorkDetail(WORK_ID)), work = work)
+        waitWithMainLooper { work.recordAttempts.isNotEmpty() }
+        rule.waitForIdle()
+        rule.onNodeWithText("浏览记录无法保存在本机").assertExists()
+        assertTrue("Nothing kept", work.recorded.isEmpty())
+        assertEquals(listOf(WORK_ID), work.recordAttempts)
+    }
+
+    /** Waits for [condition], running the main Looper before each check (work posted to it is fed in). */
+    private fun waitWithMainLooper(condition: () -> Boolean) {
+        rule.waitUntil(WAIT_MS) {
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
+        }
+    }
+
+    private companion object {
+        const val WAIT_MS = 30_000L // generous under machine load; only bounds a hang
     }
 }

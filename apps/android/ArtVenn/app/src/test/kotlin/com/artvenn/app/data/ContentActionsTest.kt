@@ -134,6 +134,59 @@ class ContentActionsTest {
     }
 
     @Test
+    fun aTapOnAnotherTargetWhileAWriteIsPendingProceeds() = runTest {
+        // The Web's inFlight guard is per content: only the target being written waits.
+        val store = MemoryFavoritesStore().apply { gate = CompletableDeferred() }
+        val actions = actions(store)
+        assertTrue(actions.toggle(work('1')))
+        runCurrent()
+        assertFalse("The same target waits for its write", actions.toggle(work('1')))
+        assertTrue("Another target is taken", actions.toggle(work('2')))
+        assertTrue("A Catalog record too", actions.toggle(catalog))
+        runCurrent()
+        store.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(3, store.writes)
+        assertEquals(setOf(work('1'), work('2'), catalog), store.state.value.targets.toSet())
+        // Each target is taken again once its own write finished.
+        assertTrue(actions.toggle(work('1')))
+    }
+
+    @Test
+    fun anUndoWaitsOnlyForItsOwnTargetsWrite() = runTest {
+        val store = MemoryFavoritesStore(favorites(work('1')))
+        val actions = actions(store)
+        actions.toggle(work('1'))
+        runCurrent()
+        assertEquals(work('1'), actions.feedback.value.undo?.target)
+        store.gate = CompletableDeferred()
+        // A write of another target is running: the undo of work 1 still proceeds.
+        assertTrue(actions.toggle(work('2')))
+        assertTrue(actions.undo())
+        // Its own target is now in flight: neither a second undo nor a toggle of it is taken.
+        assertFalse(actions.undo())
+        assertFalse(actions.toggle(work('1')))
+        store.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(setOf(work('1'), work('2')), store.state.value.targets.toSet())
+    }
+
+    @Test
+    fun postShowsAnotherFeaturesToastInTheFeedbackRegionAndKeepsAnOpenUndo() = runTest {
+        val store = MemoryFavoritesStore(favorites(work('1')))
+        val actions = actions(store)
+        actions.toggle(work('1'))
+        runCurrent()
+        val offer = actions.feedback.value.undo
+        actions.post(ContentNotice.HISTORY_FAILED)
+        assertEquals(ContentFeedback(ContentNotice.HISTORY_FAILED, offer), actions.feedback.value)
+        // Nothing is written for a notice; it clears after the toast time.
+        assertEquals(1, store.writes)
+        advanceTimeBy(DeviceFavoriteToggle.NOTICE_MILLIS + 1)
+        assertNull(actions.feedback.value.notice)
+    }
+
+    @Test
     fun aRefusedWriteKeepsTheFavoritesAndSaysSo() = runTest {
         val store = MemoryFavoritesStore(favorites(work('1'))).apply { refuse = true }
         val actions = actions(store)

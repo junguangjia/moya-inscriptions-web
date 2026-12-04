@@ -9,6 +9,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import coil3.decode.Decoder
 import com.artvenn.app.data.CommunitySources
 import com.artvenn.app.data.ContentActions
+import com.artvenn.app.data.ContentActionsHandle
 import com.artvenn.app.data.DataStoreDiscoverProgressStore
 import com.artvenn.app.BuildConfig
 import com.artvenn.app.data.DetailSources
@@ -181,11 +182,12 @@ class AppGraph(
     val deviceFavoritesHandle: Lazy<DeviceFavoritesStore> = lazy { SnapshotDeviceFavoritesStore { snapshots } }
 
     /**
-     * Share and device favorites (N09, N10, N13), created when a post row, a Detail row or the
-     * feedback region first asks; it builds nothing else until used: the device favorites are read
+     * Share and device favorites (N09, N10, N13) and the feedback region's toasts, created when a
+     * post row, a Detail row or a refused history write first asks (the feedback region only
+     * watches [ContentActionsHandle.built], so launch builds nothing); it builds nothing else until used: the device favorites are read
      * when a 收藏 button first shows, the guest state only by a Detail's actions.
      */
-    val contentActionsHandle: Lazy<ContentActions> = lazy {
+    val contentActionsHandle: ContentActionsHandle = ContentActionsHandle {
         ContentActions(
             store = { deviceFavoritesHandle.value },
             readState = { target -> publicApi.reading(io) { it.contentState(target.type, target.id) } },

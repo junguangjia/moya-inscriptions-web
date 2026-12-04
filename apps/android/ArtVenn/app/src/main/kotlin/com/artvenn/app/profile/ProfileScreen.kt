@@ -85,6 +85,7 @@ import com.artvenn.reading.ProfileAvatars
 import com.artvenn.reading.ProfileMediaChoice
 import com.artvenn.reading.ProfilePageSizes
 import com.artvenn.reading.ProfileStage
+import com.artvenn.reading.SlotDemand
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -333,7 +334,7 @@ internal fun ProfileScreen(
 }
 
 /**
- * The photo layer: the cover image (its largest rendition, top-anchored, covering the cover) over
+ * The photo layer: the cover image (the smallest rendition covering the cover, top-anchored) over
  * paper-dark, its top melting into the status-bar tint, and the glass card where the identity
  * rests, arriving over the last 8 % of the way (the reduced-transparency card: the photo's shade at
  * 80 %, no blur). Colors sampled from the photo are not computed: the stylesheet defaults hold.
@@ -350,7 +351,10 @@ private fun CoverPhoto(media: ImageMedia, scroll: ProfileScroll, progress: () ->
             .background(shade)
             .semantics { contentDescription = label },
     ) {
-        val demand = with(density) { maxWidth.toPx().toDouble() }
+        // Record section 6: the smallest rendition covering the cropped, top-anchored photo.
+        val demand = with(density) {
+            SlotDemand.cover(maxWidth.toPx().toDouble(), maxHeight.toPx().toDouble(), media.responsive.width, media.responsive.height)
+        }
         ProfilePipelineImage(media, demand, ContentScale.Crop, Modifier.fillMaxSize(), alignment = Alignment.TopCenter)
         val barPx = with(density) { (BarHeight + ArtVennDesign.spacing.getValue(4)).toPx() }
         val cardInset = with(density) { (ArtVennDesign.spacing.getValue(5) - ProfileCover.CARD_PAD.dp).toPx() }

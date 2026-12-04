@@ -168,7 +168,7 @@ private fun PeopleHeader(title: String, onBack: () -> Unit) {
     }
 }
 
-/** A row: the 48 dp avatar (its smallest rendition, else the first character), the name with its plaque, `@handle`. */
+/** A row: the 48 dp avatar (the smallest rendition covering it, else the first character), the name with its plaque, `@handle`. */
 @Composable
 private fun PersonRow(person: AuthorPerson, onOpen: () -> Unit) {
     val colors = ArtVennDesign.colors

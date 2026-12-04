@@ -140,7 +140,7 @@ class ProfilePresentationTest {
     }
 
     @Test
-    fun offersTheHeaderAvatarFromItsRenditionsAndTheCoverFromTheLargest() {
+    fun offersTheHeaderAvatarAndTheCoverFromTheirRenditionsBySlot() {
         val renditions = listOf(
             CardRendition("/api/community/media/user-media-a/avatar-512", 512, 512, CatalogRenditionType.WEBP),
             CardRendition("/api/community/media/user-media-a/avatar-128", 128, 128, CatalogRenditionType.WEBP),
@@ -166,7 +166,17 @@ class ProfilePresentationTest {
                 CardRendition("/api/community/media/user-media-b/background-1600", 1600, 1200, CatalogRenditionType.WEBP),
             ),
         )
-        assertEquals("/api/community/media/user-media-b/background-1600", ProfileMediaChoice.cover(background).src)
+        val cover = ProfileMediaChoice.cover(background)
+        assertEquals("/api/community/media/user-media-b/background-1600", cover.src)
+        // The cover's box decides: a window-tall portrait cover (360 x 800 dp at xxhdpi) crops a
+        // 4:3 photo to 3200 px wide, beyond every rendition, so the widest; a short wide box
+        // (900 x 500 px) is covered by 960.
+        val tall = SlotDemand.cover(1080.0, 2400.0, cover.width, cover.height)
+        assertEquals(3200.0, tall)
+        assertEquals("/api/community/media/user-media-b/background-1600", RenditionSelection.inlineRendition(cover, tall).src)
+        val wide = SlotDemand.cover(900.0, 500.0, cover.width, cover.height)
+        assertEquals(900.0, wide)
+        assertEquals("/api/community/media/user-media-b/background-960", RenditionSelection.inlineRendition(cover, wide).src)
         assertEquals("/api/community/media/user-media-b", ProfileMediaChoice.cover(background.copy(renditions = emptyList())).src)
     }
 

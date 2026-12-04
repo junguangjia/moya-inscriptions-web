@@ -54,6 +54,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
 import com.artvenn.app.catalog.FooterButton
 import com.artvenn.app.data.DetailSources
+import com.artvenn.app.data.LocalContentActions
+import com.artvenn.app.data.historyRefused
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.viewer.ViewerContent
 import com.artvenn.app.viewer.ViewerImage
@@ -125,8 +127,9 @@ internal fun DetailLayer(layer: ShellLayer.Detail, viewerMediaId: String?, onAct
  */
 @Composable
 internal fun detailViewModel(catalogId: String, sources: Lazy<DetailSources>, owner: ViewModelStoreOwner?): DetailViewModel {
-    val factory = remember(sources, catalogId) {
-        viewModelFactory { initializer { DetailViewModel(catalogId, sources.value) } }
+    val notices = LocalContentActions.current
+    val factory = remember(sources, catalogId, notices) {
+        viewModelFactory { initializer { DetailViewModel(catalogId, sources.value, onHistoryRefused = notices.historyRefused()) } }
     }
     return if (owner == null) viewModel(factory = factory) else viewModel(viewModelStoreOwner = owner, factory = factory)
 }

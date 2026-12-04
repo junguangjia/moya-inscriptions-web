@@ -30,8 +30,11 @@ interface WorkDetailSources {
     /** Drop every kept copy of a work the reader may not read any more (401, 403, 404). */
     suspend fun forget(workId: String)
 
-    /** Record the work in the device history: it is shown from its own read and available (N12). */
-    suspend fun recordOpened(workId: String)
+    /**
+     * Record the work in the device history: it is shown from its own read and available (N12).
+     * False when the device refused the write (the history is unchanged).
+     */
+    suspend fun recordOpened(workId: String): Boolean
 
     /** The layout known now (null before the preferences were first read), then every change. */
     val currentFeedLayout: FeedLayout?
@@ -62,9 +65,8 @@ class PublicWorkDetailSources(
         snapshots().removeWork(workId)
     }
 
-    override suspend fun recordOpened(workId: String) {
+    override suspend fun recordOpened(workId: String): Boolean =
         history().record(ContentTarget(ContentTargetType.WORK, workId))
-    }
 
     override val currentFeedLayout: FeedLayout? get() = preferences().latest?.effectiveFeedLayout
 
