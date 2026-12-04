@@ -340,7 +340,7 @@ describe("GET /v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks", () => {
   const start = async (options: { readonly failKeys?: boolean } = {}) => {
     const server = createBackendServer(
       createBackendApplication({
-        nodeEnv: "test",
+        nodeEnv: "development",
         catalogQueryPort: port(),
         storageUrlResolver: resolver(options).value,
       }),

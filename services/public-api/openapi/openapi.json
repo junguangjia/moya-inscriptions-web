@@ -38255,7 +38255,7 @@
     },
     "/v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks": {
       "get": {
-        "description": "Answers only while the image's Catalog Detail entry carries a `zoom` frame: the frame, the block edge and overlap, and one URL per block in row-major order. A client derives each block's rectangle from its index; it never composes a URL. Any other image, or an image whose blocks cannot all be delivered now, answers 404. Accepts no query parameters.",
+        "description": "Answers only while the image's Catalog Detail entry carries a `zoom` frame: the frame, block edge and overlap, and one opaque URL per block in row-major order. A client derives each block's rectangle from its index and fetches the returned URL as-is. A configured Development Backend serves local block URLs through readDevelopmentCatalogRendition. Any other image, or an image whose blocks cannot all be delivered now, answers 404. Accepts no query parameters.",
         "operationId": "getCatalogMediaZoomBlocks",
         "parameters": [
           {
@@ -38298,6 +38298,26 @@
             },
             "description": "Invalid query; error code INVALID_QUERY."
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Closed beta requires a valid session; error code UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The account is not admitted to closed beta; error code ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -38329,6 +38349,12 @@
             "description": "Service is temporarily unavailable; error code SERVICE_UNAVAILABLE."
           }
         },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ],
         "summary": "Get the deep-zoom blocks of one Catalog image"
       }
     },
@@ -42303,7 +42329,7 @@
     },
     "/v1/community/content/{type}/{id}/timeline-entry": {
       "get": {
-        "description": "The visible Home timeline row a work is attached to, or the row that links a published Catalog record, by id and titles; entry is null when there is none. A target this viewer may not see answers 404. Private and no-store.",
+        "description": "The visible Home timeline row a work is attached to, or the row that links a published Catalog record, by id and titles. Entry is null when there is none. An unavailable target answers 404. Accepts no query. Private, no-store.",
         "operationId": "readContentTimelineEntry",
         "parameters": [
           {
@@ -42346,6 +42372,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -44109,7 +44145,7 @@
     },
     "/v1/community/editorial/articles": {
       "get": {
-        "description": "Published editorial content, Development only; absent in Production. Anonymous reads return only the exact currently published revision; drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Responses are private, no-store.",
+        "description": "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store.",
         "operationId": "listPublishedArticles",
         "parameters": [
           {
@@ -44161,6 +44197,26 @@
             },
             "description": "Invalid query"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -44170,6 +44226,16 @@
               }
             },
             "description": "No published revision"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -44182,12 +44248,17 @@
             "description": "Service unavailable"
           }
         },
-        "security": [{}]
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/v1/community/editorial/articles/{articleId}": {
       "get": {
-        "description": "Published editorial content, Development only; absent in Production. Anonymous reads return only the exact currently published revision; drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Responses are private, no-store.",
+        "description": "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store.",
         "operationId": "readPublishedArticle",
         "parameters": [
           {
@@ -44221,6 +44292,26 @@
             },
             "description": "Invalid query"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -44230,6 +44321,16 @@
               }
             },
             "description": "No published revision"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -44242,12 +44343,17 @@
             "description": "Service unavailable"
           }
         },
-        "security": [{}]
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/v1/community/editorial/collections": {
       "get": {
-        "description": "Published editorial content, Development only; absent in Production. Anonymous reads return only the exact currently published revision; drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Responses are private, no-store.",
+        "description": "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store.",
         "operationId": "listPublishedArticleCollections",
         "parameters": [
           {
@@ -44291,6 +44397,26 @@
             },
             "description": "Invalid query"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -44300,6 +44426,16 @@
               }
             },
             "description": "No published revision"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -44312,12 +44448,17 @@
             "description": "Service unavailable"
           }
         },
-        "security": [{}]
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/v1/community/editorial/collections/{collectionId}": {
       "get": {
-        "description": "Published editorial content, Development only; absent in Production. Anonymous reads return only the exact currently published revision; drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Responses are private, no-store.",
+        "description": "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store.",
         "operationId": "readPublishedArticleCollection",
         "parameters": [
           {
@@ -44351,6 +44492,26 @@
             },
             "description": "Invalid query"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -44360,6 +44521,16 @@
               }
             },
             "description": "No published revision"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal service error. ApiErrorCode INTERNAL_ERROR."
           },
           "503": {
             "content": {
@@ -44372,7 +44543,12 @@
             "description": "Service unavailable"
           }
         },
-        "security": [{}]
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/v1/community/favorites/merge": {
@@ -51302,7 +51478,7 @@
     },
     "/v1/community/timeline": {
       "get": {
-        "description": "Read-only reference rows of the Home timeline, the same for every viewer; a row links a Catalog record and its image only while that record is published. Private and no-store.",
+        "description": "Read-only reference rows of the Home timeline, the same for every admitted viewer. The whole timeline has at most 5,000 rows and accepts no query. A row links a Catalog record and its image only while that record is published. Private, no-store.",
         "operationId": "readTimeline",
         "parameters": [],
         "responses": {
@@ -51325,6 +51501,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -51377,7 +51563,7 @@
     },
     "/v1/community/timeline/{entryId}/posts": {
       "get": {
-        "description": "The posts attached to a visible Home timeline row that this viewer may see, newest attachment first: public works with active, unblocked authors, plus the viewer's own works outside the recycle bin. A hidden or unknown row answers 404. Private and no-store.",
+        "description": "The posts attached to a visible Home timeline row that this viewer may see, newest attachment first: public works with active, unblocked authors, plus the viewer's own works outside the recycle bin. A hidden or unknown row answers 404. Private, no-store.",
         "operationId": "readTimelineEntryPosts",
         "parameters": [
           {
@@ -51431,6 +51617,16 @@
             },
             "description": "A valid session is required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -51482,7 +51678,7 @@
     },
     "/v1/community/timeline/post-counts": {
       "get": {
-        "description": "How many posts each visible Home timeline row shows this viewer; rows with none are left out. A count always equals the total of that row's post list for the same viewer. Private and no-store.",
+        "description": "Counts of the posts each visible Home timeline row shows this viewer. Rows without visible posts are omitted. A count equals the post list total for that viewer. Accepts no query. Private, no-store.",
         "operationId": "readTimelinePostCounts",
         "parameters": [],
         "responses": {
@@ -51505,6 +51701,16 @@
               }
             },
             "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -51740,6 +51946,118 @@
             "session": []
           }
         ]
+      }
+    },
+    "/v1/development/catalog-renditions/{renditionId}": {
+      "get": {
+        "description": "Available in synthetic Development with a local publishing store. Fetch the exact returned URL with GET and no query. Delivers the whole committed rendition or zoom block only while its media is in the current published Catalog projection. Send the session only to the configured Backend origin, including when closed beta requires it. If the bytes become unavailable, use another image variant already listed in the parent response.",
+        "operationId": "readDevelopmentCatalogRendition",
+        "parameters": [
+          {
+            "description": "Opaque rendition identity from the returned URL.",
+            "in": "path",
+            "name": "renditionId",
+            "required": true,
+            "schema": {
+              "pattern": "^media-rendition-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Whole committed image. JPEG is used only for zoom blocks.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "private, no-store"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "const": "nosniff"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Closed beta requires a valid session; error code UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The account is not admitted to closed beta; error code ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unavailable rendition or zoom block, or a query was supplied; error code ITEM_NOT_FOUND."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal service error; error code INTERNAL_ERROR."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Closed beta session or admission store is temporarily unavailable; error code SERVICE_UNAVAILABLE."
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ],
+        "summary": "Read a published Development Catalog rendition or zoom block"
       }
     },
     "/v1/me": {

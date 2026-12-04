@@ -346,7 +346,8 @@ export const openApiDocument: JsonObject = {
         operationId: "getCatalogMediaZoomBlocks",
         summary: "Get the deep-zoom blocks of one Catalog image",
         description:
-          "Answers only while the image's Catalog Detail entry carries a `zoom` frame: the frame, the block edge and overlap, and one URL per block in row-major order. A client derives each block's rectangle from its index; it never composes a URL. Any other image, or an image whose blocks cannot all be delivered now, answers 404. Accepts no query parameters.",
+          "Answers only while the image's Catalog Detail entry carries a `zoom` frame: the frame, block edge and overlap, and one opaque URL per block in row-major order. A client derives each block's rectangle from its index and fetches the returned URL as-is. A configured Development Backend serves local block URLs through readDevelopmentCatalogRendition. Any other image, or an image whose blocks cannot all be delivered now, answers 404. Accepts no query parameters.",
+        security: [{}, { session: [] }],
         parameters: [catalogIdPathParameter, mediaIdPathParameter],
         responses: {
           "200": jsonResponse(
@@ -354,10 +355,71 @@ export const openApiDocument: JsonObject = {
             "CatalogZoomBlocks",
           ),
           "400": apiErrorResponse("Invalid query", "INVALID_QUERY"),
+          "401": apiErrorResponse(
+            "Closed beta requires a valid session",
+            "UNAUTHENTICATED",
+          ),
+          "403": apiErrorResponse(
+            "The account is not admitted to closed beta",
+            "ACCESS_RESTRICTED",
+          ),
           "404": apiErrorResponse("No deliverable blocks", "ITEM_NOT_FOUND"),
           "500": apiErrorResponse("Internal service error", "INTERNAL_ERROR"),
           "503": apiErrorResponse(
             "Service is temporarily unavailable",
+            "SERVICE_UNAVAILABLE",
+          ),
+        },
+      },
+    },
+    "/v1/development/catalog-renditions/{renditionId}": {
+      get: {
+        operationId: "readDevelopmentCatalogRendition",
+        summary: "Read a published Development Catalog rendition or zoom block",
+        description:
+          "Available in synthetic Development with a local publishing store. Fetch the exact returned URL with GET and no query. Delivers the whole committed rendition or zoom block only while its media is in the current published Catalog projection. Send the session only to the configured Backend origin, including when closed beta requires it. If the bytes become unavailable, use another image variant already listed in the parent response.",
+        security: [{}, { session: [] }],
+        parameters: [
+          {
+            name: "renditionId",
+            in: "path",
+            required: true,
+            description: "Opaque rendition identity from the returned URL.",
+            schema: {
+              type: "string",
+              pattern: "^media-rendition-[0-9a-f]{32}$",
+            },
+          },
+        ],
+        responses: {
+          "200": {
+            description:
+              "Whole committed image. JPEG is used only for zoom blocks.",
+            headers: {
+              "Content-Length": { schema: { type: "integer", minimum: 1 } },
+              "Cache-Control": { schema: { const: "private, no-store" } },
+              "X-Content-Type-Options": { schema: { const: "nosniff" } },
+            },
+            content: {
+              "image/webp": { schema: { type: "string", format: "binary" } },
+              "image/jpeg": { schema: { type: "string", format: "binary" } },
+            },
+          },
+          "401": apiErrorResponse(
+            "Closed beta requires a valid session",
+            "UNAUTHENTICATED",
+          ),
+          "403": apiErrorResponse(
+            "The account is not admitted to closed beta",
+            "ACCESS_RESTRICTED",
+          ),
+          "404": apiErrorResponse(
+            "Unavailable rendition or zoom block, or a query was supplied",
+            "ITEM_NOT_FOUND",
+          ),
+          "500": apiErrorResponse("Internal service error", "INTERNAL_ERROR"),
+          "503": apiErrorResponse(
+            "Closed beta session or admission store is temporarily unavailable",
             "SERVICE_UNAVAILABLE",
           ),
         },

@@ -430,11 +430,16 @@ follow-up for the increment-4 format validation.
   exactly that `GET` target (no query), streams the committed blob of a
   rendition the view lists only while the Catalog read connection confirms the
   current published media id and object identity. It uses the recorded type
-  (WebP in increment 1) and length, `private, no-store` and `nosniff`, and
-  answers `404` otherwise. The Web rewrites those URLs to a same-origin
-  Development relay, so LAN phones see the same candidates. `pnpm dev:migrate`
-  applies the post-Community public read phase after the community migrations,
-  as the setup role with `public_read_role=yoyi_dev_public`.
+  (WebP for renditions, JPEG for Catalog zoom blocks) and length with
+  `private, no-store` and `nosniff`. The published operation is
+  `readDevelopmentCatalogRendition`. It answers `404 ITEM_NOT_FOUND` for
+  unavailable media, and the product access gate can return `401` or `403` in
+  closed beta before any delivery lookup. The Web rewrites those URLs to a
+  same-origin Development relay for LAN phones. Android uses the returned URL
+  over `adb reverse` and sends Bearer only to the configured Backend origin.
+  `pnpm dev:migrate` applies the post-Community public read phase after the
+  community migrations, as the setup role with
+  `public_read_role=yoyi_dev_public`.
 
 ## Retention hold
 
@@ -770,11 +775,12 @@ the increment-4 wording, for this slice only).
   The blocks themselves are read once per image from
   `GET /v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks` (frame, edge 1024,
   overlap 2, one URL per row-major cell, all resolved or 404), behind the same
-  access gate; the Web reaches it through its same-origin proxy, parses it
-  strictly and, in Development, rewrites each URL to the same-origin relay. No
-  Detail, Article body or article tool output carries a block URL. Both reads
-  reach the published-blocks view through `LATERAL`, so a Detail reads only its
-  own images' rows.
+  access gate. The Web reaches it through its same-origin proxy and, in
+  Development, rewrites each URL to the relay. Android fetches the original
+  opaque block URLs from the manifest. A missing frame or unavailable block set
+  leaves the ordinary Viewer media available. Detail, Article body and article
+  tool responses carry no block URL. Both reads reach the published-blocks view
+  through `LATERAL`, so a Detail reads only its own images' rows.
 - **Breaker.** The read path is open only where blocks can be delivered (edge
   delivery, or the Development relay) and while the breaker is closed. The
   worker stores the image host's day-to-date requests and response traffic
