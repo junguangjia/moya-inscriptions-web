@@ -83,6 +83,8 @@ private const val STAGE_TAP_SUPPRESSION_MS = 500L
 
 /** The benchmark build's seeding hook (app/src/benchmarkRelease) and its success result. */
 private const val SEED_RECEIVER = "$APP_PACKAGE/.benchmark.SignedInSeedReceiver"
+private const val ACTIVATION_ACTIVITY = "$APP_PACKAGE/.benchmark.BenchmarkActivationActivity"
+private const val RECEIVER_NOT_DELIVERED = 0
 private const val SEED_SUCCESS = 1
 private const val SEED_FAILURE = 2
 private val BroadcastResultCode = Regex("""(?m)^Broadcast completed: result=(-?\d+)(?:[ ,]|$)""")
@@ -253,6 +255,30 @@ private fun MacrobenchmarkScope.seedReceiverResult(operation: String, action: St
         append("am broadcast --include-stopped-packages -n $SEED_RECEIVER")
         if (action != null) append(" -a $action")
     }
+    val firstResult = orderedBroadcastResult(command, operation)
+    if (firstResult != RECEIVER_NOT_DELIVERED) return firstResult
+
+    // Some devices suppress broadcasts to a stopped package even when explicitly included.
+    // Activate without opening MainActivity, which could otherwise revalidate a stored account.
+    val (output, _) = benchmarkShellResult("am start -W -n $ACTIVATION_ACTIVITY", "$operation activation")
+    check(output.lineSequence().any { it.trim() == "Status: ok" }) {
+        "$operation: benchmark package activation did not complete"
+    }
+    return orderedBroadcastResult(command, operation)
+}
+
+private fun MacrobenchmarkScope.orderedBroadcastResult(command: String, operation: String): Int {
+    val (output, errors) = benchmarkShellResult(command, operation)
+    val code = BroadcastResultCode.find(output)?.groupValues?.get(1)?.toIntOrNull()
+    checkNotNull(code) {
+        if (errors.isBlank()) "$operation: no ordered broadcast completion"
+        else "$operation: broadcast command reported a shell error"
+    }
+    check(code != SEED_FAILURE) { "$operation: benchmark receiver could not access its test account state (result $code)" }
+    return code
+}
+
+private fun MacrobenchmarkScope.benchmarkShellResult(command: String, operation: String): Pair<String, String> {
     val (output, errors) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         val flags = Configurator.getInstance().uiAutomationFlags
         val automation = InstrumentationRegistry.getInstrumentation().getUiAutomation(flags)
@@ -269,14 +295,8 @@ private fun MacrobenchmarkScope.seedReceiverResult(operation: String, action: St
     val permissionDenied = sequenceOf(output, errors).any {
         it.contains("Permission Denial", ignoreCase = true) || it.contains("Permission denied", ignoreCase = true)
     }
-    check(!permissionDenied) { "$operation: shell permission denied when calling the benchmark receiver" }
-    val code = BroadcastResultCode.find(output)?.groupValues?.get(1)?.toIntOrNull()
-    checkNotNull(code) {
-        if (errors.isBlank()) "$operation: no ordered broadcast completion"
-        else "$operation: broadcast command reported a shell error"
-    }
-    check(code != SEED_FAILURE) { "$operation: benchmark receiver could not access its test account state (result $code)" }
-    return code
+    check(!permissionDenied) { "$operation: shell permission denied during benchmark setup" }
+    return output to errors
 }
 
 /**
