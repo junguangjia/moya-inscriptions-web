@@ -4,6 +4,13 @@ The version catalog pins direct dependencies and Gradle plugins for this
 project. BOM-managed entries list their resolved versions. Gradle resolves
 transitive dependencies from Google Maven and Maven Central.
 
+A2b (r7) adds no new dependencies: the version catalog and every dependency
+declaration are unchanged from A2a (the only build-file change points the
+benchmark build's manifest at its own source set). The credential store seals with the platform's
+Android Keystore and `javax.crypto` (AES-GCM), the photo picker and image
+decoding are platform APIs, and the benchmark build's signed-in seeding hook uses
+the app's own classes.
+
 | Dependency | Version | License | Purpose | Official source |
 | --- | --- | --- | --- | --- |
 | Gradle Wrapper and JVM build tool | 9.9.3 | Apache-2.0 | Reproducible build and validation | [Gradle](https://docs.gradle.org/9.9.3/release-notes.html) |

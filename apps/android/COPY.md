@@ -104,6 +104,13 @@ background's) and the mouse hint (…鼠标可按住 Ctrl 滚动) are not used: 
 keyboard or mouse input; the touch hint 拖动照片调整位置，双指缩放。 is shown. The background save's step
 labels (处理图片 · 上传 · 保存 · 更新主页) are `aria-hidden` on the Web and are drawn as bars only.
 
+## A2b: closing slice (slice 10)
+
+Slice 10 adds no product string. The benchmark build's signed-in seeding hook
+(`app/src/benchmarkRelease`) stores a synthetic account named 基准读者 for the P1
+signed-in cold start; it is benchmark data, not product copy, and the release
+and debug variants do not contain it.
+
 ## Development QA harness labels (debug build only)
 
 The scenario switcher uses the Web harness's English labels

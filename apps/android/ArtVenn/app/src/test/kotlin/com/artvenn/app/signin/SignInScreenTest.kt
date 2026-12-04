@@ -1,5 +1,6 @@
 package com.artvenn.app.signin
 
+import com.artvenn.app.waitWithMainLooper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -175,7 +176,7 @@ class SignInScreenTest {
         rule.onNodeWithTag(SIGNIN_IDENTIFIER_TAG).performTextInput(SYNTHETIC_EMAIL)
         rule.onNodeWithTag(SIGNIN_PASSWORD_TAG).performTextInput(SYNTHETIC_SECRET)
         rule.onNodeWithTag(SIGNIN_PRIMARY_TAG).performScrollTo().performClick()
-        rule.waitUntil(TIMEOUT_MS) { shell.topLayer == ShellLayer.Settings() }
+        rule.waitWithMainLooper(TIMEOUT_MS) { shell.topLayer == ShellLayer.Settings() }
         assertEquals("password:email:$SYNTHETIC_EMAIL", sources.calls[1])
         assertEquals(1, sources.completed.size)
     }
@@ -196,7 +197,7 @@ class SignInScreenTest {
         onMain { rule.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(ShellLayer.SignIn(), shell.topLayer)
         gate.complete(Unit)
-        rule.waitUntil(TIMEOUT_MS) { shell.layers.isEmpty() }
+        rule.waitWithMainLooper(TIMEOUT_MS) { shell.layers.isEmpty() }
     }
 
     @Test
@@ -255,12 +256,12 @@ class SignInScreenTest {
             model.updateIdentifier(SYNTHETIC_EMAIL)
             model.submit()
         }
-        rule.waitUntil(TIMEOUT_MS) { model.state.value.step == com.artvenn.reading.account.SignInStep.CODE }
+        rule.waitWithMainLooper(TIMEOUT_MS) { model.state.value.step == com.artvenn.reading.account.SignInStep.CODE }
         onMain {
             model.updateCode("123456")
             model.submit()
         }
-        rule.waitUntil(TIMEOUT_MS) { model.state.value.step == com.artvenn.reading.account.SignInStep.PASSWORD }
+        rule.waitWithMainLooper(TIMEOUT_MS) { model.state.value.step == com.artvenn.reading.account.SignInStep.PASSWORD }
         rule.onNodeWithTag(SIGNIN_TITLE_TAG).assertTextEquals("设置密码")
         rule.onNodeWithText("6–20 个字符，包含大写字母和数字。").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag(SIGNIN_PASSWORD_TAG).assert(hasContentType(ContentType.NewPassword))
@@ -295,7 +296,7 @@ class SignInScreenTest {
         rule.waitForIdle()
         rule.onNodeWithTag(SIGNIN_TITLE_TAG).assertTextEquals("完善资料")
         rule.onNodeWithTag(SIGNIN_PRIMARY_TAG).performScrollTo().performClick()
-        rule.waitUntil(TIMEOUT_MS) { model.state.value.step == com.artvenn.reading.account.SignInStep.AVATAR }
+        rule.waitWithMainLooper(TIMEOUT_MS) { model.state.value.step == com.artvenn.reading.account.SignInStep.AVATAR }
         // The avatar step: the default preview with the new name's initial and 跳过 only (slice 9).
         rule.onNodeWithTag(SIGNIN_TITLE_TAG).assertTextEquals("设置头像")
         rule.onNodeWithContentDescription("默认头像").performScrollTo().assertIsDisplayed()
@@ -318,12 +319,12 @@ class SignInScreenTest {
             model.updateIdentifier(SYNTHETIC_EMAIL)
             model.submit()
         }
-        rule.waitUntil(TIMEOUT_MS) { model.state.value.step == com.artvenn.reading.account.SignInStep.CODE }
+        rule.waitWithMainLooper(TIMEOUT_MS) { model.state.value.step == com.artvenn.reading.account.SignInStep.CODE }
         onMain {
             model.updateCode("123456")
             model.submit()
         }
-        rule.waitUntil(TIMEOUT_MS) { model.state.value.step == com.artvenn.reading.account.SignInStep.PASSWORD }
+        rule.waitWithMainLooper(TIMEOUT_MS) { model.state.value.step == com.artvenn.reading.account.SignInStep.PASSWORD }
         onMain {
             model.updatePassword("abc")
             model.updatePasswordConfirm("abc")
@@ -366,7 +367,7 @@ class SignInScreenTest {
             model.updateIdentifier(SYNTHETIC_EMAIL)
             model.submit()
         }
-        rule.waitUntil(TIMEOUT_MS) { model.state.value.step == com.artvenn.reading.account.SignInStep.CODE }
+        rule.waitWithMainLooper(TIMEOUT_MS) { model.state.value.step == com.artvenn.reading.account.SignInStep.CODE }
         onMain {
             model.updateCode("123456")
             model.submit()

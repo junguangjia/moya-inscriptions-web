@@ -15,7 +15,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,16 +51,8 @@ class AvatarResumeTest {
 
     private fun uploads() = backend.calls(UPLOAD).size
 
-    /** Runs the main Looper before each check (the avatar save runs on the main thread). */
-    private fun waitWithMainLooper(condition: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + WAIT_MS
-        while (System.currentTimeMillis() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (condition()) return
-            Thread.sleep(POLL_MS)
-        }
-        fail("condition not met within $WAIT_MS ms")
-    }
+    /** Runs the main Looper before each check (the avatar save runs on the main thread; TestWaits.kt). */
+    private fun waitWithMainLooper(condition: () -> Boolean) = com.artvenn.app.waitWithMainLooper(WAIT_MS, POLL_MS, condition)
 
     @Test
     fun aGuestColdStartResumesThePendingIntentOnceTheAccountSignsIn() {

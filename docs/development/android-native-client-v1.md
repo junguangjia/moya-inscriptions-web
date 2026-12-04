@@ -1271,6 +1271,92 @@ As r5 Part 10. In particular:
    silently.
 4. The Android-only copy of ruling 28 is approved as listed.
 
+### A2b delivery notes
+
+Delivered in Development, against the native session contract (#468): sign-in by
+password or code, registration with its avatar step and password reset; up to
+three accounts with switching, adding, removing, signing out and signing out of
+all; the 需重新登录 state; the closed-beta notices with a session; the merge of
+device favorites; likes and server favorites in rows, cards and Detail, the
+long-press quick actions and the double-tap like; follow, block and unblock with
+the own 关注 and 粉丝 lists; the signed-in 用户 page; the signed-in Settings
+(列表隐私, 已屏蔽账户, 账号与安全 with factor bind, replace and
+unlink, 切换账号 and 编辑资料); avatar and background upload with crop; and the
+account-owned 发现 queue. Every A2 parity row is `native`. The release variant
+carries the same code and is not distributed before S1.
+
+Still absent in A2b, each restored by its increment and tracked by its parity
+row: account deletion, 举报 and 我的举报与申诉 with the appeal
+sign-in, 反馈与建议, 私信, comments and colophons (A3; the reporting, deletion,
+feedback and appeal rows stay `pending`); publishing and the drafts card on the
+own 作品 tab (A4); Article agent connections (A6); analytics (S3).
+
+Pending the Owner's device session (r7 criterion 7), with A1 and A2a:
+
+- `pair` rows (Web 390 px against Android screenshots): B01 to B07, B11, B16,
+  B17, B19, B21, B24, B25 and B27 to B33.
+- `device` rows: B03 to B05 (password, code and registration through Mailpit),
+  B10 and B12 (需重新登录 and the switch), B13 (the leaving account's caches),
+  B18 (the merge), B21 to B23 (likes, the quick actions and the double-tap
+  like), B31 and B32 (avatar and background upload).
+- The real Android Keystore path of the credential store: the JVM tests seal
+  through a software key at the same seam.
+- P1 on the signed-in cold start (`StartupBenchmark.coldStartSignedIn`, seeded
+  by a benchmark-build-only hook with a synthetic account the Backend refuses)
+  and P2 on the own 用户 grid (`FrameTimingBenchmarks.ownProfileGridScroll`,
+  which needs a test account with works signed in by hand); both compile and are
+  listed in `apps/android/PERFORMANCE.md`, which runs them in a fixed order of
+  three invocations (the own grid signed in, then the guest set with the guest
+  P1 start, then the signed-in P1 start); the guest start fails when an account
+  is current. The blur decision (M30) stays open until the same session.
+
+Android-only copy: the strings of ruling 28, as approved on 2026-12-03 (Part 7),
+and no others. `apps/android/COPY.md` lists them per slice with the Web strings
+used in new places (the native confirmation buttons 取消 / 确定, the
+signed-in 已取消收藏, the account limit and store messages of the sign-in layer,
+and the Web fallbacks shown when a command gets no answer).
+
+Decisions taken during the run (D22 unless named; one line each in the Decision
+log):
+
+- The base: `origin/main` reached A2b through A1 and then A2a, so each stacked
+  PR diff stays its own increment.
+- Contract: `x-author-account` is sent only where the contract declares it
+  (`readOwnBlocks`, the commands, the upload and the sign-out), which is how
+  ruling 8's "account-scoped reads" reads against #468 (D23 note).
+- Store: a factor change's new credential is committed with one retry, then
+  signed out (`STORE_UNAVAILABLE`); a grant for an account no longer current is
+  signed out (ruling 7).
+- Startup: every use of the account sessions waits for the first frame; the
+  merge starts after every confirmed identity check, including the re-check
+  after a 401.
+- Settings: the per-page focus restore on Back is left out (the scroll position
+  is restored); it goes to the A7 accessibility pass (D23).
+- Social state: A1 M17 (revalidating shown 发现 and 碑刻 cards when a panel
+  becomes active) stays, since ruling 15 limits only revision-driven
+  revalidation; 书帖 and Search cards hold content-state leases as the Web's
+  live catalog cards do.
+- Gestures: the 书法模式 stage's single tap opens the Viewer after the 300 ms
+  double-tap window (B23), a change from A1 and A2a; the benchmark journeys tap
+  once and wait for it. The heart burst has no drop shadow (no shadow token),
+  and the quick-action fan is drawn at the shell root rather than in a popup.
+- Profile media (D21): the own 用户 page shows the own cover with
+  the 编辑主页背景 pencil and the 更换头像 entry, as the Web's own profile
+  does. 编辑资料 is a Settings child page and the editors are shell layers; the
+  picked photo is never in saved state; the avatar intent is kept in app-private
+  files per account, across sign-out; connectivity callbacks use the normal
+  `ACCESS_NETWORK_STATE` permission; the crop pinch zooms around the frame
+  centre.
+- Closing slice: the signed-in P1 seed lives only in the benchmark build; the P4
+  cover test follows the Web's `coverSrc` (the largest rendition) where the
+  slice brief said the smallest covering one (D21); tests that wait on
+  conditions fed by background threads run the main Looper before each check
+  through one shared helper.
+
+The local Android full profile passed after every A2b slice. The A2b Draft is
+stacked on the A2a branch, so hosted CI runs only after it is retargeted to
+`main`.
+
 ## A0 execution rules
 
 Slice 5 and acceptance criterion 8 cover a tolerant Health and Catalog GET codec
@@ -1340,7 +1426,22 @@ for the benchmark variant follow the existing task authorization.
 | A2a: a work's cover source keeps absent and explicit null apart (`@KeepExplicitNull`).                                                                                                                                                         | The Web's work-card mapping treats them differently.                                                                                                            | Read null as absent.                                                                                                        |
 | A2a: after a refused read, a failed or unfamiliar access answer shows 暂时无法访问 with 重试; a changed answer reloads the product with a fresh ViewModel store, keeping the shell's place and disk caches.                                    | N16; the Web watcher keeps the page when the question fails.                                                                                                    | Keep the product on a failed question.                                                                                      |
 | A2a: the 发现 work post body reads the full text once when it first becomes visible.                                                                                                                                                           | N08 and the Web; it resolves the A1 excerpt-only question.                                                                                                      | Read on expand only.                                                                                                        |
-| A2b: the stacked branches take origin/main through A1, then A2a, then A2b, so each stacked PR diff stays its own increment (r7 Part 1 named a direct merge into A2b).                                                                          |
+| A2b: the stacked branches take origin/main through A1, then A2a, then A2b, so each stacked PR diff stays its own increment (r7 Part 1 named a direct merge into A2b).                                                                          | A direct merge into A2b would put every main change since A1 into the A2b diff.                                                                                 | Merge origin/main directly into the A2b branch.                                                                             |
+| A2b: `x-author-account` is sent only on the operations whose contract declares it (`readOwnBlocks`, the commands, the upload and the sign-out).                                                                                                | Ruling 8 against #468: the contract declares the assertion nowhere else (D23 note).                                                                             | Send it on further account-scoped reads once the contract declares them.                                                    |
+| A2b: a factor change's new credential is committed with one retry, then signed out (`STORE_UNAVAILABLE`); a grant for an account no longer current is signed out.                                                                              | Ruling 7 and criterion 4: no credential is held outside the encrypted store.                                                                                    | Drop the retry and report the store failure at once.                                                                        |
+| A2b: the Keystore cipher is tested through a software key at the same seam; the real AndroidKeyStore path is a device row.                                                                                                                     | Robolectric has no AndroidKeyStore provider.                                                                                                                    | An instrumented test on the device.                                                                                         |
+| A2b: every use of the account sessions waits for the first frame; the merge starts after every confirmed identity check, including the re-check after a 401.                                                                                   | Criterion 5 and ruling 11.                                                                                                                                      | Start the merge from the explicit check only.                                                                               |
+| A2b: the Settings per-page focus restore on Back is left out; the scroll position is restored.                                                                                                                                                 | Compose cannot focus a row without scrolling it into view (D23); the A7 accessibility pass takes it.                                                            | Restore focus with the row scrolled into view.                                                                              |
+| A2b: A1 M17 revalidation on panel reactivation stays; 书帖 and Search cards hold content-state leases.                                                                                                                                         | Ruling 15 limits only revision-driven revalidation; the Web's live catalog cards wrap Search too.                                                               | Revalidate on revisions only; drop the leases outside 发现 and 碑刻.                                                        |
+| A2b: the 书法模式 stage's single tap opens the Viewer after the 300 ms double-tap window; the benchmark journeys tap once and wait for it.                                                                                                     | B23 and the Web's `feed-post-stage.tsx`; a second tap would like the post.                                                                                      | Open at once when no session is in the composition (as now for guests).                                                     |
+| A2b: the heart burst has no drop shadow, and the quick-action fan is drawn by a host at the shell root, not a popup.                                                                                                                           | No shadow token and no literal colors; one overlay above the bars.                                                                                              | Add a shadow token; move the fan into a popup.                                                                              |
+| A2b: the own 用户 page shows the own cover with the 编辑主页背景 pencil and the 更换头像 entry.                                                                                                                                                | D21: the Web's own profile shows them (B19 named only the icon, the pencil and the tabs).                                                                       | Show the B19 elements only.                                                                                                 |
+| A2b: 编辑资料 is a Settings child page and the avatar and background editors are shell layers; the picked photo is never in saved state.                                                                                                       | Back, restoration and criterion 4.                                                                                                                              | Make the editors Settings pages.                                                                                            |
+| A2b: the avatar intent lives in app-private files per account, kept across sign-out; connectivity resumes it through `ACCESS_NETWORK_STATE`.                                                                                                   | Ruling 23: a durable per-account intent, outside the credential store; a normal permission (no prompt).                                                         | Clear the intent at sign-out; resume only on foreground.                                                                    |
+| A2b: the crop pinch zooms around the frame centre.                                                                                                                                                                                             | The Web zooms with a slider around the centre; the native editor has no slider (ruling 21).                                                                     | Zoom around the pinch focus.                                                                                                |
+| A2b: the signed-in P1 is seeded by a benchmark-build-only receiver (shell-only `DUMP` permission; its manifest set in `finalizeDsl`, as the Baseline Profile plugin maps it to `src/release`) with a synthetic account the Backend refuses.    | No real credential may reach a device file or the repository; the release and debug variants stay without the hook.                                             | Seed by signing in by hand before each run.                                                                                 |
+| A2b: the P4 cover test expects the largest rendition (the Web's `coverSrc`), not the smallest covering one.                                                                                                                                    | D21: the Web and ruling 22 win over the slice brief.                                                                                                            | Change `ProfileMediaChoice.cover` to choose by demand.                                                                      |
+| A2b: tests that wait on conditions fed by background threads run the main Looper before each check (`TestWaits.kt`).                                                                                                                           | On Robolectric nothing else runs the main Looper; such waits could hang under load.                                                                             | Return to `waitUntil` with explicit idling.                                                                                 |
 
 At A0, Web calls for sending and verifying sign-in challenges, registration,
 sign-out, and completing and unlinking authentication factors lack published

@@ -1,5 +1,6 @@
 package com.artvenn.app.signin
 
+import com.artvenn.app.waitWithMainLooper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,7 +75,7 @@ class SignInFocusTest {
     }
 
     private fun waitForStep(model: SignInViewModel, step: SignInStep) {
-        rule.waitUntil(TIMEOUT_MS) { model.state.value.step == step }
+        rule.waitWithMainLooper(TIMEOUT_MS) { model.state.value.step == step }
         rule.waitForIdle()
     }
 
@@ -119,7 +120,7 @@ class SignInFocusTest {
         assertTrue(sources.calls.none { it.startsWith("password") })
         rule.onNodeWithTag(SIGNIN_PASSWORD_TAG).performTextInput(SYNTHETIC_SECRET)
         rule.onNodeWithTag(SIGNIN_PASSWORD_TAG).performImeAction()
-        rule.waitUntil(TIMEOUT_MS) { sources.calls.any { it.startsWith("password") } }
+        rule.waitWithMainLooper(TIMEOUT_MS) { sources.calls.any { it.startsWith("password") } }
         assertEquals("password:email:$SYNTHETIC_EMAIL", sources.calls.first { it.startsWith("password") })
     }
 
@@ -167,7 +168,7 @@ class SignInFocusTest {
         rule.onNodeWithTag(SIGNIN_AGREE_TAG).performScrollTo().performClick()
         rule.onNodeWithTag(SIGNIN_STUDIO_NAME_TAG).performScrollTo().performTextInput("听雨")
         rule.onNodeWithTag(SIGNIN_STUDIO_NAME_TAG).performImeAction()
-        rule.waitUntil(TIMEOUT_MS) { "register" in sources.calls }
+        rule.waitWithMainLooper(TIMEOUT_MS) { "register" in sources.calls }
         waitForStep(model, SignInStep.AVATAR)
     }
 
@@ -189,7 +190,7 @@ class SignInFocusTest {
         assertTrue(sources.calls.none { it == "register" })
         rule.onNodeWithTag(SIGNIN_STUDIO_SUFFIX_TAG).performTextInput("山房")
         rule.onNodeWithTag(SIGNIN_STUDIO_SUFFIX_TAG).performImeAction()
-        rule.waitUntil(TIMEOUT_MS) { "register" in sources.calls }
+        rule.waitWithMainLooper(TIMEOUT_MS) { "register" in sources.calls }
         assertEquals("山房", sources.lastRegistration?.second?.studioNameSuffix)
     }
 

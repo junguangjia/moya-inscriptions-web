@@ -26,14 +26,44 @@ only.
 
 | Gate | Budget | Measurement |
 | --- | --- | --- |
-| P1 Cold start | Median `timeToFullDisplayMs` at most 1200 ms over 10 cold starts with cached content | `StartupBenchmark.coldStartWithCachedDiscover` (`StartupTimingMetric`). The app reports fully drawn in the frame that first shows the cached 发现 cards. Before the first measured start, the journey launches the app once against the Development runtime to fill the cache, then kills the process. |
-| P2 Scrolling and paging | 99th percentile of `frameOverrunMs` at most 0 ms; on a device without overrun, 99th percentile of `frameDurationCpuMs` within the display's frame budget | `FrameTimingBenchmarks` (`FrameTimingMetric`), five iterations each: `discoverCalligraphyModeScroll` (发现 in 书法模式), `discoverNormalModeScroll` (发现 in 正常模式), `inscriptionsScroll` (碑刻), `calligraphyAllScroll` (书帖 全部), `viewerPaging` (feed Viewer over a 书法模式 post with several images), and from A2a `profileGridScroll` (an author profile grid opened from a 发现 post header). |
+| P1 Cold start | Median `timeToFullDisplayMs` at most 1200 ms over 10 cold starts with cached content | `StartupBenchmark.coldStartWithCachedDiscover` (`StartupTimingMetric`). The app reports fully drawn in the frame that first shows the cached 发现 cards. Before the first measured start, the journey launches the app once against the Development runtime to fill the cache, then kills the process. It is the guest start: no account is current, and it fails before its warm-up launch when one is. From A2b (r7 criterion 5) also `StartupBenchmark.coldStartSignedIn`: the same start with a stored synthetic signed-in account and its copy of the guest's cached cards (see below). Record each number with the account state it was measured in: guest for `coldStartWithCachedDiscover`, seeded synthetic account for `coldStartSignedIn`. |
+| P2 Scrolling and paging | 99th percentile of `frameOverrunMs` at most 0 ms; on a device without overrun, 99th percentile of `frameDurationCpuMs` within the display's frame budget | `FrameTimingBenchmarks` (`FrameTimingMetric`), five iterations each: `discoverCalligraphyModeScroll` (发现 in 书法模式), `discoverNormalModeScroll` (发现 in 正常模式), `inscriptionsScroll` (碑刻), `calligraphyAllScroll` (书帖 全部), `viewerPaging` (feed Viewer over a 书法模式 post with several images), from A2a `profileGridScroll` (an author profile grid opened from a 发现 post header), and from A2b `ownProfileGridScroll` (the signed-in 用户 page's own 作品 grid). |
 | P3 Opening Detail | Median at most 150 ms from the tap to the Detail layer's first frame | `DetailOpenBenchmark.detailOpen` (`TraceSectionMetric` on the asynchronous `DetailOpen` section, `Mode.First`), 10 taps on the first 碑刻 card. The section begins in `ShellViewModel.dispatch` and ends in the Detail layer's first drawn frame (`detail/DetailOpenTrace.kt`). |
-| P4 Image requests | One rendition request per visible slot on first view, none on a warm revisit, `full` only from Viewer zoom | JVM tests on the request-counting hook: `ImageRequestCountTest` (all three cases), `ImageViewerTest.opensFittedWithoutFullAndAZoomThatNeedsItRequestsFullExactlyOnce`, `ImageViewerTest.peersLoadOnlyTheirFitCandidate`, `ImageSourcesTest.neverRequestsAZoomLevelInline`. |
-| P5 Startup isolation | Process start creates only what the first frame needs | JVM tests (Robolectric, `StartupTestApplication` with a request observer and a fake network): `StartupIsolationTest` checks two launches (a fresh reader, then the interest card settled). It also checks first use of Search, Settings with its interest options, Detail and the Viewer. `QaStartupIsolationTest` (debug unit tests) checks that no QA source is created. |
+| P4 Image requests | One rendition request per visible slot on first view, none on a warm revisit, `full` only from Viewer zoom | JVM tests on the request-counting hook: `ImageRequestCountTest` (all three cases), `ImageViewerTest.opensFittedWithoutFullAndAZoomThatNeedsItRequestsFullExactlyOnce`, `ImageViewerTest.peersLoadOnlyTheirFitCandidate`, `ImageSourcesTest.neverRequestsAZoomLevelInline`. From A2b `ProfileImageRequestTest`: the post header avatar requests the smallest rendition, the profile header avatar the smallest rendition that covers its slot, the cover the largest rendition (the Web's `coverSrc`), and only the background editor's header replica requests the original. |
+| P5 Startup isolation | Process start creates only what the first frame needs | JVM tests (Robolectric, `StartupTestApplication` with a request observer and a fake network): `StartupIsolationTest` checks two launches (a fresh reader, then the interest card settled). It also checks first use of Search, Settings with its interest options, Detail and the Viewer. `QaStartupIsolationTest` (debug unit tests) checks that no QA source is created. From A2b `StartupIsolationTest` also checks two signed-in launches: a stored account the Backend accepts, and one it refuses (the P1 signed-in case). Before the first frame the app reads only the stored account and its public profile: no request, no cipher use and no Keystore key; the identity check runs after it, and a refused account leaves silently. |
 
 P6 (memory while preparing a Standard batch) moves to A4, where its feature
 lands.
+
+`coldStartSignedIn` seeds its account through a hook that only the benchmark
+build contains (`app/src/benchmarkRelease`: a broadcast receiver that only the
+shell can reach, through `am broadcast`). Before each measured start it stores a
+synthetic current account, sealed by the product's own credential store and
+Keystore key, and gives it the cached 发现 cards of the warm-up launch. The
+Backend refuses the synthetic credential after the first frame, so the app is a
+guest again and the next iteration seeds again. Accounts already held on the
+device are kept, but none of them is current after the run: sign in again or
+switch back in 设置 › 切换账号 before journeys that need an account.
+
+`coldStartWithCachedDiscover` is the guest P1 number. Before its warm-up launch
+it asks the same benchmark-only receiver whether an account is current (a read
+of the store's public part; it stores nothing) and fails when one is, so a
+device left signed in never produces a signed-in number under the guest name.
+
+`ownProfileGridScroll` needs a real Development account with works, signed in
+by hand on the benchmark build (a test account the Owner registers through
+Mailpit, r7 criterion 7). It fails and says so when no account is signed in or
+the account has no works.
+
+These three journeys depend on the account state, so the measured run is three
+separate invocations in a fixed order (step 3 of the device session), never one
+invocation of the whole suite: the runner does not fix the order of classes or
+methods within one invocation.
+
+From A2b a single tap on a 书法模式 stage image opens the Viewer only after the
+300 ms double-tap window (B23). `openGalleryViewer` taps once, on a settled feed,
+and waits for the window on top of the screen wait; it never taps twice, which
+would like the post.
 
 `profileGridScroll` needs a 发现 work post whose author has public works. `viewerPaging` needs a 书法模式 发现 post with two or more images within twelve
 scrolls of the top. It fails and says so when the Development data has none.
@@ -88,14 +118,43 @@ dependencies on first use.
    them. Commit them only from the acceptance-device run. No profile is
    committed before that run.
 
-3. Measure P1 to P3 with the profile in place:
+3. Measure P1 to P3 with the profile in place, in three invocations in this
+   order. The order matters (see above); do not replace them with one
+   invocation of the whole suite.
 
-   ```sh
-   ./gradlew --no-configuration-cache --no-scan --no-daemon \
-       :macrobenchmark:connectedBenchmarkReleaseAndroidTest
-   ```
+   a. Sign in by hand on the benchmark build with a Development account that
+      has works, then run only `ownProfileGridScroll`:
 
-   To run one class or method, add
+      ```sh
+      ./gradlew --no-configuration-cache --no-scan --no-daemon \
+          :macrobenchmark:connectedBenchmarkReleaseAndroidTest \
+          -Pandroid.testInstrumentationRunnerArguments.class=com.artvenn.macrobenchmark.FrameTimingBenchmarks#ownProfileGridScroll
+      ```
+
+   b. Sign out on the benchmark build (退出登录) until the reader is a guest.
+      Then run every other journey except `coldStartSignedIn`: the guest P1
+      start `coldStartWithCachedDiscover`, the other P2 journeys and P3. The
+      guest start fails if an account is still current.
+
+      ```sh
+      ./gradlew --no-configuration-cache --no-scan --no-daemon \
+          :macrobenchmark:connectedBenchmarkReleaseAndroidTest \
+          -Pandroid.testInstrumentationRunnerArguments.notClass=com.artvenn.macrobenchmark.FrameTimingBenchmarks#ownProfileGridScroll,com.artvenn.macrobenchmark.StartupBenchmark#coldStartSignedIn
+      ```
+
+   c. Last, the signed-in P1 start. It seeds its own synthetic account and
+      leaves no account current:
+
+      ```sh
+      ./gradlew --no-configuration-cache --no-scan --no-daemon \
+          :macrobenchmark:connectedBenchmarkReleaseAndroidTest \
+          -Pandroid.testInstrumentationRunnerArguments.class=com.artvenn.macrobenchmark.StartupBenchmark#coldStartSignedIn
+      ```
+
+      Copy each invocation's results before the next one: every run of the
+      task writes to the same output directory and can replace what is there.
+
+   For a development run of one class or method, add
    `-Pandroid.testInstrumentationRunnerArguments.class=com.artvenn.macrobenchmark.StartupBenchmark`
    (or `...FrameTimingBenchmarks#viewerPaging`). Measured runs require the
    Baseline Profile (`BaselineProfileMode.Require`). A development run without

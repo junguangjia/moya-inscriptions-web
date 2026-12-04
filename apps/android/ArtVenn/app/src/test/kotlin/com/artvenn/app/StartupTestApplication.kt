@@ -26,7 +26,7 @@ import kotlinx.coroutines.runBlocking
  */
 class StartupTestApplication : ArtVennApplication() {
     val records = CopyOnWriteArrayList<RequestRecord>()
-    val network = FakeNetwork(json = ::answer)
+    val network = FakeNetwork(json = ::answerPath, onRequest = ::recordRequestTime)
 
     /** The `getProductAccess` answer (N16); public mode unless a test changes it. */
     @Volatile
@@ -46,7 +46,17 @@ class StartupTestApplication : ArtVennApplication() {
      */
     val cipherUses = CopyOnWriteArrayList<Boolean>()
 
-    /** Each answered request path, with whether the first frame had been drawn by then. */
+    /**
+     * Each request for the credential key (the Keystore key in the app), with whether the first
+     * frame had been drawn by then: a cipher built before the first frame is harmless, a key fetched
+     * before it is not (criterion 5).
+     */
+    val keyUses = CopyOnWriteArrayList<Boolean>()
+
+    /**
+     * Each request path the network saw, refused and failing ones included, with whether the first
+     * frame had been drawn by then.
+     */
     val requestTimes = CopyOnWriteArrayList<Pair<String, Boolean>>()
 
     override fun createGraph(): AppGraph = AppGraph(
@@ -54,7 +64,14 @@ class StartupTestApplication : ArtVennApplication() {
         NetworkConfig(backendOrigin = BACKEND, allowCleartext = false, observer = records::add, interceptors = listOf(network)),
         webOrigin = "",
         imageDecoders = listOf(BitmapFactoryDecoder.Factory()),
-        credentialCipher = { RecordingCipher(KeystoreCredentialCipher { aesMaterial }) },
+        credentialCipher = {
+            RecordingCipher(
+                KeystoreCredentialCipher {
+                    keyUses += built?.contentShown == true
+                    aesMaterial
+                },
+            )
+        },
     ).also { built = it }
 
     private inner class RecordingCipher(private val cipher: CredentialCipher) : CredentialCipher {
@@ -81,11 +98,17 @@ class StartupTestApplication : ArtVennApplication() {
             }
         }
         cipherUses.clear()
+        keyUses.clear()
     }
 
-    private fun answer(path: String): String? = answerPath(path).also { requestTimes += path to (built?.contentShown == true) }
+    /** Extra JSON answers by path, consulted first (the credential-safety test's sign-in). */
+    val answers = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    private fun answerPath(path: String): String? = when (path) {
+    private fun recordRequestTime(path: String) {
+        requestTimes += path to (built?.contentShown == true)
+    }
+
+    private fun answerPath(path: String): String? = answers[path] ?: when (path) {
         // An empty first page: the first screen shows no card, so it needs no image.
         "/v1/community/discover/queue" ->
             """{"items":[],"ordinals":[],"hasMore":false,"queue":"$QUEUE","rankingVersion":"d1:open","token":"synthetic_next"}"""

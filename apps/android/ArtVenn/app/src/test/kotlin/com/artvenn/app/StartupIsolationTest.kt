@@ -1,6 +1,5 @@
 package com.artvenn.app
 
-import android.os.Looper
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.isRoot
@@ -44,7 +43,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -157,12 +155,57 @@ class StartupIsolationTest {
             assertTrue("No request before the first frame", app.requestTimes.all { it.second })
             assertTrue("A cipher use opened the credential", app.cipherUses.isNotEmpty())
             assertTrue("No Keystore work before the first frame", app.cipherUses.all { it })
+            assertTrue("The key was asked for", app.keyUses.isNotEmpty())
+            assertTrue("No Keystore key before the first frame", app.keyUses.all { it })
             assertEquals(1, operations().count { it == PublicApiOperation.GET_CURRENT_USER })
             // The check confirmed the account; nothing else at launch.
             waitWithMainLooper { graph.sessionTransportHandle.value.identity.value.canWrite }
             assertFalse(PublicApiOperation.GET_PRODUCT_ACCESS in operations())
             assertFalse("No device favorites: no merge", PublicApiOperation.MERGE_GUEST_FAVORITES in operations())
             assertCreatedOnlyForTheFirstFrameSignedIn(scenario)
+        }
+    }
+
+    /**
+     * The P1 signed-in benchmark's case (a stored account the Backend refuses): the first frame shows
+     * the stored account with no Keystore work and no request; the check runs only after it, and the
+     * refused account leaves silently (ruling 3): the app is a guest with no layer and no notice.
+     */
+    @Test
+    fun `a refused stored account is checked only after the first frame and leaves silently`() {
+        app.storeSignedIn(
+            AccountProfile(StartupTestApplication.READER_ID, "reader", "读者甲"),
+            SessionCredential(SYNTHETIC_STARTUP_VALUE, "2026-12-10T00:00:00.000Z"),
+        )
+        app.network.refusing["/v1/me"] = 401
+        app.network.refusing["/v1/community/auth/sign-out"] = 401
+        // The refusal is held until the first frame's account is asserted, so the check cannot
+        // race the assertion.
+        val refusal = java.util.concurrent.CountDownLatch(1)
+        app.network.holding["/v1/me"] = refusal
+        launchToFirstFrame().use { scenario ->
+            // Criterion 5: the first frame shows the stored account, read without the cipher or the network.
+            assertEquals(StartupTestApplication.READER_ID, graph.readerIdentity)
+            waitWithMainLooper { PublicApiOperation.GET_CURRENT_USER in operations() }
+            refusal.countDown()
+            waitWithMainLooper { graph.sessionTransportHandle.value.identity.value.accountId == null }
+            rule.waitForIdle()
+            // The refused GET /v1/me is recorded like every other request (FakeNetwork's onRequest),
+            // and it, like every request, came after the first-frame marker.
+            assertTrue("The refused identity check was recorded", app.requestTimes.any { it.first == "/v1/me" })
+            assertTrue("The 发现 queue was read", app.requestTimes.any { it.first == "/v1/community/discover/queue" })
+            assertTrue("No request before the first frame", app.requestTimes.all { it.second })
+            assertTrue("No Keystore key before the first frame", app.keyUses.isNotEmpty() && app.keyUses.all { it })
+            assertTrue("No cipher use before the first frame", app.cipherUses.all { it })
+            assertEquals(1, operations().count { it == PublicApiOperation.GET_CURRENT_USER })
+            waitWithMainLooper { graph.readerIdentity == com.artvenn.reading.ReaderIdentity.GUEST }
+            // Silently: no sign-in layer, no layer at all, no product access read.
+            assertFalse("No sign-in layer", graph.signInSourcesHandle.isInitialized())
+            assertFalse(PublicApiOperation.GET_PRODUCT_ACCESS in operations())
+            scenario.read { activity ->
+                assertTrue(ViewModelProvider(activity)[ShellViewModel::class.java].state.value.layers.isEmpty())
+            }
+            assertTrue(rule.showsDiscoverList())
         }
     }
 
@@ -274,19 +317,8 @@ class StartupIsolationTest {
         }
     }
 
-    /**
-     * Waits until [condition] holds, running the main looper before each check. `waitUntil` alone
-     * only advances the Compose clock: on Robolectric the test thread is the main thread and nothing
-     * else runs its looper, so work posted to it from another thread (a read refused on the IO
-     * thread reaching the product access gate on `Dispatchers.Main`, a Detail answer applied to its
-     * ViewModel) would wait forever whenever it arrives after the last `waitForIdle`.
-     */
-    private fun waitWithMainLooper(condition: () -> Boolean) {
-        rule.waitUntil(WAIT_MS) {
-            shadowOf(Looper.getMainLooper()).idle()
-            condition()
-        }
-    }
+    /** The shared main-Looper wait (TestWaits.kt) with this class's bound. */
+    private fun waitWithMainLooper(condition: () -> Boolean) = rule.waitWithMainLooper(WAIT_MS, condition)
 
     private fun dispatch(scenario: ActivityScenario<MainActivity>, action: ShellAction) {
         scenario.onActivity { ViewModelProvider(it)[ShellViewModel::class.java].dispatch(action) }

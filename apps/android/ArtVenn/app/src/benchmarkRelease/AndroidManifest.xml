@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Benchmark build only (A2b P1, apps/android/PERFORMANCE.md): the seeding hook of the signed-in
+     cold start journey. Only a sender holding android.permission.DUMP (the shell, through
+     `am broadcast`) can reach it. The release and debug variants contain no such receiver. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name=".benchmark.SignedInSeedReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

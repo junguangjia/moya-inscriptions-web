@@ -1,5 +1,6 @@
 package com.artvenn.app.viewer
 
+import com.artvenn.app.waitWithMainLooper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -129,7 +130,7 @@ class ImageViewerTest {
     private fun zoomed(): Boolean = current().fetchSemanticsNode().config[ViewerZoomedKey]
 
     private fun waitForImages(count: Int) {
-        rule.waitUntil(WAIT_MS) { imageRecords.size >= count }
+        rule.waitWithMainLooper(WAIT_MS) { imageRecords.size >= count }
         rule.waitUntil(WAIT_MS) { current().fetchSemanticsNode().config.getOrNull(ViewerDisplayedKey) == true }
         rule.waitForIdle()
     }
@@ -161,7 +162,7 @@ class ImageViewerTest {
         graph()
         viewer(ViewerContent(listOf(image("a")), rightToLeft = false))
         waitForImages(1)
-        rule.waitUntil(WAIT_MS) { network.seen.isNotEmpty() }
+        rule.waitWithMainLooper(WAIT_MS) { network.seen.isNotEmpty() }
         assertEquals("the fit candidate only", 1, imageRecords.size)
         assertEquals(0, fullRequests)
         assertTrue(network.seen.none { it.path.contains("3200x1800") })
@@ -169,7 +170,7 @@ class ImageViewerTest {
         assertEquals(false, zoomed())
 
         pinchOut()
-        rule.waitUntil(WAIT_MS) { fullRequests >= 1 }
+        rule.waitWithMainLooper(WAIT_MS) { fullRequests >= 1 }
         rule.waitUntil(WAIT_MS) { shownWidth() == FULL_WIDTH }
         assertEquals(true, zoomed())
         // A further rest at the ceiling asks for nothing more.

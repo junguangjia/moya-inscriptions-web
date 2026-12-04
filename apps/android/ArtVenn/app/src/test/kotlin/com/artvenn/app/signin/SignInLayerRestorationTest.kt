@@ -1,5 +1,6 @@
 package com.artvenn.app.signin
 
+import com.artvenn.app.waitWithMainLooper
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
@@ -163,7 +164,7 @@ class SignInLayerRestorationTest {
         val restored = Robolectric.buildActivity(ComponentActivity::class.java).setup(last)
         try {
             val activity = restored.get()
-            rule.waitUntil(TIMEOUT_MS) { shellOf(activity).state.value.topLayer == ShellLayer.SignIn() }
+            rule.waitWithMainLooper(TIMEOUT_MS) { shellOf(activity).state.value.topLayer == ShellLayer.SignIn() }
             rule.waitForIdle()
             val fresh = signInModel(activity)
             assertNotSame(before, fresh)

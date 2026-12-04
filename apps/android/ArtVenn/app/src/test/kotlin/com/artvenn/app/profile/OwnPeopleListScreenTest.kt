@@ -1,5 +1,6 @@
 package com.artvenn.app.profile
 
+import com.artvenn.app.waitWithMainLooper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -100,7 +101,7 @@ class OwnPeopleListScreenTest {
                 OwnPeopleListScreen(kind, list, allowed = allowed, onBack = { backs++ }, onOpenProfile = {})
             }
         }
-        rule.waitUntil(WAIT_MS) { list.state.value.page > 0 }
+        rule.waitWithMainLooper(WAIT_MS) { list.state.value.page > 0 }
         rule.waitForIdle()
     }
 
@@ -136,7 +137,7 @@ class OwnPeopleListScreenTest {
         // Nothing is sent before 确定.
         assertEquals(0, commands.size)
         rule.onNodeWithText("确定").performClick()
-        rule.waitUntil(WAIT_MS) { !list.state.value.processing && list.state.value.outcomes.size == 2 }
+        rule.waitWithMainLooper(WAIT_MS) { !list.state.value.processing && list.state.value.outcomes.size == 2 }
         rule.waitForIdle()
         assertEquals(listOf(PeopleListKind.FOLLOWING to people[0].id, PeopleListKind.FOLLOWING to people[2].id), commands.toList())
         rule.onNodeWithText("已完成 1 位，未完成 1 位").assertExists()
@@ -156,7 +157,7 @@ class OwnPeopleListScreenTest {
         rule.waitForIdle()
         rule.onNodeWithText("拉黑这 1 位用户？双方的关注关系将移除。").assertExists()
         rule.onNodeWithText("确定").performClick()
-        rule.waitUntil(WAIT_MS) { list.state.value.outcomes.isNotEmpty() && !list.state.value.processing }
+        rule.waitWithMainLooper(WAIT_MS) { list.state.value.outcomes.isNotEmpty() && !list.state.value.processing }
         rule.waitForIdle()
         assertEquals(listOf(PeopleListKind.FOLLOWERS to people[1].id), commands.toList())
         assertEquals(listOf(people[1].id), blocked.toList())
@@ -168,21 +169,21 @@ class OwnPeopleListScreenTest {
         val list = list(PeopleListKind.FOLLOWING)
         show(ProfilePeople.FOLLOWING, list)
         rule.onNodeWithText("全选").performClick()
-        rule.waitUntil(WAIT_MS) { list.state.value.selected.size == 3 }
+        rule.waitWithMainLooper(WAIT_MS) { list.state.value.selected.size == 3 }
         rule.waitForIdle()
         val held = CompletableDeferred<Unit>()
         gate = held
         rule.onNodeWithText("取关所选（3）").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("确定").performClick()
-        rule.waitUntil(WAIT_MS) { commands.size == 1 }
+        rule.waitWithMainLooper(WAIT_MS) { commands.size == 1 }
         rule.waitForIdle()
         rule.onNodeWithText("正在逐一处理，请稍候…").assertExists()
         rule.onNodeWithContentDescription("返回").assertIsNotEnabled()
         // The account changes while the first command is in flight.
         epoch++
         held.complete(Unit)
-        rule.waitUntil(WAIT_MS) { !list.state.value.processing }
+        rule.waitWithMainLooper(WAIT_MS) { !list.state.value.processing }
         rule.waitForIdle()
         assertEquals(1, commands.size)
         rule.onNodeWithText("账户状态已变化，未继续处理剩余用户。请确认账户后重新读取名单。").assertExists()
