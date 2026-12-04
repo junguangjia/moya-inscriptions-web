@@ -45,7 +45,24 @@ The appeal link 账号受限？提出申诉 of the sign-in footer is absent unti
 | 当前账户已变化，请返回后再退出。 | `access_sign_out_mismatch`: the closed-beta `restricted` notice, after an asserted 退出登录 that names another account | Android-only, approved in r7 ruling 28 (replaces the Web's 当前账户已在其他页面切换，请刷新页面后再退出。). The Web notice sends no assertion; natively every sign-out is asserted (ruling 7), so a mismatch can occur here. |
 | 登录 | `access_sign_in`: the closed-beta `sign_in_required` notice | `product-access-actions.tsx`. A2a showed the notice without it (A2a ruling 10); it now opens the sign-in layer over the notice (ruling 5). |
 | 重试合并 | `merge_retry`: the feedback bar, only on 部分本机收藏尚未导入，可重试 and 本机收藏仍保留，可重试合并 | `author-context.tsx`, which shows it on any notice containing 重试 (ruling 11 narrows it). |
-| 切换账号 | `settings_accounts`: the Settings child title where 添加账号 and 重新登录 return (ruling 4) | `profile-settings.tsx` page title; the page itself arrives with slice 6. |
+| 切换账号 | `settings_accounts`: the Settings child title where 添加账号 and 重新登录 return (ruling 4) | `profile-settings.tsx` page title; the page arrived with slice 6. |
+
+## A2b: Android-only and new-place strings (Settings, slice 6)
+
+| String | Location | Source and reason |
+| ------ | -------- | ----------------- |
+| 取消 / 确定 | `dialog_cancel`, `dialog_confirm`: the dialogs 更改尚未保存，放弃这些更改？ (closing Settings from the root) and 更改尚未保存，放弃这些更改并退出登录？ (账号与安全 › 退出登录) | Android-only, approved in r7 ruling 28: the buttons of the Web's `window.confirm` (ruling 18). |
+| 最多同时登录 3 个账户（含当前账户）。账户只保存在这台设备上，其他设备不受影响。 | `accounts_help`: 切换账号, below 添加账号 | Android-only, approved in r7 ruling 28 (replaces the Web's …账户只保存在这台设备的浏览器中…). |
+| {work}。切换后会回到首页：未保存的更改会丢失，上传会暂停，回到这个账户后可继续。 | `accounts_switch_work`: 切换账号's 还有未完成的内容 panel before 切换 | Android-only, approved in r7 ruling 28 (replaces …切换会重新载入页面…或从本机恢复。). |
+| {work}。添加账号会先离开这个页面：未保存的更改会丢失，上传会暂停，回到这个账户后可继续。 | `accounts_add_work`: the panel before 添加账号 and 重新登录 | Android-only, approved in r7 ruling 28 (drops …或从本机恢复。). |
+| 账户信息已变化，请重新验证。 | `security_reason_stale_version`: 账号与安全's factor flow after `AUTH_STALE_VERSION` | Android-only, approved in r7 ruling 28 (replaces 账户信息已变化，请刷新后再试。). |
+| 当前账户已变化，请返回后再退出。 | `access_sign_out_mismatch`, now also 账号与安全 › 退出登录 after an assertion mismatch | Android-only, approved in r7 ruling 28 (replaces 当前账户已在其他页面切换，请刷新页面后再退出。). |
+| 退出未能确认，请重试。 | `access_sign_out_failed` (账号与安全 › 退出登录) and `accounts_sign_out_unconfirmed` (退出所有账号 when the credential store cannot be read, so nothing was signed out) | `account-security.tsx` and `account-switcher.tsx`. Natively 退出所有账号 has no unusable relay answer; the store failure takes the Web's 退出未能确认 copy. |
+| 已退出当前账号；另有 {n} 个账号未能确认退出：「{name}」…。请到 设置 → 切换账号 再次退出。 | `session_partial_notice`: the feedback bar once after the reset of a partial 退出所有账号 | `account-switcher.tsx` (`departSignedOut`), which the Web carries in sessionStorage to the next page load; natively it rides the session reset. |
+| 保存失败，请重试。 / 屏蔽列表暂时无法读取。 / 解除失败，请重试。 | `privacy_save_failed`, `blocks_read_failed`, `blocks_unblock_failed`: when a 列表隐私 save, a 已屏蔽账户 read or 解除屏蔽 gets no answer | `profile-settings.tsx` fallbacks. The Web shows the browser's raw fetch error there (for example `Failed to fetch`); natively a connection failure shows the Web's fallback instead. |
+
+The Web's cross-tab line 当前账户已变化，刷新页面后显示最新状态。 on 切换账号 is dropped (ruling 14).
+Ruling 20's rows (我的举报与申诉, 反馈与建议, 注销账号) and 编辑信息 (until the profile editor of slice 9) are absent.
 
 ## Development QA harness labels (debug build only)
 

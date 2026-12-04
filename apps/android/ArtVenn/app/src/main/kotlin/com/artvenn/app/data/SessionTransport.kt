@@ -6,6 +6,7 @@ import com.artvenn.network.PublicApiFailure
 import com.artvenn.network.PublicApiUnreachable
 import com.artvenn.reading.account.AccountProfile
 import com.artvenn.reading.account.AccountSessions
+import com.artvenn.reading.account.AccountsListing
 import com.artvenn.reading.account.AccountsView
 import com.artvenn.reading.account.AddAdmission
 import com.artvenn.reading.account.AddRefusal
@@ -16,6 +17,8 @@ import com.artvenn.reading.account.IdentityState
 import com.artvenn.reading.account.IdentityTicket
 import com.artvenn.reading.account.IdentityTransition
 import com.artvenn.reading.account.PublicSessionState
+import com.artvenn.reading.account.RemoveResult
+import com.artvenn.reading.account.ReplaceResult
 import com.artvenn.reading.account.SessionCredential
 import com.artvenn.reading.account.SessionGateway
 import com.artvenn.reading.account.SessionGrant
@@ -235,6 +238,71 @@ class SessionTransport(
     }
 
     /**
+     * A call of 账号与安全 (ruling 25): the confirmed account's credential as Bearer, with that
+     * account's id for the operations that assert it. Without a confirmed account nothing is sent
+     * ([SessionRequired]). A 401 starts an identity check (ruling 3 applies when the Backend
+     * refuses the account); the failure reaches the caller unchanged, with its reason, so the page
+     * shows its own copy. Nothing is ever repeated.
+     */
+    suspend fun <T> authorized(block: suspend (PublicApiClient, WireCredential, String) -> T): T = withContext(io) {
+        load()
+        val state = identityState.value
+        val accountId = state.confirmedAccountId
+            ?: throw SessionRequired(if (state.accountId == null) SessionRefusal.SIGN_IN_REQUIRED else SessionRefusal.ACCOUNT_UNCONFIRMED)
+        val current = currentCredential()?.takeIf { it.first == accountId }
+            ?: throw SessionRequired(SessionRefusal.ACCOUNT_UNCONFIRMED)
+        try {
+            api.read { block(it, current.second, accountId) }
+        } catch (failure: PublicApiFailure) {
+            if (failure.status == 401) checkIdentity()
+            throw failure
+        }
+    }
+
+    /**
+     * 切换账号's read (ruling 2): every held credential is checked. A refused current account has
+     * already become a pending sign-out in the store (ruling 3); the app becomes a guest silently.
+     */
+    suspend fun listAccounts(): AccountsListing = withContext(io) {
+        load()
+        val listing = try {
+            store().listAccounts()
+        } catch (_: CredentialStoreException) {
+            AccountsListing.Unavailable(currentRefused = false)
+        }
+        val refused = when (listing) {
+            is AccountsListing.Listed -> listing.currentRefused
+            is AccountsListing.Unavailable -> listing.currentRefused
+        }
+        if (refused) identityState.value.accountId?.let(::becameGuest)
+        listing
+    }
+
+    /** B14: the asserted sign-out of another held account (ruling 7); the current account is unchanged. */
+    suspend fun remove(accountId: String): RemoveResult = withContext(io) {
+        load()
+        try {
+            store().remove(accountId)
+        } catch (_: CredentialStoreException) {
+            RemoveResult.FAILED
+        }
+    }
+
+    /**
+     * Ruling 25: a factor change's new session replaces the stored credential through the writer;
+     * that replacement is the change's success point. The account stays current, so nothing is
+     * announced.
+     */
+    suspend fun replaceCredential(grant: SessionGrant): ReplaceResult = withContext(io) {
+        load()
+        try {
+            store().replaceCredential(grant)
+        } catch (_: CredentialStoreException) {
+            ReplaceResult.STORE_UNAVAILABLE
+        }
+    }
+
+    /**
      * The identity check of the current account (B10), single-flight: a call while one runs
      * shares it. Answers its transition, or null for a guest. A refused account's credential moves
      * to a pending sign-out (ruling 3) and [SessionChange.Refused] is announced.
@@ -403,6 +471,11 @@ class SessionTransport(
         } catch (_: CredentialStoreException) {
             // The next identity check applies ruling 3 again.
         }
+        becameGuest(accountId)
+    }
+
+    /** Ruling 3 in memory: the refused current account leaves; the app is a guest, silently. */
+    private fun becameGuest(accountId: String) {
         synchronized(checkLock) {
             if (identityState.value.accountId == accountId) {
                 identityState.value = IdentityChecks.current(identityState.value, null, null)

@@ -146,8 +146,9 @@ class SettingsScreenTest {
 
     // The root.
 
+    /** Without a session (no account sources) the root shows the device rows only; the B28 rows are in AccountSettingsScreenTest. */
     @Test
-    fun theRootShowsTheGuestRowsInWebOrderWithoutAccountRows() {
+    fun withoutASessionTheRootShowsTheDeviceRowsInWebOrder() {
         shellWith(FakeSettingsSources())
         rule.onNodeWithText("设置").assertIsDisplayed()
         val order = listOf("偏好", "外观", "推荐", "个性化推荐", "兴趣方向", "帮助与规则", "服务条款与社区规则", "举报与申诉说明")
@@ -456,6 +457,23 @@ class SettingsScreenTest {
         assertNull("the first page shows at once", settingsPageEntrance(SettingsPageDirection.NONE, reducedMotion = false))
         assertNull(settingsPageEntrance(SettingsPageDirection.FORWARD, reducedMotion = true))
         assertNull(settingsPageEntrance(SettingsPageDirection.BACK, reducedMotion = true))
+    }
+
+    @Test
+    fun theDirectionFollowsTheNavigationDepthNotTheChild() {
+        // Forward: the root to a child, a child to the factor flow, and a sibling page.
+        assertEquals(SettingsPageDirection.FORWARD, settingsPageDirection(null, SettingsChild.SECURITY))
+        assertEquals(SettingsPageDirection.FORWARD, settingsPageDirection(SettingsChild.SECURITY, SettingsChild.FACTOR))
+        assertEquals(SettingsPageDirection.FORWARD, settingsPageDirection(null, SettingsChild.FACTOR))
+        assertEquals(SettingsPageDirection.FORWARD, settingsPageDirection(SettingsChild.PRIVACY, SettingsChild.ACCOUNTS))
+        // Back to the parent: the factor flow to 账号与安全 (返回, 取消, completion, 返回并重新验证).
+        assertEquals(SettingsPageDirection.BACK, settingsPageDirection(SettingsChild.FACTOR, SettingsChild.SECURITY))
+        assertEquals((-20).dp, settingsPageEntrance(settingsPageDirection(SettingsChild.FACTOR, SettingsChild.SECURITY), reducedMotion = false)!!.offset)
+        // Back to the root: from a child, from the factor flow (the account-scoped reset).
+        assertEquals(SettingsPageDirection.BACK, settingsPageDirection(SettingsChild.DISPLAY, null))
+        assertEquals(SettingsPageDirection.BACK, settingsPageDirection(SettingsChild.FACTOR, null))
+        assertEquals(SettingsPageDirection.NONE, settingsPageDirection(SettingsChild.SECURITY, SettingsChild.SECURITY))
+        assertEquals(listOf(0, 1, 1, 1, 1, 1, 2), listOf<SettingsChild?>(null, *SettingsChild.entries.filter { it != SettingsChild.FACTOR }.toTypedArray(), SettingsChild.FACTOR).map(::settingsPageDepth))
     }
 
     private companion object {

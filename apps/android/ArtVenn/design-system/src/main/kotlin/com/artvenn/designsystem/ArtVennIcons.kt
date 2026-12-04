@@ -75,6 +75,38 @@ public object ArtVennSettingsIcons {
     public val Monitor: ImageVector by lazy { vector("monitor", GeneratedArtVennIcons.monitor) }
     public val Sun: ImageVector by lazy { vector("sun", GeneratedArtVennIcons.sun) }
     public val Moon: ImageVector by lazy { vector("moon", GeneratedArtVennIcons.moon) }
+
+    // The account rows (A2b), from the hand-written SettingsAccountIconParts.
+
+    /** 列表隐私 (`pageIcons.privacy` = lock-keyhole). */
+    public val LockKeyhole: ImageVector by lazy { vector("lock-keyhole", SettingsAccountIconParts.lockKeyhole) }
+
+    /** 已屏蔽账户 (`pageIcons.blocks` = ban). */
+    public val Ban: ImageVector by lazy { vector("ban", SettingsAccountIconParts.ban) }
+
+    /** 账号与安全 and the guest 登录后管理账户设置 row. */
+    public val ShieldCheck: ImageVector by lazy { vector("shield-check", SettingsAccountIconParts.shieldCheck) }
+
+    /** 切换账号 and the 粉丝列表 privacy row. */
+    public val UsersRound: ImageVector by lazy { vector("users-round", SettingsAccountIconParts.usersRound) }
+
+    /** 添加账号 and the 关注列表 privacy row. */
+    public val UserRoundPlus: ImageVector by lazy { vector("user-round-plus", SettingsAccountIconParts.userRoundPlus) }
+
+    /** The 邮箱 factor row. */
+    public val Mail: ImageVector by lazy { vector("mail", SettingsAccountIconParts.mail) }
+
+    /** The 手机号 factor row. */
+    public val Smartphone: ImageVector by lazy { vector("smartphone", SettingsAccountIconParts.smartphone) }
+
+    /** 退出登录 and 退出所有账号. */
+    public val LogOut: ImageVector by lazy { vector("log-out", SettingsAccountIconParts.logOut) }
+
+    /** The 收藏列表 privacy row. */
+    public val Bookmark: ImageVector by lazy { vector("bookmark", SettingsAccountIconParts.bookmark) }
+
+    /** The 喜欢列表 privacy row. */
+    public val Heart: ImageVector by lazy { vector("heart", SettingsAccountIconParts.heart) }
 }
 
 // The mask paint; Icon(tint = ...) replaces it with the token color.

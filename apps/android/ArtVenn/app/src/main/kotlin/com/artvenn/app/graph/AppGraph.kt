@@ -7,7 +7,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import coil3.decode.Decoder
+import com.artvenn.app.data.AccountSettingsSources
 import com.artvenn.app.data.CommunitySources
+import com.artvenn.app.data.PublicAccountSettingsSources
 import com.artvenn.app.data.CredentialFiles
 import com.artvenn.app.data.FileCredentialPersistence
 import com.artvenn.app.data.KeystoreCredentialCipher
@@ -367,6 +369,14 @@ class AppGraph(
     /** The preferences, interest options and policy links of Settings, created when Settings first opens. */
     val settingsSourcesHandle: Lazy<SettingsSources> = lazy {
         PublicSettingsSources(publicApi, { preferenceStore }, webOrigin, io)
+    }
+
+    /**
+     * The account part of Settings (A2b B28): created when Settings first opens; the session
+     * transport it reaches exists from the cold start's session read.
+     */
+    val accountSettingsSourcesHandle: Lazy<AccountSettingsSources> = lazy {
+        PublicAccountSettingsSources(publicApi, { sessionTransportHandle.value }, revisions, io)
     }
 
     // A2b sessions (rulings 1 to 3, B09, B10). Nothing here runs before it is first used: the

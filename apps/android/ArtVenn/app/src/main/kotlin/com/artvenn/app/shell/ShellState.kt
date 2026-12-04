@@ -28,13 +28,19 @@ enum class DiscussionTab {
 }
 
 /**
- * A child view of the Settings layer (M07): 外观, and 切换账号 (A2b B11, where 添加账号 and 重新登录
- * return, ruling 4). 推荐 expands inline on the root, as on the Web.
+ * A page of the Settings layer below the root (M07, A2b B28): 外观, 列表隐私, 已屏蔽账户, 账号与安全
+ * and 切换账号 sit one level down (where 添加账号 and 重新登录 return, ruling 4); a factor flow
+ * (绑定, 换绑 or 解除) sits under 账号与安全, as the Web's depth 2 (profile-settings.tsx). 推荐
+ * expands inline on the root, as on the Web. [parent] is the page Back returns to (null: the root).
  */
 @Serializable
-enum class SettingsChild {
+enum class SettingsChild(val parent: SettingsChild? = null) {
     @SerialName("display") DISPLAY,
     @SerialName("accounts") ACCOUNTS,
+    @SerialName("privacy") PRIVACY,
+    @SerialName("blocks") BLOCKS,
+    @SerialName("security") SECURITY,
+    @SerialName("factor") FACTOR(SECURITY),
 }
 
 /** The people lists of a profile (N04): 关注 and 粉丝. */

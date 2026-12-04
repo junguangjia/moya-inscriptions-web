@@ -3,6 +3,7 @@ package com.artvenn.app.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,10 +23,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -56,14 +59,19 @@ import com.artvenn.reading.ThemePreference
 // text-tertiary. The editor (fieldsets margin 4 px 0, the legend as a group heading) sits in the
 // card after 兴趣方向, flush with its edges as on the Web.
 private val RowMinHeight = 60.dp
-private val RowIcon = 20.dp
+private val RowIconSize = 20.dp
 private val Chevron = 16.dp
 private val Rule = 1.dp
+private const val DISABLED_ROW_ALPHA = 0.5f
 
 /**
- * The root for a reader without an account (M07): 偏好 with 外观 and its summary; 推荐 with the
- * 个性化推荐 switch and 兴趣方向 with its inline editor; 帮助与规则 with the two policy rows when a
- * Web origin is configured (D26). Rows that need an account are absent in A1.
+ * The root (M07, A2b B28): 偏好 with 外观 and its summary; 推荐 with the 个性化推荐 switch and
+ * 兴趣方向 with its inline editor; with the account part ([account], absent where no session
+ * exists) 隐私 (列表隐私, 已屏蔽账户) and 账户 (账号与安全, 切换账号), for a guest too, followed by
+ * the guest block unless the owner's profile is shown; 帮助与规则 with the two policy rows when a
+ * Web origin is configured (D26). Ruling 20's rows (我的举报与申诉, 反馈与建议) are absent, and
+ * 编辑信息 arrives with the profile editor (slice 9). Every row but 外观 is disabled while the
+ * account is pending, and every row while Settings is blocked.
  */
 @Composable
 internal fun SettingsRoot(
@@ -71,8 +79,12 @@ internal fun SettingsRoot(
     intents: SettingsIntents,
     onOpenChild: (SettingsChild) -> Unit,
     openUrl: (String) -> Unit,
+    account: AccountSettingsState? = null,
+    onSignIn: () -> Unit = {},
+    onRetryAccount: () -> Unit = {},
 ) {
     val preferences = state.preferences
+    val blocked = account?.blocked == true
     SettingsGroup(stringResource(R.string.settings_group_preferences)) {
         RowsCard {
             val summary = stringResource(
@@ -80,10 +92,15 @@ internal fun SettingsRoot(
                 stringResource(preferences.theme.label),
                 stringResource(preferences.effectiveFeedLayout.label),
             )
-            SettingsRow(divided = false, onClick = { onOpenChild(SettingsChild.DISPLAY) }, modifier = Modifier.testTag(SETTINGS_DISPLAY_TAG)) {
-                Icon(ArtVennSettingsIcons.Palette, contentDescription = null, tint = ArtVennDesign.colors.getValue("text-secondary"), modifier = Modifier.size(RowIcon))
+            SettingsRow(
+                divided = false,
+                onClick = { onOpenChild(SettingsChild.DISPLAY) },
+                modifier = Modifier.testTag(SETTINGS_DISPLAY_TAG),
+                enabled = !blocked,
+            ) {
+                RowIcon(ArtVennSettingsIcons.Palette)
                 RowText(stringResource(R.string.settings_display), summary)
-                Icon(ArtVennSettingsIcons.ChevronRight, contentDescription = null, tint = ArtVennDesign.colors.getValue("text-tertiary"), modifier = Modifier.size(Chevron))
+                RowChevron()
             }
         }
     }
@@ -94,6 +111,7 @@ internal fun SettingsRoot(
             state.editor?.let { InterestEditor(it, intents) }
         }
     }
+    if (account != null) AccountRows(account, onOpenChild, onSignIn, onRetryAccount)
     val links = state.policyLinks ?: return
     SettingsGroup(stringResource(R.string.settings_group_help)) {
         RowsCard {
@@ -141,7 +159,7 @@ internal fun SettingsGroup(title: String, heading: Boolean = true, content: @Com
 }
 
 @Composable
-private fun RowsCard(content: @Composable ColumnScope.() -> Unit) {
+internal fun RowsCard(content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(ArtVennDesign.radii.getValue("lg"))
     Column(
         modifier = Modifier
@@ -153,22 +171,30 @@ private fun RowsCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 /** The rule above a row that follows another row (`.row + .row`). */
-private fun Modifier.rowRule(divided: Boolean, rule: Color): Modifier =
+internal fun Modifier.rowRule(divided: Boolean, rule: Color): Modifier =
     if (!divided) {
         this
     } else {
         drawBehind { drawLine(rule, Offset(0f, Rule.toPx() / 2f), Offset(size.width, Rule.toPx() / 2f), Rule.toPx()) }
     }
 
-/** A `.row` button. */
+/** A `.row` button; a disabled row shows at half opacity (`.row:disabled`). */
 @Composable
-private fun SettingsRow(divided: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+internal fun SettingsRow(
+    divided: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .rowRule(divided, ArtVennDesign.colors.getValue("border-subtle"))
             .heightIn(min = RowMinHeight)
-            .clickable(role = Role.Button, onClick = onClick)
+            .settingsNoSwipe()
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else DISABLED_ROW_ALPHA)
             .padding(ArtVennDesign.spacing.getValue(4)),
         horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(4)),
         verticalAlignment = Alignment.CenterVertically,
@@ -177,13 +203,25 @@ private fun SettingsRow(divided: Boolean, onClick: () -> Unit, modifier: Modifie
 }
 
 @Composable
-private fun RowLabel(text: String, modifier: Modifier = Modifier) {
+internal fun RowLabel(text: String, modifier: Modifier = Modifier) {
     Text(text = text, color = ArtVennDesign.colors.getValue("text-primary"), style = ArtVennDesign.type("body"), modifier = modifier)
+}
+
+/** `.rowIcon`: the row's 20 dp icon in text-secondary (decorative: the label names the row). */
+@Composable
+internal fun RowIcon(icon: ImageVector) {
+    Icon(icon, contentDescription = null, tint = ArtVennDesign.colors.getValue("text-secondary"), modifier = Modifier.size(RowIconSize))
+}
+
+/** The row's 16 dp chevron in text-tertiary. */
+@Composable
+internal fun RowChevron() {
+    Icon(ArtVennSettingsIcons.ChevronRight, contentDescription = null, tint = ArtVennDesign.colors.getValue("text-tertiary"), modifier = Modifier.size(Chevron))
 }
 
 /** `.rowText`: the label and its `small` summary (14 px, line-height 1.6, text-secondary), gap 4 px. */
 @Composable
-private fun RowScope.RowText(label: String, summary: String?) {
+internal fun RowScope.RowText(label: String, summary: String?) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2))) {
         RowLabel(label)
         if (summary != null) {
@@ -204,6 +242,7 @@ private fun PersonalizationRow(enabled: Boolean, onChange: (Boolean) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = RowMinHeight)
+            .settingsNoSwipe()
             .toggleable(value = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(ArtVennDesign.spacing.getValue(4)),
         horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(4)),
@@ -252,7 +291,7 @@ private fun InterestsRow(open: Boolean, onToggle: () -> Unit) {
 private fun InterestEditor(editor: InterestEditorState, intents: SettingsIntents) {
     val gap = ArtVennDesign.spacing.getValue(2)
     if (editor.failed) {
-        InterestChoiceButton(text = stringResource(R.string.retry), enabled = true, pressed = null, onClick = intents::retryInterestOptions)
+        InterestButton(text = stringResource(R.string.retry), enabled = true, pressed = null, onClick = intents::retryInterestOptions)
         return
     }
     val draft: InterestDraft = editor.draft
@@ -265,7 +304,7 @@ private fun InterestEditor(editor: InterestEditorState, intents: SettingsIntents
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
                 for (option in options) {
-                    InterestChoiceButton(
+                    InterestButton(
                         text = option.label,
                         enabled = draft.isEnabled(dimension, option.value),
                         pressed = draft.isSelected(dimension, option.value),
@@ -276,12 +315,18 @@ private fun InterestEditor(editor: InterestEditorState, intents: SettingsIntents
         }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
-        InterestChoiceButton(
+        InterestButton(
             text = stringResource(R.string.interest_done),
             enabled = draft.canComplete(onCard = false),
             pressed = null,
             onClick = intents::completeInterests,
         )
-        InterestChoiceButton(text = stringResource(R.string.interest_clear), enabled = true, pressed = null, onClick = intents::clearInterests)
+        InterestButton(text = stringResource(R.string.interest_clear), enabled = true, pressed = null, onClick = intents::clearInterests)
     }
+}
+
+/** An `InterestChoiceButton` of the Settings editor, marked as a control for the right swipe. */
+@Composable
+private fun InterestButton(text: String, enabled: Boolean, pressed: Boolean?, onClick: () -> Unit) {
+    Box(Modifier.settingsNoSwipe()) { InterestChoiceButton(text = text, enabled = enabled, pressed = pressed, onClick = onClick) }
 }

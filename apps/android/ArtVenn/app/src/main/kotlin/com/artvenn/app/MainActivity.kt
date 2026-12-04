@@ -34,6 +34,7 @@ import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.links.ShellLinks
 import com.artvenn.app.search.LocalSearchSources
+import com.artvenn.app.settings.LocalAccountSettingsSources
 import com.artvenn.app.settings.LocalSettingsSources
 import com.artvenn.app.shell.AccessSession
 import com.artvenn.app.shell.ProductAccessRoute
@@ -145,6 +146,13 @@ class MainActivity : ComponentActivity() {
             // A session reset (ruling 4) closes the layers and lands on 发现 or 切换账号.
             val reset by lifecycle.resets.collectAsStateWithLifecycle()
             LaunchedEffect(reset) { reset?.let(shell::applyReset) }
+            // The one-time notice of a partial 退出所有账号 (B15), shown once after its reset.
+            val notice by lifecycle.notice.collectAsStateWithLifecycle()
+            LaunchedEffect(notice) {
+                val shown = notice ?: return@LaunchedEffect
+                graph.contentActionsHandle.value.showSessionNotice(shown)
+                lifecycle.noticeShown()
+            }
             // Images belong to the reader identity (account-bounded media cache).
             val reader by graph.readerIdentities.collectAsStateWithLifecycle()
             PreferenceTheme(graph.preferenceStore.preferences, first) {
@@ -159,6 +167,7 @@ class MainActivity : ComponentActivity() {
                     LocalProfileSources provides graph.profileSourcesHandle,
                     LocalSearchSources provides graph.catalogSearchHandle,
                     LocalSettingsSources provides graph.settingsSourcesHandle,
+                    LocalAccountSettingsSources provides graph.accountSettingsSourcesHandle,
                     LocalUserPageSources provides graph.userPageSourcesHandle,
                     LocalContentActions provides graph.contentActionsHandle,
                     LocalSignInSources provides graph.signInSourcesHandle,

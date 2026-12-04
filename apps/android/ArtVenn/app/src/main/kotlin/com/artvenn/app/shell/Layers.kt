@@ -65,7 +65,7 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
                         when (layer) {
                             // Search keeps its model in the shell's store: closing keeps its results.
                             ShellLayer.Search -> SearchLayer(top, shellOwner, onAction)
-                            is ShellLayer.Settings -> SettingsLayer(layer, onAction)
+                            is ShellLayer.Settings -> SettingsLayer(layer, onAction, top)
                             is ShellLayer.Detail -> DetailLayer(layer, viewerMediaId(layers, index, layer), onAction)
                             is ShellLayer.WorkDetail -> WorkDetailLayer(layer, workViewerMediaId(layers, index, layer), onAction)
                             is ShellLayer.Profile -> ProfileLayer(layer, top, onAction)

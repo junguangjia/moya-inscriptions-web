@@ -11,6 +11,7 @@ import com.artvenn.reading.DeviceFavoriteToggle
 import com.artvenn.reading.DeviceFavoriteUndo
 import com.artvenn.reading.DeviceFavorites
 import com.artvenn.reading.ShareLinks
+import com.artvenn.reading.account.SessionNotice
 import com.artvenn.reading.social.FavoriteMergeNotice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -58,8 +59,10 @@ data class ContentFeedback(
     val undo: DeviceFavoriteUndo? = null,
     /** A device favorites merge notice (A2b B18), in the same message slot as [notice]. */
     val merge: FavoriteMergeNotice? = null,
+    /** The one-time notice after a partial 退出所有账号 (A2b B15), in the same message slot. */
+    val session: SessionNotice? = null,
 ) {
-    val visible: Boolean get() = notice != null || undo != null || merge != null
+    val visible: Boolean get() = notice != null || undo != null || merge != null || session != null
 }
 
 /**
@@ -137,10 +140,23 @@ class ContentActions(
      */
     fun showMerge(notice: FavoriteMergeNotice) {
         noticeJob?.cancel()
-        mutableFeedback.update { it.copy(notice = null, merge = notice) }
+        mutableFeedback.update { it.copy(notice = null, merge = notice, session = null) }
         noticeJob = scope.launch {
             delay(DeviceFavoriteToggle.NOTICE_MILLIS)
             mutableFeedback.update { it.copy(merge = null) }
+        }
+    }
+
+    /**
+     * The one-time notice of a partial 退出所有账号 (A2b B15), shown once after the reset for 6 s,
+     * replacing the message shown (the Web's carried session notice).
+     */
+    fun showSessionNotice(notice: SessionNotice) {
+        noticeJob?.cancel()
+        mutableFeedback.update { it.copy(notice = null, merge = null, session = notice) }
+        noticeJob = scope.launch {
+            delay(DeviceFavoriteToggle.NOTICE_MILLIS)
+            mutableFeedback.update { it.copy(session = null) }
         }
     }
 
@@ -192,7 +208,7 @@ class ContentActions(
 
     private fun show(notice: ContentNotice) {
         noticeJob?.cancel()
-        mutableFeedback.update { it.copy(notice = notice, merge = null) }
+        mutableFeedback.update { it.copy(notice = notice, merge = null, session = null) }
         noticeJob = scope.launch {
             delay(DeviceFavoriteToggle.NOTICE_MILLIS)
             mutableFeedback.update { it.copy(notice = null) }

@@ -357,7 +357,9 @@ internal fun ContentNoticeHost(modifier: Modifier = Modifier) {
     val feedback by actions.feedback.collectAsStateWithLifecycle()
     if (!feedback.visible) return
     val merge = feedback.merge
+    val session = feedback.session
     val message = when {
+        session != null -> stringResource(R.string.session_partial_notice, session.count, session.quotedNames)
         merge != null -> stringResource(mergeMessage(merge))
         else -> when (feedback.notice) {
             ContentNotice.SAVED -> stringResource(R.string.favorite_saved)

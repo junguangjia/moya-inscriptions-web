@@ -126,7 +126,7 @@ class ShellReducerTest {
     // product-shell.tsx openContent and the open/change Viewer calls: identifier rules.
     @Test
     fun refusesInvalidIdentifiers() {
-        for (id in listOf("", "invalid id", "c".repeat(129), "a　b", "a b")) {
+        for (id in listOf("", "invalid id", "c".repeat(129), "a\u3000b", "a\u00A0b")) {
             assertRefused(bare, ShellAction.OpenDetail(id))
         }
         val detail = bare.then(ShellAction.OpenDetail("c".repeat(128)))
@@ -196,6 +196,21 @@ class ShellReducerTest {
         assertEquals(Destination.DISCUSSION, closed.destination)
         assertTrue(closed.handlesBack)
         assertEquals(bare, closed.then(ShellAction.Back))
+    }
+
+    @Test
+    fun aFactorFlowOpensOnlyUnderAccountSecurityAndBackReturnsToIt() {
+        val settings = bare.then(ShellAction.OpenSettings)
+        assertRefused(settings, ShellAction.OpenSettingsChild(SettingsChild.FACTOR))
+        val security = settings.then(ShellAction.OpenSettingsChild(SettingsChild.SECURITY))
+        assertRefused(security, ShellAction.OpenSettingsChild(SettingsChild.PRIVACY))
+        val factor = security.then(ShellAction.OpenSettingsChild(SettingsChild.FACTOR))
+        assertEquals(ShellLayer.Settings(SettingsChild.FACTOR), factor.topLayer)
+        assertEquals(ShellLayer.Settings(SettingsChild.SECURITY), factor.then(ShellAction.Back).topLayer)
+        assertEquals(ShellLayer.Settings(), factor.then(ShellAction.Back, ShellAction.Back).topLayer)
+        assertEquals(ShellLayer.Settings(), factor.then(ShellAction.ShowSettingsRoot).topLayer)
+        assertRefused(settings, ShellAction.ShowSettingsRoot)
+        assertRefused(bare, ShellAction.ShowSettingsRoot)
     }
 
     @Test

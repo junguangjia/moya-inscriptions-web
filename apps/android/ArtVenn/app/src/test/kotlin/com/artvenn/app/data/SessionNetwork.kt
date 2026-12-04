@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.graph.NetworkConfig
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.CopyOnWriteArrayList
@@ -50,10 +51,16 @@ class SeenCall(
 class ScriptedBackend : Interceptor {
     val seen = CopyOnWriteArrayList<SeenCall>()
     private val answers = ConcurrentHashMap<String, ConcurrentLinkedDeque<Pair<Int, String>>>()
+    private val failures = ConcurrentHashMap<String, ConcurrentLinkedDeque<IOException>>()
 
     /** Queues one answer for [path]; the last queued answer repeats. */
     fun answer(path: String, status: Int, body: String = "{}") {
         answers.getOrPut(path) { ConcurrentLinkedDeque() }.add(status to body)
+    }
+
+    /** The next request to [path] fails with [failure] (once) instead of being answered. */
+    fun fail(path: String, failure: IOException) {
+        failures.getOrPut(path) { ConcurrentLinkedDeque() }.add(failure)
     }
 
     fun calls(path: String): List<SeenCall> = seen.filter { it.path == path }
@@ -70,6 +77,7 @@ class ScriptedBackend : Interceptor {
             request.header("x-author-account"),
             body,
         )
+        failures[path]?.poll()?.let { throw it }
         val queue = answers[path]
         val (status, text) = when {
             queue == null || queue.isEmpty() -> 404 to "{}"

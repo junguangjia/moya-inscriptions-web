@@ -25,12 +25,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -57,6 +61,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.data.AccountSettingsSources
 import com.artvenn.app.data.SettingsSources
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
@@ -66,6 +71,8 @@ import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.MotionDuration
 import com.artvenn.designsystem.MotionEasing
 import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.account.AuthChannel
+import com.artvenn.reading.account.FactorAction
 
 // The Settings frame (M07): apps/web/features/authors/author-dialog.tsx and
 // apps/web/features/settings/settings-view.module.css (1 px = 1 dp). The header: min-height 60 px,
@@ -82,6 +89,12 @@ private val ContentMaxWidth = 560.dp
 /** The Settings reads, as a lazy handle: nothing is built until Settings opens. */
 val LocalSettingsSources = staticCompositionLocalOf<Lazy<SettingsSources>?> { null }
 
+/**
+ * The account part of Settings (A2b B28), as a lazy handle; null where no session exists (the
+ * root then shows the device rows only).
+ */
+val LocalAccountSettingsSources = staticCompositionLocalOf<Lazy<AccountSettingsSources>?> { null }
+
 internal const val SETTINGS_SCROLLER_TAG = "settings-scroller"
 
 /** The test tag of the 外观 row, which the benchmark journeys use to switch the feed layout. */
@@ -90,32 +103,128 @@ internal const val SETTINGS_DISPLAY_TAG = "settings-display"
 /** The test tag of a 首页布局 choice: `feed-layout-single` (书法模式) or `feed-layout-double` (正常模式). */
 internal fun feedLayoutTag(layout: FeedLayout): String = "feed-layout-${layout.wireValue}"
 
+/** The test tag of the page container (the right swipe's surface). */
+internal const val SETTINGS_PAGE_TAG = "settings-page"
+
+/** What the account pages ask of the shell. */
+internal class AccountActions(
+    val onSignIn: () -> Unit = {},
+    val onAdd: () -> Unit = {},
+    val onBeginFactor: (FactorAction, AuthChannel) -> Unit = { _, _ -> },
+    val onSignOut: () -> Unit = {},
+)
+
+/** A `window.confirm` of Settings (ruling 18). */
+private enum class Discard { CLOSE, SIGN_OUT }
+
 /**
- * The Settings layer of [layer] (M06, M07): its ViewModel lives in the layer's own store, so it
- * survives rotation and is cleared when Settings closes. The header's 返回 and system or
- * predictive back step from a child view to the root, then close Settings (the shell reducer).
+ * The Settings layer of [layer] (M06, M07, A2b B28): its ViewModels live in the layer's own store,
+ * so they survive rotation and are cleared when Settings closes. The header's 返回, the right
+ * swipe and system or predictive back step to the parent page, then close Settings, except:
+ * nothing moves while Settings is blocked (a write runs); Back from a factor flow cancels it
+ * first; closing from the root with unsaved changes asks 更改尚未保存，放弃这些更改？. [top] is
+ * false while the sign-in layer covers Settings, which then handles Back itself.
  */
 @Composable
-internal fun SettingsLayer(layer: ShellLayer.Settings, onAction: (ShellAction) -> Unit) {
+internal fun SettingsLayer(layer: ShellLayer.Settings, onAction: (ShellAction) -> Unit, top: Boolean = true) {
     val sources = LocalSettingsSources.current
-    val back = remember(onAction) { { onAction(ShellAction.Back) } }
-    val openChild = remember(onAction) { { child: SettingsChild -> onAction(ShellAction.OpenSettingsChild(child)) } }
-    if (sources == null) {
-        SettingsScreen(layer.child, SettingsUiState(), NoSettingsIntents, back, openChild)
-        return
+    val accountSources = LocalAccountSettingsSources.current
+    val owner = LocalViewModelStoreOwner.current
+    val child = layer.child
+    val openChild = remember(onAction) { { next: SettingsChild -> onAction(ShellAction.OpenSettingsChild(next)) } }
+    val model = sources?.let { settingsViewModel(it, owner) }
+    val state = model?.state?.collectAsStateWithLifecycle()?.value ?: SettingsUiState()
+    val accountModel = accountSources?.let { accountSettingsViewModel(it, owner) }
+    val account = accountModel?.state?.collectAsStateWithLifecycle()?.value
+    var discard by remember { mutableStateOf<Discard?>(null) }
+
+    LaunchedEffect(child) {
+        // The root's own state (the expanded editor) does not outlive a visit to a child view.
+        if (child != null) model?.collapseInterestEditor()
+        accountModel?.onPageShown(child)
     }
-    val model = settingsViewModel(sources, LocalViewModelStoreOwner.current)
-    val state by model.state.collectAsStateWithLifecycle()
-    // The root's own state (the expanded editor) does not outlive a visit to a child view.
-    LaunchedEffect(layer.child) { if (layer.child != null) model.collapseInterestEditor() }
-    SettingsScreen(layer.child, state, model, back, openChild)
+    // A factor page without a flow (cancelled, completed, or restored after process death) shows
+    // 账号与安全, as the Web restores factor as security.
+    val flowOpen = account?.security?.flow != null
+    val securityBusy = account?.security?.busy == true
+    LaunchedEffect(child, flowOpen, securityBusy) {
+        if (child == SettingsChild.FACTOR && !flowOpen && !securityBusy) onAction(ShellAction.Back)
+    }
+    // The account changed: an account's private page returns to the root (the account-scoped reset).
+    val rootRequested = account?.rootRequested == true
+    LaunchedEffect(rootRequested) {
+        if (!rootRequested) return@LaunchedEffect
+        if (child != null && child != SettingsChild.DISPLAY && child != SettingsChild.ACCOUNTS) onAction(ShellAction.ShowSettingsRoot)
+        accountModel.rootHandled()
+    }
+
+    val requestBack: () -> Unit = {
+        val now = accountModel?.state?.value
+        when {
+            now?.blocked == true -> Unit
+            child == SettingsChild.FACTOR -> if (accountModel?.cancelFlow() != false) onAction(ShellAction.Back)
+            child == null && now?.dirty == true -> discard = Discard.CLOSE
+            else -> onAction(ShellAction.Back)
+        }
+    }
+    BackHandler(enabled = top, onBack = requestBack)
+
+    val actions = remember(onAction, accountModel) {
+        AccountActions(
+            onSignIn = { onAction(ShellAction.OpenSignIn()) },
+            onAdd = { onAction(ShellAction.OpenSignIn(addAccount = true)) },
+            onBeginFactor = { action, channel ->
+                if (accountModel?.beginFactor(action, channel) == true) onAction(ShellAction.OpenSettingsChild(SettingsChild.FACTOR))
+            },
+            onSignOut = {
+                if (accountModel?.state?.value?.dirty == true) discard = Discard.SIGN_OUT else accountModel?.signOut()
+            },
+        )
+    }
+    SettingsScreen(
+        child = child,
+        state = state,
+        intents = model ?: NoSettingsIntents,
+        onBack = requestBack,
+        onOpenChild = openChild,
+        account = account,
+        accountIntents = accountModel ?: NoAccountIntents,
+        accountActions = actions,
+    )
+    when (discard) {
+        Discard.CLOSE -> SettingsConfirmDialog(
+            text = stringResource(R.string.settings_discard_changes),
+            onDismiss = { discard = null },
+            onConfirm = {
+                discard = null
+                onAction(ShellAction.Back)
+            },
+        )
+        Discard.SIGN_OUT -> SettingsConfirmDialog(
+            text = stringResource(R.string.settings_discard_and_sign_out),
+            onDismiss = { discard = null },
+            onConfirm = {
+                discard = null
+                accountModel?.signOut()
+            },
+        )
+        null -> Unit
+    }
 }
 
 private object NoSettingsIntents : SettingsIntents
 
+private object NoAccountIntents : AccountSettingsIntents
+
 @Composable
 private fun settingsViewModel(sources: Lazy<SettingsSources>, owner: ViewModelStoreOwner?): SettingsViewModel {
     val factory = remember(sources) { viewModelFactory { initializer { SettingsViewModel(sources.value) } } }
+    return if (owner != null) viewModel(viewModelStoreOwner = owner, factory = factory) else viewModel(factory = factory)
+}
+
+@Composable
+private fun accountSettingsViewModel(sources: Lazy<AccountSettingsSources>, owner: ViewModelStoreOwner?): AccountSettingsViewModel {
+    val factory = remember(sources) { viewModelFactory { initializer { AccountSettingsViewModel(sources.value) } } }
     return if (owner != null) viewModel(viewModelStoreOwner = owner, factory = factory) else viewModel(factory = factory)
 }
 
@@ -132,25 +241,53 @@ internal fun SettingsScreen(
     onBack: () -> Unit,
     onOpenChild: (SettingsChild) -> Unit,
     openUrl: (String) -> Unit = rememberBrowserOpener(),
+    account: AccountSettingsState? = null,
+    accountIntents: AccountSettingsIntents = NoAccountIntents,
+    accountActions: AccountActions = AccountActions(),
 ) {
     val title = when (child) {
         null -> stringResource(R.string.settings_title)
         SettingsChild.DISPLAY -> stringResource(R.string.settings_display)
         SettingsChild.ACCOUNTS -> stringResource(R.string.settings_accounts)
+        SettingsChild.PRIVACY -> stringResource(R.string.settings_privacy)
+        SettingsChild.BLOCKS -> stringResource(R.string.settings_blocks)
+        SettingsChild.SECURITY -> stringResource(R.string.settings_security)
+        SettingsChild.FACTOR -> factorTitle(account?.security?.flow)
     }
     val pages = rememberSaveableStateHolder()
-    Column(Modifier.fillMaxSize().background(ArtVennDesign.colors.getValue("background-page"))) {
-        SettingsHeader(title, onBack)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            key(child) {
-                pages.SaveableStateProvider(child?.name ?: ROOT_PAGE) {
-                    SettingsPage(Modifier.pageEntrance(rememberPageMotion(child))) {
-                        when (child) {
-                            null -> SettingsRoot(state, intents, onOpenChild, openUrl)
-                            SettingsChild.DISPLAY -> DisplaySettings(state.preferences, intents)
-                            // 切换账号's page arrives with the signed-in Settings (A2b slice 6); until
-                            // then only the reset after 添加账号 lands here, on its title.
-                            SettingsChild.ACCOUNTS -> Unit
+    val blocked = account?.blocked == true
+    val guard = remember { SettingsSwipeGuard() }
+    val swipe = rememberSettingsSwipeBack(enabled = !blocked, guard = guard, onBack = onBack)
+    CompositionLocalProvider(LocalSettingsSwipeGuard provides guard) {
+        Column(Modifier.fillMaxSize().background(ArtVennDesign.colors.getValue("background-page"))) {
+            SettingsHeader(title, onBack, enabled = !blocked)
+            Box(Modifier.weight(1f).fillMaxWidth().then(swipe).testTag(SETTINGS_PAGE_TAG)) {
+                key(child) {
+                    pages.SaveableStateProvider(child?.name ?: ROOT_PAGE) {
+                        SettingsPage(Modifier.pageEntrance(rememberPageMotion(child))) {
+                            if (account != null) OwnerProblem(account.access, accountIntents::retryAccount)
+                            when (child) {
+                                null -> SettingsRoot(
+                                    state = state,
+                                    intents = intents,
+                                    onOpenChild = onOpenChild,
+                                    openUrl = openUrl,
+                                    account = account,
+                                    onSignIn = accountActions.onSignIn,
+                                    onRetryAccount = accountIntents::retryAccount,
+                                )
+                                SettingsChild.DISPLAY -> DisplaySettings(state.preferences, intents)
+                                SettingsChild.ACCOUNTS -> if (account != null) AccountSwitcherPage(account, accountIntents, accountActions.onAdd)
+                                SettingsChild.PRIVACY -> PrivatePage(account, accountActions, accountIntents) { PrivacyPage(it, accountIntents) }
+                                SettingsChild.BLOCKS -> PrivatePage(account, accountActions, accountIntents) { BlocksPage(it, accountIntents) }
+                                SettingsChild.SECURITY, SettingsChild.FACTOR -> PrivatePage(account, accountActions, accountIntents) {
+                                    if (child == SettingsChild.FACTOR && it.security.flow != null) {
+                                        FactorPage(it, accountIntents)
+                                    } else {
+                                        SecurityOverview(it, accountIntents, accountActions.onBeginFactor, accountActions.onSignOut)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -159,15 +296,40 @@ internal fun SettingsScreen(
     }
 }
 
+/** An account's private page: its content for the owner, otherwise the guest block. */
+@Composable
+private fun PrivatePage(
+    account: AccountSettingsState?,
+    actions: AccountActions,
+    intents: AccountSettingsIntents,
+    content: @Composable (AccountSettingsState) -> Unit,
+) {
+    account ?: return
+    if (account.access.ownProfile) content(account) else GuestBlock(account.access, actions.onSignIn, intents::retryAccount)
+}
+
 private const val ROOT_PAGE = "root"
 
 // ---------------------------------------------------------------------------
 // Page motion (profile-settings.tsx): only the incoming page animates, from 20 px on the right
-// (a child) or on the left (back to the root), with opacity from 0, over the normal duration and
-// the standard easing; the outgoing page leaves at once. The first page shows without motion, and
-// reduced motion switches pages without animation.
+// (forward) or on the left (back), with opacity from 0, over the normal duration and the standard
+// easing; the outgoing page leaves at once. The first page shows without motion, and reduced
+// motion switches pages without animation. The direction follows the navigation depth, as the
+// Web's `navigationDepth` (root 0, a child 1, the factor flow 2) and its `show(page, back)`: a
+// shallower page is back (the factor flow's 返回, 取消, completion and restart to 账号与安全, a
+// child's 返回 or the account-scoped reset to the root), a deeper or sibling page is forward.
 
 internal enum class SettingsPageDirection { NONE, FORWARD, BACK }
+
+/** The Web's `navigationDepth` of [child], along the parent pages: 0 for the root, 2 for the factor flow, 1 otherwise. */
+internal fun settingsPageDepth(child: SettingsChild?): Int = generateSequence(child) { it.parent }.count()
+
+/** The direction of the move from [from] to [to]. */
+internal fun settingsPageDirection(from: SettingsChild?, to: SettingsChild?): SettingsPageDirection = when {
+    from == to -> SettingsPageDirection.NONE
+    settingsPageDepth(to) < settingsPageDepth(from) -> SettingsPageDirection.BACK
+    else -> SettingsPageDirection.FORWARD
+}
 
 /** How an incoming page enters: its starting offset, the duration and the easing. */
 internal data class SettingsPageEntrance(val offset: Dp, val durationMillis: Int, val easing: Easing)
@@ -197,11 +359,7 @@ private fun rememberPageMotion(child: SettingsChild?): PageMotion {
     val reduced = ArtVennDesign.reducedMotion
     val last = remember { LastPage(child) }
     val motion = remember(child) {
-        val direction = when {
-            child == last.child -> SettingsPageDirection.NONE
-            child != null -> SettingsPageDirection.FORWARD
-            else -> SettingsPageDirection.BACK
-        }
+        val direction = settingsPageDirection(last.child, child)
         last.child = child
         val entrance = settingsPageEntrance(direction, reduced)
         PageMotion(entrance, Animatable(if (entrance == null) 1f else 0f))
@@ -226,7 +384,7 @@ private fun Modifier.pageEntrance(motion: PageMotion): Modifier {
 // Frame
 
 @Composable
-private fun SettingsHeader(title: String, onBack: () -> Unit) {
+private fun SettingsHeader(title: String, onBack: () -> Unit, enabled: Boolean = true) {
     val colors = ArtVennDesign.colors
     val rule = colors.getValue("border-subtle")
     val backLabel = stringResource(R.string.settings_back)
@@ -246,7 +404,7 @@ private fun SettingsHeader(title: String, onBack: () -> Unit) {
             modifier = Modifier
                 .size(BackTarget)
                 .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onBack)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onBack)
                 .semantics { contentDescription = backLabel },
             contentAlignment = Alignment.Center,
         ) {
