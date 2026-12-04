@@ -134,6 +134,7 @@ export type {
   PublishingSnapshotPage,
   PublishingUploadResult,
   RegisterMediaItemCommand,
+  ResetMediaComponentCommand,
   ResolvePublishingConflictCommand,
   RestorePublishingSnapshotCommand,
   SavePublishingDraftCommand,

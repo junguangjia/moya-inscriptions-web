@@ -1393,6 +1393,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(Object.keys(asObject(upload.responses)).sort()).toEqual([
       "200",
       "401",
+      "403",
       "404",
       "409",
       "413",
@@ -1579,6 +1580,32 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     });
     expect(asObject(schemas.PublishingMediaItem).properties).not.toHaveProperty(
       "processing",
+    );
+  });
+
+  it("documents guarded upload recovery and keeps the existing reset body valid", () => {
+    const path =
+      "/v1/community/publishing/items/{itemId}/components/{role}/reset";
+    const reset = asObject(asObject(paths[path]).post);
+    expect(reset.requestBody).toMatchObject({
+      required: true,
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/ResetMediaComponentCommand" },
+        },
+      },
+    });
+    expect(requiredProperties(schemas.ResetMediaComponentCommand)).toEqual([
+      "requestId",
+    ]);
+    expect(
+      schemaProperty(schemas.ResetMediaComponentCommand, "expectedAttempt"),
+    ).toMatchObject({ type: "string", pattern: expect.any(String) });
+    expect(asObject(asObject(reset.responses)["409"]).description).toContain(
+      "upload_attempt_changed",
+    );
+    expect(asObject(asObject(reset.responses)["403"]).description).toContain(
+      "ACCESS_RESTRICTED",
     );
   });
 
