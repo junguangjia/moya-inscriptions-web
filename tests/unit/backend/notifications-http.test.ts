@@ -182,6 +182,17 @@ describe("notification HTTP and actual SSE sockets", () => {
       expect(
         notificationReadResultSchema.parse(await markedRead.json()),
       ).toEqual({ read: true });
+      const queriedRead = await fetch(
+        `${base}/v1/community/notifications/read?unexpected=1`,
+        {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ observation: inbox.observation }),
+        },
+      );
+      expect(queriedRead.status).toBe(404);
+      expect(queriedRead.headers.get("content-type")).toBeNull();
+      expect(await queriedRead.text()).toBe("");
       expect(
         (await fetch(`${base}/v1/community/mentions?q=dev`, { headers }))
           .status,

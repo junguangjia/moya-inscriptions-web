@@ -46999,14 +46999,7 @@
             "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Unavailable target. Requests with a query are refused with 404 and an empty body."
+            "description": "A query string was supplied. No response body."
           },
           "409": {
             "content": {

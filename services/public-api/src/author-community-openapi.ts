@@ -1574,9 +1574,9 @@ for (const [path, method, id, result, body] of [
         "403": closedBetaRestricted,
         ...(method === "post"
           ? {
-              "404": failure(
-                "Unavailable target. Requests with a query are refused with 404 and an empty body.",
-              ),
+              "404": {
+                description: "A query string was supplied. No response body.",
+              },
             }
           : {}),
         "500": notificationInternalError,

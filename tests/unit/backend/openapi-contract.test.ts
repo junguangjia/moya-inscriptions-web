@@ -872,6 +872,12 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(schemaProperty(schemas.NotificationReadResult, "read").const).toBe(
       true,
     );
+    const notificationRead = asObject(
+      asObject(paths["/v1/community/notifications/read"]).post,
+    );
+    expect(asObject(notificationRead.responses)["404"]).toEqual({
+      description: "A query string was supplied. No response body.",
+    });
     const conversations = getOperation("/v1/community/messages");
     expect(asObject(conversations.responses)["400"]).toBeDefined();
     for (const path of [
