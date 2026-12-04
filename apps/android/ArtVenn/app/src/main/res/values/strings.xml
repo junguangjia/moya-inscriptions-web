@@ -449,6 +449,14 @@
     <string name="profile_block_confirm">屏蔽 %1$s？双方的关注将移除。</string>
     <string name="block_failed">屏蔽未完成</string>
 
+    <!-- The long-press quick actions (A2b B22, ruling 16). apps/web/features/quick-actions/quick-action-card-action.tsx:
+         the targets 喜欢 / 收藏 / 分享 (content_action_*), named 取消喜欢 / 取消收藏 while active; the same
+         names are the TalkBack custom actions of every fan card (ruling 16). The overlay's group label
+         drops the Web's "QA " prefix (ruling 16; apps/android/COPY.md). -->
+    <string name="quick_actions_label">内容快捷操作</string>
+    <string name="quick_action_unlike">取消喜欢</string>
+    <string name="quick_action_unfavorite">取消收藏</string>
+
     <!-- Sign-in entries of the profiles (A2b B01). apps/web/features/authors/author-profile.tsx (the
          guest page's 登录 pill and 登录后关注 on another author's profile). -->
     <string name="user_sign_in">登录</string>

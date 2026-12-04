@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -55,6 +54,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.artvenn.app.R
 import com.artvenn.app.actions.ComposeContentState
+import com.artvenn.app.actions.cardOpener
+import com.artvenn.app.actions.quickActionHolding
+import com.artvenn.app.actions.rememberQuickActionCard
 import com.artvenn.app.media.ArtVennImage
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageMedia
@@ -121,13 +123,14 @@ internal fun ReadingCard(
     val count = remember(card) { ReadingCardText.imageCount(card) }
     // Signed in, the card's own state is read while it is shown (A2b B21); it shows no control.
     ComposeContentState(card.target)
-    Box(modifier.fillMaxWidth().height(height)) {
+    // The whole card is the long-press target of the quick actions (A2b B22, profile-reading-card.tsx).
+    val quickActions = if (onOpen != null) rememberQuickActionCard(card.target, label) else null
+    Box(modifier.fillMaxWidth().height(height).quickActionHolding(quickActions)) {
         if (onOpen != null) {
             Box(
                 Modifier
                     .matchParentSize()
-                    .semantics { contentDescription = openLabel }
-                    .clickable(role = Role.Button, onClick = onOpen),
+                    .cardOpener(openLabel, onOpen, quickActions),
             )
         }
         ArtVennCardFrame(Modifier.fillMaxSize()) {

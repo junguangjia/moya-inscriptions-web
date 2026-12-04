@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
 import com.artvenn.app.actions.ContentNoticeHost
+import com.artvenn.app.actions.QuickActionHost
 import com.artvenn.designsystem.ArtVennBottomBar
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennDestination
@@ -73,7 +74,8 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
         onAction = onAction,
     )
     val holder = rememberSaveableStateHolder()
-    Box(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+    // The quick-action fan (A2b B22) is drawn above everything here, the toast included.
+    QuickActionHost(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         // Beneath a layer the shell stays composed (its state and scroll are kept) but is
         // neither drawn nor exposed to accessibility.
         val shellExposure = if (covered) {

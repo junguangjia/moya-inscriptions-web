@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
 import com.artvenn.app.actions.DetailContentActions
+import com.artvenn.app.actions.rememberDetailDoubleTap
 import com.artvenn.app.authors.PostAvatar
 import com.artvenn.app.authors.StudioPlaque
 import com.artvenn.app.data.LocalPostReads
@@ -140,6 +141,12 @@ internal fun CalligraphyWorkDetail(
                         onOpenViewer = { _, mediaId -> onOpenViewer(mediaId) },
                         // The LIVE badge (实况照片) on a Live first image; playback is A4.
                         live = detail.media.first().live,
+                        // The stage's double tap likes while the work has its actions (B23).
+                        doubleTap = rememberDetailDoubleTap(
+                            remember(detail.id) { ContentTarget(ContentTargetType.WORK, detail.id) },
+                            likeable = detail.available,
+                        ),
+                        viewerOpen = viewerMediaId != null,
                     )
                 }
             }

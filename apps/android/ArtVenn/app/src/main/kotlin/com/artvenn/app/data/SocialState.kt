@@ -152,6 +152,14 @@ class SocialState(
         report(contents.toggle(target, relation, nowMillis = feedback().now()))
     }
 
+    /**
+     * The double-tap like (B23): `ensureLiked`, which likes an unliked content and never un-likes
+     * (a liked one sends nothing); the outcome's toast, if any.
+     */
+    fun ensureLiked(target: ContentTarget): Job = scope.launch {
+        report(contents.ensureLiked(target))
+    }
+
     /** 撤销取消收藏 of a signed-in unfavorite: 已恢复收藏 on success. */
     fun undoUnfavorite(): Job = scope.launch {
         report(contents.undoUnfavorite(feedback().now()))

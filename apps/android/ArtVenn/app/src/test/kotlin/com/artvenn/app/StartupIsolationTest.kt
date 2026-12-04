@@ -1,5 +1,6 @@
 package com.artvenn.app
 
+import android.os.Looper
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.isRoot
@@ -43,6 +44,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -76,8 +78,8 @@ class StartupIsolationTest {
      */
     private fun launchToFirstFrame(): ActivityScenario<MainActivity> {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
-        rule.waitUntil(WAIT_MS) { rule.showsDiscoverList() }
-        rule.waitUntil(WAIT_MS) { PublicApiOperation.SERVE_DISCOVER_QUEUE in operations() }
+        waitWithMainLooper { rule.showsDiscoverList() }
+        waitWithMainLooper { PublicApiOperation.SERVE_DISCOVER_QUEUE in operations() }
         rule.waitForIdle()
         return scenario
     }
@@ -131,7 +133,7 @@ class StartupIsolationTest {
     @Test
     fun `a guest launch checks no identity and opens no credential`() {
         launchToFirstFrame().use {
-            rule.waitUntil(WAIT_MS) { graph.sessionLifecycleHandle.isInitialized() && graph.sessionLifecycle.started }
+            waitWithMainLooper { graph.sessionLifecycleHandle.isInitialized() && graph.sessionLifecycle.started }
             rule.waitForIdle()
             assertFalse(PublicApiOperation.GET_CURRENT_USER in operations())
             assertTrue("No cipher use for a guest", app.cipherUses.isEmpty())
@@ -147,7 +149,7 @@ class StartupIsolationTest {
         launchToFirstFrame().use { scenario ->
             // Criterion 5: the first frame read only the stored account and its public profile.
             assertEquals(StartupTestApplication.READER_ID, graph.readerIdentity)
-            rule.waitUntil(WAIT_MS) { PublicApiOperation.GET_CURRENT_USER in operations() }
+            waitWithMainLooper { PublicApiOperation.GET_CURRENT_USER in operations() }
             rule.waitForIdle()
             // The marker is the first frame callback itself: the signed-in 发现 queue read, which
             // needs the credential, waits for it instead of decrypting while the frame is pending.
@@ -157,7 +159,7 @@ class StartupIsolationTest {
             assertTrue("No Keystore work before the first frame", app.cipherUses.all { it })
             assertEquals(1, operations().count { it == PublicApiOperation.GET_CURRENT_USER })
             // The check confirmed the account; nothing else at launch.
-            rule.waitUntil(WAIT_MS) { graph.sessionTransportHandle.value.identity.value.canWrite }
+            waitWithMainLooper { graph.sessionTransportHandle.value.identity.value.canWrite }
             assertFalse(PublicApiOperation.GET_PRODUCT_ACCESS in operations())
             assertFalse("No device favorites: no merge", PublicApiOperation.MERGE_GUEST_FAVORITES in operations())
             assertCreatedOnlyForTheFirstFrameSignedIn(scenario)
@@ -179,7 +181,7 @@ class StartupIsolationTest {
     fun `Search, Settings, the interest options, Detail and the Viewer are created on first use`() {
         launchToFirstFrame().use { scenario ->
             dispatch(scenario, ShellAction.OpenSearch)
-            rule.waitUntil(WAIT_MS) { graph.catalogSearchHandle.isInitialized() }
+            waitWithMainLooper { graph.catalogSearchHandle.isInitialized() }
             scenario.read { activity ->
                 assertTrue(productStore(activity).holds(SearchViewModel::class.java, SEARCH_MODEL_KEY))
             }
@@ -188,9 +190,9 @@ class StartupIsolationTest {
             dispatch(scenario, ShellAction.Back)
 
             dispatch(scenario, ShellAction.OpenSettings)
-            rule.waitUntil(WAIT_MS) { graph.settingsSourcesHandle.isInitialized() }
+            waitWithMainLooper { graph.settingsSourcesHandle.isInitialized() }
             val settings = ShellLayer.Settings().identity
-            rule.waitUntil(WAIT_MS) { scenario.read { layerStore(it, settings)?.holds(SettingsViewModel::class.java) == true } }
+            waitWithMainLooper { scenario.read { layerStore(it, settings)?.holds(SettingsViewModel::class.java) == true } }
             // Opening Settings reads no interest options; expanding 兴趣方向 does.
             rule.waitForIdle()
             val optionReads = operations().count { it == PublicApiOperation.GET_DISCOVER_INTEREST_OPTIONS }
@@ -198,15 +200,15 @@ class StartupIsolationTest {
                 val store = checkNotNull(layerStore(activity, settings))
                 ViewModelProvider.create(store, Absent)[SettingsViewModel::class.java].toggleInterestEditor()
             }
-            rule.waitUntil(WAIT_MS) { operations().count { it == PublicApiOperation.GET_DISCOVER_INTEREST_OPTIONS } == optionReads + 1 }
+            waitWithMainLooper { operations().count { it == PublicApiOperation.GET_DISCOVER_INTEREST_OPTIONS } == optionReads + 1 }
             dispatch(scenario, ShellAction.Back)
 
             assertFalse(graph.detailSourcesHandle.isInitialized())
             dispatch(scenario, ShellAction.OpenDetail(StartupTestApplication.CATALOG_ID))
-            rule.waitUntil(WAIT_MS) { graph.detailSourcesHandle.isInitialized() }
-            rule.waitUntil(WAIT_MS) { PublicApiOperation.GET_CATALOG in operations() }
+            waitWithMainLooper { graph.detailSourcesHandle.isInitialized() }
+            waitWithMainLooper { PublicApiOperation.GET_CATALOG in operations() }
             // The Detail's image is the first image shown: the pipeline exists from then on.
-            rule.waitUntil(WAIT_MS) {
+            waitWithMainLooper {
                 rule.layOutAll()
                 graph.imagePipelineHandle.isInitialized()
             }
@@ -214,7 +216,7 @@ class StartupIsolationTest {
             val viewer = ShellLayer.Viewer(ViewerOwner.Detail(StartupTestApplication.CATALOG_ID), StartupTestApplication.MEDIA_ID)
             scenario.read { assertFalse(layerStore(it, viewer.identity)?.holds(ViewerSession::class.java) == true) }
             dispatch(scenario, ShellAction.OpenDetailViewer(StartupTestApplication.CATALOG_ID, StartupTestApplication.MEDIA_ID))
-            rule.waitUntil(WAIT_MS) { scenario.read { layerStore(it, viewer.identity)?.holds(ViewerSession::class.java) == true } }
+            waitWithMainLooper { scenario.read { layerStore(it, viewer.identity)?.holds(ViewerSession::class.java) == true } }
 
             // Search is never asked for anything it was not given; 碑刻 and 书帖 were never opened.
             assertFalse(PublicApiOperation.SEARCH_CATALOG in operations())
@@ -232,7 +234,7 @@ class StartupIsolationTest {
             dispatch(scenario, ShellAction.OpenDetail(StartupTestApplication.CATALOG_ID))
 
             // One question, then 网站施工中 in place of the product, with its 登录 action (A2b B17).
-            rule.waitUntil(WAIT_MS) { rule.showsAccessNotice() }
+            waitWithMainLooper { rule.showsAccessNotice() }
             rule.onNodeWithText("网站施工中").assertIsDisplayed()
             rule.onNodeWithText("内测请联系博主本人，小红书、B站、抖音、微信都可以。").assertIsDisplayed()
             rule.onNodeWithText("登录").assertIsDisplayed()
@@ -249,8 +251,8 @@ class StartupIsolationTest {
             val catalogReads = operations().count { it == PublicApiOperation.GET_CATALOG }
             scenario.moveToState(Lifecycle.State.CREATED)
             scenario.moveToState(Lifecycle.State.RESUMED)
-            rule.waitUntil(WAIT_MS) { !rule.showsAccessNotice() }
-            rule.waitUntil(WAIT_MS) { operations().count { it == PublicApiOperation.GET_CATALOG } == catalogReads + 1 }
+            waitWithMainLooper { !rule.showsAccessNotice() }
+            waitWithMainLooper { operations().count { it == PublicApiOperation.GET_CATALOG } == catalogReads + 1 }
             assertEquals(2, operations().count { it == PublicApiOperation.GET_PRODUCT_ACCESS })
             scenario.read { activity ->
                 assertTrue(ViewModelProvider(activity)[ShellViewModel::class.java].state.value.topLayer is ShellLayer.Detail)
@@ -264,11 +266,25 @@ class StartupIsolationTest {
         launchToFirstFrame().use { scenario ->
             app.network.refusing["/v1/catalog/${StartupTestApplication.CATALOG_ID}"] = 403
             dispatch(scenario, ShellAction.OpenDetail(StartupTestApplication.CATALOG_ID))
-            rule.waitUntil(WAIT_MS) { PublicApiOperation.GET_PRODUCT_ACCESS in operations() }
+            waitWithMainLooper { PublicApiOperation.GET_PRODUCT_ACCESS in operations() }
             rule.waitForIdle()
             assertFalse(rule.showsAccessNotice())
             assertEquals(0, graph.productAccessGate.value?.view?.value?.reloads)
             assertEquals(1, operations().count { it == PublicApiOperation.GET_PRODUCT_ACCESS })
+        }
+    }
+
+    /**
+     * Waits until [condition] holds, running the main looper before each check. `waitUntil` alone
+     * only advances the Compose clock: on Robolectric the test thread is the main thread and nothing
+     * else runs its looper, so work posted to it from another thread (a read refused on the IO
+     * thread reaching the product access gate on `Dispatchers.Main`, a Detail answer applied to its
+     * ViewModel) would wait forever whenever it arrives after the last `waitForIdle`.
+     */
+    private fun waitWithMainLooper(condition: () -> Boolean) {
+        rule.waitUntil(WAIT_MS) {
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
         }
     }
 

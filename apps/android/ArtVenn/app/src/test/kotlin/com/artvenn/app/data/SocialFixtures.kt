@@ -61,8 +61,8 @@ fun authorJson(
 /** The scripted 409 body whose message the Web shows verbatim. */
 fun conflictJson(message: String): String = """{"error":{"code":"CONFLICT","message":"$message","requestId":"r"}}"""
 
-/** A graph on [backend] like [sessionGraph], with the share tests' Web origin. */
-fun socialGraph(backend: ScriptedBackend): AppGraph {
+/** A graph on [backend] like [sessionGraph], with the share tests' Web origin (or [webOrigin]; empty for none). */
+fun socialGraph(backend: ScriptedBackend, webOrigin: String = SHARE_WEB_ORIGIN): AppGraph {
     val context = ApplicationProvider.getApplicationContext<Application>()
     File(context.noBackupFilesDir, "credentials").deleteRecursively()
     File(context.filesDir, "reader").deleteRecursively()
@@ -70,7 +70,7 @@ fun socialGraph(backend: ScriptedBackend): AppGraph {
     return AppGraph(
         context,
         NetworkConfig(backendOrigin = SESSION_BACKEND, allowCleartext = false, interceptors = listOf(backend)),
-        webOrigin = SHARE_WEB_ORIGIN,
+        webOrigin = webOrigin,
         credentialCipher = { KeystoreCredentialCipher { aes } },
     )
 }

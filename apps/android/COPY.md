@@ -75,6 +75,13 @@ Ruling 20's rows (我的举报与申诉, 反馈与建议, 注销账号) and 编�
 
 The profile ⋯ menu holds 屏蔽 only; 举报用户 and 私信 are absent until A3 (ruling 20).
 
+## A2b: Android-only and new-place strings (gestures, slice 8)
+
+| String | Location | Source and reason |
+| ------ | -------- | ----------------- |
+| 内容快捷操作 | `quick_actions_label`: the open quick-action fan's group | `quick-action-card-action.tsx` labels it QA 内容快捷操作; ruling 16 drops the QA prefix. |
+| 喜欢 / 取消喜欢 / 收藏 / 取消收藏 / 分享 | `content_action_like`, `quick_action_unlike`, `content_action_favorite`, `quick_action_unfavorite`, `content_action_share`: the fan targets, and the TalkBack custom actions of every fan card | `quick-action-card-action.tsx` (the targets' names). The TalkBack actions are a new place: the Web has no assistive path to the fan (ruling 16). |
+
 ## Development QA harness labels (debug build only)
 
 The scenario switcher uses the Web harness's English labels

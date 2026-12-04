@@ -124,7 +124,7 @@ internal fun contentActions(): ContentActions? = LocalContentActions.current?.va
 internal fun socialState(): SocialState? = LocalSocialState.current?.value
 
 /** Whether the state store serves [target] (a Catalog record or a work). */
-private fun stateful(target: ContentTarget): Boolean = target.type != ContentTargetType.UNKNOWN
+internal fun stateful(target: ContentTarget): Boolean = target.type != ContentTargetType.UNKNOWN
 
 /**
  * Composes [target]'s state while this surface is shown (ruling 15: a due read starts now, and a
@@ -443,7 +443,7 @@ internal fun shareIntent(link: String, title: String): Intent {
     return Intent.createChooser(send, null)
 }
 
-private fun shareContent(context: Context, link: String, title: String) {
+internal fun shareContent(context: Context, link: String, title: String) {
     val chooser = shareIntent(link, title)
     if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {
