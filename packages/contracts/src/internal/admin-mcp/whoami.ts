@@ -12,9 +12,11 @@ export const ADMIN_MCP_DOOR_REFUSALS = [
 ] as const;
 
 /**
- * The work no MCP tool does: bytes and a password never travel in a tool result. Files
- * go through the local organization and its upload command (amendment 2026-11-29,
- * Issue #429), and the rest through the existing CLIs. Each is a Behavior Matrix row,
+ * Kinds of byte work. Bytes and a password never travel in a tool result. Since the
+ * 2026-12-02 Catalog intake upload amendment, `upload` has a channel: the
+ * `media.ingest_*` ops hand out one signed staging address, and the caller's machine
+ * sends the bytes straight to storage. The rest stays with the local organization and
+ * the existing CLIs (amendment 2026-11-29, Issue #429). Each is a Behavior Matrix row,
  * and `download` is any other file to disk. Image views and every HTTP tool stay.
  */
 export const ADMIN_MCP_BYTE_WORK = [
@@ -28,6 +30,9 @@ export const ADMIN_MCP_BYTE_WORK = [
   "legacy_plan",
   "account_provision",
 ] as const;
+
+/** What the byte channel carries: uploads only, so download stays off. */
+export const ADMIN_MCP_BYTE_DIRECTIONS = ["upload"] as const;
 
 /** `admin_whoami` data. No email: AI gets account ids. The key secret never appears. */
 export const adminWhoamiDataSchema = z.strictObject({
@@ -58,10 +63,16 @@ export const adminWhoamiDataSchema = z.strictObject({
   /** Tools this key can call on this request, in listing order. */
   tools: z.array(z.string().min(1)),
   playbook: z.array(z.string().min(1)),
-  /** On a connection: no byte channel exists, so it never fails silently. */
+  /**
+   * On the native path, so byte work never fails silently. `directions` is what the
+   * channel carries, upload only; `available` says whether this credential can use it
+   * now (CMS_CATALOG_INGEST on, and its tools listed); `unavailable` is the work it
+   * never does.
+   */
   byteChannel: z
     .strictObject({
-      available: z.literal(false),
+      available: z.boolean(),
+      directions: z.array(z.enum(ADMIN_MCP_BYTE_DIRECTIONS)),
       unavailable: z.array(z.enum(ADMIN_MCP_BYTE_WORK)),
     })
     .optional(),

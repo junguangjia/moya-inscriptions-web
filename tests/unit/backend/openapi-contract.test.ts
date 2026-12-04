@@ -138,6 +138,20 @@ const appealAuthMethods: Record<string, string[]> = {
   "/v1/community/auth/appeals/session": ["get"],
   "/v1/community/auth/appeals/sign-out": ["post"],
 };
+const nativeAuthOperations = [
+  ["challenges", "createSignInChallenge", "200", "AuthChallengeAccepted"],
+  ["challenges/verify", "verifySignInChallenge", "200", "AuthVerifyResult"],
+  ["registrations", "registerPublicAccount", "201", "AuthRegisteredResult"],
+  ["sign-out", "signOutPublicSession", "204", null],
+  ["factors/complete", "completeAuthFactor", "200", "AuthFactorUpdatedResult"],
+  ["factors/unlink", "unlinkAuthFactor", "200", "AuthFactorUpdatedResult"],
+] as const;
+const nativeAuthMethods = Object.fromEntries(
+  nativeAuthOperations.map(([path]) => [
+    `/v1/community/auth/${path}`,
+    ["post"],
+  ]),
+);
 
 describe("inscription-first OpenAPI 3.1.1 contract", () => {
   it("contains exactly the approved Catalog, community, publishing, reporting and appeal routes", () => {
@@ -225,6 +239,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         ...Object.keys(publishingMethods),
         ...Object.keys(reportingMethods),
         ...Object.keys(appealAuthMethods),
+        ...Object.keys(nativeAuthMethods),
         "/v1/community/article-authoring",
         "/v1/community/article-authoring/media",
         "/v1/community/article-authoring/{articleId}",
@@ -337,6 +352,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       ...articleAuthoringMethods,
       ...reportingMethods,
       ...appealAuthMethods,
+      ...nativeAuthMethods,
     };
     for (const [name, pathItem] of Object.entries(paths)) {
       expect(Object.keys(asObject(pathItem))).toEqual(
@@ -376,7 +392,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "503",
     ]);
     expect(access.operationId).toBe("getProductAccess");
-    expect(access).not.toHaveProperty("security");
+    expect(access.security).toEqual([{}, { session: [] }]);
     expect(String(access.description)).toContain("ACCESS_RESTRICTED");
     expect(schemas.ProductAccess).toMatchObject({
       additionalProperties: false,
@@ -630,6 +646,96 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     ]);
     expect(getOperation("/v1/community/auth/appeals/session").security).toEqual(
       [{ session: [] }],
+    );
+  });
+
+  it("publishes native auth grants, continuations and the existing session and source boundaries", () => {
+    for (const [path, operationId, status, schema] of [
+      ...nativeAuthOperations,
+      ["passwords/login", "passwordSignIn", "200", "AuthSignedInResult"],
+      [
+        "passwords/reset",
+        "resetPublicAccountPassword",
+        "200",
+        "AuthPasswordResetResult",
+      ],
+    ] as const) {
+      const operation = asObject(
+        asObject(paths[`/v1/community/auth/${path}`]).post,
+      );
+      const responses = asObject(operation.responses);
+      expect(operation.operationId).toBe(operationId);
+      expect(String(operation.description)).toContain("Development");
+      expect(asObject(responses["401"]).description).toContain(
+        "AUTH_SOURCE_UNTRUSTED",
+      );
+      expect(Object.hasOwn(responses, "403")).toBe(path.startsWith("factors/"));
+      const success = asObject(responses[status]);
+      if (schema === null) {
+        expect(operation).not.toHaveProperty("requestBody");
+        expect(success).not.toHaveProperty("content");
+      } else {
+        expect(operation.requestBody).toHaveProperty("required", true);
+        expect(success.content).toEqual({
+          "application/json": {
+            schema: { $ref: `#/components/schemas/${schema}` },
+          },
+        });
+      }
+    }
+    expect(
+      asObject(asObject(paths["/v1/community/auth/challenges"]).post).security,
+    ).toEqual([{}, { session: [] }]);
+    for (const path of ["factors/complete", "factors/unlink", "sign-out"]) {
+      expect(
+        asObject(asObject(paths[`/v1/community/auth/${path}`]).post).security,
+      ).toEqual([{ session: [] }]);
+    }
+    expect(
+      asObject(asObject(paths["/v1/community/auth/sign-out"]).post).parameters,
+    ).toEqual([
+      expect.objectContaining({ name: "x-author-account", required: false }),
+    ]);
+    expect(schemas.AuthVerifyResult).toHaveProperty("oneOf", expect.any(Array));
+    const verifyBranches = asObject(schemas.AuthVerifyResult)
+      .oneOf as unknown[];
+    expect(
+      verifyBranches.map((branch) => schemaProperty(branch, "outcome").const),
+    ).toEqual([
+      "signed_in",
+      "registration_required",
+      "password_reset_required",
+      "already_registered",
+      "reauthenticated",
+    ]);
+  });
+
+  it("documents A2b closed-beta refusals without moving the evidence upload boundary", () => {
+    for (const [path, method] of [
+      ["/v1/community/auth/account", "get"],
+      ["/v1/community/favorites/merge", "post"],
+      ["/v1/community/me/blocks", "get"],
+      ["/v1/community/reports", "post"],
+      ["/v1/community/media/{mediaId}", "get"],
+    ]) {
+      const operation = asObject(asObject(paths[path!])[method!]);
+      expect(asObject(operation.responses)["403"]).toMatchObject({
+        description: expect.stringContaining("ACCESS_RESTRICTED"),
+        content: {
+          "application/json": {
+            schema: { $ref: "#/components/schemas/ApiError" },
+          },
+        },
+      });
+    }
+    const evidence = asObject(
+      asObject(paths["/v1/community/reports/{caseId}/evidence"]).post,
+    );
+    expect(evidence.responses).not.toHaveProperty("403");
+    expect(evidence.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "x-author-account", required: false }),
+      ]),
     );
   });
 
@@ -1302,6 +1408,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "200",
       "206",
       "401",
+      "403",
       "404",
       "416",
       "422",
@@ -1352,7 +1459,9 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(Object.keys(asObject(original.responses)).sort()).toEqual([
       "200",
       "401",
+      "403",
       "404",
+      "422",
       "503",
     ]);
 
@@ -1365,6 +1474,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "206",
       "304",
       "401",
+      "403",
       "404",
       "416",
       "422",

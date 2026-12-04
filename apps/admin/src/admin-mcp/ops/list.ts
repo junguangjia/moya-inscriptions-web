@@ -1,5 +1,8 @@
 import {
+  ADMIN_RELATION_PAGE_MAX,
   adminCommentListInputSchema,
+  adminRelationListDataSchema,
+  adminRelationListInputSchema,
   adminRunListDataSchema,
   adminRunListInputSchema,
   adminWorkListInputSchema,
@@ -13,6 +16,7 @@ import { example, readOp, type AdminOpEntry } from "./define";
 import { editorialOps } from "./editorial";
 import { LIST_SOURCES, runListSource } from "./list-sources";
 import type { ListSource } from "./list-sources";
+import { RELATION_LIST_UNTRUSTED, listRelations } from "./relations";
 
 type ListOpName = Extract<AdminOpName, `list.${string}`>;
 
@@ -143,4 +147,17 @@ export const listOps: Readonly<Record<ListOpName, AdminOpEntry>> = {
     untrusted: ["/data/about/reason"],
     example: { runId: example.run },
   }),
+  // catalog-intake-upload-v1 (#454): the Owner and the operator AI only.
+  "list.relations": readOp(
+    "One Catalog record's relations, both ways, naming the other record.",
+    {
+      input: adminRelationListInputSchema,
+      output: { ai: adminRelationListDataSchema },
+      run: listRelations,
+      paging: "numbered",
+      pageMax: ADMIN_RELATION_PAGE_MAX,
+      untrusted: [...RELATION_LIST_UNTRUSTED],
+      example: { catalogId: "synthetic-catalog", page: 1, pageSize: 20 },
+    },
+  ),
 };

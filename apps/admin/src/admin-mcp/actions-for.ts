@@ -119,6 +119,11 @@ const SKELETONS: Readonly<
             },
           },
         ]),
+    // catalog-intake-upload-v1 (#454): what it is a part of, and what relates to it.
+    {
+      tool: "admin_read",
+      args: { op: "list.relations", input: { catalogId: facts.id } },
+    },
     {
       op: "catalog.patch_text",
       input: {

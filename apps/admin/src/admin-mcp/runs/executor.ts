@@ -4,6 +4,7 @@ import {
   ADMIN_MCP_TEXT_CAP_BYTES,
   ADMIN_PREVIEW_ROWS_MAX,
   ADMIN_RUN_EXECUTE_MAX,
+  ADMIN_RUN_LEASE_MS,
   PERSONAL_INFO_OWNER_REVIEW,
   SELF_ONLY_OWNER_REVIEW,
   adminRunDataSchema,
@@ -13,8 +14,10 @@ import type {
   AdminMcpCode,
   AdminMcpEnvelope,
   AdminMcpNext,
+  AdminOpName,
   AiSelectItem,
 } from "@moya/contracts/internal/admin-mcp";
+import { CATALOG_INGEST_DEADLINE_MS } from "@moya/contracts/internal/editorial";
 import type { PayloadRequest } from "payload";
 
 import { CommunityOperatorError } from "../../community/backend";
@@ -82,6 +85,51 @@ interface Context {
 
 /** Where the Owner confirms a run: the control page, which no key can open. */
 export const RUN_CONFIRM_PATH = "/admin/mcp-control";
+
+/** What one execute call may start of an op whose one target can take most of a lease. */
+export interface ExecuteSlice {
+  /** Targets one call starts at most. */
+  readonly maxTargets: number;
+  /** One target's worst case, its own deadline and the ledger and audit writes around it. */
+  readonly targetMs: number;
+}
+
+/** The database and ledger work around an ingest completion's storage deadline. */
+const INGEST_TARGET_MARGIN_MS = 5_000;
+
+/**
+ * Per-op execute slices (catalog-intake-upload-v1, #454). A Catalog ingest completion
+ * can wait up to its 45 s storage deadline, most of a 60 s run lease. So one execute
+ * call starts another such target only while that target's worst case still ends
+ * within one lease length of the call's start, and never more than four: the lease,
+ * renewed before each target, is never overrun, and neither is the proxy's 60 s read
+ * timeout around the call. The rest go on with `next`, as the budget stop does.
+ */
+export const EXECUTE_SLICES: Readonly<
+  Partial<Record<AdminOpName, ExecuteSlice>>
+> = {
+  "media.ingest_complete": {
+    maxTargets: 4,
+    targetMs: CATALOG_INGEST_DEADLINE_MS + INGEST_TARGET_MARGIN_MS,
+  },
+};
+
+/**
+ * Whether a call that started `started` targets of this op, `elapsedMs` after its
+ * start, may start one more. The first always starts: no slice is longer than a lease.
+ */
+export const sliceAllowsAnother = (
+  op: string,
+  started: number,
+  elapsedMs: number,
+): boolean => {
+  const slice = EXECUTE_SLICES[op as AdminOpName];
+  if (slice === undefined || started === 0) return true;
+  return (
+    started < slice.maxTargets &&
+    elapsedMs + slice.targetMs <= ADMIN_RUN_LEASE_MS
+  );
+};
 
 /** Queued targets one settling call reads again; a read can take a Backend call each. */
 const SETTLE_MAX = 50;
@@ -298,6 +346,8 @@ const runTargets = async (
   const source = entry.previewHooks?.stampSource ?? "none";
   let current = run;
   let first = true;
+  // Targets this call started, for its op's execute slice.
+  let ran = 0;
   for (;;) {
     const block = await readPendingTargets(
       payload,
@@ -324,7 +374,11 @@ const runTargets = async (
     }
     for (const target of block) {
       if (!first) {
-        if (performance.now() - started >= EXECUTE_BUDGET_MS)
+        const elapsed = performance.now() - started;
+        if (
+          elapsed >= EXECUTE_BUDGET_MS ||
+          !sliceAllowsAnother(run.op, ran, elapsed)
+        )
           return { run: current, outcomes, stop: { kind: "budget" } };
         try {
           // A pause saved after the door read stops the run at the next target.
@@ -393,6 +447,7 @@ const runTargets = async (
         requestKey: runTargetKey(run.runId, target.index),
         run: issueRunTicket(run.runId),
       };
+      ran += 1;
       let outcome = await runTarget(
         entry,
         command,

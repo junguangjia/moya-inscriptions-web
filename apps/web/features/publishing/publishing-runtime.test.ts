@@ -2718,3 +2718,50 @@ describe("account deletion (account-deletion-v1)", () => {
     },
   );
 });
+
+describe("publishing runtime: a restored edit and new photos (#461)", () => {
+  it("a replayed selection keeps the restore pause; the author's next pick lifts it", async () => {
+    const first = setup();
+    first.signIn(ACCOUNT);
+    first.runtime.startSession({ target: { type: "new" }, saveMode: "saved" });
+    first.runtime.edit(content("restored"));
+    // The first photo was still being prepared when the page went away…
+    await first.runtime.stageFiles([fileOf(jpeg({}))], "picker");
+    first.preprocessors[0]!.still.mockImplementation(
+      () => new Promise(() => {}),
+    );
+    first.runtime.confirmStaging();
+    await settle();
+    expect(first.runtime.manager()!.getSnapshot().items[0]!.phase).toBe(
+      "preprocessing",
+    );
+    // …and a second pick had been read but not yet confirmed.
+    await first.runtime.stageFiles([fileOf(jpeg({}))], "picker");
+    const snapshot = first.runtime.checkpoint()!;
+    expect(snapshot.uploads).toHaveLength(1);
+    expect(snapshot.staging?.entries.length).toBe(1);
+    first.runtime.dispose();
+
+    const next = setup();
+    // Room for the author's third photo.
+    const limits = await next.client.limits();
+    next.client.limits.mockResolvedValue({ ...limits, maxItems: 3 });
+    next.signIn(ACCOUNT);
+    await next.runtime.restoreCheckpoint(snapshot);
+    await settle();
+    const manager = next.runtime.manager()!;
+    expect(manager.getSnapshot()).toMatchObject({
+      status: "paused",
+      pauseReason: "offline",
+    });
+    expect(manager.getSnapshot().items).toHaveLength(2);
+    expect(next.uploads.client.registerItem).not.toHaveBeenCalled();
+
+    await next.runtime.stageFiles([fileOf(jpeg({}))], "picker");
+    expect(next.runtime.confirmStaging().ok).toBe(true);
+    await settle();
+    expect(manager.getSnapshot().status).toBe("active");
+    expect(next.uploads.client.registerItem).toHaveBeenCalledTimes(3);
+    next.runtime.dispose();
+  });
+});

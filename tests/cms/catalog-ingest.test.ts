@@ -621,6 +621,14 @@ beforeAll(async () => {
   vi.stubEnv("CMS_COS_BUCKET", BUCKET);
   vi.stubEnv("CMS_COS_ACCESS_KEY_ID", "synthetic-access-key");
   vi.stubEnv("CMS_COS_SECRET_ACCESS_KEY", "synthetic-secret-key");
+  vi.stubEnv(
+    "CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID",
+    "synthetic-ingest-signer-access-key",
+  );
+  vi.stubEnv(
+    "CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY",
+    "synthetic-ingest-signer-secret-key",
+  );
   vi.stubEnv("CMS_CATALOG_INGEST", "on");
   vi.stubEnv("CMS_CATALOG_INGEST_UPLOAD_ENDPOINT", `https://${UPLOAD_HOST}`);
   config = await (await import("admin/config")).default;

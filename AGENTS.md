@@ -56,6 +56,7 @@ The authority order is:
 - [`2026-11-30 Catalog relations, photo roles, evidence and private objects`](docs/governance/amendments/2026-11-30-catalog-relations-storage.md)
 - [`2026-12-01 Personal Discover feed`](docs/governance/amendments/2026-12-01-discover-personal-feed.md)
 - [`2026-12-01 Android native client`](docs/governance/amendments/2026-12-01-android-native-client.md)
+- [`2026-12-02 Catalog intake upload`](docs/governance/amendments/2026-12-02-catalog-intake-upload.md)
 
 No lower-level prompt, Plan, implementation decision, PR description, inferred
 best practice, or code comment may relax or override a higher authority.

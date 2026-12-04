@@ -43,19 +43,16 @@ test("the intake workbench routes through the script tests without product jobs"
     );
 });
 
-test("the workbench is one tool: no network client, no upload and no second page", () => {
+test("the workbench is one tool: only the upload command calls out, and no second page", () => {
   const python = readdirSync(root).filter((name) => name.endsWith(".py"));
-  // The only network code is the loopback server: nothing here can call out.
+  // The workbench's only network code is the loopback server. The upload command
+  // (amendment 2026-12-02, section 2 item 5) is the one module that calls out.
   const outbound =
     /^\s*(?:import|from)\s+(?:urllib\.request|requests|http\.client|socket|ftplib|smtplib|ssl)\b/mu;
-  for (const name of python) {
-    const text = readFileSync(path.join(root, name), "utf8");
-    assert.equal(
-      outbound.test(text),
-      false,
-      `${name} imports a network client`,
-    );
-  }
+  const callers = python.filter((name) =>
+    outbound.test(readFileSync(path.join(root, name), "utf8")),
+  );
+  assert.deepEqual(callers, ["upload.py"]);
   const server = readFileSync(path.join(root, "workbench.py"), "utf8");
   assert.match(server, /LoopbackServer\(\('127\.0\.0\.1', port\)/u);
   assert.deepEqual(readdirSync(path.join(root, "ui")).sort(), [

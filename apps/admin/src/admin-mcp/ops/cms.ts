@@ -5,11 +5,20 @@ import {
   adminLockReleaseInputSchema,
   adminLockTakeoverEchoSchema,
   adminLockTakeoverInputSchema,
+  adminMediaIngestAbandonEchoSchema,
+  adminMediaIngestCompleteEchoSchema,
+  adminMediaIngestIntentSchema,
+  adminMediaIngestStartEchoSchema,
+  adminMediaIngestVerifyDataSchema,
+  adminMediaIngestVerifyInputSchema,
   adminMediaRegisterInputSchema,
   adminMediaUpdateInputSchema,
   adminPatchEchoSchema,
   adminPatchTextInputSchema,
   adminPublicationInputSchema,
+  adminRelationCreateInputSchema,
+  adminRelationDeleteInputSchema,
+  adminRelationEchoSchema,
   adminRestoreInputSchema,
   adminSaveEchoSchema,
 } from "@moya/contracts/internal/admin-mcp";
@@ -36,15 +45,50 @@ import {
   reversibleOp,
   type AdminOpEntry,
 } from "./define";
+import {
+  INGEST_ECHO_UNTRUSTED,
+  INGEST_VERIFY_UNTRUSTED,
+  abandonIngest,
+  completeIngest,
+  startIngest,
+  verifyIngest,
+} from "./ingest";
 import { onLockedRecord, releaseLock, takeOverLock } from "./locks";
 import { patchCatalogText } from "./patch-text";
+import {
+  RELATION_ECHO_UNTRUSTED,
+  createRelation,
+  deleteRelation,
+  relationDeleteImpact,
+} from "./relations";
 
 type CmsOpName = Extract<
   AdminOpName,
-  `${"catalog" | "approval" | "article" | "collection" | "media" | "document" | "catalog_search"}.${string}`
+  `${"catalog" | "approval" | "article" | "collection" | "media" | "relation" | "document" | "catalog_search"}.${string}`
 >;
 
 const catalogs = { selectorSources: ["list.catalogs"] } as const;
+
+/** A synthetic ingest intent: 64 hex digits, a canonical MD5 and no address. */
+const ingestIntent = {
+  transferId: "b".repeat(64),
+  catalogId: "synthetic-catalog",
+  mediaId: "synthetic-media",
+  sha256: example.digest,
+  bytes: 1024,
+  mimeType: "image/jpeg",
+  md5Base64: "AAAAAAAAAAAAAAAAAAAAAA==",
+  alt: "Synthetic original",
+} as const;
+
+/** Every upload op needs CMS_CATALOG_INGEST, and names its media id as its target. */
+const ingest = {
+  gate: "catalog_ingest",
+  input: adminMediaIngestIntentSchema,
+  target: onField("media", "mediaId"),
+  untrusted: INGEST_ECHO_UNTRUSTED,
+  example: ingestIntent,
+} as const;
 
 const expected = { revision: 4, fingerprint: example.digest };
 
@@ -215,6 +259,93 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
         alt: "Synthetic original",
         expected: { fingerprint: example.digest },
       },
+    },
+  ),
+  // catalog-intake-upload-v1 (#454): the Owner and the operator AI only.
+  "relation.create": reversibleOp(
+    "Relate two Catalog records; an identical stored one is returned.",
+    "state_idempotent",
+    {
+      input: adminRelationCreateInputSchema,
+      output: { ai: adminRelationEchoSchema },
+      run: createRelation,
+      target: () => ({ type: "relation" }),
+      untrusted: [...RELATION_ECHO_UNTRUSTED],
+      example: {
+        source: "synthetic-part",
+        type: "part-of",
+        target: "synthetic-whole",
+      },
+    },
+  ),
+  "relation.delete": irreversibleOp(
+    "Delete one relation by its id; its note is lost.",
+    "state_idempotent",
+    {
+      input: adminRelationDeleteInputSchema,
+      output: { ai: adminRelationEchoSchema },
+      run: deleteRelation,
+      target: onField("relation", "id"),
+      untrusted: [...RELATION_ECHO_UNTRUSTED],
+      previewHooks: {
+        stampSource: "none",
+        consequences: () => ["relation_deleted_permanently"],
+        impact: relationDeleteImpact,
+      },
+      example: {
+        id: 7,
+        expected: {
+          source: "synthetic-part",
+          type: "part-of",
+          target: "synthetic-whole",
+        },
+      },
+    },
+  ),
+  // catalog-intake-upload-v1 (#454): the Catalog ingest path, for the Owner and the
+  // operator AI only. The bytes go from the caller's machine straight to storage.
+  "media.ingest_start": reversibleOp(
+    "Get one signed staging PUT for an image, or the image already registered.",
+    "state_idempotent",
+    {
+      ...ingest,
+      output: { ai: adminMediaIngestStartEchoSchema },
+      run: startIngest,
+    },
+  ),
+  "media.ingest_complete": irreversibleOp(
+    "Register staged bytes under a new media id, read back from storage.",
+    "state_idempotent",
+    {
+      ...ingest,
+      output: { ai: adminMediaIngestCompleteEchoSchema },
+      run: completeIngest,
+      previewHooks: {
+        stampSource: "none",
+        // A new media id is bound to its bytes for good.
+        consequences: () => ["identity_bound_permanently"],
+      },
+    },
+  ),
+  "media.ingest_abandon": reversibleOp(
+    "Remove this credential's staged bytes for an intent.",
+    "state_idempotent",
+    {
+      ...ingest,
+      output: { ai: adminMediaIngestAbandonEchoSchema },
+      run: abandonIngest,
+      untrusted: [],
+    },
+  ),
+  "media.ingest_verify": readOp(
+    "Hash a registered image again where it is stored.",
+    {
+      gate: "catalog_ingest",
+      input: adminMediaIngestVerifyInputSchema,
+      output: { ai: adminMediaIngestVerifyDataSchema },
+      run: verifyIngest,
+      untrusted: INGEST_VERIFY_UNTRUSTED,
+      example: { mediaId: "synthetic-media" },
     },
   ),
   "document.lock_takeover": reversibleOp(

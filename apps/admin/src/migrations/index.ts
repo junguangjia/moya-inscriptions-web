@@ -22,6 +22,8 @@ import * as migration_20261130_120000_reviewer_role from "./20261130_120000_revi
 import * as migration_20261130_130000_catalog_object_kind from "./20261130_130000_catalog_object_kind";
 import * as migration_20261130_130022_catalog_relations_storage from "./20261130_130022_catalog_relations_storage";
 import * as migration_20261201_100000_mcp_runs from "./20261201_100000_mcp_runs";
+import * as migration_20261202_100000_catalog_relation_part_of from "./20261202_100000_catalog_relation_part_of";
+import * as migration_20261202_100100_catalog_relation_one_whole from "./20261202_100100_catalog_relation_one_whole";
 
 export const migrations = [
   {
@@ -143,5 +145,15 @@ export const migrations = [
     up: migration_20261201_100000_mcp_runs.up,
     down: migration_20261201_100000_mcp_runs.down,
     name: "20261201_100000_mcp_runs",
+  },
+  {
+    up: migration_20261202_100000_catalog_relation_part_of.up,
+    down: migration_20261202_100000_catalog_relation_part_of.down,
+    name: "20261202_100000_catalog_relation_part_of",
+  },
+  {
+    up: migration_20261202_100100_catalog_relation_one_whole.up,
+    down: migration_20261202_100100_catalog_relation_one_whole.down,
+    name: "20261202_100100_catalog_relation_one_whole",
   },
 ];
