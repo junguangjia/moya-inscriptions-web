@@ -309,8 +309,8 @@
     "source": "POST /v1/community/auth/challenges",
     "summary": "Start an authentication challenge",
     "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "increment": "A2",
+    "reason": "A2b (r7): native sign-in, registration, factor changes and sign-out in Development."
   },
   {
     "id": "verifySignInChallenge",
@@ -318,8 +318,8 @@
     "source": "POST /v1/community/auth/challenges/verify",
     "summary": "Verify the code for a purpose-bound challenge",
     "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "increment": "A2",
+    "reason": "A2b (r7): native sign-in, registration, factor changes and sign-out in Development."
   },
   {
     "id": "completeAuthFactor",
@@ -327,8 +327,8 @@
     "source": "POST /v1/community/auth/factors/complete",
     "summary": "Finish linking or replacing a login factor",
     "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "increment": "A2",
+    "reason": "A2b (r7): native sign-in, registration, factor changes and sign-out in Development."
   },
   {
     "id": "unlinkAuthFactor",
@@ -336,8 +336,8 @@
     "source": "POST /v1/community/auth/factors/unlink",
     "summary": "Remove a login factor after reauthentication",
     "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "increment": "A2",
+    "reason": "A2b (r7): native sign-in, registration, factor changes and sign-out in Development."
   },
   {
     "id": "passwordSignIn",
@@ -361,8 +361,8 @@
     "source": "POST /v1/community/auth/registrations",
     "summary": "Finish registration with the verified handoff",
     "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "increment": "A2",
+    "reason": "A2b (r7): native sign-in, registration, factor changes and sign-out in Development."
   },
   {
     "id": "signOutPublicSession",
@@ -370,8 +370,8 @@
     "source": "POST /v1/community/auth/sign-out",
     "summary": "Revoke the presented public session",
     "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "increment": "A2",
+    "reason": "A2b (r7): native sign-in, registration, factor changes and sign-out in Development."
   },
   {
     "id": "readAuthor",
