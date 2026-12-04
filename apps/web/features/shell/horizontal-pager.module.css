@@ -111,37 +111,32 @@
   touch-action: pan-y pinch-zoom;
 }
 
-/* Home feed panels may also mount a local horizontal scroller (such as the
+/* The Discover panel may also mount a local horizontal scroller (such as the
    Discover interest card rails) on phone double-column or tablet layouts.
-   Open pan-x strictly along the ancestor chain down to [data-local-horizontal]
-   so WebKit does not intersect ancestor pan-y and veto the rail, while keeping
-   every sibling branch and every panel without a rail on pan-y pinch-zoom. */
+   Scope to [data-home-feed-panel="discover"] so TimelineRail in the timeline
+   panel does not alter the pager's touch-action, and open pan-x strictly along
+   the ancestor chain down to [data-local-horizontal] so WebKit does not
+   intersect ancestor pan-y and veto the rail. */
 .frame[data-home-feed-pager]:not([data-horizontal-pager-platform="pc"]):has(
-    [data-local-horizontal]
+    [data-home-feed-panel="discover"] [data-local-horizontal]
   ),
 .frame[data-home-feed-pager]:not([data-horizontal-pager-platform="pc"]):has(
-    [data-local-horizontal]
+    [data-home-feed-panel="discover"] [data-local-horizontal]
   )
   > .track,
-.frame[data-home-feed-pager]:not([data-horizontal-pager-platform="pc"]):has(
-    [data-local-horizontal]
-  )
+.frame[data-home-feed-pager]:not([data-horizontal-pager-platform="pc"])
   > .track
-  > .panel:has([data-local-horizontal]) {
+  > .panel[data-home-feed-panel="discover"]:has([data-local-horizontal]) {
   touch-action: pan-x pan-y pinch-zoom;
 }
 
-.frame[data-home-feed-pager]:not([data-horizontal-pager-platform="pc"]):has(
-    [data-local-horizontal]
-  )
+.frame[data-home-feed-pager]:not([data-horizontal-pager-platform="pc"])
   > .track
-  > .panel:has([data-local-horizontal])
+  > .panel[data-home-feed-panel="discover"]:has([data-local-horizontal])
   > :not(:has([data-local-horizontal])),
-.frame[data-home-feed-pager]:not([data-horizontal-pager-platform="pc"]):has(
-    [data-local-horizontal]
-  )
+.frame[data-home-feed-pager]:not([data-horizontal-pager-platform="pc"])
   > .track
-  > .panel:has([data-local-horizontal])
+  > .panel[data-home-feed-panel="discover"]:has([data-local-horizontal])
   :has([data-local-horizontal])
   > :not([data-local-horizontal], :has([data-local-horizontal])) {
   touch-action: pan-y pinch-zoom;

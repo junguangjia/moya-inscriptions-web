@@ -195,10 +195,10 @@ describe("DiscoverInterestCard and DiscoverRecommendationSettings", () => {
       /:not\(\[data-settings-no-swipe\],\s*:has\(\[data-settings-no-swipe\]\)\)[\s\S]*?touch-action:\s*pan-y pinch-zoom;/u,
     );
     expect(pagerCss).toMatch(
-      /\.frame\[data-home-feed-pager\]:not\(\[data-horizontal-pager-platform="pc"\]\):has\([\s\S]*?\[data-local-horizontal\][\s\S]*?touch-action:\s*pan-x pan-y pinch-zoom;/u,
+      /\.frame\[data-home-feed-pager\]:not\(\[data-horizontal-pager-platform="pc"\]\):has\([\s\S]*?\[data-home-feed-panel="discover"\]\s+\[data-local-horizontal\][\s\S]*?touch-action:\s*pan-x pan-y pinch-zoom;/u,
     );
     expect(pagerCss).toMatch(
-      /\.panel:has\(\[data-local-horizontal\]\)[\s\S]*?:not\(\[data-local-horizontal\],\s*:has\(\[data-local-horizontal\]\)\)[\s\S]*?touch-action:\s*pan-y pinch-zoom;/u,
+      /\.panel\[data-home-feed-panel="discover"\]:has\(\[data-local-horizontal\]\)[\s\S]*?:not\(\[data-local-horizontal\],\s*:has\(\[data-local-horizontal\]\)\)[\s\S]*?touch-action:\s*pan-y pinch-zoom;/u,
     );
     expect(authorCss).toMatch(
       /\.discover-choice-pills\s*\{[\s\S]*?touch-action:\s*pan-x pan-y pinch-zoom;/u,
