@@ -52,6 +52,19 @@ class NetworkStack(context: Context, private val config: NetworkConfig) {
             .callTimeout(CALL_TIMEOUT_S, TimeUnit.SECONDS)
             .apply {
                 observation?.let { addInterceptor(it.interceptor) }
+                if (config.allowCleartext) {
+                    // Android allows cleartext only to Development loopback. adb reverse can hide
+                    // the Backend's idle socket closure, so keep these connections out of the pool.
+                    addNetworkInterceptor { chain ->
+                        val request = chain.request()
+                        val outgoing = if (request.url.isHttps) {
+                            request
+                        } else {
+                            request.newBuilder().header("Connection", "close").build()
+                        }
+                        chain.proceed(outgoing)
+                    }
+                }
                 config.interceptors.forEach(::addInterceptor)
             }
             .build()

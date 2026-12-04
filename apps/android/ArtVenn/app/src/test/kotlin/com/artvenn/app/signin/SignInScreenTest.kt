@@ -20,7 +20,9 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -32,8 +34,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import com.artvenn.app.data.AuthResult
+import com.artvenn.app.data.CAPABILITIES
 import com.artvenn.app.data.LocalSignInSources
+import com.artvenn.app.data.SignInSources
 import com.artvenn.app.data.VerifyReply
+import com.artvenn.app.graph.AppGraph
+import com.artvenn.app.graph.NetworkConfig
 import com.artvenn.app.shell.Destination
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
@@ -42,14 +48,22 @@ import com.artvenn.app.shell.ShellScreen
 import com.artvenn.app.shell.ShellState
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
+import com.artvenn.model.HealthStatus
 import com.artvenn.reading.account.AddAdmission
 import com.artvenn.reading.account.AddRefusal
+import com.artvenn.reading.account.AuthChannel
 import com.artvenn.reading.account.PasswordIdentifier
 import com.artvenn.reading.account.SignInMethod
 import com.artvenn.reading.account.SignInMode
 import com.artvenn.reading.account.VerifyAnswer
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -71,13 +85,17 @@ class SignInScreenTest {
 
     private var shell by mutableStateOf(ShellState())
 
-    /** The shell with the sign-in layer open over [opener] on the fake sources. */
-    private fun open(addAccount: Boolean = false, opener: List<ShellLayer> = emptyList()) {
+    /** The shell with the sign-in layer open over [opener] on [signInSources]. */
+    private fun open(
+        addAccount: Boolean = false,
+        opener: List<ShellLayer> = emptyList(),
+        signInSources: Lazy<SignInSources> = lazyOf(sources),
+    ) {
         shell = ShellState(destination = Destination.USER, layers = opener)
         shell = ShellReducer.reduce(shell, ShellAction.OpenSignIn(addAccount))
         rule.setContent {
             ArtVennTheme(ArtVennAppearance.LIGHT) {
-                CompositionLocalProvider(LocalSignInSources provides lazyOf(sources)) {
+                CompositionLocalProvider(LocalSignInSources provides signInSources) {
                     ShellScreen(state = shell, onAction = { shell = ShellReducer.reduce(shell, it) })
                 }
             }
@@ -147,6 +165,55 @@ class SignInScreenTest {
         rule.onNodeWithText("重试").performScrollTo().performClick()
         rule.waitUntil(TIMEOUT_MS) { rule.onAllNodesWithText("暂时无法获取登录方式。").fetchSemanticsNodes().isEmpty() }
         rule.onNodeWithTag(SIGNIN_PRIMARY_TAG).assertIsEnabled()
+    }
+
+    @Test
+    fun theDevelopmentEmailFirstResponseEnablesSignInThroughTheAppGraph() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val healthSocket = AtomicReference<InetSocketAddress>()
+        val connectionHeaders = CopyOnWriteArrayList<String?>()
+        server.createContext("/health") { exchange ->
+            healthSocket.set(exchange.remoteAddress)
+            connectionHeaders += exchange.requestHeaders.getFirst("Connection")?.lowercase()
+            exchange.respondWithJson("""{"status":"ok"}""")
+        }
+        server.createContext(CAPABILITIES) { exchange ->
+            connectionHeaders += exchange.requestHeaders.getFirst("Connection")?.lowercase()
+            // Model an adb reverse connection whose backend socket closed while the app was idle.
+            if (exchange.remoteAddress == healthSocket.get()) {
+                exchange.close()
+            } else {
+                exchange.respondWithJson(DEVELOPMENT_EMAIL_FIRST_CAPABILITIES)
+            }
+        }
+        server.start()
+        try {
+            val graph = AppGraph(
+                rule.activity,
+                NetworkConfig(backendOrigin = "http://127.0.0.1:${server.address.port}", allowCleartext = true),
+            )
+            assertEquals(HealthStatus.OK, runBlocking { graph.publicApi.read { it.health() } }.status)
+            open(signInSources = graph.signInSourcesHandle)
+            val primaryReady = rule.onAllNodes(hasTestTag(SIGNIN_PRIMARY_TAG) and isEnabled())
+            val capabilityError = rule.onAllNodesWithText("暂时无法获取登录方式。")
+            rule.waitUntil(TIMEOUT_MS) {
+                primaryReady.fetchSemanticsNodes().isNotEmpty() || capabilityError.fetchSemanticsNodes().isNotEmpty()
+            }
+            capabilityError.assertCountEquals(0)
+            rule.onNodeWithTag(channelTag(AuthChannel.EMAIL)).assertIsSelected().assertIsEnabled()
+            rule.onNodeWithTag(channelTag(AuthChannel.PHONE)).assertIsNotEnabled()
+            rule.onNodeWithTag(SIGNIN_PRIMARY_TAG).assert(hasText("登录")).assertIsEnabled()
+            assertEquals(listOf("close", "close"), connectionHeaders.toList())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    private fun HttpExchange.respondWithJson(json: String) {
+        val body = json.encodeToByteArray()
+        responseHeaders.set("Content-Type", "application/json; charset=utf-8")
+        sendResponseHeaders(200, body.size.toLong())
+        responseBody.use { it.write(body) }
     }
 
     @Test
@@ -413,5 +480,8 @@ class SignInScreenTest {
 
     private companion object {
         const val TIMEOUT_MS = 5_000L
+        // Raw Development response from GET /v1/community/auth/capabilities. Registration is omitted.
+        const val DEVELOPMENT_EMAIL_FIRST_CAPABILITIES =
+            """{"profile":"email-first","password":{"available":true,"identifiers":["email"],"reason":null},"email":{"available":true,"reason":null},"phone":{"available":false,"reason":"Phone sign-in is turned off in this acceptance profile."},"developmentOnly":true}"""
     }
 }
