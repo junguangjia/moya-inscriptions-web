@@ -19,6 +19,7 @@ class CommunityDtoCodecTest {
         assertNull(profile.background)
         assertNull(profile.ipLocation)
         assertEquals("墨斋", profile.studioName)
+        assertEquals("斋", profile.studioNameSuffix)
         assertEquals(ListPrivacy.PUBLIC, profile.privacy.following)
         assertEquals(ListPrivacy.PRIVATE, profile.privacy.favorites)
         assertEquals(ListPrivacy.UNKNOWN, profile.privacy.likes)

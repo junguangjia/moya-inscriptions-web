@@ -59,7 +59,7 @@ class PublicApiOperationsTest {
             PublicApiOperation.READ_OWN_CONTENT_STATE ->
                 """{"favorite":false,"liked":false,"favoriteCount":2,"likeCount":0,"commentCount":0}"""
             PublicApiOperation.GET_PRODUCT_ACCESS -> """{"mode":"public","access":"granted"}"""
-            else -> error("Image reads never go through the JSON client")
+            else -> sessionOperationBody(operation) ?: error("Image reads never go through the JSON client")
         }
         return operation to body
     }
@@ -70,9 +70,10 @@ class PublicApiOperationsTest {
         val engine = MockEngine { request ->
             val (operation, body) = route(request)
             called += operation
-            respond(body, HttpStatusCode.OK, json)
+            respond(body, HttpStatusCode.fromValue(operation.successStatus), json)
         }
         PublicApiClient("http://127.0.0.1:3001", HttpClient(engine) { configureForPublicApi() }).use { api ->
+            api.callEverySessionOperation()
             api.health()
             api.catalog(CatalogKind.CALLIGRAPHY, page = 1, pageSize = 24)
             api.searchCatalog("兰亭", page = 1, pageSize = 20)

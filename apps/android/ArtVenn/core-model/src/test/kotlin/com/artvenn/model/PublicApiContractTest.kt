@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -143,6 +144,110 @@ class PublicApiContractTest {
     }
 
     @Test
+    fun sessionOperationsBreakWhenSecurityHeadersRequestsOrResponsesNarrow() {
+        val schemas = "components/schemas"
+        val upload = "paths/~1v1~1community~1media/post"
+        val uploadParameters = contract.objectAt("paths").objectAt("/v1/community/media").objectAt("post")
+            .getValue("parameters").jsonArray
+        val verifyChoices = contract.objectAt("components").objectAt("schemas").objectAt("AuthVerifyResult")
+            .getValue("oneOf").jsonArray
+        val targetChoices = contract.objectAt("components").objectAt("schemas").objectAt("ContentRelationUpdate")
+            .objectAt("properties").objectAt("target").getValue("oneOf").jsonArray
+        val loginRequired = contract.objectAt("components").objectAt("schemas").objectAt("AuthPasswordLoginRequest")
+            .getValue("required").jsonArray
+        val cases = listOf(
+            ("paths/~1v1~1community~1auth~1challenges~1verify/post/security" to
+                Json.parseToJsonElement("""[{"session":[]}]""")) to "POST /v1/community/auth/challenges/verify now requires authentication",
+            ("paths/~1v1~1me/get/security" to Json.parseToJsonElement("[{}]")) to
+                "GET /v1/me no longer declares session security",
+            ("paths/~1v1~1community~1content~1like/post/security" to Json.parseToJsonElement("[{}]")) to
+                "POST /v1/community/content/like no longer declares session security",
+            ("components/securitySchemes/session/scheme" to JsonPrimitive("basic")) to "the session scheme is no longer HTTP Bearer",
+            ("paths/~1v1~1community~1auth~1sign-out/post/parameters" to JsonArray(emptyList())) to
+                "request header x-author-account is missing",
+            ("$upload/parameters" to JsonArray(uploadParameters.map {
+                if (it.jsonObject.text("name") == "x-request-id") it.jsonObject.edit("schema/pattern", JsonPrimitive("^[0-9]+$")) else it
+            })) to "request header x-request-id: client value 123e4567-e89b-42d3-a456-426614174000 is no longer accepted",
+            ("$upload/requestBody/content" to Json.parseToJsonElement("""{"image/webp":{}}""")) to "no image/png request content",
+            ("paths/~1v1~1community~1auth~1sign-out/post/requestBody" to Json.parseToJsonElement("""{"required":true,"content":{}}""")) to
+                "now requires a request body",
+            ("paths/~1v1~1community~1auth~1passwords~1login/post/requestBody/description" to
+                JsonPrimitive("At most 100 bytes of application/json.")) to "a request the client builds exceeds 100 bytes",
+            ("$schemas/AuthChallengeRequest/properties/purpose/enum" to
+                JsonArray(listOf("sign_in", "register", "password_reset", "reauthenticate").map(::JsonPrimitive))) to
+                "POST /v1/community/auth/challenges request body: a request the client builds is no longer accepted",
+            ("$schemas/AuthPasswordLoginRequest/required" to JsonArray(loginRequired + JsonPrimitive("captcha"))) to
+                "POST /v1/community/auth/passwords/login request body: a request the client builds is no longer accepted",
+            ("$schemas/BackgroundUpdate/properties/mediaId" to
+                Json.parseToJsonElement("""{"type":"string","pattern":"^user-media-[0-9a-f]{32}$"}""")) to
+                "POST /v1/community/me/background request body: a request the client builds is no longer accepted",
+            ("$schemas/ProfileUpdate/properties/bio/maxLength" to JsonPrimitive(100)) to
+                "POST /v1/community/me/profile request body: a request the client builds is no longer accepted",
+            ("$schemas/GuestFavoriteMerge/properties/items/maxItems" to JsonPrimitive(50)) to
+                "POST /v1/community/favorites/merge request body: a request the client builds is no longer accepted",
+            ("$schemas/ContentRelationUpdate/properties/target/oneOf" to JsonArray(targetChoices.map {
+                if (it.jsonObject.objectAt("properties").objectAt("type").text("const") == "catalog") {
+                    it.jsonObject.edit("properties/id/maxLength", JsonPrimitive(64))
+                } else {
+                    it
+                }
+            })) to
+                "POST /v1/community/content/like request body: a request the client builds is no longer accepted",
+            ("$schemas/AuthUnlinkRequest/properties/expectedVersion/maximum" to JsonPrimitive(1000)) to
+                "POST /v1/community/auth/factors/unlink request body: a request the client builds is no longer accepted",
+            ("$schemas/RelationshipUpdate/properties/enabled" to null) to "request body.enabled: no longer accepted",
+            ("$schemas/AuthVerifyRequest/not" to JsonObject(emptyMap())) to "Unsupported request schema keyword not",
+            ("$schemas/AuthVerifyResult/oneOf" to JsonArray(verifyChoices.filterNot {
+                it.jsonObject.objectAt("properties").objectAt("outcome").text("const") == "signed_in"
+            })) to "response variant signed_in is missing",
+            ("$schemas/AuthVerifyResult/oneOf" to JsonArray(verifyChoices.map {
+                if (it.jsonObject.objectAt("properties").objectAt("outcome").text("const") == "reauthenticated") {
+                    it.jsonObject.edit("properties/reauthToken", null)
+                } else {
+                    it
+                }
+            })) to
+                "[outcome=reauthenticated].reauthToken: missing response property",
+            ("$schemas/AuthSignedInResult/properties/session/properties/token" to null) to
+                "POST /v1/community/auth/passwords/login response 200.session.token: missing response property",
+            ("paths/~1v1~1community~1auth~1registrations/post/responses/201" to null) to
+                "POST /v1/community/auth/registrations response 201 is missing",
+            ("paths/~1v1~1community~1auth~1sign-out/post/responses/204" to null) to
+                "POST /v1/community/auth/sign-out response 204 is missing",
+            ("$schemas/AuthCapabilities/properties/profile/type" to JsonPrimitive("integer")) to ".profile: incompatible response type",
+            ("$schemas/AuthAccountSecurity/required" to JsonArray(listOf("email", "phone", "capabilities").map(::JsonPrimitive))) to
+                ".userId: DTO requires this property",
+            ("$schemas/AuthorMedia/properties/id" to null) to "POST /v1/community/media response 201.id: missing response property",
+            ("$schemas/SavedResult/properties/saved/type" to JsonPrimitive("string")) to ".saved: incompatible response type",
+            ("paths/~1v1~1community~1me~1blocks/get/responses/403" to null) to "GET /v1/community/me/blocks response 403 is missing",
+        )
+        for ((edit, expected) in cases) {
+            val (path, replacement) = edit
+            val failure = assertFailsWith<ContractBreak>(expected) { compatibilityReport(contract.edit(path, replacement)) }
+            assertContains(failure.message.orEmpty(), expected)
+        }
+    }
+
+    @Test
+    fun sessionOperationsReportAdditiveVariantsAndEnumValues() {
+        val variant = Json.parseToJsonElement(
+            """{"type":"object","additionalProperties":false,"required":["outcome"],
+               "properties":{"outcome":{"type":"string","const":"second_factor_required"}}}""",
+        )
+        val choices = contract.objectAt("components").objectAt("schemas").objectAt("AuthVerifyResult").getValue("oneOf").jsonArray
+        val notes = compatibilityReport(
+            contract.edit("components/schemas/AuthVerifyResult/oneOf", JsonArray(choices + variant))
+                .edit(
+                    "components/schemas/AuthCapabilities/properties/profile/enum",
+                    JsonArray(listOf("full-local", "email-first", "password-only", "disabled", "sso").map(::JsonPrimitive)),
+                ),
+        )
+        assertContains(notes, "POST /v1/community/auth/challenges/verify response 200: unmodeled response variant second_factor_required")
+        assertContains(notes, "GET /v1/community/auth/capabilities response 200.profile: unmodeled response enum value sso")
+        assertTrue(notes.none { it.endsWith("].outcome: unmodeled response property") })
+    }
+
+    @Test
     fun theAuthorAndWorkReadsReportUnmodeledFieldsAndAdditiveEnumValues() {
         val notes = compatibilityReport(
             contract.edit(
@@ -151,7 +256,7 @@ class PublicApiContractTest {
             ),
         )
         assertContains(notes, "GET /v1/community/authors/{authorId} response 200.privacy.likes: unmodeled response enum value friends")
-        assertContains(notes, "GET /v1/community/authors/{authorId} response 200.studioNameSuffix: unmodeled response property")
+        assertContains(notes, "GET /v1/community/works/{workId} response 200.trashedAt: unmodeled response property")
         assertContains(notes, "GET /v1/community/works/{workId} response 200.visibility: unmodeled response property")
     }
 
@@ -267,6 +372,15 @@ private sealed class Sent(val always: Boolean) {
     class Identifier(val prefix: String, always: Boolean = true) : Sent(always)
 }
 
+/** A request body the client builds. */
+private sealed class RequestBody {
+    /** JSON: [type] is the request DTO and [samples] are encoded requests at the bounds the DTO allows. */
+    class Json(val type: SerialDescriptor, val samples: List<String>) : RequestBody()
+
+    /** A raw body of [contentType]. */
+    class Raw(val contentType: String) : RequestBody()
+}
+
 @OptIn(ExperimentalSerializationApi::class)
 private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
     val check = PublicApiCompatibility(document)
@@ -356,6 +470,7 @@ private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
         ),
     )
     check.json(PublicApiOperation.GET_PRODUCT_ACCESS, ProductAccess.serializer().descriptor, listOf("400", "500", "503"))
+    sessionChecks(check)
     check.image(
         PublicApiOperation.READ_PROFILE_MEDIA_RENDITION, "image/webp", listOf("401", "404", "503"),
         path = mapOf(
@@ -378,6 +493,205 @@ private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
     return check
 }
 
+/** The A2b operations (#468): auth, sessions, commands, the owned-media upload and the own blocked list. */
+private fun sessionChecks(check: PublicApiCompatibility) {
+    val authErrors = listOf("401", "409", "422", "500", "503")
+    val factorErrors = listOf("401", "403", "409", "422", "500", "503")
+    val commandErrors = listOf("401", "403", "404", "409", "422", "503")
+    val assertion = mapOf("x-author-account" to Sent.Lengths(1, 128, noWhitespace = true, always = false))
+    val samples = RequestSamples
+    check.json(PublicApiOperation.GET_AUTH_CAPABILITIES, AuthCapabilities.serializer().descriptor, listOf("400", "500", "503"))
+    check.json(
+        PublicApiOperation.CREATE_SIGN_IN_CHALLENGE, AuthChallengeAccepted.serializer().descriptor, authErrors,
+        request = RequestBody.Json(AuthChallengeRequest.serializer().descriptor, samples.challenges),
+    )
+    check.json(
+        PublicApiOperation.VERIFY_SIGN_IN_CHALLENGE, null, authErrors,
+        request = RequestBody.Json(AuthVerifyRequest.serializer().descriptor, samples.verifications),
+        variants = AuthVerifyResult.outcomes.mapValues { it.value.descriptor },
+    )
+    check.json(
+        PublicApiOperation.PASSWORD_SIGN_IN, AuthSessionResult.serializer().descriptor, authErrors,
+        request = RequestBody.Json(AuthPasswordLoginRequest.serializer().descriptor, samples.passwordSignIns),
+    )
+    check.json(
+        PublicApiOperation.REGISTER_PUBLIC_ACCOUNT, AuthSessionResult.serializer().descriptor, authErrors,
+        request = RequestBody.Json(AuthRegistrationRequest.serializer().descriptor, samples.registrations),
+    )
+    check.json(
+        PublicApiOperation.RESET_PUBLIC_ACCOUNT_PASSWORD, AuthPasswordResetResult.serializer().descriptor, authErrors,
+        request = RequestBody.Json(AuthPasswordResetRequest.serializer().descriptor, samples.resets),
+    )
+    check.json(
+        PublicApiOperation.COMPLETE_AUTH_FACTOR, AuthFactorUpdated.serializer().descriptor, factorErrors,
+        request = RequestBody.Json(AuthFactorCompleteRequest.serializer().descriptor, samples.completions),
+    )
+    check.json(
+        PublicApiOperation.UNLINK_AUTH_FACTOR, AuthFactorUpdated.serializer().descriptor, factorErrors,
+        request = RequestBody.Json(AuthUnlinkRequest.serializer().descriptor, samples.unlinks),
+    )
+    check.json(
+        PublicApiOperation.GET_AUTH_ACCOUNT_SECURITY, AuthAccountSecurity.serializer().descriptor,
+        listOf("400", "401", "403", "500", "503"),
+    )
+    check.json(PublicApiOperation.SIGN_OUT_PUBLIC_SESSION, null, listOf("401", "409", "500", "503"), headers = assertion)
+    check.json(PublicApiOperation.GET_CURRENT_USER, PublicUserProfile.serializer().descriptor, listOf("400", "401", "500", "503"))
+    for (op in listOf(PublicApiOperation.SET_CONTENT_LIKE, PublicApiOperation.SET_CONTENT_FAVORITE)) {
+        check.json(
+            op, SavedResult.serializer().descriptor, commandErrors, headers = assertion,
+            request = RequestBody.Json(ContentRelationUpdate.serializer().descriptor, samples.contentRelations),
+        )
+    }
+    for (op in listOf(PublicApiOperation.SET_FOLLOWING, PublicApiOperation.SET_BLOCKING)) {
+        check.json(
+            op, SavedResult.serializer().descriptor, commandErrors, headers = assertion,
+            request = RequestBody.Json(RelationshipUpdate.serializer().descriptor, samples.relationships),
+        )
+    }
+    check.json(
+        PublicApiOperation.MERGE_GUEST_FAVORITES, GuestFavoriteMergeResult.serializer().descriptor, commandErrors,
+        headers = assertion,
+        request = RequestBody.Json(GuestFavoriteMerge.serializer().descriptor, samples.merges),
+    )
+    check.json(
+        PublicApiOperation.UPDATE_OWN_PRIVACY, SavedResult.serializer().descriptor, commandErrors, headers = assertion,
+        request = RequestBody.Json(PrivacyUpdate.serializer().descriptor, samples.privacy),
+    )
+    check.json(
+        PublicApiOperation.UPDATE_OWN_PROFILE, SavedResult.serializer().descriptor, commandErrors, headers = assertion,
+        request = RequestBody.Json(ProfileUpdate.serializer().descriptor, samples.profiles),
+    )
+    check.json(
+        PublicApiOperation.CHANGE_OWN_AVATAR, AvatarUpdateResult.serializer().descriptor, commandErrors, headers = assertion,
+        request = RequestBody.Json(AvatarUpdate.serializer().descriptor, samples.avatars),
+    )
+    check.json(
+        PublicApiOperation.CHANGE_OWN_BACKGROUND, SavedResult.serializer().descriptor, commandErrors, headers = assertion,
+        request = RequestBody.Json(BackgroundUpdate.serializer().descriptor, samples.backgrounds),
+    )
+    check.json(
+        PublicApiOperation.UPLOAD_OWNED_MEDIA, UploadedMedia.serializer().descriptor, listOf("401", "403", "409", "422", "503"),
+        headers = assertion + ("x-request-id" to Sent.Strings(RequestSamples.keys, always = true)),
+        request = RequestBody.Raw("image/png"),
+    )
+    check.json(
+        PublicApiOperation.READ_OWN_BLOCKS, AuthorPeoplePage.serializer().descriptor, commandErrors, headers = assertion,
+        query = mapOf("page" to Sent.Integers(1, 10_000, always = true), "pageSize" to Sent.Integers(20, 20, always = true)),
+    )
+}
+
+/**
+ * Encoded requests at the bounds each request DTO allows, built by the same
+ * codec the client sends with: minimal (every optional field absent) and
+ * maximal (every optional field present at its longest), every enum value the
+ * client sends, and both request identity spellings.
+ */
+private object RequestSamples {
+    val keys = listOf("123e4567-e89b-42d3-a456-426614174000", "ABCDEF01-2345-4789-BCDE-F0123456789A")
+    private val proof = AuthProof("synthetic_" + "p".repeat(33))
+    private val challengeId = "challenge-" + "0123456789abcdef".repeat(2)
+    private val account = "user-" + "0123456789abcdef".repeat(2)
+    private val work = "work-" + "fedcba9876543210".repeat(2)
+    private val media = "user-media-" + "a".repeat(32)
+    private val longCatalog = "碑".repeat(64) + "c".repeat(64)
+    private val identifiers = listOf("m", "m".repeat(254))
+    private val codec = PublicApiDtoCodec
+
+    val challenges: List<String> = keys.flatMap { key ->
+        AuthChannel.entries.filter { it != AuthChannel.UNKNOWN }.flatMap { channel ->
+            identifiers.flatMap { id ->
+                listOf(
+                    AuthChallengeRequest(channel, AuthChallengePurpose.SIGN_IN, key, id),
+                    AuthChallengeRequest(channel, AuthChallengePurpose.REGISTER, key, id),
+                    AuthChallengeRequest(channel, AuthChallengePurpose.REGISTER, key, id, "i".repeat(22)),
+                    AuthChallengeRequest(channel, AuthChallengePurpose.PASSWORD_RESET, key, id),
+                    AuthChallengeRequest(channel, AuthChallengePurpose.REAUTHENTICATE, key),
+                    AuthChallengeRequest(channel, AuthChallengePurpose.LINK, key, id, null, proof),
+                    AuthChallengeRequest(channel, AuthChallengePurpose.REPLACE, key, id, null, proof),
+                )
+            }
+        }
+    }.map(codec::encodeChallengeRequest)
+
+    val verifications: List<String> = keys.flatMap { key ->
+        listOf("000000", "999999").map { code -> codec.encodeVerifyRequest(AuthVerifyRequest(challengeId, code, proof, key)) }
+    }
+
+    val passwordSignIns: List<String> = keys.flatMap { key ->
+        PasswordIdentifier.entries.filter { it != PasswordIdentifier.UNKNOWN }.flatMap { channel ->
+            identifiers.flatMap { id ->
+                listOf("", "P".repeat(80)).map { secret ->
+                    codec.encodePasswordLoginRequest(AuthPasswordLoginRequest(channel, id, secret, key))
+                }
+            }
+        }
+    }
+
+    val registrations: List<String> = keys.flatMap { key ->
+        listOf(
+            AuthRegistrationRequest(proof, "墨", key),
+            AuthRegistrationRequest(proof, "墨".repeat(40), key, "P".repeat(200), "v".repeat(64), "墨斋", "斋"),
+            AuthRegistrationRequest(proof, "墨", key, "Password1", "v", "", ""),
+        )
+    }.map(codec::encodeRegistrationRequest)
+
+    val resets: List<String> = keys.flatMap { key ->
+        listOf("", "P".repeat(200)).map { secret -> codec.encodePasswordResetRequest(AuthPasswordResetRequest(proof, secret, key)) }
+    }
+
+    val completions: List<String> = keys.flatMap { key ->
+        listOf(0, Int.MAX_VALUE).map { version ->
+            codec.encodeFactorCompleteRequest(AuthFactorCompleteRequest(challengeId, "123456", proof, proof, version, key))
+        }
+    }
+
+    val unlinks: List<String> = keys.flatMap { key ->
+        listOf(AuthChannel.EMAIL, AuthChannel.PHONE).flatMap { channel ->
+            listOf(1, Int.MAX_VALUE).map { version -> codec.encodeUnlinkRequest(AuthUnlinkRequest(channel, proof, version, key)) }
+        }
+    }
+
+    private val targets = listOf(
+        ContentTarget(ContentTargetType.CATALOG, "c"),
+        ContentTarget(ContentTargetType.CATALOG, longCatalog),
+        ContentTarget(ContentTargetType.WORK, work),
+    )
+
+    val contentRelations: List<String> = keys.flatMap { key ->
+        targets.flatMap { target -> listOf(true, false).map { ContentRelationUpdate(key, target, it) } }
+    }.map(codec::encodeContentRelationUpdate)
+
+    val relationships: List<String> = keys.flatMap { key ->
+        listOf(true, false).map { codec.encodeRelationshipUpdate(RelationshipUpdate(key, account, it)) }
+    }
+
+    val merges: List<String> = keys.flatMap { key ->
+        listOf(listOf(targets.first()), List(100) { targets[it % targets.size] }).map { items ->
+            codec.encodeGuestFavoriteMerge(GuestFavoriteMerge(key, account, items))
+        }
+    }
+
+    val privacy: List<String> = keys.flatMap { key ->
+        listOf(ListPrivacy.PUBLIC, ListPrivacy.PRIVATE).map { value ->
+            codec.encodePrivacyUpdate(PrivacyUpdate(key, AuthorPrivacy(value, value, value, value)))
+        }
+    }
+
+    val profiles: List<String> = keys.flatMap { key ->
+        listOf(
+            ProfileUpdate(key, "", ""),
+            ProfileUpdate(key, "墨".repeat(40), "简".repeat(500), "墨".repeat(30) + "斋", "斋"),
+            ProfileUpdate(key, "墨", "", "", ""),
+        )
+    }.map(codec::encodeProfileUpdate)
+
+    val avatars: List<String> = keys.map { codec.encodeAvatarUpdate(AvatarUpdate(it, media)) }
+
+    val backgrounds: List<String> = keys.flatMap { key ->
+        listOf(media, null).map { codec.encodeBackgroundUpdate(BackgroundUpdate(key, it)) }
+    }
+}
+
 private fun compatibilityReport(document: JsonObject): List<String> = compatibilityChecks(document).unmodeled.sorted()
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -396,18 +710,25 @@ private class PublicApiCompatibility(private val document: JsonObject) {
 
     fun json(
         op: PublicApiOperation,
-        success: SerialDescriptor,
+        success: SerialDescriptor?,
         errors: List<String>,
         query: Map<String, Sent> = emptyMap(),
         path: Map<String, Sent> = emptyMap(),
         body: SerialDescriptor? = null,
+        headers: Map<String, Sent> = emptyMap(),
+        request: RequestBody? = null,
+        variants: Map<String, SerialDescriptor>? = null,
     ) {
         val label = "${op.method} ${op.pathTemplate}"
         val (pathItem, operation) = operation(op)
-        checkRequest(pathItem, operation, label, query, path, body)
+        checkSecurity(op, operation, label)
+        checkRequest(pathItem, operation, label, query, path, body, headers, request)
 
-        val responseTypes = listOf("200" to success) + errors.map { it to ApiErrorResponse.serializer().descriptor }
         val responses = operation.objectAt("responses")
+        val ok = "${op.successStatus}"
+        val okResponse = responses[ok]?.jsonObject ?: throw ContractBreak("$label response $ok is missing")
+        val responseTypes = listOfNotNull(success?.let { ok to it }) +
+            errors.map { it to ApiErrorResponse.serializer().descriptor }
         for ((status, descriptor) in responseTypes) {
             val target = "$label response $status"
             val response = responses[status]?.jsonObject ?: throw ContractBreak("$target is missing")
@@ -415,12 +736,65 @@ private class PublicApiCompatibility(private val document: JsonObject) {
                 ?.jsonObject ?: throw ContractBreak("$target: response schema is missing")
             checkResponse(descriptor, shape, target)
         }
+        if (variants != null) {
+            val target = "$label response $ok"
+            val shape = resolveObject(okResponse).objectAt("content").objectAt("application/json")["schema"]
+                ?.jsonObject ?: throw ContractBreak("$target: response schema is missing")
+            checkVariants(variants, shape, target)
+        }
+    }
+
+    /**
+     * An outcome-discriminated answer: each published variant the client
+     * models matches its DTO; an unmodeled variant is reported (the client
+     * reads it as UNKNOWN); a modeled variant that is no longer published breaks.
+     */
+    private fun checkVariants(variants: Map<String, SerialDescriptor>, schema: JsonObject, at: String) {
+        var root = schema
+        while (root.text("\$ref") != null && root.size == 1) root = reference(root.text("\$ref")!!)
+        val choices = (root["oneOf"] ?: root["anyOf"])?.jsonArray?.map { resolveObject(it.jsonObject) }
+            ?: throw ContractBreak("$at: no longer a union of outcomes")
+        val published = mutableSetOf<String>()
+        for (choice in choices) {
+            val outcome = (choice["properties"] as? JsonObject)?.get("outcome")?.jsonObject
+            val tag = outcome?.get("const")?.jsonPrimitive?.contentOrNull
+                ?: outcome?.get("enum")?.jsonArray?.singleOrNull()?.jsonPrimitive?.contentOrNull
+                ?: throw ContractBreak("$at: a variant has no outcome value")
+            compatible("outcome" in choice["required"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }, "$at: outcome is no longer required")
+            published += tag
+            val descriptor = variants[tag]
+            if (descriptor == null) {
+                unmodeled += "$at: unmodeled response variant $tag"
+            } else {
+                checkResponse(descriptor, choice, "$at[outcome=$tag]")
+                // The discriminator chose the variant; the DTO need not repeat it.
+                unmodeled -= "$at[outcome=$tag].outcome: unmodeled response property"
+            }
+        }
+        for (tag in variants.keys - published) throw ContractBreak("$at: response variant $tag is missing")
+    }
+
+    /** The client sends a credential exactly where the operation declares the session scheme. */
+    private fun checkSecurity(op: PublicApiOperation, operation: JsonObject, label: String) {
+        val requirements = (operation["security"] ?: document["security"])?.jsonArray.orEmpty().map { it.jsonObject.keys }
+        val anonymous = requirements.isEmpty() || requirements.any { it.isEmpty() }
+        val session = requirements.any { it == setOf("session") }
+        if (op.security != SessionSecurity.REQUIRED) compatible(anonymous, "$label now requires authentication")
+        if (op.security != SessionSecurity.NONE) {
+            compatible(session, "$label no longer declares session security")
+            val scheme = document.objectAt("components").objectAt("securitySchemes")["session"] as? JsonObject
+            compatible(
+                scheme?.text("type") == "http" && scheme.text("scheme").equals("bearer", ignoreCase = true),
+                "$label: the session scheme is no longer HTTP Bearer",
+            )
+        }
     }
 
     /** Image reads: path parameters the client forwards, mapped statuses and content types. */
     fun image(op: PublicApiOperation, contentType: String, errors: List<String>, path: Map<String, Regex?>) {
         val label = "${op.method} ${op.pathTemplate}"
         val (pathItem, operation) = operation(op)
+        checkSecurity(op, operation, label)
         val parameters = parameters(pathItem, operation)
         for ((key, parameter) in parameters) {
             if (parameter.flag("required") && !(key.first == "path" && key.second in path)) {
@@ -468,20 +842,30 @@ private class PublicApiCompatibility(private val document: JsonObject) {
         query: Map<String, Sent>,
         path: Map<String, Sent>,
         body: SerialDescriptor?,
+        headers: Map<String, Sent>,
+        request: RequestBody?,
     ) {
         val requestBody = operation["requestBody"]?.jsonObject?.let(::resolveObject)
-        if (body == null) {
-            compatible(requestBody?.flag("required") != true, "$label now requires a request body")
-        } else {
-            val schema = requestBody?.get("content")?.jsonObject?.get("application/json")?.jsonObject?.get("schema")
-                ?.jsonObject ?: throw ContractBreak("$label request body is missing")
-            checkRequestBody(body, schema, "$label request body")
+        val content = requestBody?.get("content") as? JsonObject
+        when {
+            body != null -> {
+                val schema = content?.get("application/json")?.jsonObject?.get("schema")
+                    ?.jsonObject ?: throw ContractBreak("$label request body is missing")
+                checkRequestBody(body, schema, "$label request body")
+            }
+            request is RequestBody.Json -> {
+                val schema = content?.get("application/json")?.jsonObject?.get("schema")
+                    ?.jsonObject ?: throw ContractBreak("$label request body is missing")
+                checkJsonRequests(request, schema, requestBody.text("description"), "$label request body")
+            }
+            request is RequestBody.Raw ->
+                compatible(content?.containsKey(request.contentType) == true, "$label: no ${request.contentType} request content")
+            else -> compatible(requestBody?.flag("required") != true, "$label now requires a request body")
         }
-        val security = (operation["security"] ?: document["security"])?.jsonArray
-        compatible(security.isNullOrEmpty() || security.any { it.jsonObject.isEmpty() }, "$label now requires authentication")
 
         val parameters = parameters(pathItem, operation)
-        val sends = query.mapKeys { "query" to it.key } + path.mapKeys { "path" to it.key }
+        val sends = query.mapKeys { "query" to it.key } + path.mapKeys { "path" to it.key } +
+            headers.mapKeys { "header" to it.key }
         for ((key, parameter) in parameters) {
             if (parameter.flag("required") && key !in sends) {
                 throw ContractBreak("$label: unsent requirement ${key.first} ${key.second}")
@@ -545,6 +929,103 @@ private class PublicApiCompatibility(private val document: JsonObject) {
             }
         }
     }
+
+    /**
+     * A JSON body: every DTO field is still published, every sample the client
+     * builds validates against the published schema, and each fits the
+     * published byte bound.
+     */
+    private fun checkJsonRequests(request: RequestBody.Json, schema: JsonObject, description: String?, at: String) {
+        val published = branches(schema).flatMap { parts -> parts.mapNotNull { it["properties"] as? JsonObject }.flatMap { it.keys } }.toSet()
+        for (index in 0 until request.type.elementsCount) {
+            val name = request.type.getElementName(index)
+            compatible(name in published, "$at.$name: no longer accepted")
+        }
+        val limit = description?.let { Regex("At most (\\d+) bytes").find(it)?.groupValues?.get(1)?.toInt() }
+        check(request.samples.isNotEmpty())
+        for (sample in request.samples) {
+            compatible(accepts(schema, Json.parseToJsonElement(sample)), "$at: a request the client builds is no longer accepted: $sample")
+            if (limit != null) compatible(sample.encodeToByteArray().size <= limit, "$at: a request the client builds exceeds $limit bytes")
+        }
+    }
+
+    /** A JSON Schema 2020-12 check of [value], for the keywords the published request schemas use. */
+    private fun accepts(schema: JsonObject, value: JsonElement, ancestors: Set<String> = emptySet()): Boolean {
+        for (key in schema.keys) compatible(key in requestKeywords, "Unsupported request schema keyword $key")
+        schema.text("\$ref")?.let { ref ->
+            compatible(ref !in ancestors, "Cyclic schema reference in a request")
+            if (!accepts(reference(ref), value, ancestors + ref)) return false
+        }
+        val nested = { part: JsonElement -> accepts(part.jsonObject, value, ancestors) }
+        if (schema["allOf"]?.jsonArray?.all(nested) == false) return false
+        if (schema["anyOf"]?.jsonArray?.any(nested) == false) return false
+        if (schema["oneOf"]?.jsonArray?.let { choices -> choices.count(nested) == 1 } == false) return false
+        if (schema["enum"]?.jsonArray?.contains(value) == false) return false
+        if (schema["const"]?.let { it == value } == false) return false
+        val types = when (val type = schema["type"]) {
+            null -> null
+            is JsonPrimitive -> setOf(type.content)
+            else -> type.jsonArray.map { it.jsonPrimitive.content }.toSet()
+        }
+        if (types != null && types.none { matchesType(it, value) }) return false
+        when {
+            value is JsonPrimitive && value.isString -> {
+                val length = value.content.codePointCount(0, value.content.length)
+                if (length < (schema.number("minLength")?.toInt() ?: 0)) return false
+                if (length > (schema.number("maxLength")?.toInt() ?: Int.MAX_VALUE)) return false
+                if (schema.text("pattern")?.let { Regex(it).containsMatchIn(value.content) } == false) return false
+            }
+            value is JsonPrimitive && value != JsonNull && value.booleanOrNull == null -> {
+                val number = value.content.toBigDecimal()
+                if (schema.number("minimum")?.let { number < it } == true) return false
+                if (schema.number("maximum")?.let { number > it } == true) return false
+                if (schema.number("exclusiveMinimum")?.let { number <= it } == true) return false
+                if (schema.number("exclusiveMaximum")?.let { number >= it } == true) return false
+            }
+            value is JsonObject -> {
+                val properties = schema["properties"] as? JsonObject ?: JsonObject(emptyMap())
+                if (schema["required"]?.jsonArray.orEmpty().any { it.jsonPrimitive.content !in value }) return false
+                for ((name, item) in value) {
+                    val definition = properties[name] as? JsonObject
+                    val ok = when {
+                        definition != null -> accepts(definition, item, ancestors)
+                        else -> when (val extra = schema["additionalProperties"]) {
+                            null -> true
+                            is JsonObject -> accepts(extra, item, ancestors)
+                            else -> extra.jsonPrimitive.booleanOrNull != false
+                        }
+                    }
+                    if (!ok) return false
+                }
+            }
+            value is JsonArray -> {
+                if (value.size < (schema.number("minItems")?.toInt() ?: 0)) return false
+                if (value.size > (schema.number("maxItems")?.toInt() ?: Int.MAX_VALUE)) return false
+                val items = schema["items"] as? JsonObject
+                if (items != null && value.any { !accepts(items, it, ancestors) }) return false
+            }
+        }
+        return true
+    }
+
+    private fun matchesType(type: String, value: JsonElement): Boolean = when (type) {
+        "null" -> value == JsonNull
+        "object" -> value is JsonObject
+        "array" -> value is JsonArray
+        "string" -> value is JsonPrimitive && value.isString
+        "boolean" -> value is JsonPrimitive && !value.isString && value.booleanOrNull != null
+        "number" -> value is JsonPrimitive && !value.isString && value != JsonNull && value.content.toBigDecimalOrNull() != null
+        "integer" -> value is JsonPrimitive && !value.isString && value != JsonNull &&
+            value.content.toBigDecimalOrNull()?.stripTrailingZeros()?.scale()?.let { it <= 0 } == true
+        else -> throw ContractBreak("Unsupported request schema type $type")
+    }
+
+    private val requestKeywords = setOf(
+        "\$ref", "\$schema", "\$comment", "allOf", "anyOf", "oneOf", "enum", "const", "type",
+        "minLength", "maxLength", "pattern", "format", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+        "properties", "required", "additionalProperties", "items", "minItems", "maxItems",
+        "description", "title", "default", "examples", "deprecated", "readOnly", "writeOnly",
+    )
 
     private fun arrayAccepts(parts: List<JsonObject>, size: Int, item: (List<List<JsonObject>>) -> Boolean): Boolean {
         if (possibleTypes(parts)?.contains("array") == false) return false
