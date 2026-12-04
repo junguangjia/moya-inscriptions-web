@@ -11,6 +11,7 @@ import {
 import {
   notificationPageSchema,
   notificationReadSchema,
+  notificationReadResultSchema,
   mentionReferenceSchema,
   mentionLookupPageSchema,
   apiErrorCodeSchema,
@@ -300,6 +301,7 @@ import {
   threadReadResultSchema,
   proposeThreadCommandSchema,
   directConversationSchema,
+  directConversationLookupSchema,
   directConversationPageSchema,
   directMessageSchema,
   directMessagePageSchema,
@@ -340,6 +342,7 @@ import {
 export const authorCommunityJsonSchemas = {
   NotificationPage: toJsonSchema(notificationPageSchema),
   NotificationRead: toJsonSchema(notificationReadSchema),
+  NotificationReadResult: toJsonSchema(notificationReadResultSchema),
   MentionReference: toJsonSchema(mentionReferenceSchema),
   CommentImageInput: toJsonSchema(commentImageInputSchema),
   CommentImage: toJsonSchema(commentImageSchema),
@@ -406,6 +409,7 @@ export const authorCommunityJsonSchemas = {
   ProposeThreadCommand: toJsonSchema(proposeThreadCommandSchema),
   // content-community-completion-v1: direct messages.
   DirectConversation: toJsonSchema(directConversationSchema),
+  DirectConversationLookup: toJsonSchema(directConversationLookupSchema),
   DirectConversationPage: toJsonSchema(directConversationPageSchema),
   DirectMessage: toJsonSchema(directMessageSchema),
   DirectMessagePage: toJsonSchema(directMessagePageSchema),

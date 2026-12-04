@@ -847,6 +847,118 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     );
   });
 
+  it("documents native discussion targets, negotiated images and range delivery", () => {
+    const discussion = "/v1/community/discussion/{type}/{id}";
+    for (const [path, method] of [
+      [discussion, "get"],
+      [discussion, "post"],
+      [`${discussion}/replies/{rootId}`, "get"],
+      [`${discussion}/replies/{rootId}`, "post"],
+    ] as const) {
+      const operation = asObject(asObject(paths[path])[method]);
+      expect(operation.parameters).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: "type",
+            schema: { type: "string", enum: ["catalog", "work", "article"] },
+          }),
+          expect.objectContaining({
+            name: "x-yoyi-comment-images",
+            required: false,
+            schema: { type: "string", enum: ["1"] },
+          }),
+        ]),
+      );
+      expect(
+        asObject(asObject(operation.responses)["403"]).description,
+      ).toContain("ACCESS_RESTRICTED");
+    }
+    expect(
+      parameterMapFor("/v1/community/content/{type}/{id}/state").get("type"),
+    ).toHaveProperty("schema.enum", ["catalog", "work"]);
+    expect(
+      parameterMapFor(`${discussion}/locate/{commentId}`).get("type"),
+    ).toHaveProperty("schema.enum", ["catalog", "work", "article"]);
+    expect(
+      parameterMapFor("/v1/community/me/comments").has("x-yoyi-comment-images"),
+    ).toBe(true);
+
+    const images = asObject(
+      paths["/v1/community/discussion/images/{commentId}/{itemId}/{variant}"],
+    );
+    const get = asObject(asObject(images.get).responses);
+    const head = asObject(asObject(images.head).responses);
+    expect(get["206"]).toMatchObject({
+      headers: { "Content-Range": expect.any(Object) },
+      content: {
+        "image/webp": { schema: { type: "string", format: "binary" } },
+      },
+    });
+    expect(get["422"]).toBeDefined();
+    expect(head["206"]).toHaveProperty("headers.Content-Range");
+    for (const response of Object.values(head))
+      expect(response).not.toHaveProperty("content");
+  });
+
+  it("documents complete native messaging results and account-scoped requests", () => {
+    const operations = [
+      [
+        "/v1/community/messages/with/{authorId}",
+        "get",
+        "DirectConversationLookup",
+      ],
+      ["/v1/community/notifications/read", "post", "NotificationReadResult"],
+    ] as const;
+    for (const [path, method, schema] of operations) {
+      const operation = asObject(asObject(paths[path])[method]);
+      expect(asObject(operation.responses)["200"]).toMatchObject({
+        content: {
+          "application/json": {
+            schema: { $ref: `#/components/schemas/${schema}` },
+          },
+        },
+      });
+      expect(requiredProperties(schemas[schema])).toEqual([
+        method === "get" ? "conversation" : "read",
+      ]);
+    }
+    expect(schemaProperty(schemas.NotificationReadResult, "read").const).toBe(
+      true,
+    );
+    const notificationRead = asObject(
+      asObject(paths["/v1/community/notifications/read"]).post,
+    );
+    expect(asObject(notificationRead.responses)["404"]).toEqual({
+      description: "A query string was supplied. No response body.",
+    });
+    const conversations = getOperation("/v1/community/messages");
+    expect(asObject(conversations.responses)["400"]).toBeDefined();
+    for (const path of [
+      "/v1/community/messages",
+      "/v1/community/notifications/stream",
+      "/v1/community/mentions",
+    ]) {
+      const operation = getOperation(path);
+      expect(parameterMapFor(path).get("x-author-account")).toHaveProperty(
+        "required",
+        false,
+      );
+      expect(asObject(operation.responses)["403"]).toBeDefined();
+    }
+    expect(getOperation("/v1/community/threads").responses).toHaveProperty(
+      "401",
+    );
+    const markThread = asObject(
+      asObject(paths["/v1/community/threads/{threadId}/read"]).post,
+    );
+    expect(markThread).not.toHaveProperty("requestBody");
+    expect(markThread.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "x-author-account", required: false }),
+      ]),
+    );
+  });
+
   it("documents Thread proposal as a session command with its refusals", () => {
     // contextual-publish-entry-v1 (Issue #390 r2): the proposer is the
     // Session account; only title or description failures name
