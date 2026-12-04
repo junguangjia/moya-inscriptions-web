@@ -74,6 +74,23 @@
   transform: translate3d(var(--settings-drag-x, 0px), 0, 0);
   transition: none;
 }
+/* When an expanded settings panel mounts a horizontal scroller, allow pan-x
+   strictly along the ancestor chain down to [data-settings-no-swipe] so WebKit
+   does not intersect ancestor pan-y and veto horizontal scrolling, while
+   sibling branches keep pan-y pinch-zoom for Settings swipe-back. */
+.viewport:has([data-settings-no-swipe]),
+.viewport:has([data-settings-no-swipe]) > .page {
+  touch-action: pan-x pan-y pinch-zoom;
+}
+.viewport:has([data-settings-no-swipe])
+  > .page
+  > :not(:has([data-settings-no-swipe])),
+.viewport:has([data-settings-no-swipe])
+  > .page
+  :has([data-settings-no-swipe])
+  > :not([data-settings-no-swipe], :has([data-settings-no-swipe])) {
+  touch-action: pan-y pinch-zoom;
+}
 .content {
   max-width: 560px;
   margin: 0 auto;

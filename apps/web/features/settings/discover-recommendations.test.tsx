@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -112,18 +114,42 @@ describe("DiscoverInterestCard and DiscoverRecommendationSettings", () => {
     expect(readDiscoverPreferences().enabled).toBe(false);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
 
+    const label = document.getElementById(
+      toggle.getAttribute("aria-labelledby")!,
+    )!;
+    await act(async () => label.click());
+    expect(readDiscoverPreferences().enabled).toBe(true);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+
     const expand = buttonByText("兴趣方向");
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
     expect(expand.getAttribute("aria-description")).toBe("全部内容");
     await act(async () => expand.click());
-    expect(container.textContent).toContain("正在读取兴趣方向…");
+    expect(expand.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "正在读取兴趣方向…",
+    );
 
     await act(async () => resolveLoad({ options }));
     await act(async () => buttonByText("隶书").click());
     await act(async () => buttonByText("完成").click());
     expect(readDiscoverPreferences().interests).toEqual({ script: ["隶书"] });
+    expect(buttonByText("兴趣方向").getAttribute("aria-expanded")).toBe(
+      "false",
+    );
     expect(buttonByText("兴趣方向").getAttribute("aria-description")).toBe(
       "已选 1 项",
     );
+
+    discoverInterests.mockResolvedValueOnce({ options });
+    await act(async () => buttonByText("兴趣方向").click());
+    await act(async () => Promise.resolve());
+    await act(async () => buttonByText("清空").click());
+    expect(readDiscoverPreferences().interests).toEqual({});
+    expect(buttonByText("兴趣方向").getAttribute("aria-description")).toBe(
+      "全部内容",
+    );
+    await act(async () => buttonByText("兴趣方向").click());
 
     discoverInterests.mockRejectedValueOnce(new Error("network"));
     await act(async () =>
@@ -133,9 +159,49 @@ describe("DiscoverInterestCard and DiscoverRecommendationSettings", () => {
     await act(async () => Promise.resolve());
     expect(container.textContent).toContain("读取兴趣方向失败");
 
-    discoverInterests.mockResolvedValueOnce({ options });
+    let resolveRetry!: (value: DiscoverInterestOptions) => void;
+    discoverInterests.mockImplementationOnce(
+      () =>
+        new Promise<DiscoverInterestOptions>((resolve) => {
+          resolveRetry = resolve;
+        }),
+    );
     await act(async () => buttonByText("重试").click());
-    await act(async () => Promise.resolve());
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "正在读取兴趣方向…",
+    );
+    await act(async () => resolveRetry({ options }));
     expect(buttonByText("隶书")).toBeDefined();
+  });
+
+  it("opens ancestor touch-action along WebKit horizontal rail paths while locking siblings", () => {
+    const settingsCss = readFileSync(
+      path.resolve(import.meta.dirname, "settings-view.module.css"),
+      "utf8",
+    );
+    const pagerCss = readFileSync(
+      path.resolve(import.meta.dirname, "../shell/horizontal-pager.module.css"),
+      "utf8",
+    );
+    const authorCss = readFileSync(
+      path.resolve(import.meta.dirname, "../authors/author-styles.css"),
+      "utf8",
+    );
+
+    expect(settingsCss).toMatch(
+      /\.viewport:has\(\[data-settings-no-swipe\]\)[\s\S]*?touch-action:\s*pan-x pan-y pinch-zoom;/u,
+    );
+    expect(settingsCss).toMatch(
+      /:not\(\[data-settings-no-swipe\],\s*:has\(\[data-settings-no-swipe\]\)\)[\s\S]*?touch-action:\s*pan-y pinch-zoom;/u,
+    );
+    expect(pagerCss).toMatch(
+      /\.frame\[data-home-feed-pager\]:not\(\[data-horizontal-pager-platform="pc"\]\):has\([\s\S]*?\[data-local-horizontal\][\s\S]*?touch-action:\s*pan-x pan-y pinch-zoom;/u,
+    );
+    expect(pagerCss).toMatch(
+      /\.panel:has\(\[data-local-horizontal\]\)[\s\S]*?:not\(\[data-local-horizontal\],\s*:has\(\[data-local-horizontal\]\)\)[\s\S]*?touch-action:\s*pan-y pinch-zoom;/u,
+    );
+    expect(authorCss).toMatch(
+      /\.discover-choice-pills\s*\{[\s\S]*?touch-action:\s*pan-x pan-y pinch-zoom;/u,
+    );
   });
 });

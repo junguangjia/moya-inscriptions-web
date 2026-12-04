@@ -528,11 +528,11 @@
   gap: 6px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 2px var(--yoyi-space-4) 2px 2px;
-  margin: -2px 0 -2px -2px;
+  padding: 4px var(--yoyi-space-4) 4px 4px;
+  margin: -4px 0 -4px -4px;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
-  touch-action: pan-x pan-y;
+  touch-action: pan-x pan-y pinch-zoom;
   scrollbar-width: none;
   -webkit-mask-image: linear-gradient(
     90deg,

@@ -47,7 +47,10 @@ export function useInterestOptions(viewer: string | null, active: boolean) {
     options: load?.viewer === viewer ? load.items : [],
     loading: active && load?.viewer !== viewer,
     failed: load?.viewer === viewer && load.failed,
-    retry: () => setAttempt((n) => n + 1),
+    retry: () => {
+      setLoad(null);
+      setAttempt((n) => n + 1);
+    },
   };
 }
 const dimensionName = { category: "类别", script: "书体", era: "时代" };
@@ -187,7 +190,10 @@ export function DiscoverRecommendationSettings({
       <h3>推荐</h3>
       <div className={styles.rows}>
         <div className={styles.row}>
-          <span className={styles.rowIcon} onClick={toggleEnabled}>
+          <span
+            className={`${styles.rowIcon} ${styles.switchRowText}`}
+            onClick={toggleEnabled}
+          >
             <SettingsIcon name="compass" />
           </span>
           <span
