@@ -90,7 +90,8 @@ const start = async () => {
         revokeSession: async () => false,
         setUserStatus: async () => null,
       },
-      reportingPort: reportingReads as CommunityReportingPort,
+      // Only admitted case reads reach this port. The beta gate refuses other operations.
+      reportingPort: reportingReads as unknown as CommunityReportingPort,
     }),
   );
   servers.add(server);
