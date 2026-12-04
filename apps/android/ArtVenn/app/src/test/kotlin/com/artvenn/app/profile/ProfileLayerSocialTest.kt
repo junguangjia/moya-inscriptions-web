@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.artvenn.app.data.BLOCK
 import com.artvenn.app.data.FOLLOW
@@ -25,6 +27,7 @@ import com.artvenn.app.data.SHARE_WEB_ORIGIN
 import com.artvenn.app.data.SOCIAL_AUTHOR
 import com.artvenn.app.data.ScriptedBackend
 import com.artvenn.app.data.idleUntil
+import com.artvenn.app.data.settle
 import com.artvenn.app.data.signInAndConfirm
 import com.artvenn.app.data.softwareKey
 import com.artvenn.app.graph.AppGraph
@@ -161,6 +164,33 @@ class ProfileLayerSocialTest {
         rule.onNodeWithText("粉丝 3").assertExists()
         assertEquals(1, backend.calls(FOLLOW).size)
         assertTrue(actions.isEmpty())
+    }
+
+    // Ruling 17 at the screen level: a fast double tap on 关注 sends one command; the second tap
+    // lands while the first is in flight (held at the network edge) and is ignored.
+    @Test
+    fun aFastDoubleTapOnFollowSendsOneCommand() {
+        signInAndConfirm(graph, backend)
+        backend.answer(FOLLOW, 200, SAVED)
+        sources.authors += Scripted.Value(author(following = false, followers = 2))
+        show(ShellLayer.Profile(SOCIAL_AUTHOR))
+        waitFor { shown("关注") }
+        val latch = CountDownLatch(1)
+        gate.hold = latch
+        rule.onNodeWithText("关注").performTouchInput {
+            click()
+            advanceEventTime(60)
+            click()
+        }
+        waitFor { gate.entered == 1 }
+        // While the first is held, the second tap has had every chance to send.
+        settle { gate.entered + backend.calls(FOLLOW).size }
+        assertEquals(1, gate.entered)
+        latch.countDown()
+        waitFor { backend.calls(FOLLOW).size == 1 }
+        settle { backend.seen.size }
+        assertEquals(1, backend.calls(FOLLOW).size)
+        assertEquals(1, gate.entered)
     }
 
     @Test

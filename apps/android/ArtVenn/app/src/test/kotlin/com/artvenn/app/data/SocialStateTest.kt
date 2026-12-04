@@ -163,7 +163,7 @@ class SocialStateTest {
         idleUntil { feedback.accountUndo == null }
         assertFalse(feedback.undoOffered)
         assertFalse(graph.contentActionsHandle.value.undoOffered())
-        idleUntil { true }
+        settle { backend.seen.size }
         assertEquals(1, backend.calls(FAVORITE).size)
     }
 
@@ -287,6 +287,26 @@ class SocialStateTest {
         assertNull(feedback.social)
     }
 
+    // UI-02: a work Detail an earlier process stored (on disk, never held in this process) is
+    // dropped too, and the stored 发现 cards of the author with it.
+    @Test
+    fun aBlockAlsoDropsTheAuthorsWorkDetailsStoredByAnEarlierProcess() {
+        val social = signedIn()
+        val work = userWork(target.id, "正文", authorId = SOCIAL_AUTHOR)
+        val other = userWork("work-" + "e".repeat(32), "正文", authorId = READER_ID)
+        val details = graph.workDetailSourcesHandle.value
+        runBlocking {
+            graph.snapshots.writeWork(work)
+            graph.snapshots.writeWork(other)
+        }
+        assertNull(details.known(work.id))
+        backend.answer(BLOCK, 200, SAVED)
+        var closed = false
+        social.blockAsync(SOCIAL_AUTHOR) { closed = true }
+        idleUntil { closed && runBlocking { details.stored(work.id) } == null }
+        assertNotNull(runBlocking { details.stored(other.id) })
+    }
+
     @Test
     fun aFailedBlockShowsItsToastAndKeepsEverything() {
         val social = signedIn()
@@ -324,7 +344,7 @@ class SocialStateTest {
         val social = graph.socialStateHandle.value
         backend.answer(statePath(target), 200, stateJson(likeCount = 3, favoriteCount = 2))
         val card = social.contents.compose(target)
-        idleUntil { true }
+        settle { backend.seen.size }
         assertTrue(backend.calls(statePath(target)).isEmpty())
         val detail = social.contents.compose(target, includeGuestCounts = true)
         idleUntil { social.contents.state(target).likeCount == 3L }

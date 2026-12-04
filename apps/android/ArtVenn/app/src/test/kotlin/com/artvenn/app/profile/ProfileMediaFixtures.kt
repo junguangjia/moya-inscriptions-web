@@ -26,11 +26,13 @@ import com.artvenn.reading.social.ProfileStudioFields
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 
 internal val MEDIA_OWNER_ID = "user-" + "a".repeat(32)
 internal val MEDIA_OTHER_ID = "user-" + "b".repeat(32)
@@ -94,6 +96,7 @@ internal class FakePhotoTools : ProfilePhotoTools {
     var avatarGate: CompletableDeferred<Unit>? = null
     val coverExports = AtomicInteger()
     var coverFailure: Exception? = null
+    var coverGate: CompletableDeferred<Unit>? = null
 
     override suspend fun read(uri: String): ProfilePhoto {
         reads += uri
@@ -112,6 +115,10 @@ internal class FakePhotoTools : ProfilePhotoTools {
 
     override suspend fun exportCover(photo: ProfilePhoto, area: CropArea): CoverExportResult {
         coverExports.incrementAndGet()
+        // The real export draws and encodes without suspending: a cancellation does not stop it.
+        coverGate?.let { gate -> withContext(NonCancellable) { gate.await() } }
+        // An export after the photo was released would draw from recycled pixels.
+        check((photo as? FakePhoto)?.released != true) { "exported a released photo" }
         coverFailure?.let { throw it }
         // A new array per export: a retry is recognised by its identity.
         return CoverExportResult(SYNTHETIC_EXPORT_PNG.copyOf(), 1600, 1200)

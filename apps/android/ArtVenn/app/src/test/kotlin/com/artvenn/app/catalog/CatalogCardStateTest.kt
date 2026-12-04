@@ -9,6 +9,7 @@ import com.artvenn.app.data.LocalSocialState
 import com.artvenn.app.data.SOCIAL_CATALOG
 import com.artvenn.app.data.ScriptedBackend
 import com.artvenn.app.data.idleUntil
+import com.artvenn.app.data.settle
 import com.artvenn.app.data.signInAndConfirm
 import com.artvenn.app.data.socialGraph
 import com.artvenn.app.data.stateJson
@@ -90,7 +91,7 @@ class CatalogCardStateTest {
     fun aGuestCalligraphyCardReadsNoState() {
         show { CalligraphyCard(summary, slotWidthPx = 400f, span = false, onOpen = {}) }
         rule.runOnIdle { graph.revisions.bump() }
-        idleUntil(WAIT_MS) { true }
+        settle(timeoutMillis = WAIT_MS) { backend.seen.size }
         rule.waitForIdle()
         assertTrue(backend.calls(statePath(SOCIAL_CATALOG)).isEmpty())
     }

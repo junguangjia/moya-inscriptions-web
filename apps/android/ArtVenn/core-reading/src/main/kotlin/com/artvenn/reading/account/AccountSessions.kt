@@ -124,11 +124,31 @@ public enum class SignInKind {
     ADD,
 }
 
+/**
+ * A credential that can never be opened (A2b C1: a lost or regenerated Keystore key, an older
+ * payload version) can be neither presented nor signed out. The store discards it when it is
+ * first opened; every operation here then goes on as if it had never been held: a current one
+ * leaves the app a guest, another leaves the list, a pending one is no longer retried.
+ */
 public class AccountSessions(private val store: CredentialStore, private val gateway: SessionGateway) {
-    /** The current account's id and credential, for Bearer and the assertion; null for a guest. */
+    /**
+     * Entries refused by the Backend (ruling 3) whose move to a pending sign-out could not be
+     * written (A2b C5). Until that move is written they are treated as pending sign-outs: never
+     * listed, counted or kept as an account. Touched only by the store's one writer.
+     */
+    private val refusedEntries = mutableSetOf<String>()
+
+    /**
+     * The current account's id and credential, for Bearer and the assertion; null for a guest,
+     * also when the current credential could never be opened and was discarded.
+     */
     public suspend fun currentCredential(): Pair<String, SessionCredential>? {
         val current = store.snapshot().current ?: return null
-        return current.accountId to store.credentialOf(current)
+        return try {
+            current.accountId to store.credentialOf(current)
+        } catch (_: CredentialUnreadableException) {
+            null
+        }
     }
 
     /**
@@ -141,10 +161,15 @@ public class AccountSessions(private val store: CredentialStore, private val gat
         var currentRefused = false
         return try {
             store.serialized {
+                settleRefusals()
                 val current = snapshot.current
                 var currentProfile: AccountProfile? = null
-                if (current != null) {
-                    when (val answer = gateway.currentUser(credentialOf(current))) {
+                val currentCredential = current?.let { openOrNull(it) }
+                if (current != null && currentCredential == null) {
+                    // Discarded as unreadable: the app becomes a guest, as after a refusal.
+                    currentRefused = true
+                } else if (current != null && currentCredential != null) {
+                    when (val answer = gateway.currentUser(currentCredential)) {
                         is IdentityAnswer.Accepted ->
                             if (answer.profile.id == current.accountId) {
                                 currentProfile = answer.profile
@@ -159,7 +184,8 @@ public class AccountSessions(private val store: CredentialStore, private val gat
                 val rows = mutableListOf<AccountRow>()
                 var unanswered = false
                 for (record in snapshot.others) {
-                    when (val answer = gateway.currentUser(credentialOf(record))) {
+                    val credential = openOrNull(record) ?: continue
+                    when (val answer = gateway.currentUser(credential)) {
                         is IdentityAnswer.Accepted ->
                             if (answer.profile.id == record.accountId) {
                                 rows += AccountRow.ready(answer.profile)
@@ -175,8 +201,8 @@ public class AccountSessions(private val store: CredentialStore, private val gat
                     }
                 }
                 // Ruling 3 holds whatever the other checks answered.
-                if (currentRefused && current != null) {
-                    commit(snapshot.asPending(current.entryId))
+                if (currentRefused && current != null && snapshot.record(current.entryId) != null) {
+                    refusePersisting(current.entryId)
                     endPending { it.entryId == current.entryId }
                 }
                 if (unanswered) {
@@ -198,16 +224,23 @@ public class AccountSessions(private val store: CredentialStore, private val gat
      */
     public suspend fun admitAddition(): AddAdmission = try {
         store.serialized {
+            settleRefusals()
             var currentRefused = false
             snapshot.current?.let { current ->
-                when (val answer = gateway.currentUser(credentialOf(current))) {
+                val credential = openOrNull(current)
+                if (credential == null) {
+                    // Discarded as unreadable: the app becomes a guest, as after a refusal.
+                    currentRefused = true
+                    return@let
+                }
+                when (val answer = gateway.currentUser(credential)) {
                     is IdentityAnswer.Accepted ->
                         if (answer.profile.id != current.accountId) {
                             return@serialized AddAdmission.Refused(AddRefusal.STATE_UNAVAILABLE)
                         }
                     IdentityAnswer.Refused -> {
                         currentRefused = true
-                        commit(snapshot.asPending(current.entryId))
+                        refusePersisting(current.entryId)
                         endPending { it.entryId == current.entryId }
                     }
                     IdentityAnswer.Unanswered -> return@serialized AddAdmission.Refused(AddRefusal.STATE_UNAVAILABLE)
@@ -218,13 +251,14 @@ public class AccountSessions(private val store: CredentialStore, private val gat
             if (held() >= AccountsView.LIMIT) {
                 var unanswered = false
                 for (record in snapshot.others) {
-                    val answer = gateway.currentUser(credentialOf(record))
+                    val credential = openOrNull(record) ?: continue
+                    val answer = gateway.currentUser(credential)
                     val refused = answer is IdentityAnswer.Refused ||
                         (answer is IdentityAnswer.Accepted && answer.profile.id != record.accountId)
                     when {
                         answer is IdentityAnswer.Unanswered -> unanswered = true
                         refused -> {
-                            val result = SignOutRules.signOut(gateway, credentialOf(record), record.accountId)
+                            val result = SignOutRules.signOut(gateway, credential, record.accountId)
                             if (result == SignOutResult.ENDED) {
                                 commit(snapshot.without(record.entryId))
                             } else {
@@ -259,11 +293,14 @@ public class AccountSessions(private val store: CredentialStore, private val gat
         var grantSettled = false
         return try {
             store.serialized {
+                settleRefusals()
                 val accountId = grant.profile.id
-                val leaving = snapshot.current?.takeIf { it.accountId != accountId }
+                // A refused current account whose pending move is still unwritten is no account.
+                val leaving = snapshot.current?.takeIf { it.accountId != accountId && it.entryId !in refusedEntries }
                 if (kind == SignInKind.ADD) {
                     val others = snapshot.records
-                        .filter { it.role == CredentialRole.ACCOUNT && it.accountId != accountId && it.accountId !in uncounted }
+                        .filter { it.role == CredentialRole.ACCOUNT && it.entryId !in refusedEntries }
+                        .filter { it.accountId != accountId && it.accountId !in uncounted }
                         .map { it.accountId }
                         .toSet()
                     if (others.size >= AccountsView.LIMIT) {
@@ -275,14 +312,17 @@ public class AccountSessions(private val store: CredentialStore, private val gat
                     }
                 }
                 snapshot.accountRecord(accountId)?.let { old ->
-                    val result = SignOutRules.signOut(gateway, credentialOf(old), accountId)
+                    // One that can never be opened was discarded and needs no sign-out.
+                    val credential = openOrNull(old) ?: return@let
+                    val result = SignOutRules.signOut(gateway, credential, accountId)
                     commit(if (result == SignOutResult.ENDED) snapshot.without(old.entryId) else snapshot.asPending(old.entryId))
                 }
                 val record = seal(grant.profile, grant.credential, CredentialRole.ACCOUNT)
                 var next = snapshot.adding(record).withCurrent(record.entryId)
                 if (leaving != null) next = next.movedToFront(leaving.entryId)
-                commit(next)
+                commit(next.applyingRefusals())
                 grantSettled = true
+                endSettledRefusals()
                 SignInCompletion.SignedIn(grant.profile, leaving?.accountId)
             }
         } catch (_: CredentialStoreException) {
@@ -295,15 +335,20 @@ public class AccountSessions(private val store: CredentialStore, private val gat
     /** B13: a `getCurrentUser` target check, then the swap. Switching never extends a session. */
     public suspend fun switchTo(accountId: String): SwitchResult = try {
         store.serialized {
-            val current = snapshot.current
+            settleRefusals()
+            val current = snapshot.current?.takeIf { it.entryId !in refusedEntries }
             if (current?.accountId == accountId) return@serialized SwitchResult.Switched(current.publicProfile, null)
-            val target = snapshot.accountRecord(accountId) ?: return@serialized SwitchResult.NotFound
-            when (val answer = gateway.currentUser(credentialOf(target))) {
+            val target = snapshot.accountRecord(accountId)?.takeIf { it.entryId !in refusedEntries }
+                ?: return@serialized SwitchResult.NotFound
+            // One that can never be opened was discarded: it is no longer on this device.
+            val credential = openOrNull(target) ?: return@serialized SwitchResult.NotFound
+            when (val answer = gateway.currentUser(credential)) {
                 is IdentityAnswer.Accepted -> {
                     if (answer.profile.id != accountId) return@serialized SwitchResult.ReauthRequired
                     var next = snapshot.withProfile(target.entryId, answer.profile).withCurrent(target.entryId)
                     if (current != null) next = next.movedToFront(current.entryId)
-                    commit(next)
+                    commit(next.applyingRefusals())
+                    endSettledRefusals()
                     SwitchResult.Switched(answer.profile, current?.accountId)
                 }
                 IdentityAnswer.Refused -> SwitchResult.ReauthRequired
@@ -322,7 +367,9 @@ public class AccountSessions(private val store: CredentialStore, private val gat
         store.serialized {
             val record = snapshot.accountRecord(accountId)
             if (record == null || record.entryId == snapshot.currentEntryId) return@serialized RemoveResult.NOT_FOUND
-            if (SignOutRules.signOut(gateway, credentialOf(record), accountId) != SignOutResult.ENDED) {
+            // One that can never be opened was already discarded: removed.
+            val credential = openOrNull(record)
+            if (credential != null && SignOutRules.signOut(gateway, credential, accountId) != SignOutResult.ENDED) {
                 return@serialized RemoveResult.FAILED
             }
             commit(snapshot.without(record.entryId))
@@ -344,7 +391,9 @@ public class AccountSessions(private val store: CredentialStore, private val gat
             if (assertedAccountId != null && assertedAccountId != current.accountId) {
                 return@serialized SignOutCurrentResult.MISMATCH
             }
-            when (SignOutRules.signOut(gateway, credentialOf(current), assertedAccountId)) {
+            // One that can never be opened was discarded: the app is signed out.
+            val credential = openOrNull(current) ?: return@serialized SignOutCurrentResult.SIGNED_OUT
+            when (SignOutRules.signOut(gateway, credential, assertedAccountId)) {
                 SignOutResult.ENDED -> {
                     commit(snapshot.without(current.entryId))
                     SignOutCurrentResult.SIGNED_OUT
@@ -385,7 +434,7 @@ public class AccountSessions(private val store: CredentialStore, private val gat
         store.serialized {
             val current = snapshot.current ?: return@serialized
             if (current.accountId != accountId) return@serialized
-            commit(snapshot.asPending(current.entryId))
+            refusePersisting(current.entryId)
             endPending { it.entryId == current.entryId }
         }
     }
@@ -396,6 +445,7 @@ public class AccountSessions(private val store: CredentialStore, private val gat
      * the store cannot be read.
      */
     public suspend fun retryPendingSignOuts(): Int = store.serialized {
+        settleRefusals()
         endPending { true }
         snapshot.pending.size
     }
@@ -444,16 +494,63 @@ public class AccountSessions(private val store: CredentialStore, private val gat
      */
     private suspend fun CredentialWriter.endPending(which: (CredentialRecord) -> Boolean) {
         for (record in snapshot.pending.filter(which)) {
-            if (SignOutRules.signOut(gateway, credentialOf(record), record.accountId) == SignOutResult.ENDED) {
+            // One that can never be opened was discarded and is no longer retried.
+            val credential = openOrNull(record) ?: continue
+            if (SignOutRules.signOut(gateway, credential, record.accountId) == SignOutResult.ENDED) {
                 tryCommit(snapshot.without(record.entryId))
             }
         }
     }
 
-    /** An asserted sign-out, then the deletion; true when both happened. */
-    private suspend fun CredentialWriter.ended(record: CredentialRecord): Boolean =
-        SignOutRules.signOut(gateway, credentialOf(record), record.accountId) == SignOutResult.ENDED &&
+    /**
+     * An asserted sign-out, then the deletion; true when both happened, or when the credential
+     * could never be opened (it was discarded).
+     */
+    private suspend fun CredentialWriter.ended(record: CredentialRecord): Boolean {
+        val credential = openOrNull(record) ?: return true
+        return SignOutRules.signOut(gateway, credential, record.accountId) == SignOutResult.ENDED &&
             tryCommit(snapshot.without(record.entryId))
+    }
+
+    /** A record's credential, or null when it can never be opened (the store discarded it). */
+    private suspend fun CredentialWriter.openOrNull(record: CredentialRecord): SessionCredential? = try {
+        credentialOf(record)
+    } catch (_: CredentialUnreadableException) {
+        null
+    }
+
+    /**
+     * Ruling 3's move to a pending sign-out. When it cannot be written the entry is remembered
+     * (A2b C5), so the next operation still treats it as pending, and the failure is thrown.
+     */
+    private suspend fun CredentialWriter.refusePersisting(entryId: String) {
+        try {
+            commit(snapshot.asPending(entryId))
+            refusedEntries -= entryId
+        } catch (failure: CredentialStoreException) {
+            refusedEntries += entryId
+            throw failure
+        }
+    }
+
+    /** [refusedEntries] still held as accounts in this snapshot become pending sign-outs. */
+    private fun CredentialSnapshot.applyingRefusals(): CredentialSnapshot = refusedEntries.fold(this) { next, entryId ->
+        if (next.record(entryId)?.role == CredentialRole.ACCOUNT) next.asPending(entryId) else next
+    }
+
+    /** Writes the remembered ruling 3 moves, when there are any; a failure keeps them remembered. */
+    private suspend fun CredentialWriter.settleRefusals() {
+        if (refusedEntries.isEmpty()) return
+        if (tryCommit(snapshot.applyingRefusals())) endSettledRefusals()
+    }
+
+    /** Forgets the remembered moves now written, and tries their sign-outs once. */
+    private suspend fun CredentialWriter.endSettledRefusals() {
+        val settled = refusedEntries.filter { snapshot.record(it)?.role != CredentialRole.ACCOUNT }.toSet()
+        if (settled.isEmpty()) return
+        refusedEntries -= settled
+        endPending { it.entryId in settled }
+    }
 
     private suspend fun CredentialWriter.tryCommit(next: CredentialSnapshot): Boolean = try {
         commit(next)

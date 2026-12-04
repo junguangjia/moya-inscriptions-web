@@ -9,7 +9,12 @@ import com.artvenn.reading.media.CoverErrorCode
 import com.artvenn.reading.media.CoverFailureMessage
 import com.artvenn.reading.media.CoverSaveFailure
 import com.artvenn.reading.media.CropArea
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -75,6 +80,48 @@ class BackgroundEditorViewModelTest {
         model.choose("content://photos/huge")
         runCurrent()
         assertEquals(BackgroundError.Failure(CoverFailureMessage.PIXELS), model.state.value.error)
+    }
+
+    // UI-01, as AvatarEditor: the editor is cleared (a session reset or a product-access reload)
+    // while the export draws; its scope is cancelled first, as viewModelScope is, but the export
+    // keeps drawing until it returns. The photo is released only then, never under it.
+    @Test
+    fun clearingTheEditorDuringTheExportReleasesThePhotoOnlyOnceTheExportEnds() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        sources.photos.coverGate = gate
+        val store = ViewModelStore()
+        val scope = modelScope()
+        val factory = viewModelFactory { initializer { BackgroundEditorViewModel(sources, CoverDevice.PHONE, scope) } }
+        val model = ViewModelProvider.create(store, factory)[BackgroundEditorViewModel::class]
+        runCurrent()
+        model.choose("content://photos/1")
+        runCurrent()
+        model.area(area)
+        val photo = model.state.value.photo as FakePhoto
+        model.save()
+        runCurrent()
+        assertEquals(BackgroundPhase.EXPORT, model.state.value.phase)
+        assertEquals(1, sources.photos.coverExports.get())
+        scope.cancel()
+        store.clear()
+        assertFalse("the pixels stay under the running export", photo.released)
+        gate.complete(Unit)
+        runCurrent()
+        assertTrue("released once the export finished", photo.released)
+    }
+
+    @Test
+    fun clearingAnIdleEditorReleasesThePhotoAtOnce() = runTest {
+        val store = ViewModelStore()
+        val scope = modelScope()
+        val factory = viewModelFactory { initializer { BackgroundEditorViewModel(sources, CoverDevice.PHONE, scope) } }
+        val model = ViewModelProvider.create(store, factory)[BackgroundEditorViewModel::class]
+        runCurrent()
+        model.choose("content://photos/1")
+        runCurrent()
+        val photo = model.state.value.photo as FakePhoto
+        store.clear()
+        assertTrue(photo.released)
     }
 
     @Test

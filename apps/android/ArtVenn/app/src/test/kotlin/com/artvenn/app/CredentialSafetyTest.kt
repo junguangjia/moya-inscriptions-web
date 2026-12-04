@@ -3,8 +3,14 @@ package com.artvenn.app
 import android.app.Application
 import android.os.Bundle
 import android.os.Parcel
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -38,6 +44,7 @@ import com.artvenn.app.graph.FakeNetwork
 import com.artvenn.app.graph.NetworkConfig
 import com.artvenn.app.graph.RequestRecord
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.shell.SettingsChild
 import com.artvenn.app.shell.Destination
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellViewModel
@@ -51,13 +58,21 @@ import com.artvenn.model.ContentTargetType
 import com.artvenn.model.RequestIdentity
 import com.artvenn.network.PublicApiFailure
 import com.artvenn.network.PublicApiUnreachable
+import com.artvenn.reading.account.AccountProfile
+import com.artvenn.reading.account.CredentialCipher
+import com.artvenn.reading.account.CredentialPersistence
+import com.artvenn.reading.account.CredentialRole
 import com.artvenn.reading.account.CredentialStore
 import com.artvenn.reading.account.CredentialStoreException
 import com.artvenn.reading.account.PasswordIdentifier
+import com.artvenn.reading.account.SessionCredential
 import com.artvenn.reading.account.SessionGrant
 import com.artvenn.reading.account.SignInKind
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +91,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLog
 
 /**
@@ -84,8 +100,12 @@ import org.robolectric.shadows.ShadowLog
  * snapshot, the session transport and its identity), the saved instance state after a sign-in
  * (the shell and its layers, with the composition's saveable values), an image cache key or any
  * file outside the sealed credential store; and Bearer goes only to the configured Backend origin,
- * never to the image host or the Web origin. Backup and device transfer exclude the store: asserted
- * by `data.CredentialBackupRulesTest`. Every value here is synthetic.
+ * never to the image host or the Web origin; a redirect from the Backend is never followed, so
+ * Bearer never reaches another host. The signed-in surfaces (用户, 账号与安全, 切换账号) show no
+ * credential in any node and are captured as images; no test fixture holds a credential-shaped
+ * value that is not synthetic; a crash on a credential path quotes none. Backup and device
+ * transfer exclude the store: asserted by `data.CredentialBackupRulesTest`. Every value here is
+ * synthetic.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = StartupTestApplication::class)
@@ -231,8 +251,8 @@ class CredentialSafetyTest {
      * activity (the shell, the layers and the composition's saveable values) as the process would
      * keep it, and every file of the app: the credential is only in the sealed store.
      */
-    @Test
-    fun afterASignInTheSavedStateAndTheAppFilesHoldNoCredential() {
+    /** The application, its sign-in answers set to grant [SYNTHETIC_UI_VALUE]. */
+    private fun signInApplication(): StartupTestApplication {
         val app = ApplicationProvider.getApplicationContext<StartupTestApplication>()
         File(app.noBackupFilesDir, "credentials").deleteRecursively()
         app.answers[CAPABILITIES] =
@@ -242,19 +262,30 @@ class CredentialSafetyTest {
         app.answers[PASSWORD_LOGIN] =
             """{"session":{"token":"$SYNTHETIC_UI_VALUE","expiresAt":"2026-12-10T00:00:00.000Z",""" +
             """"profile":{"id":"${StartupTestApplication.READER_ID}","handle":"reader","displayName":"读者甲"}}}"""
+        return app
+    }
+
+    /** A password sign-in through the product's own sign-in layer, from the 用户 destination. */
+    private fun signInThroughTheLayer(app: StartupTestApplication, scenario: ActivityScenario<MainActivity>) {
+        rule.waitWithMainLooper { rule.showsDiscoverList() }
+        scenario.onActivity { activity ->
+            val shell = ViewModelProvider(activity)[ShellViewModel::class.java]
+            shell.dispatch(ShellAction.SelectDestination(Destination.USER))
+            shell.dispatch(ShellAction.OpenSignIn())
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(SIGNIN_IDENTIFIER_TAG).performTextInput("reader@example.test")
+        rule.onNodeWithTag(SIGNIN_PASSWORD_TAG).performTextInput(SYNTHETIC_PASS)
+        rule.onNodeWithTag(SIGNIN_PRIMARY_TAG).performScrollTo().performClick()
+        val graph = checkNotNull(app.built)
+        rule.waitWithMainLooper { graph.sessionTransportHandle.value.identity.value.canWrite }
+    }
+
+    @Test
+    fun afterASignInTheSavedStateAndTheAppFilesHoldNoCredential() {
+        val app = signInApplication()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            rule.waitWithMainLooper { rule.showsDiscoverList() }
-            scenario.onActivity { activity ->
-                val shell = ViewModelProvider(activity)[ShellViewModel::class.java]
-                shell.dispatch(ShellAction.SelectDestination(Destination.USER))
-                shell.dispatch(ShellAction.OpenSignIn())
-            }
-            rule.waitForIdle()
-            rule.onNodeWithTag(SIGNIN_IDENTIFIER_TAG).performTextInput("reader@example.test")
-            rule.onNodeWithTag(SIGNIN_PASSWORD_TAG).performTextInput(SYNTHETIC_PASS)
-            rule.onNodeWithTag(SIGNIN_PRIMARY_TAG).performScrollTo().performClick()
-            val graph = checkNotNull(app.built)
-            rule.waitWithMainLooper { graph.sessionTransportHandle.value.identity.value.canWrite }
+            signInThroughTheLayer(app, scenario)
             // The 用户 page and Settings of the signed-in account are open when the state is saved.
             scenario.onActivity { ViewModelProvider(it)[ShellViewModel::class.java].dispatch(ShellAction.OpenSettings) }
             rule.waitForIdle()
@@ -279,6 +310,277 @@ class CredentialSafetyTest {
         val store = CredentialFiles.store(app)
         assertTrue(store.isFile)
         assertEquals(emptyList<String>(), leakingFiles(app.dataDir, SYNTHETIC_UI_VALUE))
+    }
+
+    /**
+     * Criterion 4, screenshots: after a sign-in the signed-in surfaces (the 用户 page, Settings
+     * 账号与安全 and 切换账号) show the account, no semantics node's text, editable text or content
+     * description holds the credential, and each surface is captured as an image (nothing blocks a
+     * screenshot, so nothing on screen may hold it).
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theSignedInSurfacesShowNoCredentialInAnyNodeOrCapture() {
+        val app = signInApplication()
+        val readerId = StartupTestApplication.READER_ID
+        // The account's own author record and its 账号与安全 read, so each page shows its account.
+        app.answers["/v1/community/authors/$readerId"] =
+            """{"id":"$readerId","handle":"reader","displayName":"读者甲","bio":"","avatar":null,"background":null,""" +
+            """"isOwner":true,"following":false,"ipLocation":null,""" +
+            """"privacy":{"following":"public","followers":"public","favorites":"public","likes":"public"},""" +
+            """"totals":{"works":0,"following":0,"followers":0,"favorites":0,"likes":0},"nextAvatarChangeAt":null}"""
+        app.answers["/v1/community/auth/account"] =
+            """{"userId":"$readerId","email":{"channel":"email","state":"verified","masked":"m***@example.test","usable":true,"version":3},""" +
+            """"phone":{"channel":"phone","state":"unbound","masked":null,"usable":false,"version":0},"capabilities":""" +
+            app.answers.getValue(CAPABILITIES) + "}"
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signInThroughTheLayer(app, scenario)
+            val shell = { action: ShellAction -> scenario.onActivity { ViewModelProvider(it)[ShellViewModel::class.java].dispatch(action) } }
+
+            // The 用户 page of the signed-in account: its display name is shown.
+            rule.waitWithMainLooper { rule.semanticsText().contains("读者甲") }
+            assertSurfaceHoldsNoCredential("用户")
+
+            shell(ShellAction.OpenSettings)
+            shell(ShellAction.OpenSettingsChild(SettingsChild.SECURITY))
+            // The overview of 账号与安全 with the account's factors (its section is described as 登录与安全).
+            rule.waitWithMainLooper { rule.semanticsText().let { "登录与安全" in it && it.any { text -> text.contains("m***@example.test") } } }
+            assertSurfaceHoldsNoCredential("账号与安全")
+
+            shell(ShellAction.Back)
+            shell(ShellAction.OpenSettingsChild(SettingsChild.ACCOUNTS))
+            // The accounts list, read: 当前账户 with the signed-in account.
+            rule.waitWithMainLooper { rule.semanticsText().let { "当前账户" in it && it.any { text -> text.contains("读者甲") } } }
+            assertSurfaceHoldsNoCredential("切换账号")
+        }
+    }
+
+    private fun assertSurfaceHoldsNoCredential(surface: String) {
+        rule.waitForIdle()
+        val shown = rule.semanticsText()
+        assertTrue("$surface shows something", shown.isNotEmpty())
+        assertEquals(surface, emptyList<String>(), shown.filter { leaks(it, SYNTHETIC_UI_VALUE) })
+        val image = rule.onRoot(useUnmergedTree = true).captureToImage()
+        assertTrue("$surface is captured", image.width > 0 && image.height > 0)
+    }
+
+    /** Every text, editable text, content and state description in the tree, unmerged. */
+    private fun ComposeTestRule.semanticsText(): List<String> =
+        onAllNodes(SemanticsMatcher("any node") { true }, useUnmergedTree = true).fetchSemanticsNodes().flatMap { node ->
+            val config = node.config
+            config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+                listOfNotNull(config.getOrNull(SemanticsProperties.EditableText)?.text) +
+                config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+                listOfNotNull(config.getOrNull(SemanticsProperties.StateDescription))
+        }
+
+    /**
+     * Criterion 4, "Bearer is sent only to the configured Backend origin": the Backend answers
+     * every credentialed call (identity check, read, sign-out) with 302 to another host. The shared
+     * OkHttp and Ktor stack follows none of them: the other host is never reached, so no request
+     * with Authorization arrives there. Both run in process on the loopback interface.
+     */
+    @Test
+    fun aRedirectFromTheBackendIsNeverFollowedSoBearerNeverReachesAnotherHost() = runBlocking {
+        LoopbackResponder { "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}" }.use { elsewhere ->
+            val location = "http://localhost:${elsewhere.port}/v1/me"
+            LoopbackResponder { "HTTP/1.1 302 Found\r\nLocation: $location\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" }.use { origin ->
+                File(context.noBackupFilesDir, "credentials").deleteRecursively()
+                val graph = AppGraph(
+                    context,
+                    NetworkConfig(backendOrigin = "http://127.0.0.1:${origin.port}", allowCleartext = true),
+                    webOrigin = "",
+                    credentialCipher = { KeystoreCredentialCipher { aes } },
+                )
+                val reader = AccountProfile(READER_ID, "reader", "读者甲")
+                graph.accountSessions.completeSignIn(
+                    SessionGrant(SessionCredential(SYNTHETIC_SESSION_VALUE, "2026-12-10T00:00:00.000Z"), reader),
+                    SignInKind.ORDINARY,
+                )
+                val transport = graph.sessionTransportHandle.value
+                val transition = transport.checkIdentity().await()
+                assertFalse("A redirect confirms nothing", transition?.confirmed == true)
+                failure<PublicApiFailure> { transport.read { api, credential -> api.productAccess(credential) } }
+                transport.signOutCurrent(READER_ID)
+
+                // The Backend saw each credentialed call, with Bearer (the positive control).
+                val bearer = "authorization: bearer ${SYNTHETIC_SESSION_VALUE.lowercase()}"
+                assertTrue(origin.requests.size >= 3)
+                assertTrue(origin.requests.all { it.lowercase().contains(bearer) })
+                // No redirect was followed: the other host was never reached.
+                assertEquals(emptyList<String>(), elsewhere.requests.toList())
+            }
+        }
+        // The shared client follows nothing itself either, whatever an engine default would do.
+        val stack = com.artvenn.app.graph.NetworkStack(context, NetworkConfig(backendOrigin = SESSION_BACKEND, allowCleartext = false))
+        assertFalse(stack.okHttp.followRedirects)
+        assertFalse(stack.okHttp.followSslRedirects)
+    }
+
+    /**
+     * Criterion 4, fixtures: every credential-shaped literal (43 characters of the session grammar)
+     * in the test sources and test resources is synthetic: its value starts with `synthetic_`.
+     */
+    @Test
+    fun everyCredentialShapedFixtureIsSynthetic() {
+        // The test runs in the app module (apps/android/ArtVenn/app).
+        // Every source set that holds test or benchmark values: the unit tests of each module, the
+        // debug-only tests, the benchmark build's seed, and the macrobenchmark and Baseline Profile
+        // journeys.
+        val roots = listOf(
+            "src/test", "src/testDebug", "src/benchmarkRelease",
+            "../core-model/src/test", "../core-network/src/test", "../core-reading/src/test", "../design-system/src/test",
+            "../macrobenchmark/src", "../baselineprofile/src",
+        ).map(::File).filter(File::isDirectory)
+        assertTrue("test sources not found from ${File(".").canonicalPath}", roots.size >= 8)
+        val files = roots.flatMap { root ->
+            root.walkTopDown().filter { it.isFile && it.extension in setOf("kt", "java", "json", "txt", "xml") }.toList()
+        }
+        assertTrue(files.size > 100)
+        var shaped = 0
+        val offending = files.flatMap { file ->
+            file.readLines().flatMapIndexed { index, line ->
+                STRING_LITERAL.findAll(line).flatMap { literal -> CREDENTIAL_SHAPED.findAll(literal.value) }.map { it.value }
+                    // A contract identifier (`<kind>-<32 hex digits>`) is not a credential.
+                    .filterNot { PLATFORM_IDENTIFIER.matches(it) }
+                    .onEach { shaped++ }
+                    .filterNot { it.startsWith("synthetic_") }
+                    .map { "${file.path}:${index + 1}: $it" }
+                    .toList()
+            }
+        }
+        assertTrue("the scan finds the synthetic credentials", shaped > 10)
+        assertEquals(emptyList<String>(), offending)
+    }
+
+    /**
+     * Criterion 4, crash payloads: an uncaught exception from a credential path (a cipher that
+     * quotes what it seals, a store whose bytes cannot be read, a transport failure on a
+     * credentialed call, a write refused by the Backend) holds no credential in its message, its
+     * cause chain or its stack trace, as a crash report would carry them.
+     */
+    @Test
+    fun aCrashOnACredentialPathQuotesNoCredential() {
+        val credential = SessionCredential(SYNTHETIC_SESSION_VALUE, "2026-12-10T00:00:00.000Z")
+        val reader = AccountProfile(READER_ID, "reader", "读者甲")
+        val quoting = object : CredentialCipher {
+            override fun encrypt(plain: ByteArray, binding: ByteArray): ByteArray = throw IllegalStateException(plain.decodeToString())
+
+            override fun decrypt(sealed: ByteArray, binding: ByteArray): ByteArray = throw IllegalStateException(SYNTHETIC_SESSION_VALUE)
+        }
+        val unreadable = object : CredentialPersistence {
+            override suspend fun read(): ByteArray = throw IOException(SYNTHETIC_SESSION_VALUE)
+
+            override suspend fun write(bytes: ByteArray) = throw IOException(SYNTHETIC_SESSION_VALUE)
+
+            override suspend fun quarantine() = throw IOException(SYNTHETIC_SESSION_VALUE)
+        }
+        val memory = object : CredentialPersistence {
+            var bytes: ByteArray? = null
+
+            override suspend fun read(): ByteArray? = bytes
+
+            override suspend fun write(bytes: ByteArray) {
+                this.bytes = bytes
+            }
+
+            override suspend fun quarantine() {
+                bytes = null
+            }
+        }
+        val payloads = mutableListOf<String>()
+        payloads += crashPayload {
+            CredentialStore(memory, quoting, { UUID.randomUUID().toString() }).serialized { seal(reader, credential, CredentialRole.ACCOUNT) }
+        }
+        payloads += crashPayload { CredentialStore(unreadable, quoting, { UUID.randomUUID().toString() }).snapshot() }
+        // A record sealed with a working key, opened by a cipher whose failure quotes the credential.
+        val sealing = CredentialStore(memory, KeystoreCredentialCipher { aes }, { UUID.randomUUID().toString() })
+        val record = runBlocking {
+            sealing.serialized {
+                seal(reader, credential, CredentialRole.ACCOUNT).also { commit(snapshot.adding(it).withCurrent(it.entryId)) }
+            }
+        }
+        payloads += crashPayload { CredentialStore(memory, quoting, { UUID.randomUUID().toString() }).credentialOf(record) }
+
+        // Transport failures on credentialed calls.
+        val graph = signedInGraph()
+        backend.answer(ME, 200, READER_JSON)
+        backend.answer(LIKE, 500)
+        val transport = graph.sessionTransportHandle.value
+        runBlocking {
+            transport.completeSignIn(SessionGrant(credential, reader), SignInKind.ORDINARY, emptySet())
+            assertTrue(transport.checkIdentity().await()!!.confirmed)
+        }
+        backend.fail(ACCESS, IOException("synthetic transport failure"))
+        payloads += crashPayload { transport.read { api, value -> api.productAccess(value) } }
+        payloads += crashPayload {
+            transport.write { api, value, account ->
+                api.setContentLike(ContentRelationUpdate(RequestIdentity.next(), ContentTarget(ContentTargetType.WORK, WORK_ID), enabled = true), value, account)
+            }
+        }
+        assertTrue("the credential was sent", "Bearer $SYNTHETIC_SESSION_VALUE" in network.seen.map { it.authorization })
+
+        assertEquals(5, payloads.size)
+        assertEquals(emptyList<String>(), payloads.filter(::leaks))
+    }
+
+    /**
+     * Runs [block] on its own thread without catching anything and answers what a crash report
+     * would carry for the uncaught exception: its message, the cause chain and the stack trace.
+     */
+    private fun crashPayload(block: suspend () -> Unit): String {
+        var uncaught: Throwable? = null
+        val thread = Thread { runBlocking { block() } }
+        thread.setUncaughtExceptionHandler { _, thrown -> uncaught = thrown }
+        thread.start()
+        thread.join(MAIN_LOOPER_WAIT_MS)
+        val thrown = checkNotNull(uncaught) { "expected an uncaught exception" }
+        val chain = generateSequence(thrown) { it.cause }.joinToString("\n") { "${it::class.java.name}: ${it.message}" }
+        return "$chain\n${thrown.stackTraceToString()}"
+    }
+
+    /**
+     * An in-process HTTP/1.1 responder on the loopback interface, for the redirect test: it records
+     * each request's head and answers every one with [response]. Closed at the end of the test.
+     */
+    private class LoopbackResponder(private val response: () -> String) : AutoCloseable {
+        private val socket = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        val port: Int = socket.localPort
+        val requests = CopyOnWriteArrayList<String>()
+        private val thread = Thread {
+            while (!socket.isClosed) {
+                val client = try {
+                    socket.accept()
+                } catch (_: IOException) {
+                    break
+                }
+                client.use {
+                    requests += readHead(it.getInputStream())
+                    it.getOutputStream().apply {
+                        write(response().toByteArray(Charsets.ISO_8859_1))
+                        flush()
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+
+        private fun readHead(input: InputStream): String {
+            val head = StringBuilder()
+            while (!head.endsWith("\r\n\r\n")) {
+                val next = input.read()
+                if (next < 0) break
+                head.append(next.toChar())
+            }
+            return head.toString()
+        }
+
+        override fun close() {
+            socket.close()
+            thread.join(MAIN_LOOPER_WAIT_MS)
+        }
     }
 
     /** No product source calls a logging API (criterion 4: nothing logs a credential, a URL or a body). */
@@ -347,6 +649,9 @@ class CredentialSafetyTest {
         const val SYNTHETIC_UI_VALUE = "synthetic_credentialUiiiiiiiiiiiiiiiiiiiiii"
         val WORK_ID = "work-" + "b".repeat(32)
         val IMAGE_PATH = Regex("(\\.webp|\\.png|/media/)")
+        val STRING_LITERAL = Regex(""""(?:[^"\\]|\\.)*"""")
+        val PLATFORM_IDENTIFIER = Regex("[a-z]+(-[a-z]+)*-[0-9a-f]{32}")
+        val CREDENTIAL_SHAPED = Regex("(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
         val LOGGING = Regex("""android\.util\.Log\b|\bLog\.(v|d|i|w|e|wtf)\(|\bprintln\(|printStackTrace\(|System\.(out|err)\b|\bTimber\b""")
     }
 }

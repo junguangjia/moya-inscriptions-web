@@ -3,11 +3,14 @@ package com.artvenn.app.data
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import com.artvenn.reading.account.CredentialCipher
+import com.artvenn.reading.account.CredentialPayloadUnreadable
 import com.artvenn.reading.account.CredentialPersistence
 import java.io.File
 import java.io.FileOutputStream
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -27,34 +30,55 @@ import kotlinx.coroutines.withContext
  *
  * Sealed form: one version byte, the 12-byte IV the provider chose for this encryption (a fresh
  * one each time: the Keystore key requires randomized encryption), then the ciphertext with its
- * 128-bit tag. Failures throw without a message or cause that could quote a payload; the store
- * reports them as `CredentialStoreException`.
+ * 128-bit tag. The additional authenticated data is the version byte and the record's binding
+ * (`entryId|accountId`, A2b C4), so a payload moved to another record does not open. Version 2
+ * added that binding: a version 1 payload no longer opens and is discarded (A2b C1).
+ *
+ * A payload that can provably never be opened throws [CredentialPayloadUnreadable]: another
+ * version, a failed GCM tag (another key, for example after the Keystore lost and regenerated it,
+ * a tampered payload or another binding) or a permanently invalidated key. Any other failure,
+ * including a plain `InvalidKeyException` or `UnrecoverableKeyException` (AndroidKeyStore uses
+ * both for transient Keystore errors), throws as it came, and the store takes it as temporary
+ * (the record is kept). Nothing thrown carries a message or cause that could quote a payload.
  */
 class KeystoreCredentialCipher(private val aes: () -> SecretKey) : CredentialCipher {
     constructor() : this(AndroidKeystoreKey::getOrCreate)
 
-    override fun encrypt(plain: ByteArray): ByteArray {
+    override fun encrypt(plain: ByteArray, binding: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, aes())
         val iv = cipher.iv
         if (iv == null || iv.size != IV_BYTES) throw SealFailure()
+        cipher.updateAAD(byteArrayOf(VERSION) + binding)
         val sealed = cipher.doFinal(plain)
         return byteArrayOf(VERSION) + iv + sealed
     }
 
-    override fun decrypt(sealed: ByteArray): ByteArray {
-        if (sealed.size <= 1 + IV_BYTES || sealed[0] != VERSION) throw SealFailure()
+    override fun decrypt(sealed: ByteArray, binding: ByteArray): ByteArray {
+        if (sealed.size <= 1 + IV_BYTES || sealed[0] != VERSION) throw CredentialPayloadUnreadable()
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, aes(), GCMParameterSpec(TAG_BITS, sealed, 1, IV_BYTES))
-        return cipher.doFinal(sealed, 1 + IV_BYTES, sealed.size - 1 - IV_BYTES)
+        try {
+            cipher.init(Cipher.DECRYPT_MODE, aes(), GCMParameterSpec(TAG_BITS, sealed, 1, IV_BYTES))
+            cipher.updateAAD(byteArrayOf(VERSION) + binding)
+            return cipher.doFinal(sealed, 1 + IV_BYTES, sealed.size - 1 - IV_BYTES)
+        } catch (_: AEADBadTagException) {
+            throw CredentialPayloadUnreadable()
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            // Caught before its parent InvalidKeyException, which is deliberately not caught: on
+            // AndroidKeyStore a plain InvalidKeyException (cipher.init's unmapped "Keystore
+            // operation failed") or UnrecoverableKeyException (getKey's "Failed to obtain
+            // information about key") also wraps a transient Keystore failure, so they reach the
+            // store as temporary and the record is kept (A2b C1).
+            throw CredentialPayloadUnreadable()
+        }
     }
 
-    /** A sealed payload that cannot be opened, or a provider that chose no usable IV. No message. */
+    /** A provider that chose no usable IV. No message. */
     class SealFailure : Exception()
 
     companion object {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
-        private const val VERSION: Byte = 1
+        private const val VERSION: Byte = 2
         const val IV_BYTES: Int = 12
         private const val TAG_BITS = 128
     }
@@ -123,6 +147,25 @@ class FileCredentialPersistence(
                 throw java.io.IOException()
             }
         }
+    }
+
+    /**
+     * Renames the store file to `<name>.unreadable` beside it (A2b C1), replacing an earlier
+     * quarantined copy: one generation is kept, nothing is deleted otherwise. It stays in
+     * `noBackupFilesDir`, outside every backup and device transfer.
+     */
+    override suspend fun quarantine() {
+        withContext(io) {
+            val target = file()
+            if (!target.exists()) return@withContext
+            val aside = File(target.parentFile ?: throw java.io.IOException(), "${target.name}$QUARANTINE_SUFFIX")
+            if (aside.exists() && !aside.delete()) throw java.io.IOException()
+            if (!target.renameTo(aside)) throw java.io.IOException()
+        }
+    }
+
+    companion object {
+        const val QUARANTINE_SUFFIX: String = ".unreadable"
     }
 }
 

@@ -2,6 +2,7 @@ package com.artvenn.reading.account
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -24,7 +25,8 @@ class AccountSessionsTest {
     private val dispatcher = StandardTestDispatcher()
     private val gateway = FakeGateway()
     private val persistence = MemoryPersistence()
-    private val store = newStore(dispatcher, persistence)
+    private val cipher = FakeCipher()
+    private val store = newStore(dispatcher, persistence, cipher)
     private val sessions = AccountSessions(store, gateway)
 
     /** Seeds the store: [current] first, then [others] in their listed order. */
@@ -630,5 +632,86 @@ class AccountSessionsTest {
         persistence.failReads = true
         assertEquals(ReplaceResult.STORE_UNAVAILABLE, sessions.replaceCredential(grant(ALICE, SYNTHETIC_CREDENTIAL_E)))
         assertEquals(listOf(FakeGateway.SignOutCall(SYNTHETIC_CREDENTIAL_E, ALICE.id)), gateway.signOutCalls)
+    }
+
+    // --- credentials that can never be opened (A2b C1) ---
+
+    // A lost and regenerated Keystore key: no stored credential opens. They can be neither
+    // presented nor signed out, so they are discarded locally and nothing is sent for them; the
+    // app is a guest, and signing in, adding and signing out work again.
+    @Test
+    fun discardsCredentialsThatCanNeverBeOpenedAndWorksAgainAfterwards() = runTest(dispatcher) {
+        acceptAll()
+        seed(grant(ALICE, SYNTHETIC_CREDENTIAL_A), grant(BOB, SYNTHETIC_CREDENTIAL_B))
+        cipher.loseKey()
+        assertNull(sessions.currentCredential())
+        assertNull(snapshot().current)
+        // 切换账号: the unreadable other leaves the list as well; nothing reached the Backend.
+        assertEquals(AccountsListing.Listed(AccountsView(null, emptyList()), currentRefused = false), sessions.listAccounts())
+        assertTrue(snapshot().records.isEmpty())
+        assertTrue(gateway.identityCalls.isEmpty())
+        assertTrue(gateway.signOutCalls.isEmpty())
+
+        assertEquals(SignInCompletion.SignedIn(CAROL, null), sessions.completeSignIn(grant(CAROL, SYNTHETIC_CREDENTIAL_C), SignInKind.ORDINARY))
+        assertIs<AddAdmission.Admitted>(sessions.admitAddition())
+        assertEquals(SignInCompletion.SignedIn(DAVE, CAROL.id), sessions.completeSignIn(grant(DAVE, SYNTHETIC_CREDENTIAL_D), SignInKind.ADD))
+        assertEquals(AccountsView(DAVE, listOf(AccountRow.ready(CAROL))), listed())
+        assertEquals(SignOutCurrentResult.SIGNED_OUT, sessions.signOutCurrent(DAVE.id))
+        assertEquals(listOf(FakeGateway.SignOutCall(SYNTHETIC_CREDENTIAL_D, DAVE.id)), gateway.signOutCalls)
+        assertEquals(listOf(CAROL.id), snapshot().others.map { it.accountId })
+    }
+
+    @Test
+    fun signsOutAnUnreadableCurrentAccountLocally() = runTest(dispatcher) {
+        seed(grant(ALICE, SYNTHETIC_CREDENTIAL_A))
+        cipher.loseKey()
+        assertEquals(SignOutCurrentResult.SIGNED_OUT, sessions.signOutCurrent(ALICE.id))
+        assertTrue(gateway.signOutCalls.isEmpty())
+        assertTrue(snapshot().records.isEmpty())
+    }
+
+    @Test
+    fun dropsUnreadablePendingSignOutsAndOthersInSignOutAll() = runTest(dispatcher) {
+        seed(grant(ALICE, SYNTHETIC_CREDENTIAL_A), grant(BOB, SYNTHETIC_CREDENTIAL_B))
+        store.serialized { commit(snapshot.asPending(snapshot.others.single().entryId)) }
+        cipher.loseKey()
+        assertEquals(0, sessions.retryPendingSignOuts())
+        val result = sessions.signOutAll()
+        assertTrue(result.currentCleared)
+        assertTrue(result.remaining.isEmpty())
+        assertTrue(gateway.signOutCalls.isEmpty())
+        assertTrue(snapshot().records.isEmpty())
+    }
+
+    // --- ruling 3 when its move cannot be written (A2b C5) ---
+
+    // The Backend refused the current account but its move to a pending sign-out could not be
+    // written. The next sign-in still treats it as a pending sign-out: it is signed out, never
+    // listed as another account.
+    @Test
+    fun treatsARefusedCurrentAccountAsPendingWhenItsMoveCouldNotBeWritten() = runTest(dispatcher) {
+        gateway.accepts(SYNTHETIC_CREDENTIAL_B, BOB)
+        seed(grant(ALICE, SYNTHETIC_CREDENTIAL_A))
+        persistence.failWrites = true
+        assertFailsWith<CredentialStoreException> { sessions.refuseCurrent(ALICE.id) }
+        persistence.failWrites = false
+        assertEquals(SignInCompletion.SignedIn(BOB, null), sessions.completeSignIn(grant(BOB, SYNTHETIC_CREDENTIAL_B), SignInKind.ORDINARY))
+        assertEquals(listOf(FakeGateway.SignOutCall(SYNTHETIC_CREDENTIAL_A, ALICE.id)), gateway.signOutCalls)
+        assertEquals(AccountsView(BOB, emptyList()), listed())
+        assertTrue(snapshot().records.none { it.accountId == ALICE.id })
+    }
+
+    @Test
+    fun keepsAnUnconfirmedRefusedCredentialHiddenAfterTheNextSignIn() = runTest(dispatcher) {
+        gateway.accepts(SYNTHETIC_CREDENTIAL_B, BOB)
+        gateway.signOutAnswers(SYNTHETIC_CREDENTIAL_A, UNAVAILABLE, UNAVAILABLE)
+        seed(grant(ALICE, SYNTHETIC_CREDENTIAL_A))
+        persistence.failWrites = true
+        assertFailsWith<CredentialStoreException> { sessions.refuseCurrent(ALICE.id) }
+        persistence.failWrites = false
+        sessions.completeSignIn(grant(BOB, SYNTHETIC_CREDENTIAL_B), SignInKind.ORDINARY)
+        assertEquals(listOf(ALICE.id), snapshot().pending.map { it.accountId })
+        assertTrue(snapshot().others.isEmpty())
+        assertEquals(AccountsView(BOB, emptyList()), listed())
     }
 }

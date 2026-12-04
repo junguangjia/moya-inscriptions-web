@@ -90,6 +90,7 @@ import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentTarget
+import com.artvenn.model.ProfileMedia
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ProfileCover
 import com.artvenn.reading.ProfileListState
@@ -259,8 +260,7 @@ internal fun ProfileScreen(
             metrics = metrics,
             cover = {
                 if (background != null) {
-                    val media = remember(background) { ImageMedia(background.id, ProfileMediaChoice.cover(background), null) }
-                    CoverPhoto(media, scroll, progress, Modifier.scrollable(scroll.header, Orientation.Vertical), ownerId = profile.takeIf { it.isOwner }?.id)
+                    CoverPhoto(background, scroll, progress, Modifier.scrollable(scroll.header, Orientation.Vertical), ownerId = profile.takeIf { it.isOwner }?.id)
                 }
             },
             panel = {
@@ -421,7 +421,8 @@ internal fun OwnerPencil(scroll: ProfileScroll, photo: Boolean, bar: Dp, onClick
 internal const val PROFILE_BACKGROUND_PENCIL_TAG = "profile-background-pencil"
 
 /**
- * The photo layer: the cover image (its largest rendition, top-anchored, covering the cover) over
+ * The photo layer: the cover image (the smallest rendition covering the slot in physical pixels,
+ * top-anchored, covering the cover; record section 6) over
  * paper-dark, its top melting into the status-bar tint, and the glass card where the identity
  * rests, arriving over the last 8 % of the way (the reduced-transparency card: the photo's shade at
  * 80 %, no blur). Colors sampled from the photo are not computed: the stylesheet defaults hold.
@@ -429,7 +430,7 @@ internal const val PROFILE_BACKGROUND_PENCIL_TAG = "profile-background-pencil"
  * header boxes: the background editor closes once the header shows its new picture (A2b B32).
  */
 @Composable
-internal fun CoverPhoto(media: ImageMedia, scroll: ProfileScroll, progress: () -> Float, modifier: Modifier, ownerId: String? = null) {
+internal fun CoverPhoto(background: ProfileMedia, scroll: ProfileScroll, progress: () -> Float, modifier: Modifier, ownerId: String? = null) {
     val colors = ArtVennDesign.colors
     val shade = colors.getValue("paper-dark")
     val label = stringResource(R.string.profile_cover_label)
@@ -441,6 +442,12 @@ internal fun CoverPhoto(media: ImageMedia, scroll: ProfileScroll, progress: () -
             .semantics { contentDescription = label },
     ) {
         val demand = with(density) { maxWidth.toPx().toDouble() }
+        // The cover slot has a fixed size (ProfileFrame measures it once per layout).
+        val slotWidth = constraints.maxWidth.toDouble()
+        val slotHeight = constraints.maxHeight.toDouble()
+        val media = remember(background, slotWidth, slotHeight) {
+            ImageMedia(background.id, ProfileMediaChoice.cover(background, slotWidth, slotHeight), null)
+        }
         val boxes = LocalOwnHeaderBoxes.current
         val shown = remember(boxes, ownerId, media.id) {
             if (boxes != null && ownerId != null) ({ boxes.showed(ownerId, media.id) }) else null

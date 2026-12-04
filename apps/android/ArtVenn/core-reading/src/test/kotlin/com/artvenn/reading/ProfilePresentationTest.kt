@@ -166,8 +166,15 @@ class ProfilePresentationTest {
                 CardRendition("/api/community/media/user-media-b/background-1600", 1600, 1200, CatalogRenditionType.WEBP),
             ),
         )
-        assertEquals("/api/community/media/user-media-b/background-1600", ProfileMediaChoice.cover(background).src)
-        assertEquals("/api/community/media/user-media-b", ProfileMediaChoice.cover(background.copy(renditions = emptyList())).src)
+        // The smallest rendition covering the slot in physical pixels (record section 6).
+        assertEquals("/api/community/media/user-media-b/background-960", ProfileMediaChoice.cover(background, 320.0, 400.0).src)
+        assertEquals("/api/community/media/user-media-b/background-960", ProfileMediaChoice.cover(background, 960.0, 720.0).src)
+        // A 390 dp phone at 3x needs 1170 px across: only background-1600 covers it.
+        assertEquals("/api/community/media/user-media-b/background-1600", ProfileMediaChoice.cover(background, 1170.0, 877.0).src)
+        assertEquals("/api/community/media/user-media-b/background-1600", ProfileMediaChoice.cover(background, 961.0, 500.0).src)
+        // Nothing covers it: the largest, never an upscaled smaller one and never the original.
+        assertEquals("/api/community/media/user-media-b/background-1600", ProfileMediaChoice.cover(background, 2000.0, 1500.0).src)
+        assertEquals("/api/community/media/user-media-b", ProfileMediaChoice.cover(background.copy(renditions = emptyList()), 320.0, 400.0).src)
     }
 
     @Test

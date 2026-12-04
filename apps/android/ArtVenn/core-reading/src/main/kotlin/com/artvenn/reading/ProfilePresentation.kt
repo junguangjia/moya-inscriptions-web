@@ -168,11 +168,18 @@ public object ProfileMediaChoice {
         return ResponsiveMedia(largest.src, largest.width.toLong(), largest.height.toLong(), candidates)
     }
 
-    /** `coverSrc`: one source for the photo, the compact cover and the frost: the largest rendition, else the original. */
-    public fun cover(media: ProfileMedia): ResponsiveMedia {
-        val largest = media.renditions.orEmpty().maxWithOrNull(compareBy({ it.width }, { it.height }))
+    /**
+     * The cover's one source for the photo, the compact cover and the frost (`coverSrc`), chosen by
+     * the native request rule (record section 6, kept by D21): the smallest listed rendition that
+     * covers the slot ([slotWidthPx] by [slotHeightPx] physical pixels, cropped top-anchored) without
+     * upscaling, else the largest; without renditions, the original. The Web's `coverSrc` always
+     * takes the largest; natively a phone whose slot the smaller one covers never fetches the larger.
+     */
+    public fun cover(media: ProfileMedia, slotWidthPx: Double, slotHeightPx: Double): ResponsiveMedia {
+        val renditions = media.renditions.orEmpty().sortedWith(compareBy({ it.width }, { it.height }))
+        val chosen = renditions.firstOrNull { it.width >= slotWidthPx && it.height >= slotHeightPx } ?: renditions.lastOrNull()
             ?: return ResponsiveMedia(media.src, media.width.toLong(), media.height.toLong(), null)
-        return ResponsiveMedia(largest.src, largest.width.toLong(), largest.height.toLong(), null)
+        return ResponsiveMedia(chosen.src, chosen.width.toLong(), chosen.height.toLong(), null)
     }
 }
 

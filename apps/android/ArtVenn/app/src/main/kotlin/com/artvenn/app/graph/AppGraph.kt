@@ -305,15 +305,17 @@ class AppGraph(
     }
 
     /**
-     * A blocked author (B26): their works held in this process and their kept work Details no
-     * longer seed Detail or post bodies, and their kept profile is dropped.
+     * A blocked author (B26): their works held in this process and their stored work Details and
+     * 发现 cards (whichever process stored them; the bounded store is scanned on the IO dispatcher)
+     * no longer seed Detail or post bodies, and their kept profile is dropped.
      */
     private suspend fun forgetBlockedAuthor(authorId: String) {
-        val works = knownWorks.forgetAuthor(authorId)
-        if (postReadsHandle.isInitialized()) postReadsHandle.value.forgetBodies(works)
-        if (profileSourcesHandle.isInitialized()) profileSourcesHandle.value.forgetAuthor(authorId)
+        val held = knownWorks.forgetAuthor(authorId)
         val store = snapshots
-        works.forEach { store.removeWork(it) }
+        held.forEach { store.removeWork(it) }
+        val stored = store.forgetAuthor(authorId)
+        if (postReadsHandle.isInitialized()) postReadsHandle.value.forgetBodies((held + stored).distinct())
+        if (profileSourcesHandle.isInitialized()) profileSourcesHandle.value.forgetAuthor(authorId)
     }
 
     /** The 用户 guest page's device lists and card reads, created when the 用户 destination first opens. */

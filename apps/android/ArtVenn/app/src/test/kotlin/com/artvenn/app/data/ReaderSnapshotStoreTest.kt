@@ -198,6 +198,53 @@ class ReaderSnapshotStoreTest {
         assertEquals(detail(id), store.readDetail(id))
     }
 
+    // A2b B26 / UI-02: blocking an author removes the work Details and 发现 cards stored for them,
+    // also those a previous process stored (a fresh store instance over the same files); Catalog
+    // Details, other authors' works and their cards stay.
+    @Test
+    fun forgettingAnAuthorRemovesTheirStoredWorksAndCardsAcrossAFreshStore() = runTest {
+        val blocked = authorId('b')
+        val other = authorId('c')
+        store.writeWork(userWork(workId('1'), "甲", authorId = blocked))
+        store.writeWork(userWork(workId('2'), "乙", authorId = other))
+        store.writeWork(userWork(workId('3'), "丙", authorId = blocked))
+        store.writeDetail(detail("d-1"))
+        val cards = listOf(card(1).copy(authorId = blocked), card(2).copy(authorId = other), card(4))
+        store.writeDiscover(DiscoverSnapshot("queue-1", cards.mapIndexed { index, it -> DiscoverEntry(it, index.toLong() + 1, RankingVersion.UNKNOWN) }))
+
+        // A new process: nothing of these works is held in memory.
+        val fresh = ReaderSnapshotStore({ root }, Dispatchers.Unconfined)
+        assertEquals(setOf(workId('1'), workId('3')), fresh.forgetAuthor(blocked).toSet())
+        assertNull(fresh.readWork(workId('1')))
+        assertNull(fresh.readWork(workId('3')))
+        assertEquals("乙", fresh.readWork(workId('2'))?.text)
+        assertEquals(detail("d-1"), fresh.readDetail("d-1"))
+        assertEquals(listOf(other, null), fresh.readDiscover()!!.entries.map { it.card.authorId })
+        // Still gone for the next process, and a second block finds nothing.
+        val next = ReaderSnapshotStore({ root }, Dispatchers.Unconfined)
+        assertNull(next.readWork(workId('1')))
+        assertEquals(emptyList<String>(), next.forgetAuthor(blocked))
+    }
+
+    // A Detail whose file cannot be deleted stays in this process's index (as it stays on disk),
+    // so a later block in the same process removes it once the delete works.
+    @Test
+    fun aWorkThatCouldNotBeDeletedIsForgottenOnTheNextBlock() = runTest {
+        val blocked = authorId('b')
+        store.writeWork(userWork(workId('1'), "甲", authorId = blocked))
+        val details = File(root, ReaderSnapshotStore.DETAILS_DIRECTORY)
+        org.junit.Assume.assumeTrue(details.setWritable(false))
+        try {
+            org.junit.Assume.assumeFalse(details.canWrite())
+            assertEquals(emptyList<String>(), store.forgetAuthor(blocked))
+        } finally {
+            details.setWritable(true)
+        }
+        assertEquals(listOf(workId('1')), store.forgetAuthor(blocked))
+        assertNull(store.readWork(workId('1')))
+        assertEquals(0, details.list()!!.size)
+    }
+
     @Test
     fun workAndCatalogDetailsKeepOneBound() = runTest {
         val max = ReaderSnapshotStore.MAX_DETAILS

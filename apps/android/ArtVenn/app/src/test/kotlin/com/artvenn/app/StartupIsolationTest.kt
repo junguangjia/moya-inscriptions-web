@@ -144,10 +144,20 @@ class StartupIsolationTest {
             AccountProfile(StartupTestApplication.READER_ID, "reader", "读者甲"),
             SessionCredential(SYNTHETIC_STARTUP_VALUE, "2026-12-10T00:00:00.000Z"),
         )
+        // The identity answer is held until the first frame's account is asserted (C8): what the
+        // first frame shows cannot come from the check.
+        val answer = java.util.concurrent.CountDownLatch(1)
+        app.network.holding["/v1/me"] = answer
         launchToFirstFrame().use { scenario ->
             // Criterion 5: the first frame read only the stored account and its public profile.
             assertEquals(StartupTestApplication.READER_ID, graph.readerIdentity)
+            val shown = graph.sessionTransportHandle.value.identity.value
+            assertEquals(StartupTestApplication.READER_ID, shown.accountId)
+            assertEquals("读者甲", shown.profile?.displayName)
+            assertFalse("Not yet confirmed", shown.canWrite)
             waitWithMainLooper { PublicApiOperation.GET_CURRENT_USER in operations() }
+            assertFalse("Still unanswered", graph.sessionTransportHandle.value.identity.value.canWrite)
+            answer.countDown()
             rule.waitForIdle()
             // The marker is the first frame callback itself: the signed-in 发现 queue read, which
             // needs the credential, waits for it instead of decrypting while the frame is pending.
@@ -163,6 +173,31 @@ class StartupIsolationTest {
             assertFalse(PublicApiOperation.GET_PRODUCT_ACCESS in operations())
             assertFalse("No device favorites: no merge", PublicApiOperation.MERGE_GUEST_FAVORITES in operations())
             assertCreatedOnlyForTheFirstFrameSignedIn(scenario)
+        }
+    }
+
+    /**
+     * C8: with the identity answer held, the 用户 page already shows the stored account's display
+     * name (read at the cold start without the cipher), before the Backend has said anything.
+     */
+    @Test
+    fun `the 用户 page shows the stored account's name before any identity answer`() {
+        app.storeSignedIn(
+            AccountProfile(StartupTestApplication.READER_ID, "reader", "读者甲"),
+            SessionCredential(SYNTHETIC_STARTUP_VALUE, "2026-12-10T00:00:00.000Z"),
+        )
+        val answer = java.util.concurrent.CountDownLatch(1)
+        app.network.holding["/v1/me"] = answer
+        try {
+            launchToFirstFrame().use { scenario ->
+                scenario.onActivity {
+                    ViewModelProvider(it)[ShellViewModel::class.java].dispatch(ShellAction.SelectDestination(com.artvenn.app.shell.Destination.USER))
+                }
+                waitWithMainLooper { rule.onAllNodesWithText("读者甲", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+                assertFalse("No identity answer yet", graph.sessionTransportHandle.value.identity.value.canWrite)
+            }
+        } finally {
+            answer.countDown()
         }
     }
 
@@ -206,6 +241,50 @@ class StartupIsolationTest {
                 assertTrue(ViewModelProvider(activity)[ShellViewModel::class.java].state.value.layers.isEmpty())
             }
             assertTrue(rule.showsDiscoverList())
+        }
+    }
+
+    /**
+     * The splash's bound (MainActivity.FIRST_FRAME_TIMEOUT_MS, 400 ms): when the stored 发现 cards
+     * are slow to read (here their store is held), the splash does not wait for them. The content
+     * is not set while the clock stands before the bound (the positive control that the splash
+     * waited), and it is set once the bound passes, while the stored cards are still unread.
+     */
+    @Test
+    fun `the splash waits at most 400 ms for the stored 发现 cards`() {
+        val held = java.util.concurrent.CountDownLatch(1)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val store = app.graph.snapshotsFor(com.artvenn.reading.ReaderIdentity.GUEST)
+        val holder = Thread {
+            runBlocking {
+                store.updateFavorites {
+                    entered.countDown()
+                    held.await(MAIN_LOOPER_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    it
+                }
+            }
+        }.apply { start() }
+        try {
+            assertTrue(entered.await(MAIN_LOOPER_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS))
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val contentViews = {
+                    var count = 0
+                    scenario.onActivity { count = it.findViewById<android.view.ViewGroup>(android.R.id.content).childCount }
+                    count
+                }
+                val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                // The preferences arrive (real time passes; the main clock stands).
+                Thread.sleep(SETTLE_MS)
+                looper.idle()
+                looper.idleFor(java.time.Duration.ofMillis(300))
+                assertEquals("The splash still waits within the bound", 0, contentViews())
+                looper.idleFor(java.time.Duration.ofMillis(200))
+                waitWithMainLooper { contentViews() == 1 }
+                assertFalse("The stored 发现 cards are still being read", app.graph.discoverSnapshot.isCompleted)
+            }
+        } finally {
+            held.countDown()
+            holder.join(MAIN_LOOPER_WAIT_MS)
         }
     }
 
@@ -341,6 +420,7 @@ class StartupIsolationTest {
     private companion object {
         const val WAIT_MS = 30_000L // generous under machine load; only bounds a hang
         const val SYNTHETIC_STARTUP_VALUE = "synthetic_credentialUuuuuuuuuuuuuuuuuuuuuuu"
+        const val SETTLE_MS = 300L
     }
 }
 

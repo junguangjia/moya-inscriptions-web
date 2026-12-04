@@ -236,6 +236,9 @@ class BackgroundEditorViewModel(
     private var target: String? = null
     private var generation = 0
     private var decodeJob: Job? = null
+
+    /** The running save (export, upload, bind), whose export may still draw from the photo. */
+    private var saveJob: Job? = null
     private var profileJob: Job? = null
 
     private val current: BackgroundEditorState get() = mutable.value
@@ -366,7 +369,7 @@ class BackgroundEditorViewModel(
         mutable.update { it.copy(error = null, failed = false) }
         val epoch = sources.identity.value.revision
         val chosen = state.photoKey
-        work.launch {
+        saveJob = work.launch {
             var stage: CoverSavePhase? = null
             try {
                 var done = exported
@@ -521,7 +524,11 @@ class BackgroundEditorViewModel(
         if (current.phase == BackgroundPhase.REFRESH) {
             sources.notify(if (target == null) ProfileNotice.BACKGROUND_REMOVED else ProfileNotice.BACKGROUND_SAVED)
         }
-        current.photo?.release()
+        val photo = current.photo ?: return
+        // Never recycle the pixels under a running export (as AvatarEditor): release them once the
+        // save has finished. A cancelled save is still running until its export returns.
+        val running = saveJob?.takeIf { !it.isCompleted }
+        if (running != null) running.invokeOnCompletion { photo.release() } else photo.release()
     }
 
     companion object {

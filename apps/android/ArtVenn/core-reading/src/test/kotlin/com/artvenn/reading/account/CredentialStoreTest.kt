@@ -10,6 +10,7 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -141,41 +142,138 @@ class CredentialStoreTest {
         assertEquals(listOf("first:start", "first:end", "second:start:1"), order)
     }
 
+    // A2b C1: bytes that cannot be decoded are moved aside (kept, not deleted) and the store
+    // continues empty, so the device is a guest; nothing quotes them.
     @Test
-    fun refusesUnreadableBytesWithoutQuotingThem() = runTest(dispatcher) {
-        val broken = CredentialStore(MemoryPersistence("{\"v\":1,\"records\":[{\"oops\":true}]}".encodeToByteArray()), cipher, EntryIds()::invoke, dispatcher)
-        val failure = assertFailsWith<CredentialStoreException> { broken.snapshot() }
-        assertEquals("credential store unreadable", failure.message)
-        assertNull(failure.cause)
-        // A later call reads again rather than caching the failure.
-        assertFailsWith<CredentialStoreException> { broken.snapshot() }
+    fun movesUndecodableBytesAsideAndContinuesEmpty() = runTest(dispatcher) {
+        val damaged = "{\"v\":1,\"records\":[{\"oops\":true}]}".encodeToByteArray()
+        val bytes = MemoryPersistence(damaged)
+        val broken = CredentialStore(bytes, cipher, EntryIds()::invoke, dispatcher)
+        assertEquals(CredentialSnapshot.EMPTY, broken.snapshot())
+        assertTrue(damaged.contentEquals(bytes.quarantined!!))
+        assertNull(bytes.bytes)
+        // The store works again: a credential is stored and opens.
+        val record = broken.serialized {
+            val sealed = seal(ALICE, credential(SYNTHETIC_CREDENTIAL_A), CredentialRole.ACCOUNT)
+            commit(snapshot.adding(sealed).withCurrent(sealed.entryId))
+            sealed
+        }
+        assertEquals(credential(SYNTHETIC_CREDENTIAL_A), broken.credentialOf(record))
+        assertTrue(damaged.contentEquals(bytes.quarantined!!))
     }
 
     @Test
-    fun refusesASnapshotWhoseCurrentEntryIsMissingOrWhoseAccountsRepeat() = runTest(dispatcher) {
+    fun movesAsideAStoreOfAnotherVersion() = runTest(dispatcher) {
+        val newer = MemoryPersistence("{\"v\":9,\"records\":[]}".encodeToByteArray())
+        assertEquals(CredentialSnapshot.EMPTY, CredentialStore(newer, cipher, EntryIds()::invoke, dispatcher).snapshot())
+        assertTrue(newer.quarantined != null)
+    }
+
+    // Bytes that could not be read at all are not decoded wrong: nothing is moved aside, and a
+    // later call reads again rather than caching the failure.
+    @Test
+    fun refusesBytesThatCannotBeReadWithoutQuotingThem() = runTest(dispatcher) {
+        val unreadable = MemoryPersistence(byteArrayOf(1)).apply { failReads = true }
+        val broken = CredentialStore(unreadable, cipher, EntryIds()::invoke, dispatcher)
+        val failure = assertFailsWith<CredentialStoreException> { broken.snapshot() }
+        assertEquals("credential store unreadable", failure.message)
+        assertNull(failure.cause)
+        assertNull(unreadable.quarantined)
+        assertFailsWith<CredentialStoreException> { broken.snapshot() }
+        // Once the bytes can be read they are decoded (here as undecodable, so moved aside).
+        unreadable.failReads = false
+        assertEquals(CredentialSnapshot.EMPTY, broken.snapshot())
+    }
+
+    @Test
+    fun movesAsideASnapshotWhoseCurrentEntryIsMissing() = runTest(dispatcher) {
         add(ALICE, SYNTHETIC_CREDENTIAL_A)
         val text = persistence.bytes!!.decodeToString()
-        val dangling = text.replace("\"current\":\"entry-0\"", "\"current\":\"entry-9\"")
-        assertFailsWith<CredentialStoreException> {
-            CredentialStore(MemoryPersistence(dangling.encodeToByteArray()), cipher, EntryIds()::invoke, dispatcher).snapshot()
-        }
+        val dangling = MemoryPersistence(text.replace("\"current\":\"entry-0\"", "\"current\":\"entry-9\"").encodeToByteArray())
+        assertEquals(CredentialSnapshot.EMPTY, CredentialStore(dangling, cipher, EntryIds()::invoke, dispatcher).snapshot())
+        assertTrue(dangling.quarantined != null)
+    }
+
+    // A2b C1: a payload that can never be opened (here the key was lost and regenerated) is
+    // discarded when it is opened; the failure quotes nothing and has no cause.
+    @Test
+    fun discardsAPayloadThatCanNeverBeOpened() = runTest(dispatcher) {
+        val record = add(ALICE, SYNTHETIC_CREDENTIAL_A)
+        add(BOB, SYNTHETIC_CREDENTIAL_B, current = false)
+        cipher.loseKey()
+        val failure = assertFailsWith<CredentialUnreadableException> { store.credentialOf(record) }
+        assertNull(failure.cause)
+        assertFalse(failure.message!!.contains("synthetic_"))
+        assertNull(store.snapshot().current)
+        assertEquals(listOf(BOB.id), store.snapshot().records.map { it.accountId })
+        // The discard was written: a fresh store (a new process) no longer holds it.
+        val reopened = CredentialStore(MemoryPersistence(persistence.bytes), cipher, EntryIds()::invoke, dispatcher)
+        assertEquals(listOf(BOB.id), reopened.snapshot().records.map { it.accountId })
+        // New credentials seal and open under the new key.
+        val fresh = add(CAROL, SYNTHETIC_CREDENTIAL_C)
+        assertEquals(credential(SYNTHETIC_CREDENTIAL_C), store.credentialOf(fresh))
+    }
+
+    // A2b C4: each payload is bound to its record: moved to another record it does not open.
+    @Test
+    fun aPayloadMovedToAnotherRecordDoesNotOpen() = runTest(dispatcher) {
+        val alice = add(ALICE, SYNTHETIC_CREDENTIAL_A)
+        val bob = add(BOB, SYNTHETIC_CREDENTIAL_B, current = false)
+        val swapped = CredentialRecord(bob.entryId, bob.accountId, bob.publicProfile, bob.role, alice.encryptedPayload)
+        store.serialized { commit(CredentialSnapshot(alice.entryId, listOf(alice, swapped))) }
+        assertFailsWith<CredentialUnreadableException> { store.credentialOf(swapped) }
+        assertEquals(listOf(ALICE.id), store.snapshot().records.map { it.accountId })
+        assertEquals(credential(SYNTHETIC_CREDENTIAL_A), store.credentialOf(alice))
     }
 
     @Test
     fun failsToOpenAPayloadWithoutQuotingIt() = runTest(dispatcher) {
         val record = add(ALICE, SYNTHETIC_CREDENTIAL_A)
-        val tampered = CredentialRecord(record.entryId, record.accountId, record.publicProfile, record.role, byteArrayOf(0x5A, 1, 2))
-        val failure = assertFailsWith<CredentialStoreException> { store.credentialOf(tampered) }
+        val failing = object : CredentialCipher {
+            override fun encrypt(plain: ByteArray, binding: ByteArray): ByteArray = cipher.encrypt(plain, binding)
+
+            override fun decrypt(sealed: ByteArray, binding: ByteArray): ByteArray = throw IllegalStateException(SYNTHETIC_CREDENTIAL_A)
+        }
+        val temporary = CredentialStore(MemoryPersistence(persistence.bytes), failing, EntryIds()::invoke, dispatcher)
+        val failure = assertFailsWith<CredentialStoreException> { temporary.credentialOf(record) }
         assertNull(failure.cause)
         assertFalse(failure.message!!.contains("synthetic_"))
+        // A temporary failure is no unreadable payload: the record is kept for a retry.
+        assertFalse(failure is CredentialUnreadableException)
+        assertEquals(listOf(ALICE.id), temporary.snapshot().records.map { it.accountId })
+    }
+
+    // A2b C6: an operation runs to its end once it holds the writer, even when its caller is
+    // cancelled, so the file and the in-memory snapshot never part.
+    @Test
+    fun aCancelledCallerLeavesTheFileAndTheSnapshotTogether() = runTest(dispatcher) {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val caller = launch {
+            store.serialized {
+                started.complete(Unit)
+                release.await()
+                commit(snapshot.adding(seal(ALICE, credential(SYNTHETIC_CREDENTIAL_A), CredentialRole.ACCOUNT)))
+                commit(snapshot.adding(seal(BOB, credential(SYNTHETIC_CREDENTIAL_B), CredentialRole.ACCOUNT)))
+            }
+        }
+        started.await()
+        caller.cancel()
+        release.complete(Unit)
+        caller.join()
+        assertTrue(caller.isCancelled)
+        val inMemory = store.snapshot()
+        assertEquals(listOf(ALICE.id, BOB.id), inMemory.records.map { it.accountId })
+        val onDisk = CredentialStore(MemoryPersistence(persistence.bytes), cipher, EntryIds()::invoke, dispatcher).snapshot()
+        assertEquals(inMemory, onDisk)
     }
 
     @Test
     fun failsToSealACredentialWithoutQuotingIt() = runTest(dispatcher) {
         val failing = object : CredentialCipher {
-            override fun encrypt(plain: ByteArray): ByteArray = throw IllegalStateException(plain.decodeToString())
+            override fun encrypt(plain: ByteArray, binding: ByteArray): ByteArray = throw IllegalStateException(plain.decodeToString())
 
-            override fun decrypt(sealed: ByteArray): ByteArray = sealed
+            override fun decrypt(sealed: ByteArray, binding: ByteArray): ByteArray = sealed
         }
         val sealing = CredentialStore(persistence, failing, EntryIds()::invoke, dispatcher)
         val failure = assertFailsWith<CredentialStoreException> {
@@ -206,14 +304,14 @@ class CredentialStoreTest {
         try {
             val threads = mutableListOf<String>()
             val recording = object : CredentialCipher {
-                override fun encrypt(plain: ByteArray): ByteArray {
+                override fun encrypt(plain: ByteArray, binding: ByteArray): ByteArray {
                     threads += "encrypt:" + threadName()
-                    return cipher.encrypt(plain)
+                    return cipher.encrypt(plain, binding)
                 }
 
-                override fun decrypt(sealed: ByteArray): ByteArray {
+                override fun decrypt(sealed: ByteArray, binding: ByteArray): ByteArray {
                     threads += "decrypt:" + threadName()
-                    return cipher.decrypt(sealed)
+                    return cipher.decrypt(sealed, binding)
                 }
             }
             val bytes = MemoryPersistence()

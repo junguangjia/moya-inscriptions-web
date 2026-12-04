@@ -680,6 +680,57 @@ class QuickActionsScreenTest {
         assertEquals(1, opens)
     }
 
+    // B22: the 书法模式 home posts (a Catalog post and a work post of 发现) have no fan, even inside
+    // the host and signed in: no 喜欢/收藏/分享 actions, and a hold past 400 ms opens nothing. A
+    // card in the same host opens its fan (the positive control). Each is shown alone, on screen.
+    @Test
+    fun theCalligraphyModeHomePostsHaveNoFan() {
+        signedIn()
+        var shown by mutableStateOf("card")
+        show {
+            overlay = LocalQuickActionOverlay.current
+            Box(Modifier.testTag(shown)) {
+                when (shown) {
+                    "card" -> CalligraphyCard(calligraphy("q2"), slotWidthPx = 300f, span = false, onOpen = { opens++ })
+                    "catalog-post" -> com.artvenn.app.discover.DiscoverPost(
+                        com.artvenn.app.discover.catalogItem("p1"),
+                        onOpenContent = { opens++ },
+                        onOpenProfile = {},
+                        onOpenViewer = { _, _ -> },
+                    )
+                    else -> com.artvenn.app.discover.DiscoverPost(
+                        com.artvenn.app.discover.workItem("work-" + "f".repeat(32), excerpt = "正文"),
+                        onOpenContent = { opens++ },
+                        onOpenProfile = {},
+                        onOpenViewer = { _, _ -> },
+                    )
+                }
+            }
+        }
+        for (subject in listOf("card", "catalog-post", "work-post")) {
+            shown = subject
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            val fanActions = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions), useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .flatMap { node -> node.config[SemanticsActions.CustomActions].map { it.label } }
+            rule.mainClock.autoAdvance = false
+            rule.onNodeWithTag(subject).performTouchInput { down(Offset(width / 2f, minOf(height.toFloat(), 200f) / 2f)) }
+            rule.mainClock.advanceTimeBy(600, ignoreFrameDuration = true)
+            frame()
+            if (subject == "card") {
+                assertEquals(listOf("喜欢", "收藏", "分享"), fanActions)
+                assertNotNull("the card opens its fan", overlay!!.menu)
+            } else {
+                assertTrue("$subject offers no fan actions", "喜欢" !in fanActions)
+                assertNull("$subject opens no fan", overlay!!.menu)
+            }
+            rule.onNodeWithTag(subject).performTouchInput { cancel() }
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+        }
+    }
+
     @Test
     fun withoutTheHostACardStaysAPlainOpener() {
         rule.setContent {

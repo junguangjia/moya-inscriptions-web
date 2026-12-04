@@ -56,8 +56,10 @@ export const ICONS = [
   "empty",
 ];
 // The Lucide subset the Web vendors for Settings (row, chevron, checkmark and
-// theme preview icons), read from the glyph table of settings-icons.tsx with
-// the SettingsIcon <svg> presentation attributes.
+// theme preview icons, and the account rows of A2b: 列表隐私, 已屏蔽账户,
+// 账号与安全, 切换账号, 添加账号, the 邮箱 and 手机号 factor rows, 退出登录 and
+// the 列表隐私 rows), read from the glyph table of settings-icons.tsx with the
+// SettingsIcon <svg> presentation attributes.
 export const SETTINGS_ICONS = [
   "palette",
   "chevron-right",
@@ -65,6 +67,16 @@ export const SETTINGS_ICONS = [
   "monitor",
   "sun",
   "moon",
+  "lock-keyhole",
+  "ban",
+  "shield-check",
+  "users-round",
+  "user-round-plus",
+  "mail",
+  "smartphone",
+  "log-out",
+  "bookmark",
+  "heart",
 ];
 // The 书法模式 post's trailing glyphs: path constants of feed-post-actions.tsx,
 // drawn with the `.action svg` stroke rule of its CSS module.

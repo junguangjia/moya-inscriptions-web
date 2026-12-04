@@ -60,9 +60,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
-import com.artvenn.app.media.ImageMedia
 import com.artvenn.model.AuthorProfile
-import com.artvenn.reading.ProfileMediaChoice
 import com.artvenn.reading.ProfileStage
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -335,8 +333,7 @@ private fun UserPageFrame(
             metrics = profileFrameMetrics(photo, layout == FeedLayout.SINGLE, bar),
             cover = {
                 if (background != null) {
-                    val image = remember(background) { ImageMedia(background.id, ProfileMediaChoice.cover(background), null) }
-                    CoverPhoto(image, scroll, cover.progress, Modifier.scrollable(scroll.header, Orientation.Vertical), ownerId = own.takeIf { it.isOwner }?.id)
+                    CoverPhoto(background, scroll, cover.progress, Modifier.scrollable(scroll.header, Orientation.Vertical), ownerId = own.takeIf { it.isOwner }?.id)
                 }
             },
             panel = { panel(label, Modifier.scrollable(scroll.header, Orientation.Vertical), cover, enterCollection) },

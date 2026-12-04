@@ -213,7 +213,8 @@ class AvatarEditorViewModel(
 
     override fun onCleared() {
         val photo = mutable.value.photo ?: return
-        val running = saveJob?.takeIf { it.isActive }
+        // A cancelled save (the cleared ViewModel's scope) is still running until its export returns.
+        val running = saveJob?.takeIf { !it.isCompleted }
         // Never recycle the pixels under a running export: release them once it has finished.
         if (running != null) running.invokeOnCompletion { photo.release() } else photo.release()
     }

@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -20,7 +21,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import com.artvenn.app.actions.ContentNoticeHost
 import com.artvenn.app.actions.LocalSignInEntry
@@ -35,6 +38,7 @@ import com.artvenn.app.data.SOCIAL_CATALOG
 import com.artvenn.app.data.SOCIAL_WORK
 import com.artvenn.app.data.ScriptedBackend
 import com.artvenn.app.data.idleUntil
+import com.artvenn.app.data.settle
 import com.artvenn.app.data.signInAndConfirm
 import com.artvenn.app.data.socialGraph
 import com.artvenn.app.data.stateJson
@@ -215,6 +219,62 @@ class PostDoubleTapScreenTest {
         assertEquals(1, viewers)
     }
 
+    /** Three images paged right to left, opened on the middle one so a swipe moves either way. */
+    @Composable
+    private fun PagedStage(doubleTap: PostDoubleTap?) {
+        val paged = (1..3).map { PostImage("img-$it", ResponsiveMedia("https://media.example.test/$it.webp", 800, 800, null), "#2f2a26", null) }
+        PostImageStage(
+            images = paged,
+            pager = rememberPagerState(initialPage = 1) { paged.size },
+            framingOf = { _, _ -> ImageFraming.Contain },
+            labelOf = { "$LABEL $it" },
+            onOpenViewer = { _, _ -> viewers++ },
+            doubleTap = doubleTap,
+            viewerOpen = viewerOpen,
+        )
+    }
+
+    private val gallery get() = rule.onNodeWithTag(POST_GALLERY_TAG)
+
+    // B23, the `onScroll` handler of feed-post-stage.tsx: a tap, then a touch that moves the strip
+    // within the 300 ms window, drops the pending Viewer, and taps are suppressed for 500 ms.
+    @Test
+    fun aStripMoveWithinTheWindowDropsThePendingViewerAndSuppressesTaps() {
+        show { PagedStage(PostDoubleTap(burst = true) { likes++ }) }
+        gallery.performTouchInput { click(center) }
+        advance(100)
+        gallery.performTouchInput { swipeRight(startX = centerX - 60f, endX = centerX + 60f, durationMillis = 100) }
+        // The swipe started 100 ms after the tap and took 100 ms: the strip moved at most 100 ms
+        // before it ended, so the suppression lasts at least 400 ms past its end.
+        val swipeEnded = rule.mainClock.currentTime
+        advance(310)
+        assertEquals("The pending single tap was dropped", 0, viewers)
+        // Still within the suppression: neither the Viewer nor a like.
+        assertTrue(rule.mainClock.currentTime - swipeEnded < 380)
+        gallery.performTouchInput { click(center) }
+        advance(10)
+        gallery.performTouchInput { click(center) }
+        advance(400)
+        assertEquals(0, viewers)
+        assertEquals(0, likes)
+        // Once the suppression ends a tap opens the Viewer again (the positive control).
+        advance(100)
+        gallery.performTouchInput { click(center) }
+        advance(300)
+        assertEquals(1, viewers)
+        assertEquals(0, likes)
+    }
+
+    @Test
+    fun aTapOnAPagedStageWithoutAStripMoveOpensTheViewer() {
+        show { PagedStage(PostDoubleTap(burst = true) { likes++ }) }
+        gallery.performTouchInput { click(center) }
+        advance(299)
+        assertEquals(0, viewers)
+        advance(1)
+        assertEquals(1, viewers)
+    }
+
     @Test
     fun withoutADoubleTapATapOpensAtOnce() {
         show { Stage(null) }
@@ -254,7 +314,9 @@ class PostDoubleTapScreenTest {
         tap()
         frame()
         assertTrue(burstShown())
-        waitFor { true }
+        rule.mainClock.autoAdvance = true
+        settle { backend.seen.size }
+        rule.waitForIdle()
         assertTrue(backend.calls(LIKE).isEmpty())
         assertEquals(0, viewers)
     }

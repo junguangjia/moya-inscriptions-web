@@ -169,6 +169,16 @@ test("settings icons follow the vendored Lucide glyphs and the SettingsIcon stro
     "monitor",
     "sun",
     "moon",
+    "lock-keyhole",
+    "ban",
+    "shield-check",
+    "users-round",
+    "user-round-plus",
+    "mail",
+    "smartphone",
+    "log-out",
+    "bookmark",
+    "heart",
   ]);
   const chevron = readSettingsIcon("chevron-right", tsx);
   assert.deepEqual(
@@ -201,6 +211,15 @@ test("settings icons follow the vendored Lucide glyphs and the SettingsIcon stro
     ],
   );
   assert.equal(readSettingsIcon("sun", tsx).length, 9);
+  // The account rows (A2b): circles and rounded rects become paths as above.
+  assert.deepEqual(
+    readSettingsIcon("ban", tsx).map((part) => part.d),
+    ["M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z", "M4.929 4.929 19.07 19.071"],
+  );
+  assert.equal(
+    readSettingsIcon("mail", tsx).at(-1).d,
+    "M4 4H20A2 2 0 0 1 22 6V18A2 2 0 0 1 20 20H4A2 2 0 0 1 2 18V6A2 2 0 0 1 4 4Z",
+  );
   assert.throws(() => readSettingsIcon("missing-icon", tsx), /missing/u);
 });
 

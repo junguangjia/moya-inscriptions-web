@@ -86,6 +86,33 @@ fun signInAndConfirm(graph: AppGraph, backend: ScriptedBackend) {
     }
 }
 
+/**
+ * Settles before a "nothing was sent" assertion (UI-06): runs the main Looper until it has nothing
+ * due and [activity] (the scripted Backend's request count, for example) has not changed for
+ * [quietMillis], bounded by [timeoutMillis]. A request a regression would add (started on the main
+ * thread, sent on the IO dispatcher through OkHttp to the scripted Backend) arrives well within
+ * the quiet window: the same path answers each positive control in a few milliseconds.
+ */
+fun settle(quietMillis: Long = 300, timeoutMillis: Long = 5_000, activity: () -> Any?) {
+    val end = System.currentTimeMillis() + timeoutMillis
+    var last = activity()
+    var quietSince = System.currentTimeMillis()
+    while (true) {
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idle()
+        val current = activity()
+        val now = System.currentTimeMillis()
+        if (current != last || !looper.isIdle) {
+            last = current
+            quietSince = now
+        } else if (now - quietSince >= quietMillis) {
+            return
+        }
+        if (now > end) fail("never settled")
+        Thread.sleep(5)
+    }
+}
+
 /** Runs the main looper (where the social state applies its answers) until [condition] holds. */
 fun idleUntil(timeoutMillis: Long = 5_000, condition: () -> Boolean) {
     val end = System.currentTimeMillis() + timeoutMillis

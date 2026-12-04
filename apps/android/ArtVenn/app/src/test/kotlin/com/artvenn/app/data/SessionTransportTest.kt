@@ -250,9 +250,9 @@ class SessionTransportTest {
     }
 
     private class CountingCipher(private val cipher: CredentialCipher, private val uses: AtomicInteger) : CredentialCipher {
-        override fun encrypt(plain: ByteArray): ByteArray = cipher.encrypt(plain).also { uses.incrementAndGet() }
+        override fun encrypt(plain: ByteArray, binding: ByteArray): ByteArray = cipher.encrypt(plain, binding).also { uses.incrementAndGet() }
 
-        override fun decrypt(sealed: ByteArray): ByteArray = cipher.decrypt(sealed).also { uses.incrementAndGet() }
+        override fun decrypt(sealed: ByteArray, binding: ByteArray): ByteArray = cipher.decrypt(sealed, binding).also { uses.incrementAndGet() }
     }
 
     private companion object {

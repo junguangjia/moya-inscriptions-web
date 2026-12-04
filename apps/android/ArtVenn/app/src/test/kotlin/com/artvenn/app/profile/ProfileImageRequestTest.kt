@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import coil3.decode.BitmapFactoryDecoder
 import com.artvenn.app.data.PostAuthor
+import com.artvenn.app.data.settle
 import com.artvenn.app.authors.PostAuthorHeaderContent
 import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.graph.FakeNetwork
@@ -50,10 +51,13 @@ import org.robolectric.annotation.Config
  * - The post header's avatar is `avatarThumbSrc`: the smallest rendition.
  * - The profile header's avatar (80 dp, here 240 px at xxhdpi) is the smallest rendition that covers
  *   its slot: `avatar-512`, not `avatar-128` (too small) and not the original.
- * - The cover is the Web's `coverSrc`: the largest rendition (one source for the photo, the compact
- *   cover and the frost; profile renditions never list the original).
+ * - The cover (one source for the photo, the compact cover and the frost; profile renditions never
+ *   list the original) is the smallest listed rendition that covers its slot in physical pixels
+ *   (record section 6, kept by D21; the Web's `coverSrc` takes the largest): at xxhdpi the slot
+ *   needs more than `background-960` gives, so `background-1600`; at mdpi `background-960` covers it
+ *   and `background-1600` is never fetched.
  * - The signed-in own 用户 page (OwnPage over the 用户 page frame, with its media entries) asks for
- *   the same two renditions as the profile layer: `background-1600` and `avatar-512`.
+ *   the same two renditions as the profile layer.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "xxhdpi")
@@ -105,7 +109,8 @@ class ProfileImageRequestTest {
     private fun awaitImageRequests(count: Int) {
         rule.waitWithMainLooper { network.seen.size >= count }
         rule.waitForIdle()
-        rule.waitWithMainLooper { true }
+        settle { network.seen.size }
+        rule.waitForIdle()
     }
 
     private fun imagePaths(): List<String> = network.seen.map { it.path }
@@ -122,7 +127,7 @@ class ProfileImageRequestTest {
     }
 
     @Test
-    fun theProfileHeaderRequestsTheCoveringAvatarAndTheLargestCoverRenditionNeverTheOriginal() {
+    fun theProfileHeaderRequestsTheCoveringAvatarAndTheCoveringCoverRenditionNeverTheOriginal() {
         show {
             ProfileScreen(
                 header = ProfileHeader.Loaded(mediaProfile(avatar = avatar, background = background)),
@@ -143,8 +148,30 @@ class ProfileImageRequestTest {
         assertTrue("no zoom level beyond an anchor", images.none { it.rendition!!.beyondAnchor })
     }
 
+    // Record section 6: at mdpi the cover slot (320 dp wide) is covered by `background-960`, so the
+    // larger rendition is never requested (the Web's `coverSrc` would take `background-1600`).
     @Test
-    fun theSignedInOwnUserPageRequestsTheCoveringAvatarAndTheLargestCoverRenditionNeverTheOriginal() {
+    @Config(qualifiers = "mdpi")
+    fun aCoverSlotThatTheSmallerRenditionCoversNeverRequestsTheLarger() {
+        show {
+            ProfileScreen(
+                header = ProfileHeader.Loaded(mediaProfile(avatar = null, background = background)),
+                layout = FeedLayout.DEFAULT,
+                lists = emptyMap(),
+                active = true,
+                intents = NoProfileIntents,
+                onBack = {},
+                onOpenContent = {},
+                onOpenPeople = {},
+            )
+        }
+        awaitImageRequests(1)
+        assertEquals(listOf("/v1/community/media/$MEDIA_TWO/background-960"), imagePaths())
+        assertEquals(emptyList<String>(), originalRequests())
+    }
+
+    @Test
+    fun theSignedInOwnUserPageRequestsTheCoveringAvatarAndTheCoveringCoverRenditionNeverTheOriginal() {
         val loaded = ProfileListState<ContentCard>(ProfilePageSizes.CONTENT, page = 1)
         show {
             OwnPage(

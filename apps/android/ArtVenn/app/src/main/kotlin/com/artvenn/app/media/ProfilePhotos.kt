@@ -292,8 +292,8 @@ private class PlatformPhoto(val pixels: Bitmap, displayBitmap: Bitmap, override 
     override fun toString(): String = "ProfilePhoto(${width}x$height)"
 }
 
-/** One rung of the cover export: the draw, the blank check, RGB when opaque, the PNG. */
-private class BitmapCoverEncoder(private val pixels: Bitmap, private val opaque: Boolean) : CoverRungEncoder {
+/** One rung of the cover export: the draw, the blank check, RGB when opaque, the PNG. Internal for its test. */
+internal class BitmapCoverEncoder(private val pixels: Bitmap, private val opaque: Boolean) : CoverRungEncoder {
     override fun encode(source: SourceRect, width: Int, height: Int): ByteArray {
         val canvas = newCanvas(width, height) ?: throw CoverExportException(CoverErrorCode.EXPORT)
         try {

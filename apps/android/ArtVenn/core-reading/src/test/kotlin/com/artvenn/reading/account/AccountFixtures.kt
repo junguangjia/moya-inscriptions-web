@@ -27,20 +27,35 @@ fun credential(value: String): SessionCredential = SessionCredential(value, SYNT
 
 fun grant(profile: AccountProfile, value: String): SessionGrant = SessionGrant(credential(value), profile)
 
-/** A reversible cipher that never leaves the plain bytes in the sealed form. */
+/**
+ * A reversible cipher that never leaves the plain bytes in the sealed form and binds each payload
+ * to its record, as the AES-GCM additional data does in `app` (A2b C4). [loseKey] stands for a
+ * lost and regenerated Keystore key: nothing sealed before it opens any more (A2b C1).
+ */
 class FakeCipher : CredentialCipher {
     var decrypts = 0
     var encrypts = 0
+    private var key: Byte = 1
 
-    override fun encrypt(plain: ByteArray): ByteArray {
-        encrypts++
-        return byteArrayOf(0x5A) + plain.map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+    fun loseKey() {
+        key++
     }
 
-    override fun decrypt(sealed: ByteArray): ByteArray {
+    override fun encrypt(plain: ByteArray, binding: ByteArray): ByteArray {
+        encrypts++
+        return byteArrayOf(MARKER, key, binding.size.toByte()) + binding + plain.map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+    }
+
+    override fun decrypt(sealed: ByteArray, binding: ByteArray): ByteArray {
         decrypts++
-        require(sealed.isNotEmpty() && sealed[0] == 0x5A.toByte())
-        return sealed.drop(1).map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+        if (sealed.size < 3 || sealed[0] != MARKER || sealed[1] != key) throw CredentialPayloadUnreadable()
+        val length = sealed[2].toInt()
+        if (sealed.size < 3 + length || !sealed.copyOfRange(3, 3 + length).contentEquals(binding)) throw CredentialPayloadUnreadable()
+        return sealed.drop(3 + length).map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+    }
+
+    private companion object {
+        const val MARKER: Byte = 0x5A
     }
 }
 
@@ -48,6 +63,9 @@ class MemoryPersistence(var bytes: ByteArray? = null) : CredentialPersistence {
     var writes = 0
     var failWrites = false
     var failReads = false
+
+    /** The bytes last moved aside (A2b C1), one generation. */
+    var quarantined: ByteArray? = null
 
     /** The next this-many writes fail, then writes succeed again. */
     var failNextWrites = 0
@@ -65,6 +83,11 @@ class MemoryPersistence(var bytes: ByteArray? = null) : CredentialPersistence {
         }
         writes++
         this.bytes = bytes.copyOf()
+    }
+
+    override suspend fun quarantine() {
+        quarantined = bytes
+        bytes = null
     }
 }
 

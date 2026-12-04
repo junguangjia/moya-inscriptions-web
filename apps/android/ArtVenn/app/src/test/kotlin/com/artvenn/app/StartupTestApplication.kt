@@ -75,9 +75,9 @@ class StartupTestApplication : ArtVennApplication() {
     ).also { built = it }
 
     private inner class RecordingCipher(private val cipher: CredentialCipher) : CredentialCipher {
-        override fun encrypt(plain: ByteArray): ByteArray = cipher.encrypt(plain).also { cipherUses += built?.contentShown == true }
+        override fun encrypt(plain: ByteArray, binding: ByteArray): ByteArray = cipher.encrypt(plain, binding).also { cipherUses += built?.contentShown == true }
 
-        override fun decrypt(sealed: ByteArray): ByteArray = cipher.decrypt(sealed).also { cipherUses += built?.contentShown == true }
+        override fun decrypt(sealed: ByteArray, binding: ByteArray): ByteArray = cipher.decrypt(sealed, binding).also { cipherUses += built?.contentShown == true }
     }
 
     /**

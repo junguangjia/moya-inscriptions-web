@@ -4,6 +4,7 @@ import java.util.Base64
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,12 +22,26 @@ import kotlinx.serialization.json.Json
 // Every JSON encode or decode and every cipher call runs on the injected dispatcher (Default in
 // the app), so no caller parses JSON or runs the cipher on the main thread (A1/A2a rule).
 
-/** Seals and opens credential payloads (AES-GCM with a non-exportable Keystore key in `app`). */
+/**
+ * Seals and opens credential payloads (AES-GCM with a non-exportable Keystore key in `app`). Each
+ * payload is bound to its record: [binding] (the record's entry and account ids) is authenticated
+ * with it (AES-GCM additional authenticated data), so a payload moved to another record no longer
+ * opens.
+ */
 public interface CredentialCipher {
-    public fun encrypt(plain: ByteArray): ByteArray
+    public fun encrypt(plain: ByteArray, binding: ByteArray): ByteArray
 
-    public fun decrypt(sealed: ByteArray): ByteArray
+    /**
+     * Opens [sealed]. Throws [CredentialPayloadUnreadable] when the payload can never be opened
+     * (another key, for example a lost and regenerated Keystore key; another payload version; a
+     * tampered payload or another record's binding). Any other failure is taken as temporary:
+     * the record is kept.
+     */
+    public fun decrypt(sealed: ByteArray, binding: ByteArray): ByteArray
 }
+
+/** A sealed payload that can never be opened. No message and no cause: nothing can quote it. */
+public class CredentialPayloadUnreadable : Exception()
 
 /** The store's bytes. [write] replaces them atomically (temp file and rename in `app`). */
 public interface CredentialPersistence {
@@ -34,13 +49,26 @@ public interface CredentialPersistence {
     public suspend fun read(): ByteArray?
 
     public suspend fun write(bytes: ByteArray)
+
+    /**
+     * Moves bytes that cannot be decoded aside (kept, never deleted; one generation: an earlier
+     * quarantined copy is replaced), so the store continues empty.
+     */
+    public suspend fun quarantine()
 }
 
 /**
  * The store could not be read or written, or a payload could not be opened or sealed. Messages
  * never carry content. No cause is attached: a parser or cipher message could quote a payload.
  */
-public class CredentialStoreException(message: String) : Exception(message)
+public open class CredentialStoreException(message: String) : Exception(message)
+
+/**
+ * A stored credential can never be opened (A2b C1): it can be neither presented nor signed out,
+ * so the store has already discarded its record locally. This is the one exception to the
+ * keep-for-retry rule of rulings 3 and 7.
+ */
+public class CredentialUnreadableException : CredentialStoreException("credential payload unreadable")
 
 /** A held account's credential, or a hidden one waiting for its sign-out to be confirmed. */
 public enum class CredentialRole { ACCOUNT, PENDING_SIGN_OUT }
@@ -146,6 +174,14 @@ public interface CredentialWriter {
  * The credential store. One mutex serializes every change and every operation that may change
  * the set (sign-in, add, switch, remove, sign-outs, factor replacement, pending sign-outs).
  * Readers see whole snapshots only.
+ *
+ * Each operation runs to its end once it holds the writer, even when its caller is cancelled
+ * (A2b C6): a cancelled caller can never leave the file and the in-memory snapshot apart.
+ *
+ * Stored bytes that cannot be decoded are moved aside ([CredentialPersistence.quarantine]) and
+ * the store continues empty, so the device continues as a guest. A credential that can never be
+ * opened is discarded when it is first opened ([CredentialUnreadableException]). Neither logs
+ * anything.
  */
 public class CredentialStore(
     private val persistence: CredentialPersistence,
@@ -161,25 +197,62 @@ public class CredentialStore(
     public val snapshots: StateFlow<CredentialSnapshot?> = state.asStateFlow()
 
     /** The current snapshot, loading it once. Throws [CredentialStoreException] when unreadable. */
-    public suspend fun snapshot(): CredentialSnapshot = state.value ?: mutex.withLock { loadLocked() }
+    public suspend fun snapshot(): CredentialSnapshot =
+        state.value ?: mutex.withLock { toTheEnd { loadLocked() } }
 
-    /** Runs [block] as the one writer. Nested calls deadlock: use the given writer instead. */
+    /**
+     * Runs [block] as the one writer, to its end even when the caller is cancelled. Nested calls
+     * deadlock: use the given writer instead.
+     */
     public suspend fun <T> serialized(block: suspend CredentialWriter.() -> T): T = mutex.withLock {
-        Writer(loadLocked()).block()
+        toTheEnd { Writer(loadLocked()).block() }
     }
 
-    /** Opens a record's credential (the cipher runs; never before the first frame). */
-    public suspend fun credentialOf(record: CredentialRecord): SessionCredential =
-        onCodec(dispatcher) { CredentialCodec.open(cipher, record.encryptedPayload) }
+    /**
+     * Opens a record's credential (the cipher runs; never before the first frame). A credential
+     * that can never be opened is discarded through the writer and
+     * [CredentialUnreadableException] is thrown. Never call it inside [serialized]: use the
+     * writer's own [CredentialWriter.credentialOf].
+     */
+    public suspend fun credentialOf(record: CredentialRecord): SessionCredential = try {
+        open(record)
+    } catch (unreadable: CredentialUnreadableException) {
+        mutex.withLock { toTheEnd { Writer(loadLocked()).forget(record) } }
+        throw unreadable
+    }
+
+    private suspend fun open(record: CredentialRecord): SessionCredential =
+        onCodec(dispatcher) { CredentialCodec.open(cipher, record) }
 
     private suspend fun loadLocked(): CredentialSnapshot {
         state.value?.let { return it }
         val bytes = try {
             persistence.read()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
+            // The bytes could not be read at all (not decoded wrong): nothing is moved aside, and
+            // a later call reads again.
             throw CredentialStoreException("credential store unreadable")
         }
-        val snapshot = if (bytes == null) CredentialSnapshot.EMPTY else onCodec(dispatcher) { CredentialCodec.decode(bytes) }
+        val snapshot = if (bytes == null) {
+            CredentialSnapshot.EMPTY
+        } else {
+            try {
+                onCodec(dispatcher) { CredentialCodec.decode(bytes) }
+            } catch (_: CredentialStoreException) {
+                // A2b C1: bytes that cannot be decoded (damaged, or another store version) are
+                // moved aside, and the store continues empty: the device is a guest.
+                try {
+                    persistence.quarantine()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    throw CredentialStoreException("credential store unreadable")
+                }
+                CredentialSnapshot.EMPTY
+            }
+        }
         state.value = snapshot
         return snapshot
     }
@@ -203,11 +276,33 @@ public class CredentialStore(
         }
 
         override suspend fun seal(profile: AccountProfile, credential: SessionCredential, role: CredentialRole): CredentialRecord {
-            val sealed = onCodec(dispatcher) { CredentialCodec.seal(cipher, credential) }
-            return CredentialRecord(newEntryId(), profile.id, profile, role, sealed)
+            val entryId = newEntryId()
+            val sealed = onCodec(dispatcher) { CredentialCodec.seal(cipher, credential, entryId, profile.id) }
+            return CredentialRecord(entryId, profile.id, profile, role, sealed)
         }
 
-        override suspend fun credentialOf(record: CredentialRecord): SessionCredential = this@CredentialStore.credentialOf(record)
+        override suspend fun credentialOf(record: CredentialRecord): SessionCredential = try {
+            open(record)
+        } catch (unreadable: CredentialUnreadableException) {
+            forget(record)
+            throw unreadable
+        }
+
+        /**
+         * Discards a record whose credential can never be opened. It leaves memory even when the
+         * file cannot be written: it is unusable either way, and the next commit writes its
+         * absence.
+         */
+        suspend fun forget(record: CredentialRecord) {
+            if (snapshot.record(record.entryId) == null) return
+            val next = snapshot.without(record.entryId)
+            try {
+                commit(next)
+            } catch (_: CredentialStoreException) {
+                snapshot = next
+                state.value = next
+            }
+        }
     }
 
     public companion object {
@@ -231,6 +326,19 @@ public class CredentialStore(
         }
     }
 }
+
+/**
+ * Runs [block] to its end even when the caller is cancelled (A2b C6). What it throws comes back
+ * as a value and is thrown on the caller's side, so coroutine stack-trace recovery never wraps a
+ * [CredentialStoreException] in a copy whose cause would break the no-cause rule.
+ */
+private suspend fun <T> toTheEnd(block: suspend () -> T): T = withContext(NonCancellable) {
+    try {
+        Result.success(block())
+    } catch (failure: Throwable) {
+        Result.failure(failure)
+    }
+}.getOrThrow()
 
 /**
  * Runs codec or cipher work on [dispatcher]. A [CredentialStoreException] comes back as a value
@@ -325,20 +433,31 @@ internal object CredentialCodec {
         return CredentialSnapshot(stored.current, records)
     }
 
-    fun seal(cipher: CredentialCipher, credential: SessionCredential): ByteArray {
+    /** A payload's binding to its record (A2b C4): `entryId|accountId`. */
+    fun binding(entryId: String, accountId: String): ByteArray = "$entryId|$accountId".encodeToByteArray()
+
+    fun seal(cipher: CredentialCipher, credential: SessionCredential, entryId: String, accountId: String): ByteArray {
         val plain = json.encodeToString(SealedPayload.serializer(), SealedPayload(credential.value, credential.expiresAt))
         return try {
-            cipher.encrypt(plain.encodeToByteArray())
+            cipher.encrypt(plain.encodeToByteArray(), binding(entryId, accountId))
         } catch (_: Exception) {
             throw CredentialStoreException("credential payload unsealable")
         }
     }
 
-    fun open(cipher: CredentialCipher, sealed: ByteArray): SessionCredential {
-        val payload = try {
-            json.decodeFromString(SealedPayload.serializer(), cipher.decrypt(sealed).decodeToString())
+    fun open(cipher: CredentialCipher, record: CredentialRecord): SessionCredential {
+        val plain = try {
+            cipher.decrypt(record.encryptedPayload, binding(record.entryId, record.accountId))
+        } catch (_: CredentialPayloadUnreadable) {
+            throw CredentialUnreadableException()
         } catch (_: Exception) {
-            throw CredentialStoreException("credential payload unreadable")
+            throw CredentialStoreException("credential payload unavailable")
+        }
+        val payload = try {
+            json.decodeFromString(SealedPayload.serializer(), plain.decodeToString())
+        } catch (_: Exception) {
+            // It opened but holds no payload of this version: it never will.
+            throw CredentialUnreadableException()
         }
         return SessionCredential(payload.value, payload.expiresAt)
     }

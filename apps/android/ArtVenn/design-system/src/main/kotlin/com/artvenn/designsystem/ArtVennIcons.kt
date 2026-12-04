@@ -87,37 +87,37 @@ public object ArtVennSettingsIcons {
     public val Sun: ImageVector by lazy { vector("sun", GeneratedArtVennIcons.sun) }
     public val Moon: ImageVector by lazy { vector("moon", GeneratedArtVennIcons.moon) }
 
-    // The account rows (A2b), from the hand-written SettingsAccountIconParts.
+    // The account rows (A2b), generated from the same Settings glyph table.
 
     /** 列表隐私 (`pageIcons.privacy` = lock-keyhole). */
-    public val LockKeyhole: ImageVector by lazy { vector("lock-keyhole", SettingsAccountIconParts.lockKeyhole) }
+    public val LockKeyhole: ImageVector by lazy { vector("lock-keyhole", GeneratedArtVennIcons.lockKeyhole) }
 
     /** 已屏蔽账户 (`pageIcons.blocks` = ban). */
-    public val Ban: ImageVector by lazy { vector("ban", SettingsAccountIconParts.ban) }
+    public val Ban: ImageVector by lazy { vector("ban", GeneratedArtVennIcons.ban) }
 
     /** 账号与安全 and the guest 登录后管理账户设置 row. */
-    public val ShieldCheck: ImageVector by lazy { vector("shield-check", SettingsAccountIconParts.shieldCheck) }
+    public val ShieldCheck: ImageVector by lazy { vector("shield-check", GeneratedArtVennIcons.shieldCheck) }
 
     /** 切换账号 and the 粉丝列表 privacy row. */
-    public val UsersRound: ImageVector by lazy { vector("users-round", SettingsAccountIconParts.usersRound) }
+    public val UsersRound: ImageVector by lazy { vector("users-round", GeneratedArtVennIcons.usersRound) }
 
     /** 添加账号 and the 关注列表 privacy row. */
-    public val UserRoundPlus: ImageVector by lazy { vector("user-round-plus", SettingsAccountIconParts.userRoundPlus) }
+    public val UserRoundPlus: ImageVector by lazy { vector("user-round-plus", GeneratedArtVennIcons.userRoundPlus) }
 
     /** The 邮箱 factor row. */
-    public val Mail: ImageVector by lazy { vector("mail", SettingsAccountIconParts.mail) }
+    public val Mail: ImageVector by lazy { vector("mail", GeneratedArtVennIcons.mail) }
 
     /** The 手机号 factor row. */
-    public val Smartphone: ImageVector by lazy { vector("smartphone", SettingsAccountIconParts.smartphone) }
+    public val Smartphone: ImageVector by lazy { vector("smartphone", GeneratedArtVennIcons.smartphone) }
 
     /** 退出登录 and 退出所有账号. */
-    public val LogOut: ImageVector by lazy { vector("log-out", SettingsAccountIconParts.logOut) }
+    public val LogOut: ImageVector by lazy { vector("log-out", GeneratedArtVennIcons.logOut) }
 
     /** The 收藏列表 privacy row. */
-    public val Bookmark: ImageVector by lazy { vector("bookmark", SettingsAccountIconParts.bookmark) }
+    public val Bookmark: ImageVector by lazy { vector("bookmark", GeneratedArtVennIcons.bookmark) }
 
     /** The 喜欢列表 privacy row. */
-    public val Heart: ImageVector by lazy { vector("heart", SettingsAccountIconParts.heart) }
+    public val Heart: ImageVector by lazy { vector("heart", GeneratedArtVennIcons.heart) }
 }
 
 // The mask paint; Icon(tint = ...) replaces it with the token color.

@@ -446,15 +446,19 @@ class SessionTransport(
             identityState.value = next
             ticket
         } ?: return null
-        val credential = try {
-            store().currentCredential()
+        val answer = try {
+            val credential = store().currentCredential()
+            when {
+                // The store holds no current account although one was shown: its credential could
+                // never be opened and was discarded (A2b C1), or its file was unreadable and moved
+                // aside. Nothing can be presented or signed out: the app becomes a guest, as after
+                // a refusal; ruling 3 then finds nothing left to move.
+                credential == null -> IdentityAnswer.Refused
+                credential.first != ticket.accountId -> IdentityAnswer.Unanswered
+                else -> gateway().currentUser(credential.second)
+            }
         } catch (_: CredentialStoreException) {
-            null
-        }
-        val answer = if (credential == null || credential.first != ticket.accountId) {
             IdentityAnswer.Unanswered
-        } else {
-            gateway().currentUser(credential.second)
         }
         val transition = synchronized(checkLock) {
             IdentityChecks.answer(identityState.value, ticket, answer).also { identityState.value = it.state }

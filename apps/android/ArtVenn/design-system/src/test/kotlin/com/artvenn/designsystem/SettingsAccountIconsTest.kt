@@ -11,8 +11,9 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * The hand-written Settings account icons keep the generated Settings style (settings-icons.tsx:
- * 24 x 24, stroke only, 1.75 wide, round caps and joins) and the generator's shape conversion.
+ * The Settings account icons (A2b) are generated with the other Settings icons from
+ * settings-icons.tsx (scripts/android-assets.mjs SETTINGS_ICONS, whose --check catches drift from
+ * the Web) and keep the Settings style: 24 x 24, stroke only, 1.75 wide, round caps and joins.
  */
 class SettingsAccountIconsTest {
     @Test
@@ -48,8 +49,8 @@ class SettingsAccountIconsTest {
     @Test
     fun circlesAndRectsBecomePathsAsTheGeneratorWritesThem() {
         // <circle cx="12" cy="12" r="10" /> and <rect x="2" y="4" width="20" height="16" rx="2" />.
-        assertEquals("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z", SettingsAccountIconParts.ban.first().pathData)
-        assertEquals("M4 4H20A2 2 0 0 1 22 6V18A2 2 0 0 1 20 20H4A2 2 0 0 1 2 18V6A2 2 0 0 1 4 4Z", SettingsAccountIconParts.mail.last().pathData)
+        assertEquals("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z", GeneratedArtVennIcons.ban.first().pathData)
+        assertEquals("M4 4H20A2 2 0 0 1 22 6V18A2 2 0 0 1 20 20H4A2 2 0 0 1 2 18V6A2 2 0 0 1 4 4Z", GeneratedArtVennIcons.mail.last().pathData)
         // The palette circle of the generated file, by the same rule.
         assertEquals("M13 6.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0Z", GeneratedArtVennIcons.palette[1].pathData)
     }
