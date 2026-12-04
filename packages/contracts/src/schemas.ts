@@ -2072,6 +2072,9 @@ export const notificationPageSchema = z.strictObject({
 export const notificationReadSchema = z.strictObject({
   observation: notificationObservationSchema,
 });
+export const notificationReadResultSchema = z.strictObject({
+  read: z.literal(true),
+});
 export const mentionLookupPageSchema = z.strictObject({
   items: z.array(publicUserProfileSchema).max(10),
 });

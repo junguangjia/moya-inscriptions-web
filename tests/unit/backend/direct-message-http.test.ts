@@ -7,6 +7,7 @@ import {
 } from "@moya/backend-runtime";
 import {
   apiErrorSchema,
+  directConversationLookupSchema,
   directConversationPageSchema,
   directMessageSchema,
   directMessageUnreadSchema,
@@ -14,7 +15,10 @@ import {
 import { MappedStorageUrlResolver } from "@moya/image";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { InMemoryCommunityIdentityPort } from "./community-identity-fixture.js";
+import {
+  fixtureUsers,
+  InMemoryCommunityIdentityPort,
+} from "./community-identity-fixture.js";
 
 import type {
   AuthorCommunityPort,
@@ -74,8 +78,9 @@ class FixturePort implements DirectMessagePort {
       nextBefore: null,
     };
   }
-  async findConversationWith() {
-    return null;
+  async findConversationWith(actor: string, otherId: string) {
+    const conversation = this.conversation(actor);
+    return otherId === conversation.participant.id ? conversation : null;
   }
   async setHidden(actor: string) {
     return { ...this.conversation(actor), hidden: true };
@@ -197,6 +202,31 @@ describe("direct message HTTP surface (content-community-completion-v1)", () => 
         ).json(),
       );
       expect(list.items[0]?.sendRefusal).toBe("request_pending");
+      const lookup = (id: string) =>
+        fetch(`${base}/v1/community/messages/with/${id}`, { headers });
+      const existingPair = await lookup(
+        port.conversation(session.profile.id).participant.id,
+      );
+      expect(existingPair.status).toBe(200);
+      expect(
+        directConversationLookupSchema.parse(await existingPair.json())
+          .conversation?.id,
+      ).toBe(conversationId);
+      const missingPair = await lookup(fixtureUsers.second.id);
+      expect(missingPair.status).toBe(200);
+      expect(
+        directConversationLookupSchema.parse(await missingPair.json()),
+      ).toEqual({
+        conversation: null,
+      });
+      const invalidQuery = await fetch(
+        `${base}/v1/community/messages?pageSize=51`,
+        { headers },
+      );
+      expect(invalidQuery.status).toBe(400);
+      expect(apiErrorSchema.parse(await invalidQuery.json()).error.code).toBe(
+        "INVALID_QUERY",
+      );
       const unread = directMessageUnreadSchema.parse(
         await (
           await fetch(`${base}/v1/community/messages/unread`, { headers })
