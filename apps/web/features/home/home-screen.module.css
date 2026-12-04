@@ -717,7 +717,14 @@
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
+}
+
+.postBody[data-feed-post-body-collapsed] .postBodyText {
   -webkit-line-clamp: 3;
+}
+
+.postBody[data-feed-post-body-collapsed] .postCatalogBodyText {
+  -webkit-line-clamp: 2;
 }
 
 /* The displayed text, with the 查看详情 opener over it, across the post. */

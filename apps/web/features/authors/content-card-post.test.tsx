@@ -508,10 +508,10 @@ describe("ContentCard as a phone single-column post", () => {
     expect(post.querySelector("[data-feed-post-catalog-body]")).toBeNull();
   });
 
-  it("renders Catalog bibliographic meta, transcription excerpt, and local expand/collapse with zero work requests", () => {
+  it("renders Catalog bibliographic meta, transcription excerpt, and local expand/collapse above 2 lines with zero work requests", () => {
     const height = vi
       .spyOn(HTMLElement.prototype, "scrollHeight", "get")
-      .mockReturnValue(120);
+      .mockReturnValue(72);
     const post = render(
       catalog({
         periodLabel: "唐 · 贞观六年",
@@ -548,6 +548,19 @@ describe("ContentCard as a phone single-column post", () => {
       { type: "catalog", id: "runtime-inscription" },
       opener,
     );
+
+    // Excerpts fitting within 2 lines (48px at 24px line-height) keep the trailing Detail button.
+    height.mockReturnValue(48);
+    const twoLinePost = render(
+      catalog({
+        periodLabel: "唐",
+        excerpt: "恰好两行以内的简短摘录。",
+        excerptSource: "summary",
+      }),
+    );
+    overflowBody(twoLinePost);
+    expect(button(twoLinePost, "展开正文")).toBeNull();
+    expect(button(twoLinePost, "查看详情")).not.toBeNull();
     height.mockRestore();
   });
 

@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import styles from "./home-screen.module.css";
 
 const TRANSCRIPTION_PREFIX = "释文：";
+const CATALOG_COLLAPSED_LINES = 2;
 
 /** Slice collapsed screen-reader text cleanly at Unicode code points. */
 const collapsedCatalogOpening = (
@@ -27,7 +28,10 @@ const collapsedCatalogOpening = (
       for (const character of characters) {
         offsets.push(offsets[offsets.length - 1]! + character.length);
       }
-      const bottom = element.getBoundingClientRect().top + lineHeight * 3 + 1;
+      const bottom =
+        element.getBoundingClientRect().top +
+        lineHeight * CATALOG_COLLAPSED_LINES +
+        1;
       let low = 0;
       let high = characters.length;
       range.setStart(textNode, 0);
@@ -89,7 +93,8 @@ export const FeedPostCatalogBody = ({
           element.scrollHeight > 0)
       ) {
         const overflow =
-          text !== "" && element.scrollHeight > lineHeight * 3 + 1;
+          text !== "" &&
+          element.scrollHeight > lineHeight * CATALOG_COLLAPSED_LINES + 1;
         const opening = overflow
           ? collapsedCatalogOpening(text, prefix, element, lineHeight)
           : fullAccessibleText;

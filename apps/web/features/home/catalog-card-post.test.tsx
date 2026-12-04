@@ -141,10 +141,10 @@ describe("CatalogCardPresentation as a phone single-column post", () => {
     );
   });
 
-  it("renders bibliographic metadata, transcription prefix, and in-place expand/collapse on overflowing excerpts", () => {
+  it("renders bibliographic metadata, transcription prefix, and in-place expand/collapse on excerpts exceeding 2 lines", () => {
     const height = vi
       .spyOn(HTMLElement.prototype, "scrollHeight", "get")
-      .mockReturnValue(120);
+      .mockReturnValue(72);
     const onOpenCatalog = vi.fn();
     const enriched: CatalogSummary = {
       ...item,

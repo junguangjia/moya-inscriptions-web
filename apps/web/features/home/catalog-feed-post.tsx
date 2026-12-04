@@ -28,7 +28,7 @@ import styles from "./home-screen.module.css";
 /**
  * A Catalog summary in the phone single-column feed (书帖, Topics, Search):
  * the post style with its representative image, title, single-line metadata,
- * collapsible ≤3-line reading excerpt (zero scroll-time requests), and actions.
+ * collapsible ≤2-line reading excerpt (zero scroll-time requests), and actions.
  */
 export const CatalogFeedPost = ({
   item,
