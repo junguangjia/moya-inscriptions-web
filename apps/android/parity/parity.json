@@ -24,24 +24,27 @@
     "kind": "api",
     "source": "GET /v1/catalog",
     "summary": "List public Catalog entries",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; CalligraphyViewModelTest, PublicApiContractTest"
   },
   {
     "id": "searchCatalog",
     "kind": "api",
     "source": "GET /v1/catalog-search",
     "summary": "Search the public Catalog",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; SearchScreenTest, SearchReadsTest, PublicApiContractTest"
   },
   {
     "id": "getCatalogById",
     "kind": "api",
     "source": "GET /v1/catalog/{catalogId}",
     "summary": "Get one public Catalog entry",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DetailViewModelTest, PublicApiContractTest"
   },
   {
     "id": "listCatalogComments",
@@ -431,8 +434,9 @@
     "kind": "api",
     "source": "GET /v1/community/content/{type}/{id}/card",
     "summary": "Read Content Card",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DiscoverFeedTest, InscriptionsViewModelTest, PublicApiContractTest"
   },
   {
     "id": "readOwnContentState",
@@ -487,24 +491,27 @@
     "kind": "api",
     "source": "GET /v1/community/discover",
     "summary": "Discover Content",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; InscriptionsViewModelTest, ListReadsTest, PublicApiContractTest"
   },
   {
     "id": "getDiscoverInterestOptions",
     "kind": "api",
     "source": "GET /v1/community/discover/interests",
     "summary": "Get Discover Interest Options",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DiscoverViewModelTest, SettingsViewModelTest, PublicApiContractTest"
   },
   {
     "id": "serveDiscoverQueue",
     "kind": "api",
     "source": "POST /v1/community/discover/queue",
     "summary": "Serve Discover Queue",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DiscoverQueueSessionTest, DiscoverViewModelTest, PublicApiContractTest"
   },
   {
     "id": "readDiscussion",
@@ -631,8 +638,10 @@
     "kind": "api",
     "source": "GET /v1/community/filter-options",
     "summary": "Read Inscription Filter Options",
-    "status": "pending",
-    "increment": "A1"
+    "status": "not-applicable",
+    "increment": "A1",
+    "decision": "D21",
+    "reason": "The Web keeps the inscription filter hidden, so no client requests its options."
   },
   {
     "id": "changeOwnAvatar",
@@ -695,8 +704,11 @@
     "kind": "api",
     "source": "GET /v1/community/media/{mediaId}",
     "summary": "Read Eligible Owned Media",
-    "status": "pending",
-    "increment": "A2"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; MediaSourcesTest, PublicApiOperationsTest, PublicApiContractTest",
+    "decision": "D25",
+    "reason": "Same-origin relay sources are fetched from the published operation on the Backend origin."
   },
   {
     "id": "readProfileMediaRendition",
@@ -959,8 +971,11 @@
     "kind": "api",
     "source": "GET /v1/community/publishing/media/{itemId}/{variant}/{editKey}",
     "summary": "Read Publishing Media",
-    "status": "pending",
-    "increment": "A4"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; MediaSourcesTest, ImageRequestCountTest, PublicApiContractTest",
+    "decision": "D25",
+    "reason": "Same-origin relay sources are fetched from the published operation on the Backend origin."
   },
   {
     "id": "createPublishingSession",
@@ -1216,7 +1231,7 @@
     "source": "GET /v1/community/works/{workId}",
     "summary": "Read Existing Work",
     "status": "pending",
-    "increment": "A4"
+    "increment": "A2"
   },
   {
     "id": "getCurrentUser",
@@ -1231,292 +1246,377 @@
     "kind": "behavior",
     "source": "#447",
     "summary": "Expose 首页, 讨论 and 用户 as the phone bar's primary destinations.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; ShellScreenTest, ComponentSemanticsTest"
   },
   {
     "id": "behavior-home-feeds",
     "kind": "behavior",
     "source": "#447",
     "summary": "Expose 发现, 时间轴, 碑刻 and 书帖 as Home feeds. The timeline experience is delivered in A5.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; ShellScreenTest, ShellReducerTest"
   },
   {
     "id": "behavior-discussion-tabs",
     "kind": "behavior",
     "source": "#447",
     "summary": "Expose 近闻, 话题 and 专题 as tabs under 讨论. Their data and behavior land with their respective increments.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; ShellScreenTest"
   },
   {
     "id": "behavior-shell-navigation-history",
     "kind": "behavior",
     "source": "docs/project-status.md#product-shell",
     "summary": "Restore destination scroll, Detail scroll, and opener focus when returning. Use Android back and predictive back.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; ShellReducerTest, ShellRestorationTest, SearchScreenTest, DetailScreenTest"
   },
   {
     "id": "behavior-shell-modal-focus",
     "kind": "behavior",
     "source": "docs/project-status.md#product-shell",
     "summary": "Coordinate mutually exclusive Topic, Detail, Viewer and Settings layers and restore focus to the opener.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; ShellReducerTest, ShellScreenTest, SearchScreenTest"
   },
   {
     "id": "behavior-settings-panel",
     "kind": "behavior",
     "source": "docs/community/settings-ui-redesign-v1.md#behavior-matrix",
     "summary": "Expose the settings panel and preserve its navigation and return behavior.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; SettingsScreenTest, SettingsViewModelTest"
+  },
+  {
+    "id": "behavior-policy-links",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Open the Web's policy and rule documents in the user's browser.",
+    "status": "native",
+    "increment": "A1",
+    "decision": "D26",
+    "evidence": "#453; SettingsScreenTest, DiscoverPanelTest"
   },
   {
     "id": "behavior-theme-device-preference",
     "kind": "behavior",
     "source": "#447",
     "summary": "Persist light, dark or system on the device. Default to light.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DevicePreferencesTest, SettingsScreenTest, ThemeAndMotionTest"
   },
   {
     "id": "behavior-feed-layout-device-preference",
     "kind": "behavior",
     "source": "#447",
     "summary": "Persist single (书法模式) or double (正常模式) on the device. Default to single.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DevicePreferencesTest, SettingsScreenTest, DiscoverPanelTest"
   },
   {
     "id": "behavior-formal-development-presentation",
     "kind": "behavior",
     "source": "docs/architecture.md#development-qa-prototype-and-legacy-static-code",
     "summary": "Keep Development QA fixtures and missing-data presentation separate from formal Production data.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; QaSourcesTest, QaShellActivityTest, ReleaseVariantContentTest, HostLiteralTest"
   },
   {
     "id": "behavior-discover-feed",
     "kind": "behavior",
     "source": "docs/governance/amendments/2026-12-01-discover-personal-feed.md#authority-and-scope",
     "summary": "Show unfiltered Home Discover from the Backend queue for guests and signed-in visitors, with mixed Catalog records and posts and the existing loading and empty states.",
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DiscoverPanelTest, DiscoverViewModelTest, DiscoverFeedTest"
+  },
+  {
+    "id": "behavior-feed-post-author",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Show the author header on feed posts and open the author's profile from it.",
     "status": "pending",
-    "increment": "A1"
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-feed-colophons",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Show colophons and the comments region past a post's last image, with the seal entry, on feed posts and in Detail.",
+    "status": "pending",
+    "increment": "A3"
+  },
+  {
+    "id": "behavior-card-quick-actions",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Offer the long-press quick actions on feed cards and posts.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-content-share",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Share a Catalog record or a work from its post or Detail actions.",
+    "status": "pending",
+    "increment": "A2"
+  },
+  {
+    "id": "behavior-work-detail-reading",
+    "kind": "behavior",
+    "source": "#447",
+    "summary": "Open a published work's Detail from a feed card and read its media, text and authorship.",
+    "status": "pending",
+    "increment": "A2"
   },
   {
     "id": "behavior-discover-scoped-feed",
     "kind": "behavior",
     "source": "#445",
     "summary": "Keep the existing GET path for scoped Discover. Preserve search, Catalog lists, Timeline, filters, profile lists, collections and fixed QA ordering.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; InscriptionsViewModelTest, ListPagingTest"
   },
   {
     "id": "behavior-discover-ranked-page",
     "kind": "behavior",
     "source": "docs/community/discover-personal-feed-v1.md#46-serving-a-page-of-p-rows",
     "summary": "Render the Backend's page order and ordinals, including featured and fresh placement, room for posts and Catalog records, and diversity. Preserve the same page on retry.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DiscoverFeedTest, DiscoverQueueSessionTest"
   },
   {
     "id": "behavior-discover-queue-resume",
     "kind": "behavior",
     "source": "docs/community/discover-personal-feed-v1.md#47-paging-resume-and-the-end",
     "summary": "Persist the passed prefix and sparse ordinals on the device, resume with unpassed delivered cards first, and keep progress monotonic without analytics.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DiscoverQueueSessionTest, DiscoverFeedTest, DiscoverViewModelTest"
   },
   {
     "id": "behavior-discover-queue-recovery",
     "kind": "behavior",
     "source": "#445",
     "summary": "Start a fresh queue when a stored queue is refused at load or device storage is unavailable. Offer the Web restart affordance on an in-session queue refusal.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DiscoverQueueSessionTest, DiscoverViewModelTest"
   },
   {
     "id": "behavior-discover-queue-exhaustion",
     "kind": "behavior",
     "source": "docs/community/discover-personal-feed-v1.md#47-paging-resume-and-the-end",
     "summary": "Confirm exhaustion once after the last cards pass, show the end state and allow a new round. At load restart an exhausted stored queue once and keep the empty state for an empty new queue.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DiscoverFeedTest, DiscoverViewModelTest"
   },
   {
     "id": "behavior-discover-interest-card",
     "kind": "behavior",
     "source": "#445",
     "summary": "Offer interest chips after the sixth card with personalization enabled, at least four eligible options and no prior choice or dismissal. Preserve the save, skip and privacy-link actions.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DiscoverRulesTest, DiscoverPanelTest, DiscoverViewModelTest"
   },
   {
     "id": "behavior-discover-recommendation-settings",
     "kind": "behavior",
     "source": "#445",
     "summary": "Expose the Web recommendation switch and interest editor with clear and retry. Keep the choices on-device and stop sending interests from the next request after disabling personalization.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; SettingsScreenTest, SettingsViewModelTest, DevicePreferencesTest"
   },
   {
     "id": "behavior-discover-queue-data-boundary",
     "kind": "behavior",
     "source": "docs/community/discover-personal-feed-v1.md#49-what-is-kept-where",
     "summary": "Keep the resume credential, passed state, interests and dismissal on the device. Send the continuation credential only in the request body and explain the queue retention and personalization controls.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; RequestObservationTest, PublicApiOperationsTest, DataStoreDiscoverProgressStoreTest"
   },
   {
     "id": "behavior-catalog-inscription-list",
     "kind": "behavior",
     "source": "docs/project-status.md#home-and-browse",
     "summary": "Show the inscription list with kind-scoped records and keep loaded records during paging.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; InscriptionsViewModelTest, CatalogPanelsTest"
   },
   {
     "id": "behavior-catalog-calligraphy-list",
     "kind": "behavior",
     "source": "docs/project-status.md#home-and-browse",
     "summary": "Show the calligraphy list and preserve the truthful 墨迹 and 拓本 unavailable states where no canonical classification exists.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; CalligraphyViewModelTest, CatalogPanelsTest, QaSourcesTest"
   },
   {
     "id": "behavior-list-paging-and-retry",
     "kind": "behavior",
     "source": "docs/project-status.md#home-and-browse",
     "summary": "Load later pages near the end. Keep existing records and retry the same failed page.",
-    "status": "pending",
+    "status": "native",
     "increment": "A1",
     "reason": "Android uses near-end loading where the current Web exposes a continue-loading action.",
-    "decision": "D11"
+    "decision": "D11",
+    "evidence": "#453; ListPagingTest, CatalogPanelsTest, SearchScreenTest"
   },
   {
     "id": "behavior-catalog-search",
     "kind": "behavior",
     "source": "docs/project-status.md#p2-03--search-v1",
     "summary": "Use fullscreen Catalog search with scoped results, truthful empty and failure states, and return from Detail.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; SearchScreenTest, CatalogSearchTest"
   },
   {
     "id": "behavior-catalog-detail-states",
     "kind": "behavior",
     "source": "docs/project-status.md#detail-and-media",
     "summary": "Show truthful loading, unavailable, not-found and unexpected-error states shared by Catalog detail.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DetailViewModelTest, DetailScreenTest"
   },
   {
     "id": "behavior-catalog-detail-content-v1",
     "kind": "behavior",
     "source": "docs/architecture.md#catalog-content-v1",
     "summary": "Render Catalog Content V1 fields including contributors, script style, transcription, historical context, research and scoped citations.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; CatalogDetailPresentationTest, DetailScreenTest"
   },
   {
     "id": "behavior-catalog-detail-media-states",
     "kind": "behavior",
     "source": "docs/project-status.md#detail-and-media",
     "summary": "Preserve no-media, single-media, multi-media and failed-media presentation.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DetailScreenTest, ArtVennImageSemanticsTest"
   },
   {
     "id": "behavior-catalog-carousel",
     "kind": "behavior",
     "source": "docs/project-status.md#detail-and-media",
     "summary": "Preserve bounded carousel paging and the active media selection on Detail.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; DetailScreenTest, MediaDotWindowTest"
   },
   {
     "id": "behavior-catalog-viewer",
     "kind": "behavior",
     "source": "docs/project-status.md#detail-and-media",
     "summary": "Support fit, zoom, pan, pinch, paging and returning to the same media and opener.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; ImageViewerTest, ViewerGeometryTest, DetailScreenTest"
   },
   {
     "id": "behavior-catalog-media-renditions",
     "kind": "behavior",
     "source": "docs/development/unified-media-pipeline-v1.md#delivery-pr-1b",
     "summary": "Use the smallest suitable listed image rendition and placeholder color. Fetch full only on Viewer zoom.",
-    "status": "pending",
+    "status": "native",
     "increment": "A1",
     "reason": "Fetch opaque Backend-issued runtime URLs with the approved cache identity.",
-    "decision": "D3"
+    "decision": "D3",
+    "evidence": "#453; RenditionsTest, ImageRequestCountTest, ImageViewerTest"
   },
   {
     "id": "behavior-account-bounded-media-cache",
     "kind": "behavior",
     "source": "#447",
     "summary": "Use stable rendition cache identities and clear account-scoped caches on sign-out or switch.",
-    "status": "pending",
+    "status": "native",
     "increment": "A1",
     "reason": "Resolved runtime URLs are treated as opaque.",
-    "decision": "D3"
+    "decision": "D3",
+    "evidence": "#453; ImageRequestCountTest, ReaderSnapshotStoreTest"
   },
   {
     "id": "behavior-primary-feed-cache",
     "kind": "behavior",
     "source": "#447",
     "summary": "Render the last successful primary page or opened Detail locally while refreshing.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; ReaderSnapshotStoreTest, DiscoverViewModelTest, InscriptionsViewModelTest, DetailViewModelTest"
   },
   {
     "id": "behavior-link-router",
     "kind": "behavior",
     "source": "#447",
     "summary": "Resolve shared Web URL shapes to the same content in the app. Host association is tracked separately.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; LinkRouterTest, ShellLinksTest"
   },
   {
     "id": "behavior-navigation-functional-glass",
     "kind": "behavior",
     "source": "docs/adr/0007-yoyi-progressive-web-glass.md#decision",
     "summary": "Use regular Functional Glass only in the approved navigation surface.",
-    "status": "pending",
+    "status": "native",
     "increment": "A1",
     "reason": "Use real blur on eligible devices and an opaque fallback for lower API, low RAM, high contrast or a missed budget.",
-    "decision": "D8"
+    "decision": "D8",
+    "evidence": "#453; DesignLogicTest, FunctionalGlassTest"
   },
   {
     "id": "behavior-opaque-paper-texture",
     "kind": "behavior",
     "source": "docs/design-system/visual-foundations.md#纸张纹理",
     "summary": "Preserve the paper-and-ink treatment using canonical texture assets.",
-    "status": "pending",
+    "status": "native",
     "increment": "A1",
     "reason": "Rasterize source tiles at build time and draw them into the opaque window background.",
-    "decision": "D8"
+    "decision": "D8",
+    "evidence": "#453; ThemeAndMotionTest, scripts/android-assets.test.mjs"
   },
   {
     "id": "behavior-motion-and-hit-targets",
     "kind": "behavior",
     "source": "docs/design-system/motion-and-accessibility.md#无障碍约定",
     "summary": "Preserve motion semantics and provide accessible touch targets and system reduced-motion support.",
-    "status": "pending",
+    "status": "native",
     "increment": "A1",
     "reason": "Native transform and alpha motion follows the approved duration and easing tokens.",
-    "decision": "D8"
+    "decision": "D8",
+    "evidence": "#453; ComponentSemanticsTest, ThemeAndMotionTest, DiscoverPanelTest"
   },
   {
     "id": "behavior-launcher-brand",
     "kind": "behavior",
     "source": "#447",
     "summary": "Use 由于艺 with the existing brand mark in the approved adaptive and monochrome layers.",
-    "status": "pending",
-    "increment": "A1"
+    "status": "native",
+    "increment": "A1",
+    "evidence": "#453; scripts/android-assets.test.mjs, DebugIdentityTest"
   },
   {
     "id": "behavior-product-access",

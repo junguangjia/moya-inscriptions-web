@@ -1,0 +1,126 @@
+package com.artvenn.app.catalog
+
+import com.artvenn.app.discover.KeepTopOnNewRows
+import com.artvenn.app.discover.restsAtTop
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.artvenn.app.R
+import com.artvenn.app.data.ListSources
+import com.artvenn.designsystem.ArtVennLoadingLine
+import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentKind
+import com.artvenn.model.ContentTargetType
+import com.artvenn.reading.CardCover
+import com.artvenn.reading.CardText
+import com.artvenn.reading.InscriptionListState
+import com.artvenn.reading.identityKey
+
+/**
+ * The reads and snapshots of 碑刻 and 书帖 for the composition: a lazy handle, so nothing is built
+ * before one of the lists first opens (P5). Null (shell tests without data) shows the loading
+ * line and sends nothing.
+ */
+val LocalListSources = staticCompositionLocalOf<Lazy<ListSources>?> { null }
+
+/** The test tag of the 碑刻 grid (around its masonry), for the P2 and P3 benchmarks. */
+internal const val INSCRIPTIONS_GRID_TAG = "inscriptions-grid"
+
+/**
+ * The 碑刻 feed's slot in the Home pager (M17, M18, M20, M28, M33). It is composed only once 碑刻
+ * has been opened; [active] is true while it is the selected feed of the visible 首页 with no
+ * layer above. A Catalog card opens its Detail through [onOpenDetail].
+ */
+@Composable
+fun InscriptionsPanel(
+    active: Boolean,
+    contentPadding: PaddingValues,
+    onOpenDetail: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sources = LocalListSources.current
+    if (sources == null) {
+        Box(modifier.fillMaxSize().padding(contentPadding)) { ArtVennLoadingLine(stringResource(R.string.loading)) }
+        return
+    }
+    val factory = remember(sources) { viewModelFactory { initializer { InscriptionsViewModel(sources.value) } } }
+    val viewModel: InscriptionsViewModel = viewModel(factory = factory)
+    LaunchedEffect(viewModel, active) { viewModel.setActive(active) }
+    DisposableEffect(viewModel) { onDispose { viewModel.setActive(false) } }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    InscriptionsContent(
+        state = state,
+        active = active,
+        contentPadding = contentPadding,
+        onOpenDetail = onOpenDetail,
+        onLoadMore = { viewModel.loadMore() },
+        onRetry = { viewModel.retry() },
+        onPosition = viewModel::reportPosition,
+        modifier = modifier,
+    )
+}
+
+/**
+ * The stateless 碑刻 list: the two-column masonry of the cards in server order, an ultra-wide
+ * image across both columns, the states below the cards, the near-end next page while active.
+ */
+@Composable
+internal fun InscriptionsContent(
+    state: InscriptionListState,
+    active: Boolean,
+    contentPadding: PaddingValues,
+    onOpenDetail: (String) -> Unit,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
+    onPosition: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+) {
+    ReaderPositionEffect(gridState, onPosition)
+    // A grid resting at its top stays there when rows arrive, and a stale layout never counts as
+    // near the end, so the first answer does not anchor to the footer and load page 2 at once.
+    KeepTopOnNewRows(state.items, gridState::restsAtTop) { gridState.requestScrollToItem(0) }
+    NearEndEffect(
+        gridState,
+        armed = active && state.canLoadMore,
+        onNearEnd = onLoadMore,
+        itemCount = state.items.size + 1,
+    )
+    CatalogMasonry(
+        items = state.items,
+        key = { it.target.identityKey },
+        contentType = { if (CardText.textOnly(it)) "inscription-text" else "inscription-card" },
+        wantsSpan = ::wantsSpan,
+        state = gridState,
+        contentPadding = contentPadding,
+        label = stringResource(R.string.inscriptions_list_label),
+        modifier = modifier.fillMaxSize().testTag(INSCRIPTIONS_GRID_TAG),
+        footer = { InscriptionsFooter(state, onLoadMore, onRetry) },
+    ) { card, slotWidthPx, span ->
+        val open = if (card.target.type == ContentTargetType.CATALOG) ({ onOpenDetail(card.target.id) }) else null
+        InscriptionCard(card, slotWidthPx, span, open)
+    }
+}
+
+/** `isFullSpan` of the 碑刻 list (discovery-feed.tsx): an inscription whose cover is ultra-wide. */
+private fun wantsSpan(card: ContentCard): Boolean {
+    val media = card.media ?: return false
+    return card.kind == ContentKind.INSCRIPTION && CardCover.isUltraWide(media.width, media.height)
+}

@@ -36,9 +36,9 @@ abstract class VerifyJvmRuntime : DefaultTask() {
     }
 }
 
-for (name in listOf("core-model", "core-network")) {
-    project(":$name").pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
-        val module = project(":$name")
+// Every plain Kotlin/JVM core module carries the runtime-boundary guard.
+subprojects.filter { it.name.startsWith("core-") }.forEach { module ->
+    module.pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
         val runtime = module.configurations.named("runtimeClasspath")
         module.tasks.register<VerifyJvmRuntime>("verifyJvmRuntime") {
             coordinates.set(runtime.flatMap { it.incoming.artifacts.resolvedArtifacts }.map { artifacts ->

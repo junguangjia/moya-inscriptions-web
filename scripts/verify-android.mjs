@@ -138,7 +138,19 @@ function inspectAndroid(root, mode, env = process.env) {
   return { project, wrapper, sdk, toolVersions };
 }
 
-function phaseCommands(mode, root, { project, wrapper, sdk }) {
+// Plain Kotlin/JVM core modules: each runs its JVM tests and the runtime
+// boundary guard. Android modules list their JVM unit-test task explicitly.
+export const ANDROID_JVM_MODULES = [
+  "core-model",
+  "core-network",
+  "core-reading",
+];
+// Android modules (application and libraries): JVM unit tests and lint, debug variant.
+export const ANDROID_MODULES = ["app", "design-system"];
+// Dependency-free generators under scripts/android-<name>.mjs with --check.
+export const ANDROID_GENERATORS = ["tokens", "parity", "assets", "qa-fixtures"];
+
+export function phaseCommands(mode, root, { project, wrapper, sdk }) {
   const gradle = [
     "env",
     `ANDROID_HOME=${sdk}`,
@@ -154,22 +166,18 @@ function phaseCommands(mode, root, { project, wrapper, sdk }) {
   ];
   const checks = [];
   if (mode !== "prepare") {
-    for (const name of ["tokens", "parity"]) {
+    for (const name of ANDROID_GENERATORS) {
       const script = join(root, `scripts/android-${name}.mjs`);
       checks.push([name, [process.execPath, script, "--check"]]);
     }
   }
   const assemble = ":app:assembleDebug";
   const unit = [
-    ":app:testDebugUnitTest",
-    ":core-model:test",
-    ":core-network:test",
+    ...ANDROID_MODULES.map((name) => `:${name}:testDebugUnitTest`),
+    ...ANDROID_JVM_MODULES.map((name) => `:${name}:test`),
   ];
-  const lint = ":app:lintDebug";
-  const guard = [
-    ":core-model:verifyJvmRuntime",
-    ":core-network:verifyJvmRuntime",
-  ];
+  const lint = ANDROID_MODULES.map((name) => `:${name}:lintDebug`);
+  const guard = ANDROID_JVM_MODULES.map((name) => `:${name}:verifyJvmRuntime`);
   const performanceTasks = [
     ":app:assembleBenchmarkRelease",
     ":macrobenchmark:assembleBenchmarkRelease",
@@ -178,7 +186,7 @@ function phaseCommands(mode, root, { project, wrapper, sdk }) {
   if (mode === "prepare")
     checks.push([
       "gradle-preparation",
-      [...gradle, assemble, ...unit, lint, ...guard, ...performanceTasks],
+      [...gradle, assemble, ...unit, ...lint, ...guard, ...performanceTasks],
     ]);
   else if (mode === "feedback")
     checks.push(["debug-assemble", [...gradle, assemble]]);
@@ -186,7 +194,7 @@ function phaseCommands(mode, root, { project, wrapper, sdk }) {
     checks.push(
       ["debug-assemble", [...gradle, assemble]],
       ["jvm-tests", [...gradle, ...unit]],
-      ["android-lint", [...gradle, lint]],
+      ["android-lint", [...gradle, ...lint]],
       ["jvm-runtime-boundary", [...gradle, ...guard]],
       ["performance-modules", [...gradle, ...performanceTasks]],
     );

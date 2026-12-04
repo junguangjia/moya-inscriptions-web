@@ -1,0 +1,265 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher label (M31): the brand name, packages/ui/src/assets/brand/yoyi-logo.svg <title>
+         and packages/ui/src/components/brand.tsx (YoyiLogo aria-label). -->
+    <string name="app_name">由于艺</string>
+
+    <!-- Shell: primary navigation. apps/web/features/shell/primary-bottom-navigation.tsx
+         (destination labels = aria-label = title; the nav's aria-label). -->
+    <string name="destination_home">首页</string>
+    <string name="destination_discussion">讨论</string>
+    <string name="destination_user">用户</string>
+    <string name="primary_navigation_label">主要内容</string>
+
+    <!-- Home feeds. apps/web/features/home/home-screen.tsx (tab labels, tablist aria-label). -->
+    <string name="home_tab_discover">发现</string>
+    <string name="home_tab_timeline">时间轴</string>
+    <string name="home_tab_inscriptions">碑刻</string>
+    <string name="home_tab_calligraphy">书帖</string>
+    <string name="home_tabs_label">首页内容范围</string>
+
+    <!-- 讨论 tabs. apps/web/features/home/discussion-screen.tsx (labels, tablist aria-label). -->
+    <string name="discussion_tab_news">近闻</string>
+    <string name="discussion_tab_threads">话题</string>
+    <string name="discussion_tab_topics">专题</string>
+    <string name="discussion_tabs_label">讨论内容范围</string>
+
+    <!-- Header actions. apps/web/features/search/search-presentation.tsx (SearchTrigger
+         aria-label); apps/web/features/authors/author-profile.tsx (主页管理 nav, 设置 button,
+         用户主页 region). -->
+    <string name="search_open">打开搜索</string>
+    <string name="user_actions_label">主页管理</string>
+    <string name="settings_open">设置</string>
+    <string name="user_region_label">用户主页</string>
+
+    <!-- Layer chrome (the layers' content lands in later slices).
+         apps/web/features/search/search-presentation.tsx (搜索, the Search dialog label);
+         apps/web/features/authors/profile-settings.tsx (设置, the root page title);
+         apps/web/features/detail/catalog-viewer.tsx (图像查看, the Viewer dialog label). -->
+    <string name="search_dialog_label">搜索</string>
+    <string name="settings_title">设置</string>
+    <string name="viewer_label">图像查看</string>
+
+    <!-- Viewer. apps/web/features/detail/catalog-viewer.tsx: the counter `${index + 1} / ${media.length}`,
+         the edge labels 上一张图像 and 下一张图像 (here TalkBack actions), the dot label
+         `第 ${n} 张图像：${item.alt}` (here the counter's accessible name) and the failure text. -->
+    <string name="viewer_counter">%1$d / %2$d</string>
+    <string name="viewer_previous">上一张图像</string>
+    <string name="viewer_next">下一张图像</string>
+    <string name="viewer_position">第 %1$d 张图像：%2$s</string>
+    <string name="viewer_failed">图像无法加载</string>
+
+    <!-- Loading line. apps/web/features/authors/discovery-feed.tsx and
+         apps/web/features/catalog-paging/catalog-paging-control.tsx. -->
+    <string name="loading">正在加载…</string>
+
+    <!-- Media fallbacks. apps/web/features/home/card-media-parts.tsx (MediaFallback visible text);
+         accessible names from apps/web/features/authors/feed-post.tsx, feed-post-stage.tsx and
+         apps/web/features/home/catalog-card.tsx (`暂无公开图像：${label}`, `图像无法加载：${alt}`). -->
+    <string name="media_missing">暂无公开图像</string>
+    <string name="media_failed">图像无法加载</string>
+    <string name="media_missing_label">暂无公开图像：%1$s</string>
+    <string name="media_failed_label">图像无法加载：%1$s</string>
+
+    <!-- Two-column cards. apps/web/features/authors/content-card.tsx (未命名作品, a label only) and
+         apps/web/features/home/catalog-card.tsx (`打开${title}`, the full-card button; the kind labels
+         and the " · " metadata join); apps/web/features/home/card-media-parts.tsx (LIVE badge text
+         and its aria-label 实况照片). -->
+    <string name="card_open">打开%1$s</string>
+    <string name="card_untitled_work">未命名作品</string>
+    <string name="catalog_kind_calligraphy">书帖</string>
+    <string name="catalog_kind_inscription">碑刻</string>
+    <string name="catalog_card_metadata">%1$s · %2$s</string>
+    <string name="card_live_badge">LIVE</string>
+    <string name="card_live_label">实况照片</string>
+
+    <!-- 碑刻 list. apps/web/features/authors/discovery-feed.tsx (list label, empty state, 重试,
+         the refusal retry label, 加载更多); apps/web/lib/public-api/author-community-client.ts
+         (the error lines: 404, 409 fallback, and the generic line of 403 and other failures). -->
+    <string name="inscriptions_list_label">碑刻筛选结果</string>
+    <string name="inscriptions_empty">没有符合条件的内容</string>
+    <string name="inscriptions_failed">暂时无法完成，请重试</string>
+    <string name="inscriptions_not_found">内容不可用或此列表未公开</string>
+    <string name="inscriptions_conflict">状态已变化，请检查后重试</string>
+    <string name="retry">重试</string>
+    <string name="inscriptions_restart">重新加载内容（顺序将更新）</string>
+    <string name="inscriptions_load_more">加载更多</string>
+
+    <!-- 发现. apps/web/features/authors/discovery-feed.tsx (the feed region's label, the end status
+         and 再看一轮). The empty state, 加载更多, 重试, 重新加载内容（顺序将更新） and the error lines
+         are the 碑刻 strings above (the same Web sources). -->
+    <string name="discover_list_label">发现内容</string>
+    <string name="discover_ended">已看完全部内容</string>
+    <string name="discover_round">再看一轮</string>
+
+    <!-- 书法模式 posts. apps/web/features/authors/feed-post-stage.tsx (the strip label, the slide
+         label, the image button); feed-post-dots.tsx (the dot group and each dot);
+         apps/web/features/quick-actions/feed-post-actions.tsx (the trailing actions);
+         apps/web/features/authors/feed-post.tsx (PostDate: Intl.DateTimeFormat zh-CN
+         {month: "long", day: "numeric"} and {dateStyle: "long"}, as formatted). -->
+    <string name="post_media_label">作品图像</string>
+    <string name="post_slide_label">第 %1$d 张，共 %2$d 张</string>
+    <string name="post_view_image">查看图像：%1$s</string>
+    <string name="post_dots_label">选择图像</string>
+    <string name="post_dot_label">第 %1$d 张图像：%2$s</string>
+    <string name="post_expand">展开正文</string>
+    <string name="post_collapse">收起正文</string>
+    <string name="post_detail">查看详情</string>
+    <string name="post_day">%1$d月%2$d日</string>
+    <string name="post_date">%1$d年%2$d月%3$d日</string>
+
+    <!-- The interest card. apps/web/features/authors/discover-interest-card.tsx (label, heading,
+         text, 隐私政策); apps/web/features/settings/discover-recommendations.tsx (the dimension
+         legends, 完成 and 跳过). -->
+    <string name="interest_card_label">兴趣方向</string>
+    <string name="interest_card_title">想多看些什么？</string>
+    <string name="interest_card_text">选几个感兴趣的方向，发现页会多安排这类内容，可在设置里修改或关闭。</string>
+    <string name="interest_dimension_category">类别</string>
+    <string name="interest_dimension_script">书体</string>
+    <string name="interest_dimension_era">时代</string>
+    <string name="interest_done">完成</string>
+    <string name="interest_skip">跳过</string>
+    <string name="privacy_policy">隐私政策</string>
+
+    <!-- 书帖 paging control. apps/web/features/catalog-paging/catalog-paging-control.tsx
+         (正在加载… is the shared `loading` string above). -->
+    <string name="paging_continue">继续加载</string>
+    <string name="paging_failed">加载失败，重新加载</string>
+
+    <!-- 书帖 categories and states. apps/web/features/calligraphy/calligraphy-category-screen.tsx
+         (tablist label, category labels, CategoryMessage headings, texts and marks). -->
+    <string name="calligraphy_tabs_label">书帖分类</string>
+    <string name="calligraphy_category_all">全部</string>
+    <string name="calligraphy_category_ink">墨迹</string>
+    <string name="calligraphy_category_rubbing">拓本</string>
+    <string name="calligraphy_unclassified_title">%1$s分类数据尚未接入</string>
+    <string name="calligraphy_unclassified_text">当前公开目录尚未提供规范分类。</string>
+    <string name="calligraphy_empty_title">暂无公开书帖</string>
+    <!-- apps/web/features/calligraphy/calligraphy-category-screen.tsx: `暂无${label}书帖` for 墨迹 and 拓本. -->
+    <string name="calligraphy_category_empty_title">暂无%1$s书帖</string>
+    <string name="calligraphy_empty_text">当前没有可展示的公开书帖。</string>
+    <string name="catalog_unavailable_title">档案服务暂时不可用</string>
+    <string name="catalog_unavailable_text">请稍后再试。</string>
+    <string name="catalog_error_title">无法加载公开档案</string>
+    <string name="catalog_error_text">发生了未预期的错误。</string>
+    <string name="calligraphy_mark_notice">!</string>
+    <string name="calligraphy_mark_empty">空</string>
+
+    <!-- Catalog Detail frame and states. apps/web/features/detail/catalog-detail-screen.tsx (the
+         dialog's aria-label, the 返回 button, the skeleton's aria-label, the DetailMessage titles and
+         descriptions, the 又名 / 基本资料 / 资料来源 headings, 查看来源 and 适用于：). -->
+    <string name="detail_dialog_label">资料详情</string>
+    <string name="detail_back">返回</string>
+    <string name="detail_loading">正在加载资料</string>
+    <string name="detail_not_found_title">未找到这项资料</string>
+    <string name="detail_not_found_text">这项资料可能不存在，或已无法访问。</string>
+    <string name="detail_unavailable_title">暂时无法加载资料</string>
+    <string name="detail_unavailable_text">资料服务当前不可用，请返回后稍后再试。</string>
+    <string name="detail_error_title">暂时无法显示此页面</string>
+    <string name="detail_error_text">发生了未预期的错误，请返回上一页。</string>
+    <string name="detail_aliases">又名</string>
+    <string name="detail_facts">基本资料</string>
+    <string name="detail_sources">资料来源</string>
+    <string name="detail_source_link">查看来源</string>
+    <string name="detail_source_scope">适用于：%1$s</string>
+
+    <!-- Catalog Detail labels. apps/web/features/detail/catalog-detail-presentation.ts (the fact
+         labels, the 传 prefix of #438, the content section titles, the citation scope labels and
+         their 、 joiner). -->
+    <string name="detail_fact_dynasty">朝代</string>
+    <string name="detail_fact_date">年代</string>
+    <string name="detail_fact_text_author">撰文者</string>
+    <string name="detail_fact_calligrapher">书者</string>
+    <string name="detail_fact_script_style">书体</string>
+    <string name="detail_fact_region">地区</string>
+    <string name="detail_fact_location">现址</string>
+    <string name="detail_fact_custodian">现藏单位</string>
+    <string name="detail_traditional">传%1$s</string>
+    <string name="detail_section_description">简介</string>
+    <string name="detail_section_transcription">释文</string>
+    <string name="detail_section_historical_context">历史背景</string>
+    <string name="detail_section_scholarly_research">学术研究</string>
+    <string name="detail_scope_record">整体资料</string>
+    <string name="detail_scope_separator">、</string>
+
+    <!-- Calligraphy Detail. apps/web/features/detail/calligraphy-detail-layout.tsx (the 详情与评论
+         navigation and its 详情 button); catalog-detail-reading-strip.tsx (the strip's default
+         region label). The stage reuses the 书法模式 post strings above (feed-post-stage.tsx). -->
+    <string name="detail_reading_navigation">详情与评论</string>
+    <string name="detail_reading_information">详情</string>
+    <string name="detail_reading_strip">正文与题跋</string>
+
+    <!-- 正常模式 Detail Carousel. apps/web/features/detail/catalog-media-carousel.tsx (the section
+         labels 图像轮播 and 图像, the counter); its dots, image button and failed and missing texts
+         are the strings above (the same literals in that file). -->
+    <string name="detail_carousel_label">图像轮播</string>
+    <string name="detail_media_label">图像</string>
+    <string name="detail_carousel_counter">%1$d / %2$d</string>
+
+    <!-- Search composer. apps/web/features/search/search-presentation.tsx (the submit control's
+         aria-label, the visually hidden field label, the placeholder with two U+2026, the close
+         control's aria-label). -->
+    <string name="search_submit">提交搜索</string>
+    <string name="search_field_label">搜索关键词</string>
+    <string name="search_placeholder">搜索碑刻、书帖……</string>
+    <string name="search_close">关闭搜索</string>
+
+    <!-- Search states and results. apps/web/features/search/catalog-search.tsx (the state headings
+         and texts, 重试 is the shared `retry` string above, the results status line
+         `找到 {total} 条资料` and the match labels `matchLabels`). -->
+    <string name="search_idle_title">搜索馆藏资料</string>
+    <string name="search_idle_text">输入名称、人物或正文中的文字</string>
+    <string name="search_loading_title">正在搜索…</string>
+    <string name="search_empty_title">没有找到相关内容</string>
+    <string name="search_empty_text">请尝试其他关键词</string>
+    <string name="search_invalid_title">请检查搜索关键词</string>
+    <string name="search_invalid_text">请输入 1 至 200 个字符，避免特殊控制字符</string>
+    <string name="search_error_title">搜索暂时不可用</string>
+    <string name="search_error_text">请求失败，请稍后重试</string>
+    <string name="search_results_count">找到 %1$d 条资料</string>
+    <string name="search_match_title_exact">标题精确匹配</string>
+    <string name="search_match_alias_exact">别名精确匹配</string>
+    <string name="search_match_normalized_exact">规范化精确匹配</string>
+    <string name="search_match_title_alias_partial">标题或别名匹配</string>
+    <string name="search_match_structured">基本资料匹配</string>
+    <string name="search_match_body">正文匹配</string>
+
+    <!-- Settings frame. apps/web/features/authors/author-dialog.tsx (返回, the header back control's
+         aria-label); apps/web/features/authors/profile-settings.tsx (group headings 偏好 and 帮助与规则,
+         the 外观 row and page title, its summary `${themeLabels[theme]} · ${feedLayoutLabels[feedLayout]}`,
+         the policy rows 服务条款与社区规则 and 举报与申诉说明). -->
+    <string name="settings_back">返回</string>
+    <string name="settings_group_preferences">偏好</string>
+    <string name="settings_display">外观</string>
+    <string name="settings_display_summary">%1$s · %2$s</string>
+    <string name="settings_group_help">帮助与规则</string>
+    <string name="settings_terms">服务条款与社区规则</string>
+    <string name="settings_reporting">举报与申诉说明</string>
+
+    <!-- 外观. apps/web/features/authors/profile-settings.tsx (主题, the theme labels 跟随系统, 浅色,
+         深色, 首页布局); apps/web/features/product-shell/preferences.ts (feedLayoutLabels 书法模式,
+         正常模式); apps/web/features/settings/feed-layout-preview.tsx (the figure label
+         `${feedLayoutLabels[value]}示意图`). The help line is the r5 approved Android copy (M09);
+         the Web reads 立即生效，保存在当前浏览器。. -->
+    <string name="settings_theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="settings_feed_layout">首页布局</string>
+    <string name="feed_layout_single">书法模式</string>
+    <string name="feed_layout_double">正常模式</string>
+    <string name="settings_layout_preview">%1$s示意图</string>
+    <string name="settings_display_help">立即生效，保存在当前设备。</string>
+
+    <!-- 推荐. apps/web/features/settings/discover-recommendations.tsx (the heading 推荐, the switch
+         个性化推荐, the 兴趣方向 expander and 清空; 完成, the dimension legends and 重试 are the
+         shared strings above). -->
+    <string name="settings_group_recommendations">推荐</string>
+    <string name="settings_personalization">个性化推荐</string>
+    <string name="settings_interests">兴趣方向</string>
+    <string name="interest_clear">清空</string>
+
+    <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
+    <string name="interim_title">尚未开放</string>
+    <string name="interim_text">这部分内容将在后续版本中提供。</string>
+</resources>

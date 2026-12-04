@@ -1,0 +1,140 @@
+package com.artvenn.designsystem
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.vector.toPath
+import androidx.compose.ui.unit.dp
+
+/**
+ * The Web's icons as Compose vectors, built from the exact SVG path data of
+ * packages/ui/src/assets/icons (generated into GeneratedArtVennIcons by
+ * scripts/android-assets.mjs). They are masks: draw them with a tint.
+ */
+public object ArtVennIcons {
+    public val Home: ImageVector by lazy { vector("home", GeneratedArtVennIcons.home) }
+    public val Discussion: ImageVector by lazy { vector("discussion", GeneratedArtVennIcons.discussion) }
+    public val User: ImageVector by lazy { vector("user", GeneratedArtVennIcons.user) }
+    public val Search: ImageVector by lazy { vector("search", GeneratedArtVennIcons.search) }
+    public val Settings: ImageVector by lazy { vector("settings", GeneratedArtVennIcons.settings) }
+    public val Timeline: ImageVector by lazy { vector("timeline", GeneratedArtVennIcons.timeline) }
+    public val Inscriptions: ImageVector by lazy { vector("inscriptions", GeneratedArtVennIcons.inscriptions) }
+    public val Calligraphy: ImageVector by lazy { vector("calligraphy", GeneratedArtVennIcons.calligraphy) }
+    public val News: ImageVector by lazy { vector("news", GeneratedArtVennIcons.news) }
+    public val AcademicCap: ImageVector by lazy { vector("academic-cap", GeneratedArtVennIcons.academicCap) }
+
+    /** The missing-media mark (apps/web/features/home/card-media-parts.tsx MediaFallback). */
+    public val Image: ImageVector by lazy { vector("image", GeneratedArtVennIcons.image) }
+
+    /** The failed-media mark (apps/web/features/home/card-media-parts.tsx MediaFallback). */
+    public val Error: ImageVector by lazy { vector("error", GeneratedArtVennIcons.error) }
+
+    /** The layer header's 返回 control (Detail, Settings). */
+    public val Back: ImageVector by lazy { vector("back", GeneratedArtVennIcons.back) }
+
+    /** The 关闭搜索 control. */
+    public val Close: ImageVector by lazy { vector("close", GeneratedArtVennIcons.close) }
+
+    /** The empty Search state. */
+    public val Empty: ImageVector by lazy { vector("empty", GeneratedArtVennIcons.empty) }
+
+    /** The 书法模式 post's 展开/收起 glyph (feed-post-actions.tsx EXPAND_PATH). */
+    public val PostExpand: ImageVector by lazy { vector("post-expand", GeneratedArtVennIcons.postExpand) }
+
+    /** The 书法模式 post's Detail glyph (feed-post-actions.tsx DETAIL_PATH). */
+    public val PostDetail: ImageVector by lazy { vector("post-detail", GeneratedArtVennIcons.postDetail) }
+}
+
+/** The Settings icons: the Lucide subset of apps/web/features/settings/settings-icons.tsx. */
+public object ArtVennSettingsIcons {
+    public val Palette: ImageVector by lazy { vector("palette", GeneratedArtVennIcons.palette) }
+    public val ChevronRight: ImageVector by lazy { vector("chevron-right", GeneratedArtVennIcons.chevronRight) }
+    public val Check: ImageVector by lazy { vector("check", GeneratedArtVennIcons.check) }
+    public val Monitor: ImageVector by lazy { vector("monitor", GeneratedArtVennIcons.monitor) }
+    public val Sun: ImageVector by lazy { vector("sun", GeneratedArtVennIcons.sun) }
+    public val Moon: ImageVector by lazy { vector("moon", GeneratedArtVennIcons.moon) }
+}
+
+// The mask paint; Icon(tint = ...) replaces it with the token color.
+private val MaskPaint = SolidColor(Color.Black)
+
+private fun vector(name: String, parts: List<GeneratedIconPart>): ImageVector =
+    ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        for (part in parts) {
+            addPath(
+                pathData = addPathNodes(part.pathData),
+                fill = if (part.filled) MaskPaint else null,
+                stroke = if (part.strokeWidth > 0f) MaskPaint else null,
+                strokeLineWidth = part.strokeWidth,
+                strokeLineCap = part.cap,
+                strokeLineJoin = part.join,
+            )
+        }
+    }.build()
+
+/**
+ * Timeline glyph build-up (packages/ui/src/styles.css "home-timeline-v1"): part progress is
+ * clamp((activation − start) / duration, 0, 1); strokes draw along their length, nodes scale
+ * from their centers. Parts in GeneratedArtVennIcons.timeline order: axis, branch 1–3,
+ * node 1–3.
+ */
+internal val TimelineSchedule: List<Pair<Float, Float>> = listOf(
+    0.1f to 0.4f, // axis
+    0.35f to 0.2f, // branch-1
+    0.5f to 0.2f, // branch-2
+    0.65f to 0.2f, // branch-3
+    0.5f to 0.15f, // node-1
+    0.65f to 0.15f, // node-2
+    0.8f to 0.2f, // node-3
+)
+
+internal fun timelinePartProgress(activation: Float, index: Int): Float {
+    val (start, duration) = TimelineSchedule[index]
+    return ((activation - start) / duration).coerceIn(0f, 1f)
+}
+
+/** The timeline icon drawn at [activation] (1 = whole glyph), in the draw phase only. */
+@Composable
+internal fun TimelineGlyph(activation: () -> Float, color: Color, modifier: Modifier = Modifier) {
+    val paths = remember { GeneratedArtVennIcons.timeline.map { addPathNodes(it.pathData).toPath() } }
+    val measures = remember(paths) { paths.map { path -> PathMeasure().apply { setPath(path, false) } } }
+    val segment = remember { Path() }
+    Canvas(modifier) {
+        val unit = size.minDimension / 24f
+        val value = activation()
+        scale(unit, pivot = Offset.Zero) {
+            GeneratedArtVennIcons.timeline.forEachIndexed { index, part ->
+                val progress = timelinePartProgress(value, index)
+                if (progress <= 0f) return@forEachIndexed
+                val stroke = Stroke(width = part.strokeWidth, cap = part.cap, join = part.join)
+                if (part.pivotX.isNaN()) {
+                    val measure = measures[index]
+                    segment.reset()
+                    measure.getSegment(0f, measure.length * progress, segment, true)
+                    drawPath(segment, color, style = stroke)
+                } else {
+                    withTransform({ scale(progress, progress, Offset(part.pivotX, part.pivotY)) }) {
+                        drawPath(paths[index], color, style = stroke)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { assertTaskGate } from "./ci-task-gate.mjs";
 import { classifyTask } from "./ci-task-scope.mjs";
 import { planFeedbackCommands, taskChecks } from "./verify-task.mjs";
-import { androidOptions, verifyAndroid } from "./verify-android.mjs";
+import {
+  ANDROID_GENERATORS,
+  ANDROID_JVM_MODULES,
+  ANDROID_MODULES,
+  androidOptions,
+  phaseCommands,
+  verifyAndroid,
+} from "./verify-android.mjs";
 
 const output = "/private/output";
 const native = "apps/android/ArtVenn/app/build.gradle.kts";
@@ -104,5 +113,125 @@ test("one parent deadline applies to all phases and preparation is separate", as
     () =>
       androidOptions(["--prepare", "--remaining-ms", "30", "--output", output]),
     /INVALID_ANDROID_ARGUMENTS/u,
+  );
+});
+
+test("published contract changes select hosted Android CI but not local Android checks", () => {
+  const openApi = "services/public-api/openapi/openapi.json";
+  const contract = classifyTask([openApi]);
+  assert.deepEqual(
+    [contract.android, contract.androidHosted, contract.contracts],
+    [false, true, true],
+  );
+  assert.ok(
+    !taskChecks(contract, output).some(({ name }) => name === "android"),
+  );
+  assert.deepEqual(
+    [native, docs, parity, "packages/contracts/src/catalog.ts"].map((file) => {
+      const plan = classifyTask([file]);
+      return [plan.android, plan.androidHosted];
+    }),
+    [
+      [true, true],
+      [false, false],
+      [false, false],
+      [false, false],
+    ],
+  );
+
+  const needs = (plan, android) => ({
+    classify_e2e: { result: "success" },
+    lightweight: { result: "success" },
+    browser_gate: { result: "success" },
+    ...Object.fromEntries(
+      ["lint", "typecheck", "test", "build", "cms", "apple"].map((job) => [
+        job,
+        {
+          result: plan[
+            job === "lint" ||
+            job === "typecheck" ||
+            job === "test" ||
+            job === "build"
+              ? "web"
+              : job
+          ]
+            ? "success"
+            : "skipped",
+        },
+      ]),
+    ),
+    contracts: { result: plan.contracts ? "success" : "skipped" },
+    android: { result: android },
+  });
+  assert.match(
+    assertTaskGate(contract, needs(contract, "success")),
+    /android: executed successfully/u,
+  );
+  assert.throws(
+    () => assertTaskGate(contract, needs(contract, "skipped")),
+    /android: expected success/u,
+  );
+  const lightweight = classifyTask([docs]);
+  assert.match(
+    assertTaskGate(lightweight, needs(lightweight, "skipped")),
+    /android: N\/A/u,
+  );
+
+  const workflow = readFileSync(
+    new URL("../.github/workflows/ci.yml", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    workflow,
+    /android_hosted: \$\{\{ steps\.classify\.outputs\.android_hosted \}\}/u,
+  );
+  assert.match(
+    workflow,
+    /\n  android:\n    needs: classify_e2e\n(?:    #.*\n)*    if: needs\.classify_e2e\.outputs\.android_hosted == 'true'\n/u,
+  );
+});
+
+test("validation covers every Gradle module and generator in the project", () => {
+  const read = (path) =>
+    readFileSync(new URL("../" + path, import.meta.url), "utf8");
+  const included = [
+    ...read("apps/android/ArtVenn/settings.gradle.kts").matchAll(
+      /"(:[a-z-]+)"/gu,
+    ),
+  ].map(([, name]) => name.slice(1));
+  assert.deepEqual(
+    included.filter((name) => name.startsWith("core-")).sort(),
+    [...ANDROID_JVM_MODULES].sort(),
+  );
+  const generators = ANDROID_GENERATORS.map(
+    (name) => `scripts/android-${name}.mjs`,
+  );
+  for (const script of generators) assert.match(read(script), /--check/u);
+  const phases = phaseCommands("full", "/repo", {
+    project: "/repo/apps/android/ArtVenn",
+    wrapper: "/repo/apps/android/ArtVenn/gradlew",
+    sdk: "/sdk",
+  });
+  const tasks = phases.flatMap(([, command]) => command);
+  for (const name of ANDROID_JVM_MODULES) {
+    assert.ok(tasks.includes(`:${name}:test`));
+    assert.ok(tasks.includes(`:${name}:verifyJvmRuntime`));
+  }
+  const benchmarks = ["macrobenchmark", "baselineprofile"];
+  assert.deepEqual(
+    included
+      .filter((name) => !name.startsWith("core-") && !benchmarks.includes(name))
+      .sort(),
+    [...ANDROID_MODULES].sort(),
+  );
+  for (const name of ANDROID_MODULES) {
+    assert.ok(tasks.includes(`:${name}:testDebugUnitTest`));
+    assert.ok(tasks.includes(`:${name}:lintDebug`));
+  }
+  assert.deepEqual(
+    phases
+      .slice(0, ANDROID_GENERATORS.length)
+      .map(([name, command]) => [name, command.at(-1)]),
+    ANDROID_GENERATORS.map((name) => [name, "--check"]),
   );
 });
