@@ -501,6 +501,67 @@ describe("ContentCard as a phone single-column post", () => {
         .querySelector("[data-catalog-province]")
         ?.closest("[data-feed-stage-frame]"),
     ).not.toBeNull();
+    // Sparse Catalog falls back to kind meta without duplicating province or creating an empty excerpt.
+    expect(post.querySelector("[data-feed-post-meta]")?.textContent).toBe(
+      "碑刻",
+    );
+    expect(post.querySelector("[data-feed-post-catalog-body]")).toBeNull();
+  });
+
+  it("renders Catalog bibliographic meta, transcription excerpt, and local expand/collapse above 2 lines with zero work requests", () => {
+    const height = vi
+      .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+      .mockReturnValue(72);
+    const post = render(
+      catalog({
+        periodLabel: "唐 · 贞观六年",
+        contributors: [
+          { name: "魏徵", role: "textAuthor" },
+          { name: "欧阳询", role: "calligrapher" },
+        ],
+        scriptStyle: "楷书",
+        excerpt: "维大唐贞观六年岁次壬辰四月己亥朔十六日甲寅。".repeat(4),
+        excerptSource: "transcription",
+      }),
+    );
+    expect(post.querySelector("[data-feed-post-meta]")?.textContent).toBe(
+      "唐 · 贞观六年 · 欧阳询 · 楷书",
+    );
+    expect(
+      post.querySelector("[data-feed-post-transcription-tag]")?.textContent,
+    ).toBe("释文：");
+    overflowBody(post);
+    const expand = button(post, "展开正文")!;
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+    act(() => expand.click());
+    expect(post.getAttribute("data-feed-post-expanded")).toBe("true");
+    expect(button(post, "收起正文")).not.toBeNull();
+    act(() => button(post, "收起正文")!.click());
+    expect(post.hasAttribute("data-feed-post-expanded")).toBe(false);
+    expect(readWork).not.toHaveBeenCalled();
+
+    const opener = bodyOpener(post)!;
+    press(opener, 1);
+    press(opener, 2);
+    expect(shell.openContent).toHaveBeenCalledOnce();
+    expect(shell.openContent).toHaveBeenCalledWith(
+      { type: "catalog", id: "runtime-inscription" },
+      opener,
+    );
+
+    // Excerpts fitting within 2 lines (48px at 24px line-height) keep the trailing Detail button.
+    height.mockReturnValue(48);
+    const twoLinePost = render(
+      catalog({
+        periodLabel: "唐",
+        excerpt: "恰好两行以内的简短摘录。",
+        excerptSource: "summary",
+      }),
+    );
+    overflowBody(twoLinePost);
+    expect(button(twoLinePost, "展开正文")).toBeNull();
+    expect(button(twoLinePost, "查看详情")).not.toBeNull();
+    height.mockRestore();
   });
 
   it("shows this year's date without the year and older dates with it", () => {

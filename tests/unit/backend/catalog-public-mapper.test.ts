@@ -155,6 +155,8 @@ describe("Catalog public-contract mapper", () => {
       aliases: ["虚构别名"],
       summary: "公开摘要",
       periodLabel: "宋",
+      excerpt: "公开摘要",
+      excerptSource: "summary",
     });
     expect(summary).not.toBe(internalListItem);
     expect(summary.aliases).not.toBe(internalListItem.aliases);
@@ -361,18 +363,68 @@ describe("Catalog public-contract mapper", () => {
     expect(catalogDetailSchema.parse(detail)).toEqual(detail);
   });
 
-  it("keeps every Content V1 Detail field out of CatalogSummary", () => {
+  it("maps card-approved contributors, scriptStyle and excerpt onto CatalogSummary while keeping long Detail fields out", () => {
     const summary = mapCatalogSummary(internalDetail);
 
+    expect(summary.contributors).toEqual([
+      { name: "魏徵", role: "textAuthor" },
+      { name: "欧阳询", role: "calligrapher" },
+    ]);
+    expect(summary.scriptStyle).toBe("楷书");
+    expect(summary.excerpt).toBe("公开摘要");
+    expect(summary.excerptSource).toBe("summary");
+
     for (const property of [
-      "contributors",
-      "scriptStyle",
+      "description",
       "transcription",
       "historicalContext",
       "scholarlyResearch",
+      "dynasty",
+      "dateText",
+      "currentLocation",
+      "currentCustodian",
+      "sourceCitations",
+      "media",
     ]) {
       expect(summary).not.toHaveProperty(property);
     }
+    expect(JSON.stringify(summary)).not.toContain("sourceId");
+    expect(JSON.stringify(summary)).not.toContain("databaseColumn");
     expect(catalogSummarySchema.parse(summary)).toEqual(summary);
+  });
+
+  it("preserves explicit excerpt fallback and traditional attribution on CatalogSummary without exposing excerpt on CatalogDetail", () => {
+    const summary = mapCatalogSummary({
+      id,
+      kind: "calligraphy",
+      title: "兰亭序",
+      aliases: [],
+      contributors: [
+        { name: "王羲之", role: "calligrapher", attribution: "traditional" },
+      ],
+      scriptStyle: { state: "UNKNOWN", value: "must-not-leak" },
+      excerpt: "永和九年，岁在癸丑。",
+      excerptSource: "transcription",
+    });
+    expect(summary).toEqual({
+      id,
+      kind: "calligraphy",
+      title: "兰亭序",
+      aliases: [],
+      contributors: [
+        { name: "王羲之", role: "calligrapher", attribution: "traditional" },
+      ],
+      excerpt: "永和九年，岁在癸丑。",
+      excerptSource: "transcription",
+    });
+
+    const detail = mapCatalogDetail({
+      ...internalDetail,
+      excerpt: "永和九年，岁在癸丑。",
+      excerptSource: "transcription",
+    });
+    expect(detail).not.toHaveProperty("excerpt");
+    expect(detail).not.toHaveProperty("excerptSource");
+    expect(catalogDetailSchema.parse(detail)).toEqual(detail);
   });
 });

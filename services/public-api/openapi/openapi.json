@@ -4538,6 +4538,41 @@
                           },
                           "type": "array"
                         },
+                        "contributors": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "attribution": {
+                                "enum": ["traditional"],
+                                "type": "string"
+                              },
+                              "name": {
+                                "maxLength": 500,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "role": {
+                                "enum": ["textAuthor", "calligrapher"],
+                                "type": "string"
+                              }
+                            },
+                            "required": ["name", "role"],
+                            "type": "object"
+                          },
+                          "maxItems": 50,
+                          "minItems": 1,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "excerpt": {
+                          "maxLength": 320,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "excerptSource": {
+                          "enum": ["summary", "description", "transcription"],
+                          "type": "string"
+                        },
                         "id": {
                           "maxLength": 128,
                           "minLength": 1,
@@ -4655,6 +4690,11 @@
                             "height"
                           ],
                           "type": "object"
+                        },
+                        "scriptStyle": {
+                          "maxLength": 2000,
+                          "minLength": 1,
+                          "type": "string"
                         },
                         "summary": {
                           "maxLength": 2000,
@@ -5130,6 +5170,41 @@
                     },
                     "type": "array"
                   },
+                  "contributors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "attribution": {
+                          "enum": ["traditional"],
+                          "type": "string"
+                        },
+                        "name": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "role": {
+                          "enum": ["textAuthor", "calligrapher"],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "role"],
+                      "type": "object"
+                    },
+                    "maxItems": 50,
+                    "minItems": 1,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "excerpt": {
+                    "maxLength": 320,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "excerptSource": {
+                    "enum": ["summary", "description", "transcription"],
+                    "type": "string"
+                  },
                   "id": {
                     "maxLength": 128,
                     "minLength": 1,
@@ -5235,6 +5310,11 @@
                     },
                     "required": ["id", "kind", "src", "alt", "width", "height"],
                     "type": "object"
+                  },
+                  "scriptStyle": {
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "type": "string"
                   },
                   "summary": {
                     "maxLength": 2000,
@@ -15437,6 +15517,41 @@
                   },
                   "type": "array"
                 },
+                "contributors": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attribution": {
+                        "enum": ["traditional"],
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "enum": ["textAuthor", "calligrapher"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "role"],
+                    "type": "object"
+                  },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "excerpt": {
+                  "maxLength": 320,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "excerptSource": {
+                  "enum": ["summary", "description", "transcription"],
+                  "type": "string"
+                },
                 "id": {
                   "maxLength": 128,
                   "minLength": 1,
@@ -15543,6 +15658,11 @@
                   "required": ["id", "kind", "src", "alt", "width", "height"],
                   "type": "object"
                 },
+                "scriptStyle": {
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "summary": {
                   "maxLength": 2000,
                   "minLength": 1,
@@ -15594,6 +15714,41 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "contributors": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attribution": {
+                  "enum": ["traditional"],
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "role": {
+                  "enum": ["textAuthor", "calligrapher"],
+                  "type": "string"
+                }
+              },
+              "required": ["name", "role"],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "excerpt": {
+            "maxLength": 320,
+            "minLength": 1,
+            "type": "string"
+          },
+          "excerptSource": {
+            "enum": ["summary", "description", "transcription"],
+            "type": "string"
           },
           "id": {
             "maxLength": 128,
@@ -15712,6 +15867,11 @@
             "required": ["id", "kind", "src", "alt", "width", "height"],
             "type": "object"
           },
+          "scriptStyle": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
           "summary": {
             "maxLength": 2000,
             "minLength": 1,
@@ -15753,6 +15913,41 @@
                     "type": "string"
                   },
                   "type": "array"
+                },
+                "contributors": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attribution": {
+                        "enum": ["traditional"],
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "enum": ["textAuthor", "calligrapher"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "role"],
+                    "type": "object"
+                  },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "excerpt": {
+                  "maxLength": 320,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "excerptSource": {
+                  "enum": ["summary", "description", "transcription"],
+                  "type": "string"
                 },
                 "id": {
                   "maxLength": 128,
@@ -15871,6 +16066,11 @@
                   "required": ["id", "kind", "src", "alt", "width", "height"],
                   "type": "object"
                 },
+                "scriptStyle": {
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "summary": {
                   "maxLength": 2000,
                   "minLength": 1,
@@ -15922,6 +16122,41 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "contributors": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attribution": {
+                  "enum": ["traditional"],
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "role": {
+                  "enum": ["textAuthor", "calligrapher"],
+                  "type": "string"
+                }
+              },
+              "required": ["name", "role"],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "excerpt": {
+            "maxLength": 320,
+            "minLength": 1,
+            "type": "string"
+          },
+          "excerptSource": {
+            "enum": ["summary", "description", "transcription"],
+            "type": "string"
           },
           "id": {
             "maxLength": 128,
@@ -16028,6 +16263,11 @@
             },
             "required": ["id", "kind", "src", "alt", "width", "height"],
             "type": "object"
+          },
+          "scriptStyle": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
           },
           "summary": {
             "maxLength": 2000,
@@ -17483,8 +17723,38 @@
               }
             ]
           },
+          "contributors": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attribution": {
+                  "enum": ["traditional"],
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "role": {
+                  "enum": ["textAuthor", "calligrapher"],
+                  "type": "string"
+                }
+              },
+              "required": ["name", "role"],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
           "excerpt": {
             "maxLength": 320,
+            "type": "string"
+          },
+          "excerptSource": {
+            "enum": ["summary", "description", "transcription"],
             "type": "string"
           },
           "firstPublishedAt": {
@@ -17825,8 +18095,18 @@
             "maximum": 9007199254740991,
             "type": "integer"
           },
+          "periodLabel": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
           "province": {
             "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "scriptStyle": {
+            "maxLength": 2000,
             "minLength": 1,
             "type": "string"
           },
@@ -17909,8 +18189,38 @@
                     }
                   ]
                 },
+                "contributors": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attribution": {
+                        "enum": ["traditional"],
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "enum": ["textAuthor", "calligrapher"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "role"],
+                    "type": "object"
+                  },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
                 "excerpt": {
                   "maxLength": 320,
+                  "type": "string"
+                },
+                "excerptSource": {
+                  "enum": ["summary", "description", "transcription"],
                   "type": "string"
                 },
                 "firstPublishedAt": {
@@ -18271,8 +18581,18 @@
                   "maximum": 9007199254740991,
                   "type": "integer"
                 },
+                "periodLabel": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "province": {
                   "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "scriptStyle": {
+                  "maxLength": 2000,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -20906,8 +21226,38 @@
                     }
                   ]
                 },
+                "contributors": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attribution": {
+                        "enum": ["traditional"],
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "enum": ["textAuthor", "calligrapher"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "role"],
+                    "type": "object"
+                  },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
                 "excerpt": {
                   "maxLength": 320,
+                  "type": "string"
+                },
+                "excerptSource": {
+                  "enum": ["summary", "description", "transcription"],
                   "type": "string"
                 },
                 "firstPublishedAt": {
@@ -21268,8 +21618,18 @@
                   "maximum": 9007199254740991,
                   "type": "integer"
                 },
+                "periodLabel": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "province": {
                   "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "scriptStyle": {
+                  "maxLength": 2000,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -21457,8 +21817,38 @@
                     }
                   ]
                 },
+                "contributors": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attribution": {
+                        "enum": ["traditional"],
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "enum": ["textAuthor", "calligrapher"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["name", "role"],
+                    "type": "object"
+                  },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
                 "excerpt": {
                   "maxLength": 320,
+                  "type": "string"
+                },
+                "excerptSource": {
+                  "enum": ["summary", "description", "transcription"],
                   "type": "string"
                 },
                 "firstPublishedAt": {
@@ -21819,8 +22209,18 @@
                   "maximum": 9007199254740991,
                   "type": "integer"
                 },
+                "periodLabel": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "province": {
                   "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "scriptStyle": {
+                  "maxLength": 2000,
                   "minLength": 1,
                   "type": "string"
                 },
