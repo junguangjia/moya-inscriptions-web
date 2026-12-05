@@ -35,11 +35,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import com.artvenn.app.catalog.CATALOG_GRID_TAG
+import com.artvenn.app.discussion.COLOPHON_HEAD_KEY
 import com.artvenn.app.discussion.COLOPHON_TAG
 import com.artvenn.app.discussion.FakeDiscussionSources
 import com.artvenn.app.discussion.LocalDiscussionSources
+import com.artvenn.app.media.POST_GALLERY_TAG
+import com.artvenn.app.media.postStripImageKey
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.shell.ShellReducer
 import com.artvenn.app.shell.ShellScreen
@@ -135,26 +139,41 @@ class DiscoverPanelTest {
 
     @Test
     @Config(qualifiers = "w360dp-h800dp")
-    fun returningAfterThePagerRecyclesTheColophonKeepsTheDiscussionVisit() {
+    fun theLastImageAndTheColophonHeadingAreAdjacentInOneStrip() {
         val sources = FakeDiscussionSources()
-        val work = workItem("work-" + "3".repeat(32), "合成题跋作品", images = 4)
+        val id = "work-" + "3".repeat(32)
+        val work = workItem(id, "合成题跋作品", images = 4)
         themed {
             CompositionLocalProvider(LocalDiscussionSources provides lazyOf(sources)) {
                 DiscoverPost(work, onOpenContent = {}, onOpenProfile = {}, onOpenViewer = { _, _ -> })
             }
         }
-        fun openColophon() {
-            rule.onNodeWithContentDescription("评论").performClick()
+        val gallery = rule.onNodeWithTag(POST_GALLERY_TAG)
+        val index = gallery.fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+        assertEquals(3, index(postStripImageKey("media-$id-3")))
+        assertEquals(4, index(COLOPHON_HEAD_KEY))
+        fun checkColophon() {
             rule.waitUntil(5_000) {
                 rule.onAllNodesWithContentDescription("登录后题跋").fetchSemanticsNodes().isNotEmpty() &&
                     rule.onAllNodesWithContentDescription("3 则题跋").fetchSemanticsNodes().isNotEmpty()
             }
         }
-        openColophon()
+
+        // The comment action opens the continuous strip at the colophon heading.
+        rule.onNodeWithContentDescription("评论").performClick()
+        checkColophon()
+        rule.onNodeWithContentDescription("查看题跋")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
         rule.onNodeWithContentDescription("第 1 张图像：合成题跋作品").performClick()
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(COLOPHON_TAG)).fetchSemanticsNodes().isEmpty() }
 
-        openColophon()
+        // A swipe across the last image's left edge reaches the same colophon region.
+        rule.onNodeWithContentDescription("第 4 张图像：合成题跋作品").performClick()
+        rule.waitForIdle()
+        gallery.performTouchInput {
+            swipeRight(startX = width * 0.1f, endX = width * 0.85f, durationMillis = 140)
+        }
+        checkColophon()
         rule.runOnIdle { assertEquals(listOf(1L to null), sources.reads) }
     }
 

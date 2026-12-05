@@ -6,17 +6,26 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +65,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.artvenn.app.R
+import com.artvenn.app.discussion.COLOPHON_TAG
+import com.artvenn.app.discussion.CalligraphyColophonPresentation
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennLiveBadge
 import com.artvenn.model.PublishedLivePhoto
@@ -69,6 +80,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // The right-to-left image stage of apps/web/features/authors/feed-post-stage.tsx with its dots
 // (feed-post-dots.tsx), shared by the 书法模式 post (M12) and the Calligraphy Detail (M24), with
@@ -94,16 +106,155 @@ internal val LocalTapClock = staticCompositionLocalOf<() -> Long> { SystemClock:
 /** The test tag of a post's paged gallery (several images), for the Viewer benchmark journey. */
 internal const val POST_GALLERY_TAG = "post-gallery"
 
+internal fun postStripImageKey(id: String): String = "post-strip:image:$id"
+
+/** A discovered post starts on its first image when its card is composed. */
+internal class PostStripState(val imageCount: Int) {
+    val list = LazyListState()
+
+    fun progress(): Double {
+        val first = list.firstVisibleItemIndex
+        val width = list.layoutInfo.viewportSize.width
+        if (first >= imageCount) return imageCount.toDouble()
+        return first + if (width > 0) list.firstVisibleItemScrollOffset.toDouble() / width else 0.0
+    }
+
+    fun inColophons(): Boolean = progress() >= imageCount - 0.5
+
+    fun approachesColophons(): Boolean = list.layoutInfo.run {
+        visibleItemsInfo.any { it.index >= imageCount && it.offset < viewportEndOffset }
+    }
+
+    suspend fun moveTo(index: Int, instant: Boolean) {
+        if (instant) list.scrollToItem(index) else list.animateScrollToItem(index)
+    }
+}
+
 /**
- * The stage: one box, 1:1 to 4:5 from the first image, on background-page. Two or more images page
- * right to left (the first at the right edge), one per fling, and swipes never reach a pager
- * beneath; the dots follow below, the first image's dot at the right. [pager] is null for a single
+ * The 书法模式 feed has one RTL strip. A colophon is an actual continuation inserted immediately
+ * after the last full-width image. This makes a single drag reveal both at their boundary and lets
+ * the reader move directly back to the photos from the colophon heading.
+ */
+@Composable
+internal fun ContinuousPostImageStage(
+    images: List<PostImage>,
+    strip: PostStripState,
+    framingOf: (PostImage, Double) -> ImageFraming,
+    labelOf: (Int) -> String,
+    onOpenViewer: (Int, String) -> Unit,
+    live: Boolean,
+    doubleTap: PostDoubleTap?,
+    viewerOpen: Boolean,
+    colophon: CalligraphyColophonPresentation?,
+    overlay: @Composable BoxScope.() -> Unit,
+) {
+    val hasColophons = colophon != null
+    val count = images.size
+    var settled by remember(strip) { mutableIntStateOf(0) }
+    var burst by remember(strip) { mutableIntStateOf(0) }
+    val tap = rememberStageTap(doubleTap, viewerOpen, onOpenViewer) { burst += 1 }
+    val first = images.first().responsive
+    val ratio = FeedSlides.stageAspect(first.width.toDouble(), first.height.toDouble())
+    val commentsShown by remember(strip, hasColophons) {
+        derivedStateOf { hasColophons && strip.inColophons() }
+    }
+    val indicated by remember(strip, count, hasColophons) {
+        derivedStateOf { strip.progress().roundToInt().coerceIn(0, if (hasColophons) count else count - 1) }
+    }
+    LaunchedEffect(strip, hasColophons) {
+        snapshotFlow { if (strip.list.isScrollInProgress) null else indicated }.collect { index ->
+            if (index != null) settled = index
+        }
+    }
+    val touch = rememberStripTouch(strip, tap) {
+        (strip.progress() * strip.list.layoutInfo.viewportSize.width).toFloat()
+    }
+    val snapProvider = remember(strip) {
+        val standard = SnapLayoutInfoProvider(strip.list, SnapPosition.Start)
+        object : SnapLayoutInfoProvider {
+            override fun calculateApproachOffset(velocity: Float, decayOffset: Float): Float {
+                // Images are single-step stops. Inside long unfolded colophons, retain the
+                // native decay so text between a row's lead and its signature stays readable.
+                if (strip.list.firstVisibleItemIndex < count) return 0f
+                val approach = standard.calculateApproachOffset(velocity, decayOffset)
+                if (approach >= 0f) return approach
+                val info = strip.list.layoutInfo
+                val head = info.visibleItemsInfo.firstOrNull { it.index == count } ?: return approach
+                // On the way back through the heading, keep the last photo as a stop.
+                return approach.coerceAtLeast(head.offset - info.viewportSize.width * 0.5f)
+            }
+
+            override fun calculateSnapOffset(velocity: Float): Float {
+                val info = strip.list.layoutInfo
+                val readingInsideRow = info.visibleItemsInfo.any {
+                    it.index >= count && it.offset < 0 && it.offset + it.size > info.viewportEndOffset
+                }
+                return if (readingInsideRow) 0f else standard.calculateSnapOffset(velocity)
+            }
+        }
+    }
+    val fling = rememberSnapFlingBehavior(snapProvider)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().aspectRatio((1.0 / ratio).toFloat())
+            .background(ArtVennDesign.colors.getValue("background-page")).clipToBounds(),
+    ) {
+        val width = maxWidth
+        val height = maxHeight
+        val demand = SlotDemand.postStage(constraints.maxWidth.toDouble())
+        val mediaLabel = stringResource(R.string.post_media_label)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            LazyRow(
+                state = strip.list,
+                flingBehavior = fling,
+                modifier = Modifier.fillMaxSize().stripTouch(touch).nestedScroll(KeepSwipesLocal).semantics {
+                    contentDescription = mediaLabel
+                    isTraversalGroup = true
+                    testTag = POST_GALLERY_TAG
+                },
+            ) {
+                itemsIndexed(images, key = { _, image -> postStripImageKey(image.id) }, contentType = { _, _ -> "image" }) { page, image ->
+                    Box(Modifier.width(width).fillMaxHeight()) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            StageSlide(
+                                image, page, count, framingOf(image, ratio), demand, labelOf(page), live, tap,
+                                photo = null, liveActive = false, interactable = indicated == page,
+                            )
+                        }
+                    }
+                }
+                colophon?.rows?.invoke(this, width, height)
+            }
+            if (commentsShown && colophon != null) {
+                Box(Modifier.matchParentSize().semantics { testTag = COLOPHON_TAG }) { colophon.writer() }
+            }
+        }
+        if (!commentsShown) overlay()
+        if (burst > 0) key(burst) { HeartBurst(onEnd = { burst = 0 }) }
+    }
+    val scope = rememberCoroutineScope()
+    val reducedMotion = ArtVennDesign.reducedMotion
+    MediaDotRow(
+        count = count,
+        progress = strip::progress,
+        settled = if (commentsShown) count else settled.coerceAtMost(count - 1),
+        rightToLeft = true,
+        labelOf = labelOf,
+        onSelect = { index -> scope.launch { strip.moveTo(index, reducedMotion) } },
+        webMinHeight = DotsWebHeight,
+        hasColophon = hasColophons,
+    )
+}
+
+/**
+ * The photo-only stage: one box, 1:1 to 4:5 from the first image, on background-page. Two or more
+ * images page right to left (the first at the right edge), one per fling, and swipes never reach a
+ * pager beneath; the dots follow below, the first image's dot at the right. [pager] is null for a single
  * image (no paging, no dots). [framingOf] frames an image in the stage of the given height/width
  * ratio; [labelOf] is the image's label (the post title, or the Detail image's alt) for
  * `查看图像：label`, `图像无法加载：label` and the dots. A tap on an image opens the Viewer on it
  * through [onOpenViewer] (index, media id), unless it failed: at once without [doubleTap], else
  * through the tap gate. [viewerOpen] is a Viewer open over this stage. [live] badges the first
- * image; [overlay] draws over the media. [colophon] adds the final page on the left of the images.
+ * image; [overlay] draws over the media.
  */
 @Composable
 internal fun PostImageStage(
@@ -118,7 +269,6 @@ internal fun PostImageStage(
     viewerOpen: Boolean = false,
     livePhotos: (Int) -> PublishedLivePhoto? = { null },
     liveActive: Boolean = false,
-    colophon: (@Composable () -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     var burst by remember { mutableIntStateOf(0) }
@@ -141,7 +291,7 @@ internal fun PostImageStage(
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 HorizontalPager(
                     state = pager,
-                    key = { images.getOrNull(it)?.id ?: "post-colophon" },
+                    key = { images[it].id },
                     modifier = Modifier
                         .fillMaxSize()
                         .stripTouch(strip)
@@ -153,9 +303,8 @@ internal fun PostImageStage(
                         },
                 ) { page ->
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        val image = images.getOrNull(page)
-                        if (image == null) colophon?.invoke()
-                        else StageSlide(
+                        val image = images[page]
+                        StageSlide(
                             image, page, images.size, framingOf(image, ratio), demand, labelOf(page), live, tap,
                             livePhotos(page), liveActive && page == pager.currentPage && page == pager.settledPage,
                         )
@@ -163,7 +312,7 @@ internal fun PostImageStage(
                 }
             }
         }
-        if (pager == null || pager.currentPage < images.size) overlay()
+        overlay()
         // Each double tap restarts the heart; it removes itself when its animation ends.
         if (burst > 0) key(burst) { HeartBurst(onEnd = { burst = 0 }) }
     }
@@ -182,7 +331,6 @@ internal fun PostImageStage(
                 }
             },
             webMinHeight = DotsWebHeight,
-            hasColophon = colophon != null,
         )
     }
 }
@@ -212,10 +360,16 @@ private interface StageTap {
  * observed, never consumed.
  */
 @Composable
-private fun rememberStripTouch(pager: PagerState, tap: StageTap): StripTouch {
+private fun rememberStripTouch(pager: PagerState, tap: StageTap): StripTouch = rememberStripTouch(pager, tap) {
+    (pager.currentPage + pager.currentPageOffsetFraction) * (pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing)
+}
+
+@Composable
+private fun rememberStripTouch(owner: Any, tap: StageTap, offsetPx: () -> Float): StripTouch {
     val tolerancePx = with(LocalDensity.current) { PostTapGate.TAP_TOLERANCE_PX.toFloat().dp.toPx() }
     val currentTap by rememberUpdatedState(tap)
-    val touch = remember(pager, tolerancePx) { StripTouch(pager, tolerancePx) { currentTap.stripMoved() } }
+    val currentOffset by rememberUpdatedState(offsetPx)
+    val touch = remember(owner, tolerancePx) { StripTouch(tolerancePx, { currentOffset() }) { currentTap.stripMoved() } }
     LaunchedEffect(touch) {
         snapshotFlow { touch.offsetPx() }.collect(touch::check)
     }
@@ -240,16 +394,13 @@ private fun Modifier.stripTouch(touch: StripTouch): Modifier = pointerInput(touc
 
 /** One touch on the strip: whether it is down, the strip offset at its start, and whether it moved it. */
 private class StripTouch(
-    private val pager: PagerState,
     private val tolerancePx: Float,
+    val offsetPx: () -> Float,
     private val onMoved: () -> Unit,
 ) {
     var active = false
     var moved = false
     var startOffset = 0f
-
-    fun offsetPx(): Float =
-        (pager.currentPage + pager.currentPageOffsetFraction) * (pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing)
 
     fun check(offset: Float) {
         if (active && !moved && abs(offset - startOffset) >= tolerancePx) {
@@ -341,6 +492,7 @@ private fun StageSlide(
     tap: StageTap,
     photo: PublishedLivePhoto?,
     liveActive: Boolean,
+    interactable: Boolean = true,
 ) {
     var slot by remember(image.id) { mutableStateOf(ImageSlotState.PLACEHOLDER) }
     val failed = slot == ImageSlotState.FAILED
@@ -349,7 +501,7 @@ private fun StageSlide(
     Box(Modifier.fillMaxSize()) {
         // The image button (`查看图像：label`); a failed image keeps its fallback and no button. A
         // touch tap is timed by the gate; TalkBack and keyboard activation are assistive.
-        val button = if (failed) {
+        val button = if (!interactable || failed) {
             Modifier
         } else {
             Modifier

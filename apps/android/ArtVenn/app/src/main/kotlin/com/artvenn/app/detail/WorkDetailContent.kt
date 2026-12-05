@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -131,38 +133,44 @@ internal fun CalligraphyWorkDetail(
     // The navigation's index in the list: after the media (when present) and the actions slot.
     val navigationItem = if (hasMedia) 2 else 1
     val navigation = rememberCalligraphyReadingNavigation(list, strip, navigationItem, folio, openColophon) { approached = true }
+    val sectionGap = ArtVennDesign.spacing.getValue(4)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             state = list,
             contentPadding = PaddingValues(bottom = ContentBottom),
-            verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(4)),
             modifier = Modifier.widthIn(max = ReadingWidth).fillMaxSize().testTag(CALLIGRAPHY_WORK_DETAIL_TAG),
         ) {
             if (hasMedia) {
                 item(key = "media", contentType = "media") {
                     val images = remember(detail.media) { detail.media.map { PostImage(it.id, it.responsive, it.placeholderColor, feed = null) } }
-                    PostImageStage(
-                        images = images,
-                        pager = pager,
-                        // imageFit="contain": a Detail image is always shown whole.
-                        framingOf = { _, _ -> ImageFraming.Contain },
-                        labelOf = { label },
-                        onOpenViewer = { _, mediaId -> onOpenViewer(mediaId) },
-                        live = detail.media.first().live,
-                        livePhotos = { detail.media[it].livePhoto },
-                        liveActive = liveActive,
-                        // The stage's double tap likes while the work has its actions (B23).
-                        doubleTap = rememberDetailDoubleTap(
-                            remember(detail.id) { ContentTarget(ContentTargetType.WORK, detail.id) },
-                            likeable = detail.available,
-                        ),
-                        viewerOpen = viewerMediaId != null,
-                    )
+                    Column {
+                        PostImageStage(
+                            images = images,
+                            pager = pager,
+                            // imageFit="contain": a Detail image is always shown whole.
+                            framingOf = { _, _ -> ImageFraming.Contain },
+                            labelOf = { label },
+                            onOpenViewer = { _, mediaId -> onOpenViewer(mediaId) },
+                            live = detail.media.first().live,
+                            livePhotos = { detail.media[it].livePhoto },
+                            liveActive = liveActive,
+                            // The stage's double tap likes while the work has its actions (B23).
+                            doubleTap = rememberDetailDoubleTap(
+                                remember(detail.id) { ContentTarget(ContentTargetType.WORK, detail.id) },
+                                likeable = detail.available,
+                            ),
+                            viewerOpen = viewerMediaId != null,
+                        )
+                        Spacer(Modifier.height(sectionGap))
+                    }
                 }
             }
             item(key = "actions", contentType = "actions") {
-                WorkActions(detail, label, FeedLayout.SINGLE, onOpenProfile,
-                    Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(5)), onComment = navigation.onComments)
+                Column {
+                    WorkActions(detail, label, FeedLayout.SINGLE, onOpenProfile,
+                        Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(5)), onComment = navigation.onComments)
+                    Spacer(Modifier.height(sectionGap))
+                }
             }
             stickyHeader(key = "navigation", contentType = "navigation") {
                 ReadingNavigation(navigation.onInformation, navigation.onComments, navigation.commentsSelected)

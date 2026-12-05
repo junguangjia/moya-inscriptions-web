@@ -51,7 +51,8 @@ val MediaDotTarget: Dp = 48.dp
  * from 4) and darkens from border-strong to text-primary with its nearness to [progress]. [settled]
  * is the current image (`aria-current`). [rightToLeft] puts the first image's dot at the right (the
  * RTL strip, `row-reverse`). [labelOf] is the image's alt or title for `第 n 张图像：label`.
- * [webMinHeight] is the Web row's height; the row grows to the 48 dp target.
+ * [webMinHeight] is the Web row's height; the row grows to the 48 dp target. With one image and
+ * colophons, the Web shows just the seal.
  */
 @Composable
 internal fun MediaDotRow(
@@ -71,7 +72,7 @@ internal fun MediaDotRow(
     val currentProgress by rememberUpdatedState(progress)
     // Only the indicated dot changes the window; the dots' size and color follow in the draw phase.
     val indicated by remember(count) { derivedStateOf { PostDots.indicated(currentProgress(), count) } }
-    val window = MediaDotWindow.window(count, indicated)
+    val window = if (count == 1 && hasColophon) emptyList() else MediaDotWindow.window(count, indicated)
     val slotCount = window.size + if (hasColophon) 1 else 0
     val select by rememberUpdatedState(onSelect)
     val groupLabel = stringResource(if (hasColophon) R.string.post_dots_with_colophon else R.string.post_dots_label)
@@ -118,7 +119,8 @@ internal fun MediaDotRow(
             .semantics {
                 contentDescription = groupLabel
                 isTraversalGroup = true
-                collectionInfo = CollectionInfo(rowCount = 1, columnCount = count + if (hasColophon) 1 else 0)
+                val imageDotCount = if (count == 1 && hasColophon) 0 else count
+                collectionInfo = CollectionInfo(rowCount = 1, columnCount = imageDotCount + if (hasColophon) 1 else 0)
             }
             .pointerInput(window, hasColophon, rightToLeft) {
                 detectTapGestures { offset ->

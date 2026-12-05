@@ -249,9 +249,9 @@ internal fun VerticalReadingStrip(
                     total + if (mayHaveLink) maxOf(columnWidth, LinkTarget) + ref.gapAfter else columnWidth + ref.gapAfter
                 }
             }
-            // Only the leading gutter is ahead of the prose. Reserve a full first viewport
-            // so the next heading cannot peek into the trailing gutter on initial display.
-            val filler = if (colophon != null) (viewportWidth - padding - proseWidth).coerceAtLeast(0.dp) else 0.dp
+            // Web's information block has its own trailing gutter and occupies at least
+            // a viewport before the first colophon. Keep both in the single strip.
+            val filler = if (colophon != null) (viewportWidth - padding - proseWidth).coerceAtLeast(padding) else 0.dp
             val anchor = columns.size + if (filler > 0.dp) 1 else 0
             SideEffect { onColophonAnchor(anchor.takeIf { colophon != null } ?: -1) }
             if (colophon != null) {

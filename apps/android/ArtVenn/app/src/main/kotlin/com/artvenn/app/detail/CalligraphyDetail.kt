@@ -2,13 +2,15 @@ package com.artvenn.app.detail
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -28,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -59,6 +62,7 @@ import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.CatalogDetailPresentation
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.PostImage
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // The Calligraphy Detail (default phone composition, M23, M24): apps/web/features/detail/
@@ -100,20 +104,26 @@ internal fun CalligraphyDetail(
     // The navigation's index in the list: after the media and, when present, the actions slot.
     val navigationItem = if (actions || folio != null) 2 else 1
     val navigation = rememberCalligraphyReadingNavigation(list, strip, navigationItem, folio, openColophon) { approached = true }
+    val sectionGap = ArtVennDesign.spacing.getValue(4)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             state = list,
             contentPadding = PaddingValues(bottom = ContentBottom),
-            verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(4)),
             modifier = Modifier.widthIn(max = ReadingWidth).fillMaxSize().testTag(CALLIGRAPHY_DETAIL_TAG),
         ) {
             item(key = "media", contentType = "media") {
-                CalligraphyMedia(detail, pager, viewerMediaId != null, onOpenViewer)
+                Column {
+                    CalligraphyMedia(detail, pager, viewerMediaId != null, onOpenViewer)
+                    Spacer(Modifier.height(sectionGap))
+                }
             }
             if (actions || folio != null) {
                 item(key = "actions", contentType = "actions") {
-                    DetailContentActions(target, detail.title, FeedLayout.SINGLE,
-                        Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(5)), onComment = navigation.onComments)
+                    Column {
+                        DetailContentActions(target, detail.title, FeedLayout.SINGLE,
+                            Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(5)), onComment = navigation.onComments)
+                        Spacer(Modifier.height(sectionGap))
+                    }
                 }
             }
             stickyHeader(key = "navigation", contentType = "navigation") {
@@ -186,20 +196,27 @@ internal fun rememberCalligraphyReadingNavigation(
     var jumped by rememberSaveable { mutableStateOf(false) }
     var observed by rememberSaveable { mutableStateOf(false) }
     val selected by remember(strip) { derivedStateOf { anchor >= 0 && strip.firstVisibleItemIndex >= anchor } }
-    suspend fun navigate(index: Int, animate: Boolean = !reduced) {
-        if (animate) list.animateScrollToItem(navigationItem) else list.scrollToItem(navigationItem)
-        if (animate) strip.animateScrollToItem(index) else strip.scrollToItem(index)
+    suspend fun revealReading() {
+        list.scrollToItem(navigationItem)
+    }
+    suspend fun revealCommentAnchor(): Int {
+        // The icon can be used before the LazyColumn has composed the reading strip.
+        revealReading()
+        return snapshotFlow { anchor }.first { it >= 0 }
+    }
+    suspend fun scrollReading(index: Int) {
+        if (reduced) strip.scrollToItem(index) else strip.animateScrollToItem(index)
     }
     val onLocated = folio?.onLocated
-    LaunchedEffect(initiallyOpen, anchor, folio?.highlightOffset, onLocated != null) {
-        if (!initiallyOpen || anchor < 0) return@LaunchedEffect
-        val offset = folio?.highlightOffset
+    LaunchedEffect(initiallyOpen, folio != null, folio?.highlightOffset, onLocated != null) {
+        if (!initiallyOpen || folio == null) return@LaunchedEffect
+        val offset = folio.highlightOffset
         if (offset != null && !jumped) {
-            navigate(anchor + offset, animate = false)
+            strip.scrollToItem(revealCommentAnchor() + offset)
             jumped = true
             opened = true
         } else if (!opened) {
-            navigate(anchor, animate = false)
+            strip.scrollToItem(revealCommentAnchor())
             opened = true
         }
         if (jumped && !observed && onLocated != null) {
@@ -208,10 +225,15 @@ internal fun rememberCalligraphyReadingNavigation(
         }
     }
     return CalligraphyReadingNavigation(
-        onInformation = { scope.launch { navigate(0) } },
+        onInformation = {
+            scope.launch {
+                revealReading()
+                scrollReading(0)
+            }
+        },
         onComments = if (folio != null) ({
             onApproach()
-            scope.launch { if (anchor >= 0) navigate(anchor) }
+            scope.launch { scrollReading(revealCommentAnchor()) }
         }) else null,
         commentsSelected = selected,
         onAnchor = { anchor = it },
@@ -240,8 +262,8 @@ internal fun ReadingNavigation(
                 isTraversalGroup = true
             },
     ) {
-        if (onComments == null) Box(Modifier.weight(1f)) else NavigationButton(
-            stringResource(R.string.colophon_title), commentsSelected, onComments, Modifier.weight(1f),
+        NavigationButton(
+            stringResource(R.string.discussion_title), commentsSelected, onComments, Modifier.weight(1f),
         )
         NavigationButton(stringResource(R.string.detail_reading_information), pressed = !commentsSelected,
             onClick = onInformation, modifier = Modifier.weight(1f))
@@ -249,13 +271,13 @@ internal fun ReadingNavigation(
 }
 
 @Composable
-private fun NavigationButton(text: String, pressed: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun NavigationButton(text: String, pressed: Boolean, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     val colors = ArtVennDesign.colors
     val seal = colors.getValue("seal-red")
     Box(
         modifier
             .heightIn(min = NavigationMinHeight)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = onClick != null, role = Role.Button, onClick = { onClick?.invoke() })
             .semantics { toggleableState = if (pressed) ToggleableState.On else ToggleableState.Off }
             .drawBehind {
                 if (pressed) {
@@ -269,7 +291,8 @@ private fun NavigationButton(text: String, pressed: Boolean, onClick: () -> Unit
     ) {
         Text(
             text = text,
-            color = colors.getValue(if (pressed) "text-primary" else "text-secondary"),
+            color = colors.getValue(if (pressed) "text-primary" else "text-secondary")
+                .let { if (onClick == null) it.copy(alpha = 0.45f) else it },
             style = ArtVennDesign.type("body").copy(fontWeight = FontWeight(650)),
         )
     }

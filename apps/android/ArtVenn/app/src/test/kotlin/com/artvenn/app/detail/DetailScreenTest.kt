@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -215,17 +216,17 @@ class DetailScreenTest {
     }
 
     @Test
-    fun theCalligraphyNavigationHasDetailsAndNoCommentsButton() {
+    fun theCalligraphyNavigationShowsADisabledCommentsTabWhenNoDiscussionIsAvailable() {
         screen(loaded(completeDetail()))
         rule.onNodeWithContentDescription("详情与评论").assertExists()
         rule.onNodeWithText("详情")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
             .performClick()
-        rule.onAllNodesWithText("评论").assertCountEquals(0)
+        rule.onNodeWithText("评论").assertIsNotEnabled()
     }
 
     @Test
-    fun theCalligraphyTabRevealsAVerticalColophonWithItsSignatureOnTheLeft() {
+    fun theCalligraphyCommentIconRevealsTheReadingStripAndLandsOnTheColophon() {
         val detail = sparseDetail()
         val target = DiscussionTarget(DiscussionTargetType.CATALOG, detail.id)
         val body = "石壁题跋"
@@ -255,15 +256,27 @@ class DetailScreenTest {
             }
         }
 
-        rule.onNodeWithTag(CALLIGRAPHY_DETAIL_TAG).performScrollToKey("strip")
         rule.onNodeWithContentDescription(body).assertDoesNotExist()
-        rule.onNodeWithText("题跋").performClick()
+        rule.onNodeWithContentDescription("评论").performScrollTo().performClick()
         rule.waitWithMainLooper(WAIT_MS) { sources.value.reads.isNotEmpty() }
+        rule.onNodeWithText("评论")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
         val bodyBounds = rule.onNodeWithContentDescription(body).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val signatureBounds = rule.onNodeWithContentDescription(signature)
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(bodyBounds.height > bodyBounds.width)
         assertTrue(signatureBounds.right <= bodyBounds.left)
+        val navigation = rule.onNodeWithContentDescription("详情与评论").fetchSemanticsNode().boundsInRoot
+        val reading = rule.onNodeWithTag(READING_STRIP_TAG).fetchSemanticsNode().boundsInRoot
+        assertEquals(navigation.bottom, reading.top, 1f)
+
+        rule.onNodeWithText("详情").performClick()
+        inStrip("稀疏详情").assertIsDisplayed()
+        rule.onNodeWithText("详情")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+        rule.onNodeWithText("评论").performClick()
+        rule.onNodeWithContentDescription(body).assertIsDisplayed()
     }
 
     @Test

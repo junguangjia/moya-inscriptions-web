@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -183,9 +184,9 @@ class WorkDetailScreenTest {
         scrollStripTo("authorship-2:0")
         for (label in listOf("参考作品", "原作者", "来源")) inStrip(label, exact = true).assertExists()
         for (value in listOf("兰亭序", "王羲之", "碑帖拓本")) inStrip(value).assertExists()
-        // No 评论, no 收录于, no 作品管理 (N06).
+        // The disabled 评论 tab preserves the Detail navigation layout.
         rule.onNodeWithText("详情").assertExists()
-        rule.onAllNodesWithText("评论").assertCountEquals(0)
+        rule.onNodeWithText("评论").assertIsNotEnabled()
         rule.onAllNodesWithText("收录于", substring = true).assertCountEquals(0)
         rule.onAllNodesWithText("作品管理").assertCountEquals(0)
     }

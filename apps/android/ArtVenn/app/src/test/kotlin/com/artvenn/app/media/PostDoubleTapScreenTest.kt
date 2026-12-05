@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
@@ -48,6 +50,8 @@ import com.artvenn.app.data.stateJson
 import com.artvenn.app.data.statePath
 import com.artvenn.app.discover.DiscoverPost
 import com.artvenn.app.discover.catalogItem
+import com.artvenn.app.discussion.COLOPHON_HEAD_KEY
+import com.artvenn.app.discussion.CalligraphyColophonPresentation
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.model.ContentTarget
@@ -122,23 +126,37 @@ class PostDoubleTapScreenTest {
     private val image get() = rule.onNodeWithContentDescription("查看图像：$LABEL")
 
     @Test
-    fun theSealOpensTheColophonAfterTheSingleImage() {
+    fun theSealOpensTheColophonAfterTheSingleImageInTheContinuousStrip() {
         rule.setContent {
             Provided(false) {
-                PostImageStage(
+                ContinuousPostImageStage(
                     images = images,
-                    pager = rememberPagerState { 2 },
+                    strip = remember { PostStripState(images.size) },
                     framingOf = { _, _ -> ImageFraming.Contain },
                     labelOf = { LABEL },
                     onOpenViewer = { _, _ -> viewers++ },
-                    colophon = { Text("合成题跋") },
+                    live = false,
+                    doubleTap = null,
+                    viewerOpen = false,
+                    colophon = CalligraphyColophonPresentation(
+                        rows = { width, _ -> item(COLOPHON_HEAD_KEY) { Text("合成题跋", Modifier.width(width)) } },
+                        writer = {},
+                        highlightOffset = null,
+                    ),
+                    overlay = {},
                 )
             }
         }
+        image.assertIsDisplayed()
+        rule.onNodeWithContentDescription("第 1 张图像：$LABEL").assertDoesNotExist()
         rule.onNodeWithContentDescription("查看题跋").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         rule.onNodeWithText("合成题跋").assertIsDisplayed()
         assertEquals(0, viewers)
+
+        gallery.performScrollToKey(postStripImageKey(images.single().id))
+        image.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, viewers)
     }
 
     private fun tap() {

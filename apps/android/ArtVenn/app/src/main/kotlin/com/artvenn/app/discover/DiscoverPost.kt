@@ -12,11 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,12 +52,15 @@ import com.artvenn.app.actions.rememberPostDoubleTap
 import com.artvenn.app.authors.PostAuthorHeader
 import com.artvenn.app.data.LocalPostReads
 import com.artvenn.app.data.PostBodyRead
-import com.artvenn.app.discussion.rememberFeedColophon
+import com.artvenn.app.discussion.CalligraphyColophonPresentation
 import com.artvenn.app.discussion.LocalDiscussionSources
+import com.artvenn.app.discussion.rememberFeedColophonPresentation
+import com.artvenn.app.media.ContinuousPostImageStage
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.MediaFallback
 import com.artvenn.app.media.PostImageStage
+import com.artvenn.app.media.PostStripState
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennMotion
@@ -134,24 +137,25 @@ internal fun DiscoverPost(
     }
     val images = remember(card) { FeedPostMedia.images(card) }
     val hasColophon = discussion != null && images.isNotEmpty()
-    val pageCount = images.size + if (hasColophon) 1 else 0
-    val pager = if (pageCount > 1) remember(card.target, pageCount) { PagerState(0, 0f) { pageCount } } else null
+    val strip = if (images.size > 1 || hasColophon) {
+        remember(card.target, images.size) { PostStripState(images.size) }
+    } else null
     val scope = rememberCoroutineScope()
     val reducedMotion = ArtVennDesign.reducedMotion
     val commentAction: (() -> Unit)? = when {
-        hasColophon && pager != null -> ({
-            scope.launch {
-                if (reducedMotion) pager.scrollToPage(images.size) else pager.animateScrollToPage(images.size)
-            }
-            Unit
+        hasColophon && strip != null -> ({
+            scope.launch { strip.moveTo(images.size, reducedMotion) }
         })
         discussion != null -> onOpenComments
         else -> null
     }
-    val colophon = if (hasColophon && discussion != null && pager != null) {
-        rememberFeedColophon(
+    val colophon = if (hasColophon && strip != null) {
+        val approached by remember(strip) { derivedStateOf { strip.approachesColophons() } }
+        val reading by remember(strip) { derivedStateOf { strip.inColophons() } }
+        rememberFeedColophonPresentation(
             target = discussion,
-            active = active && pager.currentPage == images.size,
+            approached = active && approached,
+            active = active && reading,
             onSignIn = onSignInForColophon,
             onReport = onReportColophon,
             onOpenProfile = onOpenProfile,
@@ -162,7 +166,7 @@ internal fun DiscoverPost(
         if (work && authorId != null) PostAuthorHeader(authorId, onOpenProfile = { onOpenProfile(authorId) })
         when (FeedPostParts.stage(card)) {
             PostStage.IMAGES -> PostImages(
-                card, label, images, pager, viewerMediaId, onOpenViewer,
+                card, label, images, strip, viewerMediaId, onOpenViewer,
                 colophon = colophon,
             )
             PostStage.MISSING -> Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
@@ -423,29 +427,42 @@ private fun PostImages(
     card: ContentCard,
     label: String,
     images: List<PostImage>,
-    pager: PagerState?,
+    strip: PostStripState?,
     viewerMediaId: String?,
     onOpenViewer: (Int, String) -> Unit,
-    colophon: (@Composable () -> Unit)?,
+    colophon: CalligraphyColophonPresentation?,
 ) {
-    if (pager != null) {
-        LaunchedEffect(viewerMediaId, images) {
+    val tap = rememberPostDoubleTap(card.target)
+    if (strip != null) {
+        LaunchedEffect(viewerMediaId, images, strip) {
             val index = images.indexOfFirst { it.id == viewerMediaId }
-            if (index >= 0 && pager.currentPage != index) pager.scrollToPage(index)
+            if (index >= 0 && strip.progress() != index.toDouble()) strip.moveTo(index, instant = true)
         }
+        ContinuousPostImageStage(
+            images = images,
+            strip = strip,
+            framingOf = ::postFraming,
+            labelOf = { label },
+            onOpenViewer = onOpenViewer,
+            live = card.live == true,
+            doubleTap = tap,
+            viewerOpen = viewerMediaId != null,
+            colophon = colophon,
+            overlay = { if (FeedPostParts.showsProvince(card)) ArtVennProvinceBadge(card.province) },
+        )
+    } else {
+        PostImageStage(
+            images = images,
+            pager = null,
+            framingOf = ::postFraming,
+            labelOf = { label },
+            onOpenViewer = onOpenViewer,
+            live = card.live == true,
+            doubleTap = tap,
+            viewerOpen = viewerMediaId != null,
+            overlay = { if (FeedPostParts.showsProvince(card)) ArtVennProvinceBadge(card.province) },
+        )
     }
-    PostImageStage(
-        images = images,
-        pager = pager,
-        framingOf = ::postFraming,
-        labelOf = { label },
-        onOpenViewer = onOpenViewer,
-        live = card.live == true,
-        doubleTap = rememberPostDoubleTap(card.target),
-        viewerOpen = viewerMediaId != null,
-        colophon = colophon,
-        overlay = { if (FeedPostParts.showsProvince(card)) ArtVennProvinceBadge(card.province) },
-    )
 }
 
 private fun postFraming(image: PostImage, stageRatio: Double): ImageFraming {

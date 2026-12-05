@@ -111,8 +111,8 @@ class VerticalColophonFieldTest {
                     LocalFeedColophonVisitStore provides visits,
                 ) {
                     if (mounted.value) Box(Modifier.size(300.dp, 320.dp)) {
-                        val render = rememberFeedColophon(target, true, {}, null, {})
-                        render()
+                        val presentation = rememberFeedColophonPresentation(target, true, true, {}, null, {})
+                        Box(Modifier.matchParentSize().testTag(COLOPHON_TAG)) { presentation.writer() }
                     }
                 }
             }

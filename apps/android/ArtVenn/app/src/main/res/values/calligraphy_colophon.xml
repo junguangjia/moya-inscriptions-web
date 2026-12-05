@@ -1,6 +1,7 @@
 <resources>
     <string name="colophon_title">题跋</string>
     <string name="colophon_header_count">%1$d 则题跋</string>
+    <string name="colophon_short_count">%1$d则</string>
     <string name="colophon_empty">尚无题跋</string>
     <string name="colophon_end">题跋至此</string>
     <string name="colophon_retry_read">暂时无法读取题跋</string>
@@ -22,4 +23,6 @@
     <string name="colophon_year_month_day">%1$d年%2$d月%3$d日</string>
     <string name="colophon_close_writer">关闭题跋输入</string>
     <string name="colophon_cancel_reply">取消回复对象</string>
+    <string name="colophon_write_hint">写题跋…</string>
+    <string name="colophon_sending">发送中</string>
 </resources>

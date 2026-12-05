@@ -60,6 +60,7 @@ internal fun VerticalColophonField(
     enabled: Boolean,
     onLineCount: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    autoFocus: Boolean = true,
 ) {
     val colors = ArtVennDesign.colors
     val cursor = colors.getValue("seal-red")
@@ -77,7 +78,7 @@ internal fun VerticalColophonField(
     val glyphs = remember(text) { editorGlyphs(text) }
     var getTextLayout by remember { mutableStateOf<(() -> TextLayoutResult?)?>(null) }
     LaunchedEffect(focus) {
-        if (enabled && focus.requestFocus()) keyboard?.show()
+        if (autoFocus && enabled && focus.requestFocus()) keyboard?.show()
     }
 
     Box(modifier.clipToBounds()) {

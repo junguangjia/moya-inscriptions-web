@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -49,8 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -67,6 +66,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -94,6 +94,7 @@ import com.artvenn.model.CommentImage
 import com.artvenn.model.DiscussionComment
 import com.artvenn.model.DiscussionReply
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import com.artvenn.model.PublicUserProfile
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
@@ -512,13 +513,17 @@ internal fun DiscussionComposer(
     val photoState = attachments?.state?.collectAsStateWithLifecycle()?.value
     val editable = !state.sending && !state.attachmentSendPending
     var showAttachments by remember(reader) { mutableStateOf(false) }
+    LaunchedEffect(inlineColophon?.expanded, inlineColophon?.openWithPhotos, attachments) {
+        if (inlineColophon?.expanded == false) showAttachments = false
+        else if (inlineColophon?.openWithPhotos == true && attachments != null) showAttachments = true
+    }
     LaunchedEffect(attachments, state.attachmentReceipt, revision) {
         if (state.attachmentReceipt > 0) attachments?.confirmedCommentReceipt(state.attachmentReceipt)
         if (state.publishNotice == DiscussionPublishNotice.SENT || state.publishNotice == DiscussionPublishNotice.PENDING_REVIEW) {
             onPublishConfirmed?.invoke(revision)
         }
     }
-    if (attachments != null && photoState != null && showAttachments) {
+    if (inlineColophon == null && attachments != null && photoState != null && showAttachments) {
         Dialog(onDismissRequest = { showAttachments = false }) {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 440.dp).background(colors.getValue("background-page"))
@@ -538,28 +543,56 @@ internal fun DiscussionComposer(
     }
     val draft = if (account == null) null else rememberDiscussionDraft(state, onEdit)
     if (inlineColophon != null && draft != null) {
-        ColophonComposerContent(
-            inlineColophon,
-            state,
-            draft,
-            editable,
-            notice,
-            lookup,
-            canSubmit,
-            photoState?.let { { showAttachments = true } },
-            onDismissReply = {
-                onEdit(reader, revision, draft.field.text.toString(), draft.tracking.referencesAt(draft.field.text.toString()))
-                onCancelReply(reader, revision)
-            },
-            onDismiss = {
-                val text = draft.field.text.toString()
-                onEdit(reader, revision, text, draft.tracking.referencesAt(text))
-                inlineColophon.dismiss()
-            },
-            send = {
-                DiscussionSend(state, draft, canSubmit, attachments, photoState, onSend, compact = true)
-            },
-        )
+        val send: @Composable () -> Unit = {
+            DiscussionSend(state, draft, canSubmit, attachments, photoState, onSend, vertical = true)
+        }
+        if (!inlineColophon.expanded) {
+            ColophonRail(
+                label = stringResource(R.string.colophon_write),
+                enabled = true,
+                guest = false,
+                draft = state.draft,
+                onTap = { if (editable || state.attachmentSendPending) inlineColophon.open(false) },
+                onPhotos = photoState?.takeIf { editable }?.let { { inlineColophon.open(true) } },
+                send = send,
+                notice = notice?.let { stringResource(it) },
+            )
+        } else {
+            Row(verticalAlignment = Alignment.Bottom) {
+                ColophonComposerContent(
+                    inlineColophon,
+                    state,
+                    draft,
+                    editable,
+                    notice,
+                    showAttachments || state.attachmentSendPending || state.sending,
+                    showAttachments,
+                    photoState?.let { { showAttachments = !showAttachments } },
+                    onDismissReply = {
+                        val text = draft.field.text.toString()
+                        onEdit(reader, revision, text, draft.tracking.referencesAt(text))
+                        onCancelReply(reader, revision)
+                    },
+                    onDismiss = {
+                        val text = draft.field.text.toString()
+                        onEdit(reader, revision, text, draft.tracking.referencesAt(text))
+                        inlineColophon.dismiss()
+                    },
+                    send = send,
+                )
+                if (attachments != null && photoState != null && showAttachments) {
+                    Column(
+                        Modifier.width(196.dp).heightIn(max = minOf(280.dp, inlineColophon.height))
+                            .background(colors.getValue("background-page"))
+                            .verticalScroll(rememberScrollState()).padding(spacing.getValue(3)),
+                        verticalArrangement = Arrangement.spacedBy(spacing.getValue(2)),
+                    ) {
+                        FeedbackPhotoPanel(photoState, attachments, editable)
+                        SettingsAction(stringResource(R.string.discussion_done_images), true, { showAttachments = false })
+                    }
+                }
+            }
+        }
         return
     }
     HorizontalDivider(color = colors.getValue("border-subtle"))
@@ -628,6 +661,9 @@ internal class InlineColophonComposer(
     val height: Dp,
     val modifier: Modifier = Modifier,
     val dismiss: () -> Unit,
+    val openWithPhotos: Boolean = false,
+    val expanded: Boolean = true,
+    val open: (Boolean) -> Unit = {},
 )
 
 private class DiscussionDraft(val field: TextFieldState, val tracking: DiscussionMentionEditor)
@@ -661,29 +697,67 @@ private fun DiscussionSend(
     attachments: FeedbackPhotos?,
     photos: FeedbackPhotoState?,
     onSend: (DiscussionReader, Long, String, List<MentionReference>, List<String>) -> Unit,
-    compact: Boolean = false,
+    vertical: Boolean = false,
 ) {
     val ready = photos?.readyIds()
     val hasBody = draft.field.text.toString().normalizedDiscussionBody().isNotEmpty()
     val hasContent = hasBody || !ready.isNullOrEmpty()
-    CommunityComposerButton(
-        label = stringResource(when {
-            state.sending -> R.string.discussion_sending
-            state.attachmentSendPending -> R.string.retry
-            else -> R.string.discussion_send
-        }),
-        enabled = canSubmit && !state.sending &&
-            (state.attachmentSendPending || (hasContent && (attachments == null || ready != null))),
-        onClick = {
-            val ids = if (state.attachmentSendPending || attachments == null) emptyList()
-                else attachments.canSubmit()
-            val text = draft.field.text.toString()
-            if (ids != null) onSend(state.reader, state.composerRevision, text, draft.tracking.referencesAt(text), ids)
-        },
-        modifier = Modifier.testTag("discussion-send"),
-        compact = compact,
-    )
+    val label = stringResource(when {
+        state.sending -> if (vertical) R.string.colophon_sending else R.string.discussion_sending
+        state.attachmentSendPending -> R.string.retry
+        else -> R.string.discussion_send
+    })
+    val enabled = canSubmit && !state.sending &&
+        (state.attachmentSendPending || (hasContent && (attachments == null || ready != null)))
+    val action: () -> Unit = {
+        val ids = if (state.attachmentSendPending || attachments == null) emptyList()
+            else attachments.canSubmit()
+        val text = draft.field.text.toString()
+        if (ids != null) onSend(state.reader, state.composerRevision, text, draft.tracking.referencesAt(text), ids)
+    }
+    if (vertical) {
+        ColophonSendSeal(label, enabled, action)
+    } else {
+        CommunityComposerButton(label, enabled, action, Modifier.testTag("discussion-send"))
+    }
 }
+
+@Composable
+internal fun ColophonSendSeal(label: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = ArtVennDesign.colors
+    Box(
+        Modifier.size(width = 44.dp, height = 60.dp).testTag("discussion-send")
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(width = 22.dp, height = 60.dp)
+                .background(colors.getValue(if (enabled) "seal-red" else "background-muted"), RoundedCornerShape(4.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label.toVerticalLine(),
+                style = ArtVennDesign.type("label").copy(textAlign = TextAlign.Center, lineHeight = 15.sp),
+                color = colors.getValue(if (enabled) "text-inverse" else "text-disabled"),
+                modifier = Modifier.clearAndSetSemantics { },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ColophonPhotoTrigger(onPhotos: () -> Unit) {
+    IconButton(onClick = onPhotos, modifier = Modifier.size(44.dp)) {
+        Icon(
+            ArtVennIcons.Image, stringResource(R.string.discussion_images),
+            Modifier.size(20.dp), tint = ArtVennDesign.colors.getValue("text-secondary"),
+        )
+    }
+}
+
+private fun String.toVerticalLine(): String =
+    codePoints().toArray().joinToString("\n") { String(Character.toChars(it)) }
 
 @Composable
 private fun ColophonComposerContent(
@@ -692,8 +766,8 @@ private fun ColophonComposerContent(
     draft: DiscussionDraft,
     editable: Boolean,
     notice: Int?,
-    lookup: suspend (DiscussionReader, Long, String) -> List<PublicUserProfile>,
-    canSubmit: Boolean,
+    holdOpen: Boolean,
+    attachmentsOpen: Boolean,
     onPhotos: (() -> Unit)?,
     onDismissReply: () -> Unit,
     onDismiss: () -> Unit,
@@ -704,42 +778,44 @@ private fun ColophonComposerContent(
     val density = LocalDensity.current
     var columns by remember { mutableIntStateOf(1) }
     val reply = state.replyingTo
-    val leadWidth = if (reply == null) 0.dp else 40.dp
-    val width = with(density) { ColophonColumnPitch.toDp() } * columns + spacing.getValue(5) + leadWidth
-    val minimum = minOf(108.dp, frame.maxWidth)
+    val leadWidth = if (reply == null) 0.dp else 28.dp
+    val pitch = with(density) { ColophonColumnPitch.toDp() }
+    val width = ColophonWriterWidth + pitch * (columns - 1) + leadWidth
+    val minimum = minOf(ColophonWriterWidth, frame.maxWidth)
     val keyboard = LocalSoftwareKeyboardController.current
     val keyboardUp = WindowInsets.ime.getBottom(density) > 0
     val dismiss = {
         keyboard?.hide()
         onDismiss()
     }
+    var appeared by remember { mutableStateOf(false) }
+    val finish by rememberUpdatedState(onDismiss)
+    LaunchedEffect(keyboardUp, holdOpen, attachmentsOpen) {
+        if (attachmentsOpen) {
+            appeared = false
+        } else if (keyboardUp) {
+            appeared = true
+        } else if (appeared && !holdOpen) {
+            delay(250)
+            finish()
+        }
+    }
     BackHandler(enabled = !keyboardUp && !state.sending, onBack = dismiss)
     val write = stringResource(R.string.colophon_write)
+    val hint = stringResource(R.string.colophon_write_hint)
     val fieldLabel = reply?.let { stringResource(R.string.discussion_replying_to, it.authorName) } ?: write
-    val boundary = colors.getValue("border-subtle")
     Column(
         frame.modifier.width(width.coerceIn(minimum, frame.maxWidth)).height(frame.height)
-            .background(colors.getValue("background-page"))
-            .drawBehind { drawLine(boundary, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx()) }
-            .padding(horizontal = spacing.getValue(2), vertical = spacing.getValue(1)),
+            .colophonLane(colors.getValue("background-page"), colors.getValue("seal-red").copy(alpha = 0.48f))
+            .padding(top = spacing.getValue(3), bottom = if (keyboardUp) spacing.getValue(3) else 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (frame.height >= 160.dp) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                IconButton(onClick = dismiss, enabled = !state.sending) {
-                    Icon(ArtVennIcons.Close, stringResource(R.string.colophon_close_writer))
-                }
-                if (onPhotos != null) {
-                    IconButton(onClick = onPhotos, enabled = editable) {
-                        Icon(ArtVennIcons.Image, stringResource(R.string.discussion_images))
-                    }
-                }
-            }
-        }
         Row(Modifier.weight(1f).fillMaxWidth()) {
             VerticalColophonField(
-                draft.field, draft.tracking, write, fieldLabel, editable,
+                draft.field, draft.tracking, hint, fieldLabel, editable,
                 onLineCount = { columns = it },
-                modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = spacing.getValue(2)),
+                modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = spacing.getValue(3)),
+                autoFocus = !frame.openWithPhotos,
             )
             if (reply != null) {
                 val cancel = stringResource(R.string.colophon_cancel_reply)
@@ -753,19 +829,16 @@ private fun ColophonComposerContent(
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     Text(
-                        "$lead×".codePoints().toArray().joinToString("\n") { String(Character.toChars(it)) },
+                        "$lead×".toVerticalLine(),
                         style = ArtVennDesign.type("caption").copy(textAlign = TextAlign.Center),
-                        color = colors.getValue("text-secondary"),
+                        color = colors.getValue("seal-red"),
                         modifier = Modifier.clearAndSetSemantics { },
                     )
                 }
             }
         }
+        if (onPhotos != null && editable && frame.height >= 166.dp) ColophonPhotoTrigger(onPhotos)
         if (notice != null) DiscussionStatus(stringResource(notice), maxLines = 2)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            DiscussionMentionButton(state.reader, state.composerRevision, draft.field, draft.tracking, lookup,
-                enabled = canSubmit && editable)
-            send()
-        }
+        send()
     }
 }
