@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,6 +48,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -95,7 +98,7 @@ import java.util.Locale
 //
 // The post row and the 书法模式 Detail row: apps/web/features/quick-actions/feed-post-actions.tsx
 // with feed-post-actions.module.css (1 px = 1 dp): .actions padding 0 4 px, gap --yoyi-space-1;
-// The Android row places every 24 dp glyph at the same inset in a 54 dp minimum slot.
+// The Android row uses equal slots and places each count beside its own glyph.
 // The active like or favorite uses a light seal-red fill; counts use body-small, weight 500, tabular,
 // zh-CN grouping; the trailing action pushed to the end. Order: 喜欢, 评论, 分享, 收藏.
 //
@@ -106,10 +109,8 @@ import java.util.Locale
 // text-secondary, the active like or favorite seal-red; the count metadata
 // size, tabular, unformatted. Order: 收藏, 喜欢, 分享.
 private val PostActionTarget = 48.dp
-private val PostActionSlot = 54.dp
-private val PostActionInset = 12.dp
+private val PostActionSlot = 60.dp
 private val ActionGlyph = 24.dp
-private val PostCountGap = 6.dp
 private val DetailActionMinWidth = 48.dp
 private val DetailActionTarget = 48.dp
 
@@ -350,14 +351,29 @@ private fun ActionGroup(modifier: Modifier, content: @Composable RowScope.() -> 
 @Composable
 private fun FeedStyleActions(specs: List<ActionSpec>, modifier: Modifier = Modifier) {
     val colors = ArtVennDesign.colors
+    val spacing = ArtVennDesign.spacing
+    val countGap = spacing.getValue(2)
+    val sideInset = spacing.getValue(3)
     val primary = colors.getValue("text-primary")
     val countStyle = ArtVennDesign.type("body-small").copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum", lineHeight = 1.em)
+    val counts = specs.map { it.count?.let(::groupedCount) }
+    val measurer = rememberTextMeasurer()
+    // Reserve the same lane even beside a count-free icon. When a longer count needs room,
+    // widen the whole row's pitch and keep the counts fully readable in the scroll area.
+    val slotWidth = with(LocalDensity.current) {
+        val countWidth = counts.filterNotNull().maxOfOrNull {
+            measurer.measure(it, style = countStyle, softWrap = false, maxLines = 1).size.width
+        }
+        val contents = ActionGlyph.roundToPx() + 2 * sideInset.roundToPx() +
+            (countWidth?.let { countGap.roundToPx() + it } ?: 0)
+        maxOf(PostActionSlot.roundToPx(), contents).toDp()
+    }
     Row(
         modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(1)),
+        horizontalArrangement = Arrangement.spacedBy(spacing.getValue(1)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        for (spec in specs) {
+        for ((index, spec) in specs.withIndex()) {
             val active = spec.active == true
             ActionButton(
                 glyph = glyph(spec.kind, active),
@@ -366,13 +382,14 @@ private fun FeedStyleActions(specs: List<ActionSpec>, modifier: Modifier = Modif
                 pressed = spec.active,
                 enabled = spec.enabled,
                 onClick = spec.onClick,
-                minWidth = PostActionSlot,
-                leadingInset = PostActionInset,
+                minWidth = PostActionTarget,
+                padding = sideInset,
                 contentAlignment = Alignment.Start,
-                contentGap = PostCountGap,
-                count = spec.count?.let(::groupedCount),
+                contentGap = countGap,
+                count = counts[index],
                 countStyle = countStyle,
                 countColor = primary,
+                modifier = Modifier.width(slotWidth),
             )
         }
     }
@@ -436,12 +453,12 @@ private fun ActionButton(
     countStyle: TextStyle = TextStyle.Default,
     countColor: Color? = null,
     padding: Dp = ArtVennDesign.spacing.getValue(2),
-    leadingInset: Dp = padding,
     contentAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     minHeight: Dp = PostActionTarget,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .widthIn(min = minWidth)
             .heightIn(min = minHeight)
             .clip(CircleShape)
@@ -450,7 +467,7 @@ private fun ActionButton(
                 contentDescription = label
                 if (pressed != null) toggleableState = if (pressed) ToggleableState.On else ToggleableState.Off
             }
-            .padding(start = leadingInset, end = padding),
+            .padding(horizontal = padding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(contentGap, contentAlignment),
     ) {

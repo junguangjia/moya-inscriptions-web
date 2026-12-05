@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
 import com.artvenn.app.authors.PostAuthorHeader
 import com.artvenn.app.data.FAVORITE
 import com.artvenn.app.data.FOLLOW
@@ -52,6 +54,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The signed-in content actions, the guest like and the post header follow (A2b B01, B21, B24;
@@ -142,6 +145,32 @@ class SocialActionsScreenTest {
         assertEquals(listOf("喜欢", "评论", "分享", "收藏"), labels())
         click(rule.onNodeWithContentDescription("评论"))
         assertEquals(1, opened)
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theCalligraphyActionRowUsesEqualSpacingForMixedCounts() {
+        signInAndConfirm(graph, backend)
+        backend.answer(statePath(SOCIAL_WORK), 200, stateJson(likeCount = 9410, commentCount = 1, favoriteCount = 23))
+        show { PostActionRow(SOCIAL_WORK, "合成作品一", trailing = null, onComment = {}) }
+        waitFor { backend.calls(statePath(SOCIAL_WORK)).isNotEmpty() }
+
+        val actions = listOf("喜欢", "评论", "分享", "收藏").map { rule.onNodeWithContentDescription(it) }
+        actions[0].assert(hasText("9,410"))
+        actions[1].assert(hasText("1"))
+        actions[2].assert(noCount)
+        actions[3].assert(hasText("23"))
+
+        val boxes = actions.map { it.getUnclippedBoundsInRoot() }
+        val width = boxes.first().right - boxes.first().left
+        boxes.forEach { bounds ->
+            assertEquals(width.value, (bounds.right - bounds.left).value, 0.5f)
+            assertTrue(bounds.bottom - bounds.top >= 48.dp)
+        }
+        val centers = boxes.map { (it.left + it.right) / 2 }
+        val distances = centers.zipWithNext { left, right -> (right - left).value }
+        distances.forEach { assertEquals(distances.first(), it, 0.5f) }
     }
 
     @Test
