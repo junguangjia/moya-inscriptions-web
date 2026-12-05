@@ -39,12 +39,14 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
 import com.artvenn.app.actions.PostActionRow
@@ -68,8 +70,12 @@ import com.artvenn.designsystem.ArtVennPostFrame
 import com.artvenn.designsystem.ArtVennProvinceBadge
 import com.artvenn.designsystem.MotionDuration
 import com.artvenn.designsystem.MotionEasing
+import com.artvenn.model.CatalogExcerptSource
 import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentKind
 import com.artvenn.model.ContentTargetType
+import com.artvenn.model.ContributorAttribution
+import com.artvenn.model.ContributorRole
 import com.artvenn.model.DiscussionTarget
 import com.artvenn.model.DiscussionTargetType
 import com.artvenn.model.isPublicUserId
@@ -128,6 +134,7 @@ internal fun DiscoverPost(
     var overflow by remember { mutableStateOf(false) }
     val heading = remember(card) { FeedPostParts.heading(card) }
     val work = card.target.type == ContentTargetType.WORK
+    val catalog = card.target.type == ContentTargetType.CATALOG
     val discussion = if (LocalDiscussionSources.current == null) null else remember(card.target) {
         when (card.target.type) {
             ContentTargetType.CATALOG -> if (isPublicUserId(card.target.id)) DiscussionTarget(DiscussionTargetType.CATALOG, card.target.id) else null
@@ -181,8 +188,24 @@ internal fun DiscoverPost(
             is PostHeading.Summary -> PostLine(heading.text, postTextStyle(), maxLines = 2)
             PostHeading.None -> Unit
         }
+        if (catalog) CatalogPostMetadata(card)
         if (FeedPostParts.hasBody(card)) {
-            WorkPostBody(card.target.id, CardText.excerpt(card), expanded, onOverflow = { overflow = it }, onOpen = onOpenContent)
+            val excerpt = CardText.excerpt(card)
+            if (work) {
+                WorkPostBody(card.target.id, excerpt, expanded, onOverflow = { overflow = it }, onOpen = onOpenContent)
+            } else {
+                Box(Modifier.fillMaxWidth()) {
+                    PostBodyText(
+                        excerpt, expanded, onOverflow = { overflow = it }, catalog = true,
+                        isTranscription = card.excerptSource == CatalogExcerptSource.TRANSCRIPTION,
+                    )
+                    val openLabel = stringResource(R.string.catalog_post_excerpt_open, label)
+                    Box(
+                        Modifier.matchParentSize().clickable(role = Role.Button, onClick = onOpenContent)
+                            .semantics { contentDescription = openLabel },
+                    )
+                }
+            }
         }
         // The action row (N09, N10, B21): 喜欢, 分享 and 收藏, then the trailing action; a work without body
         // text ends in 查看详情, which opens its Detail (N08).
@@ -240,6 +263,32 @@ private fun PostLine(text: String, style: TextStyle, maxLines: Int, modifier: Mo
         modifier = modifier
             .fillMaxWidth()
             .padding(start = ArtVennDesign.spacing.getValue(4), top = ArtVennDesign.spacing.getValue(2), end = ArtVennDesign.spacing.getValue(4)),
+    )
+}
+
+/** Single-line Catalog metadata sits between the title and its excerpt. */
+@Composable
+private fun CatalogPostMetadata(card: ContentCard) {
+    val spacing = ArtVennDesign.spacing
+    val contributors = card.contributors.orEmpty()
+    val credited = contributors.filter { it.role == ContributorRole.CALLIGRAPHER }
+        .ifEmpty { contributors.filter { it.role == ContributorRole.TEXT_AUTHOR } }
+    val names = credited.take(2).map { contributor ->
+        if (contributor.attribution == ContributorAttribution.TRADITIONAL)
+            stringResource(R.string.detail_traditional, contributor.name)
+        else contributor.name
+    }.joinToString("、")
+    val credit = if (credited.size > 2) "${names}等" else names
+    val lines = listOf(card.periodLabel.orEmpty().trim(), credit, card.scriptStyle.orEmpty().trim())
+        .filter { it.isNotEmpty() }
+    val fallback = if (card.kind == ContentKind.CALLIGRAPHY) R.string.catalog_kind_calligraphy else R.string.catalog_kind_inscription
+    Text(
+        lines.joinToString(" · ").ifEmpty { stringResource(fallback) },
+        color = ArtVennDesign.colors.getValue("text-secondary"),
+        style = ArtVennDesign.type("label").copy(fontWeight = FontWeight.Medium, lineHeight = 20.sp),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().padding(start = spacing.getValue(4), top = spacing.getValue(2), end = spacing.getValue(4)),
     )
 }
 
@@ -347,26 +396,46 @@ private fun PostBodyStatus(failed: Boolean, onRetry: () -> Unit) {
 // .postBodyStatus min-height 44 px.
 private val StatusMinHeight = 44.dp
 
-/**
- * A work's body text (.postBody, .postBodyText): body size, line height 1.8, three lines while
- * collapsed. A collapsed body that overflows exposes only its opening to accessibility
- * (`collapsedOpening`). Each new [text] is measured again and its overflow reported.
- */
+/** A Catalog excerpt shows two lines; work text shows three. Only the rendered opening is read when clipped. */
 @Composable
-private fun PostBodyText(text: String, expanded: Boolean, onOverflow: (Boolean) -> Unit) {
-    var fitting by remember(text) { mutableStateOf<Int?>(null) }
-    var overflows by remember(text) { mutableStateOf<Boolean?>(null) }
-    val opening = if (!expanded && overflows == true) PostBody.collapsedOpening(text, fitting) else null
+private fun PostBodyText(
+    text: String,
+    expanded: Boolean,
+    onOverflow: (Boolean) -> Unit,
+    catalog: Boolean = false,
+    isTranscription: Boolean = false,
+) {
+    val colors = ArtVennDesign.colors
+    val content = if (catalog) remember(text) { text.replace(CatalogExcerptWhitespace, " ") } else text
+    val prefix = if (isTranscription) stringResource(R.string.detail_section_transcription) + "：" else ""
+    val editorial = ArtVennDesign.type("body-small", editorial = true)
+    val displayed = remember(content, prefix, editorial.fontFamily, colors) {
+        AnnotatedString.Builder().apply {
+            if (prefix.isNotEmpty()) {
+                pushStyle(SpanStyle(color = colors.getValue("seal-red"), fontFamily = editorial.fontFamily, fontWeight = FontWeight.SemiBold))
+                append(prefix)
+                pop()
+            }
+            append(content)
+        }.toAnnotatedString()
+    }
+    val lines = if (catalog) 2 else PostBody.COLLAPSED_LINES
+    var fitting by remember(displayed) { mutableStateOf<Int?>(null) }
+    var overflows by remember(displayed) { mutableStateOf<Boolean?>(null) }
+    val opening = if (!expanded && overflows == true) {
+        prefix + PostBody.collapsedOpening(content, fitting?.let { (it - prefix.length).coerceAtLeast(0) })
+    } else null
     Text(
-        text = text,
-        color = ArtVennDesign.colors.getValue("text-primary"),
-        style = ArtVennDesign.type("body").copy(lineHeight = 1.8.em),
-        maxLines = if (expanded) Int.MAX_VALUE else PostBody.COLLAPSED_LINES,
+        text = displayed,
+        color = colors.getValue(if (catalog) "text-secondary" else "text-primary"),
+        style = if (catalog) ArtVennDesign.type("body-small").copy(lineHeight = 24.sp)
+            else ArtVennDesign.type("body").copy(lineHeight = 1.8.em),
+        maxLines = if (expanded) Int.MAX_VALUE else lines,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { layout ->
             if (!expanded) {
                 val clipped = layout.hasVisualOverflow
-                fitting = if (layout.lineCount > 0) layout.getLineEnd(minOf(PostBody.COLLAPSED_LINES, layout.lineCount) - 1, visibleEnd = false) else 0
+                fitting = if (layout.lineCount > 0) layout.getLineEnd(minOf(lines, layout.lineCount) - 1, visibleEnd = catalog) else 0
                 if (clipped != overflows) {
                     overflows = clipped
                     onOverflow(clipped)
@@ -379,6 +448,8 @@ private fun PostBodyText(text: String, expanded: Boolean, onOverflow: (Boolean) 
             .then(if (opening != null) Modifier.clearAndSetSemantics { this.text = AnnotatedString(opening) } else Modifier),
     )
 }
+
+private val CatalogExcerptWhitespace = Regex("[ \t\r\n\u000C]+")
 
 @Composable
 private fun TrailingButton(glyph: ImageVector, label: String, rotation: Float, onClick: () -> Unit) {

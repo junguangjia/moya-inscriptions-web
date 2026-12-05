@@ -113,6 +113,7 @@
     <string name="post_expand">展开正文</string>
     <string name="post_collapse">收起正文</string>
     <string name="post_detail">查看详情</string>
+    <string name="catalog_post_excerpt_open">查看%1$s详情</string>
     <string name="post_day">%1$d月%2$d日</string>
     <string name="post_date">%1$d年%2$d月%3$d日</string>
 

@@ -2,6 +2,7 @@ package com.artvenn.app.discover
 
 import androidx.activity.compose.ReportDrawn
 import androidx.activity.compose.ReportDrawnWhen
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,10 +29,13 @@ import com.artvenn.app.viewer.ViewerImage
 import com.artvenn.app.viewer.ViewerResolution
 import com.artvenn.reading.FeedPostMedia
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -50,6 +54,7 @@ import com.artvenn.app.catalog.ReaderPositionEffect
 import com.artvenn.app.catalog.inscriptionsFailureMessage
 import com.artvenn.app.data.DiscoverSources
 import com.artvenn.app.discussion.LocalFeedColophonVisitStore
+import com.artvenn.app.discussion.LocalFeedColophonStageReveal
 import com.artvenn.designsystem.ArtVennCardDefaults
 import com.artvenn.designsystem.ArtVennEmptyLine
 import com.artvenn.designsystem.ArtVennErrorLine
@@ -231,6 +236,13 @@ internal fun DiscoverContent(
             ListNearEndEffect(listState, itemCount = rows.size + 1, armed = active && feed.canLoadMore, onNearEnd = intents::loadMore)
             PassedTrackingEffect(active, rows, feed.cursor, listState::passedFrame, intents::reportPassed)
             InterestPositionEffect(active, { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, intents::reportInterestPositionNear)
+            val viewportTop = remember { mutableFloatStateOf(Float.NaN) }
+            val revealStage: suspend (Float) -> Unit = remember(listState) {
+                { top ->
+                    val delta = top - viewportTop.floatValue
+                    if (delta.isFinite()) listState.scrollBy(delta)
+                }
+            }
             LazyColumn(
                 state = listState,
                 contentPadding = contentPadding,
@@ -238,21 +250,24 @@ internal fun DiscoverContent(
                 modifier = modifier
                     .fillMaxSize()
                     .testTag(DISCOVER_POSTS_TAG)
+                    .onGloballyPositioned { viewportTop.floatValue = it.positionInWindow().y }
                     .semantics { contentDescription = label },
             ) {
                 items(rows, key = { "card:${rowKey(it)}" }, contentType = ::postContentType) { row ->
                     when (row) {
-                        is DiscoverRow.Card -> DiscoverPost(
-                            card = row.item.card,
-                            onOpenContent = openContent(row.item) ?: {},
-                            onOpenProfile = onOpenProfile,
-                            onOpenViewer = { _, mediaId -> onOpenViewer(row.item.card.target, mediaId) },
-                            viewerMediaId = viewing?.takeIf { it.target == row.item.card.target }?.mediaId,
-                            active = active,
-                            onOpenComments = { onOpenComments(row.item.card.target) },
-                            onSignInForColophon = onSignInForColophon,
-                            onReportColophon = onReportColophon,
-                        )
+                        is DiscoverRow.Card -> CompositionLocalProvider(LocalFeedColophonStageReveal provides revealStage) {
+                            DiscoverPost(
+                                card = row.item.card,
+                                onOpenContent = openContent(row.item) ?: {},
+                                onOpenProfile = onOpenProfile,
+                                onOpenViewer = { _, mediaId -> onOpenViewer(row.item.card.target, mediaId) },
+                                viewerMediaId = viewing?.takeIf { it.target == row.item.card.target }?.mediaId,
+                                active = active,
+                                onOpenComments = { onOpenComments(row.item.card.target) },
+                                onSignInForColophon = onSignInForColophon,
+                                onReportColophon = onReportColophon,
+                            )
+                        }
                         DiscoverRow.InterestCard -> state.interestCard?.let { InterestCard(it, policyUrl, intents) }
                     }
                 }

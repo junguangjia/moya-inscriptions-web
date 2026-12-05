@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +100,8 @@ import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import kotlin.math.floor
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 internal const val COLOPHON_TAG = "calligraphy-colophon"
 internal const val COLOPHON_HEAD_KEY = "colophon:head"
@@ -400,6 +403,9 @@ internal fun calligraphyColophonPresentation(
 /** The feed dock yields while this inline column is open. */
 internal val LocalColophonEditorPresence = staticCompositionLocalOf<((Boolean) -> Unit)?> { null }
 
+/** Reveal the stage at the top of the outer 发现 feed when its editor opens. */
+internal val LocalFeedColophonStageReveal = staticCompositionLocalOf<(suspend (Float) -> Unit)?> { null }
+
 @Composable
 private fun ColophonWriterFrame(
     width: Dp,
@@ -414,27 +420,35 @@ private fun ColophonWriterFrame(
     val keyboard = WindowInsets.ime.getBottom(density)
     val window = LocalWindowInfo.current.containerSize
     val reveal = remember { BringIntoViewRequester() }
-    var frameTop by remember { mutableStateOf(0f) }
+    var frameTop by remember { mutableStateOf<Float?>(null) }
     val presence = LocalColophonEditorPresence.current
+    val revealStage = LocalFeedColophonStageReveal.current
     DisposableEffect(presence, expanded) {
         if (expanded) presence?.invoke(true)
         onDispose { if (expanded) presence?.invoke(false) }
     }
-    LaunchedEffect(expanded, keyboard > 0) {
-        if (expanded && keyboard > 0) reveal.bringIntoView()
+    LaunchedEffect(expanded, revealStage) {
+        if (expanded && revealStage != null) {
+            revealStage(snapshotFlow { frameTop }.filterNotNull().first())
+        }
     }
-    val visible = with(density) { (window.height - keyboard - frameTop).toDp() }
+    LaunchedEffect(expanded, keyboard > 0, revealStage) {
+        if (expanded && keyboard > 0 && revealStage == null) reveal.bringIntoView()
+    }
+    val visible = with(density) { (window.height - keyboard - (frameTop ?: 0f)).toDp() }
     val visibleHeight = if (expanded && keyboard > 0) visible.coerceIn(minOf(100.dp, height), height) else height
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        content(
-            InlineColophonComposer(width, visibleHeight,
-                Modifier.bringIntoViewRequester(reveal).onGloballyPositioned { frameTop = it.positionInWindow().y },
-                dismiss = dismiss,
-                openWithPhotos = openWithPhotos,
-                expanded = expanded,
-                open = open,
-            ),
-        )
+        Box(Modifier.onGloballyPositioned { frameTop = it.positionInWindow().y }) {
+            content(
+                InlineColophonComposer(width, visibleHeight,
+                    Modifier.bringIntoViewRequester(reveal),
+                    dismiss = dismiss,
+                    openWithPhotos = openWithPhotos,
+                    expanded = expanded,
+                    open = open,
+                ),
+            )
+        }
     }
 }
 
@@ -743,7 +757,12 @@ private fun colophonColumns(text: AnnotatedString, height: Dp, typeRole: String)
                 buildAnnotatedString {
                     block.cells(column).forEachIndexed { index, cell ->
                         if (index > 0) append('\n')
-                        append(text.subSequence(cell.first, cell.last + 1))
+                        val glyph = text.subSequence(cell.first, cell.last + 1)
+                        if (glyph.length in 1..2 && glyph.text.all { it in '0'..'9' }) {
+                            withStyle(ColophonUprightDigits) { append(glyph) }
+                        } else {
+                            append(glyph)
+                        }
                     }
                 }
             }
@@ -781,7 +800,8 @@ private fun ColophonCells(
 }
 
 
-private val sidewaysLatin = Regex("[A-Za-z](?:\\n[A-Za-z0-9])+")
+private val ColophonUprightDigits = SpanStyle(fontFeatureSettings = "'vert' 0, 'vrt2' 0")
+private val sidewaysLatin = Regex("[A-Za-z](?:\\n[A-Za-z0-9])+(?:\\n[!?])?")
 
 /** Web vertical-rl keeps words sideways and ideographs upright within one column. */
 @Composable
@@ -810,7 +830,11 @@ private fun MixedColophonColumn(text: AnnotatedString, modifier: Modifier, style
                 Placeholder(width = 1.em, height = (word.length * 0.69f).em, placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter),
             ) {
                 Canvas(Modifier.fillMaxSize()) {
-                    val label = measurer.measure(word, style, maxLines = 1, softWrap = false)
+                    // Shape the run horizontally before rotating the whole word. Vertical
+                    // substitutions here would rotate individual Latin glyphs a second time.
+                    val label = measurer.measure(
+                        word, style.copy(fontFeatureSettings = null), maxLines = 1, softWrap = false,
+                    )
                     val pivot = center
                     val at = pivot - Offset(label.size.width / 2f, label.size.height / 2f)
                     val fitted = minOf(1f, size.height / label.size.width.coerceAtLeast(1))

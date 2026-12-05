@@ -203,6 +203,15 @@ public data class CardGalleryItem(
     public val live: Boolean? = null,
 )
 
+/** Catalog excerpt origin. An unfamiliar value is shown as ordinary text. */
+@Serializable
+public enum class CatalogExcerptSource {
+    @SerialName("summary") SUMMARY,
+    @SerialName("description") DESCRIPTION,
+    @SerialName("transcription") TRANSCRIPTION,
+    @SerialName(UNKNOWN_WIRE_VALUE) UNKNOWN,
+}
+
 @Serializable
 public data class ContentCard(
     public val target: ContentTarget,
@@ -217,6 +226,10 @@ public data class ContentCard(
     public val live: Boolean? = null,
     public val mediaCount: Long? = null,
     public val province: String? = null,
+    public val periodLabel: String? = null,
+    public val contributors: List<CatalogContributor>? = null,
+    public val scriptStyle: String? = null,
+    public val excerptSource: CatalogExcerptSource? = null,
 )
 
 @Serializable

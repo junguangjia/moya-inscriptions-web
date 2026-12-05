@@ -82,7 +82,7 @@ public sealed interface PostHeading {
 
 /** The trailing action of a post. */
 public enum class PostTrailing {
-    /** 展开正文 / 收起正文: a work whose body overflows three lines. */
+    /** 展开正文 / 收起正文: a post whose body overflows its preview. */
     EXPAND,
 
     /** 查看详情: a Catalog item, or a work without body text, which opens its Detail. */
@@ -101,28 +101,26 @@ public object FeedPostParts {
     }
 
     public fun heading(card: ContentCard): PostHeading {
-        val work = card.target.type == ContentTargetType.WORK
         val excerpt = CardText.excerpt(card)
         return when {
             card.title.isNotEmpty() -> PostHeading.Title(card.title, opensDetail = card.target.type != ContentTargetType.UNKNOWN)
-            work || excerpt.isEmpty() -> PostHeading.None
+            card.target.type == ContentTargetType.WORK || hasBody(card) || excerpt.isEmpty() -> PostHeading.None
             else -> PostHeading.Summary(excerpt)
         }
     }
 
-    /** `hasBody`: a work with a non-empty excerpt shows it as its body. */
+    /** `hasBody`: a Catalog or work post shows its non-empty excerpt underneath its title. */
     public fun hasBody(card: ContentCard): Boolean =
-        card.target.type == ContentTargetType.WORK && CardText.excerpt(card).isNotEmpty()
+        card.target.type != ContentTargetType.UNKNOWN && CardText.excerpt(card).isNotEmpty()
 
     /**
-     * The trailing action (`FeedPostActions`): 查看详情 for a Catalog item and for a work without
-     * body text; 展开正文 for a work whose body overflows; otherwise none (the body opens Detail).
+     * The trailing action (`FeedPostActions`): expand either post type when it overflows, otherwise
+     * show 查看详情 for a Catalog item or a post without a body opener.
      */
     public fun trailing(card: ContentCard, bodyOverflows: Boolean): PostTrailing = when {
-        card.target.type == ContentTargetType.CATALOG -> PostTrailing.DETAIL
-        !hasBody(card) -> PostTrailing.DETAIL
-        bodyOverflows -> PostTrailing.EXPAND
-        else -> PostTrailing.NONE
+        hasBody(card) && bodyOverflows -> PostTrailing.EXPAND
+        card.target.type == ContentTargetType.WORK && hasBody(card) -> PostTrailing.NONE
+        else -> PostTrailing.DETAIL
     }
 
     /** The province badge sits on the stage of Catalog items only. */

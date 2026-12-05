@@ -194,7 +194,7 @@ class FeedPostTest {
         assertEquals(PostHeading.Title("春日临帖", opensDetail = true), FeedPostParts.heading(work()))
         // An untitled work: its body serves as the line.
         assertEquals(PostHeading.None, FeedPostParts.heading(work(title = "", excerpt = "正文开头")))
-        assertEquals(PostHeading.Summary("开头"), FeedPostParts.heading(catalog(title = "").copy(excerpt = " 开头 ")))
+        assertEquals(PostHeading.None, FeedPostParts.heading(catalog(title = "").copy(excerpt = " 开头 ")))
     }
 
     @Test
@@ -208,7 +208,10 @@ class FeedPostTest {
         assertEquals(PostTrailing.DETAIL, FeedPostParts.trailing(catalog(), bodyOverflows = false))
         assertTrue(FeedPostParts.hasBody(work(excerpt = " 正文 ")))
         assertFalse(FeedPostParts.hasBody(work(excerpt = "  ")))
-        assertFalse(FeedPostParts.hasBody(catalog().copy(excerpt = "正文")))
+        val catalogWithExcerpt = catalog().copy(excerpt = "正文")
+        assertTrue(FeedPostParts.hasBody(catalogWithExcerpt))
+        assertEquals(PostTrailing.DETAIL, FeedPostParts.trailing(catalogWithExcerpt, bodyOverflows = false))
+        assertEquals(PostTrailing.EXPAND, FeedPostParts.trailing(catalogWithExcerpt, bodyOverflows = true))
     }
 
     @Test

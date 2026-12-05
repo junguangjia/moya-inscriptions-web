@@ -38,7 +38,11 @@ import com.artvenn.app.shell.ShellScreen
 import com.artvenn.app.shell.ShellState
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
+import com.artvenn.model.CatalogContributor
+import com.artvenn.model.CatalogExcerptSource
 import com.artvenn.model.ContentCard
+import com.artvenn.model.ContributorAttribution
+import com.artvenn.model.ContributorRole
 import com.artvenn.model.DiscoverQueuePage
 import com.artvenn.model.RankingVersion
 import kotlinx.coroutines.CompletableDeferred
@@ -166,6 +170,36 @@ class WorkPostTest {
         assertEquals(emptyList<String>(), community.authorRequests)
         click(rule.onNodeWithContentDescription("查看详情"))
         assertEquals(listOf<ShellLayer>(ShellLayer.Detail("stele-1")), shell.layers)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aCatalogPostShowsItsMetadataAndExpandsItsTranscriptionInPlace() {
+        val excerpt = "合成正文可在发现页展开完整阅读。".repeat(12)
+        shellWith(
+            catalogItem("stele-1", "合成碑刻一").copy(
+                periodLabel = "合成样例",
+                scriptStyle = "楷书",
+                excerpt = excerpt,
+                excerptSource = CatalogExcerptSource.TRANSCRIPTION,
+                contributors = listOf(
+                    CatalogContributor("不显示", ContributorRole.TEXT_AUTHOR),
+                    CatalogContributor("甲", ContributorRole.CALLIGRAPHER, ContributorAttribution.TRADITIONAL),
+                    CatalogContributor("乙", ContributorRole.CALLIGRAPHER),
+                    CatalogContributor("丙", ContributorRole.CALLIGRAPHER),
+                ),
+            ),
+        )
+        rule.onNodeWithText("合成样例 · 传甲、乙等 · 楷书").assertExists()
+        rule.onAllNodesWithText("释文：合成正文", substring = true).assertCountEquals(1)
+        rule.onAllNodesWithText("释文：$excerpt").assertCountEquals(0)
+        click(rule.onNodeWithContentDescription("展开正文"))
+        rule.onNodeWithText("释文：$excerpt").assertExists()
+        click(rule.onNodeWithContentDescription("收起正文"))
+        rule.onAllNodesWithText("释文：$excerpt").assertCountEquals(0)
+        click(rule.onNodeWithContentDescription("查看合成碑刻一详情"))
+        assertEquals(listOf<ShellLayer>(ShellLayer.Detail("stele-1")), shell.layers)
+        assertEquals(emptyList<String>(), community.workRequests)
     }
 
     @Test
