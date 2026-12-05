@@ -8,6 +8,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -17,12 +18,22 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.designsystem.ArtVennMotion
+import com.artvenn.designsystem.MotionDuration
+import com.artvenn.designsystem.MotionEasing
 import com.artvenn.reading.ProfileCover
 import com.artvenn.reading.ProfileCoverLayout
 import com.artvenn.reading.ProfileCoverMeasure
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -30,9 +41,9 @@ import kotlin.math.roundToInt
  * The profile page's scroll position over its cover (the Web's `scrollTop` while the collections
  * rest at their top): [top] runs from 0 (the whole cover) to the layout's collapse (the tabs pinned
  * under the top bar). The collections' own scroll lives in each tab's grid; the two meet through
- * [connection] (the cover collapses before a grid scrolls forward and opens after it reaches its
- * top), so per-tab body offsets survive tab switches and the summary's 资料 round trip. [header]
- * drags and flings the cover itself. A layout change never reopens a collapsed cover.
+ * [gestures] (the cover collapses before a grid scrolls forward and opens after it reaches its
+ * top), so per-tab body offsets survive tab switches and the summary's 资料 round trip. A layout
+ * change never reopens a collapsed cover.
  */
 @Stable
 internal class ProfileScroll(initialTop: Float, private val restoredCollapsed: Boolean) {
@@ -54,12 +65,62 @@ internal class ProfileScroll(initialTop: Float, private val restoredCollapsed: B
         old - top
     }
 
-    val connection: NestedScrollConnection = object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-            if (available.y < 0f) Offset(0f, header.dispatchRawDelta(available.y)) else Offset.Zero
+    /** The web cover's two resting places: settle on release and stop before scrolling the grid. */
+    fun gestures(flickSpeed: Float, reducedMotion: Boolean): NestedScrollConnection = object : NestedScrollConnection {
+        private var touchedCover = false
+        private var topBeforeChildDrag: Float? = null
+        private var settling: Job? = null
 
-        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-            if (available.y > 0f) Offset(0f, header.dispatchRawDelta(available.y)) else Offset.Zero
+        private fun move(delta: Float, source: NestedScrollSource): Float {
+            val snaps = layout?.snap == true
+            if (snaps && source != NestedScrollSource.UserInput) return 0f
+            val moved = header.dispatchRawDelta(delta)
+            if (snaps && source == NestedScrollSource.UserInput && moved != 0f) touchedCover = true
+            return moved
+        }
+
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            val dragging = source == NestedScrollSource.UserInput && available.y != 0f
+            if (dragging) settling?.cancel()
+            topBeforeChildDrag = if (dragging && available.y > 0f && layout?.snap == true) top else null
+            if (available.y >= 0f) return Offset.Zero
+            val moved = move(available.y, source)
+            val stopAtCollections = layout?.snap == true && touchedCover && source == NestedScrollSource.UserInput
+            return Offset(0f, if (stopAtCollections) available.y else moved)
+        }
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            // The tabs and photo drag the header state directly, so their consumed pixels may
+            // have opened the cover before the parent receives any leftover delta.
+            val before = topBeforeChildDrag
+            topBeforeChildDrag = null
+            if (source == NestedScrollSource.UserInput && before != null && top < before) touchedCover = true
+            return if (available.y > 0f) Offset(0f, move(available.y, source)) else Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            val cover = layout
+            val fromCover = touchedCover
+            touchedCover = false
+            if (!fromCover || cover?.snap != true) return Velocity.Zero
+            val destination = when {
+                available.y <= -flickSpeed -> cover.collapse
+                available.y >= flickSpeed -> 0f
+                else -> ProfileCover.snapTarget(cover, top)
+            }
+            coroutineScope {
+                val animation = launch(start = CoroutineStart.UNDISPATCHED) {
+                    moveTo(destination, instant = reducedMotion)
+                }
+                settling = animation
+                try {
+                    animation.join()
+                } finally {
+                    if (settling === animation) settling = null
+                }
+            }
+            return Velocity(0f, available.y)
+        }
     }
 
     /** Applies a new measurement: a collapsed cover stays collapsed; otherwise the position is kept within range. */
@@ -75,7 +136,11 @@ internal class ProfileScroll(initialTop: Float, private val restoredCollapsed: B
     suspend fun moveTo(target: Float, instant: Boolean) {
         val delta = top - target
         if (delta == 0f) return
-        if (instant) header.scroll { scrollBy(delta) } else header.animateScrollBy(delta)
+        if (instant) {
+            header.scroll { scrollBy(delta) }
+        } else {
+            header.animateScrollBy(delta, ArtVennMotion.spec(MotionDuration.FAST, MotionEasing.STANDARD, reducedMotion = false))
+        }
     }
 
     companion object {
@@ -105,6 +170,7 @@ internal data class ProfileFrameMetrics(
 
 /** The photo's share of the viewport below the top bar (`padding-top: calc(header + 36svh)`). */
 private const val PHOTO_TOP_SHARE = 0.36f
+private val CoverFlickSpeed = 520.dp
 
 /**
  * The profile page: [cover] (the photo layer, as tall as the cover, held at the top while the
@@ -126,9 +192,12 @@ internal fun ProfileFrame(
     modifier: Modifier = Modifier,
     onMeasured: ((width: Int, cover: Int, panelTop: Int) -> Unit)? = null,
 ) {
+    val flickSpeed = with(LocalDensity.current) { CoverFlickSpeed.toPx() }
+    val reducedMotion = ArtVennDesign.reducedMotion
+    val gestures = remember(scroll, flickSpeed, reducedMotion) { scroll.gestures(flickSpeed, reducedMotion) }
     Layout(
         contents = listOf(cover, panel, tabs, pager, hint),
-        modifier = modifier.nestedScroll(scroll.connection).clipToBounds(),
+        modifier = modifier.nestedScroll(gestures).clipToBounds(),
     ) { (coverMeasurables, panelMeasurables, tabsMeasurables, pagerMeasurables, hintMeasurables), constraints ->
         val width = constraints.maxWidth
         val height = if (constraints.hasBoundedHeight) constraints.maxHeight else 0

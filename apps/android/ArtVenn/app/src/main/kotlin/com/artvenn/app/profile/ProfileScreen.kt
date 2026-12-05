@@ -233,9 +233,6 @@ internal fun ProfileScreen(
             tabs.forEachIndexed { index, other -> if (index != current) grids.getValue(other).requestScrollToItem(0) }
         }
     }
-    // Native snapping between the two resting places, once the cover and the collections rest.
-    CoverSnapping(scroll, pager, { grids.getValue(tabs[pager.currentPage]) }, reducedMotion)
-
     val enterCollection: () -> Unit = {
         coroutines.launch { scroll.moveTo(scroll.layout?.collapse ?: 0f, instant = reducedMotion) }
     }
@@ -355,21 +352,6 @@ internal class CoverView(private val scroll: ProfileScroll, val photo: Boolean, 
 @Composable
 internal fun rememberCoverView(scroll: ProfileScroll, photo: Boolean, loaded: Boolean): CoverView =
     remember(scroll, photo, loaded) { CoverView(scroll, photo, loaded) }
-
-/** Native snapping between the cover's two resting places, once the cover, [grid] and the pager rest. */
-@Composable
-internal fun CoverSnapping(scroll: ProfileScroll, pager: PagerState, grid: () -> LazyStaggeredGridState, reducedMotion: Boolean) {
-    val currentGrid by rememberUpdatedState(grid)
-    LaunchedEffect(scroll, pager) {
-        snapshotFlow {
-            scroll.header.isScrollInProgress || currentGrid().isScrollInProgress || pager.isScrollInProgress
-        }.distinctUntilChanged().filter { !it }.collect {
-            val current = scroll.layout ?: return@collect
-            val target = ProfileCover.snapTarget(current, scroll.top)
-            if (target != scroll.top) scroll.moveTo(target, instant = reducedMotion)
-        }
-    }
-}
 
 /** The cover's geometry under a bar of [bar] (the profile's top bar, or the 用户 header). */
 @Composable

@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
@@ -48,6 +49,7 @@ import com.artvenn.app.catalog.NearEndEffect
 import com.artvenn.app.catalog.ReaderPositionEffect
 import com.artvenn.app.catalog.inscriptionsFailureMessage
 import com.artvenn.app.data.DiscoverSources
+import com.artvenn.app.discussion.LocalFeedColophonVisitStore
 import com.artvenn.designsystem.ArtVennCardDefaults
 import com.artvenn.designsystem.ArtVennEmptyLine
 import com.artvenn.designsystem.ArtVennErrorLine
@@ -124,22 +126,24 @@ fun DiscoverPanel(
     DisposableEffect(viewModel) { onDispose { viewModel.setActive(false) } }
     val state by viewModel.state.collectAsStateWithLifecycle()
     ReportDrawnWhen { state.restored }
-    DiscoverContent(
-        state = state,
-        active = active,
-        contentPadding = contentPadding,
-        policyUrl = sources.value.privacyPolicyUrl,
-        intents = viewModel,
-        onOpenDetail = onOpenDetail,
-        onOpenViewer = onOpenViewer,
-        modifier = modifier,
-        viewing = viewing,
-        onOpenWorkDetail = onOpenWorkDetail,
-        onOpenProfile = onOpenProfile,
-        onOpenComments = onOpenComments,
-        onSignInForColophon = onSignInForColophon,
-        onReportColophon = onReportColophon,
-    )
+    CompositionLocalProvider(LocalFeedColophonVisitStore provides viewModel.colophonVisits) {
+        DiscoverContent(
+            state = state,
+            active = active,
+            contentPadding = contentPadding,
+            policyUrl = sources.value.privacyPolicyUrl,
+            intents = viewModel,
+            onOpenDetail = onOpenDetail,
+            onOpenViewer = onOpenViewer,
+            modifier = modifier,
+            viewing = viewing,
+            onOpenWorkDetail = onOpenWorkDetail,
+            onOpenProfile = onOpenProfile,
+            onOpenComments = onOpenComments,
+            onSignInForColophon = onSignInForColophon,
+            onReportColophon = onReportColophon,
+        )
+    }
 }
 
 /**

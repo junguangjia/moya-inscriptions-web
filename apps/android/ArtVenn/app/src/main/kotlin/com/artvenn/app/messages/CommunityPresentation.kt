@@ -52,6 +52,7 @@ internal fun CommunityComposerButton(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val colors = ArtVennDesign.colors
     val shape = RoundedCornerShape(ArtVennDesign.radii.getValue("full"))
@@ -59,10 +60,10 @@ internal fun CommunityComposerButton(
         modifier.defaultMinSize(minWidth = 64.dp, minHeight = 48.dp).clip(shape)
             .background(colors.getValue(if (enabled) "seal-red" else "background-muted"))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = ArtVennDesign.spacing.getValue(5)),
+            .padding(horizontal = ArtVennDesign.spacing.getValue(if (compact) 2 else 5)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = ArtVennDesign.type("button"),
+        Text(label, style = ArtVennDesign.type(if (compact) "body-small" else "button"),
             color = colors.getValue(if (enabled) "text-inverse" else "text-disabled"), maxLines = 1)
     }
 }

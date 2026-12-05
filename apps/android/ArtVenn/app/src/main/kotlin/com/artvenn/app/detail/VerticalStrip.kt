@@ -281,7 +281,7 @@ internal fun VerticalReadingStrip(
             }
             val folioActive by remember(state, anchor) { derivedStateOf { state.firstVisibleItemIndex >= anchor } }
             if (colophon != null && folioActive) {
-                Box(Modifier.align(Alignment.CenterEnd)) { colophon.writer() }
+                Box(Modifier.matchParentSize()) { colophon.writer() }
             }
         }
     }

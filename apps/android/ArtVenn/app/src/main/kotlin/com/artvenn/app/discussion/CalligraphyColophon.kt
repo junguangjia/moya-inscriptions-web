@@ -10,14 +10,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -25,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,12 +35,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,7 +59,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -99,19 +105,27 @@ internal fun rememberFeedColophon(
     onReport: ((String) -> Unit)?,
     onOpenProfile: (String) -> Unit,
 ): @Composable () -> Unit {
-    var visited by remember(target) { mutableStateOf(false) }
+    val visits = LocalFeedColophonVisitStore.current
+    var visited by remember(target, visits) { mutableStateOf(visits?.hasRetained(target) == true) }
     SideEffect { if (active) visited = true }
     val visit = if (active || visited) {
-        val owner = remember(target) { object : ViewModelStoreOwner {
-            override val viewModelStore = ViewModelStore()
-        } }
-        DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+        val owner = remember(target, visits) {
+            visits?.ownerFor(target) ?: object : ViewModelStoreOwner {
+                override val viewModelStore = ViewModelStore()
+            }
+        }
+        DisposableEffect(owner) {
+            onDispose {
+                if (visits == null) owner.viewModelStore.clear() else visits.release(target)
+            }
+        }
         rememberDetailDiscussionVisit(target, owner = owner)
     } else null
     val list = rememberLazyListState()
     val scenes = rememberSaveableStateHolder()
     val folio = calligraphyColophonPresentation(
         visit?.model, active, onSignIn, onReport, onOpenProfile, visit?.releaseAttachments,
+        onBeginWrite = { visits?.retain(target) },
     )
     return {
         scenes.SaveableStateProvider(target.id) {
@@ -129,7 +143,7 @@ internal fun rememberFeedColophon(
                     }
                     if (active && visit != null) {
                         CompositionLocalProvider(LocalViewModelStoreOwner provides visit.attachments) {
-                            Box(Modifier.align(Alignment.CenterEnd)) { folio.writer() }
+                            Box(Modifier.matchParentSize()) { folio.writer() }
                         }
                     }
                 }
@@ -148,6 +162,7 @@ internal fun calligraphyColophonPresentation(
     onReport: ((String) -> Unit)? = null,
     onOpenProfile: ((String) -> Unit)? = null,
     onAbandonAttachments: (() -> Unit)? = null,
+    onBeginWrite: () -> Unit = {},
 ): CalligraphyColophonPresentation {
     val state = model?.state?.collectAsStateWithLifecycle()?.value
     val actor = model?.identity?.collectAsStateWithLifecycle()?.value?.discussionReader()
@@ -163,7 +178,10 @@ internal fun calligraphyColophonPresentation(
     fun beginWrite() {
         if (!active) return
         if (reader?.accountId == null) onSignIn()
-        else if (reader.confirmedAccountId != null && roots != null) writing = true
+        else if (reader.confirmedAccountId != null && roots != null) {
+            onBeginWrite()
+            writing = true
+        }
     }
     fun reply(root: DiscussionComment, child: DiscussionReply? = null) {
         if (model == null || reader == null || !canAct) return
@@ -171,6 +189,7 @@ internal fun calligraphyColophonPresentation(
             onSignIn()
         } else if (reader.confirmedAccountId != null) {
             if (child == null) model.replyTo(reader, root) else model.replyTo(reader, root.id, child)
+            onBeginWrite()
             writing = true
         }
     }
@@ -294,47 +313,39 @@ internal fun calligraphyColophonPresentation(
         }
     }
     val writer: @Composable () -> Unit = {
-        if (active) {
-            val label = stringResource(if (reader?.accountId == null) R.string.colophon_guest else R.string.colophon_write)
-            ColophonRail(label, reader?.accountId == null || (reader.confirmedAccountId != null && roots != null), ::beginWrite)
-        }
-        if (active && (writing || state?.replyingTo != null) && reader?.confirmedAccountId != null && model != null && state != null) {
-            val dismiss = {
-                val current = model.state.value
-                if (!current.sending) {
-                    if (current.attachmentSendPending) {
-                        confirmAbandon = true
-                    } else {
-                        submittedRevision = null
-                        writing = false
-                        model.cancelReply(reader, current.composerRevision)
+        if (active) BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (!writing || reader?.confirmedAccountId == null || model == null || state == null) {
+                val label = stringResource(if (reader?.accountId == null) R.string.colophon_guest else R.string.colophon_write)
+                Box(Modifier.align(Alignment.CenterEnd)) {
+                    ColophonRail(label, reader?.accountId == null || (reader.confirmedAccountId != null && roots != null), ::beginWrite)
+                }
+            } else {
+                val dismiss = {
+                    val current = model.state.value
+                    if (!current.sending) {
+                        if (current.attachmentSendPending) {
+                            confirmAbandon = true
+                        } else {
+                            submittedRevision = null
+                            writing = false
+                        }
                     }
                 }
-            }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Dialog(onDismissRequest = dismiss) {
-                    Column(
-                        Modifier.fillMaxWidth().background(
-                            ArtVennDesign.colors.getValue("background-page"),
-                            RoundedCornerShape(ArtVennDesign.radii.getValue("md")),
-                        ),
-                    ) {
+                val editorWidth = maxWidth * 0.6f
+                val editorHeight = maxHeight
+                Box(Modifier.align(Alignment.TopEnd)) {
+                    ColophonWriterFrame(editorWidth, editorHeight, dismiss) { frame ->
                         DiscussionComposer(
                             state, model::edit,
-                            { writer, revision, text, mentions, images ->
+                            { author, revision, text, mentions, images ->
                                 submittedRevision = revision
-                                model.send(writer, revision, text, mentions, images)
+                                model.send(author, revision, text, mentions, images)
                             },
-                            { writer, revision ->
-                                model.cancelReply(writer, revision)
-                                submittedRevision = null
-                                writing = false
-                            },
+                            model::cancelReply,
                             onSignIn,
                             canSubmit = state.attachmentSendPending || canAct,
                             lookup = model::lookupMentions,
-                            inputLabel = R.string.colophon_write,
-                            autoFocus = true,
+                            inlineColophon = frame,
                             onPublishConfirmed = { revision ->
                                 if (submittedRevision == revision - 1) {
                                     submittedRevision = null
@@ -362,6 +373,41 @@ internal fun calligraphyColophonPresentation(
         }
     }
     return CalligraphyColophonPresentation(rows, writer, if (reader != null && roots != null && state != null) highlightOffset(roots, state) else null)
+}
+
+/** The feed dock yields while this inline column is open. */
+internal val LocalColophonEditorPresence = staticCompositionLocalOf<((Boolean) -> Unit)?> { null }
+
+@Composable
+private fun ColophonWriterFrame(
+    width: Dp,
+    height: Dp,
+    dismiss: () -> Unit,
+    content: @Composable (InlineColophonComposer) -> Unit,
+) {
+    val density = LocalDensity.current
+    val keyboard = WindowInsets.ime.getBottom(density)
+    val window = LocalWindowInfo.current.containerSize
+    val reveal = remember { BringIntoViewRequester() }
+    var frameTop by remember { mutableStateOf(0f) }
+    val presence = LocalColophonEditorPresence.current
+    DisposableEffect(presence) {
+        presence?.invoke(true)
+        onDispose { presence?.invoke(false) }
+    }
+    LaunchedEffect(keyboard > 0) {
+        if (keyboard > 0) reveal.bringIntoView()
+    }
+    val visible = with(density) { (window.height - keyboard - frameTop).toDp() }
+    val visibleHeight = if (keyboard > 0) visible.coerceIn(minOf(100.dp, height), height) else height
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        content(
+            InlineColophonComposer(width, visibleHeight,
+                Modifier.bringIntoViewRequester(reveal).onGloballyPositioned { frameTop = it.positionInWindow().y },
+                dismiss,
+            ),
+        )
+    }
 }
 
 /** Index in the emitted lazy items, including the headings, replies and their continuation cells. */

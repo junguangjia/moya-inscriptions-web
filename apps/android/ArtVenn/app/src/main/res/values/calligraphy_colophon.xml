@@ -20,4 +20,6 @@
     <string name="colophon_days_ago">%1$d天前</string>
     <string name="colophon_month_day">%1$d月%2$d日</string>
     <string name="colophon_year_month_day">%1$d年%2$d月%3$d日</string>
+    <string name="colophon_close_writer">关闭题跋输入</string>
+    <string name="colophon_cancel_reply">取消回复对象</string>
 </resources>

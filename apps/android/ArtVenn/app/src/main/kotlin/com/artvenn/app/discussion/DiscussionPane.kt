@@ -1,6 +1,8 @@
 package com.artvenn.app.discussion
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,8 +10,13 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -28,9 +35,12 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,18 +49,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,6 +76,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
 import com.artvenn.app.catalog.FooterButton
 import com.artvenn.app.feedback.FeedbackPhotoPanel
+import com.artvenn.app.feedback.FeedbackPhotoState
 import com.artvenn.app.feedback.FeedbackPhotos
 import com.artvenn.app.feedback.StandardAttachmentUse
 import com.artvenn.app.messages.CommunityComposerButton
@@ -456,9 +473,10 @@ private fun DiscussionHeading(text: String) {
 }
 
 @Composable
-private fun DiscussionStatus(text: String, modifier: Modifier = Modifier) {
+private fun DiscussionStatus(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
     Text(
         text, style = ArtVennDesign.type("body-small"), color = ArtVennDesign.colors.getValue("text-secondary"),
+        maxLines = maxLines,
         modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
@@ -472,8 +490,7 @@ internal fun DiscussionComposer(
     onSignIn: () -> Unit,
     canSubmit: Boolean,
     lookup: suspend (DiscussionReader, Long, String) -> List<PublicUserProfile>,
-    inputLabel: Int = R.string.discussion_title,
-    autoFocus: Boolean = false,
+    inlineColophon: InlineColophonComposer? = null,
     onPublishConfirmed: ((Long) -> Unit)? = null,
 ) {
     val spacing = ArtVennDesign.spacing
@@ -513,18 +530,44 @@ internal fun DiscussionComposer(
             }
         }
     }
+    val notice = when (state.publishNotice) {
+        DiscussionPublishNotice.SENT -> R.string.discussion_sent
+        DiscussionPublishNotice.PENDING_REVIEW -> R.string.discussion_pending_review
+        DiscussionPublishNotice.RETRY -> if (state.attachmentSendPending) R.string.discussion_image_submit_unknown else R.string.discussion_send_failed
+        null -> null
+    }
+    val draft = if (account == null) null else rememberDiscussionDraft(state, onEdit)
+    if (inlineColophon != null && draft != null) {
+        ColophonComposerContent(
+            inlineColophon,
+            state,
+            draft,
+            editable,
+            notice,
+            lookup,
+            canSubmit,
+            photoState?.let { { showAttachments = true } },
+            onDismissReply = {
+                onEdit(reader, revision, draft.field.text.toString(), draft.tracking.referencesAt(draft.field.text.toString()))
+                onCancelReply(reader, revision)
+            },
+            onDismiss = {
+                val text = draft.field.text.toString()
+                onEdit(reader, revision, text, draft.tracking.referencesAt(text))
+                inlineColophon.dismiss()
+            },
+            send = {
+                DiscussionSend(state, draft, canSubmit, attachments, photoState, onSend, compact = true)
+            },
+        )
+        return
+    }
     HorizontalDivider(color = colors.getValue("border-subtle"))
     Column(
         Modifier.fillMaxWidth().background(colors.getValue("background-page")).padding(
             horizontal = spacing.getValue(4), vertical = spacing.getValue(3)),
         verticalArrangement = Arrangement.spacedBy(spacing.getValue(2)),
     ) {
-        val notice = when (state.publishNotice) {
-            DiscussionPublishNotice.SENT -> R.string.discussion_sent
-            DiscussionPublishNotice.PENDING_REVIEW -> R.string.discussion_pending_review
-            DiscussionPublishNotice.RETRY -> if (state.attachmentSendPending) R.string.discussion_image_submit_unknown else R.string.discussion_send_failed
-            null -> null
-        }
         if (notice != null) DiscussionStatus(stringResource(notice))
         state.replyingTo?.let { reply ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.getValue(2))) {
@@ -535,21 +578,10 @@ internal fun DiscussionComposer(
         when {
             state.reader.accountId == null ->
                 FooterButton(stringResource(R.string.discussion_sign_in), enabled = true, onClick = onSignIn)
-            state.reader.confirmedAccountId == null ->
-                DiscussionStatus(stringResource(R.string.command_unconfirmed))
+            draft == null -> DiscussionStatus(stringResource(R.string.command_unconfirmed))
             else -> {
-                val field = remember(reader, revision) { TextFieldState(state.draft) }
-                val focusRequester = remember { FocusRequester() }
-                val keyboard = LocalSoftwareKeyboardController.current
-                LaunchedEffect(autoFocus, reader) {
-                    if (autoFocus && editable && focusRequester.requestFocus()) keyboard?.show()
-                }
-                val tracking = remember(field) { DiscussionMentionEditor(state.draft, state.draftMentions) }
-                LaunchedEffect(field, tracking) {
-                    combine(snapshotFlow { field.text.toString() }, tracking.draft) { text, tracked ->
-                        tracked.takeIf { it.text == text }
-                    }.collect { it?.let { onEdit(reader, revision, it.text, it.references) } }
-                }
+                val field = draft.field
+                val tracking = draft.tracking
                 if (attachments != null && photoState != null) {
                     val count = photoState.items.size
                     val label = if (count == 0) stringResource(R.string.discussion_images)
@@ -560,7 +592,7 @@ internal fun DiscussionComposer(
                     horizontalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    val label = stringResource(inputLabel)
+                    val label = stringResource(R.string.discussion_title)
                     BasicTextField(
                         state = field,
                         inputTransformation = tracking,
@@ -569,7 +601,6 @@ internal fun DiscussionComposer(
                         textStyle = ArtVennDesign.type("input").copy(color = colors.getValue("text-primary")),
                         cursorBrush = SolidColor(colors.getValue("seal-red")),
                         modifier = Modifier.weight(1f)
-                            .then(if (autoFocus) Modifier.focusRequester(focusRequester) else Modifier)
                             .testTag("discussion-draft").semantics { contentDescription = label },
                         decorator = { inner ->
                             CommunityComposerField {
@@ -584,27 +615,157 @@ internal fun DiscussionComposer(
                             }
                         },
                     )
-                    val readyImages = photoState?.readyIds()
-                    val hasBody = field.text.toString().normalizedDiscussionBody().isNotEmpty()
-                    val hasContent = hasBody || !readyImages.isNullOrEmpty()
-                    CommunityComposerButton(
-                        label = stringResource(when {
-                            state.sending -> R.string.discussion_sending
-                            state.attachmentSendPending -> R.string.retry
-                            else -> R.string.discussion_send
-                        }),
-                        enabled = canSubmit && !state.sending && (state.attachmentSendPending ||
-                            (hasContent && (attachments == null || readyImages != null))),
-                        onClick = {
-                            val ids = if (state.attachmentSendPending || attachments == null) emptyList()
-                                else attachments.canSubmit()
-                            val text = field.text.toString()
-                            if (ids != null) onSend(reader, revision, text, tracking.referencesAt(text), ids)
-                        },
-                        modifier = Modifier.testTag("discussion-send"),
+                    DiscussionSend(state, draft, canSubmit, attachments, photoState, onSend)
+                }
+            }
+        }
+    }
+}
+
+
+internal class InlineColophonComposer(
+    val maxWidth: Dp,
+    val height: Dp,
+    val modifier: Modifier = Modifier,
+    val dismiss: () -> Unit,
+)
+
+private class DiscussionDraft(val field: TextFieldState, val tracking: DiscussionMentionEditor)
+
+@Composable
+private fun rememberDiscussionDraft(
+    state: DiscussionPaneState,
+    onEdit: (DiscussionReader, Long, String, List<MentionReference>) -> Unit,
+): DiscussionDraft {
+    val reader = state.reader
+    val revision = state.composerRevision
+    val draft = remember(reader, revision) {
+        DiscussionDraft(
+            TextFieldState(state.draft, TextRange(state.draft.length)),
+            DiscussionMentionEditor(state.draft, state.draftMentions),
+        )
+    }
+    LaunchedEffect(draft) {
+        combine(snapshotFlow { draft.field.text.toString() }, draft.tracking.draft) { text, tracked ->
+            tracked.takeIf { it.text == text }
+        }.collect { it?.let { onEdit(reader, revision, it.text, it.references) } }
+    }
+    return draft
+}
+
+@Composable
+private fun DiscussionSend(
+    state: DiscussionPaneState,
+    draft: DiscussionDraft,
+    canSubmit: Boolean,
+    attachments: FeedbackPhotos?,
+    photos: FeedbackPhotoState?,
+    onSend: (DiscussionReader, Long, String, List<MentionReference>, List<String>) -> Unit,
+    compact: Boolean = false,
+) {
+    val ready = photos?.readyIds()
+    val hasBody = draft.field.text.toString().normalizedDiscussionBody().isNotEmpty()
+    val hasContent = hasBody || !ready.isNullOrEmpty()
+    CommunityComposerButton(
+        label = stringResource(when {
+            state.sending -> R.string.discussion_sending
+            state.attachmentSendPending -> R.string.retry
+            else -> R.string.discussion_send
+        }),
+        enabled = canSubmit && !state.sending &&
+            (state.attachmentSendPending || (hasContent && (attachments == null || ready != null))),
+        onClick = {
+            val ids = if (state.attachmentSendPending || attachments == null) emptyList()
+                else attachments.canSubmit()
+            val text = draft.field.text.toString()
+            if (ids != null) onSend(state.reader, state.composerRevision, text, draft.tracking.referencesAt(text), ids)
+        },
+        modifier = Modifier.testTag("discussion-send"),
+        compact = compact,
+    )
+}
+
+@Composable
+private fun ColophonComposerContent(
+    frame: InlineColophonComposer,
+    state: DiscussionPaneState,
+    draft: DiscussionDraft,
+    editable: Boolean,
+    notice: Int?,
+    lookup: suspend (DiscussionReader, Long, String) -> List<PublicUserProfile>,
+    canSubmit: Boolean,
+    onPhotos: (() -> Unit)?,
+    onDismissReply: () -> Unit,
+    onDismiss: () -> Unit,
+    send: @Composable () -> Unit,
+) {
+    val colors = ArtVennDesign.colors
+    val spacing = ArtVennDesign.spacing
+    val density = LocalDensity.current
+    var columns by remember { mutableIntStateOf(1) }
+    val reply = state.replyingTo
+    val leadWidth = if (reply == null) 0.dp else 40.dp
+    val width = with(density) { ColophonColumnPitch.toDp() } * columns + spacing.getValue(5) + leadWidth
+    val minimum = minOf(108.dp, frame.maxWidth)
+    val keyboard = LocalSoftwareKeyboardController.current
+    val keyboardUp = WindowInsets.ime.getBottom(density) > 0
+    val dismiss = {
+        keyboard?.hide()
+        onDismiss()
+    }
+    BackHandler(enabled = !keyboardUp && !state.sending, onBack = dismiss)
+    val write = stringResource(R.string.colophon_write)
+    val fieldLabel = reply?.let { stringResource(R.string.discussion_replying_to, it.authorName) } ?: write
+    val boundary = colors.getValue("border-subtle")
+    Column(
+        frame.modifier.width(width.coerceIn(minimum, frame.maxWidth)).height(frame.height)
+            .background(colors.getValue("background-page"))
+            .drawBehind { drawLine(boundary, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx()) }
+            .padding(horizontal = spacing.getValue(2), vertical = spacing.getValue(1)),
+    ) {
+        if (frame.height >= 160.dp) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                IconButton(onClick = dismiss, enabled = !state.sending) {
+                    Icon(ArtVennIcons.Close, stringResource(R.string.colophon_close_writer))
+                }
+                if (onPhotos != null) {
+                    IconButton(onClick = onPhotos, enabled = editable) {
+                        Icon(ArtVennIcons.Image, stringResource(R.string.discussion_images))
+                    }
+                }
+            }
+        }
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            VerticalColophonField(
+                draft.field, draft.tracking, write, fieldLabel, editable,
+                onLineCount = { columns = it },
+                modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = spacing.getValue(2)),
+            )
+            if (reply != null) {
+                val cancel = stringResource(R.string.colophon_cancel_reply)
+                val points = remember(reply.authorName) { reply.authorName.trim().codePoints().toArray() }
+                val name = if (points.size <= 6) String(points, 0, points.size) else String(points, 0, 5) + "…"
+                val lead = stringResource(R.string.colophon_reply_to, name)
+                Box(
+                    Modifier.width(leadWidth).fillMaxHeight()
+                        .clickable(enabled = editable, role = Role.Button, onClick = onDismissReply)
+                        .semantics { contentDescription = "$fieldLabel，$cancel" },
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Text(
+                        "$lead×".codePoints().toArray().joinToString("\n") { String(Character.toChars(it)) },
+                        style = ArtVennDesign.type("caption").copy(textAlign = TextAlign.Center),
+                        color = colors.getValue("text-secondary"),
+                        modifier = Modifier.clearAndSetSemantics { },
                     )
                 }
             }
+        }
+        if (notice != null) DiscussionStatus(stringResource(notice), maxLines = 2)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            DiscussionMentionButton(state.reader, state.composerRevision, draft.field, draft.tracking, lookup,
+                enabled = canSubmit && editable)
+            send()
         }
     }
 }

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.artvenn.app.data.DiscoverSources
 import com.artvenn.app.data.ReaderSnapshotStore
+import com.artvenn.app.discussion.FeedColophonVisitStore
 import com.artvenn.model.DiscoverInterestOption
 import com.artvenn.model.InterestDimension
 import com.artvenn.reading.DevicePreferences
@@ -106,6 +107,7 @@ class DiscoverViewModel(
     scope: CoroutineScope? = null,
 ) : ViewModel(), DiscoverIntents {
     private val work: CoroutineScope = scope ?: viewModelScope
+    internal val colophonVisits = FeedColophonVisitStore()
 
     @Volatile
     private var untouchedAtTop = true
@@ -188,6 +190,11 @@ class DiscoverViewModel(
         work.launch { storeChanges() }
         work.launch { restartAsGuest() }
         work.launch { revalidateWhenDue() }
+    }
+
+    override fun onCleared() {
+        colophonVisits.close()
+        super.onCleared()
     }
 
     /**

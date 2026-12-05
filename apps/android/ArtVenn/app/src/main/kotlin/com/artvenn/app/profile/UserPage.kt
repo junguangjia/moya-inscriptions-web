@@ -320,8 +320,6 @@ private fun UserPageFrame(
             tabs.forEachIndexed { index, other -> if (index != current) grids.getValue(other).requestScrollToItem(0) }
         }
     }
-    // Over a photo the cover snaps between its two resting places, as on the profile layer.
-    if (photo) CoverSnapping(scroll, pager, { grids.getValue(tabs[pager.currentPage]) }, reducedMotion)
     val enterCollection: () -> Unit = {
         coroutines.launch { scroll.moveTo(scroll.layout?.collapse ?: 0f, instant = reducedMotion) }
     }

@@ -26,6 +26,9 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Dp
 import com.artvenn.app.shell.ProfilePeople
 import com.artvenn.designsystem.ArtVennAppearance
@@ -133,8 +136,9 @@ class OwnPageScreenTest {
         boxes: OwnHeaderBoxes,
         media: OwnMediaEntries,
         coverBottomInset: Dp = 0.dp,
+        works: List<ContentCard> = emptyList(),
     ) {
-        val loaded = ProfileListState<ContentCard>(ProfilePageSizes.CONTENT, page = 1)
+        val loaded = ProfileListState(ProfilePageSizes.CONTENT, items = works, page = 1)
         header = ProfileHeader.Loaded(profile)
         rule.setContent {
             ArtVennTheme(ArtVennAppearance.LIGHT) {
@@ -143,7 +147,7 @@ class OwnPageScreenTest {
                         owner = owner,
                         header = header,
                         layout = FeedLayout.DEFAULT,
-                        lists = UserTab.entries.associateWith { loaded },
+                        lists = UserTab.entries.associateWith { if (it == UserTab.WORKS) loaded else loaded.copy(items = emptyList()) },
                         active = true,
                         intents = intents,
                         contentPadding = PaddingValues(),
@@ -159,6 +163,30 @@ class OwnPageScreenTest {
             }
         }
         rule.waitForIdle()
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h852dp")
+    fun quickFlicksSettleAtTheCollectionStartAndBackAtTheCover() {
+        showOwn(
+            mediaProfile(background = background(MEDIA_ONE)), OwnHeaderBoxes(), OwnMediaEntries(false, {}, {}),
+            coverBottomInset = artVennBottomBarClearance(24.dp),
+            works = (1..12).map { workCardOf(it) },
+        )
+        val page = rule.onNodeWithTag(USER_PAGE_TAG)
+        val top = rule.onNodeWithText("作品").getUnclippedBoundsInRoot().top
+
+        page.performTouchInput { swipeUp(startY = height * .56f, endY = height * .43f, durationMillis = 800) }
+        rule.onNodeWithText("设置（照片上）").assertIsDisplayed()
+        assertEquals(top, rule.onNodeWithText("作品").getUnclippedBoundsInRoot().top)
+
+        page.performTouchInput { swipeUp(startY = height * .56f, endY = height * .43f, durationMillis = 90) }
+        rule.onNodeWithText("设置（页面上）").assertIsDisplayed()
+        rule.onNodeWithContentDescription("打开临《兰亭序》1").assertIsDisplayed()
+
+        page.performTouchInput { swipeDown(startY = height * .36f, endY = height * .49f, durationMillis = 90) }
+        rule.onNodeWithText("设置（照片上）").assertIsDisplayed()
+        assertEquals(top, rule.onNodeWithText("作品").getUnclippedBoundsInRoot().top)
     }
 
     @Test

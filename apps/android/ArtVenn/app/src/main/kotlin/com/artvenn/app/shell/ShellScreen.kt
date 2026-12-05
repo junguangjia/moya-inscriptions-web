@@ -6,9 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -22,6 +24,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.artvenn.app.discussion.LocalColophonEditorPresence
 import com.artvenn.app.R
 import com.artvenn.app.actions.ContentNoticeHost
 import com.artvenn.app.actions.QuickActionHost
@@ -84,6 +87,10 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
         onAction = onAction,
     )
     val holder = rememberSaveableStateHolder()
+    val colophonEditors = remember { mutableIntStateOf(0) }
+    val onColophonEditor: (Boolean) -> Unit = remember {
+        { shown -> colophonEditors.intValue += if (shown) 1 else -1 }
+    }
     // The quick-action fan (A2b B22) is drawn above everything here, the toast included.
     QuickActionHost(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         // Keep the destination's state and scroll while the modal owns input and accessibility.
@@ -112,13 +119,15 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
                 // state (tabs, pager positions, scroll anchors) under their own key.
                 holder.SaveableStateProvider(state.destination.name) {
                     when (state.destination) {
-                        Destination.HOME -> HomeDestination(state, context)
+                        Destination.HOME -> CompositionLocalProvider(LocalColophonEditorPresence provides onColophonEditor) {
+                            HomeDestination(state, context)
+                        }
                         Destination.DISCUSSION -> DiscussionDestination(state, context)
                         Destination.USER -> UserDestination(context)
                     }
                 }
             }
-            if (!timelineBackdrop) ArtVennBottomBar(
+            if (!timelineBackdrop && colophonEditors.intValue == 0) ArtVennBottomBar(
                 destinations = destinations,
                 selectedIndex = state.destination.ordinal,
                 onSelect = { onAction(ShellAction.SelectDestination(Destination.entries[it])) },
