@@ -1,8 +1,11 @@
 package com.artvenn.app.discussion
 
+import com.artvenn.app.shell.DiscussionJump
 import com.artvenn.model.CommentAuthor
+import com.artvenn.model.CommentLikeUpdate
 import com.artvenn.model.DiscussionComment
 import com.artvenn.model.DiscussionCreateRequest
+import com.artvenn.model.DiscussionLocation
 import com.artvenn.model.DiscussionPage
 import com.artvenn.model.DiscussionReply
 import com.artvenn.model.DiscussionReplyPage
@@ -10,6 +13,7 @@ import com.artvenn.model.DiscussionReplyRequest
 import com.artvenn.model.DiscussionSubmitResult
 import com.artvenn.model.DiscussionTarget
 import com.artvenn.model.DiscussionTargetType
+import com.artvenn.model.NotificationObservation
 import com.artvenn.reading.account.IdentityChecks
 import com.artvenn.reading.account.IdentityState
 import com.artvenn.reading.account.IdentityStatus
@@ -18,7 +22,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private val catalogTarget = DiscussionTarget(DiscussionTargetType.CATALOG, "synthetic-catalog")
@@ -26,6 +32,147 @@ private val author = CommentAuthor("user-" + "a".repeat(32), "读者")
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiscussionPaneModelTest {
+    @Test
+    fun abandoningAnUnknownAttachmentSendClearsTheDraftWithoutRepeatingTheCommand() = runTest {
+        val sources = FakeDiscussionSources().apply {
+            identity.value = IdentityState(author.id, null, IdentityStatus.CONFIRMED, 1, 1)
+            failSend = true
+        }
+        val model = DiscussionPaneModel(sources, catalogTarget, backgroundScope)
+        runCurrent()
+        model.state.value.let {
+            model.send(it.reader, it.composerRevision, "合成", imageIds = listOf("media-item-" + "d".repeat(32)))
+        }
+        runCurrent()
+        assertTrue(model.state.value.attachmentSendPending)
+        model.abandonAttachmentRetry()
+        assertFalse(model.state.value.attachmentSendPending)
+        assertEquals("", model.state.value.draft)
+        assertEquals(1, sources.writes.size)
+    }
+
+    @Test
+    fun imageRetryPreservesMediaIdsBodyAndNormalizedUtf16Anchor() = runTest {
+        val sources = FakeDiscussionSources()
+        sources.identity.value = IdentityState(author.id, null, IdentityStatus.CONFIRMED, 1, 1)
+        val model = DiscussionPaneModel(sources, catalogTarget, backgroundScope)
+        runCurrent()
+        val ids = listOf("media-item-" + "a".repeat(32), "media-item-" + "b".repeat(32))
+        sources.failSend = true
+        model.state.value.let { model.send(it.reader, it.composerRevision, " 合😀 ", imageIds = ids) }
+        runCurrent()
+        assertTrue(model.state.value.attachmentSendPending)
+        val first = sources.writes.single()
+        assertEquals("合😀", first.text)
+        assertEquals(listOf(3, 3), first.images.orEmpty().map { it.offset })
+        assertEquals(ids, first.images.orEmpty().map { it.itemId })
+
+        sources.failSend = false
+        model.state.value.let { model.send(it.reader, it.composerRevision, "修改后的文字", imageIds = emptyList()) }
+        runCurrent()
+        assertEquals(first, sources.writes.last())
+        assertFalse(model.state.value.attachmentSendPending)
+        assertEquals(1L, model.state.value.attachmentReceipt)
+    }
+
+    @Test
+    fun anImageOnlyReplyKeepsTheRootAndUsesOffsetZero() = runTest {
+        val sources = FakeDiscussionSources()
+        sources.identity.value = IdentityState(author.id, null, IdentityStatus.CONFIRMED, 1, 1)
+        val model = DiscussionPaneModel(sources, catalogTarget, backgroundScope)
+        runCurrent()
+        val root = checkNotNull(model.state.value.content).latest.single()
+        model.replyTo(model.state.value.reader, root)
+        val image = "media-item-" + "d".repeat(32)
+        model.state.value.let { model.send(it.reader, it.composerRevision, "", imageIds = listOf(image)) }
+        runCurrent()
+        val (rootId, request) = sources.replyWrites.single()
+        assertEquals(root.id, rootId)
+        assertEquals("", request.text)
+        assertEquals(0, request.images?.single()?.offset)
+        assertEquals(image, request.images?.single()?.itemId)
+        assertEquals(1L, model.state.value.attachmentReceipt)
+    }
+
+    @Test
+    fun notificationUsesThePinnedAnchorAndActualReplyPageOnlyForItsReader() = runTest {
+        val sources = FakeDiscussionSources()
+        sources.identity.value = IdentityState(author.id, null, IdentityStatus.CONFIRMED, 1, 1)
+        val jump = DiscussionJump("target-reply", author.id, 1, NotificationObservation("synthetic-observation"))
+        val model = DiscussionPaneModel(sources, catalogTarget, backgroundScope, jump = jump)
+        runCurrent()
+
+        assertEquals(listOf(1L to null, 2L to listOf("hot")), sources.reads)
+        assertEquals(listOf(listOf("hot")), sources.locates)
+        assertEquals(listOf("older" to 3L), sources.replyReads)
+        assertEquals(DiscussionHighlight("older", "target-reply"), model.state.value.highlight)
+        assertEquals("target-reply", model.state.value.replies["older"]?.items?.single()?.id)
+
+        sources.identity.value = IdentityState("user-" + "b".repeat(32), null, IdentityStatus.CONFIRMED, 2, 2)
+        runCurrent()
+        assertEquals(1, sources.locates.size)
+        assertNull(model.state.value.highlight)
+        assertTrue(model.state.value.jumpFailed)
+    }
+
+    @Test
+    fun likeWaitsForServerReadbackAndRetryDoesNotRepeatAnAcknowledgedWrite() = runTest {
+        val sources = FakeDiscussionSources()
+        sources.identity.value = IdentityState(author.id, null, IdentityStatus.CONFIRMED, 1, 1)
+        val model = DiscussionPaneModel(sources, catalogTarget, backgroundScope)
+        runCurrent()
+        val reader = model.state.value.reader
+
+        sources.failNextLocation = true
+        model.changeComment(reader, "latest", "latest", delete = false)
+        runCurrent()
+
+        assertEquals(true, sources.likeCommands.single().second.enabled)
+        assertEquals(false, model.state.value.content?.latest?.single()?.liked)
+        assertTrue(model.state.value.changeFailed)
+        assertTrue(model.canRetryCommentChange())
+
+        model.retryCommentChange(reader)
+        runCurrent()
+
+        assertEquals(1, sources.likeCommands.size)
+        assertEquals(true, model.state.value.content?.latest?.single()?.liked)
+        assertEquals(1L, model.state.value.content?.latest?.single()?.likeCount)
+        assertFalse(model.state.value.changeFailed)
+
+        model.changeComment(reader, "latest", "latest", delete = false)
+        runCurrent()
+        assertEquals(listOf(true, false), sources.likeCommands.map { it.second.enabled })
+        assertEquals(false, model.state.value.content?.latest?.single()?.liked)
+        assertEquals(0L, model.state.value.content?.latest?.single()?.likeCount)
+    }
+
+    @Test
+    fun onlyTheOwnerCanDeleteAndTheReadbackKeepsTheReply() = runTest {
+        val sources = FakeDiscussionSources()
+        val other = CommentAuthor("user-" + "b".repeat(32), "另一位读者")
+        sources.identity.value = IdentityState(other.id, null, IdentityStatus.CONFIRMED, 1, 1)
+        sources.includeReply = true
+        val model = DiscussionPaneModel(sources, catalogTarget, backgroundScope)
+        runCurrent()
+
+        model.changeComment(model.state.value.reader, "latest", "latest", delete = true)
+        runCurrent()
+        assertTrue(sources.deletedIds.isEmpty())
+
+        sources.identity.value = IdentityState(author.id, null, IdentityStatus.CONFIRMED, 2, 2)
+        runCurrent()
+        model.changeComment(model.state.value.reader, "latest", "latest", delete = true)
+        runCurrent()
+
+        assertEquals(listOf("latest"), sources.deletedIds)
+        val root = checkNotNull(model.state.value.content).latest.single()
+        assertTrue(root.deleted)
+        assertFalse(root.text.contains("待删除"))
+        assertEquals("kept-reply", root.replies.single().id)
+        assertFalse(root.replies.single().deleted)
+    }
+
     @Test
     fun retriesTheSamePageWithPinnedRootsWithoutLosingEarlierRows() = runTest {
         val sources = FakeDiscussionSources()
@@ -63,6 +210,24 @@ class DiscussionPaneModelTest {
         assertNull(model.state.value.replyingTo)
         assertEquals(DiscussionPublishNotice.PENDING_REVIEW, model.state.value.publishNotice)
         assertEquals(emptyList<DiscussionReply>(), model.state.value.content?.latest?.single()?.replies)
+    }
+
+    @Test
+    fun selectingAReplyUnderTheSameRootBindsItsExactIdToTheNewCommand() = runTest {
+        val sources = FakeDiscussionSources().apply {
+            includeReply = true
+            identity.value = IdentityState(author.id, null, IdentityStatus.CONFIRMED, 1, 1)
+        }
+        val model = DiscussionPaneModel(sources, catalogTarget, backgroundScope)
+        runCurrent()
+        val root = checkNotNull(model.state.value.content).latest.single()
+        val child = root.replies.single()
+        model.replyTo(model.state.value.reader, root)
+        model.replyTo(model.state.value.reader, root.id, child)
+        model.state.value.let { model.send(it.reader, it.composerRevision, "合成回复的回复") }
+        runCurrent()
+        assertEquals(root.id, sources.replyWrites.single().first)
+        assertEquals(child.id, sources.replyWrites.single().second.replyTo)
     }
 
     @Test
@@ -120,8 +285,16 @@ private class FakeDiscussionSources : DiscussionSources {
     override val identity = MutableStateFlow(IdentityChecks.initial(null, null))
     val reads = mutableListOf<Pair<Long, List<String>?>>()
     val writes = mutableListOf<DiscussionCreateRequest>()
+    val locates = mutableListOf<List<String>>()
+    val replyReads = mutableListOf<Pair<String, Long>>()
+    val replyWrites = mutableListOf<Pair<String, DiscussionReplyRequest>>()
     var failPage = false
     var failSend = false
+    var failNextLocation = false
+    var includeReply = false
+    val likeCommands = mutableListOf<Pair<String, CommentLikeUpdate>>()
+    val deletedIds = mutableListOf<String>()
+    private val likedIds = mutableSetOf<String>()
 
     override suspend fun read(
         target: DiscussionTarget,
@@ -146,12 +319,39 @@ private class FakeDiscussionSources : DiscussionSources {
         return DiscussionSubmitResult(item.id, item.id, item, awaitingApproval = true)
     }
 
+    override suspend fun locate(
+        target: DiscussionTarget, commentId: String, reader: DiscussionReader, pinned: List<String>,
+    ): DiscussionLocation {
+        locates += pinned
+        if (failNextLocation) {
+            failNextLocation = false
+            error("Synthetic readback unavailable")
+        }
+        return if (commentId == "latest") DiscussionLocation("latest", 1, 1) else DiscussionLocation("older", 2, 3)
+    }
+
+    override suspend fun setLike(reader: DiscussionReader, commentId: String, command: CommentLikeUpdate) {
+        likeCommands.add(commentId to command)
+        if (command.enabled) likedIds.add(commentId) else likedIds.remove(commentId)
+    }
+
+    override suspend fun deleteBody(reader: DiscussionReader, commentId: String, key: String) {
+        deletedIds.add(commentId)
+    }
+
     override suspend fun readReplies(
         target: DiscussionTarget,
         rootId: String,
         reader: DiscussionReader,
         page: Long,
-    ): DiscussionReplyPage = DiscussionReplyPage(0, emptyList(), 0, page, 10, 0)
+    ): DiscussionReplyPage {
+        replyReads += rootId to page
+        if (rootId == "older" && page == 3L) {
+            val item = DiscussionReply("target-reply", author, "合成", "2026-12-04T00:00:00Z", 0, false, false)
+            return DiscussionReplyPage(21, listOf(item), 21, page, 10, 3)
+        }
+        return DiscussionReplyPage(0, emptyList(), 0, page, 10, 0)
+    }
 
     override suspend fun submitReply(
         target: DiscussionTarget,
@@ -159,13 +359,21 @@ private class FakeDiscussionSources : DiscussionSources {
         reader: DiscussionReader,
         request: DiscussionReplyRequest,
     ): DiscussionSubmitResult {
+        replyWrites += rootId to request
         val item = DiscussionReply("synthetic-reply", author, request.text, "2026-12-04T00:00:00Z", 0, false, false)
         return DiscussionSubmitResult(item.id, rootId, item, awaitingApproval = true)
     }
 
-    private fun comment(id: String): DiscussionComment = DiscussionComment(
-        id = id, target = catalogTarget, author = author, text = "合成",
-        createdAt = "2026-12-04T00:00:00Z", likeCount = 0, liked = false, deleted = false,
-        replies = emptyList(), replyTotal = 0, replyPageTotal = 0,
-    )
+    private fun comment(id: String): DiscussionComment {
+        val deleted = id in deletedIds
+        val liked = id in likedIds
+        val replies = if (includeReply && id == "latest") listOf(
+            DiscussionReply("kept-reply", CommentAuthor("user-" + "c".repeat(32), "回复作者"), "回复保留", "2026-12-04T00:00:00Z", 0, false, false),
+        ) else emptyList()
+        return DiscussionComment(
+            id = id, target = catalogTarget, author = author, text = if (deleted) "正文已删除" else "待删除",
+            createdAt = "2026-12-04T00:00:00Z", likeCount = if (liked) 1 else 0, liked = liked, deleted = deleted,
+            replies = replies, replyTotal = replies.size.toLong(), replyPageTotal = replies.size.toLong(),
+        )
+    }
 }

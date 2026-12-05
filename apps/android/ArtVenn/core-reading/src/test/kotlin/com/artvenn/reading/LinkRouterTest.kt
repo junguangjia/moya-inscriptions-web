@@ -23,6 +23,20 @@ class LinkRouterTest {
     private fun workDetail(id: String = work) = LinkDestination(layer = LinkLayer.WorkDetail(id))
     private fun profile(id: String = author) = LinkDestination(layer = LinkLayer.Profile(id))
 
+    @Test
+    fun publishedEditorialRoutesAndSignedTimelineAnchorsStayDistinct() {
+        val article = "article-" + "3".repeat(32)
+        val collection = "collection-" + "4".repeat(32)
+        assertEquals(LinkLayer.Editorial(article, false), route("https://example.test/?articleId=$article").layer)
+        assertEquals(LinkLayer.Editorial(collection, true), route("https://example.test/?collectionId=$collection").layer)
+        assertEquals(LinkLayer.None, route("https://example.test/?articleId=$article&collectionId=$collection").layer)
+        assertEquals(detail("catalog-one"), route("https://example.test/?articleId=$article&catalogId=catalog-one"))
+        assertEquals(-1150, route("https://example.test/?feed=timeline&year=-1150").timelineYear)
+        assertEquals(null, route("https://example.test/?feed=timeline&year=-0").timelineYear)
+        assertEquals(null, route("https://example.test/?feed=timeline&year=3001").timelineYear)
+        assertEquals(null, route("https://example.test/?feed=discover&year=2026").timelineYear)
+    }
+
     // product-history: reads only a bounded direct CatalogId.
     @Test
     fun readsOnlyABoundedDirectCatalogId() {

@@ -110,6 +110,7 @@ internal fun CalligraphyWorkDetail(
     viewerMediaId: String?,
     onOpenViewer: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
+    liveActive: Boolean = true,
 ) {
     val list = rememberLazyListState()
     val strip = rememberLazyListState()
@@ -139,8 +140,9 @@ internal fun CalligraphyWorkDetail(
                         framingOf = { _, _ -> ImageFraming.Contain },
                         labelOf = { label },
                         onOpenViewer = { _, mediaId -> onOpenViewer(mediaId) },
-                        // The LIVE badge (实况照片) on a Live first image; playback is A4.
                         live = detail.media.first().live,
+                        livePhotos = { detail.media[it].livePhoto },
+                        liveActive = liveActive,
                         // The stage's double tap likes while the work has its actions (B23).
                         doubleTap = rememberDetailDoubleTap(
                             remember(detail.id) { ContentTarget(ContentTargetType.WORK, detail.id) },
@@ -179,6 +181,7 @@ internal fun HeroWorkDetail(
     viewerMediaId: String?,
     onOpenViewer: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
+    liveActive: Boolean = true,
 ) {
     val ids = remember(detail.media) { detail.media.map { it.id } }
     val pager = stagePager(ids, viewerMediaId)
@@ -195,8 +198,8 @@ internal fun HeroWorkDetail(
         ) {
             if (!textOnly) {
                 item(key = "media", contentType = "media") {
-                    val images = remember(detail.media, label) { detail.media.map { DetailImage(it.id, it.responsive, it.placeholderColor, label) } }
-                    DetailCarousel(images, pager, onOpenViewer)
+                    val images = remember(detail.media, label) { detail.media.map { DetailImage(it.id, it.responsive, it.placeholderColor, label, it.livePhoto) } }
+                    DetailCarousel(images, pager, onOpenViewer, liveActive = liveActive)
                 }
             }
             item(key = "identity", contentType = "identity") {

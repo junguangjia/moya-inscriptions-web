@@ -5,6 +5,9 @@ import com.artvenn.model.AuthPasswordLoginRequest
 import com.artvenn.model.AuthProof
 import com.artvenn.model.AuthVerifyRequest
 import com.artvenn.model.CommunityReportAppealRequest
+import com.artvenn.model.CommunityReportEvidenceMimeType
+import com.artvenn.model.CommunityReportEvidenceUploadRequest
+import com.artvenn.model.CommunityReportMaterialRequest
 import com.artvenn.model.InvalidPublicApiPayload
 import com.artvenn.model.PasswordIdentifier
 import com.artvenn.model.PublicApiOperation
@@ -17,6 +20,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -143,12 +147,104 @@ class AppealOperationsTest {
     }
 
     @Test
-    fun onlyThreeOperationsInThisSliceAcceptRestrictedCredentials() {
+    fun restrictedCaseReadsAndStatementsUseOnlyTheirGrantAndMatchingAssertion() = runBlocking {
+        var checks = 0
+        with(AppealTestWire) {
+            val restricted = com.artvenn.model.PublicApiDtoCodec.decodeAppealSignInResult(grant).session.credential
+            val engine = MockEngine { request ->
+                assertTrue(request.headers[HttpHeaders.Authorization] == "Bearer $restrictedValue")
+                assertEquals(account, request.headers["x-author-account"])
+                assertNull(request.headers[HttpHeaders.Cookie])
+                checks++
+                when (request.url.encodedPath) {
+                    PublicApiOperation.LIST_OWN_REPORTING_DECISIONS.pathTemplate -> {
+                        assertEquals("GET", request.method.value)
+                        assertEquals("2", request.url.parameters["page"])
+                        assertEquals("20", request.url.parameters["pageSize"])
+                        respond("""{"items":[$decision],"total":21,"page":2,"pageSize":20}""", HttpStatusCode.OK, json)
+                    }
+                    PublicApiOperation.SUBMIT_RIGHTS_STATEMENT.pathTemplate.replace("{caseId}", caseId) -> {
+                        assertEquals("POST", request.method.value)
+                        assertTrue(request.body.toByteArray().decodeToString().contains("Synthetic case material"))
+                        respond(decision, HttpStatusCode.OK, json)
+                    }
+                    else -> error("Unexpected restricted case route")
+                }
+            }
+            HttpClient(engine) { configureForPublicApi() }.use { http ->
+                PublicApiClient(origin, http).use { api ->
+                    assertEquals(decisionId, api.listOwnReportingDecisions(restricted, account, page = 2).items.single().decision.id)
+                    val material = CommunityReportMaterialRequest.create("Synthetic case material", key)
+                    assertEquals(caseId, api.submitRightsStatement(caseId, material, restricted, account).caseId)
+                }
+            }
+        }
+        assertEquals(2, checks)
+    }
+
+    @Test
+    fun restrictedEvidenceKeepsItsCaseBearerAndStableReplayIdentity() = runBlocking {
+        with(AppealTestWire) {
+            val evidenceId = "evidence-" + "a".repeat(32)
+            val uploadPath = PublicApiOperation.UPLOAD_PRIVATE_REPORT_EVIDENCE.pathTemplate.replace("{caseId}", caseId)
+            val readPath = PublicApiOperation.READ_PRIVATE_REPORT_EVIDENCE.pathTemplate
+                .replace("{caseId}", caseId).replace("{evidenceId}", evidenceId)
+            val fileName = "synthetic-attachment.jpg"
+            val media = CommunityReportEvidenceMimeType.JPEG
+            val fixture = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte(), 1)
+            val draft = CommunityReportEvidenceUploadRequest.fromBytes(fileName, media, fixture, key)
+            val restricted = com.artvenn.model.PublicApiDtoCodec.decodeAppealSignInResult(grant).session.credential
+            val bodies = mutableListOf<String>()
+            val engine = MockEngine { request ->
+                assertTrue(request.headers[HttpHeaders.Authorization] == "Bearer $restrictedValue")
+                assertEquals(account, request.headers["x-author-account"])
+                assertNull(request.headers[HttpHeaders.Cookie])
+                when (request.url.encodedPath) {
+                    uploadPath -> {
+                        assertEquals("POST", request.method.value)
+                        bodies += request.body.toByteArray().decodeToString()
+                        val jsonBody = """{"id":"$evidenceId","fileName":"$fileName","mimeType":"image/jpeg","size":4,"sensitive":true,"createdAt":"2026-12-04T00:30:00Z","downloadPath":"$readPath"}"""
+                        respond(jsonBody, HttpStatusCode.Created, json)
+                    }
+                    readPath -> {
+                        assertEquals("GET", request.method.value)
+                        assertEquals(media.wire, request.headers[HttpHeaders.Accept])
+                        val binary = headersOf(
+                            HttpHeaders.ContentType to listOf(media.wire),
+                            HttpHeaders.ContentLength to listOf(fixture.size.toString()),
+                        )
+                        respond(fixture, HttpStatusCode.OK, binary)
+                    }
+                    else -> error("Unexpected evidence case route")
+                }
+            }
+            HttpClient(engine) { configureForPublicApi() }.use { http ->
+                PublicApiClient(origin, http).use { api ->
+                    val accepted = api.uploadPrivateReportEvidence(caseId, draft, restricted, account)
+                    assertEquals(evidenceId, accepted.id)
+                    assertEquals(accepted, api.uploadPrivateReportEvidence(caseId, draft, restricted, account))
+                    assertEquals(2, bodies.size)
+                    assertTrue(bodies[0] == bodies[1])
+                    val content = api.readPrivateReportEvidence(caseId, accepted, restricted, account)
+                    assertContentEquals(fixture, content.copyBytes())
+                    content.close()
+                    assertContentEquals(ByteArray(fixture.size), content.copyBytes())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun onlyAppealSessionAndImplementedCaseRoutesAcceptRestrictedCredentials() {
         assertEquals(
             setOf(
                 PublicApiOperation.READ_OWN_APPEAL_SESSION,
                 PublicApiOperation.SIGN_OUT_APPEAL_SESSION,
                 PublicApiOperation.APPEAL_REPORTING_DECISION,
+                PublicApiOperation.LIST_OWN_REPORTING_DECISIONS,
+                PublicApiOperation.SUBMIT_RIGHTS_STATEMENT,
+                PublicApiOperation.UPLOAD_PRIVATE_REPORT_EVIDENCE,
+                PublicApiOperation.READ_PRIVATE_REPORT_EVIDENCE,
             ),
             PublicApiOperation.entries.filter(PublicApiOperation::acceptsAppealCredential).toSet(),
         )

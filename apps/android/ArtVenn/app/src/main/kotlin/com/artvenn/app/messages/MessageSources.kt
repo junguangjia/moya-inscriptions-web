@@ -1,0 +1,193 @@
+package com.artvenn.app.messages
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.artvenn.app.data.SessionTransport
+import com.artvenn.model.AuthAccountDeletionRequest
+import com.artvenn.model.AuthChallengeRequest
+import com.artvenn.model.AuthVerifyRequest
+import com.artvenn.model.CommunityReportAppealRequest
+import com.artvenn.model.CommunityReportEvidence
+import com.artvenn.model.CommunityReportEvidenceUploadRequest
+import com.artvenn.network.PrivateReportEvidenceContent
+import com.artvenn.model.CommunityReportMaterialRequest
+import com.artvenn.model.CreateCommunityReportRequest
+import com.artvenn.model.DirectConversation
+import com.artvenn.model.DirectConversationPage
+import com.artvenn.model.DirectMessage
+import com.artvenn.model.DirectMessagePage
+import com.artvenn.model.DirectMessageReadCommand
+import com.artvenn.model.NotificationCursor
+import com.artvenn.model.NotificationFilter
+import com.artvenn.model.NotificationObservation
+import com.artvenn.model.NotificationPage
+import com.artvenn.model.SendDirectMessageCommand
+import com.artvenn.model.SubmitFeedbackRequest
+import com.artvenn.model.SessionCredential
+import com.artvenn.network.PublicApiClient
+import com.artvenn.reading.account.IdentityState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+
+internal val LocalMessageSources = staticCompositionLocalOf<Lazy<MessageSources>?> { null }
+
+internal data class MessageActor(val accountId: String, val revision: Long)
+
+internal fun IdentityState.messageActor(): MessageActor? =
+    confirmedAccountId?.let { MessageActor(it, revision) }
+
+internal enum class ConversationAction { HIDE, RESTORE, MUTE, UNMUTE }
+
+internal interface MessageSources {
+    val identity: StateFlow<IdentityState>
+
+    suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?): NotificationPage
+    suspend fun markNotifications(actor: MessageActor, observation: NotificationObservation)
+    fun notificationSignals(actor: MessageActor): Flow<Unit>
+
+    suspend fun conversations(actor: MessageActor, cursor: String?): DirectConversationPage
+    suspend fun lookup(actor: MessageActor, recipient: String): DirectConversation?
+    suspend fun history(actor: MessageActor, conversation: String, before: Long?): DirectMessagePage
+    suspend fun send(actor: MessageActor, request: SendDirectMessageCommand): DirectMessage
+    suspend fun markConversation(actor: MessageActor, conversation: String, command: DirectMessageReadCommand): DirectConversation
+    suspend fun conversationAction(
+        actor: MessageActor,
+        conversation: String,
+        requestId: String,
+        action: ConversationAction,
+    ): DirectConversation
+}
+
+/** A message request always carries a confirmation from the exact account that opened the screen. */
+internal class PublicMessageSources(private val transport: () -> SessionTransport) : MessageSources, SupportSources {
+    override val identity: StateFlow<IdentityState> get() = transport().identity
+
+    override suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?): NotificationPage =
+        authorized(actor) { api, credential -> api.readNotifications(credential, actor.accountId, filter = filter, cursor = cursor) }
+
+    override suspend fun markNotifications(actor: MessageActor, observation: NotificationObservation) =
+        write(actor) { api, credential -> api.markObservedNotificationsRead(observation, credential, actor.accountId) }
+
+    override fun notificationSignals(actor: MessageActor): Flow<Unit> = flow {
+        // Construct the flow while the actual transport account and the screen actor agree.
+        val source = authorized(actor) { api, credential -> api.streamNotificationRefresh(credential, actor.accountId) }
+        checkActor(actor)
+        emitAll(source)
+    }
+
+    override suspend fun conversations(actor: MessageActor, cursor: String?): DirectConversationPage =
+        authorized(actor) { api, credential -> api.listDirectConversations(credential, actor.accountId, cursor) }
+
+    override suspend fun lookup(actor: MessageActor, recipient: String): DirectConversation? =
+        authorized(actor) { api, credential -> api.findDirectConversationWith(recipient, credential, actor.accountId).conversation }
+
+    override suspend fun history(actor: MessageActor, conversation: String, before: Long?): DirectMessagePage =
+        authorized(actor) { api, credential -> api.readDirectConversation(conversation, credential, actor.accountId, before = before) }
+
+    override suspend fun send(actor: MessageActor, request: SendDirectMessageCommand): DirectMessage =
+        write(actor) { api, credential -> api.sendDirectMessage(request, credential, actor.accountId) }
+
+    override suspend fun markConversation(actor: MessageActor, conversation: String, command: DirectMessageReadCommand): DirectConversation =
+        write(actor) { api, credential -> api.readDirectMessagesUpTo(conversation, command, credential, actor.accountId) }
+
+    override suspend fun conversationAction(
+        actor: MessageActor,
+        conversation: String,
+        requestId: String,
+        action: ConversationAction,
+    ): DirectConversation = write(actor) { api, credential ->
+        when (action) {
+            ConversationAction.HIDE -> api.hideDirectConversation(conversation, requestId, credential, actor.accountId)
+            ConversationAction.RESTORE -> api.unhideDirectConversation(conversation, requestId, credential, actor.accountId)
+            ConversationAction.MUTE -> api.muteDirectConversation(conversation, requestId, credential, actor.accountId)
+            ConversationAction.UNMUTE -> api.unmuteDirectConversation(conversation, requestId, credential, actor.accountId)
+        }
+    }
+
+    override suspend fun reports(actor: MessageActor, page: Long) =
+        authorized(actor) { api, credential -> api.listOwnReports(credential, actor.accountId, page) }
+
+    override suspend fun decisions(actor: MessageActor, page: Long) =
+        authorized(actor) { api, credential -> api.listOwnReportingDecisions(credential, actor.accountId, page) }
+
+    override suspend fun notices(actor: MessageActor) =
+        authorized(actor) { api, credential -> api.readReportingInbox(credential, actor.accountId).items }
+
+    override suspend fun report(actor: MessageActor, id: String) =
+        authorized(actor) { api, credential -> api.readOwnReport(id, credential, actor.accountId) }
+
+    override suspend fun markNotice(actor: MessageActor, id: String) {
+        write(actor) { api, credential -> api.markReportingMessageRead(id, credential, actor.accountId) }
+    }
+
+    override suspend fun feedback(actor: MessageActor, command: SubmitFeedbackRequest) {
+        write(actor) { api, credential -> api.submitFeedback(command, credential, actor.accountId) }
+    }
+
+    override suspend fun uploadEvidence(actor: MessageActor, caseId: String, request: CommunityReportEvidenceUploadRequest) =
+        write(actor) { api, credential -> api.uploadPrivateReportEvidence(caseId, request, credential, actor.accountId) }
+
+    override suspend fun readEvidence(actor: MessageActor, caseId: String, evidence: CommunityReportEvidence): PrivateReportEvidenceContent =
+        transport().authorized { api, credential, account ->
+            checkActor(actor, account)
+            val bytes = api.readPrivateReportEvidence(caseId, evidence, credential, account)
+            try {
+                checkActor(actor)
+                bytes
+            } catch (cancelled: CancellationException) {
+                bytes.close()
+                throw cancelled
+            }
+        }
+
+    override suspend fun createReport(actor: MessageActor, command: CreateCommunityReportRequest) =
+        write(actor) { api, credential -> api.createReport(command, credential, actor.accountId) }
+
+    override suspend fun supplement(actor: MessageActor, id: String, command: CommunityReportMaterialRequest) =
+        write(actor) { api, credential -> api.supplementOwnReport(id, command, credential, actor.accountId) }
+
+    override suspend fun statement(actor: MessageActor, id: String, command: CommunityReportMaterialRequest) =
+        write(actor) { api, credential -> api.submitRightsStatement(id, command, credential, actor.accountId) }
+
+    override suspend fun appeal(actor: MessageActor, id: String, command: CommunityReportAppealRequest) =
+        write(actor) { api, credential -> api.appealReportingDecision(id, command, credential, actor.accountId) }
+
+    override suspend fun deletionSecurity(actor: MessageActor) =
+        authorized(actor) { api, credential ->
+            api.authAccountSecurity(credential).also { checkActor(actor, it.userId) }
+        }
+
+    override suspend fun deletionChallenge(actor: MessageActor, request: AuthChallengeRequest) =
+        authorized(actor) { api, credential -> api.createSignInChallenge(request, credential) }
+
+    override suspend fun deletionVerify(actor: MessageActor, request: AuthVerifyRequest) =
+        authorized(actor) { api, _ -> api.verifySignInChallenge(request) }
+
+    override suspend fun prepareDeletion(actor: MessageActor, request: AuthAccountDeletionRequest): DeletionAttempt {
+        val attempt = transport().prepareAccountDeletion(actor.accountId, actor.revision, request)
+        return object : DeletionAttempt {
+            override suspend fun submit() = attempt.submit()
+            override fun release() = attempt.release()
+        }
+    }
+
+    private suspend fun <T> authorized(actor: MessageActor, block: suspend (PublicApiClient, SessionCredential) -> T): T =
+        transport().authorized { api, credential, account ->
+            checkActor(actor, account)
+            block(api, credential).also { checkActor(actor) }
+        }
+
+    private suspend fun <T> write(actor: MessageActor, block: suspend (PublicApiClient, SessionCredential) -> T): T =
+        transport().write { api, credential, account ->
+            checkActor(actor, account)
+            block(api, credential).also { checkActor(actor) }
+        }
+
+    private fun checkActor(actor: MessageActor, account: String = actor.accountId) {
+        if (account != actor.accountId || identity.value.messageActor() != actor) {
+            throw CancellationException("Message account changed")
+        }
+    }
+}

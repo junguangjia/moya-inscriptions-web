@@ -19,6 +19,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +43,9 @@ import com.artvenn.app.R
 import com.artvenn.app.media.ArtVennImage
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.media.LivePhotoStage
+import com.artvenn.app.media.livePhotoImageFrame
+import com.artvenn.model.PublishedLivePhoto
 import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.KeepSwipesLocal
 import com.artvenn.app.media.MediaDotRow
@@ -73,7 +79,13 @@ private val ContentInline = 16.dp
 
 /** One image of a Detail's stage or Carousel: a Catalog image or a work image, with its alt. */
 @Immutable
-internal data class DetailImage(val id: String, val responsive: ResponsiveMedia, val placeholderColor: String?, val alt: String) {
+internal data class DetailImage(
+    val id: String,
+    val responsive: ResponsiveMedia,
+    val placeholderColor: String?,
+    val alt: String,
+    val livePhoto: PublishedLivePhoto? = null,
+) {
     val media: ImageMedia get() = ImageMedia(id, responsive, placeholderColor)
 }
 
@@ -90,7 +102,12 @@ internal fun DetailCarousel(detail: CatalogDetailPresentation, pager: PagerState
 
 /** The Carousel of [media] (at least one image). */
 @Composable
-internal fun DetailCarousel(media: List<DetailImage>, pager: PagerState?, onOpenViewer: (String) -> Unit) {
+internal fun DetailCarousel(
+    media: List<DetailImage>,
+    pager: PagerState?,
+    onOpenViewer: (String) -> Unit,
+    liveActive: Boolean = false,
+) {
     // The failed images; the set starts again when the media change.
     val failed = remember(media) { mutableStateMapOf<String, Boolean>() }
     val label = stringResource(R.string.detail_carousel_label)
@@ -98,14 +115,17 @@ internal fun DetailCarousel(media: List<DetailImage>, pager: PagerState?, onOpen
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(STAGE_RATIO).clipToBounds()) {
             val stageWidth = constraints.maxWidth.toDouble()
             if (pager == null) {
-                CarouselSlide(media[0], stageWidth, active = true, failed, onOpenViewer)
+                CarouselSlide(media[0], stageWidth, active = true, failed, onOpenViewer, liveActive)
             } else {
                 HorizontalPager(
                     state = pager,
                     key = { media[it].id },
                     modifier = Modifier.fillMaxSize().nestedScroll(KeepSwipesLocal),
                 ) { page ->
-                    CarouselSlide(media[page], stageWidth, active = pager.currentPage == page, failed, onOpenViewer)
+                    CarouselSlide(
+                        media[page], stageWidth, active = pager.currentPage == page, failed, onOpenViewer,
+                        liveActive && pager.currentPage == page && pager.settledPage == page,
+                    )
                 }
                 Counter(pager.currentPage + 1, media.size, Modifier.align(Alignment.TopEnd))
             }
@@ -140,11 +160,13 @@ private fun CarouselSlide(
     active: Boolean,
     failed: MutableMap<String, Boolean>,
     onOpenViewer: (String) -> Unit,
+    liveActive: Boolean,
 ) {
     if (failed[item.id] == true) {
         FailedSlide(active)
         return
     }
+    var stillReady by remember(item.id) { mutableStateOf(false) }
     val viewLabel = stringResource(R.string.post_view_image, item.alt)
     val open = { onOpenViewer(item.id) }
     val button = if (active) {
@@ -158,16 +180,26 @@ private fun CarouselSlide(
     } else {
         Modifier.clearAndSetSemantics { }
     }
-    Box(Modifier.fillMaxSize().then(button)) {
-        ArtVennImage(
-            media = item.media,
-            demandPx = SlotDemand.detailCarousel(stageWidth, item.responsive.width, item.responsive.height),
-            framing = ImageFraming.Contain,
-            label = item.alt,
-            modifier = Modifier.fillMaxSize(),
-            surface = MediaSlotSurface.STAGE,
-            onStateChange = { if (it == ImageSlotState.FAILED) failed[item.id] = true },
-        )
+    LivePhotoStage(
+        photo = item.livePhoto,
+        active = liveActive,
+        stillReady = stillReady,
+        videoFrame = { livePhotoImageFrame(it, item.responsive.width, item.responsive.height, ImageFraming.Contain) },
+    ) {
+        Box(Modifier.fillMaxSize().then(button)) {
+            ArtVennImage(
+                media = item.media,
+                demandPx = SlotDemand.detailCarousel(stageWidth, item.responsive.width, item.responsive.height),
+                framing = ImageFraming.Contain,
+                label = item.alt,
+                modifier = Modifier.fillMaxSize(),
+                surface = MediaSlotSurface.STAGE,
+                onStateChange = {
+                    stillReady = it == ImageSlotState.SHOWN
+                    if (it == ImageSlotState.FAILED) failed[item.id] = true
+                },
+            )
+        }
     }
 }
 

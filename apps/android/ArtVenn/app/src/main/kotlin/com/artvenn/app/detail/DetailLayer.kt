@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +53,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -64,7 +68,14 @@ import com.artvenn.app.data.historyRefused
 import com.artvenn.app.discussion.DiscussionPane
 import com.artvenn.app.discussion.DiscussionPaneModel
 import com.artvenn.app.discussion.LocalDiscussionSources
+import com.artvenn.app.editorial.TimelineRelation
+import com.artvenn.app.messages.LocalSupportSources
+import com.artvenn.app.messages.LocalMessageSources
+import com.artvenn.app.messages.MessageActor
+import com.artvenn.app.shell.DiscussionJump
+import com.artvenn.app.settings.SettingsConfirmDialog
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.viewer.CatalogViewerZoom
 import com.artvenn.app.viewer.ViewerContent
 import com.artvenn.app.viewer.ViewerImage
 import com.artvenn.app.viewer.ViewerResolution
@@ -72,6 +83,10 @@ import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
+import com.artvenn.model.CommunityReportTarget
+import com.artvenn.model.CommunityReportTargetType
 import com.artvenn.model.DiscussionTarget
 import com.artvenn.model.DiscussionTargetType
 import com.artvenn.reading.DetailFailure
@@ -133,31 +148,98 @@ internal fun DetailLayer(
     val model = detailViewModel(layer.catalogId, sources, LocalViewModelStoreOwner.current)
     val state by model.state.collectAsStateWithLifecycle()
     val layout by model.layout.collectAsStateWithLifecycle()
-    val discussionSources = LocalDiscussionSources.current
-    val readerState = rememberSaveableStateHolder()
-    var discussionOpen by rememberSaveable(layer.catalogId) { mutableStateOf(false) }
-    if (discussionOpen && discussionSources != null && state is DetailUiState.Loaded) {
-        val target = remember(layer.catalogId) { DiscussionTarget(DiscussionTargetType.CATALOG, layer.catalogId) }
-        val discussion: DiscussionPaneModel = viewModel(
-            key = "catalog-discussion:${layer.catalogId}",
-            factory = viewModelFactory { initializer { DiscussionPaneModel(discussionSources.value, target) } },
+    val support = LocalSupportSources.current
+    DetailDiscussion(
+        DiscussionTarget(DiscussionTargetType.CATALOG, layer.catalogId), top, traced, onAction, jump = layer.jump,
+    ) { openDiscussion ->
+        DetailScreen(
+            state, layout, viewerMediaId, close, openViewer, model::retry, traced,
+            timeline = {
+                TimelineRelation(ContentTarget(ContentTargetType.CATALOG, layer.catalogId), top) {
+                    onAction(ShellAction.OpenTimelineEntry(it))
+                }
+            },
+            onOpenDiscussion = openDiscussion,
+            onReport = support?.let {
+                { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.CATALOG, layer.catalogId))) }
+            },
         )
-        val closeDiscussion: () -> Unit = { if (!discussion.state.value.sending) discussionOpen = false }
-        BackHandler(enabled = top, onBack = closeDiscussion)
+    }
+}
+
+/** Scopes staged images to a discussion visit and preserves them during rotation. */
+private class DiscussionAttachmentScope : ViewModel(), ViewModelStoreOwner {
+    override val viewModelStore = ViewModelStore()
+    fun release() = viewModelStore.clear()
+    override fun onCleared() = release()
+}
+
+/** Retains the underlay's reader state while a discussion is shown and across rotation. */
+@Composable
+internal fun DetailDiscussion(
+    target: DiscussionTarget,
+    top: Boolean,
+    traced: Modifier,
+    onAction: (ShellAction) -> Unit,
+    jump: DiscussionJump? = null,
+    reader: @Composable ((() -> Unit)?) -> Unit,
+) {
+    val sources = LocalDiscussionSources.current
+    val support = LocalSupportSources.current
+    val messages = LocalMessageSources.current
+    val readerState = rememberSaveableStateHolder()
+    var open by rememberSaveable(target.id, target.type) { mutableStateOf(jump != null) }
+    if ((open || jump != null) && sources != null) {
+        val discussion: DiscussionPaneModel = viewModel(
+            key = "detail-discussion",
+            factory = remember(sources, target, jump) {
+                viewModelFactory { initializer { DiscussionPaneModel(sources.value, target, jump = jump) } }
+            },
+        )
+        val attachmentScope: DiscussionAttachmentScope = viewModel(
+            key = "detail-discussion-attachments",
+            factory = viewModelFactory { initializer { DiscussionAttachmentScope() } },
+        )
+        var confirmLeave by remember { mutableStateOf(false) }
+        val leave: () -> Unit = {
+            attachmentScope.release()
+            if (jump == null) open = false else onAction(ShellAction.Back)
+        }
+        val close: () -> Unit = {
+            val status = discussion.state.value
+            if (!status.sending) {
+                if (status.attachmentSendPending) confirmLeave = true else leave()
+            }
+        }
+        BackHandler(enabled = top, onBack = close)
         Column(traced.fillMaxSize()) {
-            DetailHeader(onBack = closeDiscussion)
-            DiscussionPane(
-                model = discussion,
-                onSignIn = { onAction(ShellAction.OpenSignIn()) },
-                modifier = Modifier.weight(1f),
+            DetailHeader(onBack = close)
+            CompositionLocalProvider(LocalViewModelStoreOwner provides attachmentScope) {
+                DiscussionPane(
+                    model = discussion,
+                    onSignIn = { onAction(ShellAction.OpenSignIn()) },
+                    onReport = support?.let { { id -> onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.COMMENT, id))) } },
+                    modifier = Modifier.weight(1f),
+                    active = top,
+                    onLocated = jump?.observation?.let { observation ->
+                        if (messages == null) null
+                        else ({ messages.value.markNotifications(MessageActor(jump.accountId, jump.revision), observation) })
+                    },
+                )
+            }
+            if (top && confirmLeave) SettingsConfirmDialog(
+                text = stringResource(R.string.discussion_confirm_leave_uncertain),
+                onDismiss = { confirmLeave = false },
+                onConfirm = {
+                    confirmLeave = false
+                    discussion.abandonAttachmentRetry()
+                    leave()
+                },
             )
         }
     } else {
-        readerState.SaveableStateProvider("catalog-detail-reading") {
-            DetailScreen(
-                state, layout, viewerMediaId, close, openViewer, model::retry, traced,
-                onOpenDiscussion = if (discussionSources != null) ({ discussionOpen = true }) else null,
-            )
+        readerState.SaveableStateProvider("detail-reading") {
+            reader(if (sources == null) null else ({ open = true }))
         }
     }
 }
@@ -195,7 +277,13 @@ internal fun detailViewerResolution(catalogId: String, owner: ViewModelStoreOwne
                 } else {
                     ViewerResolution.Ready(
                         ViewerContent(
-                            images = media.map { ViewerImage(ImageMedia(it.id, it.responsive, it.placeholderColor), it.alt) },
+                            images = media.map { item ->
+                                ViewerImage(
+                                    ImageMedia(item.id, item.responsive, item.placeholderColor), item.alt,
+                                    item.deepZoom?.takeIf { it.width > 0 && it.height > 0 }
+                                        ?.let { CatalogViewerZoom(it.catalogId, it.width, it.height) },
+                                )
+                            },
                             rightToLeft = layout == FeedLayout.SINGLE,
                         ),
                     )
@@ -240,9 +328,16 @@ internal fun DetailScreen(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenDiscussion: (() -> Unit)? = null,
+    onReport: (() -> Unit)? = null,
+    timeline: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier.fillMaxSize()) {
-        DetailHeader(onBack, onOpenDiscussion = onOpenDiscussion.takeIf { state is DetailUiState.Loaded })
+        DetailHeader(
+            onBack,
+            onOpenDiscussion = onOpenDiscussion.takeIf { state is DetailUiState.Loaded },
+            onReport = onReport.takeIf { state is DetailUiState.Loaded },
+        )
+        if (state is DetailUiState.Loaded) timeline?.invoke()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (state) {
                 DetailUiState.Opening -> Unit
@@ -259,7 +354,11 @@ internal fun DetailScreen(
 
 /** The Detail header: 返回 on the page color over a 1 dp rule (also the A2a placeholder layers'). */
 @Composable
-internal fun DetailHeader(onBack: () -> Unit, onOpenDiscussion: (() -> Unit)? = null) {
+internal fun DetailHeader(
+    onBack: () -> Unit,
+    onOpenDiscussion: (() -> Unit)? = null,
+    onReport: (() -> Unit)? = null,
+) {
     val colors = ArtVennDesign.colors
     val rule = colors.getValue("border-subtle")
     val label = stringResource(R.string.detail_back)
@@ -285,13 +384,16 @@ internal fun DetailHeader(onBack: () -> Unit, onOpenDiscussion: (() -> Unit)? = 
         ) {
             Icon(ArtVennIcons.Back, contentDescription = null, tint = colors.getValue("text-primary"), modifier = Modifier.size(BackIcon))
         }
-        if (onOpenDiscussion != null) {
-            FooterButton(
-                text = stringResource(R.string.discussion_title),
-                enabled = true,
-                onClick = onOpenDiscussion,
-                modifier = Modifier.align(Alignment.CenterEnd).testTag("detail-comments-open"),
-            )
+        Row(modifier = Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2))) {
+            if (onOpenDiscussion != null) {
+                FooterButton(
+                    text = stringResource(R.string.discussion_title),
+                    enabled = true,
+                    onClick = onOpenDiscussion,
+                    modifier = Modifier.testTag("detail-comments-open"),
+                )
+            }
+            if (onReport != null) FooterButton(stringResource(R.string.support_report), true, onReport)
         }
     }
 }

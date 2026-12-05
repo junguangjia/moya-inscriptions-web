@@ -85,7 +85,7 @@ class PhotoPickerFallbackTest {
         assertEquals("image/*", picked.type)
     }
 
-    /** Every photo entry of the product launches that contract for images only, and no other picker. */
+    /** Photo selection is image-only. Private case evidence has its own exact document allowlist. */
     @Test
     fun everyPhotoEntryUsesTheVisualMediaContractForImagesOnly() {
         // The test runs in the app module (apps/android/ArtVenn/app).
@@ -96,7 +96,9 @@ class PhotoPickerFallbackTest {
             setOf("AvatarEditor.kt", "BackgroundEditor.kt", "UserPage.kt", "RegistrationAvatar.kt"),
             launchers.map { it.name }.toSet(),
         )
-        for (file in launchers) {
+        val multiPhoto = sources.filter { it.readText().contains("ActivityResultContracts.PickMultipleVisualMedia(") }
+        assertTrue(multiPhoto.any { it.name == "PublishingLayer.kt" })
+        for (file in launchers + multiPhoto) {
             val text = file.readText()
             assertTrue(file.name, text.contains("PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)"))
         }
@@ -104,7 +106,10 @@ class PhotoPickerFallbackTest {
             val text = file.readText()
             OTHER_PICKERS.any { text.contains(it) }
         }
-        assertEquals(emptyList<String>(), others.map { it.name })
+        assertEquals(listOf("PrivateEvidencePanel.kt"), others.map { it.name })
+        val evidence = others.single().readText()
+        assertTrue(evidence.contains("ActivityResultContracts.OpenDocument()"))
+        assertTrue(evidence.contains("picker.launch(CommunityReportEvidenceMimeType.entries.map { it.wire }.toTypedArray())"))
     }
 
     private companion object {

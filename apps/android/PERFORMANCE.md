@@ -50,6 +50,11 @@ it asks the same benchmark-only receiver whether an account is current (a read
 of the store's public part; it stores nothing) and fails when one is, so a
 device left signed in never produces a signed-in number under the guest name.
 
+If the device suppresses the receiver broadcast to a stopped package, the
+runner tries once more after launching a benchmark-only, no-display activity.
+Both components require the shell's DUMP permission. This activation runs in
+setup, without opening the product activity or revalidating its account.
+
 `ownProfileGridScroll` needs a real Development account with works, signed in
 by hand on the benchmark build (a test account the Owner registers through
 Mailpit, r7 criterion 7). It fails and says so when no account is signed in or

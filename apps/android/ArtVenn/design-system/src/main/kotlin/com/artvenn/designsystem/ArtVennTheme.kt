@@ -45,6 +45,7 @@ public object ArtVennDesign {
     public val materialTiers: List<String> get() = GeneratedAndroidTokens.glassTiers
     public val blur: Map<String, Dp> get() = GeneratedAndroidTokens.blur
     public val opacity: Map<String, Float> get() = GeneratedAndroidTokens.opacity
+    public val articleLineHeight: Map<String, Float> get() = GeneratedAndroidTokens.articleLineHeight
     public val typeNames: Set<String> get() = GeneratedAndroidTokens.typography.keys
 
     public val colors: Map<String, Color>

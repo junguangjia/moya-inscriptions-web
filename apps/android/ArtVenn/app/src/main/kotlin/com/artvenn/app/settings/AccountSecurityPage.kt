@@ -85,6 +85,7 @@ internal fun SecurityOverview(
     intents: AccountSettingsIntents,
     onBegin: (FactorAction, AuthChannel) -> Unit,
     onSignOut: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     val security = account.security
     val label = stringResource(R.string.security_section)
@@ -119,6 +120,15 @@ internal fun SecurityOverview(
             color = "seal-red",
             icon = ArtVennSettingsIcons.LogOut,
         )
+        if (onDelete != null) {
+            SettingsAction(
+                label = stringResource(R.string.deletion_title),
+                enabled = !security.busy && !security.loading && shown != null,
+                onClick = onDelete,
+                modifier = Modifier.fillMaxWidth().padding(top = ArtVennDesign.spacing.getValue(3)),
+                color = "seal-red",
+            )
+        }
     }
 }
 

@@ -1,7 +1,9 @@
 package com.artvenn.app.shell
 
 import androidx.compose.runtime.Immutable
+import com.artvenn.model.CommunityReportTarget
 import com.artvenn.model.ContentTarget
+import com.artvenn.model.NotificationObservation
 import com.artvenn.reading.HomeFeed
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -19,6 +21,9 @@ enum class Destination {
     @SerialName("discussion") DISCUSSION,
     @SerialName("user") USER,
 }
+
+/** A private/actor-bound notification request, held only in process. */
+data class DiscussionJump(val commentId: String, val accountId: String, val revision: Long, val observation: NotificationObservation? = null)
 
 /** The 讨论 feeds in the Web's order (discussion-screen.tsx): 近闻, 话题, 专题. */
 @Serializable
@@ -45,6 +50,15 @@ enum class SettingsChild(val parent: SettingsChild? = null) {
 
     /** 编辑资料 (B30), from the root's 编辑信息; Back returns to the root, as the Web's editor returns to Settings. */
     @SerialName("edit") EDIT_PROFILE,
+}
+
+@Serializable
+enum class SupportDestination {
+    @SerialName("feedback") FEEDBACK,
+    @SerialName("cases") CASES,
+    @SerialName("report") REPORT,
+    @SerialName("delete_account") DELETE_ACCOUNT,
+    @SerialName("own_comments") OWN_COMMENTS,
 }
 
 /** The people lists of a profile (N04): 关注 and 粉丝. */
@@ -88,11 +102,38 @@ sealed interface ViewerOwner {
 sealed interface ShellLayer {
     val identity: String
 
+    @Serializable
+    @SerialName("publishing")
+    data class Publishing(
+        val timelineEntryId: String? = null, val editDraftId: String? = null, val threadId: String? = null,
+    ) : ShellLayer {
+        override val identity: String get() = "publishing"
+    }
+
     /** Search: a utility layer with no URL on the Web (utility-modal-isolation.ts). */
     @Serializable
     @SerialName("search")
     data object Search : ShellLayer {
         override val identity: String get() = "search"
+    }
+
+    /** The private inbox URL carries no selected recipient or conversation after process death. */
+    @Serializable
+    @SerialName("messages")
+    data class Messages(
+        @Transient val recipientId: String? = null,
+        @Transient val recipientName: String? = null,
+    ) : ShellLayer {
+        override val identity: String get() = "messages"
+    }
+
+    @Serializable
+    @SerialName("community-support")
+    data class Support(
+        val destination: SupportDestination,
+        @Transient val reportTarget: CommunityReportTarget? = null,
+    ) : ShellLayer {
+        override val identity: String get() = "community-support"
     }
 
     /** 设置 with its open child view, if any. */
@@ -104,7 +145,7 @@ sealed interface ShellLayer {
 
     @Serializable
     @SerialName("detail")
-    data class Detail(val catalogId: String) : ShellLayer {
+    data class Detail(val catalogId: String, @Transient val jump: DiscussionJump? = null) : ShellLayer {
         override val identity: String get() = "detail:catalog:$catalogId"
     }
 
@@ -122,8 +163,22 @@ sealed interface ShellLayer {
     /** A published work's Detail (N05). */
     @Serializable
     @SerialName("work-detail")
-    data class WorkDetail(val workId: String) : ShellLayer {
+    data class WorkDetail(val workId: String, @Transient val jump: DiscussionJump? = null) : ShellLayer {
         override val identity: String get() = "detail:work:$workId"
+    }
+
+    @Serializable
+    @SerialName("timeline-entry")
+    data class TimelineEntry(val entryId: String) : ShellLayer {
+        override val identity: String get() = "timeline-entry:$entryId"
+    }
+
+    @Serializable
+    @SerialName("editorial-detail")
+    data class EditorialDetail(
+        val id: String, val collection: Boolean = false, @Transient val jump: DiscussionJump? = null,
+    ) : ShellLayer {
+        override val identity: String get() = "editorial-detail:$collection:$id"
     }
 
     @Serializable
@@ -173,6 +228,7 @@ sealed interface ShellLayer {
 data class ShellState(
     val destination: Destination = Destination.HOME,
     val homeFeed: HomeFeed = HomeFeed.DISCOVER,
+    val timelineYear: Int? = null,
     val discussionTab: DiscussionTab = DiscussionTab.NEWS,
     val layers: List<ShellLayer> = emptyList(),
     val openedHomeFeeds: Set<HomeFeed> = setOf(HomeFeed.DISCOVER),

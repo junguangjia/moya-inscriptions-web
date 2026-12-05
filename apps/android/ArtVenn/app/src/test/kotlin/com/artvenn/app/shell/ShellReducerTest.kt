@@ -29,6 +29,24 @@ class ShellReducerTest {
     private val bare = ShellState()
 
     @Test
+    fun timelineComposerAcceptsOnlyItsOpenEntryAndKeepsThatEntryAfterTheReceipt() {
+        val timeline = bare.then(ShellAction.OpenTimelineEntry("east-han"))
+        assertRefused(timeline, ShellAction.OpenPublishing(timelineEntryId = "west-han"))
+        val publisher = timeline.then(ShellAction.OpenPublishing(timelineEntryId = "east-han"))
+        assertEquals(ShellLayer.Publishing("east-han"), publisher.topLayer)
+        val submitted = publisher.then(ShellAction.OpenPublishedWork(work.id))
+        assertEquals(listOf(ShellLayer.TimelineEntry("east-han"), ShellLayer.WorkDetail(work.id)), submitted.layers)
+    }
+
+    @Test
+    fun adjacentTimelineEntryReplacesTheCurrentDeckAndBackReturnsToItsOriginalSurface() {
+        val first = bare.then(ShellAction.OpenTimelineEntry("first"))
+        val next = first.then(ShellAction.OpenTimelineEntry("second"))
+        assertEquals(listOf(ShellLayer.TimelineEntry("second")), next.layers)
+        assertEquals(bare, next.then(ShellAction.Back))
+    }
+
+    @Test
     fun opensOnHomeWithDiscoverAndNews() {
         assertEquals(Destination.HOME, bare.destination)
         assertEquals(HomeFeed.DISCOVER, bare.homeFeed)

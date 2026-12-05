@@ -394,7 +394,7 @@ public enum class PublicApiOperation(
         SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
     ),
 
-    // A3: restricted appeal authentication and the single mixed-scope appeal command.
+    // A3: restricted appeal authentication and case-scoped appeal commands.
     CREATE_APPEAL_SIGN_IN_CHALLENGE(
         "createAppealSignInChallenge", "POST", "/v1/community/auth/appeals/challenges",
         SessionSecurity.NONE,
@@ -419,6 +419,126 @@ public enum class PublicApiOperation(
         "appealReportingDecision", "POST", "/v1/community/decisions/{decisionId}/appeals",
         SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
     ),
+    READ_TIMELINE("readTimeline", "GET", "/v1/community/timeline", SessionSecurity.OPTIONAL),
+    READ_TIMELINE_POST_COUNTS("readTimelinePostCounts", "GET", "/v1/community/timeline/post-counts", SessionSecurity.OPTIONAL),
+    READ_TIMELINE_ENTRY_POSTS(
+        "readTimelineEntryPosts", "GET", "/v1/community/timeline/{entryId}/posts", SessionSecurity.OPTIONAL,
+    ),
+    READ_CONTENT_TIMELINE_ENTRY(
+        "readContentTimelineEntry", "GET", "/v1/community/content/{type}/{id}/timeline-entry", SessionSecurity.OPTIONAL,
+    ),
+    GET_CATALOG_MEDIA_ZOOM_BLOCKS(
+        "getCatalogMediaZoomBlocks", "GET", "/v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks", SessionSecurity.OPTIONAL,
+    ),
+    LIST_PUBLISHED_ARTICLES("listPublishedArticles", "GET", "/v1/community/editorial/articles", SessionSecurity.OPTIONAL),
+    READ_PUBLISHED_ARTICLE(
+        "readPublishedArticle", "GET", "/v1/community/editorial/articles/{articleId}", SessionSecurity.OPTIONAL,
+    ),
+    LIST_PUBLISHED_ARTICLE_COLLECTIONS(
+        "listPublishedArticleCollections", "GET", "/v1/community/editorial/collections", SessionSecurity.OPTIONAL,
+    ),
+    READ_PUBLISHED_ARTICLE_COLLECTION(
+        "readPublishedArticleCollection", "GET", "/v1/community/editorial/collections/{collectionId}", SessionSecurity.OPTIONAL,
+    ),
+
+
+    // A4: Standard publishing with explicit draft saves and immutable submission receipts.
+    READ_PUBLISHING_LIMITS(
+        "readPublishingLimits", "GET", "/v1/community/publishing/limits", SessionSecurity.REQUIRED,
+    ),
+    LIST_PUBLISHING_DRAFTS(
+        "listPublishingDrafts", "GET", "/v1/community/publishing/drafts", SessionSecurity.REQUIRED,
+    ),
+    READ_PUBLISHING_DRAFT(
+        "readPublishingDraft", "GET", "/v1/community/publishing/drafts/{draftId}", SessionSecurity.REQUIRED,
+    ),
+    CREATE_PUBLISHING_DRAFT(
+        "createPublishingDraft", "POST", "/v1/community/publishing/drafts", SessionSecurity.REQUIRED, successStatus = 201, acceptsAuthorAssertion = true,
+    ),
+    DELETE_PUBLISHING_DRAFT(
+        "deletePublishingDraft", "DELETE", "/v1/community/publishing/drafts/{draftId}", SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    READ_PUBLISHING_DRAFT_HISTORY(
+        "readPublishingDraftHistory", "GET", "/v1/community/publishing/drafts/{draftId}/history",
+        SessionSecurity.REQUIRED,
+    ),
+    RESOLVE_PUBLISHING_CONFLICT(
+        "resolvePublishingConflict", "POST", "/v1/community/publishing/drafts/{draftId}/resolve",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    RESTORE_PUBLISHING_SNAPSHOT(
+        "restorePublishingSnapshot", "POST", "/v1/community/publishing/drafts/{draftId}/restore",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    SAVE_PUBLISHING_DRAFT(
+        "savePublishingDraft", "POST", "/v1/community/publishing/drafts/{draftId}/save",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    OPEN_WORK_EDIT_DRAFT(
+        "openWorkEditDraft", "POST", "/v1/community/publishing/works/{workId}/draft",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    READ_EDITABLE_WORK(
+        "readEditableWork", "GET", "/v1/community/publishing/works/{workId}/editable",
+        SessionSecurity.REQUIRED,
+    ),
+    SET_WORK_TIMELINE_ENTRY(
+        "setWorkTimelineEntry", "POST", "/v1/community/publishing/works/{workId}/timeline-entry",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    SET_WORK_VISIBILITY(
+        "setWorkVisibility", "POST", "/v1/community/publishing/works/{workId}/visibility",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    DELETE_OWN_WORK_PERMANENTLY(
+        "deleteOwnWorkPermanently", "DELETE", "/v1/community/works/{workId}",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    SAVE_PUBLISHING_DRAFT_NOW(
+        "savePublishingDraftNow", "POST", "/v1/community/publishing/drafts/{draftId}/snapshot", SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    CHECK_PUBLISHING_DRAFT_READINESS(
+        "checkPublishingDraftReadiness", "POST", "/v1/community/publishing/drafts/{draftId}/readiness", SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    CREATE_PUBLISHING_SESSION(
+        "createPublishingSession", "POST", "/v1/community/publishing/sessions", SessionSecurity.REQUIRED, successStatus = 201, acceptsAuthorAssertion = true,
+    ),
+    RENEW_PUBLISHING_SESSION(
+        "renewPublishingSession", "POST", "/v1/community/publishing/sessions/{sessionId}/heartbeat", SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    DISCARD_PUBLISHING_SESSION(
+        "discardPublishingSession", "POST", "/v1/community/publishing/sessions/{sessionId}/discard", SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    CHECK_PUBLISHING_SESSION_READINESS(
+        "checkPublishingSessionReadiness", "POST", "/v1/community/publishing/sessions/{sessionId}/readiness", SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    SUBMIT_WORK(
+        "submitWork", "POST", "/v1/community/publishing/submissions", SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    READ_WORK_SUBMISSION_RECEIPT(
+        "readWorkSubmissionReceipt", "GET", "/v1/community/publishing/submissions/{requestId}", SessionSecurity.REQUIRED,
+    ),
+    REGISTER_MEDIA_ITEM(
+        "registerMediaItem", "POST", "/v1/community/publishing/items", SessionSecurity.REQUIRED, successStatus = 201, acceptsAuthorAssertion = true,
+    ),
+    READ_MEDIA_ITEM(
+        "readMediaItem", "GET", "/v1/community/publishing/items/{itemId}", SessionSecurity.REQUIRED,
+    ),
+    READ_MEDIA_ITEM_PROGRESS(
+        "readMediaItemProgress", "GET", "/v1/community/publishing/items/{itemId}/progress", SessionSecurity.REQUIRED,
+    ),
+    CANCEL_MEDIA_ITEM(
+        "cancelMediaItem", "POST", "/v1/community/publishing/items/{itemId}/cancel", SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    RESET_MEDIA_COMPONENT(
+        "resetMediaComponent", "POST", "/v1/community/publishing/items/{itemId}/components/{role}/reset", SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    RETRY_MEDIA_ITEM_PROCESSING(
+        "retryMediaItemProcessing", "POST", "/v1/community/publishing/items/{itemId}/processing/retry", SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    UPLOAD_MEDIA_COMPONENT(
+        "uploadMediaComponent", "POST", "/v1/community/publishing/uploads/{componentId}", SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
     ;
 
     public fun acceptsSuccessStatus(status: Int): Boolean = status == successStatus || status == additionalSuccessStatus
@@ -440,7 +560,9 @@ public enum class PublicApiOperation(
 
     /** Only the published, implemented restricted routes are authorized here. */
     public val acceptsAppealCredential: Boolean
-        get() = isRestrictedAppealOnly || this == APPEAL_REPORTING_DECISION
+        get() = isRestrictedAppealOnly || this == APPEAL_REPORTING_DECISION ||
+            this == LIST_OWN_REPORTING_DECISIONS || this == SUBMIT_RIGHTS_STATEMENT ||
+            this == UPLOAD_PRIVATE_REPORT_EVIDENCE || this == READ_PRIVATE_REPORT_EVIDENCE
 
 
     public val isImageRead: Boolean

@@ -21,6 +21,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.catalog.LocalListSources
+import com.artvenn.app.appeal.LocalRestrictedAppealSources
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.LocalPostReads
 import com.artvenn.app.data.LocalProfileMediaSources
@@ -33,8 +34,12 @@ import com.artvenn.app.data.LocalUserPageSources
 import com.artvenn.app.data.LocalWorkDetailSources
 import com.artvenn.app.detail.LocalDetailSources
 import com.artvenn.app.discussion.LocalDiscussionSources
+import com.artvenn.app.publishing.LocalPublishingSources
 import com.artvenn.app.discussion.LocalThreadSources
+import com.artvenn.app.editorial.LocalEditorialSources
 import com.artvenn.app.discover.LocalDiscoverSources
+import com.artvenn.app.messages.LocalMessageSources
+import com.artvenn.app.messages.LocalSupportSources
 import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.links.ShellLinks
@@ -166,12 +171,17 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalImagePipeline provides graph.imagePipelineHandleFor(reader),
                     LocalSessionIdentity provides identity,
+                    LocalMessageSources provides graph.messageSourcesHandle,
+                    LocalSupportSources provides graph.supportSourcesHandle,
+                    LocalRestrictedAppealSources provides graph.restrictedAppealSourcesHandle,
                     LocalListSources provides graph.listSourcesHandle,
                     LocalDiscoverSources provides graph.discoverSourcesHandle,
                     LocalPostReads provides graph.postReadsHandle,
                     LocalDetailSources provides graph.detailSourcesHandle,
                     LocalDiscussionSources provides graph.discussionSourcesHandle,
+                    LocalPublishingSources provides graph.publishingSourcesHandle,
                     LocalThreadSources provides graph.threadSourcesHandle,
+                    LocalEditorialSources provides graph.editorialSourcesHandle,
                     LocalWorkDetailSources provides graph.workDetailSourcesHandle,
                     LocalProfileSources provides graph.profileSourcesHandle,
                     LocalSearchSources provides graph.catalogSearchHandle,

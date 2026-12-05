@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,7 +44,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
 import com.artvenn.app.catalog.FooterButton
+import com.artvenn.app.messages.PrivateCommunityTextField
+import com.artvenn.app.settings.SettingsAction
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.model.ProposeThreadCommand
+import com.artvenn.model.RequestIdentity
 import com.artvenn.model.ThreadPage
 import com.artvenn.model.ThreadStatus
 import com.artvenn.model.ThreadSummary
@@ -107,6 +113,10 @@ internal data class ThreadPaneState(
     val postsLoading: Boolean = false,
     val failedPostsPage: Long? = null,
     val guestRead: Set<String> = emptySet(),
+    val proposalOpen: Boolean = false,
+    val proposing: Boolean = false,
+    val proposalNotice: Int? = null,
+    val proposalUncertain: Boolean = false,
 )
 
 /** The Activity-owned model retains the current rank anchor when Detail covers the tab. */
@@ -121,6 +131,8 @@ internal class ThreadTopicModel(private val sources: ThreadSources) : ViewModel(
     private var detailJob: Job? = null
     private var postsJob: Job? = null
     private var markJob: Job? = null
+    private var proposalJob: Job? = null
+    private var proposalCommand: ProposeThreadCommand? = null
 
     init {
         viewModelScope.launch {
@@ -129,11 +141,19 @@ internal class ThreadTopicModel(private val sources: ThreadSources) : ViewModel(
                 if (reader == old.reader) return@collect
                 stopRequests()
                 val sameOwner = old.reader.sameOwner(reader)
+                if (!sameOwner) {
+                    proposalJob?.cancel()
+                    proposalCommand = null
+                }
                 // Unread flags and the rank anchor belong to the reader used on the first page.
                 mutable.value = ThreadPaneState(
                     reader = reader,
                     selectedId = old.selectedId.takeIf { sameOwner },
                     guestRead = if (sameOwner) old.guestRead else emptySet(),
+                    proposalOpen = sameOwner && old.proposalOpen,
+                    proposing = sameOwner && old.proposing,
+                    proposalNotice = old.proposalNotice.takeIf { sameOwner },
+                    proposalUncertain = sameOwner && old.proposalUncertain,
                 )
                 resumeReads()
             }
@@ -196,6 +216,58 @@ internal class ThreadTopicModel(private val sources: ThreadSources) : ViewModel(
         val current = mutable.value
         if (!owns(current.reader, generation) || current.selectedId == null) return
         if (current.posts?.items?.any { it.id == workId } == true) onOpen(workId)
+    }
+
+    fun openProposal() {
+        val current = mutable.value
+        if (!owns(current.reader, generation) || current.reader.confirmedAccountId == null || current.selectedId != null) return
+        mutable.value = current.copy(proposalOpen = true)
+    }
+
+    fun closeProposal() {
+        val current = mutable.value
+        if (current.proposing || current.proposalUncertain) return
+        proposalCommand = null
+        mutable.value = current.copy(proposalOpen = false, proposalNotice = null)
+    }
+
+    fun propose(title: String, description: String) {
+        val current = mutable.value
+        val reader = current.reader
+        if (!current.proposalOpen || current.proposing || !owns(reader, generation) || reader.confirmedAccountId == null) return
+        val command = proposalCommand ?: runCatching {
+            ProposeThreadCommand(RequestIdentity.next(), title, description.takeIf(String::isNotBlank))
+        }.getOrNull()
+        if (command == null) {
+            mutable.value = current.copy(proposalNotice = R.string.thread_proposal_invalid)
+            return
+        }
+        proposalCommand = command
+        mutable.value = current.copy(proposing = true, proposalNotice = null)
+        proposalJob = viewModelScope.launch {
+            try {
+                val thread = sources.propose(reader, command)
+                if (!reader.sameOwner(sources.identity.value.discussionReader())) return@launch
+                proposalCommand = null
+                mutable.value = mutable.value.copy(
+                    proposalOpen = false, proposing = false, proposalUncertain = false, proposalNotice = null,
+                    // Read the actual returned topic. Keep the original list order and anchor.
+                    selectedId = thread.id,
+                )
+                loadDetail()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (!reader.sameOwner(sources.identity.value.discussionReader())) return@launch
+                val status = (failure as? PublicApiFailure)?.status
+                val uncertain = current.proposalUncertain || status == null || status == 408 || status >= 500
+                if (!uncertain) proposalCommand = null
+                mutable.value = mutable.value.copy(
+                    proposing = false, proposalUncertain = uncertain,
+                    proposalNotice = if (uncertain) R.string.thread_proposal_unknown else R.string.thread_proposal_failed,
+                )
+            }
+        }
     }
 
     private fun resumeReads() {
@@ -343,6 +415,8 @@ internal fun ThreadTopicPane(
     active: Boolean,
     padding: PaddingValues,
     onOpenWork: (String) -> Unit,
+    onSignIn: () -> Unit,
+    onPublishWork: ((String) -> Unit)? = null,
 ) {
     val factory = remember(sources) { viewModelFactory { initializer { ThreadTopicModel(sources.value) } } }
     val model: ThreadTopicModel = viewModel(key = "live-thread-topic-pane", factory = factory)
@@ -362,12 +436,21 @@ internal fun ThreadTopicPane(
     if (state.reader != reader.discussionReader()) {
         ThreadStatusText(stringResource(R.string.loading), Modifier.padding(padding))
     } else if (state.selectedId == null) {
-        ThreadFeedPane(state, padding, feedScroll, model::openThread, model::nextFeedPage, model::retryFeed)
+        ThreadFeedPane(
+            state, padding, feedScroll, model::openThread, model::nextFeedPage, model::retryFeed,
+            onPropose = { if (state.reader.accountId == null) onSignIn() else model.openProposal() },
+        )
+        if (state.proposalOpen && exposed) {
+            key(state.reader.accountId, state.reader.revision) {
+                ThreadProposalDialog(state, model::closeProposal, model::propose)
+            }
+        }
     } else {
         key(state.selectedId) {
             ThreadDetailPane(
                 state, padding, model::closeThread, model::retryDetail, model::nextPostsPage, model::retryPosts,
                 onOpenWork = { model.openPost(it, onOpenWork) },
+                onPublishWork = onPublishWork.takeIf { state.reader.confirmedAccountId != null && exposed },
             )
         }
     }
@@ -381,6 +464,7 @@ private fun ThreadFeedPane(
     onOpen: (String) -> Unit,
     onMore: () -> Unit,
     onRetry: () -> Unit,
+    onPropose: () -> Unit,
 ) {
     val feed = state.feed
     LazyColumn(
@@ -388,6 +472,14 @@ private fun ThreadFeedPane(
         verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)),
         modifier = Modifier.fillMaxSize().testTag("thread-feed"),
     ) {
+        item("propose") {
+            SettingsAction(
+                stringResource(R.string.thread_proposal_action),
+                state.reader.accountId == null || state.reader.confirmedAccountId != null,
+                onPropose,
+                Modifier.fillMaxWidth(),
+            )
+        }
         if (feed != null) {
             items(feed.items, key = { it.id }) { thread ->
                 val read = thread.unread?.not()
@@ -406,6 +498,42 @@ private fun ThreadFeedPane(
             item("feed-more") { ThreadMore(state.feedLoading, onMore) }
         }
     }
+}
+
+@Composable
+private fun ThreadProposalDialog(state: ThreadPaneState, close: () -> Unit, submit: (String, String) -> Unit) {
+    val title = remember { TextFieldState() }
+    val description = remember { TextFieldState() }
+    val editable = !state.proposing && !state.proposalUncertain
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(stringResource(R.string.thread_proposal_action), style = ArtVennDesign.type("body")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3))) {
+                PrivateCommunityTextField(
+                    title, stringResource(R.string.thread_proposal_title), 120, editable,
+                    Modifier.fillMaxWidth(), singleLine = true,
+                )
+                PrivateCommunityTextField(
+                    description, stringResource(R.string.thread_proposal_description), 2_000, editable, Modifier.fillMaxWidth(),
+                )
+                state.proposalNotice?.let { ThreadStatusText(stringResource(it)) }
+            }
+        },
+        confirmButton = {
+            SettingsAction(
+                stringResource(if (state.proposalUncertain) R.string.retry else R.string.thread_proposal_submit),
+                !state.proposing && state.reader.confirmedAccountId != null &&
+                    (state.proposalUncertain || title.text.isNotBlank()),
+                { submit(title.text.toString(), description.text.toString()) },
+                color = "seal-red",
+            )
+        },
+        dismissButton = {
+            SettingsAction(stringResource(R.string.dialog_cancel), !state.proposing && !state.proposalUncertain, close)
+        },
+        containerColor = ArtVennDesign.colors.getValue("background-surface"),
+    )
 }
 
 @Composable
@@ -443,6 +571,7 @@ private fun ThreadDetailPane(
     onMorePosts: () -> Unit,
     onRetryPosts: () -> Unit,
     onOpenWork: (String) -> Unit,
+    onPublishWork: ((String) -> Unit)?,
 ) {
     val detail = state.detail
     val posts = state.posts
@@ -466,6 +595,13 @@ private fun ThreadDetailPane(
                 if (detail.tags.isNotEmpty()) item("thread-tags") { ThreadStatusText(detail.tags.joinToString(" · ")) }
                 if (detail.status == ThreadStatus.CLOSED) {
                     item("thread-closed") { ThreadStatusText(stringResource(R.string.thread_closed)) }
+                }
+                if (detail.status == ThreadStatus.OPEN && onPublishWork != null) {
+                    item("publish-thread-work") {
+                        FooterButton(stringResource(R.string.publishing_thread_entry), enabled = true, onClick = {
+                            onPublishWork(detail.id)
+                        })
+                    }
                 }
                 item("posts-heading") { ThreadHeading(stringResource(R.string.thread_posts)) }
                 if (posts != null) items(posts.items, key = { "post-${it.id}" }) { ThreadPost(it, onOpenWork) }

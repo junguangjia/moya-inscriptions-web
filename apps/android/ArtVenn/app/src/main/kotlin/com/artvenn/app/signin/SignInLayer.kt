@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -11,6 +13,8 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.artvenn.app.appeal.LocalRestrictedAppealSources
+import com.artvenn.app.appeal.RestrictedAppealLayer
 import com.artvenn.app.data.LocalProfileMediaSources
 import com.artvenn.app.data.LocalSignInSources
 import com.artvenn.app.data.SignInSources
@@ -33,6 +37,12 @@ internal fun SignInLayer(layer: ShellLayer.SignIn, onAction: (ShellAction) -> Un
     val model = signInViewModel(sources, layer.addAccount, owner)
     val state by model.state.collectAsStateWithLifecycle()
     val profileSources = LocalProfileMediaSources.current
+    val appeal = LocalRestrictedAppealSources.current
+    var restricted by remember { mutableStateOf(false) }
+    if (restricted && appeal != null) {
+        RestrictedAppealLayer(appeal) { restricted = false }
+        return
+    }
     LaunchedEffect(state.closed) {
         if (state.closed) onAction(ShellAction.CloseLayer(layer.identity))
     }
@@ -58,7 +68,8 @@ internal fun SignInLayer(layer: ShellLayer.SignIn, onAction: (ShellAction) -> Un
     } else {
         null
     }
-    SignInScreen(state, model, avatarStep)
+    val openAppeal: (() -> Unit)? = if (appeal == null || layer.addAccount) null else ({ restricted = true })
+    SignInScreen(state, model, avatarStep, openAppeal)
 }
 
 @Composable

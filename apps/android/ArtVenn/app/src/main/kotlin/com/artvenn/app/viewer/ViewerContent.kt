@@ -4,10 +4,19 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.ViewModel
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.model.PublishedLivePhoto
 
 /** One image of the Viewer: its media (id, renditions, placeholder) and its alt text or label. */
 @Immutable
-data class ViewerImage(val media: ImageMedia, val alt: String)
+data class ViewerImage(
+    val media: ImageMedia,
+    val alt: String,
+    val catalogZoom: CatalogViewerZoom? = null,
+    val livePhoto: PublishedLivePhoto? = null,
+)
+
+@Immutable
+data class CatalogViewerZoom(val catalogId: String, val width: Int, val height: Int)
 
 /**
  * What a Viewer pages through: the owner's images in order, and the paging direction. A feed post

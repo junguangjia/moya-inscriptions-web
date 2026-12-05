@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.artvenn.app.R
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennLiveBadge
+import com.artvenn.model.PublishedLivePhoto
 import com.artvenn.designsystem.MediaSlotSurface
 import com.artvenn.reading.FeedSlides
 import com.artvenn.reading.PostImage
@@ -115,6 +116,8 @@ internal fun PostImageStage(
     live: Boolean = false,
     doubleTap: PostDoubleTap? = null,
     viewerOpen: Boolean = false,
+    livePhotos: (Int) -> PublishedLivePhoto? = { null },
+    liveActive: Boolean = false,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     var burst by remember { mutableIntStateOf(0) }
@@ -130,7 +133,7 @@ internal fun PostImageStage(
     ) {
         val demand = SlotDemand.postStage(constraints.maxWidth.toDouble())
         if (pager == null) {
-            StageSlide(images[0], 0, 1, framingOf(images[0], ratio), demand, labelOf(0), live, tap)
+            StageSlide(images[0], 0, 1, framingOf(images[0], ratio), demand, labelOf(0), live, tap, livePhotos(0), liveActive)
         } else {
             val mediaLabel = stringResource(R.string.post_media_label)
             val strip = rememberStripTouch(pager, tap)
@@ -149,7 +152,10 @@ internal fun PostImageStage(
                         },
                 ) { page ->
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        StageSlide(images[page], page, images.size, framingOf(images[page], ratio), demand, labelOf(page), live, tap)
+                        StageSlide(
+                            images[page], page, images.size, framingOf(images[page], ratio), demand, labelOf(page), live, tap,
+                            livePhotos(page), liveActive && page == pager.currentPage && page == pager.settledPage,
+                        )
                     }
                 }
             }
@@ -329,6 +335,8 @@ private fun StageSlide(
     label: String,
     live: Boolean,
     tap: StageTap,
+    photo: PublishedLivePhoto?,
+    liveActive: Boolean,
 ) {
     var slot by remember(image.id) { mutableStateOf(ImageSlotState.PLACEHOLDER) }
     val failed = slot == ImageSlotState.FAILED
@@ -355,18 +363,25 @@ private fun StageSlide(
                     onClick { tap.tap(index, image.id, assistive = true); true }
                 }
         }
-        Box(Modifier.fillMaxSize().then(button)) {
-            ArtVennImage(
-                media = ImageMedia(image.id, image.responsive, image.placeholderColor),
-                demandPx = demand,
-                framing = framing,
-                label = label,
-                modifier = Modifier.fillMaxSize(),
-                surface = MediaSlotSurface.STAGE,
-                onStateChange = { slot = it },
-            )
+        LivePhotoStage(
+            photo = photo,
+            active = liveActive,
+            stillReady = slot == ImageSlotState.SHOWN,
+            videoFrame = { livePhotoImageFrame(it, image.responsive.width, image.responsive.height, framing) },
+        ) {
+            Box(Modifier.fillMaxSize().then(button)) {
+                ArtVennImage(
+                    media = ImageMedia(image.id, image.responsive, image.placeholderColor),
+                    demandPx = demand,
+                    framing = framing,
+                    label = label,
+                    modifier = Modifier.fillMaxSize(),
+                    surface = MediaSlotSurface.STAGE,
+                    onStateChange = { slot = it },
+                )
+            }
         }
-        if (index == 0 && live && !failed) {
+        if (index == 0 && live && !failed && photo == null) {
             ArtVennLiveBadge(
                 text = stringResource(R.string.card_live_badge),
                 contentDescription = stringResource(R.string.card_live_label),

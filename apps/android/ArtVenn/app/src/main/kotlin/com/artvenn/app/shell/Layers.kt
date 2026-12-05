@@ -1,6 +1,7 @@
 package com.artvenn.app.shell
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
@@ -13,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -26,6 +28,8 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artvenn.app.R
+import com.artvenn.app.editorial.EditorialDetailLayer
+import com.artvenn.app.editorial.TimelineLayer
 import com.artvenn.app.actions.LocalSignInEntry
 import com.artvenn.app.detail.DetailLayer
 import com.artvenn.app.detail.WorkDetailLayer
@@ -35,6 +39,10 @@ import com.artvenn.app.profile.ProfileLayer
 import com.artvenn.app.detail.detailViewerResolution
 import com.artvenn.app.detail.workDetailViewerResolution
 import com.artvenn.app.discover.feedViewerResolution
+import com.artvenn.app.publishing.PublishingLayer
+import com.artvenn.app.messages.CommunitySupportLayer
+import com.artvenn.app.messages.MessageCenterLayer
+import com.artvenn.app.messages.title
 import com.artvenn.app.search.SearchLayer
 import com.artvenn.app.settings.SettingsLayer
 import com.artvenn.app.signin.SignInLayer
@@ -51,7 +59,7 @@ import com.artvenn.designsystem.paperBackground
  * record opens fresh next time.
  */
 @Composable
-internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit) {
+internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit, backdrop: TimelineBackdrop? = null) {
     val holder = rememberSaveableStateHolder()
     val stores: LayerViewModelStores = viewModel()
     // The shell's own store, where the 发现 feed keeps its ViewModel (the feed Viewer reads it).
@@ -69,17 +77,32 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
                     LocalViewModelStoreOwner provides stores.ownerFor(layer.identity),
                     LocalSignInEntry provides signIn,
                 ) {
-                    LayerSurface(layer, top) {
+                    val capture = backdrop?.takeIf {
+                        index == layers.lastIndex - 1 && layer is ShellLayer.Detail &&
+                            it.source == TimelineBackdropSource.CATALOG_DETAIL
+                    }
+                    val timelineFrosted = top && layer is ShellLayer.TimelineEntry && backdrop != null
+                    LayerSurface(layer, top, capture, timelineFrosted) {
                         when (layer) {
                             // Search keeps its model in the shell's store: closing keeps its results.
                             ShellLayer.Search -> SearchLayer(top, shellOwner, onAction)
+                            is ShellLayer.Messages -> MessageCenterLayer(layer, top, onAction)
+                            is ShellLayer.Support -> CommunitySupportLayer(layer, top, onAction)
                             is ShellLayer.Settings -> SettingsLayer(layer, onAction, top)
                             is ShellLayer.Detail -> DetailLayer(layer, viewerMediaId(layers, index, layer), onAction, top = top)
-                            is ShellLayer.WorkDetail -> WorkDetailLayer(layer, workViewerMediaId(layers, index, layer), onAction)
+                            is ShellLayer.WorkDetail -> WorkDetailLayer(layer, workViewerMediaId(layers, index, layer), onAction, top = top)
                             is ShellLayer.Profile -> ProfileLayer(layer, top, onAction)
-                            is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer.owner, shellOwner, stores), onAction)
+                            is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer.owner, shellOwner, stores), onAction, top = top)
                             is ShellLayer.SignIn -> SignInLayer(layer, onAction)
+                            is ShellLayer.TimelineEntry -> TimelineLayer(
+                                layer.entryId, top, { onAction(ShellAction.CloseLayer(layer.identity)) },
+                                { onAction(ShellAction.OpenDetail(it)) }, { onAction(ShellAction.OpenWorkDetail(it)) },
+                                onEntry = { onAction(ShellAction.OpenTimelineEntry(it)) },
+                                onPublish = { onAction(ShellAction.OpenPublishing(timelineEntryId = layer.entryId)) },
+                            )
+                            is ShellLayer.EditorialDetail -> EditorialDetailLayer(layer, top, onAction)
                             is ShellLayer.AvatarEditor -> AvatarEditorLayer(layer, onAction)
+                            is ShellLayer.Publishing -> PublishingLayer(layer, top, onAction)
                             ShellLayer.BackgroundEditor -> BackgroundEditorLayer(onAction)
                         }
                     }
@@ -151,11 +174,19 @@ internal class LayerViewModelStores : ViewModel() {
 }
 
 @Composable
-private fun LayerSurface(layer: ShellLayer, top: Boolean, content: @Composable () -> Unit) {
+private fun LayerSurface(
+    layer: ShellLayer,
+    top: Boolean,
+    capture: TimelineBackdrop?,
+    timelineFrosted: Boolean,
+    content: @Composable () -> Unit,
+) {
     // The Detail's pane title is the Web dialog's aria-label (catalog-detail-screen.tsx, also for
     // a work); the profile's is the author profile's region label (author-profile.tsx).
     val label = when (layer) {
         ShellLayer.Search -> stringResource(R.string.search_dialog_label)
+        is ShellLayer.Messages -> stringResource(R.string.messages_title)
+        is ShellLayer.Support -> stringResource(layer.destination.title)
         is ShellLayer.Settings -> stringResource(R.string.settings_title)
         is ShellLayer.Detail, is ShellLayer.WorkDetail -> stringResource(R.string.detail_dialog_label)
         is ShellLayer.Profile -> stringResource(R.string.profile_dialog_label)
@@ -163,7 +194,10 @@ private fun LayerSurface(layer: ShellLayer, top: Boolean, content: @Composable (
         is ShellLayer.SignIn ->
             stringResource(if (layer.addAccount) R.string.signin_title_add_account else R.string.signin_title_sign_in)
         is ShellLayer.AvatarEditor -> stringResource(R.string.avatar_change)
+        is ShellLayer.Publishing -> stringResource(R.string.publishing_title)
         ShellLayer.BackgroundEditor -> stringResource(R.string.background_title)
+        is ShellLayer.TimelineEntry -> stringResource(R.string.home_tab_timeline)
+        is ShellLayer.EditorialDetail -> stringResource(if (layer.collection) R.string.a5_collection else R.string.a5_article)
     }
     val exposure = if (top) {
         Modifier.semantics {
@@ -171,15 +205,20 @@ private fun LayerSurface(layer: ShellLayer, top: Boolean, content: @Composable (
             isTraversalGroup = true
         }
     } else {
-        Modifier
-            .clearAndSetSemantics { }
-            .graphicsLayer { alpha = 0f }
+        Modifier.clearAndSetSemantics { }.then(
+            if (capture != null) Modifier.clipToBounds().timelineBackdropSource(capture)
+            else Modifier.graphicsLayer { alpha = 0f },
+        )
     }
     Box(
         Modifier
             .fillMaxSize()
             .then(exposure)
-            .paperBackground(ArtVennDesign.isDark)
+            .then(
+                if (timelineFrosted) {
+                    Modifier.background(ArtVennDesign.colors.getValue("background-page").copy(alpha = TIMELINE_PAPER_VEIL_ALPHA))
+                } else Modifier.paperBackground(ArtVennDesign.isDark),
+            )
             // A layer is modal: being hit, it keeps every touch from the shell beneath (a sibling
             // is hit-tested only when the one above is not). It does not consume: a consumption
             // in the Main pass would cancel every tap and drag of the layer's own content.

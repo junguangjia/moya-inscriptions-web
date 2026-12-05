@@ -6,6 +6,12 @@
          (a normal permission: no prompt). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <!-- The starting theme shows the system splash (brand mark on the page token) and hands
          over to Theme.ArtVenn (opaque paper window background). Predictive back is on; the
          activity handles uiMode changes itself so the theme follows the system live without
@@ -36,6 +42,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <provider
+            android:name=".publishing.PublishingCameraProvider"
+            android:authorities="${applicationId}.publishing-camera"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/publishing_camera_paths" />
+        </provider>
 
         <!-- OkHttp's platform initializer would run at process start; the network stack gives
              OkHttp the application context on first use instead (P5). -->

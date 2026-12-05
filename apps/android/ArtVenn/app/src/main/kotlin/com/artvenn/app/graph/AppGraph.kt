@@ -1,10 +1,14 @@
 package com.artvenn.app.graph
 
 import android.content.Context
+import com.artvenn.app.messages.MessageSources
+import com.artvenn.app.messages.PublicMessageSources
+import com.artvenn.app.messages.SupportSources
 import com.artvenn.app.discussion.DiscussionSources
 import com.artvenn.app.discussion.PublicDiscussionSources
 import com.artvenn.app.discussion.PublicThreadSources
 import com.artvenn.app.discussion.ThreadSources
+import com.artvenn.app.editorial.EditorialSources
 import android.os.SystemClock
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -30,12 +34,17 @@ import com.artvenn.app.data.FileCredentialPersistence
 import com.artvenn.app.data.KeystoreCredentialCipher
 import com.artvenn.app.data.PublicSessionGateway
 import com.artvenn.app.data.PublicSignInSources
+import com.artvenn.app.publishing.FilePublishingRecovery
+import com.artvenn.app.publishing.PlatformPublishingPhotoStore
+import com.artvenn.app.publishing.PublicPublishingSources
+import com.artvenn.app.publishing.PublishingSources
 import com.artvenn.app.data.SessionTransport
 import com.artvenn.app.data.SignInSources
 import com.artvenn.app.data.ContentActions
 import com.artvenn.app.data.ContentActionsHandle
 import com.artvenn.app.data.DataStoreDiscoverProgressStore
 import com.artvenn.app.BuildConfig
+import com.artvenn.app.appeal.RestrictedAppealSources
 import com.artvenn.app.data.DetailSources
 import com.artvenn.app.data.DeviceFavoritesStore
 import com.artvenn.app.data.DeviceHistoryStore
@@ -69,6 +78,7 @@ import com.artvenn.app.data.reading
 import com.artvenn.app.data.UserPageSources
 import com.artvenn.app.data.WorkDetailSources
 import com.artvenn.app.media.ImagePipeline
+import com.artvenn.app.media.LivePhotoRemote
 import com.artvenn.reading.CatalogSearchApi
 import com.artvenn.reading.DiscoverProgressStore
 import com.artvenn.reading.DiscoverSnapshot
@@ -232,6 +242,13 @@ class AppGraph(
                     httpClient = { networkStack.imageHttp },
                     observation = networkStack.observation,
                     decoders = imageDecoders,
+                    livePhotoRemote = LivePhotoRemote(
+                        anonymousHttp = { networkStack.publicApiHttp },
+                        transport = { sessionTransportHandle.value },
+                        io = io,
+                        expectedAccountId = identity.takeUnless { it == ReaderIdentity.GUEST },
+                        readerIsCurrent = { identity == readerIdentity },
+                    ),
                 )
             }
         }
@@ -343,8 +360,23 @@ class AppGraph(
     }
 
     /** Created only by the exposed topic tab in the normal app shell. */
+    internal val publishingSourcesHandle: Lazy<PublicPublishingSources> = lazy {
+        PublicPublishingSources(
+            sessionTransportHandle.value,
+            FilePublishingRecovery(java.io.File(appContext.noBackupFilesDir, "standard-publishing"), io),
+            PlatformPublishingPhotoStore(appContext, io),
+            PlatformPublishingPhotoStore(appContext, io, temporary = true),
+            onContentChanged = { revisions.bump() },
+        )
+    }
+
     internal val threadSourcesHandle: Lazy<ThreadSources> = lazy {
         PublicThreadSources(publicApi, { sessionTransportHandle.value }, io)
+    }
+
+    /** The published reader and timeline must stay lazy at startup. */
+    internal val editorialSourcesHandle: Lazy<EditorialSources> = lazy {
+        EditorialSources(publicApi, { sessionTransportHandle.value }, io, revisions.contentRevision)
     }
 
     val detailSourcesHandle: Lazy<DetailSources> = lazy {
@@ -588,6 +620,13 @@ class AppGraph(
 
     val accountSessions: AccountSessions by lazy { AccountSessions(credentialStore, sessionGateway) }
 
+    private val communityInboxHandle: Lazy<PublicMessageSources> = lazy {
+        PublicMessageSources { sessionTransportHandle.value }
+    }
+
+    internal val messageSourcesHandle: Lazy<MessageSources> get() = communityInboxHandle
+    internal val supportSourcesHandle: Lazy<SupportSources> get() = communityInboxHandle
+
     /** The session transport: which credential goes on which call, identity checks, session changes. */
     val sessionTransportHandle: Lazy<SessionTransport> = lazy {
         SessionTransport(
@@ -606,11 +645,15 @@ class AppGraph(
     }
 
     /** The sign-in layer's calls, created when the layer first opens. */
+    internal val restrictedAppealSourcesHandle = lazy {
+        RestrictedAppealSources(publicApi, Dispatchers.IO, BuildConfig.DEBUG)
+    }
+
     val signInSourcesHandle: Lazy<SignInSources> = lazy {
         PublicSignInSources(
             api = publicApi,
             transport = { sessionTransportHandle.value },
-            build = if (BuildConfig.DEBUG) AuthBuild.DEVELOPMENT else AuthBuild.RELEASE,
+            build = if (BuildConfig.DEVELOPMENT_AUTH) AuthBuild.DEVELOPMENT else AuthBuild.RELEASE,
             io = io,
         )
     }
@@ -685,6 +728,12 @@ class AppGraph(
             onSessionChange = { if (productAccessHandle.isInitialized()) productAccessHandle.value.onSessionChange() },
             onMergeEvent = ::showMergeEvent,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            eraseDeleted = { identity ->
+                readerCaches.clear(identity)
+                synchronized(snapshotStores) { snapshotStores.remove(identity) }
+                synchronized(pipelines) { pipelines.remove(identity) }
+                publishingSourcesHandle.value.eraseDeleted(identity)
+            },
         )
     }
     val sessionLifecycle: SessionLifecycle by sessionLifecycleHandle

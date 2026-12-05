@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,19 +37,26 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.request.ErrorResult
 import coil3.request.SuccessResult
 import coil3.size.Precision
 import com.artvenn.app.R
 import com.artvenn.app.detail.windowHeight
+import com.artvenn.app.discussion.discussionReader
+import com.artvenn.app.editorial.LocalEditorialSources
+import com.artvenn.model.CatalogZoomBlocks
 import com.artvenn.app.media.ImageSource
+import com.artvenn.app.media.LivePhotoStage
 import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.reading.CatalogZoomGeometry
 import com.artvenn.reading.HeldRendition
 import com.artvenn.reading.RenditionCandidate
 import com.artvenn.reading.RenditionSelection
 import com.artvenn.reading.ViewerGeometry
 import com.artvenn.reading.ViewerProgression
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -104,6 +112,7 @@ internal fun ViewerPage(
     stageHeightPx: Int,
     session: ViewerSession,
     onClose: () -> Unit,
+    liveActive: Boolean = current,
     modifier: Modifier = Modifier,
 ) {
     val pipeline = LocalImagePipeline.current?.value
@@ -152,14 +161,44 @@ internal fun ViewerPage(
     CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
         key(stageWidthPx, stageHeightPx) {
             // The ceiling compares rendition pixels with the fitted size in CSS pixels (dp), as the Web.
-            val ceiling = ViewerGeometry.fit(
+            val baseCeiling = ViewerGeometry.fit(
                 responsive.width.toDouble(),
                 responsive.height.toDouble(),
                 stageWidthPx / density,
                 stageHeightPx / density,
                 ViewerGeometry.detailWidth(responsive),
             ).maxScale
+            val deepFrame = image.catalogZoom
+            val deepSources = LocalEditorialSources.current?.takeIf { current && deepFrame != null }?.value
+            val reader = deepSources?.identity?.collectAsStateWithLifecycle()?.value?.discussionReader()
+            var blocks by remember(image.media.id, reader) { mutableStateOf<CatalogZoomBlocks?>(null) }
+            var blockFallback by remember(image.media.id, reader) { mutableStateOf(false) }
+            val ceiling = if (deepFrame != null && deepSources != null && !blockFallback && fitDemand > 0) {
+                (deepFrame.width / fitDemand).coerceIn(baseCeiling, CatalogZoomGeometry.SCALE_CAP)
+            } else baseCeiling
             val zoom = rememberZoomableState(zoomSpec = remember(ceiling) { WebZoomCeiling(ceiling.toFloat()) })
+            val baseWidth = remember(responsive) {
+                RenditionSelection.viewerRenditions(responsive).maxOfOrNull { it.width } ?: responsive.anchor.width
+            }
+            val wantsBlocks by remember(zoom, baseWidth) {
+                derivedStateOf { zoom.transformedContentBounds.width > baseWidth * CatalogZoomGeometry.MOUNT_RATIO }
+            }
+            LaunchedEffect(current, wantsBlocks, deepSources, deepFrame, media.id, reader) {
+                if (current && wantsBlocks && blocks == null && !blockFallback && deepSources != null && deepFrame != null && reader != null) {
+                    delay(RenditionSelection.VIEWER_UPGRADE_SETTLE_MS)
+                    try {
+                        val descriptor = deepSources.read(reader) { api, credential ->
+                            api.getCatalogMediaZoomBlocks(deepFrame.catalogId, media.id, credential)
+                        }
+                        if (descriptor.width == deepFrame.width && descriptor.height == deepFrame.height) blocks = descriptor
+                        else blockFallback = true
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        blockFallback = true
+                    }
+                }
+            }
             val state = rememberZoomableImageState(zoom)
             val scale by remember(zoom, ceiling) { derivedStateOf { zoom.webScale(ceiling) ?: 1.0 } }
             val zoomed = ViewerGeometry.isZoomed(scale)
@@ -182,21 +221,34 @@ internal fun ViewerPage(
                     onUpgraded = { held = ViewerProgression.accept(held, it) },
                 )
             }
-            ZoomableAsyncImage(
-                model = request,
-                contentDescription = image.alt,
-                state = state,
-                imageLoader = pipeline.imageLoader,
-                onDoubleClick = NoDoubleClickZoom,
-                modifier = modifier
-                    .fillMaxSize()
-                    .closeOnUnmovedTap(onClose)
-                    .semantics {
-                        viewerShownWidth = shown.candidate.width
-                        viewerZoomed = zoomed
-                        viewerDisplayed = state.isImageDisplayed
-                    },
-            )
+            Box(modifier.fillMaxSize().clipToBounds()) {
+                LivePhotoStage(
+                    photo = image.livePhoto,
+                    active = liveActive,
+                    stillReady = state.isImageDisplayed,
+                    videoFrame = { zoom.transformedContentBounds },
+                ) {
+                    ZoomableAsyncImage(
+                        model = request,
+                        contentDescription = image.alt,
+                        state = state,
+                        imageLoader = pipeline.imageLoader,
+                        onDoubleClick = NoDoubleClickZoom,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .closeOnUnmovedTap(onClose)
+                            .semantics {
+                                viewerShownWidth = shown.candidate.width
+                                viewerZoomed = zoomed
+                                viewerDisplayed = state.isImageDisplayed
+                            },
+                    )
+                }
+                val descriptor = blocks
+                if (current && wantsBlocks && descriptor != null && !blockFallback) {
+                    CatalogDeepZoom(image, descriptor, pipeline, zoom, stageWidthPx, stageHeightPx, baseWidth) { blockFallback = true }
+                }
+            }
         }
     }
 }

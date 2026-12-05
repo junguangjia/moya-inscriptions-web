@@ -16,6 +16,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.data.LocalProfileSources
+import com.artvenn.app.messages.LocalMessageSources
+import com.artvenn.app.messages.LocalSupportSources
+import com.artvenn.model.CommunityReportTarget
+import com.artvenn.model.CommunityReportTargetType
 import com.artvenn.app.data.LocalSessionIdentity
 import com.artvenn.app.data.LocalSocialState
 import com.artvenn.app.shell.ProfilePeople
@@ -80,12 +84,20 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
     val relation = if (social != null && session?.signedIn == true && profile != null && !profile.isOwner) {
         val headers by social.headers.state.collectAsStateWithLifecycle()
         val following = profile.following
+        val messages = LocalMessageSources.current
+        val support = LocalSupportSources.current
         ProfileRelation(
             following = following,
+            onMessage = if (messages == null || viewerId != session.accountId || session.checking) null else {
+                { onAction(ShellAction.OpenMessageWith(layer.authorId, profile.displayName)) }
+            },
             // Ruling 17: the post header's guard; the label changes only when the re-read answers.
             enabled = !headers.isFollowing(layer.authorId) && !session.checking,
             onFollow = { social.followAsync(layer.authorId, enabled = !following) },
             onBlock = { social.blockAsync(layer.authorId, onBlocked = close) },
+            onReport = support?.let {
+                { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.USER, layer.authorId))) }
+            },
         )
     } else {
         null

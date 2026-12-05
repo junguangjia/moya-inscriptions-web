@@ -1,5 +1,6 @@
 package com.artvenn.app.data
 
+import com.artvenn.model.AuthAccountDeletionRequest
 import com.artvenn.model.InvalidPublicApiPayload
 import com.artvenn.network.PublicApiClient
 import com.artvenn.network.PublicApiFailure
@@ -35,6 +36,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,6 +126,9 @@ sealed interface SessionChange {
      * notice of a partial 退出所有账号, shown after the reset.
      */
     data class SignedOut(val previous: String?, val notice: SessionNotice? = null) : SessionChange
+
+    /** A validated deletion receipt names the only account whose local data should be erased. */
+    data class Deleted(val accountId: String, val wasCurrent: Boolean) : SessionChange
 }
 
 /** Why a write was refused before or after it reached the Backend (ruling 8). */
@@ -160,6 +165,7 @@ class SessionTransport(
     private val changeEvents = MutableSharedFlow<SessionChange>(extraBufferCapacity = CHANGE_BUFFER)
     private val loadLock = Mutex()
     private val checkLock = Any()
+    private var deleting: AccountDeletionAttempt? = null
 
     @Volatile
     private var loaded = false
@@ -256,6 +262,84 @@ class SessionTransport(
         } catch (failure: PublicApiFailure) {
             if (failure.status == 401) checkIdentity()
             throw failure
+        }
+    }
+
+    /**
+     * During an uncertain deletion, this attempt keeps the original bearer and request in memory.
+     * Ordinary identity rechecks must wait, since a successful deletion revokes that bearer before
+     * a lost receipt can be replayed.
+     */
+    internal suspend fun prepareAccountDeletion(
+        accountId: String,
+        revision: Long,
+        request: AuthAccountDeletionRequest,
+    ): AccountDeletionAttempt {
+        var prepared: AccountDeletionAttempt? = null
+        try {
+            return withContext(io) {
+                load()
+                val credential = currentCredential()?.takeIf { it.first == accountId }?.second
+                    ?: throw SessionRequired(SessionRefusal.ACCOUNT_UNCONFIRMED)
+                synchronized(checkLock) {
+                    val state = identityState.value
+                    if (deleting != null || state.confirmedAccountId != accountId || state.revision != revision) {
+                        throw SessionRequired(SessionRefusal.ACCOUNT_UNCONFIRMED)
+                    }
+                    AccountDeletionAttempt(accountId, revision, credential, request).also {
+                        deleting = it
+                        prepared = it
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            prepared?.release()
+            throw cancelled
+        }
+    }
+
+    internal inner class AccountDeletionAttempt(
+        val accountId: String,
+        private val revision: Long,
+        private val credential: WireCredential,
+        private val request: AuthAccountDeletionRequest,
+    ) {
+        private val submitLock = Mutex()
+        private var receipt = false
+
+        suspend fun submit(): Unit = withContext(io) {
+            submitLock.withLock {
+                if (!receipt) {
+                    val isCurrent = synchronized(checkLock) {
+                        val state = identityState.value
+                        deleting === this@AccountDeletionAttempt &&
+                            state.confirmedAccountId == accountId && state.revision == revision
+                    }
+                    if (!isCurrent) throw SessionRequired(SessionRefusal.ACCOUNT_UNCONFIRMED)
+                    api.read { it.deleteOwnAccount(request, credential, accountId) }
+                    receipt = true
+                }
+                // Once the typed receipt arrives, finish local work even if the screen goes away.
+                withContext(NonCancellable) {
+                    store().forgetDeleted(accountId)
+                    val wasCurrent = synchronized(checkLock) {
+                        (identityState.value.accountId == accountId).also { current ->
+                            if (current) {
+                                identityState.value = IdentityChecks.current(identityState.value, null, null)
+                            }
+                            if (deleting === this@AccountDeletionAttempt) deleting = null
+                        }
+                    }
+                    changeEvents.emit(SessionChange.Deleted(accountId, wasCurrent))
+                }
+            }
+        }
+
+        fun release() {
+            val released = synchronized(checkLock) {
+                (deleting === this@AccountDeletionAttempt).also { if (it) deleting = null }
+            }
+            if (released) checkIdentity()
         }
     }
 
@@ -442,6 +526,7 @@ class SessionTransport(
     private suspend fun runCheck(): IdentityTransition? {
         load()
         val ticket: IdentityTicket = synchronized(checkLock) {
+            if (deleting?.let { it.accountId == identityState.value.accountId } == true) return null
             val (next, ticket) = IdentityChecks.begin(identityState.value)
             identityState.value = next
             ticket

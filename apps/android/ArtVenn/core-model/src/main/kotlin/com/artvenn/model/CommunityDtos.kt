@@ -130,6 +130,7 @@ public data class WorkMedia(
     public val placeholderColor: String? = null,
     public val renditions: List<CardRendition>? = null,
     public val feed: FeedFrame? = null,
+    public val hasAudio: Boolean? = null,
 )
 
 /**

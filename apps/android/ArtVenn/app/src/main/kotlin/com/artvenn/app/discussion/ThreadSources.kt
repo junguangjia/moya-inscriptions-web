@@ -3,6 +3,7 @@ package com.artvenn.app.discussion
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.artvenn.app.data.PublicApiAccess
 import com.artvenn.app.data.SessionTransport
+import com.artvenn.model.ProposeThreadCommand
 import com.artvenn.model.SessionCredential
 import com.artvenn.model.ThreadPage
 import com.artvenn.model.ThreadReadResult
@@ -26,6 +27,8 @@ internal interface ThreadSources {
     suspend fun posts(reader: DiscussionReader, threadId: String, page: Long): WorkPage
 
     suspend fun markRead(reader: DiscussionReader, threadId: String): ThreadReadResult
+
+    suspend fun propose(reader: DiscussionReader, request: ProposeThreadCommand): ThreadSummary
 }
 
 internal class PublicThreadSources(
@@ -57,6 +60,13 @@ internal class PublicThreadSources(
             checkReader(reader)
             check(account == reader.confirmedAccountId)
             client.markThreadRead(threadId, credential, account)
+        }.also { checkReader(reader) }
+
+    override suspend fun propose(reader: DiscussionReader, request: ProposeThreadCommand): ThreadSummary =
+        transport().write { client, credential, account ->
+            checkReader(reader)
+            check(account == reader.confirmedAccountId)
+            client.proposeThread(request, credential, account)
         }.also { checkReader(reader) }
 
     private suspend fun <T> publicRead(

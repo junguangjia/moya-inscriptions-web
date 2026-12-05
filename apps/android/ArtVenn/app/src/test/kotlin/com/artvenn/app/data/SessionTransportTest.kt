@@ -1,6 +1,9 @@
 package com.artvenn.app.data
 
+import com.artvenn.model.AuthAccountDeletionRequest
+import com.artvenn.model.AuthProof
 import com.artvenn.model.ContentRelationUpdate
+import com.artvenn.model.InvalidPublicApiPayload
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.RequestIdentity
@@ -59,6 +62,47 @@ class SessionTransportTest {
     private fun signIn() = runBlocking {
         val grant = SessionGrant(SessionCredential(SYNTHETIC_SESSION_VALUE, "2026-12-10T00:00:00.000Z"), reader)
         assertEquals(SignInCompletion.SignedIn(reader, null), transport.completeSignIn(grant, SignInKind.ORDINARY, emptySet()))
+    }
+
+    @Test
+    fun deletionReplaysAValidatedReceiptWithTheOriginalSessionAndOnlyErasesThatAccount() = runBlocking {
+        val other = AccountProfile("user-" + "b".repeat(32), "other", "读者乙")
+        transport.completeSignIn(
+            SessionGrant(SessionCredential(SYNTHETIC_OTHER_VALUE, "2026-12-10T00:00:00.000Z"), other),
+            SignInKind.ORDINARY,
+            emptySet(),
+        )
+        transport.completeSignIn(
+            SessionGrant(SessionCredential(SYNTHETIC_SESSION_VALUE, "2026-12-10T00:00:00.000Z"), reader),
+            SignInKind.ADD,
+            emptySet(),
+        )
+        backend.answer(ME, 200, READER_JSON)
+        transport.checkIdentity().await()
+        backend.answer(DELETE_ACCOUNT, 200, "!malformed")
+        backend.answer(DELETE_ACCOUNT, 200, """{"outcome":"deleted","deletedAt":"2026-12-04T00:00:00Z"}""")
+        val observed = async(start = CoroutineStart.UNDISPATCHED) { transport.changes.first() }
+        val request = AuthAccountDeletionRequest(AuthProof(SYNTHETIC_OTHER_VALUE), RequestIdentity.next())
+        val attempt = transport.prepareAccountDeletion(READER_ID, transport.identity.value.revision, request)
+        try {
+            attempt.submit()
+            fail("expected an invalid receipt")
+        } catch (_: InvalidPublicApiPayload) {
+            assertEquals(READER_ID, graph.credentialStore.snapshot().current?.accountId)
+            assertNull(transport.checkIdentity().await())
+            assertEquals(1, backend.calls(ME).size)
+            assertFalse(observed.isCompleted)
+        }
+
+        attempt.submit()
+        assertEquals(SessionChange.Deleted(READER_ID, wasCurrent = true), observed.await())
+        val calls = backend.calls(DELETE_ACCOUNT)
+        assertEquals(2, calls.size)
+        assertTrue(calls.all { it.authorization == bearer && it.assertion == READER_ID })
+        assertTrue(calls[0].body != null && calls[0].body == calls[1].body)
+        assertNull(graph.credentialStore.snapshot().current)
+        assertEquals(listOf(other.id), graph.credentialStore.snapshot().others.map { it.accountId })
+        assertEquals(IdentityStatus.GUEST, transport.identity.value.status)
     }
 
     @Test
@@ -256,6 +300,7 @@ class SessionTransportTest {
     }
 
     private companion object {
+        const val DELETE_ACCOUNT = "/v1/community/auth/account/deletion"
         const val WAIT_MS = 10_000L
         const val SETTLE_MS = 300L
     }

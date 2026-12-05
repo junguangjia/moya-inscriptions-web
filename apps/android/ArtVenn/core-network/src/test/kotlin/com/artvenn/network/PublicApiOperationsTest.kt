@@ -63,7 +63,8 @@ class PublicApiOperationsTest {
                 ?: DirectMessageTestWire.response(operation) ?: threadOperationBody(operation)
                 ?: NotificationTestWire.response(operation) ?: accountActionBody(operation) ?: ownCommentOperationBody(operation)
                 ?: ReportingTestWire.response(operation) ?: ReportingCommandTestWire.response(operation)
-                ?: AppealTestWire.response(operation) ?: error("Image reads never go through the JSON client")
+                ?: AppealTestWire.response(operation) ?: A5TestWire.response(operation)
+                    ?: PublishingTestWire.response(operation) ?: error("Non-JSON reads use their transport")
         }
         return operation to body
     }
@@ -73,6 +74,7 @@ class PublicApiOperationsTest {
         val called = mutableSetOf<PublicApiOperation>()
         val engine = MockEngine { request ->
             val (operation, body) = route(request)
+            if (operation == PublicApiOperation.UPLOAD_MEDIA_COMPONENT) request.body.toByteArray()
             called += operation
             respond(body, HttpStatusCode.fromValue(operation.successStatus), json)
         }
@@ -87,6 +89,8 @@ class PublicApiOperationsTest {
             ReportingTestWire.invokeEveryOperation(api)
             ReportingCommandTestWire.invokeEveryJsonCommand(api)
             AppealTestWire.invokeEveryOperation(api)
+            A5TestWire.invokeEveryOperation(api)
+            PublishingTestWire.invokeEveryOperation(api)
             api.health()
             api.catalog(CatalogKind.CALLIGRAPHY, page = 1, pageSize = 24)
             api.searchCatalog("兰亭", page = 1, pageSize = 20)

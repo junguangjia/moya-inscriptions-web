@@ -297,7 +297,14 @@ internal fun StoredIdentityPanel(
  * confirmation.
  */
 @Immutable
-internal class ProfileRelation(val following: Boolean, val enabled: Boolean, val onFollow: () -> Unit, val onBlock: () -> Unit)
+internal class ProfileRelation(
+    val following: Boolean,
+    val enabled: Boolean,
+    val onFollow: () -> Unit,
+    val onBlock: () -> Unit,
+    val onMessage: (() -> Unit)? = null,
+    val onReport: (() -> Unit)? = null,
+)
 
 /**
  * `.coverActions` (gap --yoyi-space-3): 关注 (the primary pill) or 取消关注 (the secondary pill)
@@ -314,7 +321,8 @@ private fun RelationActions(name: String, relation: ProfileRelation) {
         } else {
             CoverPill(stringResource(R.string.profile_follow), relation.onFollow, pressed = false, enabled = relation.enabled)
         }
-        MoreMenu(name, onBlock = { confirming = true })
+        relation.onMessage?.let { CoverPill(stringResource(R.string.messages_direct), it, secondary = true) }
+        MoreMenu(name, onBlock = { confirming = true }, onReport = relation.onReport)
     }
     if (confirming) {
         SettingsConfirmDialog(
@@ -334,7 +342,7 @@ private fun RelationActions(name: String, relation: ProfileRelation) {
  * tall in body-small).
  */
 @Composable
-private fun MoreMenu(name: String, onBlock: () -> Unit) {
+private fun MoreMenu(name: String, onBlock: () -> Unit, onReport: (() -> Unit)? = null) {
     val colors = ArtVennDesign.colors
     var open by remember { mutableStateOf(false) }
     val label = stringResource(R.string.profile_more_actions)
@@ -363,6 +371,15 @@ private fun MoreMenu(name: String, onBlock: () -> Unit) {
             containerColor = colors.getValue("background-elevated"),
             modifier = Modifier.semantics { contentDescription = menuLabel },
         ) {
+            if (onReport != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.support_report), style = ArtVennDesign.type("body-small")) },
+                    onClick = {
+                        open = false
+                        onReport()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.profile_block), color = colors.getValue("error"), style = ArtVennDesign.type("body-small")) },
                 onClick = {

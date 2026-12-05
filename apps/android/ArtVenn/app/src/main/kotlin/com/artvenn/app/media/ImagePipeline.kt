@@ -17,6 +17,8 @@ import com.artvenn.app.graph.RenditionTag
 import com.artvenn.app.graph.RequestObservation
 import com.artvenn.reading.RenditionCandidate
 import io.ktor.client.HttpClient
+import com.artvenn.model.PublishedLivePhoto
+import java.io.FileDescriptor
 import java.io.File
 import okio.Path.Companion.toOkioPath
 
@@ -38,6 +40,7 @@ class ImagePipeline(
     private val observation: RequestObservation? = null,
     decoders: List<Decoder.Factory> = emptyList(),
     fetchers: List<Fetcher.Factory<Uri>> = emptyList(),
+    private val livePhotoRemote: LivePhotoRemote? = null,
 ) {
     private val appContext = context.applicationContext
 
@@ -103,6 +106,10 @@ class ImagePipeline(
     /** The resolved Viewer source of [candidate] (its URL and cache identity), or null when unusable. */
     fun viewerSource(media: ImageMedia, candidate: RenditionCandidate): ImageSource? =
         ImageSources.resolve(media, candidate, readerIdentity, backendOrigin, allowCleartext)
+
+    internal suspend fun prepareLivePhoto(photo: PublishedLivePhoto, consume: suspend (FileDescriptor) -> Unit) {
+        checkNotNull(livePhotoRemote).prepare(appContext.cacheDir, photo, consume)
+    }
 
     /** Remove every cached image of this identity (memory and disk). Call off the main thread. */
     fun clear() {

@@ -44,6 +44,8 @@ import com.artvenn.app.R
 import com.artvenn.app.discover.InterestChoiceButton
 import com.artvenn.app.discover.legend
 import com.artvenn.app.shell.SettingsChild
+import com.artvenn.app.shell.SupportDestination
+import com.artvenn.app.messages.title
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennSettingsIcons
 import com.artvenn.reading.FeedLayout
@@ -82,6 +84,7 @@ internal fun SettingsRoot(
     account: AccountSettingsState? = null,
     onSignIn: () -> Unit = {},
     onRetryAccount: () -> Unit = {},
+    onOpenSupport: ((SupportDestination) -> Unit)? = null,
 ) {
     val preferences = state.preferences
     val blocked = account?.blocked == true
@@ -112,6 +115,20 @@ internal fun SettingsRoot(
         }
     }
     if (account != null) AccountRows(account, onOpenChild, onSignIn, onRetryAccount)
+    if (onOpenSupport != null) {
+        SettingsGroup(stringResource(R.string.support_title)) {
+            RowsCard {
+                val destinations = listOf(SupportDestination.CASES, SupportDestination.FEEDBACK) +
+                    listOfNotNull(SupportDestination.OWN_COMMENTS.takeIf { account?.access?.ownProfile == true })
+                destinations.forEachIndexed { index, target ->
+                    SettingsRow(divided = index > 0, enabled = !blocked, onClick = { onOpenSupport(target) }) {
+                        RowText(stringResource(target.title), null)
+                        RowChevron()
+                    }
+                }
+            }
+        }
+    }
     val links = state.policyLinks ?: return
     SettingsGroup(stringResource(R.string.settings_group_help)) {
         RowsCard {

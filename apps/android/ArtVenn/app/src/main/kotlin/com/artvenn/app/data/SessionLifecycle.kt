@@ -102,6 +102,7 @@ class SessionLifecycle(
     private val onSessionChange: () -> Unit,
     private val onMergeEvent: (FavoriteMergeEvent) -> Unit,
     private val scope: CoroutineScope,
+    private val eraseDeleted: suspend (String) -> Unit = {},
 ) {
     private val mutableResets = MutableStateFlow<SessionReset?>(null)
     private val mutableNotice = MutableStateFlow<SessionNotice?>(null)
@@ -201,6 +202,10 @@ class SessionLifecycle(
                 reset(ResetLanding.DISCOVER)
             }
             is SessionChange.Refused -> Unit
+            is SessionChange.Deleted -> {
+                scope.launch { eraseDeleted(change.accountId) }
+                if (change.wasCurrent) reset(ResetLanding.DISCOVER)
+            }
         }
         onSessionChange()
         if (change is SessionChange.SignedIn || change is SessionChange.Switched) check()

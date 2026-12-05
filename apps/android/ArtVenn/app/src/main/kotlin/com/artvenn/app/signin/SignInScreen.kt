@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.artvenn.app.R
+import com.artvenn.app.settings.SettingsAction
 import com.artvenn.app.shell.BrandMark
 import com.artvenn.app.shell.Wordmark
 import com.artvenn.designsystem.ArtVennDesign
@@ -167,6 +168,7 @@ internal fun SignInScreen(
     state: SignInUiState,
     intents: SignInIntents,
     avatarStep: (@Composable () -> Unit)? = null,
+    onOpenAppeal: (() -> Unit)? = null,
 ) {
     val focus = remember { SignInFocus() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -218,7 +220,15 @@ internal fun SignInScreen(
                     }
                 else -> Form(state, intents, focus)
             }
-            if (state.step != SignInStep.AVATAR && state.step != SignInStep.RESET_COMPLETE) Footer(state, intents)
+            if (state.step != SignInStep.AVATAR && state.step != SignInStep.RESET_COMPLETE) {
+                Footer(state, intents)
+                if (onOpenAppeal != null && state.mode == SignInMode.SIGN_IN) {
+                    SettingsAction(
+                        stringResource(R.string.appeal_restricted_title), !state.locked, onOpenAppeal,
+                        Modifier.padding(top = ArtVennDesign.spacing.getValue(3)),
+                    )
+                }
+            }
         }
     }
 }

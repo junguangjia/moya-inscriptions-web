@@ -6,11 +6,15 @@ import com.artvenn.model.CommunityReportEvidenceMimeType
 public class PrivateReportEvidenceContent internal constructor(
     public val mimeType: CommunityReportEvidenceMimeType,
     private val payload: ByteArray,
-) {
+) : AutoCloseable {
     public val size: Int get() = payload.size
 
     /** Returns a private copy. Keep it scoped to the authorized case and account. */
     public fun copyBytes(): ByteArray = payload.copyOf()
+
+    override fun close() {
+        payload.fill(0)
+    }
 
     override fun toString(): String = "PrivateReportEvidenceContent"
 }

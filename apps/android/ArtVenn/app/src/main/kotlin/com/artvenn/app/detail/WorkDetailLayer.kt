@@ -17,11 +17,20 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.editorial.TimelineRelation
+import com.artvenn.app.publishing.WorkManagementMenu
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.LocalWorkDetailSources
 import com.artvenn.app.data.historyRefused
 import com.artvenn.app.data.WorkDetailSources
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.messages.LocalSupportSources
+import com.artvenn.model.CommunityReportTarget
+import com.artvenn.model.CommunityReportTargetType
+import com.artvenn.model.DiscussionTarget
+import com.artvenn.model.DiscussionTargetType
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.viewer.ViewerContent
@@ -42,7 +51,12 @@ internal const val WORK_DETAIL_LAYER_TAG = "work-detail-layer"
  * ends in the layer's first drawn frame (P3).
  */
 @Composable
-internal fun WorkDetailLayer(layer: ShellLayer.WorkDetail, viewerMediaId: String?, onAction: (ShellAction) -> Unit) {
+internal fun WorkDetailLayer(
+    layer: ShellLayer.WorkDetail,
+    viewerMediaId: String?,
+    onAction: (ShellAction) -> Unit,
+    top: Boolean = true,
+) {
     val sources = LocalWorkDetailSources.current
     val close = remember(layer.identity) { { onAction(ShellAction.CloseLayer(layer.identity)) } }
     val openViewer = remember(layer.workId) { { mediaId: String -> onAction(ShellAction.OpenWorkDetailViewer(layer.workId, mediaId)) } }
@@ -55,7 +69,29 @@ internal fun WorkDetailLayer(layer: ShellLayer.WorkDetail, viewerMediaId: String
     val model = workDetailViewModel(layer.workId, sources, LocalViewModelStoreOwner.current)
     val state by model.state.collectAsStateWithLifecycle()
     val layout by model.layout.collectAsStateWithLifecycle()
-    WorkDetailScreen(state, layout, viewerMediaId, close, openViewer, openProfile, model::retry, traced)
+    val support = LocalSupportSources.current
+    DetailDiscussion(
+        DiscussionTarget(DiscussionTargetType.WORK, layer.workId), top, traced, onAction, jump = layer.jump,
+    ) { openDiscussion ->
+        WorkDetailScreen(
+            state, layout, viewerMediaId, close, openViewer, openProfile, model::retry, traced, top = top,
+            timeline = {
+                TimelineRelation(ContentTarget(ContentTargetType.WORK, layer.workId), top) {
+                    onAction(ShellAction.OpenTimelineEntry(it))
+                }
+                val detail = (state as? WorkDetailUiState.Loaded)?.detail
+                if (detail != null) WorkManagementMenu(
+                    layer.workId, detail.authorId, active = top,
+                    onEditDraft = { onAction(ShellAction.OpenPublishing(editDraftId = it)) },
+                    onDelete = close,
+                )
+            },
+            onOpenDiscussion = openDiscussion,
+            onReport = support?.let {
+                { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.WORK, layer.workId))) }
+            },
+        )
+    }
 }
 
 /** The work Detail ViewModel of [workId] in [owner] (the layer's store), shared with the Viewer above. */
@@ -91,7 +127,7 @@ internal fun workDetailViewerResolution(workId: String, owner: ViewModelStoreOwn
                     val label = if (detail.untitled) untitled else detail.title
                     ViewerResolution.Ready(
                         ViewerContent(
-                            images = detail.media.map { ViewerImage(ImageMedia(it.id, it.responsive, it.placeholderColor), label) },
+                            images = detail.media.map { ViewerImage(ImageMedia(it.id, it.responsive, it.placeholderColor), label, livePhoto = it.livePhoto) },
                             rightToLeft = layout == FeedLayout.SINGLE,
                         ),
                     )
@@ -118,9 +154,18 @@ internal fun WorkDetailScreen(
     onOpenProfile: (String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    top: Boolean = true,
+    onOpenDiscussion: (() -> Unit)? = null,
+    onReport: (() -> Unit)? = null,
+    timeline: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier.fillMaxSize()) {
-        DetailHeader(onBack)
+        DetailHeader(
+            onBack,
+            onOpenDiscussion = onOpenDiscussion.takeIf { state is WorkDetailUiState.Loaded },
+            onReport = onReport.takeIf { state is WorkDetailUiState.Loaded },
+        )
+        if (state is WorkDetailUiState.Loaded) timeline?.invoke()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (state) {
                 WorkDetailUiState.Opening -> Unit
@@ -133,8 +178,8 @@ internal fun WorkDetailScreen(
                     onRetry.takeIf { state.retryable },
                 )
                 is WorkDetailUiState.Loaded -> when (layout) {
-                    FeedLayout.SINGLE -> CalligraphyWorkDetail(state.detail, viewerMediaId, onOpenViewer, onOpenProfile)
-                    FeedLayout.DOUBLE -> HeroWorkDetail(state.detail, viewerMediaId, onOpenViewer, onOpenProfile)
+                    FeedLayout.SINGLE -> CalligraphyWorkDetail(state.detail, viewerMediaId, onOpenViewer, onOpenProfile, liveActive = top)
+                    FeedLayout.DOUBLE -> HeroWorkDetail(state.detail, viewerMediaId, onOpenViewer, onOpenProfile, liveActive = top)
                 }
             }
         }

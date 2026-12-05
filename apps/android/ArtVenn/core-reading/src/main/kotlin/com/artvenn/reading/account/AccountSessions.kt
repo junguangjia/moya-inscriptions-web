@@ -151,6 +151,15 @@ public class AccountSessions(private val store: CredentialStore, private val gat
         }
     }
 
+    /** Removes every local credential for the account named by a validated deletion receipt. */
+    public suspend fun forgetDeleted(accountId: String): Unit = store.serialized {
+        val deletedEntries = snapshot.records.filter { it.accountId == accountId }.map { it.entryId }
+        if (deletedEntries.isNotEmpty()) {
+            commit(deletedEntries.fold(snapshot, CredentialSnapshot::without))
+            refusedEntries.removeAll(deletedEntries.toSet())
+        }
+    }
+
     /**
      * 切换账号's read (ruling 2): checks every held credential. A refused current account is
      * handled by ruling 3, also when another check then goes unanswered; a refused other is

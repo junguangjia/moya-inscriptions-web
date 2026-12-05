@@ -19,7 +19,7 @@ import com.artvenn.reading.ViewerPaging
  * own store. When the owner settles without the image, the layer closes.
  */
 @Composable
-internal fun ViewerLayer(layer: ShellLayer.Viewer, resolution: ViewerResolution, onAction: (ShellAction) -> Unit) {
+internal fun ViewerLayer(layer: ShellLayer.Viewer, resolution: ViewerResolution, onAction: (ShellAction) -> Unit, top: Boolean = true) {
     val close = remember(layer.identity) { { onAction(ShellAction.CloseLayer(layer.identity)) } }
     when (resolution) {
         ViewerResolution.Pending -> Box(Modifier.fillMaxSize())
@@ -39,6 +39,7 @@ internal fun ViewerLayer(layer: ShellLayer.Viewer, resolution: ViewerResolution,
                 session = session,
                 onIndexChange = { page -> ids.getOrNull(page)?.let { onAction(ShellAction.ChangeViewerMedia(it)) } },
                 onClose = close,
+                top = top,
             )
         }
     }

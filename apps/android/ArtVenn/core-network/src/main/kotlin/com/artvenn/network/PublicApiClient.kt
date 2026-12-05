@@ -4,6 +4,9 @@ import com.artvenn.model.ApiError
 import com.artvenn.model.ApiErrorCode
 import com.artvenn.model.AppealCredential
 import com.artvenn.model.AppealSessionGrant
+import com.artvenn.model.ArticleCollectionPage
+import com.artvenn.model.ArticlePage
+import com.artvenn.model.ArticlePresentation
 import com.artvenn.model.AuthAccountDeletionRequest
 import com.artvenn.model.AuthAccountDeletionResult
 import com.artvenn.model.AuthAccountSecurity
@@ -35,6 +38,7 @@ import com.artvenn.model.CatalogDetail
 import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogPage
 import com.artvenn.model.CatalogSearchPage
+import com.artvenn.model.CatalogZoomBlocks
 import com.artvenn.model.CommentLikeUpdate
 import com.artvenn.model.CommunityAppealSession
 import com.artvenn.model.CommunityReport
@@ -53,6 +57,7 @@ import com.artvenn.model.ContentRelationUpdate
 import com.artvenn.model.ContentState
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
+import com.artvenn.model.ContentTimelineEntry
 import com.artvenn.model.CreateCommunityReportRequest
 import com.artvenn.model.DirectConversation
 import com.artvenn.model.DirectConversationActionCommand
@@ -68,6 +73,7 @@ import com.artvenn.model.DiscoverQueueRequest
 import com.artvenn.model.DiscoveryPage
 import com.artvenn.model.DiscussionCreateRequest
 import com.artvenn.model.DiscussionImageIdentity
+import com.artvenn.model.DiscussionImageVariant
 import com.artvenn.model.DiscussionLocation
 import com.artvenn.model.DiscussionPage
 import com.artvenn.model.DiscussionReplyPage
@@ -91,8 +97,21 @@ import com.artvenn.model.ProductAccess
 import com.artvenn.model.ProfileUpdate
 import com.artvenn.model.ProposeThreadCommand
 import com.artvenn.model.PublicApiDtoCodec
+import com.artvenn.model.PublishedMotionSource
 import com.artvenn.model.PublicApiOperation
+import com.artvenn.model.OpenWorkEditDraft
+import com.artvenn.model.ResolvePublishingConflict
+import com.artvenn.model.RestorePublishingSnapshot
+import com.artvenn.model.SetWorkTimelineEntry
+import com.artvenn.model.SetWorkVisibility
+import com.artvenn.model.EditablePublishedWork
+import com.artvenn.model.PublishingOpenedEditDraft
+import com.artvenn.model.PublishingSnapshotPage
+import com.artvenn.model.WorkTimelineEntryUpdate
+import com.artvenn.model.WorkVisibilityUpdate
 import com.artvenn.model.PublicUserProfile
+import com.artvenn.model.PublishedArticleCollectionDetail
+import com.artvenn.model.PublishedArticleDetail
 import com.artvenn.model.RelationshipUpdate
 import com.artvenn.model.ReportingReadResult
 import com.artvenn.model.RequestIdentity
@@ -103,17 +122,48 @@ import com.artvenn.model.SubmitFeedbackRequest
 import com.artvenn.model.ThreadPage
 import com.artvenn.model.ThreadReadResult
 import com.artvenn.model.ThreadSummary
+import com.artvenn.model.Timeline
+import com.artvenn.model.TimelinePostCounts
 import com.artvenn.model.UploadedMedia
 import com.artvenn.model.UserWork
 import com.artvenn.model.WorkPage
 import com.artvenn.model.isDirectConversationId
 import com.artvenn.model.isPrivateReportEvidenceId
 import com.artvenn.model.isPublicUserId
+import com.artvenn.model.isPublishedArticleId
+import com.artvenn.model.isPublishedCollectionId
 import com.artvenn.model.isReportCaseId
 import com.artvenn.model.isReportingDecisionId
 import com.artvenn.model.isReportingMessageId
 import com.artvenn.model.isThreadId
+import com.artvenn.model.isTimelineEntryId
 import com.artvenn.model.normalizeMentionLookupQuery
+import com.artvenn.model.CreatePublishingSession
+import com.artvenn.model.DeletePublishingDraft
+import com.artvenn.model.DiscardPublishingSession
+import com.artvenn.model.NewPublishingDraft
+import com.artvenn.model.PublishingDraft
+import com.artvenn.model.PublishingDraftDeletion
+import com.artvenn.model.PublishingDraftPage
+import com.artvenn.model.PublishingDraftSaveResult
+import com.artvenn.model.PublishingLimits
+import com.artvenn.model.PublishingReadiness
+import com.artvenn.model.PublishingReadinessCommand
+import com.artvenn.model.PublishingSession
+import com.artvenn.model.PublishingSubmissionCommand
+import com.artvenn.model.PublishingSubmissionResult
+import com.artvenn.model.SavePublishingDraft
+import com.artvenn.model.WorkSubmissionReceipt
+import com.artvenn.model.isPublishingDraftId
+import com.artvenn.model.isPublishingSessionId
+import com.artvenn.model.PublishingComponentRole
+import com.artvenn.model.PublishingMediaItem
+import com.artvenn.model.PublishingMediaProgress
+import com.artvenn.model.PublishingUploadReceipt
+import com.artvenn.model.RegisterStandardImage
+import com.artvenn.model.ResetPublishingComponent
+import com.artvenn.model.isPublishingMediaComponentId
+import com.artvenn.model.isPublishingMediaItemId
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngineFactory
@@ -144,6 +194,7 @@ import io.ktor.http.isSuccess
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.charsets.TooLongLineException
 import io.ktor.utils.io.readBuffer
+import java.io.InputStream
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -203,6 +254,7 @@ public class PublicApiClient private constructor(
     private val client: HttpClient,
     private val ownsClient: Boolean,
     private val notificationStreamClient: (() -> HttpClient)? = null,
+    private val publishingTransferClient: (() -> HttpClient)? = null,
 ) : AutoCloseable {
     /** Use a client the caller owns, for example one on the app's shared connection pool. */
     public constructor(baseUrl: String, client: HttpClient) : this(baseUrl, client, ownsClient = false)
@@ -216,7 +268,11 @@ public class PublicApiClient private constructor(
         baseUrl: String,
         client: HttpClient,
         notificationStreamClient: () -> HttpClient,
-    ) : this(baseUrl, client, ownsClient = false, notificationStreamClient = notificationStreamClient)
+        publishingTransferClient: (() -> HttpClient)? = null,
+    ) : this(
+        baseUrl, client, ownsClient = false, notificationStreamClient = notificationStreamClient,
+        publishingTransferClient = publishingTransferClient,
+    )
 
 
     /** Create and own a client on [engine]. */
@@ -1195,6 +1251,23 @@ public class PublicApiClient private constructor(
         if (it.page != page || it.pageSize != pageSize.toLong()) throw InvalidPublicApiPayload()
     }
 
+    /** The published case projection also permits the separate restricted appeal credential. */
+    public suspend fun listOwnReportingDecisions(
+        credential: AppealCredential,
+        authorAccount: String,
+        page: Long = 1,
+        pageSize: Int = 20,
+    ): CommunityReportingDecisionPage = PublicApiDtoCodec.decodeCommunityReportingDecisionPage(
+        call(
+            PublicApiOperation.LIST_OWN_REPORTING_DECISIONS,
+            query = reportingPageQuery(page, pageSize),
+            appealCredential = credential,
+            authorAccount = authorAccount,
+        ),
+    ).also {
+        if (it.page != page || it.pageSize != pageSize.toLong()) throw InvalidPublicApiPayload()
+    }
+
     public suspend fun readReportingInbox(
         credential: SessionCredential,
         authorAccount: String,
@@ -1295,6 +1368,20 @@ public class PublicApiClient private constructor(
         consume: suspend (DiscussionImageResponse, ByteReadChannel) -> T,
     ): T = discussionImageResponse(PublicApiOperation.READ_DISCUSSION_IMAGE, identity, range, credential, authorAccount, consume)
 
+    public suspend fun readBoundedDiscussionImage(
+        identity: DiscussionImageIdentity, credential: SessionCredential?,
+    ): ByteArray = readDiscussionImage(identity, credential = credential) { response, channel ->
+        val limit = if (identity.variant == DiscussionImageVariant.THUMB) 1_048_576L else 8_388_608L
+        val length = response.contentLength
+        if (length != null && length !in 1..limit) throw InvalidPublicApiPayload()
+        val bytes = channel.readBuffer(limit + 1).readByteArray()
+        if (bytes.isEmpty() || bytes.size > limit || (length != null && bytes.size.toLong() != length)) {
+            bytes.fill(0)
+            throw InvalidPublicApiPayload()
+        }
+        bytes
+    }
+
     public suspend fun headDiscussionImage(
         identity: DiscussionImageIdentity,
         range: String? = null,
@@ -1352,6 +1439,36 @@ public class PublicApiClient private constructor(
         }
     }
 
+    /** Read the published work's MP4 derivative on this client's configured Backend origin. */
+    public suspend fun readPublishedWorkMotion(
+        source: PublishedMotionSource.Relay,
+        credential: SessionCredential? = null,
+        consume: suspend (Long?, ByteReadChannel) -> Unit,
+    ) {
+        require(Regex("^media-item-[0-9a-f]{32}$").matches(source.itemId))
+        require(Regex("^(?:base|[0-9a-f]{32})$").matches(source.editKey))
+        val operation = PublicApiOperation.READ_PUBLISHING_MEDIA
+        val values = mapOf("itemId" to source.itemId, "variant" to "motion", "editKey" to source.editKey)
+        val path = PATH_PARAMETER.replace(operation.pathTemplate) { values.getValue(it.groupValues[1]).encodeURLPathPart() }
+        val target = URLBuilder(base).apply { encodedPath = path }.build()
+        val mp4 = ContentType("video", "mp4")
+        client.prepareRequest(target) {
+            method = HttpMethod.Get
+            accept(mp4)
+            credential?.let { bearerAuth(it.value) }
+        }.execute { response ->
+            val status = response.status
+            if (!status.isSuccess()) throw PublicApiFailure(status.value, null)
+            if (status.value != 200 || response.contentType()?.withoutParameters() != mp4) {
+                throw InvalidPublicApiPayload()
+            }
+            val length = response.headers[HttpHeaders.ContentLength]?.let {
+                it.toLongOrNull()?.takeIf { count -> count > 0 } ?: throw InvalidPublicApiPayload()
+            }
+            consume(length, response.bodyAsChannel())
+        }
+    }
+
     /** Create a report as the asserted ordinary account. */
     public suspend fun createReport(
         request: CreateCommunityReportRequest,
@@ -1386,6 +1503,23 @@ public class PublicApiClient private constructor(
         if (it.id != caseId) throw InvalidPublicApiPayload()
     }
 
+    public suspend fun submitRightsStatement(
+        caseId: String,
+        request: CommunityReportMaterialRequest,
+        credential: AppealCredential,
+        authorAccount: String,
+    ): CommunityReportingDecision = PublicApiDtoCodec.decodeCommunityReportingDecision(
+        call(
+            PublicApiOperation.SUBMIT_RIGHTS_STATEMENT,
+            path = reportingCasePath(caseId),
+            body = PublicApiDtoCodec.encodeReportMaterial(request),
+            appealCredential = credential,
+            authorAccount = authorAccount,
+        ),
+    ).also {
+        if (it.caseId != caseId) throw InvalidPublicApiPayload()
+    }
+
     /** Case-only operation; the calling transport chooses the affected account's eligible credential. */
     public suspend fun submitRightsStatement(
         caseId: String,
@@ -1410,12 +1544,29 @@ public class PublicApiClient private constructor(
         request: CommunityReportEvidenceUploadRequest,
         credential: SessionCredential,
         authorAccount: String,
+    ): CommunityReportEvidence = sendPrivateReportEvidence(caseId, request, authorAccount, credential, null)
+
+    /** Same case-only upload scope, using the isolated restricted appeal grant. */
+    public suspend fun uploadPrivateReportEvidence(
+        caseId: String,
+        request: CommunityReportEvidenceUploadRequest,
+        credential: AppealCredential,
+        authorAccount: String,
+    ): CommunityReportEvidence = sendPrivateReportEvidence(caseId, request, authorAccount, null, credential)
+
+    private suspend fun sendPrivateReportEvidence(
+        caseId: String,
+        request: CommunityReportEvidenceUploadRequest,
+        authorAccount: String,
+        credential: SessionCredential?,
+        appealCredential: AppealCredential?,
     ): CommunityReportEvidence = PublicApiDtoCodec.decodeCommunityReportEvidence(
         call(
             PublicApiOperation.UPLOAD_PRIVATE_REPORT_EVIDENCE,
             path = reportingCasePath(caseId),
             body = PublicApiDtoCodec.encodeReportEvidenceUpload(request),
             credential = credential,
+            appealCredential = appealCredential,
             authorAccount = authorAccount,
         ),
     ).also {
@@ -1434,6 +1585,21 @@ public class PublicApiClient private constructor(
         evidence: CommunityReportEvidence,
         credential: SessionCredential,
         authorAccount: String,
+    ): PrivateReportEvidenceContent = fetchPrivateReportEvidence(caseId, evidence, credential.value, authorAccount)
+
+    /** Read a case attachment as the isolated restricted appeal account. */
+    public suspend fun readPrivateReportEvidence(
+        caseId: String,
+        evidence: CommunityReportEvidence,
+        credential: AppealCredential,
+        authorAccount: String,
+    ): PrivateReportEvidenceContent = fetchPrivateReportEvidence(caseId, evidence, credential.value, authorAccount)
+
+    private suspend fun fetchPrivateReportEvidence(
+        caseId: String,
+        evidence: CommunityReportEvidence,
+        bearer: String,
+        authorAccount: String,
     ): PrivateReportEvidenceContent {
         require(isPublicUserId(authorAccount))
         val path = privateEvidencePath(caseId, evidence.id)
@@ -1447,7 +1613,7 @@ public class PublicApiClient private constructor(
             return client.prepareRequest(target) {
                 method = HttpMethod.parse(operation.method)
                 accept(contentType)
-                bearerAuth(credential.value)
+                bearerAuth(bearer)
                 header(AUTHOR_ASSERTION_HEADER, authorAccount)
                 timeout {
                     connectTimeoutMillis = 5_000
@@ -1590,6 +1756,404 @@ public class PublicApiClient private constructor(
         return value
     }
 
+    public suspend fun readTimeline(credential: SessionCredential? = null): Timeline =
+        PublicApiDtoCodec.decodeTimeline(call(PublicApiOperation.READ_TIMELINE, credential = credential))
+
+    public suspend fun readTimelinePostCounts(credential: SessionCredential? = null): TimelinePostCounts =
+        PublicApiDtoCodec.decodeTimelinePostCounts(call(PublicApiOperation.READ_TIMELINE_POST_COUNTS, credential = credential))
+
+    public suspend fun readTimelineEntryPosts(
+        entryId: String,
+        page: Long = 1,
+        pageSize: Int = 20,
+        credential: SessionCredential? = null,
+    ): WorkPage {
+        require(isTimelineEntryId(entryId) && page in 1..MAX_LIST_PAGE && pageSize in 1..50)
+        return PublicApiDtoCodec.decodeAuthorWorks(
+            call(
+                PublicApiOperation.READ_TIMELINE_ENTRY_POSTS,
+                path = mapOf("entryId" to entryId),
+                query = mapOf("page" to page, "pageSize" to pageSize),
+                credential = credential,
+            ),
+        ).also { if (it.page != page || it.pageSize != pageSize) throw InvalidPublicApiPayload() }
+    }
+
+    public suspend fun readContentTimelineEntry(
+        target: ContentTarget,
+        credential: SessionCredential? = null,
+    ): ContentTimelineEntry {
+        require(
+            when (target.type) {
+                ContentTargetType.CATALOG -> isSafeReadingPathId(target.id)
+                ContentTargetType.WORK -> WORK_ID.matches(target.id)
+                ContentTargetType.UNKNOWN -> false
+            },
+        )
+        return PublicApiDtoCodec.decodeContentTimelineEntry(
+            call(
+                PublicApiOperation.READ_CONTENT_TIMELINE_ENTRY,
+                path = mapOf("type" to target.type.pathValue, "id" to target.id),
+                credential = credential,
+            ),
+        )
+    }
+
+    public suspend fun getCatalogMediaZoomBlocks(
+        catalogId: String,
+        mediaId: String,
+        credential: SessionCredential? = null,
+    ): CatalogZoomBlocks {
+        require(isSafeReadingPathId(catalogId) && isSafeReadingPathId(mediaId))
+        return PublicApiDtoCodec.decodeCatalogZoomBlocks(
+            call(
+                PublicApiOperation.GET_CATALOG_MEDIA_ZOOM_BLOCKS,
+                path = mapOf("catalogId" to catalogId, "mediaId" to mediaId),
+                credential = credential,
+            ),
+        )
+    }
+
+    private fun isSafeReadingPathId(value: String): Boolean =
+        isPublicUserId(value) && value != "." && value != ".."
+    public suspend fun listPublishedArticles(
+        page: Long = 1,
+        pageSize: Int = 12,
+        presentation: ArticlePresentation? = null,
+        credential: SessionCredential? = null,
+    ): ArticlePage {
+        require(page in 1..MAX_SAFE_INTEGER && pageSize in 1..50 && presentation != ArticlePresentation.UNKNOWN)
+        return PublicApiDtoCodec.decodeArticlePage(
+            call(
+                PublicApiOperation.LIST_PUBLISHED_ARTICLES,
+                query = mapOf("page" to page, "pageSize" to pageSize, "presentation" to presentation?.wire),
+                credential = credential,
+            ),
+        ).also {
+            if (it.page != page || it.pageSize != pageSize ||
+                (presentation != null && it.items.any { item ->
+                    item.presentation != presentation && item.presentation != ArticlePresentation.UNKNOWN
+                })
+            ) throw InvalidPublicApiPayload()
+        }
+    }
+
+    public suspend fun readPublishedArticle(
+        articleId: String,
+        credential: SessionCredential? = null,
+    ): PublishedArticleDetail {
+        require(isPublishedArticleId(articleId))
+        return PublicApiDtoCodec.decodePublishedArticleDetail(
+            call(
+                PublicApiOperation.READ_PUBLISHED_ARTICLE,
+                path = mapOf("articleId" to articleId),
+                credential = credential,
+            ),
+        ).also { if (it.id != articleId) throw InvalidPublicApiPayload() }
+    }
+
+    public suspend fun listPublishedArticleCollections(
+        page: Long = 1,
+        pageSize: Int = 12,
+        credential: SessionCredential? = null,
+    ): ArticleCollectionPage {
+        require(page in 1..MAX_SAFE_INTEGER && pageSize in 1..50)
+        return PublicApiDtoCodec.decodeArticleCollectionPage(
+            call(
+                PublicApiOperation.LIST_PUBLISHED_ARTICLE_COLLECTIONS,
+                query = mapOf("page" to page, "pageSize" to pageSize),
+                credential = credential,
+            ),
+        ).also { if (it.page != page || it.pageSize != pageSize) throw InvalidPublicApiPayload() }
+    }
+
+    public suspend fun readPublishedArticleCollection(
+        collectionId: String,
+        credential: SessionCredential? = null,
+    ): PublishedArticleCollectionDetail {
+        require(isPublishedCollectionId(collectionId))
+        return PublicApiDtoCodec.decodePublishedArticleCollectionDetail(
+            call(
+                PublicApiOperation.READ_PUBLISHED_ARTICLE_COLLECTION,
+                path = mapOf("collectionId" to collectionId),
+                credential = credential,
+            ),
+        ).also { if (it.id != collectionId) throw InvalidPublicApiPayload() }
+    }
+
+    public suspend fun publishingLimits(credential: SessionCredential): PublishingLimits =
+        PublicApiDtoCodec.decodePublishingLimits(call(PublicApiOperation.READ_PUBLISHING_LIMITS, credential = credential))
+
+    public suspend fun publishingDrafts(credential: SessionCredential, page: Long = 1, pageSize: Int = 20): PublishingDraftPage {
+        require(page in 1..10_000 && pageSize in 1..50)
+        val result = PublicApiDtoCodec.decodePublishingDraftPage(call(
+            PublicApiOperation.LIST_PUBLISHING_DRAFTS,
+            query = mapOf("page" to page, "pageSize" to pageSize),
+            credential = credential,
+        ))
+        if (result.page != page) throw InvalidPublicApiPayload()
+        return result
+    }
+
+    public suspend fun publishingDraft(draftId: String, credential: SessionCredential): PublishingDraft =
+        PublicApiDtoCodec.decodePublishingDraft(call(
+            PublicApiOperation.READ_PUBLISHING_DRAFT, path = publishingDraftPath(draftId), credential = credential,
+        )).requireDraft(draftId)
+
+    public suspend fun createPublishingDraft(
+        request: NewPublishingDraft, credential: SessionCredential, authorAccount: String,
+    ): PublishingDraft = PublicApiDtoCodec.decodePublishingDraft(call(
+        PublicApiOperation.CREATE_PUBLISHING_DRAFT,
+        body = PublicApiDtoCodec.encodeNewPublishingDraft(request),
+        credential = credential, authorAccount = authorAccount,
+    ))
+
+    public suspend fun deletePublishingDraft(
+        draftId: String, request: DeletePublishingDraft, credential: SessionCredential, authorAccount: String,
+    ): PublishingDraftDeletion = PublicApiDtoCodec.decodePublishingDraftDeletion(call(
+        PublicApiOperation.DELETE_PUBLISHING_DRAFT,
+        path = publishingDraftPath(draftId), body = PublicApiDtoCodec.encodeDeletePublishingDraft(request),
+        credential = credential, authorAccount = authorAccount,
+    ))
+
+    public suspend fun readPublishingDraftHistory(
+        draftId: String, page: Int, pageSize: Int, credential: SessionCredential,
+    ): PublishingSnapshotPage {
+        require(page in 1..10_000 && pageSize in 1..50)
+        return PublicApiDtoCodec.decodePublishingSnapshotPage(call(
+            PublicApiOperation.READ_PUBLISHING_DRAFT_HISTORY,
+            path = publishingDraftPath(draftId), query = mapOf("page" to page, "pageSize" to pageSize),
+            credential = credential,
+        )).also { history ->
+            if (history.page != page.toLong()) throw InvalidPublicApiPayload()
+        }
+    }
+
+    public suspend fun resolvePublishingConflict(
+        draftId: String, request: ResolvePublishingConflict, credential: SessionCredential, authorAccount: String,
+    ): PublishingDraft = PublicApiDtoCodec.decodePublishingDraft(call(
+        PublicApiOperation.RESOLVE_PUBLISHING_CONFLICT,
+        path = publishingDraftPath(draftId), body = PublicApiDtoCodec.encodeResolvePublishingConflict(request),
+        credential = credential, authorAccount = authorAccount,
+    )).requireDraft(draftId)
+
+    public suspend fun restorePublishingSnapshot(
+        draftId: String, request: RestorePublishingSnapshot, credential: SessionCredential, authorAccount: String,
+    ): PublishingDraft = PublicApiDtoCodec.decodePublishingDraft(call(
+        PublicApiOperation.RESTORE_PUBLISHING_SNAPSHOT,
+        path = publishingDraftPath(draftId), body = PublicApiDtoCodec.encodeRestorePublishingSnapshot(request),
+        credential = credential, authorAccount = authorAccount,
+    )).requireDraft(draftId)
+
+    public suspend fun savePublishingDraft(
+        draftId: String, request: SavePublishingDraft, credential: SessionCredential, authorAccount: String,
+    ): PublishingDraftSaveResult = PublicApiDtoCodec.decodePublishingDraftSaveResult(call(
+        PublicApiOperation.SAVE_PUBLISHING_DRAFT,
+        path = publishingDraftPath(draftId), body = PublicApiDtoCodec.encodeSavePublishingDraft(request),
+        credential = credential, authorAccount = authorAccount,
+    )).also { it.draft.requireDraft(draftId) }
+
+    public suspend fun openWorkEditDraft(
+        workId: String, request: OpenWorkEditDraft, credential: SessionCredential, authorAccount: String,
+    ): PublishingOpenedEditDraft = PublicApiDtoCodec.decodePublishingOpenedEditDraft(call(
+        PublicApiOperation.OPEN_WORK_EDIT_DRAFT,
+        path = managedWorkPath(workId), body = PublicApiDtoCodec.encodeOpenWorkEditDraft(request),
+        credential = credential, authorAccount = authorAccount,
+    )).also { if (it.draft.workId != workId) throw InvalidPublicApiPayload() }
+
+    public suspend fun readEditableWork(workId: String, credential: SessionCredential): EditablePublishedWork =
+        PublicApiDtoCodec.decodeEditablePublishedWork(call(
+            PublicApiOperation.READ_EDITABLE_WORK,
+            path = managedWorkPath(workId), credential = credential,
+        )).also { if (it.workId != workId) throw InvalidPublicApiPayload() }
+
+    public suspend fun setWorkTimelineEntry(
+        workId: String, request: SetWorkTimelineEntry, credential: SessionCredential, authorAccount: String,
+    ): WorkTimelineEntryUpdate = PublicApiDtoCodec.decodeWorkTimelineEntryUpdate(call(
+        PublicApiOperation.SET_WORK_TIMELINE_ENTRY,
+        path = managedWorkPath(workId), body = PublicApiDtoCodec.encodeSetWorkTimelineEntry(request),
+        credential = credential, authorAccount = authorAccount,
+    )).also { if (it.workId != workId) throw InvalidPublicApiPayload() }
+
+    public suspend fun setWorkVisibility(
+        workId: String, request: SetWorkVisibility, credential: SessionCredential, authorAccount: String,
+    ): WorkVisibilityUpdate = PublicApiDtoCodec.decodeWorkVisibilityUpdate(call(
+        PublicApiOperation.SET_WORK_VISIBILITY,
+        path = managedWorkPath(workId), body = PublicApiDtoCodec.encodeSetWorkVisibility(request),
+        credential = credential, authorAccount = authorAccount,
+    )).also { if (it.workId != workId) throw InvalidPublicApiPayload() }
+
+    public suspend fun deleteOwnWorkPermanently(
+        workId: String, requestId: String, credential: SessionCredential, authorAccount: String,
+    ): Unit = PublicApiDtoCodec.decodeDiscussionDeleted(call(
+        PublicApiOperation.DELETE_OWN_WORK_PERMANENTLY,
+        path = managedWorkPath(workId), body = encodePublishingRequestId(requestId),
+        credential = credential, authorAccount = authorAccount,
+    ))
+
+    private fun managedWorkPath(workId: String): Map<String, String> {
+        require(Regex("^work-[0-9a-f]{32}$").matches(workId))
+        return mapOf("workId" to workId)
+    }
+
+    public suspend fun savePublishingDraftNow(
+        draftId: String, request: SavePublishingDraft, credential: SessionCredential, authorAccount: String,
+    ): PublishingDraftSaveResult = PublicApiDtoCodec.decodePublishingDraftSaveResult(call(
+        PublicApiOperation.SAVE_PUBLISHING_DRAFT_NOW,
+        path = publishingDraftPath(draftId), body = PublicApiDtoCodec.encodeSavePublishingDraft(request),
+        credential = credential, authorAccount = authorAccount,
+    )).also { it.draft.requireDraft(draftId) }
+
+    public suspend fun createPublishingSession(
+        request: CreatePublishingSession, credential: SessionCredential, authorAccount: String,
+    ): PublishingSession = PublicApiDtoCodec.decodePublishingSession(call(
+        PublicApiOperation.CREATE_PUBLISHING_SESSION,
+        body = PublicApiDtoCodec.encodeCreatePublishingSession(request),
+        credential = credential, authorAccount = authorAccount,
+    )).also { if (it.workId != request.workId) throw InvalidPublicApiPayload() }
+
+    public suspend fun renewPublishingSession(
+        sessionId: String, credential: SessionCredential, authorAccount: String,
+    ): PublishingSession = PublicApiDtoCodec.decodePublishingSession(call(
+        PublicApiOperation.RENEW_PUBLISHING_SESSION,
+        path = publishingSessionPath(sessionId), body = "{}",
+        credential = credential, authorAccount = authorAccount,
+    )).also { if (it.id != sessionId) throw InvalidPublicApiPayload() }
+
+    public suspend fun discardPublishingSession(
+        sessionId: String, request: DiscardPublishingSession, credential: SessionCredential, authorAccount: String,
+    ): Boolean = PublicApiDtoCodec.decodeDiscardedPublishingSession(call(
+        PublicApiOperation.DISCARD_PUBLISHING_SESSION,
+        path = publishingSessionPath(sessionId), body = PublicApiDtoCodec.encodeDiscardPublishingSession(request),
+        credential = credential, authorAccount = authorAccount,
+    )).discarded
+
+    public suspend fun publishingDraftReadiness(
+        draftId: String, request: PublishingReadinessCommand, credential: SessionCredential, authorAccount: String,
+    ): PublishingReadiness = PublicApiDtoCodec.decodePublishingReadiness(call(
+        PublicApiOperation.CHECK_PUBLISHING_DRAFT_READINESS,
+        path = publishingDraftPath(draftId), body = PublicApiDtoCodec.encodePublishingReadiness(request),
+        credential = credential, authorAccount = authorAccount,
+    ))
+
+    public suspend fun publishingSessionReadiness(
+        sessionId: String, request: PublishingReadinessCommand, credential: SessionCredential, authorAccount: String,
+    ): PublishingReadiness = PublicApiDtoCodec.decodePublishingReadiness(call(
+        PublicApiOperation.CHECK_PUBLISHING_SESSION_READINESS,
+        path = publishingSessionPath(sessionId), body = PublicApiDtoCodec.encodePublishingReadiness(request),
+        credential = credential, authorAccount = authorAccount,
+    ))
+
+    public suspend fun submitWork(
+        request: PublishingSubmissionCommand, credential: SessionCredential, authorAccount: String,
+    ): PublishingSubmissionResult = PublicApiDtoCodec.decodePublishingSubmission(call(
+        PublicApiOperation.SUBMIT_WORK, body = PublicApiDtoCodec.encodePublishingSubmission(request),
+        credential = credential, authorAccount = authorAccount,
+    )).also { if (it is WorkSubmissionReceipt && it.requestId != request.requestId) throw InvalidPublicApiPayload() }
+
+    public suspend fun workSubmissionReceipt(requestId: String, credential: SessionCredential): WorkSubmissionReceipt {
+        require(RequestIdentity.isValid(requestId))
+        val result = PublicApiDtoCodec.decodeWorkSubmissionReceipt(call(
+            PublicApiOperation.READ_WORK_SUBMISSION_RECEIPT,
+            path = mapOf("requestId" to requestId), credential = credential,
+        ))
+        if (result.requestId != requestId) throw InvalidPublicApiPayload()
+        return result
+    }
+
+    private fun publishingDraftPath(draftId: String): Map<String, String> {
+        require(isPublishingDraftId(draftId))
+        return mapOf("draftId" to draftId)
+    }
+
+    private fun publishingSessionPath(sessionId: String): Map<String, String> {
+        require(isPublishingSessionId(sessionId))
+        return mapOf("sessionId" to sessionId)
+    }
+
+    private fun PublishingDraft.requireDraft(expected: String): PublishingDraft {
+        if (id != expected) throw InvalidPublicApiPayload()
+        return this
+    }
+
+    public suspend fun registerStandardImage(
+        request: RegisterStandardImage, credential: SessionCredential, authorAccount: String,
+    ): PublishingMediaItem = PublicApiDtoCodec.decodePublishingMediaItem(call(
+        PublicApiOperation.REGISTER_MEDIA_ITEM,
+        body = PublicApiDtoCodec.encodeRegisterStandardImage(request), credential = credential, authorAccount = authorAccount,
+    ))
+
+    public suspend fun publishingMediaItem(itemId: String, credential: SessionCredential): PublishingMediaItem =
+        PublicApiDtoCodec.decodePublishingMediaItem(call(
+            PublicApiOperation.READ_MEDIA_ITEM,
+            path = publishingItemPath(itemId), credential = credential,
+        )).requirePublishingItem(itemId)
+
+    public suspend fun publishingMediaProgress(itemId: String, credential: SessionCredential): PublishingMediaProgress =
+        PublicApiDtoCodec.decodePublishingMediaProgress(call(
+            PublicApiOperation.READ_MEDIA_ITEM_PROGRESS,
+            path = publishingItemPath(itemId), credential = credential,
+        )).also { it.item.requirePublishingItem(itemId) }
+
+    public suspend fun cancelPublishingMedia(
+        itemId: String, requestId: String, credential: SessionCredential, authorAccount: String,
+    ): PublishingMediaItem = PublicApiDtoCodec.decodePublishingMediaItem(call(
+        PublicApiOperation.CANCEL_MEDIA_ITEM,
+        path = publishingItemPath(itemId), body = encodePublishingRequestId(requestId),
+        credential = credential, authorAccount = authorAccount,
+    )).requirePublishingItem(itemId)
+
+    public suspend fun resetPublishingMedia(
+        itemId: String, role: PublishingComponentRole, request: ResetPublishingComponent,
+        credential: SessionCredential, authorAccount: String,
+    ): PublishingMediaItem = PublicApiDtoCodec.decodePublishingMediaItem(call(
+        PublicApiOperation.RESET_MEDIA_COMPONENT,
+        path = publishingItemPath(itemId) + ("role" to requireNotNull(role.wire)),
+        body = PublicApiDtoCodec.encodeResetPublishingComponent(request),
+        credential = credential, authorAccount = authorAccount,
+    )).requirePublishingItem(itemId)
+
+    public suspend fun retryPublishingMediaProcessing(
+        itemId: String, requestId: String, credential: SessionCredential, authorAccount: String,
+    ): PublishingMediaProgress = PublicApiDtoCodec.decodePublishingMediaProgress(call(
+        PublicApiOperation.RETRY_MEDIA_ITEM_PROCESSING,
+        path = publishingItemPath(itemId), body = encodePublishingRequestId(requestId),
+        credential = credential, authorAccount = authorAccount,
+    )).also { it.item.requirePublishingItem(itemId) }
+
+    /**
+     * Streams one already registered component to its fixed Backend path. [open] must return
+     * exactly the bytes declared during registration, and is closed after this attempt.
+     */
+    public suspend fun uploadPublishingMediaComponent(
+        componentId: String, attemptId: String, length: Long,
+        credential: SessionCredential, authorAccount: String,
+        open: () -> InputStream, bytesSent: (Long) -> Unit = {},
+    ): PublishingUploadReceipt {
+        require(isPublishingMediaComponentId(componentId) && RequestIdentity.isValid(attemptId))
+        require(length in 1..MAX_SAFE_INTEGER)
+        return PublicApiDtoCodec.decodePublishingUploadReceipt(call(
+            PublicApiOperation.UPLOAD_MEDIA_COMPONENT,
+            path = mapOf("componentId" to componentId), credential = credential, authorAccount = authorAccount,
+            publishingUpload = PublishingUploadStream(length, open, bytesSent), uploadAttempt = attemptId,
+        )).also {
+            if (it.componentId != componentId || it.receivedBytes != length) throw InvalidPublicApiPayload()
+        }
+    }
+
+    private fun encodePublishingRequestId(id: String): String =
+        PublicApiDtoCodec.encodeDiscardPublishingSession(DiscardPublishingSession(id))
+
+    private fun publishingItemPath(id: String): Map<String, String> {
+        require(isPublishingMediaItemId(id))
+        return mapOf("itemId" to id)
+    }
+
+    private fun PublishingMediaItem.requirePublishingItem(expected: String): PublishingMediaItem {
+        if (id != expected) throw InvalidPublicApiPayload()
+        return this
+    }
+
     private suspend fun command(
         operation: PublicApiOperation,
         body: String,
@@ -1655,11 +2219,16 @@ public class PublicApiClient private constructor(
         authorAccount: String? = null,
         canonicalDiscussionImages: Boolean = false,
         appealCredential: AppealCredential? = null,
+        publishingUpload: PublishingUploadStream? = null,
+        uploadAttempt: String? = null,
         onSuccess: ((Int) -> Unit)? = null,
     ): String {
         check(!operation.isImageRead && !operation.isEventStream && !operation.isBinaryRead)
         check(body == null || upload == null)
         check((upload != null) == (requestId != null))
+        check((publishingUpload != null) == (operation == PublicApiOperation.UPLOAD_MEDIA_COMPONENT))
+        check((publishingUpload != null) == (uploadAttempt != null))
+        check(publishingUpload == null || (upload == null && body == null))
         check(appealCredential == null || operation.acceptsAppealCredential)
         check(credential == null || (appealCredential == null && !operation.isRestrictedAppealOnly))
         val bearer = credential?.value ?: appealCredential?.value
@@ -1678,13 +2247,14 @@ public class PublicApiClient private constructor(
         }
         val target = URLBuilder(base).apply { this.encodedPath = encodedPath }.build()
         val response = try {
-            client.request(target) {
+            val transport = if (publishingUpload == null) client else publishingTransferClient?.invoke() ?: client
+            transport.request(target) {
                 method = HttpMethod.parse(operation.method)
                 accept(ContentType.Application.Json)
                 timeout {
                     connectTimeoutMillis = 5_000
-                    requestTimeoutMillis = 15_000
-                    socketTimeoutMillis = 10_000
+                    requestTimeoutMillis = if (publishingUpload == null) 15_000 else HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                    socketTimeoutMillis = if (publishingUpload == null) 10_000 else 120_000
                 }
                 bearer?.let { bearerAuth(it) }
                 authorAccount?.let { header(AUTHOR_ASSERTION_HEADER, it) }
@@ -1695,6 +2265,10 @@ public class PublicApiClient private constructor(
                 if (body != null) {
                     contentType(ContentType.Application.Json)
                     setBody(body)
+                }
+                if (publishingUpload != null) {
+                    header("x-upload-attempt", uploadAttempt)
+                    setBody(publishingUpload)
                 }
                 if (upload != null) {
                     header(REQUEST_ID_HEADER, requestId)

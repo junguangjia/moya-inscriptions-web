@@ -47,17 +47,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import com.artvenn.app.discussion.LocalThreadSources
 import com.artvenn.app.discussion.ThreadTopicPane
+import com.artvenn.app.editorial.EditorialIndex
+import com.artvenn.app.editorial.TimelinePanel
 import com.artvenn.app.R
 import com.artvenn.app.catalog.CalligraphyPanel
 import com.artvenn.app.catalog.InscriptionsPanel
 import com.artvenn.app.discover.DiscoverPanel
 import com.artvenn.app.discover.ViewingImage
+import com.artvenn.app.messages.LocalMessageSources
 import com.artvenn.app.profile.UserPage
 import com.artvenn.app.profile.UserPageHeader
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennHeaderIconButton
 import com.artvenn.designsystem.ArtVennIcons
+import com.artvenn.designsystem.ArtVennSettingsIcons
 import com.artvenn.designsystem.ArtVennInterimState
 import com.artvenn.designsystem.ArtVennTabIcons
 import com.artvenn.designsystem.ArtVennTheme
@@ -93,6 +97,7 @@ internal data class DestinationContext(
     val visible: Boolean,
     val searchFocus: FocusRequester,
     val settingsFocus: FocusRequester,
+    val messagesFocus: FocusRequester,
     val onAction: (ShellAction) -> Unit,
 )
 
@@ -143,6 +148,7 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
     Column(modifier.fillMaxSize()) {
         DestinationHeader(
             start = { SearchAction(context) },
+            end = { MessageAction(context) },
             center = {
                 ArtVennTopTabs(
                     tabs = tabs,
@@ -165,7 +171,9 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
             if (feed in state.openedHomeFeeds) {
                 when (feed) {
                     HomeFeed.DISCOVER -> DiscoverPanel(active, padding, openDetail, openWorkDetail, openProfile, openFeedViewer, viewing = viewing)
-                    HomeFeed.TIMELINE -> InterimPanel(padding)
+                    HomeFeed.TIMELINE -> TimelinePanel(active, padding, state.timelineYear) {
+                        context.onAction(ShellAction.OpenTimelineEntry(it))
+                    }
                     HomeFeed.INSCRIPTIONS -> InscriptionsPanel(active, padding, openDetail)
                     HomeFeed.CALLIGRAPHY -> CalligraphyPanel(active, padding, openDetail)
                 }
@@ -200,6 +208,7 @@ internal fun DiscussionDestination(state: ShellState, context: DestinationContex
     Column(modifier.fillMaxSize()) {
         DestinationHeader(
             start = { SearchAction(context) },
+            end = { MessageAction(context) },
             center = {
                 ArtVennTopTabs(
                     tabs = tabs,
@@ -222,6 +231,15 @@ internal fun DiscussionDestination(state: ShellState, context: DestinationContex
                     active = context.visible && state.discussionTab == DiscussionTab.THREADS && pager.settledPage == page,
                     padding = padding,
                     onOpenWork = { context.onAction(ShellAction.OpenWorkDetail(it)) },
+                    onSignIn = { context.onAction(ShellAction.OpenSignIn()) },
+                    onPublishWork = { context.onAction(ShellAction.OpenPublishing(threadId = it)) },
+                )
+            } else if (feeds[page] != DiscussionTab.THREADS) {
+                EditorialIndex(
+                    collections = feeds[page] == DiscussionTab.TOPICS,
+                    active = context.visible && state.discussionTab == feeds[page] && pager.settledPage == page,
+                    padding = padding,
+                    onOpen = { id, collection -> context.onAction(ShellAction.OpenEditorialDetail(id, collection)) },
                 )
             } else {
                 InterimPanel(padding)
@@ -272,6 +290,7 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
                 // `.header.coverHeader > button`), the search trigger included.
                 SearchAction(context, HeaderIconButtonStyle.TINTED)
                 Spacer(Modifier.weight(1f))
+                MessageAction(context, HeaderIconButtonStyle.TINTED)
                 Box(
                     Modifier.semantics {
                         contentDescription = actionsLabel
@@ -351,9 +370,25 @@ private fun SearchAction(context: DestinationContext, style: HeaderIconButtonSty
     )
 }
 
-/** The Home and 讨论 header: start action, centered tabs, an empty end slot in A1. */
 @Composable
-private fun DestinationHeader(start: @Composable () -> Unit, center: @Composable () -> Unit) {
+private fun MessageAction(context: DestinationContext, style: HeaderIconButtonStyle = HeaderIconButtonStyle.GLASS) {
+    if (LocalMessageSources.current != null) {
+        ArtVennHeaderIconButton(
+            icon = ArtVennSettingsIcons.Mail,
+            contentDescription = stringResource(R.string.messages_open),
+            onClick = { context.onAction(ShellAction.OpenMessages) },
+            style = style,
+            modifier = Modifier.testTag("open-messages").focusRequester(context.messagesFocus),
+        )
+    }
+}
+
+@Composable
+private fun DestinationHeader(
+    start: @Composable () -> Unit,
+    center: @Composable () -> Unit,
+    end: @Composable () -> Unit,
+) {
     val direction = LocalLayoutDirection.current
     val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
     val rule = ArtVennDesign.colors.getValue("border-subtle")
@@ -375,8 +410,7 @@ private fun DestinationHeader(start: @Composable () -> Unit, center: @Composable
     ) {
         Box(Modifier.size(HeaderSlot), contentAlignment = Alignment.Center) { start() }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center() }
-        // The end slot holds the message entry on the Web, an omission of A1 ruling 1.
-        Spacer(Modifier.size(HeaderSlot))
+        Box(Modifier.size(HeaderSlot), contentAlignment = Alignment.Center) { end() }
     }
 }
 

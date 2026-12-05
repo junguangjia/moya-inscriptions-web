@@ -1,5 +1,6 @@
 package com.artvenn.reading
 
+import com.artvenn.model.PublishedLivePhoto
 import com.artvenn.model.CardRendition
 import com.artvenn.model.UserWork
 import com.artvenn.model.WorkAuthorship
@@ -50,7 +51,7 @@ public data class WorkPublication(public val day: PublicationDay, public val edi
 
 /**
  * A work image for the stage, the Carousel and the Viewer. Its alt is the work's label (the
- * title, or 未命名作品). [live] marks a Live Photo still (实况照片); playback is A4.
+ * title, or 未命名作品). [live] marks a Live Photo still (实况照片); a complete published derivative can also be played.
  */
 public data class WorkDetailMedia(
     public val id: String,
@@ -60,6 +61,7 @@ public data class WorkDetailMedia(
     public val placeholderColor: String? = null,
     public val renditions: List<CardRendition>? = null,
     public val live: Boolean = false,
+    public val livePhoto: PublishedLivePhoto? = null,
 ) {
     public val responsive: ResponsiveMedia
         get() = ResponsiveMedia(src, width.toLong(), height.toLong(), renditions?.map { RenditionCandidate(it.src, it.width, it.height) })
@@ -138,6 +140,7 @@ public object WorkDetailPresenter {
         placeholderColor = media.placeholderColor,
         renditions = media.renditions,
         live = media.kind == WorkMediaKind.LIVE && media.motionSrc != null,
+        livePhoto = PublishedLivePhoto.of(media),
     )
 }
 

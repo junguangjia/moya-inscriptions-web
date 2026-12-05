@@ -88,6 +88,7 @@ internal fun ImageViewer(
     onIndexChange: (Int) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    top: Boolean = true,
 ) {
     val images = content.images
     val count = images.size
@@ -139,6 +140,7 @@ internal fun ImageViewer(
                         ViewerPage(
                             image = images[page],
                             current = current,
+                            liveActive = top && current && page == pager.currentPage,
                             stageWidthPx = stageWidth,
                             stageHeightPx = stageHeight,
                             session = session,

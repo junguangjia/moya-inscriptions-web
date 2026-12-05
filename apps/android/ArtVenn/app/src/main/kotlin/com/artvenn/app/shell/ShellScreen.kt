@@ -3,6 +3,10 @@ package com.artvenn.app.shell
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawn
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -19,10 +24,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
 import com.artvenn.app.actions.ContentNoticeHost
 import com.artvenn.app.actions.QuickActionHost
+import com.artvenn.app.publishing.LocalPublishingSources
+import com.artvenn.app.publishing.PublishEntry
 import com.artvenn.designsystem.ArtVennBottomBar
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennDestination
@@ -52,6 +61,7 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
     val destinations = rememberDestinations()
     val searchFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
+    val messagesFocus = remember { FocusRequester() }
     val covered = state.layers.isNotEmpty()
 
     BackHandler(enabled = state.handlesBack) { onAction(ShellAction.Back) }
@@ -65,21 +75,29 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
     }
     // A destination change expands the bar (product-shell.tsx commitDestination).
     LaunchedEffect(state.destination) { minimizer.expand() }
-    RestoreOpenerFocus(state.layers, searchFocus, settingsFocus)
+    RestoreOpenerFocus(state.layers, searchFocus, settingsFocus, messagesFocus)
 
     val context = DestinationContext(
         visible = !covered,
         searchFocus = searchFocus,
         settingsFocus = settingsFocus,
+        messagesFocus = messagesFocus,
         onAction = onAction,
     )
     val holder = rememberSaveableStateHolder()
     // The quick-action fan (A2b B22) is drawn above everything here, the toast included.
     QuickActionHost(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
-        // Beneath a layer the shell stays composed (its state and scroll are kept) but is
-        // neither drawn nor exposed to accessibility.
+        // Keep the destination's state and scroll while the modal owns input and accessibility.
+        val timelineBackdrop = state.layers.singleOrNull() is ShellLayer.TimelineEntry
+        val frozenBackdrop = rememberTimelineBackdrop(state)
         val shellExposure = if (covered) {
-            Modifier.clearAndSetSemantics { }.graphicsLayer { alpha = 0f }
+            Modifier.clearAndSetSemantics { }.then(
+                if (frozenBackdrop?.source == TimelineBackdropSource.HOME_TIMELINE) {
+                    Modifier.clipToBounds().timelineBackdropSource(frozenBackdrop)
+                } else {
+                    Modifier.graphicsLayer { alpha = 0f }
+                },
+            )
         } else {
             Modifier
         }
@@ -101,7 +119,7 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
                     }
                 }
             }
-            ArtVennBottomBar(
+            if (!timelineBackdrop) ArtVennBottomBar(
                 destinations = destinations,
                 selectedIndex = state.destination.ordinal,
                 onSelect = { onAction(ShellAction.SelectDestination(Destination.entries[it])) },
@@ -111,8 +129,20 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
                 backdrop = backdrop,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+            if (state.destination == Destination.HOME && !covered && !minimizer.minimized &&
+                LocalPublishingSources.current != null
+            ) {
+                val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                PublishEntry(
+                    onClick = { onAction(ShellAction.OpenPublishing()) },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(
+                        end = ArtVennDesign.spacing.getValue(4),
+                        bottom = 60.dp + max(8.dp, bottomInset) + ArtVennDesign.spacing.getValue(2),
+                    ),
+                )
+            }
         }
-        LayerHost(state.layers, onAction)
+        LayerHost(state.layers, onAction, frozenBackdrop)
         // The content actions' toast and 撤销取消收藏, over the shell and every layer.
         ContentNoticeHost(Modifier.align(Alignment.BottomCenter))
     }
@@ -145,7 +175,12 @@ private fun scrollOwner(state: ShellState): String = when (state.destination) {
  * resumes where the reader was.
  */
 @Composable
-private fun RestoreOpenerFocus(layers: List<ShellLayer>, searchFocus: FocusRequester, settingsFocus: FocusRequester) {
+private fun RestoreOpenerFocus(
+    layers: List<ShellLayer>,
+    searchFocus: FocusRequester,
+    settingsFocus: FocusRequester,
+    messagesFocus: FocusRequester,
+) {
     val previous = remember { PreviousLayer() }
     val top = layers.lastOrNull()
     LaunchedEffect(top) {
@@ -155,6 +190,7 @@ private fun RestoreOpenerFocus(layers: List<ShellLayer>, searchFocus: FocusReque
         val opener = when (closed) {
             ShellLayer.Search -> searchFocus
             is ShellLayer.Settings -> settingsFocus
+            is ShellLayer.Messages -> messagesFocus
             else -> return@LaunchedEffect
         }
         // The opener may be absent (a link can close a layer opened from elsewhere).

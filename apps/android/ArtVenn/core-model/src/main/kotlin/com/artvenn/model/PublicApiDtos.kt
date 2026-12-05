@@ -425,6 +425,149 @@ public object PublicApiDtoCodec {
     }
 
 
+    public fun decodeTimeline(body: String): Timeline = decode(body, Timeline.serializer())
+    public fun decodeTimelinePostCounts(body: String): TimelinePostCounts =
+        decode(body, TimelinePostCounts.serializer())
+    public fun decodeContentTimelineEntry(body: String): ContentTimelineEntry =
+        decode(body, ContentTimelineEntry.serializer())
+    public fun decodeCatalogZoomBlocks(body: String): CatalogZoomBlocks = sanitized {
+        decode(body, CatalogZoomBlocksWire.serializer()).toBlocks()
+    }
+    public fun decodeArticlePage(body: String): ArticlePage = decode(body, ArticlePage.serializer())
+
+    public fun decodePublishedArticleDetail(body: String): PublishedArticleDetail = sanitized {
+        val objectBody = Json.parseToJsonElement(body) as? JsonObject ?: throw InvalidPublicApiPayload()
+        val detail = decode(body, PublishedArticleDetail.serializer())
+        val document = objectBody["document"]?.takeUnless { it == JsonNull }?.let(::readPublishedArticleDocument)
+        val resolutions = objectBody["resolvedReferences"]?.takeUnless { it == JsonNull }?.let(::readPublishedArticleResolutions)
+        if (document == null) {
+            require(detail.sections.isNotEmpty() && resolutions == null)
+        } else {
+            require(detail.sections.isEmpty() && resolutions != null)
+        }
+        detail.copy(document = document, resolvedReferences = resolutions.orEmpty())
+    }
+
+    public fun decodeArticleCollectionPage(body: String): ArticleCollectionPage =
+        decode(body, ArticleCollectionPage.serializer())
+
+    public fun decodePublishedArticleCollectionDetail(body: String): PublishedArticleCollectionDetail = sanitized {
+        val value = Json.parseToJsonElement(body) as? JsonObject ?: throw InvalidPublicApiPayload()
+        val details = decode(body, PublishedArticleCollectionDetail.serializer())
+        val members = readPublishedArticleCollectionsMembers(value["members"] ?: throw InvalidPublicApiPayload())
+        details.copy(members = members)
+    }
+    // Required nulls are part of the publishing commands; optional fields keep their defaults omitted.
+    private val publishingWriter = Json { explicitNulls = true; encodeDefaults = false }
+
+    public fun encodeNewPublishingDraft(request: NewPublishingDraft): String =
+        boundedPublishingBody(publishingWriter.encodeToString(NewPublishingDraft.serializer(), request))
+
+    public fun encodeSavePublishingDraft(request: SavePublishingDraft): String =
+        boundedPublishingBody(publishingWriter.encodeToString(SavePublishingDraft.serializer(), request))
+
+    public fun encodeDeletePublishingDraft(request: DeletePublishingDraft): String =
+        publishingWriter.encodeToString(DeletePublishingDraft.serializer(), request)
+
+    public fun encodeCreatePublishingSession(request: CreatePublishingSession): String =
+        publishingWriter.encodeToString(CreatePublishingSession.serializer(), request)
+
+    public fun encodeDiscardPublishingSession(request: DiscardPublishingSession): String =
+        publishingWriter.encodeToString(DiscardPublishingSession.serializer(), request)
+
+    public fun encodePublishingReadiness(request: PublishingReadinessCommand): String =
+        boundedPublishingBody(publishingWriter.encodeToString(PublishingReadinessCommand.serializer(), request))
+
+    public fun encodePublishingSubmission(request: PublishingSubmissionCommand): String =
+        boundedPublishingBody(publishingWriter.encodeToString(PublishingSubmissionCommand.serializer(), request))
+
+    private fun boundedPublishingBody(body: String): String {
+        require(body.encodeToByteArray().size <= 100_000)
+        return body
+    }
+
+    public fun decodePublishingLimits(body: String): PublishingLimits = decode(body, PublishingLimits.serializer())
+
+    public fun decodePublishingSnapshotPage(body: String): PublishingSnapshotPage =
+        decode(body, PublishingSnapshotPage.serializer())
+
+    public fun encodeResolvePublishingConflict(request: ResolvePublishingConflict): String =
+        publishingWriter.encodeToString(ResolvePublishingConflict.serializer(), request)
+
+    public fun encodeRestorePublishingSnapshot(request: RestorePublishingSnapshot): String =
+        publishingWriter.encodeToString(RestorePublishingSnapshot.serializer(), request)
+
+    public fun encodeOpenWorkEditDraft(request: OpenWorkEditDraft): String =
+        publishingWriter.encodeToString(OpenWorkEditDraft.serializer(), request)
+
+    public fun decodePublishingOpenedEditDraft(body: String): PublishingOpenedEditDraft =
+        decode(body, PublishingOpenedEditDraft.serializer())
+
+    public fun decodeEditablePublishedWork(body: String): EditablePublishedWork =
+        decode(body, EditablePublishedWork.serializer())
+
+    public fun encodeSetWorkTimelineEntry(request: SetWorkTimelineEntry): String =
+        publishingWriter.encodeToString(SetWorkTimelineEntry.serializer(), request)
+
+    public fun decodeWorkTimelineEntryUpdate(body: String): WorkTimelineEntryUpdate =
+        decode(body, WorkTimelineEntryUpdate.serializer())
+
+    public fun encodeSetWorkVisibility(request: SetWorkVisibility): String =
+        publishingWriter.encodeToString(SetWorkVisibility.serializer(), request)
+
+    public fun decodeWorkVisibilityUpdate(body: String): WorkVisibilityUpdate =
+        decode(body, WorkVisibilityUpdate.serializer())
+
+
+    public fun decodePublishingDraftPage(body: String): PublishingDraftPage = decode(body, PublishingDraftPage.serializer())
+
+    public fun decodePublishingDraft(body: String): PublishingDraft = decode(body, PublishingDraft.serializer())
+
+    public fun decodePublishingDraftDeletion(body: String): PublishingDraftDeletion =
+        decode(body, PublishingDraftDeletion.serializer())
+
+    public fun decodePublishingDraftSaveResult(body: String): PublishingDraftSaveResult =
+        decode(body, PublishingDraftSaveResult.serializer())
+
+    public fun decodePublishingSession(body: String): PublishingSession = decode(body, PublishingSession.serializer())
+
+    public fun decodeDiscardedPublishingSession(body: String): DiscardedPublishingSession =
+        decode(body, DiscardedPublishingSession.serializer())
+
+    public fun decodePublishingReadiness(body: String): PublishingReadiness = decode(body, PublishingReadiness.serializer())
+
+    public fun decodePublishingSubmission(body: String): PublishingSubmissionResult = sanitized {
+        val value = Json.parseToJsonElement(body)
+        val state = (value as? JsonObject)?.get("state") as? JsonPrimitive
+        require(state?.isString == true)
+        when (state?.content) {
+            "confirmed" -> decodeWorkSubmissionReceipt(body)
+            "not_ready" -> decode(body, PublishingNotReady.serializer())
+            else -> throw InvalidPublicApiPayload()
+        }
+    }
+
+    public fun decodeWorkSubmissionReceipt(body: String): WorkSubmissionReceipt = decode(body, WorkSubmissionReceipt.serializer())
+
+    public fun encodeRegisterStandardImage(request: RegisterStandardImage): String =
+        boundedPublishingBody(publishingWriter.encodeToString(
+            WireRegisterStandard.serializer(),
+            WireRegisterStandard(
+                request.requestId, request.holder, PublishingItemKind.STATIC, PublishingQuality.STANDARD,
+                "standard-image-v1", request.purpose,
+                listOf(WireStandardComponent(request.byteSize, request.contentType, request.standardOutcome, "still")),
+            ),
+        ))
+
+    public fun encodeResetPublishingComponent(request: ResetPublishingComponent): String =
+        publishingWriter.encodeToString(ResetPublishingComponent.serializer(), request)
+
+    public fun decodePublishingMediaItem(body: String): PublishingMediaItem = decode(body, PublishingMediaItem.serializer())
+
+    public fun decodePublishingMediaProgress(body: String): PublishingMediaProgress = decode(body, PublishingMediaProgress.serializer())
+
+    public fun decodePublishingUploadReceipt(body: String): PublishingUploadReceipt = decode(body, PublishingUploadReceipt.serializer())
+
     /** Decode any modeled type, for snapshots written by this client. */
     public fun <T> decodeWith(body: String, type: DeserializationStrategy<T>): T = decode(body, type)
 
@@ -495,6 +638,11 @@ private fun JsonElement.forReading(shape: SerialDescriptor): JsonElement {
                     }
                 }
             })
+        }
+        StructureKind.MAP -> {
+            require(this is JsonObject && shape.getElementDescriptor(0).kind == PrimitiveKind.STRING)
+            val valueShape = shape.getElementDescriptor(1)
+            JsonObject(mapValues { (_, value) -> value.forReading(valueShape) })
         }
         StructureKind.LIST -> {
             require(this is JsonArray)

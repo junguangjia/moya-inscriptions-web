@@ -113,19 +113,19 @@ class ShellScreenTest {
     }
 
     @Test
-    fun timelineAndDiscussionPanelsShowTheInterimState() {
+    fun timelineAndEditorialTabsOpenTheirReadingDestinations() {
         setShell()
         tab("时间轴").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("尚未开放").assertIsDisplayed()
-        rule.onNodeWithText("这部分内容将在后续版本中提供。").assertIsDisplayed()
+        assertEquals(HomeFeed.TIMELINE, state.homeFeed)
+        rule.onAllNodesWithText("尚未开放").assertCountEquals(0)
 
         tab("讨论").performClick()
         rule.waitForIdle()
-        for (label in listOf("近闻", "话题", "专题")) {
+        for ((label, destination) in listOf("近闻" to DiscussionTab.NEWS, "专题" to DiscussionTab.TOPICS)) {
             tab(label).performClick()
             rule.waitForIdle()
-            assertTrue(rule.onAllNodesWithText("尚未开放").fetchSemanticsNodes().isNotEmpty())
+            assertEquals(destination, state.discussionTab)
         }
     }
 

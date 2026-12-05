@@ -67,7 +67,9 @@ import com.artvenn.app.data.ProfileMediaSources
 import com.artvenn.app.data.SettingsSources
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
+import com.artvenn.app.messages.LocalSupportSources
 import com.artvenn.app.shell.SettingsChild
+import com.artvenn.app.shell.SupportDestination
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.MotionDuration
@@ -132,6 +134,7 @@ internal fun SettingsLayer(layer: ShellLayer.Settings, onAction: (ShellAction) -
     val sources = LocalSettingsSources.current
     val accountSources = LocalAccountSettingsSources.current
     val profileSources = LocalProfileMediaSources.current
+    val support = LocalSupportSources.current
     val owner = LocalViewModelStoreOwner.current
     val child = layer.child
     val model = sources?.let { settingsViewModel(it, owner) }
@@ -212,6 +215,7 @@ internal fun SettingsLayer(layer: ShellLayer.Settings, onAction: (ShellAction) -
         accountActions = actions,
         editor = editor,
         editorIntents = editorModel ?: NoEditorIntents,
+        onOpenSupport = support?.let { { target -> onAction(ShellAction.OpenSupport(target)) } },
     )
     when (discard) {
         Discard.CLOSE -> SettingsConfirmDialog(
@@ -299,6 +303,7 @@ internal fun SettingsScreen(
     accountActions: AccountActions = AccountActions(),
     editor: ProfileEditorState? = null,
     editorIntents: ProfileEditorIntents = NoEditorIntents,
+    onOpenSupport: ((SupportDestination) -> Unit)? = null,
 ) {
     val title = when (child) {
         null -> stringResource(R.string.settings_title)
@@ -331,6 +336,7 @@ internal fun SettingsScreen(
                                     account = account,
                                     onSignIn = accountActions.onSignIn,
                                     onRetryAccount = accountIntents::retryAccount,
+                                    onOpenSupport = onOpenSupport,
                                 )
                                 SettingsChild.DISPLAY -> DisplaySettings(state.preferences, intents)
                                 SettingsChild.ACCOUNTS -> if (account != null) AccountSwitcherPage(account, accountIntents, accountActions.onAdd)
@@ -343,7 +349,10 @@ internal fun SettingsScreen(
                                     if (child == SettingsChild.FACTOR && it.security.flow != null) {
                                         FactorPage(it, accountIntents)
                                     } else {
-                                        SecurityOverview(it, accountIntents, accountActions.onBeginFactor, accountActions.onSignOut)
+                                        SecurityOverview(
+                                            it, accountIntents, accountActions.onBeginFactor, accountActions.onSignOut,
+                                            onDelete = onOpenSupport?.let { open -> { open(SupportDestination.DELETE_ACCOUNT) } },
+                                        )
                                     }
                                 }
                             }

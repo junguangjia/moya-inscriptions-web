@@ -1,7 +1,15 @@
 package com.artvenn.app.shell
 
+import com.artvenn.model.CommunityReportTarget
+import com.artvenn.model.CommunityReportTargetType
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
+import com.artvenn.model.isPublishingTimelineEntryId
+import com.artvenn.model.isPublishingDraftId
+import com.artvenn.model.isThreadId
+import com.artvenn.model.DiscussionTarget
+import com.artvenn.model.DiscussionTargetType
+import com.artvenn.model.isPublicUserId
 import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.reading.HomeFeed
 import com.artvenn.reading.LinkDestination
@@ -18,7 +26,24 @@ sealed interface ShellAction {
 
     data class SelectDiscussionTab(val tab: DiscussionTab) : ShellAction
 
+    data class OpenPublishing(
+        val timelineEntryId: String? = null, val editDraftId: String? = null, val threadId: String? = null,
+    ) : ShellAction
+
+    data class OpenPublishedWork(val workId: String) : ShellAction
+
     data object OpenSearch : ShellAction
+
+    data object OpenMessages : ShellAction
+
+    data class OpenNotificationTarget(val target: DiscussionTarget, val jump: DiscussionJump?) : ShellAction
+    data class OpenOwnComment(val target: DiscussionTarget, val jump: DiscussionJump) : ShellAction
+
+    data class OpenMessageWith(val authorId: String, val displayName: String) : ShellAction
+
+    data class OpenSupport(val destination: SupportDestination) : ShellAction
+
+    data class OpenReport(val target: CommunityReportTarget) : ShellAction
 
     data object OpenSettings : ShellAction
 
@@ -35,6 +60,8 @@ sealed interface ShellAction {
 
     /** A published work's Detail (`openContent` with a work target). */
     data class OpenWorkDetail(val workId: String) : ShellAction
+    data class OpenTimelineEntry(val entryId: String) : ShellAction
+    data class OpenEditorialDetail(val id: String, val collection: Boolean = false) : ShellAction
 
     /** An author's profile (`openProfile`). */
     data class OpenProfile(val authorId: String) : ShellAction
@@ -136,7 +163,35 @@ object ShellReducer {
         is ShellAction.SelectDiscussionTab ->
             if (state.layers.isNotEmpty() || state.discussionTab == action.tab) state
             else state.copy(discussionTab = action.tab)
+        is ShellAction.OpenPublishing -> openPublishing(state, action)
+        is ShellAction.OpenPublishedWork ->
+            if (state.topLayer !is ShellLayer.Publishing || !CommunityIdentifiers.isWorkId(action.workId)) state
+            else state.pop().pushOrReturn(ShellLayer.WorkDetail(action.workId))
         ShellAction.OpenSearch -> if (state.layers.isEmpty()) state.push(ShellLayer.Search) else state
+        ShellAction.OpenMessages -> if (state.layers.isEmpty()) state.push(ShellLayer.Messages()) else state
+        is ShellAction.OpenNotificationTarget -> if (state.topLayer is ShellLayer.Messages) {
+            openDiscussionTarget(state, action.target, action.jump)
+        } else state
+        is ShellAction.OpenOwnComment -> if (
+            (state.topLayer as? ShellLayer.Support)?.destination == SupportDestination.OWN_COMMENTS && action.jump.observation == null
+        ) openDiscussionTarget(state, action.target, action.jump) else state
+        is ShellAction.OpenMessageWith -> {
+            val top = state.topLayer as? ShellLayer.Profile
+            if (top?.authorId == action.authorId && top.people == null && CommunityIdentifiers.isAuthorId(action.authorId)) {
+                state.push(ShellLayer.Messages(action.authorId, action.displayName))
+            } else state
+        }
+        is ShellAction.OpenSupport -> when {
+            (state.topLayer as? ShellLayer.Settings)?.child == SettingsChild.SECURITY &&
+                action.destination == SupportDestination.DELETE_ACCOUNT -> state.push(ShellLayer.Support(action.destination))
+            state.topLayer is ShellLayer.Settings &&
+                action.destination in setOf(SupportDestination.FEEDBACK, SupportDestination.CASES, SupportDestination.OWN_COMMENTS) ->
+                state.push(ShellLayer.Support(action.destination))
+            state.topLayer is ShellLayer.Messages && action.destination in setOf(SupportDestination.CASES, SupportDestination.OWN_COMMENTS) ->
+                state.push(ShellLayer.Support(action.destination))
+            else -> state
+        }
+        is ShellAction.OpenReport -> openReport(state, action.target)
         ShellAction.OpenSettings -> if (state.layers.isEmpty()) state.push(ShellLayer.Settings()) else state
         is ShellAction.OpenSettingsChild -> openSettingsChild(state, action.child)
         ShellAction.ShowSettingsRoot -> {
@@ -145,6 +200,20 @@ object ShellReducer {
         }
         is ShellAction.OpenDetail -> openDetail(state, action.catalogId)
         is ShellAction.OpenWorkDetail -> openWorkDetail(state, action.workId)
+        is ShellAction.OpenTimelineEntry -> if (TIMELINE_ENTRY_ID.matches(action.entryId)) {
+            when (state.topLayer) {
+                null, is ShellLayer.Detail, is ShellLayer.WorkDetail ->
+                    state.pushOrReturn(ShellLayer.TimelineEntry(action.entryId))
+                is ShellLayer.TimelineEntry -> state.pop().pushOrReturn(ShellLayer.TimelineEntry(action.entryId))
+                else -> state
+            }
+        } else state
+        is ShellAction.OpenEditorialDetail -> if (validEditorialId(action.id, action.collection)) {
+            when (state.topLayer) {
+                null, is ShellLayer.EditorialDetail -> state.pushOrReturn(ShellLayer.EditorialDetail(action.id, action.collection))
+                else -> state
+            }
+        } else state
         is ShellAction.OpenProfile -> openProfile(state, action.authorId)
         is ShellAction.OpenProfilePeople -> openProfilePeople(state, action.authorId, action.people)
         is ShellAction.CloseProfilePeople -> {
@@ -181,6 +250,13 @@ object ShellReducer {
         is ShellAction.ApplyLink -> applyLink(state, action.link)
     }
 
+    private val TIMELINE_ENTRY_ID = Regex("^[a-z0-9-]{1,64}$")
+    private val ARTICLE_ID = Regex("^article-[0-9a-f]{32}$")
+    private val COLLECTION_ID = Regex("^collection-[0-9a-f]{32}$")
+
+    private fun validEditorialId(id: String, collection: Boolean): Boolean =
+        (if (collection) COLLECTION_ID else ARTICLE_ID).matches(id)
+
     private fun selectDestination(state: ShellState, destination: Destination): ShellState =
         if (state.layers.isNotEmpty() || state.destination == destination) {
             state
@@ -201,6 +277,24 @@ object ShellReducer {
         return state.copy(layers = state.layers.dropLast(1) + top.copy(child = child))
     }
 
+    private fun openDiscussionTarget(state: ShellState, target: DiscussionTarget, jump: DiscussionJump?): ShellState {
+        if (jump?.commentId?.let(::isPublicUserId) == false) return state
+        val layer = when (target.type) {
+            DiscussionTargetType.CATALOG -> if (PlatformIdentity.isValid(target.id)) {
+                ShellLayer.Detail(target.id, jump)
+            } else return state
+            DiscussionTargetType.WORK -> if (CommunityIdentifiers.isWorkId(target.id)) {
+                ShellLayer.WorkDetail(target.id, jump)
+            } else return state
+            DiscussionTargetType.ARTICLE -> if (validEditorialId(target.id, collection = false)) {
+                ShellLayer.EditorialDetail(target.id, jump = jump)
+            } else return state
+            DiscussionTargetType.UNKNOWN -> return state
+        }
+        return if (jump == null) state.pushOrReturn(layer)
+        else state.copy(layers = state.layers.filterNot { it.identity == layer.identity } + layer)
+    }
+
     private fun openDetail(state: ShellState, catalogId: String): ShellState {
         if (!PlatformIdentity.isValid(catalogId)) return state
         return openContentLayer(state, ShellLayer.Detail(catalogId))
@@ -213,9 +307,39 @@ object ShellReducer {
 
     /** A Detail over a bare destination, Search or a profile (closing its people list). */
     private fun openContentLayer(state: ShellState, layer: ShellLayer): ShellState = when (state.topLayer) {
-        null, ShellLayer.Search -> state.pushOrReturn(layer)
+        null, ShellLayer.Search, is ShellLayer.TimelineEntry, is ShellLayer.EditorialDetail, is ShellLayer.Messages -> state.pushOrReturn(layer)
         is ShellLayer.Profile -> state.withoutPeople().pushOrReturn(layer)
         else -> state
+    }
+
+    private fun openPublishing(state: ShellState, action: ShellAction.OpenPublishing): ShellState {
+        val entryId = action.timelineEntryId
+        val draftId = action.editDraftId
+        val threadId = action.threadId
+        val allowed = when (val opener = state.topLayer) {
+            null -> entryId == null && draftId == null &&
+                (threadId == null || isThreadId(threadId) && state.destination == Destination.DISCUSSION &&
+                    state.discussionTab == DiscussionTab.THREADS)
+            is ShellLayer.TimelineEntry ->
+                entryId != null && entryId == opener.entryId && draftId == null && threadId == null &&
+                    isPublishingTimelineEntryId(entryId)
+            is ShellLayer.WorkDetail -> entryId == null && draftId != null && threadId == null && isPublishingDraftId(draftId)
+            else -> false
+        }
+        return if (allowed) state.push(ShellLayer.Publishing(entryId, draftId, threadId)) else state
+    }
+
+    private fun openReport(state: ShellState, target: CommunityReportTarget): ShellState {
+        val top = state.topLayer
+        val matches = when (target.type) {
+            CommunityReportTargetType.CATALOG -> top is ShellLayer.Detail && top.catalogId == target.id
+            CommunityReportTargetType.WORK -> top is ShellLayer.WorkDetail && top.workId == target.id
+            CommunityReportTargetType.USER -> top is ShellLayer.Profile && top.authorId == target.id
+            CommunityReportTargetType.COMMENT -> top is ShellLayer.Detail || top is ShellLayer.WorkDetail ||
+                top is ShellLayer.EditorialDetail && !top.collection
+            else -> false
+        }
+        return if (matches) state.push(ShellLayer.Support(SupportDestination.REPORT, target)) else state
     }
 
     private fun openProfile(state: ShellState, authorId: String): ShellState {
@@ -230,7 +354,7 @@ object ShellReducer {
     private fun openSignIn(state: ShellState, addAccount: Boolean): ShellState {
         val allowed = when (state.topLayer) {
             is ShellLayer.Settings -> true
-            null, is ShellLayer.Detail, is ShellLayer.WorkDetail, is ShellLayer.Profile -> !addAccount
+            null, is ShellLayer.Detail, is ShellLayer.WorkDetail, is ShellLayer.Profile, is ShellLayer.EditorialDetail, is ShellLayer.Publishing, is ShellLayer.Messages, is ShellLayer.Support -> !addAccount
             else -> false
         }
         return if (allowed) state.push(ShellLayer.SignIn(addAccount)) else state
@@ -302,10 +426,14 @@ object ShellReducer {
             )
             is LinkLayer.Profile -> listOf(ShellLayer.Profile(layer.authorId))
             is LinkLayer.WorkDetail -> listOf(ShellLayer.WorkDetail(layer.workId))
+            is LinkLayer.Editorial -> listOf(ShellLayer.EditorialDetail(layer.id, layer.collection))
         }
+        val editorial = link.layer as? LinkLayer.Editorial
         return state.copy(
-            destination = Destination.HOME,
+            destination = if (editorial == null) Destination.HOME else Destination.DISCUSSION,
+            discussionTab = if (editorial == null) state.discussionTab else if (editorial.collection) DiscussionTab.TOPICS else DiscussionTab.NEWS,
             homeFeed = link.feed,
+            timelineYear = link.timelineYear,
             layers = layers,
             openedHomeFeeds = state.openedHomeFeeds + link.feed,
         )

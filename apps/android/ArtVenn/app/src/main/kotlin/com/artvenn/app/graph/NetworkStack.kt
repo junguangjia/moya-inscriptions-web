@@ -102,7 +102,12 @@ class NetworkStack(context: Context, private val config: NetworkConfig) {
 
     /** The Public API on the configured origin, or null when no origin is configured. */
     val publicApi: PublicApiClient? by lazy {
-        config.origin?.let { PublicApiClient(it, publicApiHttp) { notificationStreamHttp } }
+        config.origin?.let { PublicApiClient(
+                it,
+                publicApiHttp,
+                notificationStreamClient = { notificationStreamHttp },
+                publishingTransferClient = { notificationStreamHttp },
+            ) }
     }
 
     private fun OkHttpConfig.shareOkHttp(client: OkHttpClient = okHttp) {

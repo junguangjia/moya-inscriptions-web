@@ -471,6 +471,7 @@ private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
     )
     check.json(PublicApiOperation.GET_PRODUCT_ACCESS, ProductAccess.serializer().descriptor, listOf("400", "500", "503"))
     sessionChecks(check)
+    a5ReadingChecks(check)
     discussionChecks(check)
     discussionMediaChecks(check)
     catalogCommentCompatibilityChecks(check)
@@ -501,6 +502,7 @@ private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
         PublicApiOperation.READ_ELIGIBLE_OWNED_MEDIA, "image/png", listOf("401", "404", "503"),
         path = mapOf("mediaId" to null),
     )
+    publishingChecks(check)
     return check
 }
 
@@ -1106,6 +1108,248 @@ private fun restrictedAppealChecks(check: PublicApiCompatibility) {
 }
 
 
+private fun a5ReadingChecks(check: PublicApiCompatibility) {
+    val community = listOf("401", "403", "404", "409", "422", "503")
+    val editorial = listOf("400", "401", "403", "404", "500", "503")
+    val id = Sent.Lengths(1, 128, noWhitespace = true, always = true)
+    val dateEntry = Sent.Strings(listOf("early-1", "a".repeat(64)), always = true)
+    val page = mapOf(
+        "page" to Sent.Integers(1, MAX_SAFE, always = true),
+        "pageSize" to Sent.Integers(1, 50, always = true),
+    )
+    check.json(PublicApiOperation.READ_TIMELINE, Timeline.serializer().descriptor, community)
+    check.json(PublicApiOperation.READ_TIMELINE_POST_COUNTS, TimelinePostCounts.serializer().descriptor, community)
+    check.json(
+        PublicApiOperation.READ_TIMELINE_ENTRY_POSTS, WorkPage.serializer().descriptor, community,
+        path = mapOf("entryId" to dateEntry),
+        query = page + ("page" to Sent.Integers(1, 10_000, always = true)),
+    )
+    check.json(
+        PublicApiOperation.READ_CONTENT_TIMELINE_ENTRY, ContentTimelineEntry.serializer().descriptor, community,
+        path = mapOf("type" to Sent.Strings(listOf("catalog", "work"), always = true), "id" to id),
+    )
+    check.json(
+        PublicApiOperation.GET_CATALOG_MEDIA_ZOOM_BLOCKS, CatalogZoomBlocksWire.serializer().descriptor, editorial,
+        path = mapOf("catalogId" to id, "mediaId" to id),
+    )
+    check.json(
+        PublicApiOperation.LIST_PUBLISHED_ARTICLES, ArticlePage.serializer().descriptor, editorial,
+        query = page + ("presentation" to Sent.Strings(listOf("news", "academic"))),
+    )
+    check.json(
+        PublicApiOperation.READ_PUBLISHED_ARTICLE, PublishedArticleDetail.serializer().descriptor, editorial,
+        path = mapOf("articleId" to Sent.Identifier("article-")),
+    )
+    check.json(
+        PublicApiOperation.LIST_PUBLISHED_ARTICLE_COLLECTIONS, ArticleCollectionPage.serializer().descriptor, editorial,
+        query = page,
+    )
+    check.json(
+        PublicApiOperation.READ_PUBLISHED_ARTICLE_COLLECTION, PublishedArticleCollectionDetail.serializer().descriptor, editorial,
+        path = mapOf("collectionId" to Sent.Identifier("collection-")),
+    )
+    check.a5EditorialBody()
+}
+
+private fun publishingChecks(check: PublicApiCompatibility) {
+    val errors = listOf("401", "403", "404", "409", "422", "503")
+    val asserted = mapOf("x-author-account" to Sent.Identifier("user-"))
+    val draft = mapOf("draftId" to Sent.Identifier("work-draft-"))
+    val session = mapOf("sessionId" to Sent.Identifier("publishing-session-"))
+    val draftId = "work-draft-" + "a".repeat(32)
+    val sessionId = "publishing-session-" + "b".repeat(32)
+    val requestId = "11111111-1111-4111-8111-111111111111"
+    val content = PublishingContent(
+        "墨", "合成作品", WorkAuthorship(WorkAuthorshipKind.ORIGINAL),
+        PublishingVisibility.PUBLIC, emptyList(), null, null,
+    )
+    val codec = PublicApiDtoCodec
+
+    check.json(PublicApiOperation.READ_PUBLISHING_LIMITS, PublishingLimits.serializer().descriptor, errors)
+    check.json(
+        PublicApiOperation.LIST_PUBLISHING_DRAFTS, PublishingDraftPage.serializer().descriptor, errors,
+        query = mapOf("page" to Sent.Integers(1, 10_000, always = true), "pageSize" to Sent.Integers(1, 50, always = true)),
+    )
+    check.json(PublicApiOperation.READ_PUBLISHING_DRAFT, PublishingDraft.serializer().descriptor, errors, path = draft)
+    check.json(
+        PublicApiOperation.CREATE_PUBLISHING_DRAFT, PublishingDraft.serializer().descriptor, errors, headers = asserted,
+        request = RequestBody.Json(NewPublishingDraft.serializer().descriptor, listOf(
+            codec.encodeNewPublishingDraft(NewPublishingDraft(requestId, content, PublishingDeviceClass.PHONE)),
+        )),
+    )
+    check.json(
+        PublicApiOperation.DELETE_PUBLISHING_DRAFT, PublishingDraftDeletion.serializer().descriptor, errors,
+        path = draft, headers = asserted, request = RequestBody.Json(
+            DeletePublishingDraft.serializer().descriptor,
+            listOf(codec.encodeDeletePublishingDraft(DeletePublishingDraft(requestId, 1L))),
+        ),
+    )
+    val work = mapOf("workId" to Sent.Identifier("work-"))
+    check.json(
+        PublicApiOperation.READ_PUBLISHING_DRAFT_HISTORY, PublishingSnapshotPage.serializer().descriptor, errors,
+        path = draft, query = mapOf("page" to Sent.Integers(1, 10_000, always = true), "pageSize" to Sent.Integers(1, 50, always = true)),
+    )
+    check.json(
+        PublicApiOperation.RESOLVE_PUBLISHING_CONFLICT, PublishingDraft.serializer().descriptor, errors,
+        path = draft, headers = asserted, request = RequestBody.Json(
+            ResolvePublishingConflict.serializer().descriptor, PublishingConflictChoice.entries.map {
+                codec.encodeResolvePublishingConflict(ResolvePublishingConflict(draftId, it, requestId))
+            },
+        ),
+    )
+    check.json(
+        PublicApiOperation.RESTORE_PUBLISHING_SNAPSHOT, PublishingDraft.serializer().descriptor, errors,
+        path = draft, headers = asserted, request = RequestBody.Json(
+            RestorePublishingSnapshot.serializer().descriptor,
+            listOf(codec.encodeRestorePublishingSnapshot(RestorePublishingSnapshot("work-snapshot-" + "c".repeat(32), requestId))),
+        ),
+    )
+    check.json(
+        PublicApiOperation.SAVE_PUBLISHING_DRAFT, PublishingDraftSaveResult.serializer().descriptor, errors,
+        path = draft, headers = asserted, request = RequestBody.Json(
+            SavePublishingDraft.serializer().descriptor,
+            listOf(codec.encodeSavePublishingDraft(SavePublishingDraft(1, content, PublishingDeviceClass.PHONE))),
+        ),
+    )
+    check.json(
+        PublicApiOperation.OPEN_WORK_EDIT_DRAFT, PublishingOpenedEditDraft.serializer().descriptor, errors,
+        path = work, headers = asserted, request = RequestBody.Json(
+            OpenWorkEditDraft.serializer().descriptor, listOf(null, PublishingDeviceClass.PHONE).map {
+                codec.encodeOpenWorkEditDraft(OpenWorkEditDraft(requestId, it))
+            },
+        ),
+    )
+    check.json(PublicApiOperation.READ_EDITABLE_WORK, EditablePublishedWork.serializer().descriptor, errors, path = work)
+    check.json(
+        PublicApiOperation.SET_WORK_TIMELINE_ENTRY, WorkTimelineEntryUpdate.serializer().descriptor, errors,
+        path = work, headers = asserted, request = RequestBody.Json(
+            SetWorkTimelineEntry.serializer().descriptor,
+            listOf(null, "east-han").map { codec.encodeSetWorkTimelineEntry(SetWorkTimelineEntry(it, requestId)) },
+        ),
+    )
+    check.json(
+        PublicApiOperation.SET_WORK_VISIBILITY, WorkVisibilityUpdate.serializer().descriptor, errors,
+        path = work, headers = asserted, request = RequestBody.Json(
+            SetWorkVisibility.serializer().descriptor, listOf(PublishingVisibility.PUBLIC, PublishingVisibility.SELF).map {
+                codec.encodeSetWorkVisibility(SetWorkVisibility(it, requestId))
+            },
+        ),
+    )
+    check.json(
+        PublicApiOperation.DELETE_OWN_WORK_PERMANENTLY, DiscussionDeleted.serializer().descriptor, errors,
+        path = work, headers = asserted, request = RequestBody.Json(
+            DiscussionDeleteRequest.serializer().descriptor, listOf(codec.encodeDiscussionDelete(requestId)),
+        ),
+    )
+    check.json(
+        PublicApiOperation.SAVE_PUBLISHING_DRAFT_NOW, PublishingDraftSaveResult.serializer().descriptor, errors,
+        path = draft, headers = asserted, request = RequestBody.Json(
+            SavePublishingDraft.serializer().descriptor,
+            listOf(codec.encodeSavePublishingDraft(SavePublishingDraft(1L, content, PublishingDeviceClass.PHONE))),
+        ),
+    )
+    for ((op, holder) in listOf(
+        PublicApiOperation.CHECK_PUBLISHING_DRAFT_READINESS to draft,
+        PublicApiOperation.CHECK_PUBLISHING_SESSION_READINESS to session,
+    )) {
+        check.json(
+            op, PublishingReadiness.serializer().descriptor, errors,
+            path = holder, headers = asserted, request = RequestBody.Json(
+                PublishingReadinessCommand.serializer().descriptor,
+                listOf(codec.encodePublishingReadiness(PublishingReadinessCommand(content))),
+            ),
+        )
+    }
+    check.json(
+        PublicApiOperation.CREATE_PUBLISHING_SESSION, PublishingSession.serializer().descriptor, errors, headers = asserted,
+        request = RequestBody.Json(
+            CreatePublishingSession.serializer().descriptor,
+            listOf(codec.encodeCreatePublishingSession(CreatePublishingSession(requestId, null))),
+        ),
+    )
+    check.json(
+        PublicApiOperation.RENEW_PUBLISHING_SESSION, PublishingSession.serializer().descriptor, errors,
+        path = session, headers = asserted,
+        request = RequestBody.Json(EmptyPublishingHeartbeat.serializer().descriptor, listOf("{}")),
+    )
+    check.json(
+        PublicApiOperation.DISCARD_PUBLISHING_SESSION, DiscardedPublishingSession.serializer().descriptor, errors,
+        path = session, headers = asserted, request = RequestBody.Json(
+            DiscardPublishingSession.serializer().descriptor,
+            listOf(codec.encodeDiscardPublishingSession(DiscardPublishingSession(requestId))),
+        ),
+    )
+    check.json(
+        PublicApiOperation.SUBMIT_WORK, null, errors, headers = asserted,
+        request = RequestBody.Json(
+            PublishingSubmissionCommand.serializer().descriptor,
+            listOf(PublishingHolder(draftId = draftId), PublishingHolder(sessionId = sessionId)).map { holder ->
+                codec.encodePublishingSubmission(PublishingSubmissionCommand(requestId, holder, null, content))
+            },
+        ),
+        variants = mapOf(
+            "confirmed" to WorkSubmissionReceipt.serializer().descriptor,
+            "not_ready" to PublishingNotReady.serializer().descriptor,
+        ),
+        variantDiscriminator = "state",
+    )
+    check.json(
+        PublicApiOperation.READ_WORK_SUBMISSION_RECEIPT, WorkSubmissionReceipt.serializer().descriptor, errors,
+        path = mapOf("requestId" to Sent.Strings(listOf(requestId), always = true)),
+    )
+    val itemPath = mapOf("itemId" to Sent.Identifier("media-item-"))
+    val register = RegisterStandardImage(
+        requestId, PublishingHolder(sessionId = sessionId), 3, StandardStillType.JPEG, StandardStillOutcome.OPTIMIZED,
+    )
+    check.json(
+        PublicApiOperation.REGISTER_MEDIA_ITEM, PublishingMediaItem.serializer().descriptor, errors, headers = asserted,
+        request = RequestBody.Json(WireRegisterStandard.serializer().descriptor, listOf(
+            codec.encodeRegisterStandardImage(register),
+            codec.encodeRegisterStandardImage(register.copy(
+                holder = PublishingHolder(draftId = draftId), contentType = StandardStillType.PNG,
+                standardOutcome = StandardStillOutcome.RETAINED,
+            )),
+            codec.encodeRegisterStandardImage(register.copy(
+                purpose = PublishingMediaPurpose.COMMENT, contentType = StandardStillType.WEBP,
+            )),
+            codec.encodeRegisterStandardImage(register.copy(purpose = PublishingMediaPurpose.FEEDBACK)),
+        )),
+    )
+    check.json(PublicApiOperation.READ_MEDIA_ITEM, PublishingMediaItem.serializer().descriptor, errors, path = itemPath)
+    check.json(PublicApiOperation.READ_MEDIA_ITEM_PROGRESS, PublishingMediaProgress.serializer().descriptor, errors, path = itemPath)
+    val requestIdentity = RequestBody.Json(
+        DiscardPublishingSession.serializer().descriptor, listOf(codec.encodeDiscardPublishingSession(DiscardPublishingSession(requestId))),
+    )
+    check.json(
+        PublicApiOperation.CANCEL_MEDIA_ITEM, PublishingMediaItem.serializer().descriptor, errors,
+        path = itemPath, headers = asserted, request = requestIdentity,
+    )
+    check.json(
+        PublicApiOperation.RESET_MEDIA_COMPONENT, PublishingMediaItem.serializer().descriptor, errors,
+        path = itemPath + ("role" to Sent.Strings(listOf("still", "motion", "package"), always = true)),
+        headers = asserted, request = RequestBody.Json(
+            ResetPublishingComponent.serializer().descriptor,
+            listOf(codec.encodeResetPublishingComponent(ResetPublishingComponent(requestId, requestId))),
+        ),
+    )
+    check.json(
+        PublicApiOperation.RETRY_MEDIA_ITEM_PROCESSING, PublishingMediaProgress.serializer().descriptor, errors,
+        path = itemPath, headers = asserted, request = requestIdentity,
+    )
+    check.json(
+        PublicApiOperation.UPLOAD_MEDIA_COMPONENT, PublishingUploadReceipt.serializer().descriptor, errors + "413",
+        path = mapOf("componentId" to Sent.Identifier("media-component-")),
+        headers = asserted + mapOf(
+            "x-upload-attempt" to Sent.Strings(listOf(requestId), always = true),
+            "content-length" to Sent.Integers(1, 9_007_199_254_740_991, always = true),
+        ),
+        request = RequestBody.Raw("application/octet-stream"),
+    )
+}
+
+@kotlinx.serialization.Serializable
+private class EmptyPublishingHeartbeat
+
 private fun compatibilityReport(document: JsonObject): List<String> = compatibilityChecks(document).unmodeled.sorted()
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -1133,6 +1377,7 @@ private class PublicApiCompatibility(private val document: JsonObject) {
         request: RequestBody? = null,
         variants: Map<String, SerialDescriptor>? = null,
         emptyResponses: List<String> = emptyList(),
+        variantDiscriminator: String = "outcome",
     ) {
         val label = "${op.method} ${op.pathTemplate}"
         val (pathItem, operation) = operation(op)
@@ -1167,7 +1412,7 @@ private class PublicApiCompatibility(private val document: JsonObject) {
                 val shape = resolveObject(responses.getValue(status).jsonObject)
                     .objectAt("content").objectAt("application/json")["schema"]
                     ?.jsonObject ?: throw ContractBreak("$target: response schema is missing")
-                checkVariants(variants, shape, target)
+                checkVariants(variants, shape, target, variantDiscriminator)
             }
         }
     }
@@ -1262,26 +1507,26 @@ private class PublicApiCompatibility(private val document: JsonObject) {
     }
 
 
-    private fun checkVariants(variants: Map<String, SerialDescriptor>, schema: JsonObject, at: String) {
+    private fun checkVariants(variants: Map<String, SerialDescriptor>, schema: JsonObject, at: String, discriminator: String) {
         var root = schema
         while (root.text("\$ref") != null && root.size == 1) root = reference(root.text("\$ref")!!)
         val choices = (root["oneOf"] ?: root["anyOf"])?.jsonArray?.map { resolveObject(it.jsonObject) }
             ?: throw ContractBreak("$at: no longer a union of outcomes")
         val published = mutableSetOf<String>()
         for (choice in choices) {
-            val outcome = (choice["properties"] as? JsonObject)?.get("outcome")?.jsonObject
+            val outcome = (choice["properties"] as? JsonObject)?.get(discriminator)?.jsonObject
             val tag = outcome?.get("const")?.jsonPrimitive?.contentOrNull
                 ?: outcome?.get("enum")?.jsonArray?.singleOrNull()?.jsonPrimitive?.contentOrNull
                 ?: throw ContractBreak("$at: a variant has no outcome value")
-            compatible("outcome" in choice["required"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }, "$at: outcome is no longer required")
+            compatible(discriminator in choice["required"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }, "$at: outcome is no longer required")
             published += tag
             val descriptor = variants[tag]
             if (descriptor == null) {
                 unmodeled += "$at: unmodeled response variant $tag"
             } else {
-                checkResponse(descriptor, choice, "$at[outcome=$tag]")
+                checkResponse(descriptor, choice, "$at[$discriminator=$tag]")
                 // The discriminator chose the variant; the DTO need not repeat it.
-                unmodeled -= "$at[outcome=$tag].outcome: unmodeled response property"
+                unmodeled -= "$at[$discriminator=$tag].$discriminator: unmodeled response property"
             }
         }
         for (tag in variants.keys - published) throw ContractBreak("$at: response variant $tag is missing")
@@ -1615,6 +1860,58 @@ private class PublicApiCompatibility(private val document: JsonObject) {
     private fun hasUnprovenRequestConstraint(part: JsonObject): Boolean =
         listOf("not", "if", "oneOf").any { it in part }
 
+    /** The canonical document and member unions have dedicated forward-compatible interpreters. */
+    fun a5EditorialBody() {
+        fun schemaOf(op: PublicApiOperation): JsonObject {
+            val (_, operation) = operation(op)
+            return resolveObject(resolveObject(operation.objectAt("responses").objectAt("200"))
+                .objectAt("content").objectAt("application/json").objectAt("schema"))
+        }
+        fun shape(schema: JsonObject): JsonObject {
+            val parts = branches(schema)
+            compatible(parts.size == 1, "A5: expected one structural schema")
+            return JsonObject(parts.single().flatMap { it.entries }.associate { it.key to it.value })
+        }
+        fun choices(schema: JsonObject, member: String): Set<String> =
+            branches(schema).mapNotNull { parts ->
+                val definitions = parts.mapNotNull { prop -> (prop["properties"] as? JsonObject)?.get(member)?.jsonObject }
+                definitions.flatMap { branches(it) }.firstNotNullOfOrNull { discriminator ->
+                    allowedValues(discriminator)?.singleOrNull()?.jsonPrimitive?.content
+                }
+            }.toSet()
+
+        val article = schemaOf(PublicApiOperation.READ_PUBLISHED_ARTICLE).objectAt("properties")
+        val document = shape(article.objectAt("document")).objectAt("properties")
+        compatible(
+            branches(document.objectAt("format")).all { allowedValues(it)?.singleOrNull()?.jsonPrimitive?.content == "blocknote" } &&
+                branches(document.objectAt("version")).all { allowedValues(it)?.singleOrNull()?.jsonPrimitive?.content == "1" },
+            "A5 Article: canonical version changed",
+        )
+        val blockKinds = choices(shape(document.objectAt("blocks")).objectAt("items"), "type")
+        compatible(
+            blockKinds.containsAll(setOf("paragraph", "heading", "bulletListItem", "numberedListItem", "quote",
+                "divider", "managedImage", "imageGallery", "catalogReference")),
+            "A5 Article: a supported canonical block disappeared",
+        )
+        compatible(
+            choices(shape(article.objectAt("resolvedReferences")).objectAt("additionalProperties"), "type")
+                .containsAll(setOf("managed", "catalog", "unavailable")),
+            "A5 Article: a media resolution disappeared",
+        )
+        val collection = schemaOf(PublicApiOperation.READ_PUBLISHED_ARTICLE_COLLECTION)
+        compatible("members" in collection.getValue("required").jsonArray.map { it.jsonPrimitive.content },
+            "A5 Collection: members are no longer required")
+        compatible(
+            choices(shape(collection.objectAt("properties").objectAt("members")).objectAt("items"), "kind")
+                .containsAll(setOf("article", "catalog")),
+            "A5 Collection: a supported member kind disappeared",
+        )
+        unmodeled -= "GET /v1/community/editorial/articles/{articleId} response 200.document: unmodeled response property"
+        unmodeled -= "GET /v1/community/editorial/articles/{articleId} response 200.resolvedReferences: unmodeled response property"
+        unmodeled -= "GET /v1/community/editorial/collections/{collectionId} response 200.members: unmodeled response property"
+    }
+
+
     private fun checkResponse(
         type: SerialDescriptor,
         schema: JsonObject,
@@ -1623,7 +1920,7 @@ private class PublicApiCompatibility(private val document: JsonObject) {
         requiresHttpUrl: Boolean = false,
     ) {
         val expected = when (type.kind) {
-            StructureKind.CLASS -> "object"
+            StructureKind.CLASS, StructureKind.MAP -> "object"
             StructureKind.LIST -> "array"
             PrimitiveKind.INT, PrimitiveKind.LONG -> "integer"
             PrimitiveKind.DOUBLE, PrimitiveKind.FLOAT -> "number"
@@ -1645,10 +1942,22 @@ private class PublicApiCompatibility(private val document: JsonObject) {
             if (requiresHttpUrl) checkHttpUrl(parts, at)
             when (type.kind) {
                 StructureKind.CLASS -> checkObject(type, parts, at, siblingNames)
+                StructureKind.MAP -> {
+                    compatible(type.getElementDescriptor(0).kind == PrimitiveKind.STRING, "$at: only string map keys are supported")
+                    val values = parts.mapNotNull { it["additionalProperties"] as? JsonObject }
+                    compatible(values.isNotEmpty(), "$at: no map value schema")
+                    checkResponse(type.getElementDescriptor(1), intersect(values), "$at[]")
+                }
                 StructureKind.LIST -> {
                     val items = parts.mapNotNull { it["items"] as? JsonObject }
                     compatible(items.isNotEmpty(), "$at: no item schema")
                     checkResponse(type.getElementDescriptor(0), intersect(items), "$at[]")
+                }
+                StructureKind.MAP -> {
+                    compatible(type.getElementDescriptor(0).kind == PrimitiveKind.STRING, "$at: map needs string keys")
+                    val values = parts.mapNotNull { it["additionalProperties"] as? JsonObject }
+                    compatible(values.isNotEmpty(), "$at: no map value schema")
+                    checkResponse(type.getElementDescriptor(1), intersect(values), "$at{}")
                 }
                 SerialKind.ENUM -> {
                     val known = (0 until type.elementsCount).map(type::getElementName).toSet() - UNKNOWN_WIRE_VALUE
@@ -1743,7 +2052,9 @@ private class PublicApiCompatibility(private val document: JsonObject) {
         }?.toSet()
         if (declared == null) return choices
         if (choices == null) return declared
-        return declared intersect choices
+        val matching = declared intersect choices
+        // JSON Schema's number includes integral constants, such as the publishing rotation enum.
+        return if ("number" in declared && "integer" in choices) matching + "integer" else matching
     }
 
     private fun branches(schema: JsonObject, ancestors: Set<String> = emptySet()): List<List<JsonObject>> {

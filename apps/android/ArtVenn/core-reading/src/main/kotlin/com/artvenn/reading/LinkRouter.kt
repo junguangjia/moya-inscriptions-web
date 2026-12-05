@@ -45,12 +45,16 @@ public sealed interface LinkLayer {
 
     /** Detail of a published work (N05, N14). */
     public data class WorkDetail(public val workId: String) : LinkLayer
+
+    /** A published Article or collection reader. No editing state is encoded in these links. */
+    public data class Editorial(public val id: String, public val collection: Boolean) : LinkLayer
 }
 
 /** Where a link opens: always 首页 with [feed] selected, with [layer] above it. */
 public data class LinkDestination(
     public val feed: HomeFeed = HomeFeed.DISCOVER,
     public val layer: LinkLayer = LinkLayer.None,
+    public val timelineYear: Int? = null,
 ) {
     public companion object {
         public val HOME: LinkDestination = LinkDestination()
@@ -97,7 +101,9 @@ public class LinkRouter(
         if (path != "/") return LinkDestination.HOME
         val query = FormQuery.parse(link.query)
         val feed = HomeFeed.parse(query.single("feed"))
-        return LinkDestination(feed, layerOf(query, link.fragment))
+        val year = if (feed == HomeFeed.TIMELINE) query.single("year")
+            ?.takeIf(TIMELINE_YEAR::matches)?.toIntOrNull()?.takeIf { it in -3000..3000 } else null
+        return LinkDestination(feed, layerOf(query, link.fragment), year)
     }
 
     private fun layerOf(query: FormQuery, fragment: String?): LinkLayer {
@@ -115,6 +121,12 @@ public class LinkRouter(
                     return if (PlatformIdentity.isValid(mediaId)) LinkLayer.Viewer(catalogId!!, mediaId!!) else LinkLayer.Detail(catalogId!!)
                 }
             }
+        }
+        if (!query.has("authorId") && !query.has("catalogId") && !query.has("workId") &&
+            query.count("articleId") + query.count("collectionId") == 1
+        ) {
+            query.single("articleId")?.takeIf(ARTICLE_ID::matches)?.let { return LinkLayer.Editorial(it, false) }
+            query.single("collectionId")?.takeIf(COLLECTION_ID::matches)?.let { return LinkLayer.Editorial(it, true) }
         }
         return if (fragment == "settings") LinkLayer.Settings else LinkLayer.None
     }
@@ -139,6 +151,9 @@ public class LinkRouter(
     }
 
     private companion object {
+        val ARTICLE_ID = Regex("^article-[0-9a-f]{32}$")
+        val COLLECTION_ID = Regex("^collection-[0-9a-f]{32}$")
+        val TIMELINE_YEAR = Regex("^-?[1-9][0-9]{0,3}$")
         val AUTHOR_ID = Regex("^user-[0-9a-f]{32}$")
         val WORK_ID = Regex("^work-[0-9a-f]{32}$")
     }
