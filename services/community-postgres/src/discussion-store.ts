@@ -812,9 +812,10 @@ export class PostgresDiscussionStore implements DiscussionPort {
         catalog_id: string;
         thread_removed_at: Date | null;
         author_deleted_at: Date | null;
+        body_deleted_at: Date | null;
       }>(
-        `SELECT c.id,c.id AS root_id,c.author_id,c.target_type,c.catalog_id,c.thread_removed_at,c.author_deleted_at FROM community.catalog_comments c WHERE c.id=$1
-   UNION ALL SELECT r.id,c.id,r.author_id,c.target_type,c.catalog_id,c.thread_removed_at,COALESCE(r.author_deleted_at,c.author_deleted_at) AS author_deleted_at FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id WHERE r.id=$1`,
+        `SELECT c.id,c.id AS root_id,c.author_id,c.target_type,c.catalog_id,c.thread_removed_at,c.author_deleted_at,c.body_deleted_at FROM community.catalog_comments c WHERE c.id=$1
+   UNION ALL SELECT r.id,c.id,r.author_id,c.target_type,c.catalog_id,c.thread_removed_at,COALESCE(r.author_deleted_at,c.author_deleted_at) AS author_deleted_at,r.body_deleted_at FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id WHERE r.id=$1`,
         [id],
       )
     ).rows[0];
@@ -828,16 +829,22 @@ export class PostgresDiscussionStore implements DiscussionPort {
       await db.query<{
         thread_removed_at: Date | null;
         author_deleted_at: Date | null;
+        body_deleted_at: Date | null;
       }>(
         r.id === r.root_id
-          ? "SELECT thread_removed_at,author_deleted_at FROM community.catalog_comments WHERE id=$1"
-          : "SELECT c.thread_removed_at,COALESCE(r.author_deleted_at,c.author_deleted_at) AS author_deleted_at FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id WHERE r.id=$1",
+          ? "SELECT thread_removed_at,author_deleted_at,body_deleted_at FROM community.catalog_comments WHERE id=$1"
+          : "SELECT c.thread_removed_at,COALESCE(r.author_deleted_at,c.author_deleted_at) AS author_deleted_at,r.body_deleted_at FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id WHERE r.id=$1",
         [r.id],
       )
     ).rows[0];
     if (!current || current.thread_removed_at)
       throw new CommunityNotFoundError();
-    return { ...r, author_deleted_at: current.author_deleted_at };
+    return {
+      ...r,
+      thread_removed_at: current.thread_removed_at,
+      author_deleted_at: current.author_deleted_at,
+      body_deleted_at: current.body_deleted_at,
+    };
   }
   async discussionTarget(id: string): Promise<ContentIdentity> {
     return this.run(false, async (db) => {
@@ -944,7 +951,7 @@ export class PostgresDiscussionStore implements DiscussionPort {
       return this.receipt(db, actor, request, ["delete_body", id], async () => {
         const s = await this.subject(db, id);
         if (s.author_id !== actor) throw new CommunityNotFoundError();
-        if (s.author_deleted_at !== null) return;
+        if (s.author_deleted_at !== null || s.body_deleted_at !== null) return;
         const affectedIds: string[] = [];
         if (s.id === s.root_id) {
           await db.query(

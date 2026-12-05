@@ -876,6 +876,13 @@ describe("#358 real comment media persistence and authorization", () => {
       randomUUID(),
       "Synthetic operator body deletion",
     );
+    // An author retry after operator body deletion must not retroactively
+    // cascade-delete the surviving reply or cancel its image.
+    await discussion.deleteDiscussionBody(
+      alice,
+      moderatedRoot.id,
+      randomUUID(),
+    );
     expect(
       await discussion.resolveDiscussionImage(
         moderatedRoot.id,
@@ -892,6 +899,14 @@ describe("#358 real comment media persistence and authorization", () => {
         null,
       ),
     ).not.toBeNull();
+    expect(
+      (
+        await db.setup.query(
+          "SELECT state FROM community.media_items WHERE id=$1",
+          [moderatedReplyImage],
+        )
+      ).rows[0]!.state,
+    ).toBe("ready");
     await discussion.removeDiscussionThread(
       "owner",
       moderatedRoot.id,

@@ -1126,6 +1126,20 @@ export const registerPhase4AuthorTests = (
       const deletionRequest = randomUUID();
       await discussion.deleteDiscussionBody(a, root.id, deletionRequest);
       await discussion.deleteDiscussionBody(a, root.id, deletionRequest);
+      // Repeating deletion with a different requestId or targeting an already
+      // cascaded reply stays an idempotent no-op without duplicate audits.
+      await discussion.deleteDiscussionBody(a, root.id, randomUUID());
+      await discussion.deleteDiscussionBody(b, reply.id, randomUUID());
+      expect(
+        Number(
+          (
+            await pool.query(
+              "SELECT count(*) AS n FROM community.author_events WHERE action='comment_body_deleted' AND subject_id=ANY($1::text[])",
+              [[root.id, reply.id]],
+            )
+          ).rows[0]?.n,
+        ),
+      ).toBe(1);
       expect(
         (
           await pool.query(
@@ -1256,17 +1270,50 @@ export const registerPhase4AuthorTests = (
           b,
           "管理员删正文后保留的回复",
           moderatedRoot.id,
+        ),
+        moderatedChildReply = await discussion.submitDiscussion(
+          target,
+          a,
+          "回复给管理员删正文回复的子回复",
+          moderatedRoot.id,
+          moderatedReply.id,
+        ),
+        authorDeletedSibling = await discussion.submitDiscussion(
+          target,
+          b,
+          "作者自删后不应被审核恢复复活的回复",
+          moderatedRoot.id,
         );
+      await discussion.deleteDiscussionBody(
+        b,
+        authorDeletedSibling.id,
+        randomUUID(),
+      );
       await discussion.operatorDeleteBody(
         operator,
         moderatedRoot.id,
         randomUUID(),
       );
+      await discussion.operatorDeleteBody(
+        operator,
+        moderatedReply.id,
+        randomUUID(),
+      );
+      // After operator body-only deletion, the author cannot retroactively
+      // cascade-delete surviving replies or erase the operator tombstones.
+      await discussion.deleteDiscussionBody(a, moderatedRoot.id, randomUUID());
+      await discussion.deleteDiscussionBody(b, moderatedReply.id, randomUUID());
       const moderatedPage = await discussion.readDiscussion(target, b, query);
       expect(moderatedPage.items[0]?.text).toBe(
         "This comment has been deleted",
       );
-      expect(moderatedPage.items[0]?.replies[0]?.id).toBe(moderatedReply.id);
+      expect(moderatedPage.items[0]?.replies.map((item) => item.id)).toEqual([
+        moderatedReply.id,
+        moderatedChildReply.id,
+      ]);
+      expect(moderatedPage.items[0]?.replies[1]?.text).toBe(
+        "回复给管理员删正文回复的子回复",
+      );
       await expect(
         discussion.removeDiscussionThread(
           operator,
@@ -1281,17 +1328,17 @@ export const registerPhase4AuthorTests = (
           operator,
           moderatedRoot.id,
           request,
-          2,
+          4,
         ),
-      ).toEqual({ removed: 2 });
+      ).toEqual({ removed: 4 });
       expect(
         await discussion.removeDiscussionThread(
           operator,
           moderatedRoot.id,
           request,
-          2,
+          4,
         ),
-      ).toEqual({ removed: 2 });
+      ).toEqual({ removed: 4 });
       expect(
         (await discussion.readDiscussion(target, a, query)).items,
       ).toHaveLength(0);
@@ -1299,6 +1346,22 @@ export const registerPhase4AuthorTests = (
       await expect(
         discussion.readDiscussionReplies(target, moderatedRoot.id, a, query),
       ).rejects.toBeInstanceOf(CommunityNotFoundError);
+      // Overturning staff thread removal restores surviving items but never
+      // resurrects previously author-deleted replies.
+      await pool.query(
+        "UPDATE community.catalog_comments SET thread_removed_at=NULL WHERE id=$1",
+        [moderatedRoot.id],
+      );
+      const restored = await discussion.readDiscussion(target, b, query);
+      expect(restored.items[0]?.replies.map((item) => item.id)).toEqual([
+        moderatedReply.id,
+        moderatedChildReply.id,
+      ]);
+      expect(
+        restored.items[0]?.replies.some(
+          (item) => item.id === authorDeletedSibling.id,
+        ),
+      ).toBe(false);
       expect(
         Number(
           (
