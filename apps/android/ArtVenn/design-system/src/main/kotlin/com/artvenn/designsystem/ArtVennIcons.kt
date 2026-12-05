@@ -20,9 +20,8 @@ import androidx.compose.ui.graphics.vector.toPath
 import androidx.compose.ui.unit.dp
 
 /**
- * The Web's icons as Compose vectors, built from the exact SVG path data of
- * packages/ui/src/assets/icons (generated into GeneratedArtVennIcons by
- * scripts/android-assets.mjs). They are masks: draw them with a tint.
+ * ArtVenn icons as tintable Compose vectors. Shared Web assets are generated from
+ * packages/ui/src/assets/icons. The post action set has its own optical grid.
  */
 public object ArtVennIcons {
     private const val COMMENT_OUTLINE =
@@ -70,38 +69,19 @@ public object ArtVennIcons {
     /** The 书法模式 post's Detail glyph (feed-post-actions.tsx DETAIL_PATH). */
     public val PostDetail: ImageVector by lazy { vector("post-detail", GeneratedArtVennIcons.postDetail) }
 
-    /** 喜欢 on the post row and the Detail actions, outlined (QuickActionIcon QUICK_ACTION_LIKE_PATH). */
-    public val PostLike: ImageVector by lazy { postVector("post-like", GeneratedArtVennIcons.postLike.single()) }
+    public val PostLike: ImageVector by lazy { postActionVector("post-like", LikeContour) }
+    public val PostLikeSelected: ImageVector by lazy { postActionVector("post-like-selected", LikeContour, fillOpacity = SelectedFillOpacity) }
+    public val PostLikeFilled: ImageVector by lazy { postActionVector("post-like-filled", LikeContour, fillOpacity = 1f) }
 
-    /** 喜欢 while active: the same heart filled as well as stroked (`svg[data-filled="true"]`). */
-    public val PostLikeFilled: ImageVector by lazy {
-        postVector("post-like-filled", GeneratedArtVennIcons.postLike.single(), filled = true)
-    }
+    public val PostComment: ImageVector by lazy { postActionVector("post-comment", CommentContour) }
 
-    /** 评论 in the post action row, with the same stroke as the other controls. */
-    public val PostComment: ImageVector by lazy {
-        postVector("post-comment", GeneratedIconPart(COMMENT_OUTLINE, false, 1.75f, StrokeCap.Round, StrokeJoin.Round))
-    }
-
-    /** 分享 on the post row and the Detail actions (quick-action-card-action.tsx QuickActionIcon). */
     public val PostShare: ImageVector by lazy {
-        postVector(
-            "post-share",
-            // The Web arrow, with both head edges and the tail in one closed contour.
-            GeneratedIconPart(
-                "M20.5 6.4 L14.8 2 L14.8 5.3 C8.3 5.8 4.5 9 3.5 15.5 C5.7 12.3 9.3 10.7 14.8 10.7 L14.8 14 L20.5 9.6 L20.5 6.4 Z",
-                false, 1.75f, StrokeCap.Round, StrokeJoin.Round,
-            ),
-        )
+        postActionVector("post-share", ShareContour, join = StrokeJoin.Miter)
     }
 
-    /** 收藏 on the post row and the Detail actions, outlined (QuickActionIcon). */
-    public val PostFavorite: ImageVector by lazy { postVector("post-favorite", GeneratedArtVennIcons.postFavorite.single()) }
-
-    /** 收藏 while active: the same star filled as well as stroked (`svg[data-filled="true"]`). */
-    public val PostFavoriteFilled: ImageVector by lazy {
-        postVector("post-favorite-filled", GeneratedArtVennIcons.postFavorite.single(), filled = true)
-    }
+    public val PostFavorite: ImageVector by lazy { postActionVector("post-favorite", FavoriteContour) }
+    public val PostFavoriteSelected: ImageVector by lazy { postActionVector("post-favorite-selected", FavoriteContour, fillOpacity = SelectedFillOpacity) }
+    public val PostFavoriteFilled: ImageVector by lazy { postActionVector("post-favorite-filled", FavoriteContour, fillOpacity = 1f) }
 
     /** The profile's 更多操作 (⋯) opener (author-profile.tsx ProfileMoreMenu). */
     public val ProfileMore: ImageVector by lazy { vector("profile-more", GeneratedArtVennIcons.profileMore) }
@@ -152,29 +132,38 @@ public object ArtVennSettingsIcons {
 // The mask paint; Icon(tint = ...) replaces it with the token color.
 private val MaskPaint = SolidColor(Color.Black)
 
-/** The Web outlines have different internal bounds. Give them a common visual center and stroke. */
-private fun postVector(name: String, part: GeneratedIconPart, filled: Boolean = false): ImageVector {
-    val nodes = addPathNodes(part.pathData)
-    val bounds = nodes.toPath().getBounds()
-    if (bounds.width <= 0f || bounds.height <= 0f) return vector(name, listOf(part), filled)
-    val scale = minOf(16f / bounds.height, 22f / bounds.width)
-    val center = bounds.center
-    return ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
-        addGroup(
-            scaleX = scale, scaleY = scale,
-            pivotX = center.x, pivotY = center.y,
-            translationX = 12f - center.x, translationY = 12f - center.y,
-        )
-        addPath(
-            pathData = nodes, fill = if (filled) MaskPaint else null, stroke = MaskPaint,
-            strokeLineWidth = part.strokeWidth / scale,
-            strokeLineCap = part.cap, strokeLineJoin = part.join,
-        )
-        clearGroup()
-    }.build()
-}
+// Drawn on the same grid with stroke clearance. The silhouettes optically center the ink.
+private const val PostActionStroke = 1.8f
+private const val SelectedFillOpacity = 0.16f
+private const val LikeContour =
+    "M12 20.4 C10.85 19.42 5.68 15.25 4.38 12.7 C2.36 8.7 4.74 4.95 8.05 4.95 C9.79 4.95 11.11 5.87 12 7.27 C12.89 5.87 14.21 4.95 15.95 4.95 C19.26 4.95 21.64 8.7 19.62 12.7 C18.32 15.25 13.15 19.42 12 20.4 Z"
+private const val CommentContour =
+    "M7.45 4.75 H16.55 C18.73 4.75 20.5 6.52 20.5 8.7 V12.45 C20.5 14.63 18.73 16.4 16.55 16.4 H10.2 L5.15 19.95 V15.6 C4.13 14.88 3.5 13.78 3.5 12.45 V8.7 C3.5 6.52 5.27 4.75 7.45 4.75 Z"
+// The two diagonals meet at x=20.25. The shoulders and the sweeping tail turn on curves.
+private const val ShareContour =
+    "M20.25 11.4 L14.2 4.35 Q13.65 3.75 13.65 4.6 V7.8 C8.18 8.15 4.45 12.25 3.8 18.7 Q3.76 19.25 4.13 18.82 C6.65 15.8 9.8 14.2 13.65 14.15 V18.15 Q13.65 19 14.2 18.4 Z"
+private const val FavoriteContour =
+    "M12 3.7 L14.62 8.88 L20.35 9.72 L16.24 13.76 L17.19 19.4 L12 16.73 L6.81 19.4 L7.76 13.76 L3.65 9.72 L9.38 8.88 Z"
 
-private fun vector(name: String, parts: List<GeneratedIconPart>, filled: Boolean = false): ImageVector =
+private fun postActionVector(
+    name: String,
+    contour: String,
+    fillOpacity: Float = 0f,
+    join: StrokeJoin = StrokeJoin.Round,
+): ImageVector = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+    addPath(
+        pathData = addPathNodes(contour),
+        fill = if (fillOpacity > 0f) MaskPaint else null,
+        fillAlpha = fillOpacity,
+        stroke = MaskPaint,
+        strokeLineWidth = PostActionStroke,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = join,
+        strokeLineMiter = 2f,
+    )
+}.build()
+
+private fun vector(name: String, parts: List<GeneratedIconPart>): ImageVector =
     ImageVector.Builder(
         name = name,
         defaultWidth = 24.dp,
@@ -185,7 +174,7 @@ private fun vector(name: String, parts: List<GeneratedIconPart>, filled: Boolean
         for (part in parts) {
             addPath(
                 pathData = addPathNodes(part.pathData),
-                fill = if (filled || part.filled) MaskPaint else null,
+                fill = if (part.filled) MaskPaint else null,
                 stroke = if (part.strokeWidth > 0f) MaskPaint else null,
                 strokeLineWidth = part.strokeWidth,
                 strokeLineCap = part.cap,

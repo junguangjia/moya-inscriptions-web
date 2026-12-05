@@ -95,22 +95,23 @@ import java.util.Locale
 //
 // The post row and the 书法模式 Detail row: apps/web/features/quick-actions/feed-post-actions.tsx
 // with feed-post-actions.module.css (1 px = 1 dp): .actions padding 0 4 px, gap --yoyi-space-1;
-// .action min 44 x 44 px (a 48 dp target here), padding 0 4 px, gap 6 px, text-primary, the active
-// like or favorite seal-red and filled; glyph 24 px; the count body-small, weight 500, tabular,
+// The Android row places every 24 dp glyph at the same inset in a 54 dp minimum slot.
+// The active like or favorite uses a light seal-red fill; counts use body-small, weight 500, tabular,
 // zh-CN grouping; the trailing action pushed to the end. Order: 喜欢, 评论, 分享, 收藏.
 //
 // The 正常模式 Detail row: ContentActionsView of apps/web/features/authors/content-actions.tsx with
 // content-actions.module.css and the .phase4-detail-actions rules of author-styles.css: centred,
 // wrapping, gap --yoyi-space-4 (the module's gap, which follows the global 24 px in the cascade),
 // padding 4 px 8 px; buttons min 48 x 44 px (48 dp targets here), padding 4 px, gap 2 px,
-// text-secondary, the active like or favorite seal-red and filled; glyph 22 px; the count metadata
+// text-secondary, the active like or favorite seal-red; the count metadata
 // size, tabular, unformatted. Order: 收藏, 喜欢, 分享.
 private val PostActionTarget = 48.dp
-private val PostGlyph = 24.dp
+private val PostActionSlot = 54.dp
+private val PostActionInset = 12.dp
+private val ActionGlyph = 24.dp
 private val PostCountGap = 6.dp
 private val DetailActionMinWidth = 48.dp
 private val DetailActionTarget = 48.dp
-private val DetailGlyph = 22.dp
 
 /** The test tag of the 内容操作 group of a post or a Detail. */
 const val CONTENT_ACTIONS_TAG: String = "content-actions"
@@ -323,10 +324,10 @@ private fun actionLabel(kind: ActionKind): String = stringResource(
 )
 
 private fun glyph(kind: ActionKind, active: Boolean): ImageVector = when (kind) {
-    ActionKind.LIKE -> if (active) ArtVennIcons.PostLikeFilled else ArtVennIcons.PostLike
+    ActionKind.LIKE -> if (active) ArtVennIcons.PostLikeSelected else ArtVennIcons.PostLike
     ActionKind.COMMENT -> ArtVennIcons.PostComment
     ActionKind.SHARE -> ArtVennIcons.PostShare
-    ActionKind.FAVORITE -> if (active) ArtVennIcons.PostFavoriteFilled else ArtVennIcons.PostFavorite
+    ActionKind.FAVORITE -> if (active) ArtVennIcons.PostFavoriteSelected else ArtVennIcons.PostFavorite
 }
 
 /** The 内容操作 group: one traversal group named as the Web's `role="group"`. */
@@ -362,11 +363,12 @@ private fun FeedStyleActions(specs: List<ActionSpec>, modifier: Modifier = Modif
                 glyph = glyph(spec.kind, active),
                 label = actionLabel(spec.kind),
                 color = if (active) colors.getValue("seal-red") else primary,
-                glyphSize = PostGlyph,
                 pressed = spec.active,
                 enabled = spec.enabled,
                 onClick = spec.onClick,
-                minWidth = PostActionTarget,
+                minWidth = PostActionSlot,
+                leadingInset = PostActionInset,
+                contentAlignment = Alignment.Start,
                 contentGap = PostCountGap,
                 count = spec.count?.let(::groupedCount),
                 countStyle = countStyle,
@@ -401,7 +403,6 @@ private fun HeroActions(specs: List<ActionSpec>, modifier: Modifier) {
                 glyph = glyph(spec.kind, active),
                 label = actionLabel(spec.kind),
                 color = if (active) colors.getValue("seal-red") else secondary,
-                glyphSize = DetailGlyph,
                 pressed = spec.active,
                 enabled = spec.enabled,
                 onClick = spec.onClick,
@@ -426,7 +427,6 @@ private fun ActionButton(
     glyph: ImageVector,
     label: String,
     color: Color,
-    glyphSize: Dp,
     pressed: Boolean?,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -436,6 +436,8 @@ private fun ActionButton(
     countStyle: TextStyle = TextStyle.Default,
     countColor: Color? = null,
     padding: Dp = ArtVennDesign.spacing.getValue(2),
+    leadingInset: Dp = padding,
+    contentAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     minHeight: Dp = PostActionTarget,
 ) {
     Row(
@@ -448,11 +450,11 @@ private fun ActionButton(
                 contentDescription = label
                 if (pressed != null) toggleableState = if (pressed) ToggleableState.On else ToggleableState.Off
             }
-            .padding(horizontal = padding),
+            .padding(start = leadingInset, end = padding),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(contentGap, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(contentGap, contentAlignment),
     ) {
-        Icon(imageVector = glyph, contentDescription = null, tint = color, modifier = Modifier.size(glyphSize))
+        Icon(imageVector = glyph, contentDescription = null, tint = color, modifier = Modifier.size(ActionGlyph))
         if (count != null) Text(text = count, color = countColor ?: color, style = countStyle)
     }
 }
