@@ -192,6 +192,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "/v1/community/discussion/{type}/{id}/locate/{commentId}",
         "/v1/community/discussion/items/{commentId}/like",
         "/v1/community/discussion/items/{commentId}/body",
+        "/v1/community/discussion/items/{commentId}/branch",
         "/v1/community/me/comments",
         "/v1/community/notifications",
         "/v1/community/notifications/read",
@@ -306,6 +307,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "/v1/community/discussion/{type}/{id}/locate/{commentId}": ["get"],
       "/v1/community/discussion/items/{commentId}/like": ["post"],
       "/v1/community/discussion/items/{commentId}/body": ["delete"],
+      "/v1/community/discussion/items/{commentId}/branch": ["delete"],
       "/v1/community/me/comments": ["get"],
 
       "/v1/community/authors/{authorId}": ["get"],
@@ -970,6 +972,50 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(head["206"]).toHaveProperty("headers.Content-Range");
     for (const response of Object.values(head))
       expect(response).not.toHaveProperty("content");
+  });
+
+  it("documents the legacy deletion refusal and authenticated branch deletion", () => {
+    const items = "/v1/community/discussion/items/{commentId}";
+    const body = asObject(asObject(paths[`${items}/body`]).delete);
+    const branch = asObject(asObject(paths[`${items}/branch`]).delete);
+    expect(body).toMatchObject({
+      operationId: "deleteOwnCommentBody",
+      deprecated: true,
+      security: [{ session: [] }],
+    });
+    expect(
+      Object.keys(asObject(body.responses)).filter((status) =>
+        status.startsWith("2"),
+      ),
+    ).toEqual([]);
+    expect(asObject(body.responses)["409"]).toMatchObject({
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/ApiError" },
+        },
+      },
+    });
+    expect(branch).toMatchObject({
+      operationId: "deleteOwnCommentBranch",
+      security: [{ session: [] }],
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: { $ref: "#/components/schemas/RequestIdentity" },
+          },
+        },
+      },
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/DeletedResult" },
+            },
+          },
+        },
+      },
+    });
   });
 
   it("documents complete native messaging results and account-scoped requests", () => {

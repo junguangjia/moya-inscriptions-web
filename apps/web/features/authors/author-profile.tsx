@@ -1603,7 +1603,7 @@ export const MyComments = ({
     const run = epoch.current;
     try {
       await authorClient.command(
-        `discussion/items/${id}/body`,
+        `discussion/items/${id}/branch`,
         { requestId: requestIdentity() },
         "DELETE",
       );

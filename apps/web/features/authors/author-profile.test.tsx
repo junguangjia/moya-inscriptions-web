@@ -1516,7 +1516,7 @@ describe("Comments message content", () => {
         document.body.querySelector("[data-comment-delete-dialog]"),
       ).toBeNull();
       expect(command).toHaveBeenCalledWith(
-        `discussion/items/${commentId}/body`,
+        `discussion/items/${commentId}/branch`,
         { requestId: expect.any(String) },
         "DELETE",
       );

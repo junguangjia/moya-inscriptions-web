@@ -299,7 +299,7 @@ describe("useDiscussionThread colophon mode", () => {
     const before = renders.length;
     await act(async () => thread.deleteBody("a"));
     expect(command).toHaveBeenCalledWith(
-      "discussion/items/a/body",
+      "discussion/items/a/branch",
       { requestId: expect.any(String) },
       "DELETE",
     );
@@ -315,6 +315,23 @@ describe("useDiscussionThread colophon mode", () => {
     for (const seen of renders.slice(before))
       expect(seen.page === 2 && seen.items.length >= 2).toBe(true);
     expect(publish).toHaveBeenLastCalledWith("owner", target, 7);
+  });
+
+  it("keeps the comment and its replies if the server does not support branch deletion", async () => {
+    discussion.mockResolvedValue(listing([comment("a", [reply("r1")])]));
+    await colophon();
+
+    command.mockRejectedValueOnce(new Error("内容不可用"));
+    await act(async () => thread.deleteBody("a"));
+
+    expect(command).toHaveBeenCalledExactlyOnceWith(
+      "discussion/items/a/branch",
+      { requestId: expect.any(String) },
+      "DELETE",
+    );
+    expect(thread.actionError).toEqual({ id: "a", message: "内容不可用" });
+    expect(ids(thread.items)).toEqual(["a"]);
+    expect(ids(thread.items[0]!.replies)).toEqual(["r1"]);
   });
 
   it("re-reads reply pages the reader had opened when it refreshes", async () => {

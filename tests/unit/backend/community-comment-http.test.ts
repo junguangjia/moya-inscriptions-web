@@ -10,15 +10,19 @@ import {
   catalogCommentSchema,
   developmentSessionSchema,
 } from "@moya/contracts/schemas";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   FixtureCatalogPublicationPort,
   InMemoryCommunityCommentPort,
   publishedCatalogId,
 } from "./community-comment-fixture.js";
-import { InMemoryCommunityIdentityPort } from "./community-identity-fixture.js";
+import {
+  fixtureUsers,
+  InMemoryCommunityIdentityPort,
+} from "./community-identity-fixture.js";
 
+import type { AuthorCommunityPort, DiscussionPort } from "@moya/api";
 import type { ApiErrorCode } from "@moya/contracts";
 import type { Server } from "node:http";
 
@@ -30,6 +34,7 @@ const start = async (
     readonly commentPort?: InMemoryCommunityCommentPort;
     readonly identityPort?: InMemoryCommunityIdentityPort;
     readonly credential?: string;
+    readonly discussionPort?: DiscussionPort;
   } = {},
 ) => {
   const commentPort = options.commentPort ?? new InMemoryCommunityCommentPort();
@@ -43,6 +48,12 @@ const start = async (
       communityCommentPort: commentPort,
       catalogPublicationPort: new FixtureCatalogPublicationPort(),
       communityOperatorCredential: options.credential ?? operatorCredential,
+      ...(options.discussionPort === undefined
+        ? {}
+        : {
+            authorCommunityPort: {} as AuthorCommunityPort,
+            discussionPort: options.discussionPort,
+          }),
     }),
   );
   servers.add(server);
@@ -95,6 +106,59 @@ const postComment = (
   });
 
 describe("Community V1 comment HTTP surface", () => {
+  it("requires the branch endpoint for cascade deletion and rejects stale body requests without mutation", async () => {
+    const deleteDiscussionBody = vi
+      .fn<DiscussionPort["deleteDiscussionBody"]>()
+      .mockResolvedValue(undefined);
+    const { baseUrl, signIn } = await start({
+      discussionPort: { deleteDiscussionBody } as unknown as DiscussionPort,
+    });
+    const token = await signIn(fixtureUsers.active.handle);
+    const commentId = `comment-${"a".repeat(32)}`;
+    const requestId = "10000000-0000-4000-8000-000000000001";
+    const remove = (
+      action: "body" | "branch",
+      session?: string,
+      body: unknown = { requestId },
+    ) =>
+      fetch(`${baseUrl}/v1/community/discussion/items/${commentId}/${action}`, {
+        method: "DELETE",
+        headers: {
+          "content-type": "application/json",
+          ...(session === undefined
+            ? {}
+            : { authorization: `Bearer ${session}` }),
+        },
+        body: JSON.stringify(body),
+      });
+
+    for (const action of ["body", "branch"] as const) {
+      await expectApiError(await remove(action), 401, "UNAUTHENTICATED");
+      await expectApiError(
+        await remove(action, token, {}),
+        422,
+        "INVALID_INPUT",
+      );
+    }
+    const stale = await expectApiError(
+      await remove("body", token),
+      409,
+      "CONFLICT",
+    );
+    expect(stale.error.message).toContain("请刷新页面后重新确认删除");
+    expect(deleteDiscussionBody).not.toHaveBeenCalled();
+
+    const deleted = await remove("branch", token);
+    expect(deleted.status).toBe(200);
+    expect(deleted.headers.get("cache-control")).toBe("private, no-store");
+    expect(await deleted.json()).toEqual({ deleted: true });
+    expect(deleteDiscussionBody).toHaveBeenCalledExactlyOnceWith(
+      fixtureUsers.active.id,
+      commentId,
+      requestId,
+    );
+  });
+
   it("reads comments anonymously and creates them only with a session", async () => {
     const { baseUrl, commentPort, signIn } = await start();
     commentPort.policy = "DIRECT_PUBLICATION";
