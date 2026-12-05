@@ -43,26 +43,31 @@ internal fun mergeOwnComments(previous: List<OwnComment>, page: OwnCommentPage):
 
 @Composable
 internal fun OwnCommentsLayer(top: Boolean, close: () -> Unit, onAction: (ShellAction) -> Unit) {
-    val source = LocalDiscussionSources.current
     Column(Modifier.fillMaxSize().testTag("own-comments")) {
         MessageHeader(stringResource(R.string.own_comments_title), close)
-        if (source == null) {
-            MessageStatus(stringResource(R.string.own_comments_failed))
-        } else {
-            val sources = source.value
-            val identity by sources.identity.collectAsStateWithLifecycle()
-            val reader = identity.discussionReader()
-            val account = reader.confirmedAccountId
-            when {
-                reader.accountId == null -> FooterButton(
-                    stringResource(R.string.support_sign_in),
-                    enabled = top,
-                    onClick = { onAction(ShellAction.OpenSignIn()) },
-                    modifier = Modifier.padding(ArtVennDesign.spacing.getValue(4)),
-                )
-                account == null -> MessageStatus(stringResource(R.string.command_unconfirmed))
-                else -> OwnCommentsList(sources, reader, account, top, onAction)
-            }
+        OwnCommentsContent(top, onAction)
+    }
+}
+
+@Composable
+internal fun OwnCommentsContent(top: Boolean, onAction: (ShellAction) -> Unit, fromMessages: Boolean = false) {
+    val source = LocalDiscussionSources.current
+    if (source == null) {
+        MessageStatus(stringResource(R.string.own_comments_failed))
+    } else {
+        val sources = source.value
+        val identity by sources.identity.collectAsStateWithLifecycle()
+        val reader = identity.discussionReader()
+        val account = reader.confirmedAccountId
+        when {
+            reader.accountId == null -> FooterButton(
+                stringResource(R.string.support_sign_in),
+                enabled = top,
+                onClick = { onAction(ShellAction.OpenSignIn()) },
+                modifier = Modifier.padding(ArtVennDesign.spacing.getValue(4)),
+            )
+            account == null -> MessageStatus(stringResource(R.string.command_unconfirmed))
+            else -> OwnCommentsList(sources, reader, account, top, onAction, fromMessages)
         }
     }
 }
@@ -74,6 +79,7 @@ private fun OwnCommentsList(
     account: String,
     top: Boolean,
     onAction: (ShellAction) -> Unit,
+    fromMessages: Boolean,
 ) {
     var requested by remember(sources, reader) { mutableStateOf<Long?>(1) }
     var failed by remember(sources, reader) { mutableStateOf<Long?>(null) }
@@ -108,7 +114,7 @@ private fun OwnCommentsList(
             contentPadding = PaddingValues(space.getValue(4)),
             verticalArrangement = Arrangement.spacedBy(space.getValue(3)),
         ) {
-            item("privacy") { MessageStatus(stringResource(R.string.own_comments_private)) }
+            if (!fromMessages) item("privacy") { MessageStatus(stringResource(R.string.own_comments_private)) }
             if (answer != null && comments.isEmpty()) {
                 item("empty") { MessageStatus(stringResource(R.string.own_comments_empty)) }
             }

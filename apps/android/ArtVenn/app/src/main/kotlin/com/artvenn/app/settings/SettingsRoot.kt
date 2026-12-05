@@ -114,26 +114,24 @@ internal fun SettingsRoot(
             state.editor?.let { InterestEditor(it, intents) }
         }
     }
-    if (account != null) AccountRows(account, onOpenChild, onSignIn, onRetryAccount)
-    if (onOpenSupport != null) {
-        SettingsGroup(stringResource(R.string.support_title)) {
-            RowsCard {
-                val destinations = listOf(SupportDestination.CASES, SupportDestination.FEEDBACK) +
-                    listOfNotNull(SupportDestination.OWN_COMMENTS.takeIf { account?.access?.ownProfile == true })
-                destinations.forEachIndexed { index, target ->
-                    SettingsRow(divided = index > 0, enabled = !blocked, onClick = { onOpenSupport(target) }) {
-                        RowText(stringResource(target.title), null)
-                        RowChevron()
-                    }
-                }
-            }
-        }
-    }
-    val links = state.policyLinks ?: return
+    if (account != null) AccountRows(
+        account, onOpenChild, onSignIn, onRetryAccount,
+        onReports = onOpenSupport?.let { open -> { open(SupportDestination.CASES) } },
+    )
+    val links = state.policyLinks
+    if (links == null && onOpenSupport == null) return
     SettingsGroup(stringResource(R.string.settings_group_help)) {
         RowsCard {
-            SettingsRow(divided = false, onClick = { openUrl(links.terms) }) { RowLabel(stringResource(R.string.settings_terms)) }
-            SettingsRow(divided = true, onClick = { openUrl(links.reporting) }) { RowLabel(stringResource(R.string.settings_reporting)) }
+            if (links != null) {
+                SettingsRow(divided = false, onClick = { openUrl(links.terms) }) { RowLabel(stringResource(R.string.settings_terms)) }
+                SettingsRow(divided = true, onClick = { openUrl(links.reporting) }) { RowLabel(stringResource(R.string.settings_reporting)) }
+            }
+            if (onOpenSupport != null) SettingsRow(
+                divided = links != null, enabled = !blocked, onClick = { onOpenSupport(SupportDestination.FEEDBACK) },
+            ) {
+                RowText(stringResource(R.string.support_feedback), null)
+                RowChevron()
+            }
         }
     }
 }

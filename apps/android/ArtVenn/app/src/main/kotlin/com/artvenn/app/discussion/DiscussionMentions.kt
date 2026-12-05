@@ -1,9 +1,12 @@
 package com.artvenn.app.discussion
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
@@ -20,9 +23,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
@@ -49,41 +56,50 @@ internal fun remapDiscussionMentions(
     references: List<MentionReference>,
     replacements: List<EditorReplacement>,
     after: String,
+    requireBoundary: Boolean = true,
 ): List<MentionReference> = references.mapNotNull { reference ->
     val touched = replacements.any { it.start < reference.end && it.end > reference.start }
     if (touched) return@mapNotNull null
     val shift = replacements.filter { it.end <= reference.start }.sumOf { it.size - (it.end - it.start) }
     val start = reference.start + shift
     val end = reference.end + shift
-    if (after.matchesMention(reference, start, end)) reference.copy(start = start, end = end) else null
+    if (after.matchesMention(reference, start, end, requireBoundary)) reference.copy(start = start, end = end) else null
 }
 
-internal fun normalizeDiscussionMentions(raw: String, references: List<MentionReference>): List<MentionReference> {
+internal fun normalizeDiscussionMentions(
+    raw: String, references: List<MentionReference>, requireBoundary: Boolean = true,
+): List<MentionReference> {
     val normalized = raw.normalizedDiscussionBody()
     if (normalized.isEmpty()) return emptyList()
     val lines = raw.withDiscussionLineEndings()
     val trim = lines.indexOf(normalized)
     return references.mapNotNull { reference ->
-        if (!raw.matchesMention(reference, reference.start, reference.end)) return@mapNotNull null
+        if (!raw.matchesMention(reference, reference.start, reference.end, requireBoundary)) return@mapNotNull null
         val start = raw.substring(0, reference.start).withDiscussionLineEndings().length - trim
         val end = start + reference.handle.length + 1
-        if (normalized.matchesMention(reference, start, end)) reference.copy(start = start, end = end) else null
+        if (normalized.matchesMention(reference, start, end, requireBoundary)) reference.copy(start = start, end = end) else null
     }.sortedBy(MentionReference::start).distinctBy(MentionReference::userId).take(DISCUSSION_MENTION_LIMIT)
 }
 
 private fun String.withDiscussionLineEndings(): String = replace("\r\n", "\n").replace('\r', '\n')
 
-private fun String.matchesMention(reference: MentionReference, start: Int, end: Int): Boolean =
+private fun String.matchesMention(reference: MentionReference, start: Int, end: Int, requireBoundary: Boolean = true): Boolean =
     start >= 0 && end in (start + 1)..length && substring(start, end) == "@${reference.handle}" &&
-        getOrNull(end)?.let { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' } != true
+        (!requireBoundary || getOrNull(end)?.let { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' } != true)
 
 /** Use the input transaction's exact original ranges. Ordinary pasted or typed text gets no ID. */
-internal class DiscussionMentionEditor(text: String, references: List<MentionReference>) : InputTransformation {
+internal class DiscussionMentionEditor(
+    text: String,
+    references: List<MentionReference>,
+    private val maxLength: Int = DISCUSSION_BODY_LIMIT,
+    private val normalizeOnInsert: Boolean = false,
+    private val requireBoundary: Boolean = true,
+) : InputTransformation {
     private val mutable = MutableStateFlow(DiscussionMentionDraft(text, references))
     val draft = mutable.asStateFlow()
 
     override fun TextFieldBuffer.transformInput() {
-        if (length > DISCUSSION_BODY_LIMIT) {
+        if (length > maxLength) {
             revertAllChanges()
             return
         }
@@ -96,20 +112,22 @@ internal class DiscussionMentionEditor(text: String, references: List<MentionRef
             EditorReplacement(old.min, old.max, changes.getRange(index).length)
         }
         val refs = before.references.takeIf { before.text == original }.orEmpty()
-        mutable.value = DiscussionMentionDraft(after, remapDiscussionMentions(refs, exact, after))
+        mutable.value = DiscussionMentionDraft(after, remapDiscussionMentions(refs, exact, after, requireBoundary))
     }
 
     fun add(field: TextFieldState, person: PublicUserProfile): Boolean {
-        val text = field.text.toString()
-        val refs = referencesAt(text)
+        val raw = field.text.toString()
+        val text = if (normalizeOnInsert) raw.normalizedDiscussionBody() else raw
+        val refs = if (normalizeOnInsert) normalizeDiscussionMentions(raw, referencesAt(raw), requireBoundary)
+        else referencesAt(raw)
         if (refs.size >= DISCUSSION_MENTION_LIMIT || refs.any { it.userId == person.id }) return false
         val separator = if (text.isEmpty() || text.last().isWhitespace()) "" else " "
         val start = text.length + separator.length
         val next = text + separator + "@${person.handle}"
-        if (next.length > DISCUSSION_BODY_LIMIT) return false
+        if (next.length > maxLength) return false
         val reference = runCatching { MentionReference(person.id, person.handle, start, next.length) }.getOrNull() ?: return false
         field.edit {
-            append(separator + "@${person.handle}")
+            if (normalizeOnInsert) replace(0, length, next) else append(separator + "@${person.handle}")
             placeCursorAtEnd()
         }
         mutable.value = DiscussionMentionDraft(next, refs + reference)
@@ -128,15 +146,25 @@ internal fun DiscussionMentionButton(
     tracking: DiscussionMentionEditor,
     lookup: suspend (DiscussionReader, Long, String) -> List<PublicUserProfile>,
     enabled: Boolean,
+    trigger: (@Composable (Boolean, () -> Unit) -> Unit)? = null,
 ) {
     val draft by tracking.draft.collectAsStateWithLifecycle()
     var open by remember(reader, revision) { mutableStateOf(false) }
-    FooterButton(
-        stringResource(R.string.discussion_mention),
-        enabled = enabled && draft.references.size < DISCUSSION_MENTION_LIMIT,
-        onClick = { open = true },
-        modifier = Modifier.testTag("discussion-mention"),
-    )
+    val available = enabled && draft.references.size < DISCUSSION_MENTION_LIMIT
+    if (trigger != null) {
+        trigger(available) { open = true }
+    } else {
+        val label = stringResource(R.string.discussion_mention)
+        val colors = ArtVennDesign.colors
+        Box(
+            Modifier.size(44.dp).testTag("discussion-mention").clickable(enabled = available, role = Role.Button) { open = true }
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("@", style = ArtVennDesign.type("button"),
+                color = colors.getValue(if (open) "seal-red" else if (available) "text-secondary" else "text-disabled"))
+        }
+    }
     if (open && enabled) {
         MentionPicker(
             onDismiss = { open = false },

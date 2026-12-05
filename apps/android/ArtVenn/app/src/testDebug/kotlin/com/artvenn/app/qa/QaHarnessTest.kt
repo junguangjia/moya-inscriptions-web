@@ -113,34 +113,26 @@ class QaHarnessTest {
     }
 
     @Test
-    fun `书帖 lists 全部 and the synthetic 墨迹 and 拓本 categories`() {
+    fun `书帖 renders the public all-items feed with the synthetic cards`() {
         harness(QaCatalogScenario.VISUAL, ShellAction.SelectHomeFeed(HomeFeed.CALLIGRAPHY))
         await { count("甲帖（视觉 QA 合成）") > 0 }
-        // 墨迹 lists 甲帖 (ink) and not 纸本行草校样 (rubbing); 拓本 the other way round.
-        tab("墨迹").performClick()
-        rule.waitForIdle()
-        await { onScreen("甲帖（视觉 QA 合成）") == 1 && onScreen("纸本行草校样（视觉 QA 合成）") == 0 }
-        tab("拓本").performClick()
-        rule.waitForIdle()
-        await { onScreen("纸本行草校样（视觉 QA 合成）") == 1 && onScreen("甲帖（视觉 QA 合成）") == 0 }
-        assertEquals(0, count("墨迹分类数据尚未接入"))
-        assertEquals(0, count("拓本分类数据尚未接入"))
+        await { onScreen("甲帖（视觉 QA 合成）") == 1 }
+        assertEquals(0, count("墨迹"))
+        assertEquals(0, count("拓本"))
     }
 
     @Test
-    fun `Small populated leaves 拓本 empty and its records without a Detail`() {
+    fun `Small populated displays a calligraphy record without a Detail`() {
         harness(QaCatalogScenario.SMALL_POPULATED, ShellAction.SelectHomeFeed(HomeFeed.CALLIGRAPHY))
         await { count("QA 场景书帖（合成无图）") > 0 }
-        await { count("暂无拓本书帖") == 1 }
         shell = ShellReducer.reduce(shell, ShellAction.OpenDetail("qa-scenario-calligraphy-no-media"))
         await { count("未找到这项资料") == 1 }
     }
 
     @Test
-    fun `Unavailable and Unexpected error show the list failures`() {
+    fun `Unavailable shows the failure once in the public calligraphy feed`() {
         harness(QaCatalogScenario.UNAVAILABLE, ShellAction.SelectHomeFeed(HomeFeed.CALLIGRAPHY))
-        // 全部, 墨迹 and 拓本 carry the transport state.
-        await { count("档案服务暂时不可用") == 3 }
+        await { count("档案服务暂时不可用") == 1 }
     }
 
     @Test

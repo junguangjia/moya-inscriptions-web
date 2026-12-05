@@ -110,6 +110,18 @@ sealed interface ShellLayer {
         override val identity: String get() = "publishing"
     }
 
+    @Serializable
+    @SerialName("thread-proposal")
+    data object ThreadProposal : ShellLayer {
+        override val identity: String get() = "thread-proposal"
+    }
+
+    @Serializable
+    @SerialName("thread-detail")
+    data class ThreadDetail(val id: String) : ShellLayer {
+        override val identity: String get() = "thread-detail:$id"
+    }
+
     /** Search: a utility layer with no URL on the Web (utility-modal-isolation.ts). */
     @Serializable
     @SerialName("search")
@@ -156,8 +168,12 @@ sealed interface ShellLayer {
      */
     @Serializable
     @SerialName("profile")
-    data class Profile(val authorId: String, val people: ProfilePeople? = null) : ShellLayer {
-        override val identity: String get() = "profile:$authorId"
+    data class Profile(
+        val authorId: String,
+        val people: ProfilePeople? = null,
+        val fromMessages: Boolean = false,
+    ) : ShellLayer {
+        override val identity: String get() = if (fromMessages) "profile:messages:$authorId" else "profile:$authorId"
     }
 
     /** A published work's Detail (N05). */

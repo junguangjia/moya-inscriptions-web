@@ -1,5 +1,11 @@
 package com.artvenn.app.publishing
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -100,11 +106,11 @@ internal fun PublishingJournal.withPhotoEdits(next: List<LocalPublishingPhoto>):
 }
 
 @Composable
-internal fun PublishingCoverPicker(
+internal fun PublishingPhoneCoverScreen(
     file: File?,
     photo: LocalPublishingPhoto,
     current: PublishingCrop?,
-    onDismiss: () -> Unit,
+    onBack: () -> Unit,
     onApply: (PublishingCrop?) -> Unit,
 ) {
     val presets = PublishingCropPreset.entries.filterNot { it == PublishingCropPreset.PORTRAIT_FOUR_FIVE }
@@ -131,42 +137,43 @@ internal fun PublishingCoverPicker(
     val selected = preset
     val window = if (selected == null) current else photo.coverWindow(selected, offset.toDouble())
     val preview = rememberPublishingCropBitmap(file, photo.key, maxEdge = 512)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.publishing_cover_framing)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (preview != null) PublishingCropPreview(
-                    preview, photo.sourceSize, photo.edit.rotation, composePublishingCrop(photo.edit.crop, window),
-                )
-                for (row in presets.chunked(3)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(1))) {
-                        for (option in row) {
-                            FilterChip(
-                                selected = selected == option,
-                                enabled = option == PublishingCropPreset.ORIGINAL || photo.coverWindow(option, 0.5) != null,
-                                onClick = {
-                                    preset = option
-                                    offset = 0.5f
-                                },
-                                label = { Text(stringResource(option.label)) },
-                            )
-                        }
-                    }
-                }
-                if (window != null && selected != null && (window.width < 0.99999 || window.height < 0.99999)) {
-                    val label = stringResource(R.string.publishing_framing_move)
-                    Slider(offset, { offset = it }, Modifier.semantics { contentDescription = label })
-                }
-            }
+    var confirmLeave by remember(photo.key) { mutableStateOf(false) }
+    val close: () -> Unit = { if (window == current) onBack() else confirmLeave = true }
+    BackHandler(onBack = close)
+    val colors = ArtVennDesign.colors
+    val space = ArtVennDesign.spacing
+    PublishingPhoneFrame(
+        title = stringResource(R.string.publishing_cover_framing),
+        backLabel = stringResource(R.string.publishing_back),
+        onBack = close,
+        action = {
+            PublishingPhoneAction(stringResource(R.string.publishing_web_done), { onApply(window) },
+                enabled = preview != null, style = PublishingActionStyle.OUTLINE)
         },
-        confirmButton = {
-            TextButton(enabled = preview != null, onClick = { onApply(window) }) {
-                Text(stringResource(R.string.publishing_crop_apply))
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.dialog_cancel)) } },
-    )
+    ) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(colors.getValue("paper-dark"))) {
+            if (preview != null) PublishingCropPreview(
+                preview, photo.sourceSize, photo.edit.rotation, composePublishingCrop(photo.edit.crop, window),
+                height = maxHeight,
+            )
+        }
+        PublishingRule()
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = space.getValue(4)),
+            horizontalArrangement = Arrangement.spacedBy(space.getValue(1)),
+        ) {
+            for (option in presets) PublishingPhoneAction(
+                stringResource(option.label), { preset = option; offset = .5f },
+                enabled = option == PublishingCropPreset.ORIGINAL || photo.coverWindow(option, 0.5) != null,
+                style = if (selected == option) PublishingActionStyle.OUTLINE else PublishingActionStyle.TEXT,
+            )
+        }
+        if (window != null && selected != null && (window.width < 0.99999 || window.height < 0.99999)) {
+            val label = stringResource(R.string.publishing_framing_move)
+            Slider(offset, { offset = it }, Modifier.padding(horizontal = space.getValue(5)).semantics { contentDescription = label })
+        }
+    }
+    if (confirmLeave) PublishingConfirmation(R.string.publishing_web_discard_cover, { confirmLeave = false }, onBack)
 }
 
 @Composable

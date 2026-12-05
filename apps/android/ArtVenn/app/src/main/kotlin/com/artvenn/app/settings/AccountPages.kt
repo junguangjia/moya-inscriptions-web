@@ -65,6 +65,7 @@ internal fun AccountRows(
     onOpenChild: (SettingsChild) -> Unit,
     onSignIn: () -> Unit,
     onRetry: () -> Unit,
+    onReports: (() -> Unit)? = null,
 ) {
     val enabled = !account.blocked && !account.access.pending
     SettingsGroup(stringResource(R.string.settings_group_privacy)) {
@@ -109,7 +110,11 @@ internal fun AccountRows(
                 enabled = enabled,
                 onOpen = onOpenChild,
             )
-            // 编辑信息 (B30) in its Web place, after 切换账号 (我的举报与申诉 is absent until A3).
+            if (onReports != null) SettingsRow(divided = true, onClick = onReports, enabled = enabled) {
+                RowIcon(ArtVennSettingsIcons.ShieldCheck)
+                RowText(stringResource(R.string.support_cases), null)
+                RowChevron()
+            }
             NavigationRow(
                 SettingsChild.EDIT_PROFILE,
                 ProfileMediaIcons.userRoundPen(),

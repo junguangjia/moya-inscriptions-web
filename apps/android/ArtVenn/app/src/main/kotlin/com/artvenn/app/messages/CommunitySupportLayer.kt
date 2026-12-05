@@ -2,7 +2,10 @@ package com.artvenn.app.messages
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -26,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
@@ -33,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -47,11 +53,8 @@ import com.artvenn.app.publishing.LocalPublishingSources
 import com.artvenn.app.publishing.PublishingActor
 import com.artvenn.app.evidence.PrivateEvidencePanel
 import com.artvenn.app.evidence.canUploadPrivateEvidence
-import com.artvenn.app.settings.RowChevron
-import com.artvenn.app.settings.RowText
-import com.artvenn.app.settings.RowsCard
-import com.artvenn.app.settings.SettingsGroup
-import com.artvenn.app.settings.SettingsRow
+import com.artvenn.app.settings.SettingsAction
+import com.artvenn.app.settings.SettingsHelp
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.shell.SupportDestination
@@ -125,26 +128,28 @@ internal fun CommunitySupportLayer(layer: ShellLayer.Support, top: Boolean, onAc
     }
 
     val padding = ArtVennDesign.spacing.getValue(4)
-    Column(Modifier.fillMaxSize().imePadding()) {
-        MessageHeader(stringResource(layer.destination.title), back)
-        when {
-            layer.destination == SupportDestination.REPORT && layer.reportTarget == null ->
-                MessageStatus(stringResource(R.string.support_unavailable))
-            identity.accountId == null -> FooterButton(
-                stringResource(R.string.support_sign_in), enabled = true,
-                onClick = { onAction(ShellAction.OpenSignIn()) }, modifier = Modifier.padding(padding),
-            )
-            actor == null -> MessageStatus(stringResource(R.string.command_unconfirmed))
-            else -> key(actor) {
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding),
-                    verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)),
-                ) {
-                    when (layer.destination) {
-                        SupportDestination.FEEDBACK -> FeedbackForm(state, actor, model)
-                        SupportDestination.REPORT -> ReportForm(checkNotNull(layer.reportTarget), state, actor, model)
-                        SupportDestination.CASES -> CasesPane(state, actor, model)
-                        SupportDestination.DELETE_ACCOUNT, SupportDestination.OWN_COMMENTS -> Unit
+    Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
+            MessageHeader(stringResource(layer.destination.title), back)
+            when {
+                layer.destination == SupportDestination.REPORT && layer.reportTarget == null ->
+                    MessageStatus(stringResource(R.string.support_unavailable))
+                identity.accountId == null -> FooterButton(
+                    stringResource(R.string.support_sign_in), enabled = true,
+                    onClick = { onAction(ShellAction.OpenSignIn()) }, modifier = Modifier.padding(padding),
+                )
+                actor == null -> MessageStatus(stringResource(R.string.command_unconfirmed))
+                else -> key(actor) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding),
+                        verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)),
+                    ) {
+                        when (layer.destination) {
+                            SupportDestination.FEEDBACK -> FeedbackForm(state, actor, model)
+                            SupportDestination.REPORT -> ReportForm(checkNotNull(layer.reportTarget), state, actor, model)
+                            SupportDestination.CASES -> CasesPane(state, actor, model)
+                            SupportDestination.DELETE_ACCOUNT, SupportDestination.OWN_COMMENTS -> Unit
+                        }
                     }
                 }
             }
@@ -155,9 +160,11 @@ internal fun CommunitySupportLayer(layer: ShellLayer.Support, top: Boolean, onAc
 @Composable
 private fun FeedbackForm(state: SupportState, actor: MessageActor, model: CommunitySupportModel) {
     val source = LocalPublishingSources.current?.value?.takeIf { it.temporaryPhotos != null }
-    val label = stringResource(R.string.support_feedback_label)
+    val label = stringResource(R.string.feedback_form_content)
+    val help = stringResource(R.string.feedback_form_help)
     if (source == null) {
-        SupportForm(state, actor, model, label, 5_000, submit = { model.submitFeedback(actor, state.revision) })
+        SupportForm(state, actor, model, label, 5_000,
+            submit = { model.submitFeedback(actor, state.revision) }, feedbackHelp = help)
         return
     }
     val photos: FeedbackPhotos = viewModel(
@@ -168,10 +175,11 @@ private fun FeedbackForm(state: SupportState, actor: MessageActor, model: Commun
     )
     val photoState by photos.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.sent) { if (state.sent) photos.confirmedFeedbackReceipt() }
-    if (!state.sent) FeedbackPhotoPanel(photoState, photos, !state.writing && !state.uncertain)
     SupportForm(
         state, actor, model, label, 5_000,
         canSubmit = state.uncertain || photoState.readyIds() != null,
+        feedbackHelp = help,
+        attachments = { FeedbackPhotoPanel(photoState, photos, !state.writing && !state.uncertain) },
         submit = {
             val images = if (state.uncertain) emptyList() else photos.canSubmit()
             if (images != null) model.submitFeedback(actor, state.revision, images)
@@ -181,128 +189,186 @@ private fun FeedbackForm(state: SupportState, actor: MessageActor, model: Commun
 
 @Composable
 private fun ReportForm(target: CommunityReportTarget, state: SupportState, actor: MessageActor, model: CommunitySupportModel) {
+    CommunityFormNote(stringResource(R.string.report_private_form_note))
     if (target.type == CommunityReportTargetType.COMMENT) {
-        MessageStatus(stringResource(R.string.support_quick_report))
-        FooterButton(
-            stringResource(R.string.support_submit_report), !state.writing && !state.sent,
-            { model.submitReport(actor, state.revision, target) },
-        )
+        if (!state.sent) {
+            SupportDetailText(stringResource(R.string.support_quick_report))
+            CommunityFormButton(
+                stringResource(if (state.uncertain) R.string.retry else R.string.support_submit_report),
+                !state.writing,
+                { model.submitReport(actor, state.revision, target) }, Modifier.fillMaxWidth(),
+            )
+        }
         SupportStatus(state)
         return
     }
-    SettingsGroup(stringResource(R.string.support_report_reason)) {
-        RowsCard {
-            CommunityReportReason.entries.filterNot { it == CommunityReportReason.UNKNOWN }.forEachIndexed { index, reason ->
-                SettingsRow(
-                    divided = index != 0, enabled = !state.writing && !state.uncertain && !state.sent,
-                    onClick = { model.chooseReason(actor, reason) },
-                ) {
-                    RowText(stringResource(reason.label), stringResource(R.string.support_selected).takeIf { state.reason == reason })
-                }
-            }
-        }
+    if (!state.sent) {
+        CommunityFormSelect(
+            label = stringResource(R.string.support_report_reason),
+            placeholder = stringResource(R.string.report_choose_reason), current = state.reason,
+            options = CommunityReportReason.entries.filterNot { it == CommunityReportReason.UNKNOWN }
+                .map { it to stringResource(it.label) },
+            enabled = !state.writing && !state.uncertain,
+            onSelect = { model.chooseReason(actor, it) },
+        )
     }
     SupportForm(
         state, actor, model, stringResource(R.string.support_report_notes), 10_000,
         submit = { model.submitReport(actor, state.revision, target) },
         canSubmit = state.reason != null,
         required = false,
+        submitLabel = R.string.support_submit_report,
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CasesPane(state: SupportState, actor: MessageActor, model: CommunitySupportModel) {
-    val report = state.report
-    val decision = state.decision
-    if (state.form != null) {
-        val label = when (state.form) {
-            CaseForm.SUPPLEMENT -> R.string.support_supplement
-            CaseForm.STATEMENT -> R.string.support_statement
-            CaseForm.APPEAL -> R.string.support_appeal
-        }
-        SupportForm(state, actor, model, stringResource(label), 10_000,
-            submit = { model.submitMaterial(actor, state.revision) })
-        return
+    val enabled = !state.writing && !state.uncertain && !state.loading
+    val collapseCurrent = {
+        if (state.report != null || state.decision != null) model.leaveDetail(actor)
     }
-    if (report != null) {
-        SupportDetailText(stringResource(report.status.label))
-        SupportDetailText(report.description)
-        report.decision?.let { SupportDetailText(it.reason) }
-        report.appeal?.let { SupportDetailText(it.text) }
-        report.messages.forEach { SupportDetailText(it.text) }
-        PrivateEvidencePanel(
-            report.id, report.evidence, report.canUploadPrivateEvidence(), !state.writing,
-            upload = { model.uploadEvidence(actor, report.id, it) }, read = { model.readEvidence(actor, report.id, it) },
-        )
-        if (report.status == CommunityReportStatus.OPEN || report.status == CommunityReportStatus.REVIEWING) {
-            FooterButton(stringResource(R.string.support_supplement), !state.writing,
-                { model.showForm(actor, CaseForm.SUPPLEMENT) })
-        }
-        SupportStatus(state)
-        return
-    }
-    if (decision != null) {
-        SupportDetailText(decision.decision.reason)
-        decision.appeal?.let { SupportDetailText(it.text) }
-        decision.messages.forEach { SupportDetailText(it.text) }
-        PrivateEvidencePanel(
-            decision.caseId, decision.evidence, decision.canUploadPrivateEvidence(), !state.writing,
-            upload = { model.uploadEvidence(actor, decision.caseId, it) }, read = { model.readEvidence(actor, decision.caseId, it) },
-        )
-        if (decision.decision.reversedAt == null && decision.appeal == null) {
-            FooterButton(stringResource(R.string.support_appeal), !state.writing, { model.showForm(actor, CaseForm.APPEAL) })
-        }
-        if (decision.kind == CommunityReportKind.RIGHTS_NOTICE && decision.decision.reversedAt == null) {
-            FooterButton(stringResource(R.string.support_statement), !state.writing,
-                { model.showForm(actor, CaseForm.STATEMENT) })
-        }
-        SupportStatus(state)
-        return
-    }
-
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2))) {
+    FlowRow(
+        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2)),
+        verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2)),
+    ) {
         for (section in SupportSection.entries) {
-            MessageTab(stringResource(section.label), state.section == section,
-                { model.chooseSection(actor, section) }, Modifier.weight(1f))
+            CommunityFormButton(
+                stringResource(section.label), !state.writing && !state.uncertain,
+                {
+                    if (state.section != section) {
+                        collapseCurrent()
+                        model.chooseSection(actor, section)
+                    }
+                }, selected = state.section == section,
+            )
         }
     }
+    CommunityFormButton(
+        stringResource(R.string.support_refresh_cases), enabled, {
+            collapseCurrent()
+            model.load(actor)
+        }, Modifier.fillMaxWidth(),
+    )
     when (state.section) {
         SupportSection.REPORTS -> {
-            if (state.reports?.isEmpty() == true) MessageStatus(stringResource(R.string.support_no_reports))
-            RowsCard {
-                state.reports.orEmpty().forEachIndexed { index, item ->
-                    SettingsRow(divided = index != 0, enabled = !state.loading, onClick = { model.showReport(actor, item.id) }) {
-                        RowText(stringResource(item.status.label), item.description.takeIf(String::isNotBlank))
-                        RowChevron()
+            if (state.reports?.isEmpty() == true) CommunityFormNote(stringResource(R.string.support_no_reports))
+            for (item in state.reports.orEmpty()) key(item.id) {
+                val expanded = state.report?.takeIf { it.id == item.id }
+                val report = expanded ?: item
+                CommunityCaseCard(stringResource(R.string.support_report_case_title, stringResource(report.status.label))) {
+                    CaseFacts(report.id, report.createdAt)
+                    val reason = report.reason
+                    SupportDetailText(if (reason == null) stringResource(R.string.support_case_no_reason)
+                        else stringResource(R.string.support_case_reason, stringResource(reason.label)))
+                    SupportDetailText(report.description)
+                    report.decision?.let { SupportDetailText(it.reason) }
+                    report.appeal?.let { SupportDetailText(it.text) }
+                    CommunityFormButton(
+                        stringResource(if (expanded != null) R.string.support_collapse_case else R.string.support_expand_case),
+                        enabled, {
+                            collapseCurrent()
+                            if (expanded == null) model.showReport(actor, item.id)
+                        },
+                        Modifier.fillMaxWidth(),
+                    )
+                    if (expanded != null) {
+                        report.messages.forEach { message ->
+                            SupportDetailText(message.text)
+                            messageTime(message.createdAt)?.let { CommunityFormNote(it) }
+                        }
+                        if (state.form == CaseForm.SUPPLEMENT) CaseMaterialForm(state, actor, model)
+                        else if (report.status == CommunityReportStatus.OPEN || report.status == CommunityReportStatus.REVIEWING) {
+                            CommunityFormButton(stringResource(R.string.support_supplement), enabled,
+                                { model.showForm(actor, CaseForm.SUPPLEMENT) }, Modifier.fillMaxWidth())
+                        }
+                        PrivateEvidencePanel(
+                            report.id, report.evidence, report.canUploadPrivateEvidence(), !state.writing,
+                            upload = { model.uploadEvidence(actor, report.id, it) }, read = { model.readEvidence(actor, report.id, it) },
+                        )
                     }
                 }
             }
-            if (state.nextReport != null) FooterButton(stringResource(R.string.messages_more), !state.loading, { model.load(actor, next = true) })
+            if (state.nextReport != null) CommunityFormButton(stringResource(R.string.messages_more), enabled && state.report == null,
+                { model.load(actor, next = true) })
         }
         SupportSection.DECISIONS -> {
-            if (state.decisions?.isEmpty() == true) MessageStatus(stringResource(R.string.support_no_decisions))
-            RowsCard {
-                state.decisions.orEmpty().forEachIndexed { index, item ->
-                    SettingsRow(divided = index != 0, enabled = !state.loading, onClick = { model.showDecision(actor, item) }) {
-                        RowText(item.decision.reason.ifBlank { stringResource(R.string.support_decisions) }, null)
-                        RowChevron()
+            if (state.decisions?.isEmpty() == true) CommunityFormNote(stringResource(R.string.support_no_decisions))
+            for (item in state.decisions.orEmpty()) key(item.decision.id) {
+                val expanded = state.decision?.takeIf { it.decision.id == item.decision.id }
+                val decision = expanded ?: item
+                CommunityCaseCard(stringResource(R.string.support_decisions)) {
+                    CaseFacts(decision.caseId, decision.decision.createdAt)
+                    SupportDetailText(decision.decision.reason)
+                    decision.appeal?.let { SupportDetailText(it.text) }
+                    CommunityFormButton(
+                        stringResource(if (expanded != null) R.string.support_collapse_case else R.string.support_expand_decision),
+                        enabled, {
+                            collapseCurrent()
+                            if (expanded == null) model.showDecision(actor, item)
+                        },
+                        Modifier.fillMaxWidth(),
+                    )
+                    if (expanded != null) {
+                        decision.messages.forEach { message ->
+                            SupportDetailText(message.text)
+                            messageTime(message.createdAt)?.let { CommunityFormNote(it) }
+                        }
+                        if (state.form == CaseForm.APPEAL || state.form == CaseForm.STATEMENT) CaseMaterialForm(state, actor, model)
+                        else {
+                            if (decision.decision.reversedAt == null && decision.appeal == null) {
+                                CommunityFormButton(stringResource(R.string.support_appeal), enabled,
+                                    { model.showForm(actor, CaseForm.APPEAL) }, Modifier.fillMaxWidth())
+                            }
+                            if (decision.kind == CommunityReportKind.RIGHTS_NOTICE && decision.decision.reversedAt == null) {
+                                CommunityFormButton(stringResource(R.string.support_statement), enabled,
+                                    { model.showForm(actor, CaseForm.STATEMENT) }, Modifier.fillMaxWidth())
+                            }
+                        }
+                        PrivateEvidencePanel(
+                            decision.caseId, decision.evidence, decision.canUploadPrivateEvidence(), !state.writing,
+                            upload = { model.uploadEvidence(actor, decision.caseId, it) },
+                            read = { model.readEvidence(actor, decision.caseId, it) },
+                        )
                     }
                 }
             }
-            if (state.nextDecision != null) FooterButton(stringResource(R.string.messages_more), !state.loading, { model.load(actor, next = true) })
+            if (state.nextDecision != null) CommunityFormButton(stringResource(R.string.messages_more), enabled && state.decision == null,
+                { model.load(actor, next = true) })
         }
         SupportSection.NOTICES -> {
-            if (state.notices?.isEmpty() == true) MessageStatus(stringResource(R.string.messages_empty))
-            for (notice in state.notices.orEmpty()) {
-                SupportDetailText(notice.text)
-                if (notice.readAt == null) {
-                    FooterButton(stringResource(R.string.messages_mark_read), !state.writing, { model.markNotice(actor, notice.id) })
+            if (state.notices?.isEmpty() == true) CommunityFormNote(stringResource(R.string.messages_empty))
+            for (notice in state.notices.orEmpty()) key(notice.id) {
+                CommunityCaseCard {
+                    SupportDetailText(notice.text)
+                    CaseFacts(notice.caseId, notice.createdAt)
+                    if (notice.readAt == null) {
+                        CommunityFormButton(stringResource(R.string.messages_mark_read), enabled,
+                            { model.markNotice(actor, notice.id) })
+                    }
                 }
             }
         }
     }
-    SupportStatus(state)
-    if (state.failed && !state.writing) FooterButton(stringResource(R.string.retry), !state.loading, { model.load(actor) })
+    if (state.form == null) SupportStatus(state)
+}
+
+@Composable
+private fun CaseMaterialForm(state: SupportState, actor: MessageActor, model: CommunitySupportModel) {
+    val label = when (state.form) {
+        CaseForm.SUPPLEMENT -> R.string.support_supplement
+        CaseForm.STATEMENT -> R.string.support_statement
+        CaseForm.APPEAL -> R.string.support_appeal
+        null -> return
+    }
+    SupportForm(state, actor, model, stringResource(label), 10_000,
+        submitLabel = label, submit = { model.submitMaterial(actor, state.revision) })
+}
+
+@Composable
+private fun CaseFacts(id: String, time: String) {
+    CommunityFormNote(stringResource(R.string.support_case_number, id))
+    messageTime(time)?.let { CommunityFormNote(it) }
 }
 
 @Composable
@@ -315,6 +381,9 @@ private fun SupportForm(
     submit: () -> Unit,
     canSubmit: Boolean = true,
     required: Boolean = true,
+    submitLabel: Int = R.string.support_submit,
+    feedbackHelp: String? = null,
+    attachments: (@Composable () -> Unit)? = null,
 ) {
     if (!state.sent) {
         val revision = state.revision
@@ -322,20 +391,34 @@ private fun SupportForm(
         LaunchedEffect(actor, revision, field) {
             snapshotFlow { field.text.toString() }.collect { model.edit(actor, revision, it, limit) }
         }
+        Text(label, Modifier.semantics { heading() }, style = ArtVennDesign.type("body")
+            .copy(fontWeight = if (feedbackHelp != null) FontWeight.SemiBold else FontWeight.Normal),
+            color = ArtVennDesign.colors.getValue("text-primary"))
+        feedbackHelp?.let { SettingsHelp(it) }
         PrivateCommunityTextField(
             field, label, limit, enabled = !state.writing && !state.uncertain,
             modifier = Modifier.fillMaxWidth().testTag("community-support-input"),
+            webOutline = true,
+            lines = if (feedbackHelp != null) 8 else 4,
         )
-        FooterButton(
-            stringResource(if (state.uncertain) R.string.retry else R.string.support_submit),
-            !state.writing && canSubmit && (!required || field.text.isNotBlank() || state.uncertain),
-            {
-                model.edit(actor, revision, field.text.toString(), limit)
-                submit()
-            },
-        )
+        if (feedbackHelp != null) CommunityFormNote(stringResource(R.string.feedback_form_count, field.text.length))
+        attachments?.invoke()
+        val action = {
+            model.edit(actor, revision, field.text.toString(), limit)
+            submit()
+        }
+        val enabled = !state.writing && canSubmit && (!required || field.text.isNotBlank() || state.uncertain)
+        val submitText = stringResource(when {
+            state.writing -> R.string.support_submitting
+            state.uncertain -> R.string.retry
+            feedbackHelp != null -> R.string.feedback_form_submit
+            else -> submitLabel
+        })
+        if (feedbackHelp != null) SettingsAction(submitText, enabled, action, primary = true)
+        else CommunityFormButton(submitText, enabled, action, Modifier.fillMaxWidth())
     }
-    SupportStatus(state)
+    if (feedbackHelp != null && state.sent) MessageStatus(stringResource(R.string.feedback_sent_thanks))
+    else SupportStatus(state)
 }
 
 @Composable
@@ -348,6 +431,8 @@ internal fun PrivateCommunityTextField(
     codePoints: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     singleLine: Boolean = false,
+    webOutline: Boolean = false,
+    lines: Int = 6,
 ) {
     val colors = ArtVennDesign.colors
     val spacing = ArtVennDesign.spacing
@@ -359,16 +444,21 @@ internal fun PrivateCommunityTextField(
         },
         enabled = enabled,
         keyboardOptions = keyboardOptions,
-        lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+        lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(
+            minHeightInLines = if (webOutline) lines else 1,
+            maxHeightInLines = if (webOutline) (lines * 2).coerceAtLeast(8) else lines,
+        ),
         textStyle = ArtVennDesign.type("input").copy(color = colors.getValue("text-primary")),
         cursorBrush = SolidColor(colors.getValue("seal-red")),
-        modifier = modifier.heightIn(min = 48.dp).background(
-            colors.getValue("background-muted"),
-            RoundedCornerShape(ArtVennDesign.radii.getValue("lg")),
-        ).padding(spacing.getValue(3)).semantics { contentDescription = label },
+        modifier = modifier.heightIn(min = if (webOutline && lines == 8) 192.dp else 48.dp).background(
+            colors.getValue(if (webOutline) "background-page" else "background-muted"),
+            RoundedCornerShape(ArtVennDesign.radii.getValue(if (webOutline) "md" else "lg")),
+        ).then(if (webOutline) Modifier.border(
+            1.dp, colors.getValue("border-subtle"), RoundedCornerShape(ArtVennDesign.radii.getValue("md")),
+        ) else Modifier).padding(spacing.getValue(if (webOutline) 4 else 3)).semantics { contentDescription = label },
         decorator = { inner ->
             Box {
-                if (field.text.isEmpty()) Text(label, style = ArtVennDesign.type("body-small"), color = colors.getValue("text-secondary"))
+                if (!webOutline && field.text.isEmpty()) Text(label, style = ArtVennDesign.type("body-small"), color = colors.getValue("text-secondary"))
                 inner()
             }
         },
@@ -396,16 +486,16 @@ private fun SupportDetailText(text: String) {
 private val SupportSection.label: Int get() = when (this) {
     SupportSection.REPORTS -> R.string.support_report_list
     SupportSection.DECISIONS -> R.string.support_decisions
-    SupportSection.NOTICES -> R.string.support_notices
+    SupportSection.NOTICES -> R.string.support_case_notices_tab
 }
 
 private val CommunityReportReason.label: Int get() = when (this) {
-    CommunityReportReason.ILLEGAL_HARMFUL -> R.string.support_reason_harmful
-    CommunityReportReason.SPAM_SCAM -> R.string.support_reason_spam
-    CommunityReportReason.HARASSMENT -> R.string.support_reason_harassment
-    CommunityReportReason.PRIVACY -> R.string.support_reason_privacy
-    CommunityReportReason.IMPERSONATION -> R.string.support_reason_impersonation
-    CommunityReportReason.COPYRIGHT -> R.string.support_reason_copyright
+    CommunityReportReason.ILLEGAL_HARMFUL -> R.string.report_reason_harmful
+    CommunityReportReason.SPAM_SCAM -> R.string.report_reason_spam
+    CommunityReportReason.HARASSMENT -> R.string.report_reason_harassment
+    CommunityReportReason.PRIVACY -> R.string.report_reason_privacy
+    CommunityReportReason.IMPERSONATION -> R.string.report_reason_impersonation
+    CommunityReportReason.COPYRIGHT -> R.string.report_reason_copyright
     CommunityReportReason.OTHER, CommunityReportReason.UNKNOWN -> R.string.support_reason_other
 }
 

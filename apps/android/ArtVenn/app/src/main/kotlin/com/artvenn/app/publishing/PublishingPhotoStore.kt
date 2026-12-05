@@ -147,8 +147,7 @@ internal class PlatformPublishingPhotoStore(
                 val source = StandardPhotoSize(info.size.width, info.size.height)
                 if (source.pixels > 120_000_000L || info.isAnimated) throw IOException("Unsupported still")
                 val type = info.mimeType
-                val allowed = if (retainSource) INPUT_TYPES else PRIVATE_INPUT_TYPES
-                if (type !in allowed) throw IOException("Unsupported still format")
+                if (type !in INPUT_TYPES) throw IOException("Unsupported still format")
                 val desired = standardPhotoTarget(source, constrained)
                 measured = source
                 target = desired
@@ -203,7 +202,7 @@ internal class PlatformPublishingPhotoStore(
                 (!encoded || optimized.length().toDouble() > rawBytes * 0.95)
 
             if (!retain && !encoded) throw IOException("Standard encoding unavailable")
-            if (!retain && rawType == null) {
+            if (!retain && rawType == null && retainSource) {
                 // A HEIF source may never be retained or quietly grown as a Standard image.
                 val needed = kotlin.math.ceil(optimized.length() / 0.95).toLong()
                 if (open(uri).use { countUntil(it, needed) } < needed) throw IOException("Standard image would not save enough")
@@ -314,7 +313,6 @@ internal class PlatformPublishingPhotoStore(
     }
 
     private companion object {
-        val PRIVATE_INPUT_TYPES = setOf("image/jpeg", "image/png", "image/webp")
         val INPUT_TYPES = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
     }
 }

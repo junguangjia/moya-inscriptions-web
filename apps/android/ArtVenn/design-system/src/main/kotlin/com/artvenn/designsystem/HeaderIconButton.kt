@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
  * yoyi-functional-glass). TINTED: the 用户 header buttons (apps/web/features/user/
  * user-presentation.module.css: page color at 72 %, no border).
  */
-public enum class HeaderIconButtonStyle { GLASS, TINTED }
+public enum class HeaderIconButtonStyle { PLAIN, GLASS, TINTED }
 
 // 44 px visual (search.module.css, styles.css .yoyi-icon-button), 24 px icon; the touch
 // target grows to 48 dp.
@@ -45,6 +45,7 @@ public fun ArtVennHeaderIconButton(
     modifier: Modifier = Modifier,
     style: HeaderIconButtonStyle = HeaderIconButtonStyle.GLASS,
     glassMode: GlassMode = rememberGlassMode(),
+    badge: (@Composable () -> Unit)? = null,
 ) {
     val colors = ArtVennDesign.colors
     Box(
@@ -55,6 +56,7 @@ public fun ArtVennHeaderIconButton(
         contentAlignment = Alignment.Center,
     ) {
         val face = when (style) {
+            HeaderIconButtonStyle.PLAIN -> Modifier
             HeaderIconButtonStyle.GLASS ->
                 Modifier.functionalGlassPill(functionalGlass(glassMode, border = colors.getValue("border-subtle")))
             HeaderIconButtonStyle.TINTED -> Modifier.background(
@@ -69,6 +71,7 @@ public fun ArtVennHeaderIconButton(
                 tint = colors.getValue("text-primary"),
                 modifier = Modifier.size(HeaderButtonIcon),
             )
+            if (badge != null) Box(Modifier.align(Alignment.TopEnd)) { badge() }
         }
     }
 }

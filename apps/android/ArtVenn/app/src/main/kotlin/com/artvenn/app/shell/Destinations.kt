@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +62,6 @@ import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennHeaderIconButton
 import com.artvenn.designsystem.ArtVennIcons
-import com.artvenn.designsystem.ArtVennSettingsIcons
 import com.artvenn.designsystem.ArtVennInterimState
 import com.artvenn.designsystem.ArtVennTabIcons
 import com.artvenn.designsystem.ArtVennTheme
@@ -75,11 +75,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 
 // apps/web/features/home/home-screen.module.css (phone, 1 px = 1 dp): header min-height
-// 52 + safe top, padding-inline 4, page background, 1 px border-subtle rule; the side
-// columns are 44 px, here 48 dp slots so the header actions keep 48 dp targets.
+// 52 + safe top, 8 px side padding, 44 px side columns and a 1 px border.
 private val HeaderMinHeight = 52.dp
-private val HeaderPaddingInline = 2.dp
-private val HeaderSlot = 48.dp
+private val HeaderPaddingInline = 8.dp
+private val HeaderSlot = 44.dp
 private val HeaderRule = 1.dp
 
 // home-screen.module.css .panel: padding 12px 8px calc(96px + safe-bottom).
@@ -98,6 +97,7 @@ internal data class DestinationContext(
     val searchFocus: FocusRequester,
     val settingsFocus: FocusRequester,
     val messagesFocus: FocusRequester,
+    val unread: InboxBadgeCount,
     val onAction: (ShellAction) -> Unit,
 )
 
@@ -132,6 +132,7 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
         )
     }
     val pager = rememberPagerState(initialPage = state.homeFeed.ordinal) { feeds.size }
+    val feedStates = rememberSaveableStateHolder()
     FollowSelection(pager, state.homeFeed.ordinal) { context.onAction(ShellAction.SelectHomeFeed(feeds[it])) }
     val padding = panelPadding()
     val onAction by rememberUpdatedState(context.onAction)
@@ -162,20 +163,22 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
         HorizontalPager(
             state = pager,
             modifier = Modifier.weight(1f).fillMaxWidth().testTag(HOME_PAGER_TAG),
-            beyondViewportPageCount = feeds.size - 1,
+            beyondViewportPageCount = 1,
             key = { feeds[it].wireValue },
         ) { page ->
             val feed = feeds[page]
             val active = context.visible && state.homeFeed == feed
             // A feed other than 发现 is composed, and so loads, only once it has been opened.
             if (feed in state.openedHomeFeeds) {
-                when (feed) {
-                    HomeFeed.DISCOVER -> DiscoverPanel(active, padding, openDetail, openWorkDetail, openProfile, openFeedViewer, viewing = viewing)
-                    HomeFeed.TIMELINE -> TimelinePanel(active, padding, state.timelineYear) {
-                        context.onAction(ShellAction.OpenTimelineEntry(it))
+                feedStates.SaveableStateProvider(feed.wireValue) {
+                    when (feed) {
+                        HomeFeed.DISCOVER -> DiscoverPanel(active, padding, openDetail, openWorkDetail, openProfile, openFeedViewer, viewing = viewing)
+                        HomeFeed.TIMELINE -> TimelinePanel(active, padding, state.timelineYear) {
+                            context.onAction(ShellAction.OpenTimelineEntry(it))
+                        }
+                        HomeFeed.INSCRIPTIONS -> InscriptionsPanel(active, padding, openDetail)
+                        HomeFeed.CALLIGRAPHY -> CalligraphyPanel(active, padding, openDetail)
                     }
-                    HomeFeed.INSCRIPTIONS -> InscriptionsPanel(active, padding, openDetail)
-                    HomeFeed.CALLIGRAPHY -> CalligraphyPanel(active, padding, openDetail)
                 }
             } else {
                 Box(Modifier.fillMaxSize())
@@ -222,7 +225,7 @@ internal fun DiscussionDestination(state: ShellState, context: DestinationContex
         HorizontalPager(
             state = pager,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            beyondViewportPageCount = feeds.size - 1,
+            beyondViewportPageCount = 1,
             key = { feeds[it].name },
         ) { page ->
             if (feeds[page] == DiscussionTab.THREADS && threadSources != null) {
@@ -230,16 +233,14 @@ internal fun DiscussionDestination(state: ShellState, context: DestinationContex
                     sources = threadSources,
                     active = context.visible && state.discussionTab == DiscussionTab.THREADS && pager.settledPage == page,
                     padding = padding,
-                    onOpenWork = { context.onAction(ShellAction.OpenWorkDetail(it)) },
-                    onSignIn = { context.onAction(ShellAction.OpenSignIn()) },
-                    onPublishWork = { context.onAction(ShellAction.OpenPublishing(threadId = it)) },
+                    onOpenThread = { context.onAction(ShellAction.OpenThread(it)) },
                 )
             } else if (feeds[page] != DiscussionTab.THREADS) {
                 EditorialIndex(
-                    collections = feeds[page] == DiscussionTab.TOPICS,
+                    academic = feeds[page] == DiscussionTab.TOPICS,
                     active = context.visible && state.discussionTab == feeds[page] && pager.settledPage == page,
                     padding = padding,
-                    onOpen = { id, collection -> context.onAction(ShellAction.OpenEditorialDetail(id, collection)) },
+                    onOpen = { id -> context.onAction(ShellAction.OpenEditorialDetail(id)) },
                 )
             } else {
                 InterimPanel(padding)
@@ -288,9 +289,8 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
             ) {
                 // The 用户 header's direct buttons take the page tint (user-presentation.module.css
                 // `.header.coverHeader > button`), the search trigger included.
-                SearchAction(context, HeaderIconButtonStyle.TINTED)
+                SearchAction(context, if (tinted) HeaderIconButtonStyle.TINTED else HeaderIconButtonStyle.PLAIN)
                 Spacer(Modifier.weight(1f))
-                MessageAction(context, HeaderIconButtonStyle.TINTED)
                 Box(
                     Modifier.semantics {
                         contentDescription = actionsLabel
@@ -301,7 +301,7 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
                         icon = ArtVennIcons.Settings,
                         contentDescription = stringResource(R.string.settings_open),
                         onClick = { context.onAction(ShellAction.OpenSettings) },
-                        style = HeaderIconButtonStyle.TINTED,
+                        style = if (tinted) HeaderIconButtonStyle.TINTED else HeaderIconButtonStyle.PLAIN,
                         modifier = Modifier.focusRequester(context.settingsFocus),
                     )
                 }
@@ -360,7 +360,7 @@ private fun userPagePadding(): PaddingValues {
 }
 
 @Composable
-private fun SearchAction(context: DestinationContext, style: HeaderIconButtonStyle = HeaderIconButtonStyle.GLASS) {
+private fun SearchAction(context: DestinationContext, style: HeaderIconButtonStyle = HeaderIconButtonStyle.PLAIN) {
     ArtVennHeaderIconButton(
         icon = ArtVennIcons.Search,
         contentDescription = stringResource(R.string.search_open),
@@ -371,14 +371,17 @@ private fun SearchAction(context: DestinationContext, style: HeaderIconButtonSty
 }
 
 @Composable
-private fun MessageAction(context: DestinationContext, style: HeaderIconButtonStyle = HeaderIconButtonStyle.GLASS) {
+private fun MessageAction(context: DestinationContext) {
     if (LocalMessageSources.current != null) {
+        val unread = context.unread
         ArtVennHeaderIconButton(
-            icon = ArtVennSettingsIcons.Mail,
-            contentDescription = stringResource(R.string.messages_open),
+            icon = ArtVennIcons.Message,
+            contentDescription = if (unread.total == 0L) stringResource(R.string.messages_open)
+            else stringResource(R.string.messages_open_unread, unread.activity, unread.conversations),
             onClick = { context.onAction(ShellAction.OpenMessages) },
-            style = style,
+            style = HeaderIconButtonStyle.PLAIN,
             modifier = Modifier.testTag("open-messages").focusRequester(context.messagesFocus),
+            badge = if (unread.total > 0L) ({ InboxBadge(unread.total) }) else null,
         )
     }
 }

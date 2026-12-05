@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="publishing_web_select_caption">选择照片 · 最多 %1$d 项</string>
+    <string name="publishing_web_select_hint">可一次选择多张，本次上传静态照片。</string>
+    <string name="publishing_web_write_first">先写标题和正文</string>
+    <string name="publishing_web_undo_reselection">撤销重新选择</string>
+    <string name="publishing_web_more">更多操作</string>
+    <string name="publishing_web_done">完成</string>
+    <string name="publishing_web_next">下一步</string>
+    <string name="publishing_web_media_count">%1$d / %2$d</string>
+    <string name="publishing_web_photo_loading">正在读取照片…</string>
+    <string name="publishing_web_add_photo">添加照片</string>
+    <string name="publishing_web_make_first">设为首图</string>
+    <string name="publishing_web_first_photo">首图</string>
+    <string name="publishing_web_title_placeholder">添加标题</string>
+    <string name="publishing_web_body_placeholder">写下作品的说明、释文或心得</string>
+    <string name="publishing_web_preview">预览</string>
+    <string name="publishing_web_publish">发布</string>
+    <string name="publishing_web_need_title">请填写标题</string>
+    <string name="publishing_web_need_photo">请添加至少一张照片</string>
+    <string name="publishing_web_need_title_photo">请填写标题并至少添加一张图片</string>
+    <string name="publishing_web_media_wait">照片准备完成后即可发布</string>
+    <string name="publishing_web_references">填写原作信息</string>
+    <string name="publishing_web_timeline">关联词条</string>
+    <string name="publishing_web_choose_entry">选择词条</string>
+    <string name="publishing_web_timeline_hint">发布后会出现在这个词条下。</string>
+    <string name="publishing_web_optional">可选</string>
+    <string name="publishing_web_unset">未设置</string>
+    <string name="publishing_web_copy_practice">临摹或练习</string>
+    <string name="publishing_web_public_hint">允许其他人浏览</string>
+    <string name="publishing_web_self_hint">只有自己可以浏览</string>
+    <string name="publishing_web_original_quality">原图画质</string>
+    <string name="publishing_web_standard_quality_hint">当前使用标准画质</string>
+    <string name="publishing_web_confirm">可见范围为「%1$s」。</string>
+    <string name="publishing_web_edit_exit">返回选图或保存草稿</string>
+    <string name="publishing_web_reselect">重新选择照片</string>
+    <string name="publishing_web_save_exit">存草稿并退出</string>
+    <string name="publishing_web_discard_cover">放弃这次封面构图吗？</string>
+    <string name="publishing_web_timeline_tile">时间轴</string>
+    <string name="publishing_web_drafts_intro">草稿仅自己可见，按最近编辑排列。</string>
+    <string name="publishing_web_draft_current">正在编辑</string>
+    <string name="publishing_web_draft_update">%1$s 编辑</string>
+</resources>

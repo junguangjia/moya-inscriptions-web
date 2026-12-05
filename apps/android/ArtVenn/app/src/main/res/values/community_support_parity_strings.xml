@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="feedback_form_content">反馈内容</string>
+    <string name="feedback_form_help">欢迎告诉我们遇到的问题或改进建议，请勿在文字或图片中包含密码、验证码等敏感信息。</string>
+    <string name="feedback_form_count">%1$d / 5000</string>
+    <string name="feedback_optional_images">图片（可选）</string>
+    <string name="feedback_private_image_limits">最多 3 张，每张不超过 10 MB。支持 JPEG、PNG、WebP 和 HEIC/HEIF 静态图片，仅本人和维护者可查看。</string>
+    <string name="feedback_form_submit">提交反馈</string>
+    <string name="feedback_sent_thanks">反馈已提交，谢谢你的建议。</string>
+    <string name="feedback_picking_images">正在读取图片…</string>
+    <string name="feedback_resume_image_help">图片连接已中断，可重试连接，或移除后重新添加图片。</string>
+    <string name="feedback_retry_image_position">重试图片 %1$d</string>
+    <string name="feedback_remove_image_position">移除图片 %1$d</string>
+    <string name="report_private_form_note">举报内容由平台审核，其他用户看不到举报人身份和原始证据。</string>
+    <string name="report_choose_reason">请选择原因</string>
+    <string name="report_reason_harmful">违法有害</string>
+    <string name="report_reason_spam">垃圾诈骗</string>
+    <string name="report_reason_harassment">骚扰</string>
+    <string name="report_reason_privacy">隐私侵犯</string>
+    <string name="report_reason_impersonation">冒充</string>
+    <string name="report_reason_copyright">著作权</string>
+    <string name="support_case_notices_tab">系统通知</string>
+    <string name="support_refresh_cases">刷新记录</string>
+    <string name="support_report_case_title">举报 · %1$s</string>
+    <string name="support_case_number">案件编号：%1$s</string>
+    <string name="support_case_no_reason">未提供原因（评论快捷举报）</string>
+    <string name="support_case_reason">原因：%1$s</string>
+    <string name="support_collapse_case">收起案件</string>
+    <string name="support_expand_case">查看与补充材料</string>
+    <string name="support_expand_decision">查看处置详情</string>
+    <string name="appeal_signin_page_title">申诉登录</string>
+    <string name="appeal_select_method">验证方式</string>
+    <string name="appeal_select_account_type">账号类型</string>
+</resources>

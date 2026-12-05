@@ -3,9 +3,13 @@ package com.artvenn.app.publishing
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.artvenn.app.discussion.DISCUSSION_MENTION_LIMIT
+import com.artvenn.app.discussion.normalizeDiscussionMentions
+import com.artvenn.app.discussion.normalizedDiscussionBody
 import com.artvenn.model.CreatePublishingSession
 import com.artvenn.model.DeletePublishingDraft
 import com.artvenn.model.NewPublishingDraft
+import com.artvenn.model.MentionReference
 import com.artvenn.model.PublishingComponentState
 import com.artvenn.model.PublishingConflictChoice
 import com.artvenn.model.PublishingContent
@@ -53,7 +57,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
-internal enum class PublishingScreen { START, EDIT, DRAFTS, PREVIEW }
+internal enum class PublishingScreen { START, MEDIA, EDIT, DRAFTS, PREVIEW }
 
 internal enum class PublishingNotice {
     LOAD_FAILED, SAVE_FAILED, SAVED, CONFLICT, INVALID, UNSUPPORTED, NOT_READY, UNKNOWN_RESULT, FAILED, PHOTO_FAILED,
@@ -88,6 +92,8 @@ internal data class PublishingViewState(
     val notice: PublishingNotice? = null,
     val receipt: WorkSubmissionReceipt? = null,
     val temporary: Boolean = false,
+    val reselecting: Boolean = false,
+    val selectedStartTimeline: Boolean = false,
 ) {
     override fun toString(): String = "PublishingViewState"
 }
@@ -101,15 +107,29 @@ internal fun emptyPublishingContent(timelineEntryId: String? = null): Publishing
 internal fun PublishingContent.canEditText(): Boolean =
     items.all { it.itemId != null && it.kind != PublishingItemKind.UNKNOWN && it.qualityMode != PublishingQuality.UNKNOWN } &&
         (coverKey == null || items.any { it.key == coverKey }) && (coverCrop == null || coverKey != null) &&
-        mentions.isNullOrEmpty() &&
+        hasValidPublishingMentions(body, mentions.orEmpty()) &&
         visibility != PublishingVisibility.UNKNOWN && authorship?.kind != WorkAuthorshipKind.UNKNOWN
 
-private fun normalizeText(value: String): String = value.replace("\r\n", "\n").replace('\r', '\n').trim {
-    it.isWhitespace() || it == '\ufeff' || it == '\u00a0'
-}
-
 internal fun PublishingContent.normalizedText(): PublishingContent =
-    copy(title = normalizeText(title), body = normalizeText(body))
+    copy(
+        title = title.normalizedDiscussionBody(),
+        body = body.normalizedDiscussionBody(),
+        mentions = normalizeDiscussionMentions(body, mentions.orEmpty(), requireBoundary = false).takeIf(List<MentionReference>::isNotEmpty),
+    )
+
+private fun hasValidPublishingMentions(body: String, references: List<MentionReference>): Boolean {
+    if (references.size > DISCUSSION_MENTION_LIMIT) return false
+    if (references.isEmpty()) return true
+    var previousEnd = 0
+    val people = HashSet<String>()
+    return references.all { reference ->
+        val handle = "@${reference.handle}"
+        val valid = reference.start >= previousEnd && reference.end == reference.start + handle.length &&
+            body.startsWith(handle, reference.start) && people.add(reference.userId)
+        previousEnd = reference.end
+        valid
+    }
+}
 
 private fun validUnicode(value: String): Boolean {
     var index = 0
@@ -131,7 +151,7 @@ internal fun PublishingContent.readyText(limits: PublishingLimits): Boolean =
 
 private fun PublishingContent.readyWithMedia(limits: PublishingLimits): Boolean =
     withinTextLimits(limits) && (title.isNotEmpty() || body.isNotEmpty() || items.isNotEmpty()) &&
-        authorship?.kind?.let { it != WorkAuthorshipKind.UNKNOWN } == true &&
+        authorship?.kind != WorkAuthorshipKind.UNKNOWN &&
         items.size <= limits.maxItems.coerceAtMost(50)
 
 internal class PublishingModel(
@@ -212,7 +232,9 @@ internal class PublishingModel(
         if (!isCurrent(view.actor)) return
         val saved = view.journal
         if (temporary && saved != null) return
-        if (!resumeOther && saved != null && view.isDifferentContext(saved) && !saved.isEmptyLocalDraft()) {
+        if (!resumeOther && !view.selectedStartTimeline && saved != null &&
+            view.isDifferentContext(saved) && !saved.isEmptyLocalDraft()
+        ) {
             mutable.value = view.copy(notice = PublishingNotice.OTHER_CONTEXT)
             return
         }
@@ -223,12 +245,59 @@ internal class PublishingModel(
             else -> saved
         }
         mutable.value = view.copy(
-            screen = PublishingScreen.EDIT,
+            screen = if (journal.photos.any { it.phase != PublishingPhotoPhase.READY }) {
+                PublishingScreen.MEDIA
+            } else {
+                PublishingScreen.EDIT
+            },
             journal = journal,
             temporary = temporary,
             notice = null,
             receipt = null,
+            reselecting = false,
+            selectedStartTimeline = false,
         )
+    }
+
+    fun selectStartTimeline(expectedActor: PublishingActor, timelineId: String?) =
+        launch(PublishingNotice.SAVE_FAILED) { actor ->
+            if (actor != expectedActor || state.value.screen != PublishingScreen.START) return@launch
+            val journal = state.value.journal ?: PublishingJournal(emptyPublishingContent(timelineEntryId), threadId = threadId)
+            if (journal.threadId != null || journal.commandPending || journal.origin != null) return@launch
+            if (journal.content.timelineEntryId != timelineId) {
+                persist(actor, journal.copy(content = journal.content.copy(timelineEntryId = timelineId), dirty = true))
+                update(actor) { it.copy(selectedStartTimeline = true) }
+            }
+        }
+
+    fun showMedia() {
+        val view = state.value
+        val journal = view.journal ?: return
+        if (view.busy || journal.commandPending) return
+        mutable.value = view.copy(
+            screen = if (journal.photos.isEmpty()) PublishingScreen.START else PublishingScreen.MEDIA,
+            notice = null,
+        )
+    }
+
+    fun showDescription() {
+        val view = state.value
+        if (view.screen == PublishingScreen.MEDIA && !view.busy) {
+            mutable.value = view.copy(screen = PublishingScreen.EDIT, notice = null)
+        }
+    }
+
+    fun chooseNewPhotos() {
+        val view = state.value
+        val journal = view.journal ?: return
+        if (view.screen != PublishingScreen.MEDIA || view.busy || journal.commandPending) return
+        mutable.value = view.copy(screen = PublishingScreen.START, reselecting = true, notice = null)
+    }
+
+    fun undoPhotoReselection() {
+        val view = state.value
+        if (!view.reselecting || view.busy) return
+        mutable.value = view.copy(screen = PublishingScreen.MEDIA, reselecting = false)
     }
 
     private fun PublishingViewState.isDifferentContext(journal: PublishingJournal): Boolean =
@@ -240,13 +309,16 @@ internal class PublishingModel(
             content.normalizedText() == emptyPublishingContent(content.timelineEntryId)
 
     fun shouldConfirmTemporaryExit(view: PublishingViewState): Boolean =
-        view.temporary && view.screen == PublishingScreen.EDIT && view.journal?.commandPending == false
+        view.temporary && (view.screen == PublishingScreen.EDIT || view.screen == PublishingScreen.MEDIA) &&
+            view.journal?.commandPending == false
 
     fun change(expectedActor: PublishingActor, content: PublishingContent) {
         val view = state.value
         val actor = view.actor ?: return
         val journal = view.journal ?: return
-        if (actor != expectedActor || !isCurrent(actor) || !canEdit(view, journal)) return
+        if (actor != expectedActor || !isCurrent(actor) || !canEdit(view, journal) ||
+            !content.canEditText() || content == journal.content
+        ) return
         // Preserve complete input, including unsupported characters, so the UI can explain limits.
         val next = journal.copy(content = content, dirty = true)
         mutable.value = view.copy(journal = next, notice = null)
@@ -263,6 +335,15 @@ internal class PublishingModel(
                 }
             }
         }
+    }
+
+    fun change(expectedActor: PublishingActor, edit: (PublishingContent) -> PublishingContent) {
+        val current = state.value.journal?.content ?: return
+        change(expectedActor, edit(current))
+    }
+
+    fun changeBody(expectedActor: PublishingActor, text: String, references: List<MentionReference>) {
+        change(expectedActor) { it.copy(body = text, mentions = references.takeIf(List<MentionReference>::isNotEmpty)) }
     }
 
     fun drafts(append: Boolean = false) = launch(PublishingNotice.LOAD_FAILED) { actor ->
@@ -376,7 +457,7 @@ internal class PublishingModel(
         update(actor) { it.copy(screen = PublishingScreen.START, temporary = false) }
     }
 
-    fun saveDraft() = launch(PublishingNotice.SAVE_FAILED) { actor ->
+    fun saveDraft(onSaved: (() -> Unit)? = null) = launch(PublishingNotice.SAVE_FAILED) { actor ->
         if (state.value.temporary) return@launch
         val journal = state.value.journal ?: return@launch
         if (journal.pendingSubmit != null) return@launch
@@ -410,6 +491,7 @@ internal class PublishingModel(
                 update(actor) { it.copy(notice = PublishingNotice.SAVE_FAILED) }
             }
         }
+        if (isCurrent(actor) && state.value.notice == PublishingNotice.SAVED) onSaved?.invoke()
     }
 
     private suspend fun resolveDraftSave(actor: PublishingActor, journal: PublishingJournal) {
@@ -466,10 +548,10 @@ internal class PublishingModel(
         val view = state.value
         val actor = view.actor ?: return
         val journal = view.journal ?: return
-        val limits = view.limits ?: return
         if (view.busy || !isCurrent(actor)) return
-        val content = journal.readyContent()
-        if (content == null || !content.readyWithMedia(limits) || journal.commandPending) {
+        val content = journal.content.normalizedText()
+        if (journal.commandPending || (content.title.isEmpty() && content.body.isEmpty() &&
+                content.items.isEmpty() && journal.photos.isEmpty())) {
             mutable.value = view.copy(notice = PublishingNotice.INVALID)
         } else {
             mutable.value = view.copy(screen = PublishingScreen.PREVIEW, notice = null)
@@ -480,7 +562,9 @@ internal class PublishingModel(
         val journal = state.value.journal ?: return@launch
         val limits = state.value.limits ?: return@launch
         val content = journal.readyContent() ?: return@launch
-        if (state.value.screen != PublishingScreen.PREVIEW || journal.commandPending || !content.readyWithMedia(limits)) return@launch
+        if (state.value.screen !in setOf(PublishingScreen.EDIT, PublishingScreen.PREVIEW) ||
+            journal.commandPending || !content.readyWithMedia(limits)
+        ) return@launch
         val holder = resolveHolder(actor, journal)
         val command = PublishingSubmissionCommand(
             requestId = newRequestId(),
@@ -560,10 +644,14 @@ internal class PublishingModel(
         if (actor != expectedActor) return@launch
         val store = activePhotoStore() ?: return@launch
         val limits = state.value.limits ?: return@launch
-        val current = state.value.journal ?: return@launch
+        val view = state.value
+        val current = view.journal ?: PublishingJournal(emptyPublishingContent(timelineEntryId), threadId = threadId)
         if (current.commandPending || current.content.items.isNotEmpty() || !current.content.canEditText()) return@launch
-        val capacity = (limits.maxItems.coerceAtMost(if (current.threadId != null) 3 else 50) - current.photos.size).coerceAtLeast(0)
+        val replacement = current.photos.takeIf { view.reselecting }.orEmpty()
+        val retainedCount = current.photos.size - replacement.size
+        val capacity = (limits.maxItems.coerceAtMost(if (current.threadId != null) 3 else 50) - retainedCount).coerceAtLeast(0)
         var rejected = false
+        var accepted = false
         for (uri in picked.distinct().take(capacity)) {
             if (!isCurrent(actor)) break
             val prepared = try {
@@ -575,8 +663,14 @@ internal class PublishingModel(
                 continue
             }
             try {
-                val journal = requireNotNull(state.value.journal)
-                persist(actor, journal.copy(photos = journal.photos + LocalPublishingPhoto(prepared, newRequestId()), dirty = true))
+                val journal = state.value.journal ?: current
+                val kept = if (accepted || replacement.isEmpty()) journal else journal.copy(
+                    photos = emptyList(), coverPhotoKey = null, coverPhotoCrop = null,
+                )
+                persist(actor, kept.copy(photos = kept.photos + LocalPublishingPhoto(prepared, newRequestId()), dirty = true))
+                update(actor) { it.copy(screen = PublishingScreen.MEDIA, reselecting = false) }
+                if (!accepted) for (old in replacement) removeLocalPhoto(actor, old)
+                accepted = true
             } catch (failure: Exception) {
                 withContext(NonCancellable) {
                     // A cancelled UI job can finish the atomic write before returning.
@@ -862,6 +956,9 @@ internal class PublishingModel(
         when {
             view.selectedDraft != null -> closeDraftPreview()
             view.screen == PublishingScreen.PREVIEW -> mutable.value = view.copy(screen = PublishingScreen.EDIT, notice = null)
+            view.screen == PublishingScreen.EDIT && view.journal?.photos?.isNotEmpty() == true &&
+                view.journal.commandPending == false -> showMedia()
+            view.reselecting -> undoPhotoReselection()
             view.temporary -> if (view.journal?.pendingSubmit != null) {
                 mutable.value = view.copy(notice = PublishingNotice.UNKNOWN_RESULT)
             }

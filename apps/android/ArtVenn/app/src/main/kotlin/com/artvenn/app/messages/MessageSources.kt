@@ -2,6 +2,7 @@ package com.artvenn.app.messages
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.artvenn.app.data.SessionTransport
+import com.artvenn.model.AuthorPeoplePage
 import com.artvenn.model.AuthAccountDeletionRequest
 import com.artvenn.model.AuthChallengeRequest
 import com.artvenn.model.AuthVerifyRequest
@@ -20,6 +21,7 @@ import com.artvenn.model.NotificationCursor
 import com.artvenn.model.NotificationFilter
 import com.artvenn.model.NotificationObservation
 import com.artvenn.model.NotificationPage
+import com.artvenn.model.NotificationUnread
 import com.artvenn.model.SendDirectMessageCommand
 import com.artvenn.model.SubmitFeedbackRequest
 import com.artvenn.model.SessionCredential
@@ -44,10 +46,15 @@ internal interface MessageSources {
     val identity: StateFlow<IdentityState>
 
     suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?): NotificationPage
+    suspend fun notificationUnread(actor: MessageActor): NotificationUnread =
+        notifications(actor, NotificationFilter.ALL, null).unread
+    suspend fun followers(actor: MessageActor, page: Long): AuthorPeoplePage
     suspend fun markNotifications(actor: MessageActor, observation: NotificationObservation)
     fun notificationSignals(actor: MessageActor): Flow<Unit>
 
     suspend fun conversations(actor: MessageActor, cursor: String?): DirectConversationPage
+    suspend fun directUnread(actor: MessageActor): Long =
+        conversations(actor, null).items.count { !it.muted && it.unreadCount > 0 }.toLong()
     suspend fun lookup(actor: MessageActor, recipient: String): DirectConversation?
     suspend fun history(actor: MessageActor, conversation: String, before: Long?): DirectMessagePage
     suspend fun send(actor: MessageActor, request: SendDirectMessageCommand): DirectMessage
@@ -67,6 +74,12 @@ internal class PublicMessageSources(private val transport: () -> SessionTranspor
     override suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?): NotificationPage =
         authorized(actor) { api, credential -> api.readNotifications(credential, actor.accountId, filter = filter, cursor = cursor) }
 
+    override suspend fun notificationUnread(actor: MessageActor): NotificationUnread =
+        authorized(actor) { api, credential -> api.readNotifications(credential, actor.accountId, limit = 1).unread }
+
+    override suspend fun followers(actor: MessageActor, page: Long): AuthorPeoplePage =
+        authorized(actor) { api, credential -> api.followers(actor.accountId, page, credential) }
+
     override suspend fun markNotifications(actor: MessageActor, observation: NotificationObservation) =
         write(actor) { api, credential -> api.markObservedNotificationsRead(observation, credential, actor.accountId) }
 
@@ -79,6 +92,9 @@ internal class PublicMessageSources(private val transport: () -> SessionTranspor
 
     override suspend fun conversations(actor: MessageActor, cursor: String?): DirectConversationPage =
         authorized(actor) { api, credential -> api.listDirectConversations(credential, actor.accountId, cursor) }
+
+    override suspend fun directUnread(actor: MessageActor): Long =
+        authorized(actor) { api, credential -> api.readDirectMessageUnread(credential, actor.accountId).unreadConversations }
 
     override suspend fun lookup(actor: MessageActor, recipient: String): DirectConversation? =
         authorized(actor) { api, credential -> api.findDirectConversationWith(recipient, credential, actor.accountId).conversation }

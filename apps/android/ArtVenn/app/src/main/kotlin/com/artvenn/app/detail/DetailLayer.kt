@@ -174,6 +174,31 @@ private class DiscussionAttachmentScope : ViewModel(), ViewModelStoreOwner {
     override fun onCleared() = release()
 }
 
+internal class DetailDiscussionVisit(
+    val model: DiscussionPaneModel,
+    val attachments: ViewModelStoreOwner,
+    val releaseAttachments: () -> Unit,
+)
+
+@Composable
+internal fun rememberDetailDiscussionVisit(
+    target: DiscussionTarget,
+    jump: DiscussionJump? = null,
+): DetailDiscussionVisit? {
+    val source = LocalDiscussionSources.current ?: return null
+    val model: DiscussionPaneModel = viewModel(
+        key = "detail-discussion",
+        factory = remember(source, target, jump) {
+            viewModelFactory { initializer { DiscussionPaneModel(source.value, target, jump = jump) } }
+        },
+    )
+    val scope: DiscussionAttachmentScope = viewModel(
+        key = "detail-discussion-attachments",
+        factory = viewModelFactory { initializer { DiscussionAttachmentScope() } },
+    )
+    return remember(model, scope) { DetailDiscussionVisit(model, scope, scope::release) }
+}
+
 /** Retains the underlay's reader state while a discussion is shown and across rotation. */
 @Composable
 internal fun DetailDiscussion(
@@ -190,19 +215,11 @@ internal fun DetailDiscussion(
     val readerState = rememberSaveableStateHolder()
     var open by rememberSaveable(target.id, target.type) { mutableStateOf(jump != null) }
     if ((open || jump != null) && sources != null) {
-        val discussion: DiscussionPaneModel = viewModel(
-            key = "detail-discussion",
-            factory = remember(sources, target, jump) {
-                viewModelFactory { initializer { DiscussionPaneModel(sources.value, target, jump = jump) } }
-            },
-        )
-        val attachmentScope: DiscussionAttachmentScope = viewModel(
-            key = "detail-discussion-attachments",
-            factory = viewModelFactory { initializer { DiscussionAttachmentScope() } },
-        )
+        val visit = requireNotNull(rememberDetailDiscussionVisit(target, jump))
+        val discussion = visit.model
         var confirmLeave by remember { mutableStateOf(false) }
         val leave: () -> Unit = {
-            attachmentScope.release()
+            visit.releaseAttachments()
             if (jump == null) open = false else onAction(ShellAction.Back)
         }
         val close: () -> Unit = {
@@ -214,7 +231,7 @@ internal fun DetailDiscussion(
         BackHandler(enabled = top, onBack = close)
         Column(traced.fillMaxSize()) {
             DetailHeader(onBack = close)
-            CompositionLocalProvider(LocalViewModelStoreOwner provides attachmentScope) {
+            CompositionLocalProvider(LocalViewModelStoreOwner provides visit.attachments) {
                 DiscussionPane(
                     model = discussion,
                     onSignIn = { onAction(ShellAction.OpenSignIn()) },

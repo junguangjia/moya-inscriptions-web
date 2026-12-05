@@ -29,7 +29,11 @@ class OwnCommentsTest {
         assertEquals(comment.id, layer.jump?.commentId)
         assertNull(layer.jump?.observation)
         assertEquals(list, ShellReducer.reduce(detail, ShellAction.Back))
-        assertEquals(start, ShellReducer.reduce(start, ShellAction.OpenOwnComment(target, jump)))
+        val directlyFromMessages = ShellReducer.reduce(start, ShellAction.OpenOwnComment(target, jump))
+        assertEquals(jump, (directlyFromMessages.topLayer as? ShellLayer.Detail)?.jump)
+        assertEquals(start, ShellReducer.reduce(directlyFromMessages, ShellAction.Back))
+        val search = ShellState(layers = listOf(ShellLayer.Search))
+        assertEquals(search, ShellReducer.reduce(search, ShellAction.OpenOwnComment(target, jump)))
     }
 
     @Test

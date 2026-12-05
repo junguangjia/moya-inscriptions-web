@@ -37,6 +37,31 @@ private const val key = "123e4567-e89b-42d3-a456-426614174000"
 @OptIn(ExperimentalCoroutinesApi::class)
 class MessageCenterModelTest {
     @Test
+    fun inboxStartsWithConversationsAndEachIncomingTabUsesItsOwnWebCategory() = runTest {
+        val source = FakeMessages()
+        val model = MessageCenterModel(source, backgroundScope) { key }
+        model.setActive(true)
+        runCurrent()
+        val actor = checkNotNull(model.state.value.actor)
+        assertEquals(MessageSection.DIRECT, model.state.value.section)
+        assertEquals(listOf(source.conversation), model.state.value.conversations)
+        assertNull(model.state.value.observation)
+
+        model.changeSection(actor, MessageSection.REACTIONS)
+        runCurrent()
+        model.changeSection(actor, MessageSection.COMMENTS)
+        runCurrent()
+        model.selectCommentTab(actor, MessageCommentTab.MENTIONS)
+        runCurrent()
+        model.selectCommentTab(actor, MessageCommentTab.SENT)
+        runCurrent()
+
+        assertEquals(listOf(NotificationFilter.ALL, NotificationFilter.LIKES, NotificationFilter.COMMENTS,
+            NotificationFilter.MENTIONS), source.filters)
+        assertNull(model.state.value.observation)
+    }
+
+    @Test
     fun uncertainSendKeepsExactCommandAndAckInvalidatesOldComposer() = runTest {
         val source = FakeMessages()
         val model = MessageCenterModel(source, backgroundScope) { key }
@@ -75,6 +100,8 @@ class MessageCenterModelTest {
         model.setActive(true)
         runCurrent()
         val old = checkNotNull(model.state.value.actor)
+        model.changeSection(old, MessageSection.COMMENTS)
+        runCurrent()
         val oldObservation = checkNotNull(model.state.value.observation)
         source.identity.value = confirmed(other, 2)
         runCurrent()
@@ -95,17 +122,23 @@ private class FakeMessages : MessageSources {
     override val identity = MutableStateFlow(confirmed(owner, 1))
     val writes = mutableListOf<SendDirectMessageCommand>()
     val marks = mutableListOf<NotificationObservation>()
+    val filters = mutableListOf<NotificationFilter>()
     val conversation = DirectConversation(
         conversationId, DirectConversationParticipant(other, "合成读者", true),
         DirectConversationState.ACTIVE, true, null, null, 0, false, false, 0, instant,
     )
 
-    override suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?) =
-        NotificationPage(emptyList(), null, NotificationObservation("synthetic-observation"), NotificationUnread(0, 0, 0, 0))
+    override suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?): NotificationPage {
+        filters += filter
+        return NotificationPage(emptyList(), null, NotificationObservation("synthetic-observation"), NotificationUnread(0, 0, 0, 0))
+    }
 
     override suspend fun markNotifications(actor: MessageActor, observation: NotificationObservation) {
         marks += observation
     }
+
+    override suspend fun followers(actor: MessageActor, page: Long) =
+        com.artvenn.model.AuthorPeoplePage(emptyList(), 0, page, 20)
 
     override fun notificationSignals(actor: MessageActor) = emptyFlow<Unit>()
 

@@ -32,6 +32,12 @@ sealed interface ShellAction {
 
     data class OpenPublishedWork(val workId: String) : ShellAction
 
+    data object OpenThreadProposal : ShellAction
+
+    data class OpenProposedThread(val id: String) : ShellAction
+
+    data class OpenThread(val id: String) : ShellAction
+
     data object OpenSearch : ShellAction
 
     data object OpenMessages : ShellAction
@@ -167,18 +173,33 @@ object ShellReducer {
         is ShellAction.OpenPublishedWork ->
             if (state.topLayer !is ShellLayer.Publishing || !CommunityIdentifiers.isWorkId(action.workId)) state
             else state.pop().pushOrReturn(ShellLayer.WorkDetail(action.workId))
+        ShellAction.OpenThreadProposal ->
+            if (state.layers.isEmpty() && state.destination == Destination.DISCUSSION) state.push(ShellLayer.ThreadProposal)
+            else state
+        is ShellAction.OpenProposedThread ->
+            if (state.topLayer == ShellLayer.ThreadProposal && isThreadId(action.id)) {
+                state.pop().copy(discussionTab = DiscussionTab.THREADS).push(ShellLayer.ThreadDetail(action.id))
+            } else state
+        is ShellAction.OpenThread ->
+            if (state.layers.isEmpty() && state.destination == Destination.DISCUSSION &&
+                state.discussionTab == DiscussionTab.THREADS && isThreadId(action.id)
+            ) state.push(ShellLayer.ThreadDetail(action.id)) else state
         ShellAction.OpenSearch -> if (state.layers.isEmpty()) state.push(ShellLayer.Search) else state
         ShellAction.OpenMessages -> if (state.layers.isEmpty()) state.push(ShellLayer.Messages()) else state
         is ShellAction.OpenNotificationTarget -> if (state.topLayer is ShellLayer.Messages) {
             openDiscussionTarget(state, action.target, action.jump)
         } else state
         is ShellAction.OpenOwnComment -> if (
-            (state.topLayer as? ShellLayer.Support)?.destination == SupportDestination.OWN_COMMENTS && action.jump.observation == null
+            (state.topLayer is ShellLayer.Messages ||
+                (state.topLayer as? ShellLayer.Support)?.destination == SupportDestination.OWN_COMMENTS) &&
+                action.jump.observation == null
         ) openDiscussionTarget(state, action.target, action.jump) else state
         is ShellAction.OpenMessageWith -> {
             val top = state.topLayer as? ShellLayer.Profile
             if (top?.authorId == action.authorId && top.people == null && CommunityIdentifiers.isAuthorId(action.authorId)) {
-                state.push(ShellLayer.Messages(action.authorId, action.displayName))
+                val layer = ShellLayer.Messages(action.authorId, action.displayName)
+                val existing = state.layers.indexOfLast { it is ShellLayer.Messages }
+                if (existing < 0) state.push(layer) else state.copy(layers = state.layers.take(existing) + layer)
             } else state
         }
         is ShellAction.OpenSupport -> when {
@@ -307,7 +328,8 @@ object ShellReducer {
 
     /** A Detail over a bare destination, Search or a profile (closing its people list). */
     private fun openContentLayer(state: ShellState, layer: ShellLayer): ShellState = when (state.topLayer) {
-        null, ShellLayer.Search, is ShellLayer.TimelineEntry, is ShellLayer.EditorialDetail, is ShellLayer.Messages -> state.pushOrReturn(layer)
+        null, ShellLayer.Search, is ShellLayer.TimelineEntry, is ShellLayer.EditorialDetail,
+        is ShellLayer.Messages, is ShellLayer.ThreadDetail -> state.pushOrReturn(layer)
         is ShellLayer.Profile -> state.withoutPeople().pushOrReturn(layer)
         else -> state
     }
@@ -324,6 +346,7 @@ object ShellReducer {
                 entryId != null && entryId == opener.entryId && draftId == null && threadId == null &&
                     isPublishingTimelineEntryId(entryId)
             is ShellLayer.WorkDetail -> entryId == null && draftId != null && threadId == null && isPublishingDraftId(draftId)
+            is ShellLayer.ThreadDetail -> entryId == null && draftId == null && threadId == opener.id
             else -> false
         }
         return if (allowed) state.push(ShellLayer.Publishing(entryId, draftId, threadId)) else state
@@ -335,6 +358,8 @@ object ShellReducer {
             CommunityReportTargetType.CATALOG -> top is ShellLayer.Detail && top.catalogId == target.id
             CommunityReportTargetType.WORK -> top is ShellLayer.WorkDetail && top.workId == target.id
             CommunityReportTargetType.USER -> top is ShellLayer.Profile && top.authorId == target.id
+            CommunityReportTargetType.ARTICLE -> top is ShellLayer.EditorialDetail && !top.collection && top.id == target.id
+            CommunityReportTargetType.THREAD -> top is ShellLayer.ThreadDetail && top.id == target.id
             CommunityReportTargetType.COMMENT -> top is ShellLayer.Detail || top is ShellLayer.WorkDetail ||
                 top is ShellLayer.EditorialDetail && !top.collection
             else -> false
@@ -346,6 +371,7 @@ object ShellReducer {
         if (!CommunityIdentifiers.isAuthorId(authorId)) return state
         return when (state.topLayer) {
             null, is ShellLayer.Detail, is ShellLayer.WorkDetail -> state.pushOrReturn(ShellLayer.Profile(authorId))
+            is ShellLayer.Messages -> state.pushOrReturn(ShellLayer.Profile(authorId, fromMessages = true))
             is ShellLayer.Profile -> state.withoutPeople().pushOrReturn(ShellLayer.Profile(authorId))
             else -> state
         }
@@ -354,7 +380,9 @@ object ShellReducer {
     private fun openSignIn(state: ShellState, addAccount: Boolean): ShellState {
         val allowed = when (state.topLayer) {
             is ShellLayer.Settings -> true
-            null, is ShellLayer.Detail, is ShellLayer.WorkDetail, is ShellLayer.Profile, is ShellLayer.EditorialDetail, is ShellLayer.Publishing, is ShellLayer.Messages, is ShellLayer.Support -> !addAccount
+            null, is ShellLayer.Detail, is ShellLayer.WorkDetail, is ShellLayer.Profile,
+            is ShellLayer.EditorialDetail, is ShellLayer.Publishing, is ShellLayer.Messages,
+            is ShellLayer.Support, is ShellLayer.ThreadDetail -> !addAccount
             else -> false
         }
         return if (allowed) state.push(ShellLayer.SignIn(addAccount)) else state

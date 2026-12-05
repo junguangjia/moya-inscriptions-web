@@ -2,11 +2,8 @@ package com.artvenn.app.shell
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawn
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,21 +21,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
 import com.artvenn.app.actions.ContentNoticeHost
 import com.artvenn.app.actions.QuickActionHost
 import com.artvenn.app.publishing.LocalPublishingSources
-import com.artvenn.app.publishing.PublishEntry
+import com.artvenn.app.data.LocalSessionIdentity
 import com.artvenn.designsystem.ArtVennBottomBar
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennDestination
 import com.artvenn.designsystem.ArtVennDestinationIcons
 import com.artvenn.designsystem.glassBackdropSource
-import com.artvenn.designsystem.paperBackground
 import com.artvenn.designsystem.rememberGlassBackdrop
+import com.artvenn.reading.HomeFeed
 
 /** The shell bound to its [ShellViewModel]. */
 @Composable
@@ -63,6 +58,9 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
     val settingsFocus = remember { FocusRequester() }
     val messagesFocus = remember { FocusRequester() }
     val covered = state.layers.isNotEmpty()
+    val identity = LocalSessionIdentity.current?.collectAsStateWithLifecycle()?.value
+    val showCreate = !covered && LocalPublishingSources.current != null
+    val unread = rememberInboxBadge(identity, !covered && state.destination != Destination.USER)
 
     BackHandler(enabled = state.handlesBack) { onAction(ShellAction.Back) }
     // 首页 reports fully drawn from its 发现 panel (M01); a shell restored onto another
@@ -82,6 +80,7 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
         searchFocus = searchFocus,
         settingsFocus = settingsFocus,
         messagesFocus = messagesFocus,
+        unread = unread,
         onAction = onAction,
     )
     val holder = rememberSaveableStateHolder()
@@ -106,7 +105,7 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
                 Modifier
                     .fillMaxSize()
                     .glassBackdropSource(backdrop)
-                    .paperBackground(ArtVennDesign.isDark)
+                    .background(ArtVennDesign.colors.getValue("background-page"))
                     .nestedScroll(minimizer.connection),
             ) {
                 // Only the selected destination is composed; the others keep their saveable
@@ -128,21 +127,20 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
                 navigationLabel = stringResource(R.string.primary_navigation_label),
                 backdrop = backdrop,
                 modifier = Modifier.align(Alignment.BottomCenter),
+                action = if (showCreate) ({
+                    CreateDockAction(
+                        discussion = state.destination == Destination.DISCUSSION,
+                        signedIn = identity?.confirmedAccountId != null,
+                        enabled = identity != null && !identity.checking &&
+                            (identity.accountId == null || identity.confirmedAccountId != null),
+                        onOpenWork = { onAction(ShellAction.OpenPublishing()) },
+                        onOpenTopic = { onAction(ShellAction.OpenThreadProposal) },
+                        onSignIn = { onAction(ShellAction.OpenSignIn()) },
+                    )
+                }) else null,
             )
-            if (state.destination == Destination.HOME && !covered && !minimizer.minimized &&
-                LocalPublishingSources.current != null
-            ) {
-                val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                PublishEntry(
-                    onClick = { onAction(ShellAction.OpenPublishing()) },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(
-                        end = ArtVennDesign.spacing.getValue(4),
-                        bottom = 60.dp + max(8.dp, bottomInset) + ArtVennDesign.spacing.getValue(2),
-                    ),
-                )
-            }
         }
-        LayerHost(state.layers, onAction, frozenBackdrop)
+        LayerHost(state.layers, onAction, frozenBackdrop, state.destination == Destination.HOME && state.homeFeed == HomeFeed.TIMELINE)
         // The content actions' toast and 撤销取消收藏, over the shell and every layer.
         ContentNoticeHost(Modifier.align(Alignment.BottomCenter))
     }

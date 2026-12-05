@@ -111,8 +111,8 @@ class CatalogPanelsTest {
         tab("碑刻").performClick()
         rule.waitForIdle()
         rule.onNodeWithContentDescription("打开合成存储碑刻").assertExists()
-        // 碑刻's 正在加载… beside 发现's.
-        assertEquals(2, rule.onAllNodesWithText("正在加载…").fetchSemanticsNodes().size)
+        // The active 碑刻 panel keeps its refresh indicator while the saved card remains usable.
+        rule.onNodeWithText("正在加载…").assertExists()
         release.complete(Unit)
         rule.waitUntil(WAIT_MS) {
             runCatching { rule.onNodeWithContentDescription("打开合成新碑刻").assertExists() }.isSuccess
@@ -232,7 +232,7 @@ class CatalogPanelsTest {
     // 书帖.
 
     @Test
-    fun inkAndRubbingShowThatTheirClassificationIsNotAvailable() {
+    fun publicCalligraphyOpensItsSingleAllItemsFeed() {
         val sources = FakeListSources()
         sources.catalogAnswers += Answer.Value(catalogPage(1, listOf(calligraphy("one", "合成书帖一")), total = 1))
         themed {
@@ -240,24 +240,9 @@ class CatalogPanelsTest {
                 CalligraphyPanel(active = true, contentPadding = padding, onOpenDetail = { opened += it })
             }
         }
-        rule.onNodeWithContentDescription("书帖分类").assertExists()
-        tab("全部").assertIsSelected()
+        rule.onNodeWithContentDescription("书帖分类").assertDoesNotExist()
         rule.onNodeWithContentDescription("打开合成书帖一").assertExists()
         assertEquals(listOf(Triple(com.artvenn.model.CatalogKind.CALLIGRAPHY, 1L, 24)), sources.catalogRequests.toList())
-
-        tab("墨迹").performClick()
-        rule.waitForIdle()
-        tab("墨迹").assertIsSelected()
-        rule.onNodeWithText("墨迹分类数据尚未接入").assertIsDisplayed()
-        tab("拓本").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText("拓本分类数据尚未接入").assertIsDisplayed()
-        // Both unclassified panels carry the same text; neither is ever filled from the data.
-        assertEquals(2, rule.onAllNodesWithText("当前公开目录尚未提供规范分类。").fetchSemanticsNodes().size)
-
-        // Back on 全部 the list is where it was, and its card opens Detail.
-        tab("全部").performClick()
-        rule.waitForIdle()
         rule.onNodeWithContentDescription("打开合成书帖一").performClick()
         assertEquals(listOf("one"), opened)
         assertEquals(1, sources.catalogRequests.size)

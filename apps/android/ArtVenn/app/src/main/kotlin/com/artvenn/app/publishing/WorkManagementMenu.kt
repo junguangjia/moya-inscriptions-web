@@ -186,7 +186,12 @@ private fun OwnedWorkActions(
 }
 
 @Composable
-internal fun PublishingTimelinePicker(current: String?, onClose: () -> Unit, onSelect: (String?) -> Unit) {
+internal fun PublishingTimelinePicker(
+    current: String?,
+    onClose: () -> Unit,
+    onEntryTitle: ((String?) -> Unit)? = null,
+    onSelect: (String?) -> Unit,
+) {
     val sources = LocalEditorialSources.current?.value
     val identity = sources?.identity?.collectAsStateWithLifecycle()?.value
     val reader = identity?.discussionReader()
@@ -225,11 +230,17 @@ internal fun PublishingTimelinePicker(current: String?, onClose: () -> Unit, onS
                     if (matches.isEmpty()) Text(stringResource(R.string.a5_timeline_empty))
                     LazyColumn(Modifier.heightIn(max = 250.dp)) {
                         items(matches, key = { it.id }) { entry ->
-                            TextButton(onClick = { onSelect(entry.id) }) { Text(entry.title) }
+                            TextButton(onClick = {
+                                onEntryTitle?.invoke(entry.title)
+                                onSelect(entry.id)
+                            }) { Text(entry.title) }
                         }
                     }
                 }
-                if (current != null) TextButton(onClick = { onSelect(null) }) {
+                if (current != null) TextButton(onClick = {
+                    onEntryTitle?.invoke(null)
+                    onSelect(null)
+                }) {
                     Text(stringResource(R.string.publishing_clear_timeline))
                 }
             }

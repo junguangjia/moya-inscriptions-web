@@ -40,6 +40,8 @@ import com.artvenn.app.detail.detailViewerResolution
 import com.artvenn.app.detail.workDetailViewerResolution
 import com.artvenn.app.discover.feedViewerResolution
 import com.artvenn.app.publishing.PublishingLayer
+import com.artvenn.app.discussion.ThreadProposalLayer
+import com.artvenn.app.discussion.ThreadDetailLayer
 import com.artvenn.app.messages.CommunitySupportLayer
 import com.artvenn.app.messages.MessageCenterLayer
 import com.artvenn.app.messages.title
@@ -49,7 +51,6 @@ import com.artvenn.app.signin.SignInLayer
 import com.artvenn.app.viewer.ViewerLayer
 import com.artvenn.app.viewer.ViewerResolution
 import com.artvenn.designsystem.ArtVennDesign
-import com.artvenn.designsystem.paperBackground
 
 /**
  * The open layers, bottom to top, as full-screen state-driven surfaces above the shell.
@@ -59,7 +60,12 @@ import com.artvenn.designsystem.paperBackground
  * record opens fresh next time.
  */
 @Composable
-internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit, backdrop: TimelineBackdrop? = null) {
+internal fun LayerHost(
+    layers: List<ShellLayer>,
+    onAction: (ShellAction) -> Unit,
+    backdrop: TimelineBackdrop? = null,
+    fromHomeTimeline: Boolean = false,
+) {
     val holder = rememberSaveableStateHolder()
     val stores: LayerViewModelStores = viewModel()
     // The shell's own store, where the 发现 feed keeps its ViewModel (the feed Viewer reads it).
@@ -97,12 +103,13 @@ internal fun LayerHost(layers: List<ShellLayer>, onAction: (ShellAction) -> Unit
                             is ShellLayer.TimelineEntry -> TimelineLayer(
                                 layer.entryId, top, { onAction(ShellAction.CloseLayer(layer.identity)) },
                                 { onAction(ShellAction.OpenDetail(it)) }, { onAction(ShellAction.OpenWorkDetail(it)) },
-                                onEntry = { onAction(ShellAction.OpenTimelineEntry(it)) },
                                 onPublish = { onAction(ShellAction.OpenPublishing(timelineEntryId = layer.entryId)) },
                             )
                             is ShellLayer.EditorialDetail -> EditorialDetailLayer(layer, top, onAction)
                             is ShellLayer.AvatarEditor -> AvatarEditorLayer(layer, onAction)
-                            is ShellLayer.Publishing -> PublishingLayer(layer, top, onAction)
+                            is ShellLayer.Publishing -> PublishingLayer(layer, top, onAction, fromTimeline = fromHomeTimeline && index == 0)
+                            ShellLayer.ThreadProposal -> ThreadProposalLayer(top, onAction)
+                            is ShellLayer.ThreadDetail -> ThreadDetailLayer(layer, top, onAction)
                             ShellLayer.BackgroundEditor -> BackgroundEditorLayer(onAction)
                         }
                     }
@@ -195,6 +202,8 @@ private fun LayerSurface(
             stringResource(if (layer.addAccount) R.string.signin_title_add_account else R.string.signin_title_sign_in)
         is ShellLayer.AvatarEditor -> stringResource(R.string.avatar_change)
         is ShellLayer.Publishing -> stringResource(R.string.publishing_title)
+        ShellLayer.ThreadProposal -> stringResource(R.string.thread_proposal_action)
+        is ShellLayer.ThreadDetail -> stringResource(R.string.discussion_tab_threads)
         ShellLayer.BackgroundEditor -> stringResource(R.string.background_title)
         is ShellLayer.TimelineEntry -> stringResource(R.string.home_tab_timeline)
         is ShellLayer.EditorialDetail -> stringResource(if (layer.collection) R.string.a5_collection else R.string.a5_article)
@@ -217,7 +226,7 @@ private fun LayerSurface(
             .then(
                 if (timelineFrosted) {
                     Modifier.background(ArtVennDesign.colors.getValue("background-page").copy(alpha = TIMELINE_PAPER_VEIL_ALPHA))
-                } else Modifier.paperBackground(ArtVennDesign.isDark),
+                } else Modifier.background(ArtVennDesign.colors.getValue("background-page")),
             )
             // A layer is modal: being hit, it keeps every touch from the shell beneath (a sibling
             // is hit-tested only when the one above is not). It does not consume: a consumption

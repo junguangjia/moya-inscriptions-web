@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -25,9 +27,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Text
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -44,6 +48,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -54,6 +59,10 @@ import com.artvenn.app.catalog.FooterButton
 import com.artvenn.app.feedback.FeedbackPhotoPanel
 import com.artvenn.app.feedback.FeedbackPhotos
 import com.artvenn.app.feedback.StandardAttachmentUse
+import com.artvenn.app.messages.CommunityComposerButton
+import com.artvenn.app.messages.CommunityComposerField
+import com.artvenn.app.messages.CommunityPersonAvatar
+import com.artvenn.app.messages.messageTime
 import com.artvenn.app.publishing.LocalPublishingSources
 import com.artvenn.app.publishing.PublishingActor
 import com.artvenn.model.MentionReference
@@ -71,6 +80,13 @@ import kotlinx.coroutines.flow.combine
 
 /** Discussion for a Catalog entry, work or article. */
 private data class CommentBodySelection(val rootId: String, val commentId: String)
+
+internal class DiscussionPresentation(
+    val header: @Composable () -> Unit,
+    val rows: LazyListScope.() -> Unit,
+    val composer: (@Composable () -> Unit)?,
+)
+
 @Composable
 internal fun DiscussionPane(
     model: DiscussionPaneModel,
@@ -80,6 +96,37 @@ internal fun DiscussionPane(
     onLocated: (suspend () -> Unit)? = null,
     active: Boolean = true,
 ) {
+    val list = rememberLazyListState()
+    val presentation = discussionPresentation(model, onSignIn, onReport, active, list, onLocated)
+    val colors = ArtVennDesign.colors
+    val spacing = ArtVennDesign.spacing
+    Column(
+        modifier.fillMaxSize().imePadding()
+            .background(colors.getValue("background-page"))
+            .testTag("discussion-pane"),
+    ) {
+        presentation.header()
+        LazyColumn(
+            state = list,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = spacing.getValue(4), vertical = spacing.getValue(3)),
+            verticalArrangement = Arrangement.spacedBy(spacing.getValue(5)),
+            content = presentation.rows,
+        )
+        presentation.composer?.invoke()
+    }
+}
+
+/** Shared rows and composer for the standalone pane and the article's single vertical scroll owner. */
+@Composable
+internal fun discussionPresentation(
+    model: DiscussionPaneModel,
+    onSignIn: () -> Unit,
+    onReport: ((String) -> Unit)?,
+    active: Boolean,
+    list: LazyListState? = null,
+    onLocated: (suspend () -> Unit)? = null,
+): DiscussionPresentation {
     val displayed by model.state.collectAsStateWithLifecycle()
     val state = displayed
     val reader = state.reader
@@ -87,7 +134,6 @@ internal fun DiscussionPane(
     val aligned = reader == identity.discussionReader()
     val colors = ArtVennDesign.colors
     val spacing = ArtVennDesign.spacing
-    val list = rememberLazyListState()
     val highlight = state.highlight.takeIf { aligned }
     val roots = state.content
     var deleting by remember(reader) { mutableStateOf<CommentBodySelection?>(null) }
@@ -115,7 +161,7 @@ internal fun DiscussionPane(
         )
     }
     LaunchedEffect(highlight) {
-        if (highlight != null && roots != null) {
+        if (highlight != null && roots != null && list != null) {
             val hotIndex = roots.hot.indexOfFirst { it.id == highlight.rootId }
             val latestIndex = roots.latest.indexOfFirst { it.id == highlight.rootId }
             when {
@@ -139,49 +185,43 @@ internal fun DiscussionPane(
         }
     }
 
-    Column(
-        modifier.fillMaxSize().imePadding()
-            .background(colors.getValue("background-page"))
-            .testTag("discussion-pane"),
-    ) {
-        Text(
-            text = stringResource(R.string.discussion_title),
-            style = ArtVennDesign.type("card-title"),
-            color = colors.getValue("text-primary"),
-            modifier = Modifier.padding(spacing.getValue(4)).semantics { heading() },
+    if (aligned) deleting?.let { selection ->
+        SettingsConfirmDialog(
+            text = stringResource(R.string.discussion_delete_confirmation),
+            onDismiss = { deleting = null },
+            onConfirm = {
+                deleting = null
+                if (commentActionsReady) {
+                    model.changeComment(reader, selection.rootId, selection.commentId, delete = true)
+                }
+            },
         )
-        if (!aligned) {
-            DiscussionStatus(stringResource(R.string.discussion_loading), Modifier.padding(spacing.getValue(4)))
-            return@Column
-        }
-
-        deleting?.let { selection ->
-            SettingsConfirmDialog(
-                text = stringResource(R.string.discussion_delete_confirmation),
-                onDismiss = { deleting = null },
-                onConfirm = {
-                    deleting = null
-                    if (commentActionsReady) {
-                        model.changeComment(reader, selection.rootId, selection.commentId, delete = true)
-                    }
-                },
+    }
+    val header: @Composable () -> Unit = {
+        Column {
+            Text(
+                text = stringResource(R.string.discussion_title),
+                style = ArtVennDesign.type("section-title"),
+                color = colors.getValue("text-primary"),
+                modifier = Modifier.padding(spacing.getValue(4)).semantics { heading() },
             )
-        }
-        if (state.changingComment || state.changeFailed) {
-            CommentChangeStatus(state, retryComment) { model.retryCommentChange(reader) }
-        }
-        if (state.jumpFailed) {
-            DiscussionStatus(stringResource(R.string.discussion_jump_unavailable), Modifier.padding(spacing.getValue(4)))
-            if (model.canRetryJump(reader)) {
-                FooterButton(stringResource(R.string.retry), state.loadingPage == null, { model.retryJump(reader) })
+            if (!aligned) {
+                DiscussionStatus(stringResource(R.string.discussion_loading), Modifier.padding(spacing.getValue(4)))
+            }
+
+            if (aligned && (state.changingComment || state.changeFailed)) {
+                CommentChangeStatus(state, retryComment) { model.retryCommentChange(reader) }
+            }
+            if (aligned && state.jumpFailed) {
+                DiscussionStatus(stringResource(R.string.discussion_jump_unavailable), Modifier.padding(spacing.getValue(4)))
+                if (model.canRetryJump(reader)) {
+                    FooterButton(stringResource(R.string.retry), state.loadingPage == null, { model.retryJump(reader) })
+                }
             }
         }
-        LazyColumn(
-            state = list,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = spacing.getValue(4), vertical = spacing.getValue(3)),
-            verticalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
-        ) {
+    }
+    val rows: LazyListScope.() -> Unit = {
+        if (aligned) {
             val roots = state.content
             if (roots == null && state.loadIssue == null) {
                 item(key = "loading") { DiscussionStatus(stringResource(R.string.discussion_loading)) }
@@ -221,13 +261,16 @@ internal fun DiscussionPane(
                 null -> Unit
             }
         }
-        if (state.content != null) {
+    }
+    val composer: (@Composable () -> Unit)? = if (aligned && state.content != null) {
+        {
             DiscussionComposer(
                 state, model::edit, model::send, model::cancelReply, onSignIn,
                 canSubmit = state.attachmentSendPending || commentActionsReady, lookup = model::lookupMentions,
             )
         }
-    }
+    } else null
+    return DiscussionPresentation(header, rows, composer)
 }
 
 private fun replyAction(state: DiscussionPaneState, reply: () -> Unit, onSignIn: () -> Unit): (() -> Unit)? = when {
@@ -256,63 +299,88 @@ private fun DiscussionRoot(
 ) {
     val colors = ArtVennDesign.colors
     val spacing = ArtVennDesign.spacing
-    Column(
-        modifier = Modifier.fillMaxWidth().background(
-            colors.getValue(if (highlight == comment.id) "background-muted" else "background-surface"), RoundedCornerShape(ArtVennDesign.radii.getValue("lg")),
-        ).padding(spacing.getValue(4)),
-        verticalArrangement = Arrangement.spacedBy(spacing.getValue(2)),
-    ) {
-        DiscussionLine(
-            comment.author.displayName, comment.text, comment.id, comment.images.takeUnless { comment.deleted }.orEmpty(),
-            reader, photosActive,
-        )
-        if (!comment.deleted) {
-            CommentActions(
-                liked = comment.liked,
-                count = comment.likeCount,
-                enabled = actionsEnabled,
-                onLike = if (allowLike) ({ onLike(comment.id) }) else null,
-                onDelete = if (viewer == comment.author.id) ({ onDelete(comment.id) }) else null,
-                onReport = onReport?.let { report -> { report(comment.id) } },
-                onReply = onReply,
-            )
-        }
-        val displayedReplies = if (replies?.loaded == true) replies.items else comment.replies.take(2)
-        for (reply in displayedReplies) {
-            val highlighted = highlight == reply.id
-            val bringIntoView = remember(reply.id) { BringIntoViewRequester() }
-            LaunchedEffect(highlighted) {
-                if (highlighted) bringIntoView.bringIntoView()
-            }
-            Column(
-                Modifier.padding(start = spacing.getValue(3)).fillMaxWidth().bringIntoViewRequester(bringIntoView)
-                    .then(if (highlighted) Modifier.background(colors.getValue("background-muted")) else Modifier),
-            ) {
-                val respondent = reply.replyTo?.displayName
-                val author = if (respondent == null) reply.author.displayName
-                else stringResource(R.string.discussion_reply_author_to_author, reply.author.displayName, respondent)
-                DiscussionLine(author, reply.text, reply.id, reply.images.takeUnless { reply.deleted }.orEmpty(), reader, photosActive)
-                if (!reply.deleted) {
+    val displayedReplies = if (replies?.loaded == true) replies.items else comment.replies.take(2)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing.getValue(5))) {
+        Row(
+            Modifier.fillMaxWidth().then(if (highlight == comment.id) Modifier.background(colors.getValue("background-muted")) else Modifier),
+            horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4)),
+        ) {
+            CommunityPersonAvatar(comment.author.displayName, comment.author.id.takeUnless { comment.deleted }, size = 40.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.getValue(2))) {
+                DiscussionLine(
+                    comment.author.displayName, comment.text, comment.id, comment.images.takeUnless { comment.deleted }.orEmpty(),
+                    reader, photosActive,
+                )
+                CommentTime(comment.createdAt)
+                if (!comment.deleted) {
                     CommentActions(
-                        liked = reply.liked,
-                        count = reply.likeCount,
+                        liked = comment.liked,
+                        count = comment.likeCount,
                         enabled = actionsEnabled,
-                        onLike = if (allowLike) ({ onLike(reply.id) }) else null,
-                        onDelete = if (viewer == reply.author.id) ({ onDelete(reply.id) }) else null,
-                        onReport = onReport?.let { report -> { report(reply.id) } },
-                        onReply = onReplyToChild(reply),
+                        onLike = if (allowLike) ({ onLike(comment.id) }) else null,
+                        onDelete = if (viewer == comment.author.id) ({ onDelete(comment.id) }) else null,
+                        onReport = onReport?.let { report -> { report(comment.id) } },
+                        onReply = onReply,
                     )
+                }
+                if (displayedReplies.isNotEmpty()) Column(
+                    Modifier.fillMaxWidth()
+                        .background(colors.getValue("background-muted").copy(alpha = .58f),
+                            RoundedCornerShape(ArtVennDesign.radii.getValue("md")))
+                        .padding(spacing.getValue(4)),
+                    verticalArrangement = Arrangement.spacedBy(spacing.getValue(4)),
+                ) {
+                    for (reply in displayedReplies) key(reply.id) {
+                        val highlighted = highlight == reply.id
+                        val bringIntoView = remember { BringIntoViewRequester() }
+                        LaunchedEffect(highlighted) {
+                            if (highlighted) bringIntoView.bringIntoView()
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoView)
+                                .then(if (highlighted) Modifier.background(colors.getValue("background-muted")) else Modifier),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4)),
+                        ) {
+                            CommunityPersonAvatar(reply.author.displayName, reply.author.id.takeUnless { reply.deleted }, compact = true)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.getValue(2))) {
+                                val respondent = reply.replyTo?.displayName
+                                val author = if (respondent == null) reply.author.displayName
+                                else stringResource(R.string.discussion_reply_author_to_author, reply.author.displayName, respondent)
+                                DiscussionLine(author, reply.text, reply.id, reply.images.takeUnless { reply.deleted }.orEmpty(), reader, photosActive)
+                                CommentTime(reply.createdAt)
+                                if (!reply.deleted) {
+                                    CommentActions(
+                                        liked = reply.liked,
+                                        count = reply.likeCount,
+                                        enabled = actionsEnabled,
+                                        onLike = if (allowLike) ({ onLike(reply.id) }) else null,
+                                        onDelete = if (viewer == reply.author.id) ({ onDelete(reply.id) }) else null,
+                                        onReport = onReport?.let { report -> { report(reply.id) } },
+                                        onReply = onReplyToChild(reply),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if ((replies == null && comment.replyPageTotal > displayedReplies.size) || replies?.nextPage != null) {
+                    val label = when {
+                        replies?.loading == true -> R.string.loading
+                        replies?.failed == true -> R.string.retry
+                        else -> R.string.discussion_load_replies
+                    }
+                    SettingsAction(stringResource(label), enabled = actionsEnabled, onClick = onReplies)
                 }
             }
         }
-        if ((replies == null && comment.replyPageTotal > displayedReplies.size) || replies?.nextPage != null) {
-            val label = when {
-                replies?.loading == true -> R.string.loading
-                replies?.failed == true -> R.string.retry
-                else -> R.string.discussion_load_replies
-            }
-            FooterButton(stringResource(label), enabled = actionsEnabled, onClick = onReplies)
-        }
+        HorizontalDivider(color = colors.getValue("border-subtle"))
+    }
+}
+
+@Composable
+private fun CommentTime(timestamp: String) {
+    messageTime(timestamp)?.let {
+        Text(it, style = ArtVennDesign.type("caption"), color = ArtVennDesign.colors.getValue("text-tertiary"))
     }
 }
 
@@ -368,7 +436,8 @@ private fun CommentChangeStatus(state: DiscussionPaneState, retry: Boolean, onRe
 @Composable
 private fun DiscussionLine(author: String, body: String, id: String, images: List<CommentImage>, reader: DiscussionReader, active: Boolean) {
     val colors = ArtVennDesign.colors
-    Text(author, style = ArtVennDesign.type("body-small"), color = colors.getValue("text-secondary"))
+    Text(author, style = ArtVennDesign.type("body-small").copy(fontWeight = FontWeight(650)),
+        color = colors.getValue("text-primary"))
     DiscussionBodyWithPhotos(id, body, images, reader, active) { segment ->
         if (segment.isNotEmpty()) Text(segment, style = ArtVennDesign.type("body"), color = colors.getValue("text-primary"))
     }
@@ -377,7 +446,8 @@ private fun DiscussionLine(author: String, body: String, id: String, images: Lis
 @Composable
 private fun DiscussionHeading(text: String) {
     Text(
-        text, style = ArtVennDesign.type("body"), color = ArtVennDesign.colors.getValue("text-primary"),
+        text, style = ArtVennDesign.type("caption").copy(fontWeight = FontWeight(650)),
+        color = ArtVennDesign.colors.getValue("text-tertiary"),
         modifier = Modifier.semantics { heading() },
     )
 }
@@ -434,8 +504,10 @@ private fun DiscussionComposer(
             }
         }
     }
+    HorizontalDivider(color = colors.getValue("border-subtle"))
     Column(
-        Modifier.fillMaxWidth().background(colors.getValue("background-page")).padding(spacing.getValue(4)),
+        Modifier.fillMaxWidth().background(colors.getValue("background-page")).padding(
+            horizontal = spacing.getValue(4), vertical = spacing.getValue(3)),
         verticalArrangement = Arrangement.spacedBy(spacing.getValue(2)),
     ) {
         val notice = when (state.publishNotice) {
@@ -464,40 +536,43 @@ private fun DiscussionComposer(
                         tracked.takeIf { it.text == text }
                     }.collect { it?.let { onEdit(reader, revision, it.text, it.references) } }
                 }
+                if (attachments != null && photoState != null) {
+                    val count = photoState.items.size
+                    val label = if (count == 0) stringResource(R.string.discussion_images)
+                        else stringResource(R.string.discussion_images_attached, count)
+                    SettingsAction(label, editable, { showAttachments = true }, icon = ArtVennIcons.Image)
+                }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(spacing.getValue(2)),
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
+                    verticalAlignment = Alignment.Bottom,
                 ) {
                     val label = stringResource(R.string.discussion_title)
                     BasicTextField(
                         state = field,
                         inputTransformation = tracking,
                         enabled = editable,
-                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 1),
+                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
                         textStyle = ArtVennDesign.type("input").copy(color = colors.getValue("text-primary")),
                         cursorBrush = SolidColor(colors.getValue("seal-red")),
                         modifier = Modifier.weight(1f).testTag("discussion-draft").semantics { contentDescription = label },
                         decorator = { inner ->
-                            Box(
-                                Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                    .background(colors.getValue("background-muted"), RoundedCornerShape(ArtVennDesign.radii.getValue("lg")))
-                                    .padding(horizontal = spacing.getValue(3), vertical = spacing.getValue(2)),
-                                contentAlignment = Alignment.CenterStart,
-                            ) { inner() }
+                            CommunityComposerField {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.weight(1f)) {
+                                        if (field.text.isEmpty()) Text(label, style = ArtVennDesign.type("input"),
+                                            color = colors.getValue("text-tertiary"))
+                                        inner()
+                                    }
+                                    DiscussionMentionButton(reader, revision, field, tracking, lookup, enabled = canSubmit && editable)
+                                }
+                            }
                         },
                     )
-                    DiscussionMentionButton(reader, revision, field, tracking, lookup, enabled = canSubmit && editable)
-                    if (attachments != null && photoState != null) {
-                        val count = photoState.items.size
-                        val label = if (count == 0) stringResource(R.string.discussion_images)
-                            else stringResource(R.string.discussion_images_attached, count)
-                        SettingsAction(label, editable, { showAttachments = true })
-                    }
                     val readyImages = photoState?.readyIds()
                     val hasBody = field.text.toString().normalizedDiscussionBody().isNotEmpty()
                     val hasContent = hasBody || !readyImages.isNullOrEmpty()
-                    FooterButton(
-                        text = stringResource(when {
+                    CommunityComposerButton(
+                        label = stringResource(when {
                             state.sending -> R.string.discussion_sending
                             state.attachmentSendPending -> R.string.retry
                             else -> R.string.discussion_send

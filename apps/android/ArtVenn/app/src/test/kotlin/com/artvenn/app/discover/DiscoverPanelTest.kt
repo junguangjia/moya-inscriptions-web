@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -31,6 +33,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.artvenn.app.catalog.CATALOG_GRID_TAG
 import com.artvenn.app.shell.ShellLayer
@@ -250,7 +253,10 @@ class DiscoverPanelTest {
         rule.onNodeWithTag(DISCOVER_POSTS_TAG).assertDoesNotExist()
         rule.onNodeWithTag(CATALOG_GRID_TAG).assertExists()
         // The two-column Catalog card opens Detail, the work card its work Detail.
-        rule.onNodeWithContentDescription("打开合成作品一").performClick()
+        // At this test viewport height the dock covers the lower part of the work card.
+        rule.onNodeWithContentDescription("打开合成作品一").performTouchInput {
+            click(Offset(width / 2f, height / 4f))
+        }
         rule.waitForIdle()
         assertEquals(listOf<ShellLayer>(ShellLayer.WorkDetail(work)), shell.layers)
         pressBack()

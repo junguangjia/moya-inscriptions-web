@@ -1,17 +1,24 @@
 package com.artvenn.app.publishing
 
+import com.artvenn.app.discussion.EditorReplacement
+import com.artvenn.app.discussion.remapDiscussionMentions
 import com.artvenn.model.ApiError
 import com.artvenn.model.ApiErrorCode
 import com.artvenn.model.CreatePublishingSession
 import com.artvenn.model.DeletePublishingDraft
+import com.artvenn.model.MentionReference
 import com.artvenn.model.NewPublishingDraft
+import com.artvenn.model.PublishingContentItem
 import com.artvenn.model.PublishingDraft
 import com.artvenn.model.PublishingDraftKind
 import com.artvenn.model.PublishingDraftPage
 import com.artvenn.model.PublishingDraftSaveResult
+import com.artvenn.model.PublishingEdit
+import com.artvenn.model.PublishingItemKind
 import com.artvenn.model.PublishingLimits
 import com.artvenn.model.PublishingMediaItem
 import com.artvenn.model.PublishingMediaProgress
+import com.artvenn.model.PublishingQuality
 import com.artvenn.model.PublishingUploadReceipt
 import com.artvenn.model.RegisterStandardImage
 import com.artvenn.model.ResetPublishingComponent
@@ -50,6 +57,97 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PublishingModelTest {
+    @Test
+    fun publishingKeepsAnUntouchedMentionSpanAndDropsAChangedHandle() {
+        val reference = MentionReference("user-" + "a".repeat(32), "moyatest", 0, 9)
+        assertEquals(listOf(reference), remapDiscussionMentions(
+            listOf(reference), listOf(EditorReplacement(9, 9, 3)), "@moyatest-后续", requireBoundary = false,
+        ))
+        assertTrue(remapDiscussionMentions(
+            listOf(reference), listOf(EditorReplacement(1, 2, 1)), "@noyatest", requireBoundary = false,
+        ).isEmpty())
+    }
+
+    @Test
+    fun aMentionKeepsNormalizedUtf16PositionsAndExistingPhotoInDraftAndSubmission() = runTest {
+        val photo = PublishingContentItem(
+            "photo-one", "media-item-" + "a".repeat(32), PublishingItemKind.STATIC, PublishingQuality.STANDARD,
+            PublishingEdit(rotation = 0, crop = null),
+        )
+        val before = textContent.copy(items = listOf(photo), coverKey = photo.key,
+            timelineEntryId = "timeline-one", visibility = PublishingVisibility.SELF)
+        val body = " 😀\r\n @moyatest \r\n"
+        val start = body.indexOf('@')
+        val mention = MentionReference("user-" + "d".repeat(32), "moyatest", start, start + 9)
+        val expected = mention.copy(start = 4, end = 13)
+        val sources = FakePublishingSources()
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit()
+        model.change(actor, before)
+        model.changeBody(actor, body, listOf(mention))
+        model.changeBody(other, "Should never replace this editor", emptyList())
+        model.saveDraft()
+        runCurrent()
+
+        val saved = checkNotNull(sources.saved[actor.id]).content
+        assertEquals(before.copy(body = "😀\n @moyatest", mentions = listOf(expected)), saved)
+        model.preview()
+        model.publish()
+        runCurrent()
+        val submission = sources.submissions.single()
+        assertEquals("timeline-one", submission.timelineEntryId)
+        assertEquals(saved.copy(timelineEntryId = null), submission.content)
+    }
+
+    @Test
+    fun choosingATimelineEntryOnStartDoesNotOpenTheAlbumOrCreateACloudDraft() = runTest {
+        val sources = FakePublishingSources()
+        val model = PublishingModel(sources, backgroundScope, timelineEntryId = "first")
+        runCurrent()
+
+        model.selectStartTimeline(actor, "second")
+        runCurrent()
+
+        assertEquals(PublishingScreen.START, model.state.value.screen)
+        val local = checkNotNull(sources.saved[actor.id])
+        assertEquals("second", local.content.timelineEntryId)
+        assertNull(local.origin)
+        assertTrue(sources.submissions.isEmpty())
+
+        model.edit()
+        assertEquals(PublishingScreen.EDIT, model.state.value.screen)
+        assertEquals("second", model.state.value.journal?.content?.timelineEntryId)
+    }
+
+    @Test
+    fun photoDescriptionBackAndReselectionKeepTheExistingJournalUntilAnotherPickSucceeds() = runTest {
+        val photo = LocalPublishingPhoto(
+            PreparedPublishingPhoto(
+                "12345678-0000-4000-8000-000000000001", 640, 480, 500, StandardStillType.JPEG,
+                StandardStillOutcome.OPTIMIZED, "a".repeat(64),
+            ),
+            "12345678-0000-4000-8000-000000000002",
+        )
+        val journal = PublishingJournal(textContent, photos = listOf(photo))
+        val sources = FakePublishingSources().apply { saved[actor.id] = journal }
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit()
+        assertEquals(PublishingScreen.MEDIA, model.state.value.screen)
+        model.showDescription()
+        assertEquals(PublishingScreen.EDIT, model.state.value.screen)
+        model.back { error("Back should reopen the photo stage") }
+        assertEquals(PublishingScreen.MEDIA, model.state.value.screen)
+        model.chooseNewPhotos()
+        assertTrue(model.state.value.reselecting)
+        assertEquals(PublishingScreen.START, model.state.value.screen)
+        assertEquals(journal, sources.saved[actor.id])
+        model.undoPhotoReselection()
+        assertEquals(PublishingScreen.MEDIA, model.state.value.screen)
+        assertEquals(listOf(photo), model.state.value.journal?.photos)
+    }
+
     @Test
     fun confirmedValidationFailureUnlocksTheDraftForAddingARequiredPhoto() = runTest {
         val sources = FakePublishingSources().apply {

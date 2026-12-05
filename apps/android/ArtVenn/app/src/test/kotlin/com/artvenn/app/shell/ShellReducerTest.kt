@@ -29,6 +29,30 @@ class ShellReducerTest {
     private val bare = ShellState()
 
     @Test
+    fun openingAnAuthorsAvatarFromTheirConversationKeepsThatConversationForBack() {
+        val author = "user-" + "1".repeat(32)
+        val conversation = bare.then(ShellAction.OpenProfile(author), ShellAction.OpenMessageWith(author, "作者"))
+        val reopened = conversation.then(ShellAction.OpenProfile(author))
+        assertEquals(ShellLayer.Profile(author, fromMessages = true), reopened.topLayer)
+        assertEquals(conversation, reopened.then(ShellAction.Back))
+    }
+
+    @Test
+    fun openingATopicUsesASeparateLayerAndMaintainsItsPublishingContext() {
+        val expected = "thread-" + "a".repeat(32)
+        val unrelated = "thread-" + "b".repeat(32)
+        val list = bare.then(
+            ShellAction.SelectDestination(Destination.DISCUSSION),
+            ShellAction.SelectDiscussionTab(DiscussionTab.THREADS),
+        )
+        val detail = list.then(ShellAction.OpenThread(expected))
+        assertEquals(ShellLayer.ThreadDetail(expected), detail.topLayer)
+        assertEquals(detail, detail.then(ShellAction.OpenPublishing(threadId = unrelated)))
+        assertEquals(ShellLayer.Publishing(threadId = expected), detail.then(ShellAction.OpenPublishing(threadId = expected)).topLayer)
+        assertEquals(list, detail.then(ShellAction.Back))
+    }
+
+    @Test
     fun timelineComposerAcceptsOnlyItsOpenEntryAndKeepsThatEntryAfterTheReceipt() {
         val timeline = bare.then(ShellAction.OpenTimelineEntry("east-han"))
         assertRefused(timeline, ShellAction.OpenPublishing(timelineEntryId = "west-han"))

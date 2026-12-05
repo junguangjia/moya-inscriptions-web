@@ -108,7 +108,7 @@ class ComponentSemanticsTest {
         }
         rule.onAllNodesWithText("首页").assertCountEquals(0)
         rule.onAllNodesWithText("用户").assertCountEquals(0)
-        rule.onNodeWithText("讨论").assertIsSelected().assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithContentDescription("讨论").assertIsSelected().assertHeightIsAtLeast(44.dp).performClick()
         assertEquals(1, expanded)
         assertTrue(selections.isEmpty())
     }

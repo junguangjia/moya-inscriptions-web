@@ -97,21 +97,33 @@ internal class FeedbackPhotos(
         }
     }
 
-    fun add(uri: Uri) {
-        if (mutable.value.items.size >= use.limit) return
+    fun add(uris: List<Uri>) {
+        val available = use.limit - mutable.value.items.size
+        if (available <= 0 || uris.isEmpty()) return
         run {
-            val item = withContext(NonCancellable) {
-                val local = store.preparePrivate(actor.id, uri, STANDARD_ATTACHMENT_BYTES)
-                if (!isCurrent()) {
-                    store.remove(actor.id, local.key)
-                    throw CancellationException("Feedback account changed")
+            var rejected = false
+            var prepared = false
+            for (uri in uris.distinct().take(available)) {
+                val item = try {
+                    withContext(NonCancellable) {
+                        val local = store.preparePrivate(actor.id, uri, STANDARD_ATTACHMENT_BYTES)
+                        if (!isCurrent()) {
+                            store.remove(actor.id, local.key)
+                            throw CancellationException("Feedback account changed")
+                        }
+                        FeedbackPhoto(local)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    rejected = true
+                    continue
                 }
-                FeedbackPhoto(local)
+                mutable.value = mutable.value.copy(items = mutable.value.items + item)
+                prepared = true
             }
-            mutable.value = mutable.value.copy(items = mutable.value.items + item)
-            val active = leaseForWork()
-            transmit(active, item.local.key)
-            transmitWaiting(active)
+            if (rejected) mutable.value = mutable.value.copy(failed = true)
+            if (prepared) transmitWaiting(leaseForWork())
         }
     }
 

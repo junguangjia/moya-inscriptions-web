@@ -1320,4 +1320,19 @@
     <string name="discussion_view_photo">查看评论图片</string>
     <string name="discussion_photo_retry">重新加载图片</string>
     <string name="discussion_confirm_leave_uncertain">这条评论可能已经发送。退出会放弃本机的重试记录，是否退出？</string>
+    <string name="discussion_create">发起讨论</string>
+    <string name="messages_open_unread">打开消息，%1$d 条未读动态，%2$d 个未读私信会话</string>
+    <string name="thread_proposal_public_hint">发布后立即公开，不显示发起人，暂不能修改或撤回。</string>
+    <string name="thread_proposal_retry">重试确认发布</string>
+    <string name="thread_proposal_abandon">放弃</string>
+    <string name="thread_proposal_abandon_unknown">上一次发布的结果还未确认，话题可能已经发布。确定放弃吗？</string>
+    <string name="thread_proposal_abandon_draft">放弃这次的话题编辑？</string>
+    <string name="thread_field_length">%1$d / %2$d</string>
+    <string name="thread_heat_count">热度 %1$d</string>
+    <string name="thread_heat_notice">热度为按 7 天半衰期加权的近期公开活动，仅作排序参考。</string>
+    <string name="thread_join">参与话题</string>
+    <string name="thread_description_expand">展开</string>
+    <string name="thread_description_collapse">收起</string>
+    <string name="thread_photo_overflow">+%1$d</string>
+    <string name="thread_read_post">展开阅读 →</string>
 </resources>

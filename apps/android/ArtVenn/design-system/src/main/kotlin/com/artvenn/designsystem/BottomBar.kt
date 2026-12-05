@@ -3,6 +3,8 @@ package com.artvenn.designsystem
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +22,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,13 +30,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -43,13 +48,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-/** A primary destination: 首页, 讨论 or 用户 (label = the Web's aria-label, from resources). */
+/** One destination in the Web primary navigation. */
 @Immutable
 public class ArtVennDestination(
     public val key: String,
@@ -64,40 +73,51 @@ public object ArtVennDestinationIcons {
     public val User: ImageVector get() = ArtVennIcons.User
 }
 
-// apps/web/features/shell/primary-bottom-navigation.module.css, phone (1 px = 1 dp).
+// apps/web/features/shell/primary-bottom-navigation.module.css (phone).
 internal val BarHeight = 60.dp
 internal val BarMinimizedSize = 44.dp
-private val BarMaxWidth = 520.dp // without the dock action, which A1 does not have
-private val BarSideGap = 12.dp // --yoyi-space-4
-private val BarBottomGap = 8.dp // --yoyi-space-3
-private val NavPadding = 4.dp // --yoyi-space-2
-private val EntryGap = 1.dp
-private val EntryPadding = 2.dp
+private val DockMaxWidth = 600.dp
+private val DockMaxWidthWithoutAction = 520.dp
+private val DockGap = 10.dp
+private val BarSideGap = 12.dp
+private val BarBottomGap = 8.dp
+private val NavPadding = 4.dp
 private val EntryIcon = 23.dp
-private val EntryIconMinimized = 22.dp
-private val EntryLabelLine = 20.sp
+private val DragThreshold = 8.dp
 
-// Where the selected icon travels when the bar minimizes: from the center of its icon box in
-// the 52 dp entry cell (4 + (52 − 44) / 2 + 23 / 2 = 19.5 dp from the bar top) to the center
-// of the 44 dp capsule resting on the bar bottom (60 − 22 = 38 dp).
-private val MinimizedIconDrop = 18.5.dp
+internal data class DockMeasure(val rail: Int, val action: Int, val gap: Int, val height: Int) {
+    val width: Int get() = rail + gap + action
+}
+
+/** Both slots use the same collapsed bounds, baseline and center as the Web dock. */
+internal fun measureDock(
+    available: Int,
+    expandedHeight: Int,
+    compactHeight: Int,
+    actionGap: Int,
+    hasAction: Boolean,
+    collapse: Float,
+): DockMeasure {
+    val progress = collapse.coerceIn(0f, 1f)
+    val height = (expandedHeight + (compactHeight - expandedHeight) * progress).roundToInt()
+    val gap = if (hasAction) minOf(actionGap, available) else 0
+    val action = if (hasAction) minOf(height, ((available - gap) / 2).coerceAtLeast(0)) else 0
+    val expandedRail = (available - gap - if (hasAction) expandedHeight else 0).coerceAtLeast(0)
+    val compactRail = minOf(compactHeight, available - gap - action)
+    val rail = (expandedRail + (compactRail - expandedRail) * progress).roundToInt()
+        .coerceIn(0, available - gap - action)
+    return DockMeasure(rail, action, gap, height)
+}
+
+internal fun dockDragIndex(start: Int, dx: Float, itemWidth: Float, count: Int, rtl: Boolean): Float {
+    if (count < 1 || itemWidth <= 0f) return 0f
+    val displacement = if (rtl) -dx else dx
+    return (start + displacement / itemWidth).coerceIn(0f, count - 1f)
+}
 
 /**
- * The bottom navigation bar (M02): 首页, 讨论, 用户 in the Web order with the Web icons,
- * labels and selected bubble, 60 dp tall on regular Functional Glass, at least 48 dp targets.
- *
- * Minimize on scroll uses transform and alpha only. The Web animates width and height
- * (366 x 60 to a 44 x 44 capsule holding the selected icon); here the bar keeps its layout
- * and expresses the same look per frame:
- * - glass: a layer clip whose pill morphs from the full bar to the 44 dp capsule resting on
- *   the bar bottom (border, highlight and shadow follow the same pill in the draw phase);
- * - selected entry: translationX to the bar center, its icon translationY 18.5 dp down and
- *   scale 23 → 22 dp, its label alpha 1 → 0;
- * - other entries and the bubble: alpha 1 → 0.
- * Timing uses tokens: minimize `slow` + `standard`, expand `slow` + `emphasized` (the Web's
- * 420 ms / 520 ms curves are not tokens, see the slice report). Reduced motion snaps.
- * While minimized only the selected entry stays in the semantics tree and activating it
- * expands the bar without changing destination (as a tap on the Web's minimized capsule).
+ * One dock owns both the glass navigation and the trailing action. Layout reads scroll animation
+ * progress locally, so the destinations and their pagers do not recompose during the transition.
  */
 @Composable
 public fun ArtVennBottomBar(
@@ -110,182 +130,168 @@ public fun ArtVennBottomBar(
     modifier: Modifier = Modifier,
     glassMode: GlassMode = rememberGlassMode(),
     backdrop: GlassBackdrop? = null,
+    action: (@Composable () -> Unit)? = null,
 ) {
     val reducedMotion = ArtVennDesign.reducedMotion
     val morph = animateFloatAsState(
         targetValue = if (minimized) 1f else 0f,
         animationSpec = ArtVennMotion.spec(
-            MotionDuration.SLOW,
-            if (minimized) MotionEasing.STANDARD else MotionEasing.EMPHASIZED,
-            reducedMotion,
+            MotionDuration.SLOW, if (minimized) MotionEasing.STANDARD else MotionEasing.EMPHASIZED, reducedMotion,
         ),
-        label = "bottomBarMinimize",
-    )
-    val bubble = animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        animationSpec = ArtVennMotion.spec(MotionDuration.FAST, MotionEasing.STANDARD, reducedMotion),
-        label = "bottomBarBubble",
+        label = "primaryDockSize",
     )
     val direction = LocalLayoutDirection.current
-    val sideInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
-    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // Without a marked backdrop there is nothing to blur: use the opaque fallback.
-    val look = glassLook(if (glassMode == GlassMode.BLUR && backdrop == null) GlassMode.FALLBACK else glassMode)
-    val geometry = remember(morph) { MorphGeometry(morph) }
-
+    val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val hasAction = action != null
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(
-                start = max(BarSideGap, sideInsets.calculateLeftPadding(direction)),
-                end = max(BarSideGap, sideInsets.calculateRightPadding(direction)),
-                bottom = max(BarBottomGap, bottomInset),
-            ),
+        modifier.fillMaxWidth().padding(
+            start = max(BarSideGap, sides.calculateLeftPadding(direction)),
+            end = max(BarSideGap, sides.calculateRightPadding(direction)),
+            bottom = max(BarBottomGap, bottom),
+        ),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Box(
-            Modifier
-                .widthIn(max = BarMaxWidth)
-                .fillMaxWidth()
-                .height(BarHeight)
-                .semantics {
-                    contentDescription = navigationLabel
-                    isTraversalGroup = true
-                },
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .cssShadow(look.shadow, geometry)
-                    .glassBody(
-                        look = look,
-                        geometry = geometry,
-                        backdrop = backdrop,
-                        blurRadius = ArtVennDesign.blur.getValue("glassRegular"),
-                        geometryKey = { morph.value },
-                    ),
-            )
-            Box(Modifier.fillMaxSize().padding(NavPadding)) {
-                SelectedBubble(count = destinations.size, index = bubble, morph = morph)
-                Row(Modifier.fillMaxSize().selectableGroup()) {
-                    destinations.forEachIndexed { index, destination ->
-                        BarEntry(
-                            destination = destination,
-                            index = index,
-                            count = destinations.size,
-                            selected = index == selectedIndex,
-                            minimized = minimized,
-                            morph = morph,
-                            onClick = { if (minimized) onExpand() else if (index != selectedIndex) onSelect(index) },
-                        )
-                    }
-                }
+        Layout(
+            content = {
+                DockRail(destinations, selectedIndex, onSelect, minimized, onExpand, navigationLabel, glassMode, backdrop, morph)
+                if (action != null) Box(Modifier.fillMaxSize()) { action() }
+            },
+        ) { measurables, constraints ->
+            val available = minOf(constraints.maxWidth, (if (hasAction) DockMaxWidth else DockMaxWidthWithoutAction).roundToPx())
+            val bounds = measureDock(available, BarHeight.roundToPx(), BarMinimizedSize.roundToPx(), DockGap.roundToPx(), hasAction, morph.value)
+            val rail = measurables.first().measure(Constraints.fixed(bounds.rail, bounds.height))
+            val tail = measurables.getOrNull(1)?.measure(Constraints.fixed(bounds.action, bounds.action))
+            layout(bounds.width, bounds.height) {
+                rail.placeRelative(0, 0)
+                tail?.placeRelative(bounds.rail + bounds.gap, (bounds.height - bounds.action) / 2)
             }
         }
     }
 }
 
-private class MorphGeometry(private val morph: State<Float>) : GlassGeometry {
-    override fun bounds(size: androidx.compose.ui.geometry.Size, density: androidx.compose.ui.unit.Density): RoundRect {
-        val progress = morph.value
-        val target = with(density) { BarMinimizedSize.toPx() }
-        val width = size.width + (target - size.width) * progress
-        val height = size.height + (target - size.height) * progress
-        val left = (size.width - width) / 2f
-        val top = size.height - height
-        return RoundRect(left, top, left + width, top + height, CornerRadius(height / 2f))
-    }
-}
-
 @Composable
-private fun SelectedBubble(count: Int, index: State<Float>, morph: State<Float>) {
-    if (count == 0) return
-    val colors = ArtVennDesign.colors
-    val pill = RoundedCornerShape(ArtVennDesign.radii.getValue("full"))
-    Box(
-        Modifier
-            .fillMaxHeight()
-            .fillMaxWidth(1f / count)
-            .graphicsLayer {
-                translationX = index.value * size.width
-                alpha = 1f - morph.value
-            }
-            .cssShadow(ArtVennDesign.shadows["shadow-subtle"], FullPill)
-            .background(colors.getValue("background-muted"), pill)
-            .border(1.dp, colors.getValue("border-default"), pill),
-    )
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.BarEntry(
-    destination: ArtVennDestination,
-    index: Int,
-    count: Int,
-    selected: Boolean,
+private fun DockRail(
+    destinations: List<ArtVennDestination>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
     minimized: Boolean,
+    onExpand: () -> Unit,
+    label: String,
+    glassMode: GlassMode,
+    backdrop: GlassBackdrop?,
     morph: State<Float>,
-    onClick: () -> Unit,
 ) {
     val colors = ArtVennDesign.colors
-    val color = if (selected) colors.getValue("seal-red") else colors.getValue("text-primary")
-    val visibleWhenMinimized = selected
-    val semanticsModifier = if (minimized && !visibleWhenMinimized) {
-        Modifier.clearAndSetSemantics { }
-    } else {
-        Modifier.selectable(
-            selected = selected,
-            role = Role.Tab,
-            interactionSource = null,
-            indication = null,
-            onClick = onClick,
-        )
+    val reducedMotion = ArtVennDesign.reducedMotion
+    val direction = LocalLayoutDirection.current
+    val preview = remember { mutableStateOf<Float?>(null) }
+    val selection = rememberUpdatedState(selectedIndex)
+    val commit = rememberUpdatedState(onSelect)
+    val bubble = animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = ArtVennMotion.spec(MotionDuration.FAST, MotionEasing.STANDARD, reducedMotion),
+        label = "primaryDockSelection",
+    )
+    val look = glassLook(if (glassMode == GlassMode.BLUR && backdrop == null) GlassMode.FALLBACK else glassMode)
+    val drag = if (minimized || destinations.size < 2) Modifier else Modifier.pointerInput(destinations.size, direction) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val startingIndex = selection.value
+            val itemWidth = (size.width - NavPadding.toPx() * 2) / destinations.size
+            var dragging = false
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.size != 1) break
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    val delta = change.position - down.position
+                    if (!change.pressed) {
+                        if (dragging) {
+                            change.consume()
+                            val destination = dockDragIndex(startingIndex, delta.x, itemWidth, destinations.size, direction == LayoutDirection.Rtl).roundToInt()
+                            if (destination != selection.value) commit.value(destination)
+                        }
+                        break
+                    }
+                    if (!dragging && abs(delta.x) > DragThreshold.toPx() && abs(delta.x) > abs(delta.y)) dragging = true
+                    if (!dragging && change.isConsumed) break
+                    if (dragging) {
+                        preview.value = dockDragIndex(startingIndex, delta.x, itemWidth, destinations.size, direction == LayoutDirection.Rtl)
+                        change.consume()
+                    }
+                }
+            } finally {
+                preview.value = null
+            }
+        }
     }
-    Column(
-        modifier = Modifier
-            .weight(1f)
-            .fillMaxHeight()
-            .graphicsLayer {
-                val progress = morph.value
-                if (selected) {
-                    translationX = -(index - (count - 1) / 2f) * size.width * progress
-                } else {
-                    alpha = 1f - progress
+    Box(Modifier.fillMaxSize().semantics { contentDescription = label; isTraversalGroup = true }.then(drag)) {
+        Box(
+            Modifier.fillMaxSize()
+                .cssShadow(look.shadow, FullPill)
+                .glassBody(look, FullPill, backdrop, ArtVennDesign.blur.getValue("glassRegular")),
+        )
+        Box(Modifier.fillMaxSize().clipToBounds()) {
+            Box(
+                Modifier.fillMaxSize().padding(NavPadding)
+                    .graphicsLayer { alpha = 1f - morph.value },
+            ) {
+                if (destinations.isNotEmpty()) {
+                    val pill = RoundedCornerShape(ArtVennDesign.radii.getValue("full"))
+                    Box(
+                        Modifier.fillMaxHeight().fillMaxWidth(1f / destinations.size).align(Alignment.CenterStart)
+                            .graphicsLayer {
+                                val position = preview.value ?: bubble.value
+                                translationX = position * size.width * if (direction == LayoutDirection.Rtl) -1 else 1
+                            }
+                            .cssShadow(ArtVennDesign.shadows["shadow-subtle"], FullPill)
+                            .background(colors.getValue("background-muted"), pill)
+                            .border(1.dp, colors.getValue("border-default"), pill),
+                    )
+                }
+                Row(
+                    Modifier.fillMaxSize().then(if (minimized) Modifier.clearAndSetSemantics { } else Modifier.selectableGroup()),
+                ) {
+                    destinations.forEachIndexed { index, destination ->
+                        val selected = index == selectedIndex
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight()
+                                .then(if (minimized) Modifier else Modifier.selectable(
+                                    selected, role = Role.Tab, onClick = { if (!selected) onSelect(index) },
+                                )),
+                            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            val color = colors.getValue(if (selected) "seal-red" else "text-primary")
+                            Icon(destination.icon, null, Modifier.size(EntryIcon), tint = color)
+                            Text(
+                                destination.label,
+                                color = color,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = ArtVennDesign.type("body", editorial = true).copy(
+                                    fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, letterSpacing = 0.08.em,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
-            .then(semanticsModifier)
-            .padding(EntryPadding),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            imageVector = destination.icon,
-            contentDescription = null,
-            tint = color,
-            modifier = Modifier
-                .graphicsLayer {
-                    val progress = morph.value
-                    translationY = MinimizedIconDrop.toPx() * progress
-                    val scale = 1f + (EntryIconMinimized / EntryIcon - 1f) * progress
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .size(EntryIcon),
-        )
-        Spacer(Modifier.height(EntryGap))
-        Text(
-            text = destination.label,
-            color = color,
-            maxLines = 1,
-            softWrap = false,
-            style = ArtVennDesign.type("body", editorial = true).copy(
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = EntryLabelLine,
-                letterSpacing = 0.08.em,
-            ),
-            modifier = Modifier.graphicsLayer { alpha = 1f - morph.value },
-        )
+            val compact = destinations.getOrNull(selectedIndex)
+            if (compact != null) Box(
+                Modifier.fillMaxSize().graphicsLayer { alpha = morph.value }.then(
+                    if (minimized) Modifier.selectable(selected = true, role = Role.Tab, onClick = onExpand)
+                        .semantics { contentDescription = compact.label }
+                    else Modifier.clearAndSetSemantics { },
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(compact.icon, null, Modifier.size(22.dp), tint = colors.getValue("seal-red"))
+            }
+        }
     }
 }
 
-/** The bar's footprint above the bottom inset, for content padding (60 dp + 8 dp gap). */
+/** The expanded dock and its bottom gap, for content scroll clearance. */
 public val ArtVennBottomBarClearance: Dp = BarHeight + BarBottomGap

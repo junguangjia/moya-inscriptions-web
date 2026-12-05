@@ -85,7 +85,7 @@ import com.artvenn.reading.account.FactorAction
 // control's width. The scroller: padding 24 px top, 16 px sides, 32 px bottom; content at most
 // 560 px wide.
 private val HeaderMinHeight = 60.dp
-private val BackTarget = 48.dp
+private val BackTarget = 44.dp
 private val BackIcon = 24.dp
 private val Rule = 1.dp
 private val ContentMaxWidth = 560.dp

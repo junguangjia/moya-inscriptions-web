@@ -2,6 +2,7 @@ package com.artvenn.app.shell
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,16 +15,24 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
+import com.artvenn.app.data.LocalSessionIdentity
+import com.artvenn.app.publishing.LocalPublishingSources
 import com.artvenn.reading.HomeFeed
+import com.artvenn.reading.account.IdentityState
+import com.artvenn.reading.account.IdentityStatus
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -76,6 +85,27 @@ class ShellScreenTest {
     }
 
     @Test
+    fun createDoesNotOpenGuestSignInWhileTheHeldAccountIsBeingConfirmed() {
+        val identity = MutableStateFlow(IdentityState("user-" + "1".repeat(32), null, IdentityStatus.CHECKING, 1, 1))
+        var emitted: ShellAction? = null
+        rule.setContent {
+            CompositionLocalProvider(
+                LocalSessionIdentity provides identity,
+                LocalPublishingSources provides lazy { error("The shell must not open this source until publishing") },
+            ) {
+                ArtVennTheme(ArtVennAppearance.LIGHT) {
+                    ShellScreen(state = ShellState(), onAction = { emitted = it })
+                }
+            }
+        }
+        val create = rule.onNodeWithTag("publishing-entry")
+        create.assertIsNotEnabled()
+        rule.runOnUiThread { identity.value = identity.value.copy(status = IdentityStatus.CONFIRMED) }
+        create.assertIsEnabled().performClick()
+        assertEquals(ShellAction.OpenPublishing(), emitted)
+    }
+
+    @Test
     fun theBottomBarListsTheDestinationsInWebOrder() {
         setShell()
         rule.onNodeWithContentDescription("主要内容").assertIsDisplayed()
@@ -109,7 +139,8 @@ class ShellScreenTest {
         tab("碑刻").performClick()
         rule.waitForIdle()
         assertEquals(HomeFeed.INSCRIPTIONS, state.homeFeed)
-        rule.onAllNodesWithText("正在加载…").assertCountEquals(2)
+        // 发现 is two positions away, so only the selected page's placeholder is retained.
+        rule.onAllNodesWithText("正在加载…").assertCountEquals(1)
     }
 
     @Test

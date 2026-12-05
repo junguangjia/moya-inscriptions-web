@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -27,6 +29,16 @@ public object ArtVennIcons {
     public val Discussion: ImageVector by lazy { vector("discussion", GeneratedArtVennIcons.discussion) }
     public val User: ImageVector by lazy { vector("user", GeneratedArtVennIcons.user) }
     public val Search: ImageVector by lazy { vector("search", GeneratedArtVennIcons.search) }
+    /** packages/ui/src/assets/icons/message.svg, used in the Web primary headers. */
+    public val Message: ImageVector by lazy {
+        vector(
+            "message",
+            listOf(GeneratedIconPart(
+                "M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-6 3v-3a2 2 0 0 1-1-1.7V6.5a2 2 0 0 1 2-2ZM7 9h10M7 13h7",
+                false, 1.7f, StrokeCap.Round, StrokeJoin.Round,
+            )),
+        )
+    }
     public val Settings: ImageVector by lazy { vector("settings", GeneratedArtVennIcons.settings) }
     public val Timeline: ImageVector by lazy { vector("timeline", GeneratedArtVennIcons.timeline) }
     public val Inscriptions: ImageVector by lazy { vector("inscriptions", GeneratedArtVennIcons.inscriptions) }
