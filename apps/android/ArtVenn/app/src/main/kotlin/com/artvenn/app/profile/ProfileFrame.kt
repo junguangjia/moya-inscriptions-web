@@ -19,6 +19,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.artvenn.reading.ProfileCover
 import com.artvenn.reading.ProfileCoverLayout
 import com.artvenn.reading.ProfileCoverMeasure
@@ -98,6 +99,8 @@ internal data class ProfileFrameMetrics(
     val footGap: Dp,
     /** The scroll hint's distance from the cover's bottom. */
     val hintBottom: Dp,
+    /** The fixed navigation dock present on the primary user page. */
+    val coverBottomInset: Dp,
 )
 
 /** The photo's share of the viewport below the top bar (`padding-top: calc(header + 36svh)`). */
@@ -141,7 +144,7 @@ internal fun ProfileFrame(
         val panelTop = section - panelHeight
         val tabPlaceables = tabsMeasurables.map { it.measure(Constraints.fixedWidth(width)) }
         val tabsHeight = tabPlaceables.maxOfOrNull { it.height } ?: 0
-        val layout = ProfileCover.layout(
+        val measured = ProfileCover.layout(
             ProfileCoverMeasure(
                 photo = metrics.photo,
                 reading = metrics.reading,
@@ -155,6 +158,10 @@ internal fun ProfileFrame(
                 footGap = metrics.footGap.toPx(),
             ),
         )
+        val dockedCover = metrics.photo && metrics.coverBottomInset > 0.dp
+        // Short windows and longer introductions need an intermediate scroll position
+        // so the owner can read the full identity above the dock before it collapses.
+        val layout = if (dockedCover && section > height) measured.copy(snap = false) else measured
         scroll.update(layout)
         onMeasured?.invoke(width, section, panelTop)
         val pinnedTabs = section - layout.collapse.roundToInt()
@@ -170,7 +177,8 @@ internal fun ProfileFrame(
             covers.forEach { it.place(0, -shift) }
             pagers.forEach { it.place(0, section - offset + tabsHeight) }
             panels.forEach { it.place(0, panelTop - offset) }
-            hints.forEach { it.place((width - it.width) / 2, section - offset - hintBottom - it.height) }
+            val hintEdge = if (dockedCover) minOf(height, section - offset) else section - offset
+            hints.forEach { it.place((width - it.width) / 2, hintEdge - hintBottom - it.height) }
             tabPlaceables.forEach { it.place(0, section - offset) }
         }
     }

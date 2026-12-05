@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -36,6 +37,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.artvenn.app.catalog.CATALOG_GRID_TAG
+import com.artvenn.app.discussion.COLOPHON_TAG
+import com.artvenn.app.discussion.FakeDiscussionSources
+import com.artvenn.app.discussion.LocalDiscussionSources
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.shell.ShellReducer
 import com.artvenn.app.shell.ShellScreen
@@ -127,6 +131,31 @@ class DiscoverPanelTest {
         rule.onNodeWithContentDescription("查看详情").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         assertEquals(listOf<ShellLayer>(ShellLayer.Detail("stele-1")), shell.layers)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun returningAfterThePagerRecyclesTheColophonKeepsTheDiscussionVisit() {
+        val sources = FakeDiscussionSources()
+        val work = workItem("work-" + "3".repeat(32), "合成题跋作品", images = 4)
+        themed {
+            CompositionLocalProvider(LocalDiscussionSources provides lazyOf(sources)) {
+                DiscoverPost(work, onOpenContent = {}, onOpenProfile = {}, onOpenViewer = { _, _ -> })
+            }
+        }
+        fun openColophon() {
+            rule.onNodeWithContentDescription("评论").performClick()
+            rule.waitUntil(5_000) {
+                rule.onAllNodesWithContentDescription("登录后题跋").fetchSemanticsNodes().isNotEmpty() &&
+                    rule.onAllNodesWithContentDescription("3 则题跋").fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        openColophon()
+        rule.onNodeWithContentDescription("第 1 张图像：合成题跋作品").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(COLOPHON_TAG)).fetchSemanticsNodes().isEmpty() }
+
+        openColophon()
+        rule.runOnIdle { assertEquals(listOf(1L to null), sources.reads) }
     }
 
     @Test

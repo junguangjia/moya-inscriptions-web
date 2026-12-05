@@ -22,6 +22,10 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -42,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
 import com.artvenn.app.actions.DetailContentActions
 import com.artvenn.app.actions.rememberDetailDoubleTap
+import com.artvenn.app.discussion.CalligraphyColophonPresentation
 import com.artvenn.app.authors.PostAvatar
 import com.artvenn.app.authors.StudioPlaque
 import com.artvenn.app.data.LocalPostReads
@@ -111,11 +116,13 @@ internal fun CalligraphyWorkDetail(
     onOpenViewer: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     liveActive: Boolean = true,
+    colophon: (@Composable (Boolean) -> CalligraphyColophonPresentation)? = null,
+    openColophon: Boolean = false,
 ) {
     val list = rememberLazyListState()
     val strip = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val reducedMotion = ArtVennDesign.reducedMotion
+    var approached by rememberSaveable(detail.id) { mutableStateOf(openColophon) }
+    val folio = colophon?.invoke(approached)
     val ids = remember(detail.media) { detail.media.map { it.id } }
     val pager = stagePager(ids, viewerMediaId)
     val label = workLabel(detail)
@@ -123,6 +130,7 @@ internal fun CalligraphyWorkDetail(
     val hasMedia = detail.media.isNotEmpty()
     // The navigation's index in the list: after the media (when present) and the actions slot.
     val navigationItem = if (hasMedia) 2 else 1
+    val navigation = rememberCalligraphyReadingNavigation(list, strip, navigationItem, folio, openColophon) { approached = true }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             state = list,
@@ -153,22 +161,17 @@ internal fun CalligraphyWorkDetail(
                 }
             }
             item(key = "actions", contentType = "actions") {
-                WorkActions(detail, label, FeedLayout.SINGLE, onOpenProfile, Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(5)))
+                WorkActions(detail, label, FeedLayout.SINGLE, onOpenProfile,
+                    Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(5)), onComment = navigation.onComments)
             }
             stickyHeader(key = "navigation", contentType = "navigation") {
-                ReadingNavigation(
-                    onInformation = {
-                        scope.launch {
-                            if (reducedMotion) strip.scrollToItem(0) else strip.animateScrollToItem(0)
-                            if (reducedMotion) list.scrollToItem(navigationItem) else list.animateScrollToItem(navigationItem)
-                        }
-                    },
-                )
+                ReadingNavigation(navigation.onInformation, navigation.onComments, navigation.commentsSelected)
             }
             item(key = "strip", contentType = "strip") {
                 Box {
                     if (detail.heading == WorkHeading.Untitled) UntitledHeading()
-                    VerticalReadingStrip(blocks, strip)
+                    VerticalReadingStrip(blocks, strip, colophon = folio,
+                        onColophonAnchor = navigation.onAnchor, onColophonApproached = { approached = true })
                 }
             }
         }
@@ -336,6 +339,7 @@ private fun WorkActions(
     layout: FeedLayout,
     onOpenProfile: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onComment: (() -> Unit)? = null,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2))) {
         WorkAuthorRow(detail.authorId, detail.authorName, detail.authorStudioName, onOpenProfile = { onOpenProfile(detail.authorId) })
@@ -347,7 +351,7 @@ private fun WorkActions(
             )
         } else {
             val target = remember(detail.id) { ContentTarget(ContentTargetType.WORK, detail.id) }
-            DetailContentActions(target, label, layout)
+            DetailContentActions(target, label, layout, onComment = onComment)
         }
     }
 }

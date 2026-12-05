@@ -17,6 +17,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.discussion.CalligraphyColophonPresentation
+import com.artvenn.app.discussion.LocalDiscussionSources
 import com.artvenn.app.editorial.TimelineRelation
 import com.artvenn.app.publishing.WorkManagementMenu
 import com.artvenn.model.ContentTarget
@@ -70,27 +72,36 @@ internal fun WorkDetailLayer(
     val state by model.state.collectAsStateWithLifecycle()
     val layout by model.layout.collectAsStateWithLifecycle()
     val support = LocalSupportSources.current
-    DetailDiscussion(
-        DiscussionTarget(DiscussionTargetType.WORK, layer.workId), top, traced, onAction, jump = layer.jump,
-    ) { openDiscussion ->
-        WorkDetailScreen(
-            state, layout, viewerMediaId, close, openViewer, openProfile, model::retry, traced, top = top,
-            timeline = {
-                TimelineRelation(ContentTarget(ContentTargetType.WORK, layer.workId), top) {
-                    onAction(ShellAction.OpenTimelineEntry(it))
-                }
-                val detail = (state as? WorkDetailUiState.Loaded)?.detail
-                if (detail != null) WorkManagementMenu(
-                    layer.workId, detail.authorId, active = top,
-                    onEditDraft = { onAction(ShellAction.OpenPublishing(editDraftId = it)) },
-                    onDelete = close,
-                )
-            },
-            onOpenDiscussion = openDiscussion,
-            onReport = support?.let {
-                { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.WORK, layer.workId))) }
-            },
-        )
+    val target = DiscussionTarget(DiscussionTargetType.WORK, layer.workId)
+    val render: @Composable ((() -> Unit)?, (@Composable (Boolean) -> CalligraphyColophonPresentation)?) -> Unit =
+        { openDiscussion, colophon ->
+            WorkDetailScreen(
+                state, layout, viewerMediaId, close, openViewer, openProfile, model::retry, traced, top = top,
+                timeline = {
+                    TimelineRelation(ContentTarget(ContentTargetType.WORK, layer.workId), top) {
+                        onAction(ShellAction.OpenTimelineEntry(it))
+                    }
+                    val detail = (state as? WorkDetailUiState.Loaded)?.detail
+                    if (detail != null) WorkManagementMenu(
+                        layer.workId, detail.authorId, active = top,
+                        onEditDraft = { onAction(ShellAction.OpenPublishing(editDraftId = it)) },
+                        onDelete = close,
+                    )
+                },
+                onOpenDiscussion = openDiscussion,
+                onReport = support?.let {
+                    { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.WORK, layer.workId))) }
+                },
+                colophon = colophon,
+                openColophon = layer.openComments || layer.jump != null,
+            )
+        }
+    if (layout == FeedLayout.SINGLE && LocalDiscussionSources.current != null) {
+        render(null, { approached -> DetailColophon(target, top, approached, onAction, layer.jump) })
+    } else {
+        DetailDiscussion(target, top, traced, onAction, jump = layer.jump, initiallyOpen = layer.openComments) {
+            render(it, null)
+        }
     }
 }
 
@@ -158,6 +169,8 @@ internal fun WorkDetailScreen(
     onOpenDiscussion: (() -> Unit)? = null,
     onReport: (() -> Unit)? = null,
     timeline: (@Composable () -> Unit)? = null,
+    colophon: (@Composable (Boolean) -> CalligraphyColophonPresentation)? = null,
+    openColophon: Boolean = false,
 ) {
     Column(modifier.fillMaxSize()) {
         DetailHeader(
@@ -178,7 +191,10 @@ internal fun WorkDetailScreen(
                     onRetry.takeIf { state.retryable },
                 )
                 is WorkDetailUiState.Loaded -> when (layout) {
-                    FeedLayout.SINGLE -> CalligraphyWorkDetail(state.detail, viewerMediaId, onOpenViewer, onOpenProfile, liveActive = top)
+                    FeedLayout.SINGLE -> CalligraphyWorkDetail(
+                        state.detail, viewerMediaId, onOpenViewer, onOpenProfile,
+                        liveActive = top, colophon = colophon, openColophon = openColophon,
+                    )
                     FeedLayout.DOUBLE -> HeroWorkDetail(state.detail, viewerMediaId, onOpenViewer, onOpenProfile, liveActive = top)
                 }
             }

@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +52,8 @@ import com.artvenn.app.actions.rememberPostDoubleTap
 import com.artvenn.app.authors.PostAuthorHeader
 import com.artvenn.app.data.LocalPostReads
 import com.artvenn.app.data.PostBodyRead
+import com.artvenn.app.discussion.rememberFeedColophon
+import com.artvenn.app.discussion.LocalDiscussionSources
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.MediaFallback
@@ -64,7 +67,11 @@ import com.artvenn.designsystem.MotionDuration
 import com.artvenn.designsystem.MotionEasing
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentTargetType
+import com.artvenn.model.DiscussionTarget
+import com.artvenn.model.DiscussionTargetType
+import com.artvenn.model.isPublicUserId
 import com.artvenn.reading.CardText
+import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.reading.CoverFit
 import com.artvenn.reading.FeedPostMedia
 import com.artvenn.reading.FeedPostParts
@@ -77,14 +84,14 @@ import com.artvenn.reading.PostTrailing
 import com.artvenn.reading.PublicationDate
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 // The 书法模式 post (M12, N01, N08): apps/web/features/authors/feed-post.tsx, feed-post-author.tsx,
 // feed-post-stage.tsx, feed-post-dots.tsx and feed-post-body.tsx with the styles of
 // apps/web/features/home/home-screen.module.css (1 px = 1 dp). A work post has the author header
 // and its title and body open the work's Detail; the body shows the work's full text once read.
-// The action row has 喜欢, 分享 and 收藏 (N09, N10; A2b B21) before the trailing action, and a
-// signed-in reader's header has 关注 / 已关注 (B24). A double tap on the stage likes (B23). Still
-// absent: 评论, colophons and the seal (A3).
+// The action row has 喜欢, 评论, 分享 and 收藏 before the trailing action. 评论 advances the image
+// stage to the 题跋 region, or opens Detail at its discussion for a post without a gallery.
 
 // .actions min 44 x 44 px buttons (48 dp touch targets here), glyph 24 px, stroke 1.75.
 private val ActionTarget = 48.dp
@@ -108,17 +115,56 @@ internal fun DiscoverPost(
     onOpenViewer: (index: Int, mediaId: String) -> Unit,
     modifier: Modifier = Modifier,
     viewerMediaId: String? = null,
+    active: Boolean = true,
+    onOpenComments: () -> Unit = {},
+    onSignInForColophon: () -> Unit = {},
+    onReportColophon: ((String) -> Unit)? = null,
 ) {
     val label = CardText.label(card) ?: stringResource(R.string.card_untitled_work)
     var expanded by rememberSaveable { mutableStateOf(false) }
     var overflow by remember { mutableStateOf(false) }
     val heading = remember(card) { FeedPostParts.heading(card) }
     val work = card.target.type == ContentTargetType.WORK
+    val discussion = if (LocalDiscussionSources.current == null) null else remember(card.target) {
+        when (card.target.type) {
+            ContentTargetType.CATALOG -> if (isPublicUserId(card.target.id)) DiscussionTarget(DiscussionTargetType.CATALOG, card.target.id) else null
+            ContentTargetType.WORK -> if (CommunityIdentifiers.isWorkId(card.target.id)) DiscussionTarget(DiscussionTargetType.WORK, card.target.id) else null
+            ContentTargetType.UNKNOWN -> null
+        }
+    }
+    val images = remember(card) { FeedPostMedia.images(card) }
+    val hasColophon = discussion != null && images.isNotEmpty()
+    val pageCount = images.size + if (hasColophon) 1 else 0
+    val pager = if (pageCount > 1) remember(card.target, pageCount) { PagerState(0, 0f) { pageCount } } else null
+    val scope = rememberCoroutineScope()
+    val reducedMotion = ArtVennDesign.reducedMotion
+    val commentAction: (() -> Unit)? = when {
+        hasColophon && pager != null -> ({
+            scope.launch {
+                if (reducedMotion) pager.scrollToPage(images.size) else pager.animateScrollToPage(images.size)
+            }
+            Unit
+        })
+        discussion != null -> onOpenComments
+        else -> null
+    }
+    val colophon = if (hasColophon && discussion != null && pager != null) {
+        rememberFeedColophon(
+            target = discussion,
+            active = active && pager.currentPage == images.size,
+            onSignIn = onSignInForColophon,
+            onReport = onReportColophon,
+            onOpenProfile = onOpenProfile,
+        )
+    } else null
     ArtVennPostFrame(modifier) {
         val authorId = card.authorId
         if (work && authorId != null) PostAuthorHeader(authorId, onOpenProfile = { onOpenProfile(authorId) })
         when (FeedPostParts.stage(card)) {
-            PostStage.IMAGES -> PostImages(card, label, viewerMediaId, onOpenViewer)
+            PostStage.IMAGES -> PostImages(
+                card, label, images, pager, viewerMediaId, onOpenViewer,
+                colophon = colophon,
+            )
             PostStage.MISSING -> Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
                 MediaFallback(ImageSlotState.MISSING, label, Modifier.fillMaxSize())
                 if (FeedPostParts.showsProvince(card)) ArtVennProvinceBadge(card.province)
@@ -157,7 +203,7 @@ internal fun DiscoverPost(
             }
             PostTrailing.NONE -> null
         }
-        PostActionRow(card.target, label, trailing)
+        PostActionRow(card.target, label, trailing, onComment = commentAction)
         PostDay(card.firstPublishedAt)
     }
 }
@@ -373,9 +419,15 @@ private fun PostDay(value: String?) {
  * feed Viewer is open on this post, the stage follows its image ([viewerMediaId]).
  */
 @Composable
-private fun PostImages(card: ContentCard, label: String, viewerMediaId: String?, onOpenViewer: (Int, String) -> Unit) {
-    val images = remember(card) { FeedPostMedia.images(card) }
-    val pager = if (images.size > 1) remember(card.target, images.size) { PagerState(0, 0f) { images.size } } else null
+private fun PostImages(
+    card: ContentCard,
+    label: String,
+    images: List<PostImage>,
+    pager: PagerState?,
+    viewerMediaId: String?,
+    onOpenViewer: (Int, String) -> Unit,
+    colophon: (@Composable () -> Unit)?,
+) {
     if (pager != null) {
         LaunchedEffect(viewerMediaId, images) {
             val index = images.indexOfFirst { it.id == viewerMediaId }
@@ -391,6 +443,7 @@ private fun PostImages(card: ContentCard, label: String, viewerMediaId: String?,
         live = card.live == true,
         doubleTap = rememberPostDoubleTap(card.target),
         viewerOpen = viewerMediaId != null,
+        colophon = colophon,
         overlay = { if (FeedPostParts.showsProvince(card)) ArtVennProvinceBadge(card.province) },
     )
 }

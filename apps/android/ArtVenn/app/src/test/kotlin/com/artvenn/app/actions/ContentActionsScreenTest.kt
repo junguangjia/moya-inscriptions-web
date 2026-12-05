@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
@@ -25,7 +26,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -159,9 +159,6 @@ class ContentActionsScreenTest {
         rule.waitForIdle()
     }
 
-    private fun labels(group: SemanticsNodeInteraction): List<String?> =
-        group.onChildren().fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull() }
-
     private fun pressed(value: Boolean) = SemanticsMatcher.expectValue(
         SemanticsProperties.ToggleableState,
         if (value) ToggleableState.On else ToggleableState.Off,
@@ -179,7 +176,7 @@ class ContentActionsScreenTest {
         val group = rule.onNodeWithTag(CONTENT_ACTIONS_TAG)
         group.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("内容操作")))
         // feed-post-actions order without 喜欢 and 评论: 分享, 收藏, then the trailing 查看详情.
-        assertEquals(listOf("分享", "收藏", "查看详情"), labels(group))
+        assertEquals(listOf("分享", "收藏", "查看详情"), group.actionLabels())
         assertNoLikeOrComment()
         rule.onNodeWithContentDescription("分享").assertHeightIsAtLeast(48.dp)
         rule.onNodeWithContentDescription("收藏").assertHeightIsAtLeast(48.dp).assert(pressed(false)).assertIsEnabled()
@@ -190,7 +187,7 @@ class ContentActionsScreenTest {
     @Test
     fun withoutAWebOriginThePostHasNoShareAction() {
         shellWith(work, origin = "")
-        assertEquals(listOf("收藏", "查看详情"), labels(rule.onNodeWithTag(CONTENT_ACTIONS_TAG)))
+        assertEquals(listOf("收藏", "查看详情"), rule.onNodeWithTag(CONTENT_ACTIONS_TAG).actionLabels())
         rule.onAllNodesWithContentDescription("分享").assertCountEquals(0)
     }
 
@@ -283,7 +280,7 @@ class ContentActionsScreenTest {
     fun calligraphyCatalogDetailShowsShareThenFavoriteWithTheGroupedServerTotal() {
         states.counts[catalogTarget] = 9410
         catalogDetail(FeedLayout.SINGLE)
-        assertEquals(listOf("分享", "收藏"), labels(rule.onNodeWithTag(CONTENT_ACTIONS_TAG)))
+        assertEquals(listOf("分享", "收藏"), rule.onNodeWithTag(CONTENT_ACTIONS_TAG).actionLabels())
         rule.onNodeWithContentDescription("收藏").assert(hasText("9,410"))
         assertNoLikeOrComment()
         assertEquals(listOf(catalogTarget), states.requests)
@@ -293,7 +290,7 @@ class ContentActionsScreenTest {
     fun heroCatalogDetailShowsFavoriteThenShareWithTheExactTotalWhichDeviceFavoritesDoNotInflate() {
         states.counts[catalogTarget] = 1234
         catalogDetail(FeedLayout.DOUBLE)
-        assertEquals(listOf("收藏", "分享"), labels(rule.onNodeWithTag(CONTENT_ACTIONS_TAG)))
+        assertEquals(listOf("收藏", "分享"), rule.onNodeWithTag(CONTENT_ACTIONS_TAG).actionLabels())
         val favorite = rule.onNodeWithContentDescription("收藏")
         favorite.assert(hasText("1234")).assertHeightIsAtLeast(48.dp)
         click(favorite)
@@ -344,7 +341,7 @@ class ContentActionsScreenTest {
         val target = ContentTarget(ContentTargetType.WORK, WORK_ID)
         states.counts[target] = 2
         workDetail(available = true, layout = FeedLayout.SINGLE)
-        assertEquals(listOf("分享", "收藏"), labels(rule.onNodeWithTag(CONTENT_ACTIONS_TAG)))
+        assertEquals(listOf("分享", "收藏"), rule.onNodeWithTag(CONTENT_ACTIONS_TAG).actionLabels())
         rule.onNodeWithContentDescription("收藏").assert(hasText("2"))
         click(rule.onNodeWithContentDescription("分享"))
         @Suppress("DEPRECATION")
@@ -357,7 +354,7 @@ class ContentActionsScreenTest {
     @Test
     fun anUntitledWorkSharesUnderTheUntitledLabel() {
         workDetail(available = true, layout = FeedLayout.DOUBLE, title = "")
-        assertEquals(listOf("收藏", "分享"), labels(rule.onNodeWithTag(CONTENT_ACTIONS_TAG)))
+        assertEquals(listOf("收藏", "分享"), rule.onNodeWithTag(CONTENT_ACTIONS_TAG).actionLabels())
         click(rule.onNodeWithContentDescription("分享"))
         @Suppress("DEPRECATION")
         val send = shadowOf(rule.activity).nextStartedActivity.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
@@ -472,4 +469,11 @@ class ContentActionsScreenTest {
     private companion object {
         const val WAIT_MS = 30_000L // generous under machine load; only bounds a hang
     }
+}
+
+internal fun SemanticsNodeInteraction.actionLabels(): List<String> {
+    fun labelsIn(node: SemanticsNode): List<String> =
+        node.config.getOrNull(SemanticsProperties.ContentDescription) ?: node.children.flatMap(::labelsIn)
+
+    return fetchSemanticsNode().children.flatMap(::labelsIn)
 }

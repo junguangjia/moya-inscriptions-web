@@ -10,6 +10,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -60,6 +63,7 @@ internal fun MediaDotRow(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     webMinHeight: Dp = 0.dp,
+    hasColophon: Boolean = false,
 ) {
     val colors = ArtVennDesign.colors
     val idle = colors.getValue("border-strong")
@@ -68,8 +72,11 @@ internal fun MediaDotRow(
     // Only the indicated dot changes the window; the dots' size and color follow in the draw phase.
     val indicated by remember(count) { derivedStateOf { PostDots.indicated(currentProgress(), count) } }
     val window = MediaDotWindow.window(count, indicated)
+    val slotCount = window.size + if (hasColophon) 1 else 0
     val select by rememberUpdatedState(onSelect)
-    val groupLabel = stringResource(R.string.post_dots_label)
+    val groupLabel = stringResource(if (hasColophon) R.string.post_dots_with_colophon else R.string.post_dots_label)
+    val colophonLabel = stringResource(R.string.post_colophon_marker)
+    val seal = colors.getValue("seal-red")
     Layout(
         content = {
             for (dot in window) {
@@ -88,29 +95,46 @@ internal fun MediaDotRow(
                         },
                 )
             }
+            if (hasColophon) Box(
+                Modifier
+                    .semantics {
+                        contentDescription = colophonLabel
+                        role = Role.Button
+                        selected = settled == count
+                        onClick { select(count); true }
+                    }
+                    .drawBehind {
+                        val near = PostDots.nearness(progress(), count).toFloat()
+                        val edge = (8f + 2f * near).dp.toPx()
+                        drawRoundRect(
+                            lerp(idle, seal, near), Offset(center.x - edge / 2f, center.y - edge / 2f),
+                            Size(edge, edge), CornerRadius(2.dp.toPx()),
+                        )
+                    },
+            )
         },
         modifier = modifier
             .fillMaxWidth()
             .semantics {
                 contentDescription = groupLabel
                 isTraversalGroup = true
-                collectionInfo = CollectionInfo(rowCount = 1, columnCount = count)
+                collectionInfo = CollectionInfo(rowCount = 1, columnCount = count + if (hasColophon) 1 else 0)
             }
-            .pointerInput(window, rightToLeft) {
+            .pointerInput(window, hasColophon, rightToLeft) {
                 detectTapGestures { offset ->
                     val pitch = DotPitch.toPx()
-                    val start = (size.width - pitch * window.size) / 2f
-                    val nearest = window.indices.minByOrNull { slot ->
-                        abs(start + pitch * visualSlot(slot, window.size, rightToLeft) + pitch / 2f - offset.x)
+                    val start = (size.width - pitch * slotCount) / 2f
+                    val nearest = (0 until slotCount).minByOrNull { slot ->
+                        abs(start + pitch * visualSlot(slot, slotCount, rightToLeft) + pitch / 2f - offset.x)
                     } ?: return@detectTapGestures
-                    val centre = start + pitch * visualSlot(nearest, window.size, rightToLeft) + pitch / 2f
-                    if (abs(centre - offset.x) <= MediaDotTarget.toPx() / 2f) select(window[nearest].index)
+                    val centre = start + pitch * visualSlot(nearest, slotCount, rightToLeft) + pitch / 2f
+                    if (abs(centre - offset.x) <= MediaDotTarget.toPx() / 2f) select(window.getOrNull(nearest)?.index ?: count)
                 }
             },
     ) { measurables, constraints ->
         val target = MediaDotTarget.roundToPx()
         val pitch = DotPitch.toPx()
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else (pitch * window.size).roundToInt() + target
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else (pitch * slotCount).roundToInt() + target
         val height = max(max(webMinHeight.roundToPx(), target), constraints.minHeight)
         val placeables = measurables.map { it.measure(Constraints.fixed(target, target)) }
         val start = (width - pitch * placeables.size) / 2f

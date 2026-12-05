@@ -281,7 +281,7 @@ class DiscussionPaneModelTest {
     }
 }
 
-private class FakeDiscussionSources : DiscussionSources {
+internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = null) : DiscussionSources {
     override val identity = MutableStateFlow(IdentityChecks.initial(null, null))
     val reads = mutableListOf<Pair<Long, List<String>?>>()
     val writes = mutableListOf<DiscussionCreateRequest>()
@@ -303,6 +303,7 @@ private class FakeDiscussionSources : DiscussionSources {
         pinnedRootIds: List<String>?,
     ): DiscussionPage {
         reads += page to pinnedRootIds
+        if (page == 1L && firstPage != null) return firstPage
         if (failPage && page == 2L) error("Synthetic transport unavailable")
         val rows = if (page == 1L) listOf(comment("latest")) else listOf(comment("hot"), comment("older"))
         return DiscussionPage(3, listOf(comment("hot")), rows, 3, page, 10, 2)

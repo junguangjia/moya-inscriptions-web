@@ -373,14 +373,21 @@ internal fun CoverSnapping(scroll: ProfileScroll, pager: PagerState, grid: () ->
 
 /** The cover's geometry under a bar of [bar] (the profile's top bar, or the 用户 header). */
 @Composable
-internal fun profileFrameMetrics(photo: Boolean, reading: Boolean, bar: Dp): ProfileFrameMetrics = ProfileFrameMetrics(
+internal fun profileFrameMetrics(
+    photo: Boolean,
+    reading: Boolean,
+    bar: Dp,
+    coverBottomInset: Dp = 0.dp,
+): ProfileFrameMetrics = ProfileFrameMetrics(
     photo = photo,
     reading = reading,
     bar = bar,
     headTop = if (photo) PanelTopPhoto else ArtVennDesign.spacing.getValue(4),
-    pinShift = if (photo) ArtVennDesign.spacing.getValue(9) - ProfileCover.PIN_GAP.dp else ArtVennDesign.spacing.getValue(5) - ProfileCover.PIN_GAP.dp,
+    pinShift = profileIdentityBottomPadding(photo, coverBottomInset) - ProfileCover.PIN_GAP.dp,
     footGap = ArtVennDesign.spacing.getValue(9),
-    hintBottom = ArtVennDesign.spacing.getValue(3) - (HintHeight - 28.dp) / 2,
+    hintBottom = ArtVennDesign.spacing.getValue(if (coverBottomInset > 0.dp) 5 else 3) -
+        (HintHeight - 28.dp) / 2 + coverBottomInset,
+    coverBottomInset = coverBottomInset,
 )
 
 /**

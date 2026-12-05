@@ -39,7 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -461,7 +464,7 @@ private fun DiscussionStatus(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DiscussionComposer(
+internal fun DiscussionComposer(
     state: DiscussionPaneState,
     onEdit: (DiscussionReader, Long, String, List<MentionReference>) -> Unit,
     onSend: (DiscussionReader, Long, String, List<MentionReference>, List<String>) -> Unit,
@@ -469,6 +472,9 @@ private fun DiscussionComposer(
     onSignIn: () -> Unit,
     canSubmit: Boolean,
     lookup: suspend (DiscussionReader, Long, String) -> List<PublicUserProfile>,
+    inputLabel: Int = R.string.discussion_title,
+    autoFocus: Boolean = false,
+    onPublishConfirmed: ((Long) -> Unit)? = null,
 ) {
     val spacing = ArtVennDesign.spacing
     val colors = ArtVennDesign.colors
@@ -489,8 +495,11 @@ private fun DiscussionComposer(
     val photoState = attachments?.state?.collectAsStateWithLifecycle()?.value
     val editable = !state.sending && !state.attachmentSendPending
     var showAttachments by remember(reader) { mutableStateOf(false) }
-    LaunchedEffect(attachments, state.attachmentReceipt) {
+    LaunchedEffect(attachments, state.attachmentReceipt, revision) {
         if (state.attachmentReceipt > 0) attachments?.confirmedCommentReceipt(state.attachmentReceipt)
+        if (state.publishNotice == DiscussionPublishNotice.SENT || state.publishNotice == DiscussionPublishNotice.PENDING_REVIEW) {
+            onPublishConfirmed?.invoke(revision)
+        }
     }
     if (attachments != null && photoState != null && showAttachments) {
         Dialog(onDismissRequest = { showAttachments = false }) {
@@ -530,6 +539,11 @@ private fun DiscussionComposer(
                 DiscussionStatus(stringResource(R.string.command_unconfirmed))
             else -> {
                 val field = remember(reader, revision) { TextFieldState(state.draft) }
+                val focusRequester = remember { FocusRequester() }
+                val keyboard = LocalSoftwareKeyboardController.current
+                LaunchedEffect(autoFocus, reader) {
+                    if (autoFocus && editable && focusRequester.requestFocus()) keyboard?.show()
+                }
                 val tracking = remember(field) { DiscussionMentionEditor(state.draft, state.draftMentions) }
                 LaunchedEffect(field, tracking) {
                     combine(snapshotFlow { field.text.toString() }, tracking.draft) { text, tracked ->
@@ -546,7 +560,7 @@ private fun DiscussionComposer(
                     horizontalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    val label = stringResource(R.string.discussion_title)
+                    val label = stringResource(inputLabel)
                     BasicTextField(
                         state = field,
                         inputTransformation = tracking,
@@ -554,7 +568,9 @@ private fun DiscussionComposer(
                         lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
                         textStyle = ArtVennDesign.type("input").copy(color = colors.getValue("text-primary")),
                         cursorBrush = SolidColor(colors.getValue("seal-red")),
-                        modifier = Modifier.weight(1f).testTag("discussion-draft").semantics { contentDescription = label },
+                        modifier = Modifier.weight(1f)
+                            .then(if (autoFocus) Modifier.focusRequester(focusRequester) else Modifier)
+                            .testTag("discussion-draft").semantics { contentDescription = label },
                         decorator = { inner ->
                             CommunityComposerField {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

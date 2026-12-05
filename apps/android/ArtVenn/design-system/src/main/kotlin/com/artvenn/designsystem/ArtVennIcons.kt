@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.dp
  * scripts/android-assets.mjs). They are masks: draw them with a tint.
  */
 public object ArtVennIcons {
+    private const val COMMENT_OUTLINE =
+        "M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-6 3v-3a2 2 0 0 1-1-1.7V6.5a2 2 0 0 1 2-2ZM7 9h10M7 13h7"
+
     public val Home: ImageVector by lazy { vector("home", GeneratedArtVennIcons.home) }
     public val Discussion: ImageVector by lazy { vector("discussion", GeneratedArtVennIcons.discussion) }
     public val User: ImageVector by lazy { vector("user", GeneratedArtVennIcons.user) }
@@ -34,7 +37,7 @@ public object ArtVennIcons {
         vector(
             "message",
             listOf(GeneratedIconPart(
-                "M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-6 3v-3a2 2 0 0 1-1-1.7V6.5a2 2 0 0 1 2-2ZM7 9h10M7 13h7",
+                COMMENT_OUTLINE,
                 false, 1.7f, StrokeCap.Round, StrokeJoin.Round,
             )),
         )
@@ -68,22 +71,36 @@ public object ArtVennIcons {
     public val PostDetail: ImageVector by lazy { vector("post-detail", GeneratedArtVennIcons.postDetail) }
 
     /** 喜欢 on the post row and the Detail actions, outlined (QuickActionIcon QUICK_ACTION_LIKE_PATH). */
-    public val PostLike: ImageVector by lazy { vector("post-like", GeneratedArtVennIcons.postLike) }
+    public val PostLike: ImageVector by lazy { postVector("post-like", GeneratedArtVennIcons.postLike.single()) }
 
     /** 喜欢 while active: the same heart filled as well as stroked (`svg[data-filled="true"]`). */
     public val PostLikeFilled: ImageVector by lazy {
-        vector("post-like-filled", GeneratedArtVennIcons.postLike, filled = true)
+        postVector("post-like-filled", GeneratedArtVennIcons.postLike.single(), filled = true)
+    }
+
+    /** 评论 in the post action row, with the same stroke as the other controls. */
+    public val PostComment: ImageVector by lazy {
+        postVector("post-comment", GeneratedIconPart(COMMENT_OUTLINE, false, 1.75f, StrokeCap.Round, StrokeJoin.Round))
     }
 
     /** 分享 on the post row and the Detail actions (quick-action-card-action.tsx QuickActionIcon). */
-    public val PostShare: ImageVector by lazy { vector("post-share", GeneratedArtVennIcons.postShare) }
+    public val PostShare: ImageVector by lazy {
+        postVector(
+            "post-share",
+            // The Web arrow, with both head edges and the tail in one closed contour.
+            GeneratedIconPart(
+                "M20.5 6.4 L14.8 2 L14.8 5.3 C8.3 5.8 4.5 9 3.5 15.5 C5.7 12.3 9.3 10.7 14.8 10.7 L14.8 14 L20.5 9.6 L20.5 6.4 Z",
+                false, 1.75f, StrokeCap.Round, StrokeJoin.Round,
+            ),
+        )
+    }
 
     /** 收藏 on the post row and the Detail actions, outlined (QuickActionIcon). */
-    public val PostFavorite: ImageVector by lazy { vector("post-favorite", GeneratedArtVennIcons.postFavorite) }
+    public val PostFavorite: ImageVector by lazy { postVector("post-favorite", GeneratedArtVennIcons.postFavorite.single()) }
 
     /** 收藏 while active: the same star filled as well as stroked (`svg[data-filled="true"]`). */
     public val PostFavoriteFilled: ImageVector by lazy {
-        vector("post-favorite-filled", GeneratedArtVennIcons.postFavorite, filled = true)
+        postVector("post-favorite-filled", GeneratedArtVennIcons.postFavorite.single(), filled = true)
     }
 
     /** The profile's 更多操作 (⋯) opener (author-profile.tsx ProfileMoreMenu). */
@@ -134,6 +151,28 @@ public object ArtVennSettingsIcons {
 
 // The mask paint; Icon(tint = ...) replaces it with the token color.
 private val MaskPaint = SolidColor(Color.Black)
+
+/** The Web outlines have different internal bounds. Give them a common visual center and stroke. */
+private fun postVector(name: String, part: GeneratedIconPart, filled: Boolean = false): ImageVector {
+    val nodes = addPathNodes(part.pathData)
+    val bounds = nodes.toPath().getBounds()
+    if (bounds.width <= 0f || bounds.height <= 0f) return vector(name, listOf(part), filled)
+    val scale = minOf(16f / bounds.height, 22f / bounds.width)
+    val center = bounds.center
+    return ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+        addGroup(
+            scaleX = scale, scaleY = scale,
+            pivotX = center.x, pivotY = center.y,
+            translationX = 12f - center.x, translationY = 12f - center.y,
+        )
+        addPath(
+            pathData = nodes, fill = if (filled) MaskPaint else null, stroke = MaskPaint,
+            strokeLineWidth = part.strokeWidth / scale,
+            strokeLineCap = part.cap, strokeLineJoin = part.join,
+        )
+        clearGroup()
+    }.build()
+}
 
 private fun vector(name: String, parts: List<GeneratedIconPart>, filled: Boolean = false): ImageVector =
     ImageVector.Builder(

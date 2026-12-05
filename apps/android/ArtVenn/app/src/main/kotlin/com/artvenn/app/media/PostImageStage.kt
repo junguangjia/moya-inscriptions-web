@@ -103,7 +103,7 @@ internal const val POST_GALLERY_TAG = "post-gallery"
  * `查看图像：label`, `图像无法加载：label` and the dots. A tap on an image opens the Viewer on it
  * through [onOpenViewer] (index, media id), unless it failed: at once without [doubleTap], else
  * through the tap gate. [viewerOpen] is a Viewer open over this stage. [live] badges the first
- * image; [overlay] draws over the stage (the province badge).
+ * image; [overlay] draws over the media. [colophon] adds the final page on the left of the images.
  */
 @Composable
 internal fun PostImageStage(
@@ -118,6 +118,7 @@ internal fun PostImageStage(
     viewerOpen: Boolean = false,
     livePhotos: (Int) -> PublishedLivePhoto? = { null },
     liveActive: Boolean = false,
+    colophon: (@Composable () -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     var burst by remember { mutableIntStateOf(0) }
@@ -140,7 +141,7 @@ internal fun PostImageStage(
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 HorizontalPager(
                     state = pager,
-                    key = { images[it].id },
+                    key = { images.getOrNull(it)?.id ?: "post-colophon" },
                     modifier = Modifier
                         .fillMaxSize()
                         .stripTouch(strip)
@@ -152,15 +153,17 @@ internal fun PostImageStage(
                         },
                 ) { page ->
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        StageSlide(
-                            images[page], page, images.size, framingOf(images[page], ratio), demand, labelOf(page), live, tap,
+                        val image = images.getOrNull(page)
+                        if (image == null) colophon?.invoke()
+                        else StageSlide(
+                            image, page, images.size, framingOf(image, ratio), demand, labelOf(page), live, tap,
                             livePhotos(page), liveActive && page == pager.currentPage && page == pager.settledPage,
                         )
                     }
                 }
             }
         }
-        overlay()
+        if (pager == null || pager.currentPage < images.size) overlay()
         // Each double tap restarts the heart; it removes itself when its animation ends.
         if (burst > 0) key(burst) { HeartBurst(onEnd = { burst = 0 }) }
     }
@@ -179,6 +182,7 @@ internal fun PostImageStage(
                 }
             },
             webMinHeight = DotsWebHeight,
+            hasColophon = colophon != null,
         )
     }
 }

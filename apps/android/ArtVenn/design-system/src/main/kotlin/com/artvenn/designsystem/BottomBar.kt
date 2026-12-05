@@ -148,7 +148,7 @@ public fun ArtVennBottomBar(
         modifier.fillMaxWidth().padding(
             start = max(BarSideGap, sides.calculateLeftPadding(direction)),
             end = max(BarSideGap, sides.calculateRightPadding(direction)),
-            bottom = max(BarBottomGap, bottom),
+            bottom = dockBottomOffset(bottom),
         ),
         contentAlignment = Alignment.BottomCenter,
     ) {
@@ -295,3 +295,8 @@ private fun DockRail(
 
 /** The expanded dock and its bottom gap, for content scroll clearance. */
 public val ArtVennBottomBarClearance: Dp = BarHeight + BarBottomGap
+
+private fun dockBottomOffset(navigationBottomInset: Dp): Dp = max(BarBottomGap, navigationBottomInset)
+
+/** Distance from the window bottom to the dock at its largest size. */
+public fun artVennBottomBarClearance(navigationBottomInset: Dp): Dp = BarHeight + dockBottomOffset(navigationBottomInset)

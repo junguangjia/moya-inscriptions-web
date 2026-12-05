@@ -65,6 +65,8 @@ import com.artvenn.app.catalog.FooterButton
 import com.artvenn.app.data.DetailSources
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.historyRefused
+import com.artvenn.app.discussion.CalligraphyColophonPresentation
+import com.artvenn.app.discussion.calligraphyColophonPresentation
 import com.artvenn.app.discussion.DiscussionPane
 import com.artvenn.app.discussion.DiscussionPaneModel
 import com.artvenn.app.discussion.LocalDiscussionSources
@@ -91,6 +93,7 @@ import com.artvenn.model.DiscussionTarget
 import com.artvenn.model.DiscussionTargetType
 import com.artvenn.reading.DetailFailure
 import com.artvenn.reading.FeedLayout
+import kotlinx.coroutines.CancellationException
 
 // The Detail frame (M22): apps/web/features/detail/catalog-detail-screen.tsx with the phone styles
 // of catalog-detail.module.css (1 px = 1 dp). The header: min-height 56 px, padding 5 px 12 px,
@@ -149,21 +152,30 @@ internal fun DetailLayer(
     val state by model.state.collectAsStateWithLifecycle()
     val layout by model.layout.collectAsStateWithLifecycle()
     val support = LocalSupportSources.current
-    DetailDiscussion(
-        DiscussionTarget(DiscussionTargetType.CATALOG, layer.catalogId), top, traced, onAction, jump = layer.jump,
-    ) { openDiscussion ->
-        DetailScreen(
-            state, layout, viewerMediaId, close, openViewer, model::retry, traced,
-            timeline = {
-                TimelineRelation(ContentTarget(ContentTargetType.CATALOG, layer.catalogId), top) {
-                    onAction(ShellAction.OpenTimelineEntry(it))
-                }
-            },
-            onOpenDiscussion = openDiscussion,
-            onReport = support?.let {
-                { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.CATALOG, layer.catalogId))) }
-            },
-        )
+    val target = DiscussionTarget(DiscussionTargetType.CATALOG, layer.catalogId)
+    val render: @Composable ((() -> Unit)?, (@Composable (Boolean) -> CalligraphyColophonPresentation)?) -> Unit =
+        { openDiscussion, colophon ->
+            DetailScreen(
+                state, layout, viewerMediaId, close, openViewer, model::retry, traced,
+                timeline = {
+                    TimelineRelation(ContentTarget(ContentTargetType.CATALOG, layer.catalogId), top) {
+                        onAction(ShellAction.OpenTimelineEntry(it))
+                    }
+                },
+                onOpenDiscussion = openDiscussion,
+                onReport = support?.let {
+                    { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.CATALOG, layer.catalogId))) }
+                },
+                colophon = colophon,
+                openColophon = layer.openComments || layer.jump != null,
+            )
+        }
+    if (layout == FeedLayout.SINGLE && LocalDiscussionSources.current != null) {
+        render(null, { approached -> DetailColophon(target, top, approached, onAction, layer.jump) })
+    } else {
+        DetailDiscussion(target, top, traced, onAction, jump = layer.jump, initiallyOpen = layer.openComments) {
+            render(it, null)
+        }
     }
 }
 
@@ -184,19 +196,68 @@ internal class DetailDiscussionVisit(
 internal fun rememberDetailDiscussionVisit(
     target: DiscussionTarget,
     jump: DiscussionJump? = null,
+    owner: ViewModelStoreOwner? = LocalViewModelStoreOwner.current,
 ): DetailDiscussionVisit? {
     val source = LocalDiscussionSources.current ?: return null
+    if (owner == null) return null
     val model: DiscussionPaneModel = viewModel(
+        viewModelStoreOwner = owner,
         key = "detail-discussion",
         factory = remember(source, target, jump) {
             viewModelFactory { initializer { DiscussionPaneModel(source.value, target, jump = jump) } }
         },
     )
     val scope: DiscussionAttachmentScope = viewModel(
+        viewModelStoreOwner = owner,
         key = "detail-discussion-attachments",
         factory = viewModelFactory { initializer { DiscussionAttachmentScope() } },
     )
     return remember(model, scope) { DetailDiscussionVisit(model, scope, scope::release) }
+}
+
+/** The same authenticated visit opens inline once the reader approaches the first colophon. */
+@Composable
+internal fun DetailColophon(
+    target: DiscussionTarget,
+    top: Boolean,
+    approached: Boolean,
+    onAction: (ShellAction) -> Unit,
+    jump: DiscussionJump?,
+): CalligraphyColophonPresentation {
+    val visit = if (approached || jump != null) rememberDetailDiscussionVisit(target, jump) else null
+    val support = LocalSupportSources.current
+    val signals = LocalMessageSources.current
+    val folio = calligraphyColophonPresentation(
+        visit?.model, top, { onAction(ShellAction.OpenSignIn()) },
+        onReport = support?.let { { id -> onAction(ShellAction.OpenReport(
+            CommunityReportTarget(CommunityReportTargetType.COMMENT, id),
+        )) } },
+        onOpenProfile = { onAction(ShellAction.OpenProfile(it)) },
+        onAbandonAttachments = visit?.releaseAttachments,
+    )
+    val observation = jump?.observation
+    val acknowledge: (suspend () -> Unit)? = if (top && visit != null && observation != null && signals != null && jump != null) ({
+        if (visit.model.hasUnmarkedObservation()) {
+            try {
+                signals.value.markNotifications(MessageActor(jump.accountId, jump.revision), observation)
+                visit.model.observationMarked()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // An expired observation remains unread until the inbox refreshes it.
+            }
+        }
+    }) else null
+    return CalligraphyColophonPresentation(
+        rows = folio.rows,
+        writer = {
+            if (visit != null) CompositionLocalProvider(LocalViewModelStoreOwner provides visit.attachments) {
+                folio.writer()
+            }
+        },
+        highlightOffset = folio.highlightOffset,
+        onLocated = acknowledge,
+    )
 }
 
 /** Retains the underlay's reader state while a discussion is shown and across rotation. */
@@ -207,13 +268,14 @@ internal fun DetailDiscussion(
     traced: Modifier,
     onAction: (ShellAction) -> Unit,
     jump: DiscussionJump? = null,
+    initiallyOpen: Boolean = false,
     reader: @Composable ((() -> Unit)?) -> Unit,
 ) {
     val sources = LocalDiscussionSources.current
     val support = LocalSupportSources.current
     val messages = LocalMessageSources.current
     val readerState = rememberSaveableStateHolder()
-    var open by rememberSaveable(target.id, target.type) { mutableStateOf(jump != null) }
+    var open by rememberSaveable(target.id, target.type) { mutableStateOf(jump != null || initiallyOpen) }
     if ((open || jump != null) && sources != null) {
         val visit = requireNotNull(rememberDetailDiscussionVisit(target, jump))
         val discussion = visit.model
@@ -347,6 +409,8 @@ internal fun DetailScreen(
     onOpenDiscussion: (() -> Unit)? = null,
     onReport: (() -> Unit)? = null,
     timeline: (@Composable () -> Unit)? = null,
+    colophon: (@Composable (Boolean) -> CalligraphyColophonPresentation)? = null,
+    openColophon: Boolean = false,
 ) {
     Column(modifier.fillMaxSize()) {
         DetailHeader(
@@ -361,7 +425,7 @@ internal fun DetailScreen(
                 DetailUiState.Loading -> DetailSkeleton()
                 is DetailUiState.Failed -> DetailMessage(state.failure, onRetry.takeIf { state.retryable })
                 is DetailUiState.Loaded -> when (layout) {
-                    FeedLayout.SINGLE -> CalligraphyDetail(state.detail, viewerMediaId, onOpenViewer)
+                    FeedLayout.SINGLE -> CalligraphyDetail(state.detail, viewerMediaId, onOpenViewer, colophon, openColophon)
                     FeedLayout.DOUBLE -> HeroDetail(state.detail, viewerMediaId, onOpenViewer)
                 }
             }

@@ -92,10 +92,12 @@ internal data class DiscussionRoots(
     val hot: List<DiscussionComment>,
     val latest: List<DiscussionComment>,
     val nextPage: Long?,
+    val visibleTotal: Long? = null,
 ) {
     fun append(page: DiscussionPage): DiscussionRoots = copy(
         latest = mergeLatest(hot, latest + page.items),
         nextPage = page.nextDiscussionPage(),
+        visibleTotal = page.visibleTotal,
     )
 
     override fun toString(): String = "DiscussionRoots"
@@ -103,7 +105,7 @@ internal data class DiscussionRoots(
     companion object {
         fun first(page: DiscussionPage): DiscussionRoots {
             val hot = page.hot.distinctBy(DiscussionComment::id)
-            return DiscussionRoots(hot, mergeLatest(hot, page.items), page.nextDiscussionPage())
+            return DiscussionRoots(hot, mergeLatest(hot, page.items), page.nextDiscussionPage(), page.visibleTotal)
         }
 
         private fun mergeLatest(hot: List<DiscussionComment>, latest: List<DiscussionComment>): List<DiscussionComment> {

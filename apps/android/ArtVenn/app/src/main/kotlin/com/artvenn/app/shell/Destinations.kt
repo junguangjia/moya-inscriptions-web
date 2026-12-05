@@ -64,12 +64,16 @@ import com.artvenn.designsystem.ArtVennHeaderIconButton
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennInterimState
 import com.artvenn.designsystem.ArtVennTabIcons
+import com.artvenn.designsystem.artVennBottomBarClearance
 import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.designsystem.ArtVennTopTab
 import com.artvenn.designsystem.ArtVennTopTabs
 import com.artvenn.designsystem.HeaderIconButtonStyle
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
+import com.artvenn.model.CommunityReportTarget
+import com.artvenn.model.CommunityReportTargetType
+import com.artvenn.model.isPublicUserId
 import com.artvenn.reading.HomeFeed
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -139,6 +143,11 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
     val openDetail: (String) -> Unit = remember { { catalogId -> onAction(ShellAction.OpenDetail(catalogId)) } }
     val openWorkDetail: (String) -> Unit = remember { { workId -> onAction(ShellAction.OpenWorkDetail(workId)) } }
     val openProfile: (String) -> Unit = remember { { authorId -> onAction(ShellAction.OpenProfile(authorId)) } }
+    val openComments: (ContentTarget) -> Unit = remember { { target -> onAction(ShellAction.OpenContentComments(target)) } }
+    val signInForColophon: () -> Unit = remember { { onAction(ShellAction.OpenSignIn()) } }
+    val reportColophon: (String) -> Unit = remember {
+        { id -> if (isPublicUserId(id)) onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.COMMENT, id))) }
+    }
     val openFeedViewer: (ContentTarget, String) -> Unit = remember {
         { target, mediaId -> onAction(ShellAction.OpenFeedViewer(target, mediaId)) }
     }
@@ -172,7 +181,10 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
             if (feed in state.openedHomeFeeds) {
                 feedStates.SaveableStateProvider(feed.wireValue) {
                     when (feed) {
-                        HomeFeed.DISCOVER -> DiscoverPanel(active, padding, openDetail, openWorkDetail, openProfile, openFeedViewer, viewing = viewing)
+                        HomeFeed.DISCOVER -> DiscoverPanel(
+                            active, padding, openDetail, openWorkDetail, openProfile, openFeedViewer, viewing = viewing,
+                            onOpenComments = openComments, onSignInForColophon = signInForColophon, onReportColophon = reportColophon,
+                        )
                         HomeFeed.TIMELINE -> TimelinePanel(active, padding, state.timelineYear) {
                             context.onAction(ShellAction.OpenTimelineEntry(it))
                         }
@@ -268,6 +280,7 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
     }
     val direction = LocalLayoutDirection.current
     val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
+    val navigationBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val regionLabel = stringResource(R.string.user_region_label)
     val actionsLabel = stringResource(R.string.user_actions_label)
     // The 用户 header lies over the page (the Web's `.header.coverHeader`): opaque on the page,
@@ -339,6 +352,7 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
             onOpenAvatarEditor = { photo -> onAction(ShellAction.OpenAvatarEditor(photo)) },
             onEditBackground = { onAction(ShellAction.OpenBackgroundEditor) },
             topBar = header,
+            coverBottomInset = artVennBottomBarClearance(navigationBottomInset),
         )
     }
 }

@@ -157,7 +157,11 @@ sealed interface ShellLayer {
 
     @Serializable
     @SerialName("detail")
-    data class Detail(val catalogId: String, @Transient val jump: DiscussionJump? = null) : ShellLayer {
+    data class Detail(
+        val catalogId: String,
+        @Transient val jump: DiscussionJump? = null,
+        val openComments: Boolean = false,
+    ) : ShellLayer {
         override val identity: String get() = "detail:catalog:$catalogId"
     }
 
@@ -179,7 +183,11 @@ sealed interface ShellLayer {
     /** A published work's Detail (N05). */
     @Serializable
     @SerialName("work-detail")
-    data class WorkDetail(val workId: String, @Transient val jump: DiscussionJump? = null) : ShellLayer {
+    data class WorkDetail(
+        val workId: String,
+        @Transient val jump: DiscussionJump? = null,
+        val openComments: Boolean = false,
+    ) : ShellLayer {
         override val identity: String get() = "detail:work:$workId"
     }
 

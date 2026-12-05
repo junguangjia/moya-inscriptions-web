@@ -5,13 +5,13 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,13 +91,13 @@ import java.util.Locale
 // the command succeeds and show their counts only when above 0. A guest keeps the A2a device
 // favorite; 喜欢 in a post row shows 登录后可以喜欢内容 and in a Detail opens the sign-in layer
 // (ruling 5). Without the social state (a composition without a session) the rows are A2a's: 分享
-// and 收藏 only. No 评论 (A3), no 更多操作 (举报 is A3).
+// and 收藏 only when no discussion callback is present.
 //
 // The post row and the 书法模式 Detail row: apps/web/features/quick-actions/feed-post-actions.tsx
 // with feed-post-actions.module.css (1 px = 1 dp): .actions padding 0 4 px, gap --yoyi-space-1;
 // .action min 44 x 44 px (a 48 dp target here), padding 0 4 px, gap 6 px, text-primary, the active
 // like or favorite seal-red and filled; glyph 24 px; the count body-small, weight 500, tabular,
-// zh-CN grouping; the trailing action pushed to the end. Order: 喜欢, 分享, 收藏 (评论 absent).
+// zh-CN grouping; the trailing action pushed to the end. Order: 喜欢, 评论, 分享, 收藏.
 //
 // The 正常模式 Detail row: ContentActionsView of apps/web/features/authors/content-actions.tsx with
 // content-actions.module.css and the .phase4-detail-actions rules of author-styles.css: centred,
@@ -166,9 +167,9 @@ internal fun hasDetailActions(target: ContentTarget): Boolean {
     return actions.shareLink(target) != null || actions.canFavorite(target)
 }
 
-private enum class ActionKind { LIKE, SHARE, FAVORITE }
+private enum class ActionKind { LIKE, COMMENT, SHARE, FAVORITE }
 
-/** One action of a row: [active] is its `aria-pressed` (null for 分享); [count] the shown count, if any. */
+/** One action of a row: [active] is its `aria-pressed` (null for 评论 and 分享); [count] the shown count, if any. */
 private class ActionSpec(
     val kind: ActionKind,
     val active: Boolean?,
@@ -178,12 +179,17 @@ private class ActionSpec(
 )
 
 /**
- * The action row of a 书法模式 post: 喜欢 (with the social state), 分享 (with a Web origin), 收藏,
+ * The action row of a 书法模式 post: 喜欢 (with the social state), 评论 (when navigable), 分享 (with a Web origin), 收藏,
  * then [trailing] at the end (展开正文 / 收起正文 or 查看详情). Nothing is drawn when none of them
  * applies. A guest's row reads no state (the Web's feed makes no state read for a guest).
  */
 @Composable
-internal fun PostActionRow(target: ContentTarget, label: String, trailing: (@Composable () -> Unit)?) {
+internal fun PostActionRow(
+    target: ContentTarget,
+    label: String,
+    trailing: (@Composable () -> Unit)?,
+    onComment: (() -> Unit)? = null,
+) {
     val actions = contentActions()
     val social = socialState()
     val share = shareSpec(actions, target, label)
@@ -191,21 +197,21 @@ internal fun PostActionRow(target: ContentTarget, label: String, trailing: (@Com
         val session by social.session.collectAsStateWithLifecycle()
         if (session.signedIn) {
             val view = rememberContentState(social, target)
-            listOfNotNull(likeSpec(social, target, view, view.ready), share, favoriteSpec(social, target, view, view.ready))
+            listOfNotNull(
+                likeSpec(social, target, view, view.ready), commentSpec(onComment, view.shownCommentCount),
+                share, favoriteSpec(social, target, view, view.ready),
+            )
         } else {
             val like = actions?.let { ActionSpec(ActionKind.LIKE, active = false, enabled = !session.checking, count = null, onClick = it::signInToLike) }
-            listOfNotNull(like, share, deviceFavoriteSpec(actions, target, count = null))
+            listOfNotNull(like, commentSpec(onComment), share, deviceFavoriteSpec(actions, target, count = null))
         }
     } else {
-        listOfNotNull(share, deviceFavoriteSpec(actions, target, count = null))
+        listOfNotNull(commentSpec(onComment), share, deviceFavoriteSpec(actions, target, count = null))
     }
     if (specs.isEmpty() && trailing == null) return
     ActionGroup(Modifier.fillMaxWidth().padding(horizontal = ArtVennDesign.spacing.getValue(2))) {
-        FeedStyleActions(specs)
-        if (trailing != null) {
-            Spacer(Modifier.weight(1f))
-            trailing()
-        }
+        FeedStyleActions(specs, Modifier.weight(1f))
+        trailing?.invoke()
     }
 }
 
@@ -217,7 +223,13 @@ internal fun PostActionRow(target: ContentTarget, label: String, trailing: (@Com
  * total hidden.
  */
 @Composable
-internal fun DetailContentActions(target: ContentTarget, label: String, layout: FeedLayout, modifier: Modifier = Modifier) {
+internal fun DetailContentActions(
+    target: ContentTarget,
+    label: String,
+    layout: FeedLayout,
+    modifier: Modifier = Modifier,
+    onComment: (() -> Unit)? = null,
+) {
     val actions = contentActions()
     val social = socialState()
     if (social != null && stateful(target)) {
@@ -226,16 +238,17 @@ internal fun DetailContentActions(target: ContentTarget, label: String, layout: 
         val share = shareSpec(actions, target, label)
         // 正常模式 holds every action while checking or busy; the post row holds only 喜欢 and 收藏.
         val hero = layout == FeedLayout.DOUBLE
+        val comment = commentSpec(onComment, view.shownCommentCount)
         val held = view.checking || view.busy
         val ordered: List<ActionSpec?> = if (session.signedIn) {
             val like = likeSpec(social, target, view, view.ready)
             val favorite = favoriteSpec(social, target, view, view.ready)
-            if (hero) listOf(favorite, like, share?.held(held)) else listOf(like, share, favorite)
+            if (hero) listOf(favorite, like, comment, share?.held(held)) else listOf(like, comment, share, favorite)
         } else {
             val signIn = LocalSignInEntry.current ?: actions?.let { it::signInToLike }
             val like = ActionSpec(ActionKind.LIKE, active = false, enabled = !(hero && held), count = view.shownLikeCount, onClick = { signIn?.invoke() })
             val favorite = deviceFavoriteSpec(actions, target, view.shownFavoriteCount)?.held(hero && held)
-            if (hero) listOf(favorite, like, share?.held(held)) else listOf(like, share, favorite)
+            if (hero) listOf(favorite, like, comment, share?.held(held)) else listOf(like, comment, share, favorite)
         }
         val specs = ordered.filterNotNull()
         when (layout) {
@@ -244,8 +257,16 @@ internal fun DetailContentActions(target: ContentTarget, label: String, layout: 
         }
         return
     }
-    actions ?: return
-    if (actions.shareLink(target) == null && !actions.canFavorite(target)) return
+    val comment = commentSpec(onComment)
+    if (actions == null || (actions.shareLink(target) == null && !actions.canFavorite(target))) {
+        if (comment != null) when (layout) {
+            FeedLayout.SINGLE -> ActionGroup(modifier.fillMaxWidth().padding(horizontal = ArtVennDesign.spacing.getValue(2))) {
+                FeedStyleActions(listOf(comment))
+            }
+            FeedLayout.DOUBLE -> HeroActions(listOf(comment), modifier)
+        }
+        return
+    }
     val counts: ContentCountViewModel = viewModel(
         key = "content-count:${target.identityKey}",
         factory = remember(actions, target) { viewModelFactory { initializer { ContentCountViewModel(target, actions::favoriteCount) } } },
@@ -256,13 +277,16 @@ internal fun DetailContentActions(target: ContentTarget, label: String, layout: 
     val favorite = deviceFavoriteSpec(actions, target, shown)
     when (layout) {
         FeedLayout.SINGLE -> ActionGroup(modifier.fillMaxWidth().padding(horizontal = ArtVennDesign.spacing.getValue(2))) {
-            FeedStyleActions(listOfNotNull(share, favorite))
+            FeedStyleActions(listOfNotNull(comment, share, favorite))
         }
-        FeedLayout.DOUBLE -> HeroActions(listOfNotNull(favorite, share), modifier)
+        FeedLayout.DOUBLE -> HeroActions(listOfNotNull(favorite, comment, share), modifier)
     }
 }
 
 private fun ActionSpec.held(held: Boolean): ActionSpec = if (!held) this else ActionSpec(kind, active, enabled = false, count, onClick)
+
+private fun commentSpec(onComment: (() -> Unit)?, count: Long? = null): ActionSpec? =
+    onComment?.let { ActionSpec(ActionKind.COMMENT, active = null, enabled = true, count = count, onClick = it) }
 
 @Composable
 private fun shareSpec(actions: ContentActions?, target: ContentTarget, label: String): ActionSpec? {
@@ -292,6 +316,7 @@ private fun deviceFavoriteSpec(actions: ContentActions?, target: ContentTarget, 
 private fun actionLabel(kind: ActionKind): String = stringResource(
     when (kind) {
         ActionKind.LIKE -> R.string.content_action_like
+        ActionKind.COMMENT -> R.string.content_action_comment
         ActionKind.SHARE -> R.string.content_action_share
         ActionKind.FAVORITE -> R.string.content_action_favorite
     },
@@ -299,6 +324,7 @@ private fun actionLabel(kind: ActionKind): String = stringResource(
 
 private fun glyph(kind: ActionKind, active: Boolean): ImageVector = when (kind) {
     ActionKind.LIKE -> if (active) ArtVennIcons.PostLikeFilled else ArtVennIcons.PostLike
+    ActionKind.COMMENT -> ArtVennIcons.PostComment
     ActionKind.SHARE -> ArtVennIcons.PostShare
     ActionKind.FAVORITE -> if (active) ArtVennIcons.PostFavoriteFilled else ArtVennIcons.PostFavorite
 }
@@ -321,27 +347,32 @@ private fun ActionGroup(modifier: Modifier, content: @Composable RowScope.() -> 
 }
 
 @Composable
-private fun FeedStyleActions(specs: List<ActionSpec>) {
+private fun FeedStyleActions(specs: List<ActionSpec>, modifier: Modifier = Modifier) {
     val colors = ArtVennDesign.colors
     val primary = colors.getValue("text-primary")
     val countStyle = ArtVennDesign.type("body-small").copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum", lineHeight = 1.em)
-    for (spec in specs) {
-        val active = spec.active == true
-        ActionButton(
-            glyph = glyph(spec.kind, active),
-            label = actionLabel(spec.kind),
-            color = if (active) colors.getValue("seal-red") else primary,
-            glyphSize = PostGlyph,
-            pressed = spec.active,
-            enabled = spec.enabled,
-            onClick = spec.onClick,
-            minWidth = PostActionTarget,
-            contentGap = PostCountGap,
-            count = spec.count?.let(::groupedCount),
-            countStyle = countStyle,
-            // .count: text-primary, also beside the active like or favorite.
-            countColor = primary,
-        )
+    Row(
+        modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(1)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (spec in specs) {
+            val active = spec.active == true
+            ActionButton(
+                glyph = glyph(spec.kind, active),
+                label = actionLabel(spec.kind),
+                color = if (active) colors.getValue("seal-red") else primary,
+                glyphSize = PostGlyph,
+                pressed = spec.active,
+                enabled = spec.enabled,
+                onClick = spec.onClick,
+                minWidth = PostActionTarget,
+                contentGap = PostCountGap,
+                count = spec.count?.let(::groupedCount),
+                countStyle = countStyle,
+                countColor = primary,
+            )
+        }
     }
 }
 

@@ -1,9 +1,16 @@
 package com.artvenn.designsystem
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DockLayoutTest {
+    @Test
+    fun theCoverClearanceUsesTheSameBottomOffsetAsTheExpandedDock() {
+        assertEquals(68.dp, artVennBottomBarClearance(0.dp))
+        assertEquals(84.dp, artVennBottomBarClearance(24.dp))
+    }
+
     @Test
     fun phoneDockMeasuresTheRailAndCreateActionOnOneBaseline() {
         assertEquals(DockMeasure(299, 60, 10, 60), measureDock(369, 60, 44, 10, true, 0f))

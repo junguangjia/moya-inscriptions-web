@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -15,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
@@ -117,6 +120,26 @@ class PostDoubleTapScreenTest {
     }
 
     private val image get() = rule.onNodeWithContentDescription("查看图像：$LABEL")
+
+    @Test
+    fun theSealOpensTheColophonAfterTheSingleImage() {
+        rule.setContent {
+            Provided(false) {
+                PostImageStage(
+                    images = images,
+                    pager = rememberPagerState { 2 },
+                    framingOf = { _, _ -> ImageFraming.Contain },
+                    labelOf = { LABEL },
+                    onOpenViewer = { _, _ -> viewers++ },
+                    colophon = { Text("合成题跋") },
+                )
+            }
+        }
+        rule.onNodeWithContentDescription("查看题跋").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithText("合成题跋").assertIsDisplayed()
+        assertEquals(0, viewers)
+    }
 
     private fun tap() {
         image.performTouchInput { click(center) }

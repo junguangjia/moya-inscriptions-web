@@ -109,6 +109,7 @@ internal fun UserPage(
     onOpenAvatarEditor: (String) -> Unit = {},
     onEditBackground: () -> Unit = {},
     topBar: UserPageHeader? = null,
+    coverBottomInset: Dp = 0.dp,
 ) {
     val sources = LocalUserPageSources.current
     if (sources == null) {
@@ -159,6 +160,7 @@ internal fun UserPage(
                 refresh,
                 media = rememberOwnMediaEntries(onOpenAvatarEditor, onEditBackground),
                 topBar = topBar,
+                coverBottomInset = coverBottomInset,
             )
         }
     }
@@ -189,6 +191,7 @@ internal fun OwnPage(
     refresh: Long = 0,
     media: OwnMediaEntries? = null,
     topBar: UserPageHeader? = null,
+    coverBottomInset: Dp = 0.dp,
 ) {
     val reading = layout == FeedLayout.SINGLE
     val profile = (header as? ProfileHeader.Loaded)?.profile
@@ -205,6 +208,7 @@ internal fun OwnPage(
         topBar = topBar,
         own = profile,
         media = media,
+        coverBottomInset = coverBottomInset,
     ) { tabLabel, headerModifier, cover, enterCollection ->
         if (header is ProfileHeader.Loaded) {
             ProfilePanel(
@@ -220,6 +224,7 @@ internal fun OwnPage(
                 onRetry = intents::retryProfile,
                 modifier = headerModifier,
                 avatarEntry = media?.let { AvatarEntry(enabled = !it.avatarSaving, onClick = it.onChangeAvatar) },
+                coverBottomInset = coverBottomInset,
             )
         } else {
             StoredIdentityPanel(owner.stored, (header as? ProfileHeader.Failed)?.failure, intents::retryProfile, headerModifier)
@@ -286,6 +291,7 @@ private fun UserPageFrame(
     topBar: UserPageHeader? = null,
     own: AuthorProfile? = null,
     media: OwnMediaEntries? = null,
+    coverBottomInset: Dp = 0.dp,
     panel: @Composable (tabLabel: String, headerModifier: Modifier, cover: CoverView, enterCollection: () -> Unit) -> Unit,
 ) {
     val tabs = UserTab.entries
@@ -330,7 +336,7 @@ private fun UserPageFrame(
     ) {
         ProfileFrame(
             scroll = scroll,
-            metrics = profileFrameMetrics(photo, layout == FeedLayout.SINGLE, bar),
+            metrics = profileFrameMetrics(photo, layout == FeedLayout.SINGLE, bar, coverBottomInset),
             cover = {
                 if (background != null) {
                     CoverPhoto(background, scroll, cover.progress, Modifier.scrollable(scroll.header, Orientation.Vertical), ownerId = own.takeIf { it.isOwner }?.id)

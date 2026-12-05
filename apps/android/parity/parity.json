@@ -1389,8 +1389,9 @@
     "kind": "behavior",
     "source": "#447",
     "summary": "Show colophons and the comments region past a post's last image, with the seal entry, on feed posts and in Detail.",
-    "status": "pending",
-    "increment": "A3"
+    "status": "native",
+    "increment": "A3",
+    "evidence": "CalligraphyColophon, the feed seal and Detail reading strip; PostDoubleTapScreenTest and ShellReducerTest"
   },
   {
     "id": "behavior-card-quick-actions",

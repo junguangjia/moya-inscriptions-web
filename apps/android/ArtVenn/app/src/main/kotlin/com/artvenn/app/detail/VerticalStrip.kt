@@ -1,8 +1,10 @@
 package com.artvenn.app.detail
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -13,8 +15,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -41,6 +48,7 @@ import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.artvenn.app.R
+import com.artvenn.app.discussion.CalligraphyColophonPresentation
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.reading.CatalogDetailPresentation
 import com.artvenn.reading.VerticalBlock
@@ -188,13 +196,27 @@ internal fun stripHeight(): Dp = (windowHeight() * STRIP_HEIGHT_SHARE).coerceIn(
  * a few thousand short columns, never one Text (P2). [state] is saved with the layer.
  */
 @Composable
-internal fun VerticalReadingStrip(detail: CatalogDetailPresentation, state: LazyListState, modifier: Modifier = Modifier) {
-    VerticalReadingStrip(stripBlocks(detail), state, modifier)
+internal fun VerticalReadingStrip(
+    detail: CatalogDetailPresentation,
+    state: LazyListState,
+    modifier: Modifier = Modifier,
+    colophon: CalligraphyColophonPresentation? = null,
+    onColophonAnchor: (Int) -> Unit = {},
+    onColophonApproached: () -> Unit = {},
+) {
+    VerticalReadingStrip(stripBlocks(detail), state, modifier, colophon, onColophonAnchor, onColophonApproached)
 }
 
 /** The strip of [blocks] (a Catalog record's or a work's), in the reading order. */
 @Composable
-internal fun VerticalReadingStrip(blocks: List<StripBlock>, state: LazyListState, modifier: Modifier = Modifier) {
+internal fun VerticalReadingStrip(
+    blocks: List<StripBlock>,
+    state: LazyListState,
+    modifier: Modifier = Modifier,
+    colophon: CalligraphyColophonPresentation? = null,
+    onColophonAnchor: (Int) -> Unit = {},
+    onColophonApproached: () -> Unit = {},
+) {
     val height = stripHeight()
     val padding = ArtVennDesign.spacing.getValue(6)
     val density = LocalDensity.current
@@ -212,25 +234,54 @@ internal fun VerticalReadingStrip(blocks: List<StripBlock>, state: LazyListState
     val colors = ArtVennDesign.colors
     val label = stringResource(R.string.detail_reading_strip)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        LazyRow(
-            state = state,
-            contentPadding = PaddingValues(padding),
-            modifier = modifier
-                .fillMaxWidth()
-                .height(height)
-                .testTag(READING_STRIP_TAG)
-                .semantics {
+        BoxWithConstraints(
+            modifier.fillMaxWidth().height(height),
+        ) {
+            val viewportWidth = maxWidth
+            val slotWidths = StripStyle.entries.associateWith { style ->
+                with(density) { (ArtVennDesign.type(style.token).fontSize.toPx() * style.pitch).toDp() }
+            }
+            val proseWidth = remember(columns, blocks, slotWidths) {
+                columns.fold(0.dp) { total, ref ->
+                    val block = blocks[ref.block]
+                    val columnWidth = slotWidths.getValue(block.style)
+                    val mayHaveLink = block.spans.any { it is StripSpan.Link && it.start < ref.column.end && it.end > ref.column.start }
+                    total + if (mayHaveLink) maxOf(columnWidth, LinkTarget) + ref.gapAfter else columnWidth + ref.gapAfter
+                }
+            }
+            // Only the leading gutter is ahead of the prose. Reserve a full first viewport
+            // so the next heading cannot peek into the trailing gutter on initial display.
+            val filler = if (colophon != null) (viewportWidth - padding - proseWidth).coerceAtLeast(0.dp) else 0.dp
+            val anchor = columns.size + if (filler > 0.dp) 1 else 0
+            SideEffect { onColophonAnchor(anchor.takeIf { colophon != null } ?: -1) }
+            if (colophon != null) {
+                val approached by remember(state, anchor) {
+                    derivedStateOf { state.layoutInfo.visibleItemsInfo.any { it.index >= anchor } }
+                }
+                LaunchedEffect(approached) { if (approached) onColophonApproached() }
+            }
+            LazyRow(
+                state = state,
+                contentPadding = PaddingValues(padding),
+                modifier = Modifier.fillMaxSize().testTag(READING_STRIP_TAG).semantics {
                     contentDescription = label
                     isTraversalGroup = true
                 },
-        ) {
-            items(
-                count = columns.size,
-                key = { "${blocks[columns[it].block].key}:${columns[it].index}" },
-                contentType = { blocks[columns[it].block].style },
-            ) { position ->
-                val ref = columns[position]
-                StripColumn(blocks[ref.block], ref, colors)
+            ) {
+                items(
+                    count = columns.size,
+                    key = { "${blocks[columns[it].block].key}:${columns[it].index}" },
+                    contentType = { blocks[columns[it].block].style },
+                ) { position ->
+                    val ref = columns[position]
+                    StripColumn(blocks[ref.block], ref, colors)
+                }
+                if (filler > 0.dp) item(key = "prose:end") { Box(Modifier.width(filler)) }
+                colophon?.rows?.invoke(this, viewportWidth, height)
+            }
+            val folioActive by remember(state, anchor) { derivedStateOf { state.firstVisibleItemIndex >= anchor } }
+            if (colophon != null && folioActive) {
+                Box(Modifier.align(Alignment.CenterEnd)) { colophon.writer() }
             }
         }
     }

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -25,9 +26,11 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Dp
 import com.artvenn.app.shell.ProfilePeople
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
+import com.artvenn.designsystem.artVennBottomBarClearance
 import com.artvenn.model.ContentCard
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ProfileListState
@@ -125,7 +128,12 @@ class OwnPageScreenTest {
         assertEquals("retryProfile", calls.last())
     }
 
-    private fun showOwn(profile: com.artvenn.model.AuthorProfile, boxes: OwnHeaderBoxes, media: OwnMediaEntries) {
+    private fun showOwn(
+        profile: com.artvenn.model.AuthorProfile,
+        boxes: OwnHeaderBoxes,
+        media: OwnMediaEntries,
+        coverBottomInset: Dp = 0.dp,
+    ) {
         val loaded = ProfileListState<ContentCard>(ProfilePageSizes.CONTENT, page = 1)
         header = ProfileHeader.Loaded(profile)
         rule.setContent {
@@ -145,11 +153,29 @@ class OwnPageScreenTest {
                         topBar = UserPageHeader(52.dp) { overPhoto, passed, _ ->
                             Text(if (overPhoto && !passed) "设置（照片上）" else "设置（页面上）")
                         },
+                        coverBottomInset = coverBottomInset,
                     )
                 }
             }
         }
         rule.waitForIdle()
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h852dp")
+    fun thePrimaryPhotoCoverKeepsTheIntroductionAndScrollHintAboveTheDock() {
+        val dockClearance = artVennBottomBarClearance(24.dp)
+        showOwn(
+            mediaProfile(background = background(MEDIA_ONE)), OwnHeaderBoxes(), OwnMediaEntries(false, {}, {}),
+            coverBottomInset = dockClearance,
+        )
+        rule.mainClock.advanceTimeBy(1_000)
+        val dockTop = rule.onNodeWithTag(USER_PAGE_TAG).getUnclippedBoundsInRoot().bottom - dockClearance
+        for (text in listOf("临池", "IP 属地：属地暂不可用", "粉丝 0")) {
+            val item = rule.onNodeWithText(text, substring = true).assertIsDisplayed()
+            assertTrue("$text must fit above the dock", item.getUnclippedBoundsInRoot().bottom <= dockTop)
+        }
+        assertTrue(rule.onNodeWithTag(PROFILE_HINT_TAG).getUnclippedBoundsInRoot().bottom <= dockTop)
     }
 
     @Test

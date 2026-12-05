@@ -66,6 +66,7 @@ sealed interface ShellAction {
 
     /** A published work's Detail (`openContent` with a work target). */
     data class OpenWorkDetail(val workId: String) : ShellAction
+    data class OpenContentComments(val target: ContentTarget) : ShellAction
     data class OpenTimelineEntry(val entryId: String) : ShellAction
     data class OpenEditorialDetail(val id: String, val collection: Boolean = false) : ShellAction
 
@@ -221,6 +222,7 @@ object ShellReducer {
         }
         is ShellAction.OpenDetail -> openDetail(state, action.catalogId)
         is ShellAction.OpenWorkDetail -> openWorkDetail(state, action.workId)
+        is ShellAction.OpenContentComments -> openFeedComments(state, action.target)
         is ShellAction.OpenTimelineEntry -> if (TIMELINE_ENTRY_ID.matches(action.entryId)) {
             when (state.topLayer) {
                 null, is ShellLayer.Detail, is ShellLayer.WorkDetail ->
@@ -326,6 +328,22 @@ object ShellReducer {
         return openContentLayer(state, ShellLayer.WorkDetail(workId))
     }
 
+    private fun isBareDiscover(state: ShellState): Boolean =
+        state.layers.isEmpty() && state.destination == Destination.HOME && state.homeFeed == HomeFeed.DISCOVER
+
+    private fun openFeedComments(state: ShellState, target: ContentTarget): ShellState {
+        if (!isBareDiscover(state)) return state
+        return when (target.type) {
+            ContentTargetType.CATALOG -> if (PlatformIdentity.isValid(target.id)) {
+                state.push(ShellLayer.Detail(target.id, openComments = true))
+            } else state
+            ContentTargetType.WORK -> if (CommunityIdentifiers.isWorkId(target.id)) {
+                state.push(ShellLayer.WorkDetail(target.id, openComments = true))
+            } else state
+            ContentTargetType.UNKNOWN -> state
+        }
+    }
+
     /** A Detail over a bare destination, Search or a profile (closing its people list). */
     private fun openContentLayer(state: ShellState, layer: ShellLayer): ShellState = when (state.topLayer) {
         null, ShellLayer.Search, is ShellLayer.TimelineEntry, is ShellLayer.EditorialDetail,
@@ -361,7 +379,7 @@ object ShellReducer {
             CommunityReportTargetType.ARTICLE -> top is ShellLayer.EditorialDetail && !top.collection && top.id == target.id
             CommunityReportTargetType.THREAD -> top is ShellLayer.ThreadDetail && top.id == target.id
             CommunityReportTargetType.COMMENT -> top is ShellLayer.Detail || top is ShellLayer.WorkDetail ||
-                top is ShellLayer.EditorialDetail && !top.collection
+                top is ShellLayer.EditorialDetail && !top.collection || isBareDiscover(state)
             else -> false
         }
         return if (matches) state.push(ShellLayer.Support(SupportDestination.REPORT, target)) else state

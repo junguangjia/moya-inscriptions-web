@@ -107,6 +107,8 @@
     <string name="post_slide_label">第 %1$d 张，共 %2$d 张</string>
     <string name="post_view_image">查看图像：%1$s</string>
     <string name="post_dots_label">选择图像</string>
+    <string name="post_dots_with_colophon">选择图像与题跋</string>
+    <string name="post_colophon_marker">查看题跋</string>
     <string name="post_dot_label">第 %1$d 张图像：%2$s</string>
     <string name="post_expand">展开正文</string>
     <string name="post_collapse">收起正文</string>
@@ -121,6 +123,7 @@
          device write of apps/web/features/authors/local-library.ts. -->
     <string name="content_actions_label">内容操作</string>
     <string name="content_action_share">分享</string>
+    <string name="content_action_comment">评论</string>
     <string name="content_action_favorite">收藏</string>
     <string name="favorite_saved">已收藏在本机；登录后可合并到账户</string>
     <string name="favorite_removed">已取消本机收藏</string>

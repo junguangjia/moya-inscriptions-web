@@ -50,6 +50,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -97,6 +98,11 @@ private val MoreGlyph = 18.dp
 /** The identity panel's top padding with and without a photo (the avatar row's offset in it). */
 internal val PanelTopPhoto = 96.dp
 
+/** The Web cover identity reserves the primary dock below its standard paper foot gap. */
+@Composable
+internal fun profileIdentityBottomPadding(photo: Boolean, coverBottomInset: Dp): Dp =
+    if (photo) ArtVennDesign.spacing.getValue(9) + coverBottomInset else ArtVennDesign.spacing.getValue(5)
+
 /** The test tag of the profile's identity panel. */
 internal const val PROFILE_IDENTITY_TAG = "profile-identity"
 
@@ -129,17 +135,18 @@ internal fun ProfilePanel(
     onSignInToFollow: (() -> Unit)? = null,
     relation: ProfileRelation? = null,
     avatarEntry: AvatarEntry? = null,
+    coverBottomInset: Dp = 0.dp,
 ) {
     val spacing = ArtVennDesign.spacing
     val pageColors = ArtVennDesign.colors
     val profile = (header as? ProfileHeader.Loaded)?.profile
     val name = profile?.displayName ?: stringResource(R.string.profile_name_pending)
     val shade = pageColors.getValue("paper-dark")
-    val padding = if (photo) {
-        PaddingValues(start = spacing.getValue(5), end = spacing.getValue(5), top = PanelTopPhoto, bottom = spacing.getValue(9))
-    } else {
-        PaddingValues(start = spacing.getValue(5), end = spacing.getValue(5), top = spacing.getValue(4), bottom = spacing.getValue(5))
-    }
+    val padding = PaddingValues(
+        start = spacing.getValue(5), end = spacing.getValue(5),
+        top = if (photo) PanelTopPhoto else spacing.getValue(4),
+        bottom = profileIdentityBottomPadding(photo, coverBottomInset),
+    )
     Column(
         modifier = modifier
             .testTag(PROFILE_IDENTITY_TAG)

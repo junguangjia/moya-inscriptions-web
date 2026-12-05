@@ -18,6 +18,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -37,6 +38,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import coil3.decode.BitmapFactoryDecoder
+import com.artvenn.app.discussion.FakeDiscussionSources
+import com.artvenn.app.discussion.LocalDiscussionSources
 import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.graph.FakeNetwork
 import com.artvenn.app.graph.NetworkConfig
@@ -50,6 +53,11 @@ import com.artvenn.app.shell.ViewerOwner
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.model.CatalogDetail
+import com.artvenn.model.CommentAuthor
+import com.artvenn.model.DiscussionComment
+import com.artvenn.model.DiscussionPage
+import com.artvenn.model.DiscussionTarget
+import com.artvenn.model.DiscussionTargetType
 import com.artvenn.reading.CatalogDetailPresenter
 import com.artvenn.reading.DetailFailure
 import com.artvenn.reading.FeedLayout
@@ -214,6 +222,48 @@ class DetailScreenTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
             .performClick()
         rule.onAllNodesWithText("评论").assertCountEquals(0)
+    }
+
+    @Test
+    fun theCalligraphyTabRevealsAVerticalColophonWithItsSignatureOnTheLeft() {
+        val detail = sparseDetail()
+        val target = DiscussionTarget(DiscussionTargetType.CATALOG, detail.id)
+        val body = "石壁题跋"
+        val signature = "山石斋"
+        val comment = DiscussionComment(
+            id = "synthetic-colophon",
+            target = target,
+            author = CommentAuthor("user-" + "d".repeat(32), "读者", signature),
+            text = body,
+            createdAt = "2026-12-04T00:00:00Z",
+            likeCount = 0,
+            liked = false,
+            deleted = false,
+            replies = emptyList(),
+            replyTotal = 0,
+            replyPageTotal = 0,
+        )
+        val sources = lazyOf(FakeDiscussionSources(DiscussionPage(1, emptyList(), listOf(comment), 1, 1, 10, 1)))
+        rule.setContent {
+            Themed(null) {
+                CompositionLocalProvider(LocalDiscussionSources provides sources) {
+                    DetailScreen(
+                        loaded(detail), FeedLayout.SINGLE, null, {}, {}, {},
+                        colophon = { approached -> DetailColophon(target, true, approached, {}, null) },
+                    )
+                }
+            }
+        }
+
+        rule.onNodeWithTag(CALLIGRAPHY_DETAIL_TAG).performScrollToKey("strip")
+        rule.onNodeWithContentDescription(body).assertDoesNotExist()
+        rule.onNodeWithText("题跋").performClick()
+        rule.waitWithMainLooper(WAIT_MS) { sources.value.reads.isNotEmpty() }
+        val bodyBounds = rule.onNodeWithContentDescription(body).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val signatureBounds = rule.onNodeWithContentDescription(signature)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(bodyBounds.height > bodyBounds.width)
+        assertTrue(signatureBounds.right <= bodyBounds.left)
     }
 
     @Test

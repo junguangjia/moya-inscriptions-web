@@ -13,12 +13,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -41,6 +48,7 @@ import com.artvenn.app.R
 import com.artvenn.app.actions.DetailContentActions
 import com.artvenn.app.actions.hasDetailActions
 import com.artvenn.app.actions.rememberDetailDoubleTap
+import com.artvenn.app.discussion.CalligraphyColophonPresentation
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.MediaFallback
@@ -59,10 +67,9 @@ import kotlinx.coroutines.launch
 // stage is the post stage (FeedPostStage, imageFit contain); without media the missing box (4:3).
 // The 详情与评论 navigation is sticky under the header: two equal columns, min-height 48 px,
 // padding 0 12 px, weight 650, text-secondary, the pressed button text-primary with a 3 px seal-red
-// bar at 28 % insets, page background, 1 px border-subtle rule. A1 ruling 1: there are no colophons,
-// so the 评论 button is absent (its column stays empty) and 详情 keeps its place on the right. The
-// actions slot (.calligraphyActions, padding-inline --yoyi-space-5) between the media and the
-// navigation holds the guest's content actions (N13); the 帖子 section is A5.
+// bar at 28 % insets, page background, 1 px border-subtle rule. The tabs scroll to the
+// prose or the colophon in the same reading strip. The actions slot (.calligraphyActions,
+// padding-inline --yoyi-space-5) sits between media and navigation.
 private val ReadingWidth = 760.dp
 private val ContentBottom = 52.dp
 private val NavigationMinHeight = 48.dp
@@ -76,16 +83,23 @@ const val CALLIGRAPHY_DETAIL_TAG: String = "detail-calligraphy"
 
 
 @Composable
-internal fun CalligraphyDetail(detail: CatalogDetailPresentation, viewerMediaId: String?, onOpenViewer: (String) -> Unit) {
+internal fun CalligraphyDetail(
+    detail: CatalogDetailPresentation,
+    viewerMediaId: String?,
+    onOpenViewer: (String) -> Unit,
+    colophon: (@Composable (Boolean) -> CalligraphyColophonPresentation)? = null,
+    openColophon: Boolean = false,
+) {
     val list = rememberLazyListState()
     val strip = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val reducedMotion = ArtVennDesign.reducedMotion
+    var approached by rememberSaveable(detail.id) { mutableStateOf(openColophon) }
+    val folio = colophon?.invoke(approached)
     val pager = stagePager(detail.media.map { it.id }, viewerMediaId)
     val target = remember(detail.id) { ContentTarget(ContentTargetType.CATALOG, detail.id) }
     val actions = hasDetailActions(target)
     // The navigation's index in the list: after the media and, when present, the actions slot.
-    val navigationItem = if (actions) 2 else 1
+    val navigationItem = if (actions || folio != null) 2 else 1
+    val navigation = rememberCalligraphyReadingNavigation(list, strip, navigationItem, folio, openColophon) { approached = true }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             state = list,
@@ -96,25 +110,18 @@ internal fun CalligraphyDetail(detail: CatalogDetailPresentation, viewerMediaId:
             item(key = "media", contentType = "media") {
                 CalligraphyMedia(detail, pager, viewerMediaId != null, onOpenViewer)
             }
-            if (actions) {
+            if (actions || folio != null) {
                 item(key = "actions", contentType = "actions") {
-                    DetailContentActions(target, detail.title, FeedLayout.SINGLE, Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(5)))
+                    DetailContentActions(target, detail.title, FeedLayout.SINGLE,
+                        Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(5)), onComment = navigation.onComments)
                 }
             }
             stickyHeader(key = "navigation", contentType = "navigation") {
-                ReadingNavigation(
-                    onInformation = {
-                        // 详情: the strip back to its start (the right edge), then the reading region
-                        // revealed just under the header.
-                        scope.launch {
-                            if (reducedMotion) strip.scrollToItem(0) else strip.animateScrollToItem(0)
-                            if (reducedMotion) list.scrollToItem(navigationItem) else list.animateScrollToItem(navigationItem)
-                        }
-                    },
-                )
+                ReadingNavigation(navigation.onInformation, navigation.onComments, navigation.commentsSelected)
             }
             item(key = "strip", contentType = "strip") {
-                VerticalReadingStrip(detail, strip)
+                VerticalReadingStrip(detail, strip, colophon = folio,
+                    onColophonAnchor = navigation.onAnchor, onColophonApproached = { approached = true })
             }
         }
     }
@@ -155,9 +162,68 @@ private fun CalligraphyMedia(detail: CatalogDetailPresentation, pager: PagerStat
     )
 }
 
-/** The sticky 详情与评论 navigation with only 详情 (the 评论 column stays empty, A1 ruling 1). */
+internal class CalligraphyReadingNavigation(
+    val onInformation: () -> Unit,
+    val onComments: (() -> Unit)?,
+    val commentsSelected: Boolean,
+    val onAnchor: (Int) -> Unit,
+)
+
+/** The controls move the outer scroll and the shared prose/colophon strip together. */
 @Composable
-internal fun ReadingNavigation(onInformation: () -> Unit) {
+internal fun rememberCalligraphyReadingNavigation(
+    list: LazyListState,
+    strip: LazyListState,
+    navigationItem: Int,
+    folio: CalligraphyColophonPresentation?,
+    initiallyOpen: Boolean,
+    onApproach: () -> Unit,
+): CalligraphyReadingNavigation {
+    val scope = rememberCoroutineScope()
+    val reduced = ArtVennDesign.reducedMotion
+    var anchor by remember { mutableIntStateOf(-1) }
+    var opened by rememberSaveable { mutableStateOf(false) }
+    var jumped by rememberSaveable { mutableStateOf(false) }
+    var observed by rememberSaveable { mutableStateOf(false) }
+    val selected by remember(strip) { derivedStateOf { anchor >= 0 && strip.firstVisibleItemIndex >= anchor } }
+    suspend fun navigate(index: Int, animate: Boolean = !reduced) {
+        if (animate) list.animateScrollToItem(navigationItem) else list.scrollToItem(navigationItem)
+        if (animate) strip.animateScrollToItem(index) else strip.scrollToItem(index)
+    }
+    val onLocated = folio?.onLocated
+    LaunchedEffect(initiallyOpen, anchor, folio?.highlightOffset, onLocated != null) {
+        if (!initiallyOpen || anchor < 0) return@LaunchedEffect
+        val offset = folio?.highlightOffset
+        if (offset != null && !jumped) {
+            navigate(anchor + offset, animate = false)
+            jumped = true
+            opened = true
+        } else if (!opened) {
+            navigate(anchor, animate = false)
+            opened = true
+        }
+        if (jumped && !observed && onLocated != null) {
+            onLocated()
+            observed = true
+        }
+    }
+    return CalligraphyReadingNavigation(
+        onInformation = { scope.launch { navigate(0) } },
+        onComments = if (folio != null) ({
+            onApproach()
+            scope.launch { if (anchor >= 0) navigate(anchor) }
+        }) else null,
+        commentsSelected = selected,
+        onAnchor = { anchor = it },
+    )
+}
+
+@Composable
+internal fun ReadingNavigation(
+    onInformation: () -> Unit,
+    onComments: (() -> Unit)? = null,
+    commentsSelected: Boolean = false,
+) {
     val colors = ArtVennDesign.colors
     val rule = colors.getValue("border-subtle")
     val label = stringResource(R.string.detail_reading_navigation)
@@ -174,9 +240,11 @@ internal fun ReadingNavigation(onInformation: () -> Unit) {
                 isTraversalGroup = true
             },
     ) {
-        // The 评论 column (absent in A1), then 详情.
-        Box(Modifier.weight(1f))
-        NavigationButton(stringResource(R.string.detail_reading_information), pressed = true, onClick = onInformation, modifier = Modifier.weight(1f))
+        if (onComments == null) Box(Modifier.weight(1f)) else NavigationButton(
+            stringResource(R.string.colophon_title), commentsSelected, onComments, Modifier.weight(1f),
+        )
+        NavigationButton(stringResource(R.string.detail_reading_information), pressed = !commentsSelected,
+            onClick = onInformation, modifier = Modifier.weight(1f))
     }
 }
 

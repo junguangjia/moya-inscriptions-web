@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -19,7 +18,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -105,8 +103,7 @@ class SocialActionsScreenTest {
         rule.waitForIdle()
     }
 
-    private fun labels(): List<String?> = rule.onNodeWithTag(CONTENT_ACTIONS_TAG).onChildren().fetchSemanticsNodes()
-        .map { it.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull() }
+    private fun labels(): List<String> = rule.onNodeWithTag(CONTENT_ACTIONS_TAG).actionLabels()
 
     private fun pressed(value: Boolean) = SemanticsMatcher.expectValue(
         SemanticsProperties.ToggleableState,
@@ -134,6 +131,17 @@ class SocialActionsScreenTest {
         rule.onNodeWithContentDescription("喜欢").assertIsEnabled().assert(pressed(true)).assert(hasText("9,410"))
         // A zero total shows no number.
         rule.onNodeWithContentDescription("收藏").assertIsEnabled().assert(pressed(false)).assert(noCount)
+    }
+
+    @Test
+    fun theCalligraphyActionRowIncludesTheCommentButtonInWebOrder() {
+        signInAndConfirm(graph, backend)
+        backend.answer(statePath(SOCIAL_WORK), 200, stateJson())
+        var opened = 0
+        show { PostActionRow(SOCIAL_WORK, "合成作品一", trailing = null, onComment = { opened++ }) }
+        assertEquals(listOf("喜欢", "评论", "分享", "收藏"), labels())
+        click(rule.onNodeWithContentDescription("评论"))
+        assertEquals(1, opened)
     }
 
     @Test

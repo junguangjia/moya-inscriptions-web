@@ -29,6 +29,17 @@ class ShellReducerTest {
     private val bare = ShellState()
 
     @Test
+    fun commentsOnATextOnlyFeedItemOpenDetailAtItsDiscussion() {
+        val work = ContentTarget(ContentTargetType.WORK, "work-" + "3".repeat(32))
+        val action = ShellAction.OpenContentComments(work)
+        val detail = bare.then(action)
+        assertEquals(ShellLayer.WorkDetail(work.id, openComments = true), detail.topLayer)
+        assertEquals(bare, detail.then(ShellAction.Back))
+        val otherFeed = bare.then(ShellAction.SelectHomeFeed(HomeFeed.CALLIGRAPHY))
+        assertEquals(otherFeed, otherFeed.then(action))
+    }
+
+    @Test
     fun openingAnAuthorsAvatarFromTheirConversationKeepsThatConversationForBack() {
         val author = "user-" + "1".repeat(32)
         val conversation = bare.then(ShellAction.OpenProfile(author), ShellAction.OpenMessageWith(author, "作者"))
