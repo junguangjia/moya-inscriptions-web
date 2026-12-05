@@ -2199,3 +2199,104 @@ test("the draft stays while the reader goes back to the images and returns", asy
   await expect(boxOf(feed)).toHaveValue("未竟之题");
   await feed.context?.close();
 });
+
+test("deleting own colophon works via the in-app confirmation modal even when window.confirm is suppressed", async ({
+  browser,
+  page,
+}, testInfo) => {
+  skipUnlessPhone(testInfo);
+  let deleted = false;
+  const deleteRequests: { url: string; method: string; body: unknown }[] = [];
+  const feed = await openPhoneFeed(browser, page, testInfo, 0, {
+    signedIn: true,
+    adjust: (answer) => {
+      const own = answer.hot[0];
+      if (!own) return;
+      own.author = { id: READER.id, displayName: READER.displayName };
+      if (deleted) {
+        const removedCount = 1 + own.replyTotal;
+        answer.hot = answer.hot.filter((entry) => entry.id !== own.id);
+        answer.visibleTotal = Math.max(0, answer.visibleTotal - removedCount);
+      }
+    },
+  });
+  await feed.page.route(
+    (url) => url.pathname === "/api/community/discussion/items/hot-1/body",
+    async (route) => {
+      const request = route.request();
+      deleteRequests.push({
+        url: new URL(request.url()).pathname,
+        method: request.method(),
+        body: request.postDataJSON(),
+      });
+      deleted = true;
+      await route.fulfill({ json: { deleted: true } });
+    },
+  );
+  // Simulate mobile PWA / WeChat WebView environments that silently suppress
+  // synchronous window.confirm() by returning false with no prompt.
+  await feed.page.evaluate(() => {
+    const tracker = window as Window & { __nativeConfirmCalls?: number };
+    tracker.__nativeConfirmCalls = 0;
+    window.confirm = () => {
+      tracker.__nativeConfirmCalls = (tracker.__nativeConfirmCalls ?? 0) + 1;
+      return false;
+    };
+  });
+  await enterColophons(feed);
+  const root = feed.post.locator('[data-comment-id="hot-1"]');
+  const deleteButton = root.locator(
+    ":scope > div > [data-colophon-actions] [data-colophon-delete]",
+  );
+  await expect(deleteButton).toHaveCount(1);
+  // Bring the action column clear of the sticky input column on phone widths.
+  await feed.strip.evaluate((strip) => {
+    const actions = strip.querySelector(
+      '[data-comment-id="hot-1"] > div > [data-colophon-actions]',
+    )!;
+    const input = strip.querySelector("[data-colophon-input]")!;
+    const delta =
+      input.getBoundingClientRect().right +
+      12 -
+      actions.getBoundingClientRect().left;
+    if (delta > 0) strip.scrollBy({ left: -delta, behavior: "instant" });
+  });
+  await expect(deleteButton).toBeVisible();
+
+  // First click opens the in-app modal; Cancel dismisses without deleting.
+  await deleteButton.click();
+  const dialog = feed.page.locator("[data-comment-delete-dialog]");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("删除这条评论？");
+  await expect(dialog).toContainText(
+    "其下的所有回复也会一并删除，且无法恢复。",
+  );
+  await expect(dialog).toHaveCSS("writing-mode", "horizontal-tb");
+  expect(deleteRequests).toHaveLength(0);
+
+  await dialog.locator("[data-comment-delete-cancel]").click();
+  await expect(dialog).toHaveCount(0);
+  expect(deleteRequests).toHaveLength(0);
+  await expect(deleteButton).toHaveCount(1);
+
+  // Confirming sends DELETE /api/community/discussion/items/hot-1/body and removes the thread.
+  await deleteButton.click();
+  await expect(dialog).toBeVisible();
+  await dialog.locator("[data-comment-delete-confirm]").click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => deleteRequests.length).toBe(1);
+  expect(deleteRequests[0]).toEqual({
+    url: "/api/community/discussion/items/hot-1/body",
+    method: "DELETE",
+    body: { requestId: expect.any(String) },
+  });
+  await expect(root).toHaveCount(0);
+  await expect(deleteButton).toHaveCount(0);
+  const nativeConfirmCalls = await feed.page.evaluate(
+    () =>
+      (window as Window & { __nativeConfirmCalls?: number })
+        .__nativeConfirmCalls ?? 0,
+  );
+  expect(nativeConfirmCalls).toBe(0);
+  await feed.context?.close();
+});

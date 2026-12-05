@@ -378,11 +378,14 @@ export function useDiscussionThread({
     try {
       let remaining = 0;
       let rows: CommentReply[] = [];
+      let lastPage = begin;
       for (let n = begin; n <= finish; n++) {
         const result = await authorClient.replies(target, root, n);
         if (run !== epoch.current || listRun !== listEpoch.current) return;
         rows = [...rows, ...result.items.map(row)];
         remaining = Math.max(0, result.total - result.page * result.pageSize);
+        lastPage = n;
+        if (remaining === 0) break;
       }
       settleLikes(began);
       rows = rows.map(keepLike);
@@ -398,7 +401,7 @@ export function useDiscussionThread({
         );
       setItems(update);
       setHot(update);
-      replyPages.current.set(root, finish);
+      replyPages.current.set(root, lastPage);
     } catch (e) {
       if (run === epoch.current && listRun === listEpoch.current) {
         if (colophon)

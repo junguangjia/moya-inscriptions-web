@@ -5,12 +5,13 @@ import type { Root } from "react-dom/client";
 import type { DiscussionComment, DiscussionReply } from "@moya/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { profile, discussion, replies, send, context, openProfile } = vi.hoisted(
-  () => ({
+const { profile, discussion, replies, send, command, context, openProfile } =
+  vi.hoisted(() => ({
     profile: vi.fn(),
     discussion: vi.fn(),
     replies: vi.fn(),
     send: vi.fn(),
+    command: vi.fn(),
     openProfile: vi.fn(),
     context: {
       viewer: { id: "owner", displayName: "自己" } as {
@@ -24,8 +25,7 @@ const { profile, discussion, replies, send, context, openProfile } = vi.hoisted(
       cache: new Map<string, unknown>(),
       signInHref: "/dev/community",
     },
-  }),
-);
+  }));
 vi.mock("./author-data", () => ({
   // The client's confirmed account follows the view's (account-switching-v1).
   authorClient: {
@@ -33,6 +33,7 @@ vi.mock("./author-data", () => ({
     discussion,
     replies,
     send,
+    command,
     account: () => context.viewer?.id ?? null,
     accountEpoch: () => 0,
   },
@@ -497,5 +498,60 @@ describe("Discussion total after posting", () => {
     );
     expect(node.querySelector("h2")!.textContent).toBe("评论 1");
     expect(discussion).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Own comment deletion confirmation", () => {
+  it("confirms deletion through an in-app modal without calling window.confirm", async () => {
+    command.mockResolvedValue({ deleted: true });
+    const nativeConfirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      await render();
+      const deleteButton = node.querySelector<HTMLButtonElement>(
+        '[data-comment-id="hot"] [aria-label="删除评论"]',
+      )!;
+      expect(deleteButton).not.toBeNull();
+      await act(async () => deleteButton.click());
+      expect(nativeConfirm).not.toHaveBeenCalled();
+      expect(command).not.toHaveBeenCalled();
+
+      const dialog = document.body.querySelector(
+        "[data-comment-delete-dialog]",
+      );
+      expect(dialog).not.toBeNull();
+      expect(dialog?.textContent).toContain("删除这条评论？");
+      expect(dialog?.textContent).toContain(
+        "其下的所有回复也会一并删除，且无法恢复。",
+      );
+
+      await act(async () =>
+        dialog
+          ?.querySelector<HTMLButtonElement>("[data-comment-delete-cancel]")
+          ?.click(),
+      );
+      expect(
+        document.body.querySelector("[data-comment-delete-dialog]"),
+      ).toBeNull();
+      expect(command).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(deleteButton);
+
+      await act(async () => deleteButton.click());
+      await act(async () =>
+        document.body
+          .querySelector<HTMLButtonElement>("[data-comment-delete-confirm]")
+          ?.click(),
+      );
+      expect(nativeConfirm).not.toHaveBeenCalled();
+      expect(
+        document.body.querySelector("[data-comment-delete-dialog]"),
+      ).toBeNull();
+      expect(command).toHaveBeenCalledWith(
+        "discussion/items/hot/body",
+        { requestId: expect.any(String) },
+        "DELETE",
+      );
+    } finally {
+      nativeConfirm.mockRestore();
+    }
   });
 });

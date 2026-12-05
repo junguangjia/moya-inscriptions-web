@@ -20,6 +20,7 @@ import { HorizontalPager } from "../shell/horizontal-pager";
 import type { HorizontalPagerHandle } from "../shell/horizontal-pager";
 import { authorClient } from "./author-data";
 import { useAuthors } from "./author-context";
+import { CommentDeleteDialog } from "./comment-delete-dialog";
 import { avatarImage, avatarThumbSrc, coverSrc } from "../media/profile-image";
 import { useDirectMessageEntry } from "../messages/direct-message-entry";
 import { AvatarEntry } from "./avatar-editor";
@@ -1542,6 +1543,10 @@ export const MyComments = ({
   const { items, page, total } = snapshot;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{
+    readonly id: string;
+    readonly opener: HTMLElement | null;
+  } | null>(null);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   const lock = useRef(false),
@@ -1587,6 +1592,38 @@ export const MyComments = ({
         lock.current = false;
         setBusy(false);
       }
+    }
+  };
+  useEffect(() => {
+    setPendingDelete(null);
+  }, [author.viewer?.id]);
+  const deleteCommentBody = async (id: string) => {
+    if (deletionLock.current) return;
+    deletionLock.current = true;
+    const run = epoch.current;
+    try {
+      await authorClient.command(
+        `discussion/items/${id}/body`,
+        { requestId: requestIdentity() },
+        "DELETE",
+      );
+      if (run !== epoch.current) return;
+      const nextItems = snapshotRef.current.items.filter(
+        (current) => current.id !== id && current.rootId !== id,
+      );
+      const removed = snapshotRef.current.items.length - nextItems.length;
+      saveSnapshot({
+        ...snapshotRef.current,
+        items: nextItems,
+        total: Math.max(0, snapshotRef.current.total - removed),
+      });
+      await load();
+      author.mutate();
+    } catch (e) {
+      if (run === epoch.current)
+        setError(e instanceof Error ? e.message : "删除失败");
+    } finally {
+      deletionLock.current = false;
     }
   };
   useEffect(() => {
@@ -1644,44 +1681,15 @@ export const MyComments = ({
               {!item.deleted && (
                 <button
                   type="button"
-                  onClick={async () => {
-                    if (
-                      !window.confirm("删除这条评论正文？其他人的回复会保留。")
-                    )
-                      return;
+                  onClick={(event) => {
                     if (deletionLock.current) return;
-                    deletionLock.current = true;
-                    const run = epoch.current;
-                    try {
-                      await authorClient.command(
-                        `discussion/items/${item.id}/body`,
-                        { requestId: requestIdentity() },
-                        "DELETE",
-                      );
-                      if (run !== epoch.current) return;
-                      saveSnapshot({
-                        ...snapshotRef.current,
-                        items: snapshotRef.current.items.map((current) =>
-                          current.id === item.id
-                            ? {
-                                ...current,
-                                text: "该正文已删除",
-                                deleted: true,
-                              }
-                            : current,
-                        ),
-                      });
-                      await load();
-                      author.mutate();
-                    } catch (e) {
-                      if (run === epoch.current)
-                        setError(e instanceof Error ? e.message : "删除失败");
-                    } finally {
-                      deletionLock.current = false;
-                    }
+                    setPendingDelete({
+                      id: item.id,
+                      opener: event.currentTarget,
+                    });
                   }}
                 >
-                  删除正文
+                  删除
                 </button>
               )}
             </div>
@@ -1709,6 +1717,17 @@ export const MyComments = ({
             重试读取
           </button>
         </p>
+      )}
+      {pendingDelete === null ? null : (
+        <CommentDeleteDialog
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => {
+            const id = pendingDelete.id;
+            setPendingDelete(null);
+            void deleteCommentBody(id);
+          }}
+          opener={pendingDelete.opener}
+        />
       )}
     </section>
   );

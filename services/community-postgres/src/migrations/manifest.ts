@@ -445,4 +445,10 @@ export const requiredCommunityMigrations: readonly RequiredCommunityMigration[] 
       checksum:
         "58c647ea83a26403df071141af2f364a5db4c61b332b0978d27d5a45d3e0e954",
     }),
+    Object.freeze({
+      migrationId: "20261205010000",
+      filename: "20261205010000_author_cascade_comment_deletion.sql",
+      checksum:
+        "676dcff12234e963fe247783b839e7fd9139edccabbefcff9208f5404017d9e6",
+    }),
   ]);

@@ -17,6 +17,7 @@ import type {
 } from "../comments/comment-types";
 import { useProductShell } from "../product-shell/product-shell";
 import { contentKey, useAuthors } from "./author-context";
+import { CommentDeleteDialog } from "./comment-delete-dialog";
 import { ColophonEntry } from "./feed-colophon-entry";
 import type { ColophonInteractions } from "./feed-colophon-entry";
 import {
@@ -66,8 +67,6 @@ const APPROACH_MARGIN = "0px 0px 0px 95%";
 const APPROACH_MARGIN_SINGLE = "0px 0px 0px -50%";
 // Next pages load while the end is within a stage width.
 const END_MARGIN = "0px 100% 0px 100%";
-
-const deleteQuestion = "删除正文？其他人的回复将保留。";
 
 /** Changes when rows are added, removed, reordered or their replies change. */
 const layoutSignature = (
@@ -245,6 +244,10 @@ export const FeedColophonPresentation = ({
   // it answers.
   const [writing, setWriting] = useState(false);
   const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    readonly id: string;
+    readonly opener: HTMLElement | null;
+  } | null>(null);
   const onWritingChange = useCallback(
     (next: boolean, target: CommentReplyTarget | null) => {
       setWriting(next);
@@ -799,13 +802,15 @@ export const FeedColophonPresentation = ({
     },
     like: (rootId, replyId, opener) =>
       thread.toggleLike(rootId, replyId, opener),
-    remove: (id) => {
-      if (!window.confirm(deleteQuestion)) return;
-      thread.deleteBody(id);
-      // Focus stays with the colophon.
-      findAnchor(sectionRef.current, id)
-        ?.querySelector<HTMLElement>("[data-colophon-text]")
-        ?.focus({ preventScroll: true });
+    remove: (id, opener) => {
+      setPendingDelete({
+        id,
+        opener:
+          opener ??
+          (document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null),
+      });
     },
     moreReplies: (rootId) => thread.loadReplies(rootId),
     openAuthor: (id, opener) => shell.openProfile(id, opener),
@@ -979,6 +984,21 @@ export const FeedColophonPresentation = ({
       <footer aria-live="polite" className={styles.end} data-colophon-end="">
         {end}
       </footer>
+      {pendingDelete === null ? null : (
+        <CommentDeleteDialog
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => {
+            const id = pendingDelete.id;
+            setPendingDelete(null);
+            thread.deleteBody(id);
+            // Focus stays with the colophon.
+            findAnchor(sectionRef.current, id)
+              ?.querySelector<HTMLElement>("[data-colophon-text]")
+              ?.focus({ preventScroll: true });
+          }}
+          opener={pendingDelete.opener}
+        />
+      )}
     </section>
   );
 };

@@ -109,13 +109,15 @@ const activityItems = (anchor: string) => `
       ON c.target_type = 'work' AND c.catalog_id = ew.work_id
     JOIN community.public_users cu ON cu.id = c.author_id
     WHERE c.moderation = 'visible' AND c.body_deleted_at IS NULL
-      AND c.thread_removed_at IS NULL AND cu.status = 'active'
+      AND c.thread_removed_at IS NULL AND c.author_deleted_at IS NULL
+      AND cu.status = 'active'
       AND c.created_at <= ${anchor}),
   replies AS (
     SELECT roots.thread_id, r.id, r.created_at
     FROM roots JOIN community.catalog_comment_replies r ON r.root_comment_id = roots.id
     JOIN community.public_users ru ON ru.id = r.author_id
     WHERE r.moderation = 'visible' AND r.body_deleted_at IS NULL
+      AND r.author_deleted_at IS NULL
       AND ru.status = 'active' AND r.created_at <= ${anchor}),
   likes AS (
     SELECT x.thread_id, l.created_at
