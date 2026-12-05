@@ -1439,6 +1439,92 @@ describe("Comments message content", () => {
     });
     expect(openTopic).toHaveBeenCalledWith(target.id, opener, 0);
   });
+
+  it("deletes own comment body through an in-app modal without calling window.confirm", async () => {
+    const commentId = `comment-${"8".repeat(32)}`;
+    const target = {
+      type: "work" as const,
+      id: `work-${"9".repeat(32)}`,
+    };
+    comments
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: commentId,
+            rootId: commentId,
+            text: "待删除的评论",
+            createdAt: "2026-09-20T10:00:00.000Z",
+            deleted: false,
+            target,
+          },
+        ],
+        page: 1,
+        total: 1,
+      })
+      .mockResolvedValue({
+        items: [
+          {
+            id: commentId,
+            rootId: commentId,
+            text: "该正文已删除",
+            createdAt: "2026-09-20T10:00:00.000Z",
+            deleted: true,
+            target,
+          },
+        ],
+        page: 1,
+        total: 1,
+      });
+    command.mockResolvedValueOnce({ deleted: true });
+    const nativeConfirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      const node = await render(<MyComments entryId="messages" />);
+      const deleteButton = button(node, "删除正文")!;
+      expect(deleteButton).not.toBeNull();
+      await act(async () => deleteButton.click());
+      expect(nativeConfirm).not.toHaveBeenCalled();
+      expect(command).not.toHaveBeenCalled();
+
+      const dialog = document.body.querySelector(
+        "[data-comment-delete-dialog]",
+      );
+      expect(dialog).not.toBeNull();
+      expect(dialog?.textContent).toContain("删除这条评论正文？");
+      expect(dialog?.textContent).toContain("其他人的回复会保留。");
+
+      await act(async () =>
+        dialog
+          ?.querySelector<HTMLButtonElement>("[data-comment-delete-cancel]")
+          ?.click(),
+      );
+      expect(
+        document.body.querySelector("[data-comment-delete-dialog]"),
+      ).toBeNull();
+      expect(command).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(deleteButton);
+
+      await act(async () => deleteButton.click());
+      await act(async () =>
+        document.body
+          .querySelector<HTMLButtonElement>("[data-comment-delete-confirm]")
+          ?.click(),
+      );
+      expect(nativeConfirm).not.toHaveBeenCalled();
+      expect(
+        document.body.querySelector("[data-comment-delete-dialog]"),
+      ).toBeNull();
+      expect(command).toHaveBeenCalledWith(
+        `discussion/items/${commentId}/body`,
+        { requestId: expect.any(String) },
+        "DELETE",
+      );
+      expect(node.textContent).toContain("该正文已删除");
+      expect(button(node, "删除正文")).toBeUndefined();
+      expect(author.mutate).toHaveBeenCalled();
+    } finally {
+      nativeConfirm.mockRestore();
+    }
+  });
 });
 
 describe("profile settings authentication snapshot lifetime", () => {

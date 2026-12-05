@@ -1,0 +1,112 @@
+/*
+ * In-app confirmation modal for deleting a user's own comment body.
+ * Portaled to document.body and opened in the browser Top Layer so it works
+ * across mobile browsers, standalone PWAs, WeChat/WebViews (where
+ * window.confirm is suppressed), vertical colophon strips, and nested
+ * AuthorDialogs without touching browser history.
+ */
+.dialog {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--yoyi-z-index-overlay) + 40);
+  width: min(calc(100% - 2 * var(--yoyi-space-5)), 360px);
+  max-width: calc(100% - 2 * var(--yoyi-space-5));
+  max-height: calc(100dvh - 2 * var(--yoyi-space-5));
+  margin: auto;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: var(--yoyi-color-text-primary);
+  font-family: var(--yoyi-font-interface);
+  direction: ltr;
+  writing-mode: horizontal-tb;
+}
+
+.dialog::backdrop {
+  background: var(--yoyi-color-overlay);
+}
+
+.card {
+  box-sizing: border-box;
+  max-height: calc(100dvh - 2 * var(--yoyi-space-5));
+  overflow: auto;
+  padding: var(--yoyi-space-6);
+  background: var(--yoyi-color-background-elevated);
+  border: 1px solid var(--yoyi-color-border-subtle);
+  border-radius: var(--yoyi-radius-lg);
+  box-shadow: var(--yoyi-shadow-dialog);
+}
+
+.title {
+  margin: 0 0 var(--yoyi-space-3);
+  color: var(--yoyi-color-text-primary);
+  font-size: var(--yoyi-type-card-title-size);
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.description {
+  margin: 0;
+  color: var(--yoyi-color-text-secondary);
+  font-size: var(--yoyi-type-body-small-size);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--yoyi-space-3);
+  margin-top: var(--yoyi-space-6);
+}
+
+.cancel,
+.confirm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 var(--yoyi-space-4);
+  border-radius: var(--yoyi-radius-full);
+  font: inherit;
+  font-size: var(--yoyi-type-body-small-size);
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cancel {
+  color: var(--yoyi-color-text-primary);
+  background: var(--yoyi-color-background-muted);
+  border: 1px solid var(--yoyi-color-border-subtle);
+  font-weight: 500;
+}
+
+.cancel:hover {
+  border-color: var(--yoyi-color-border-default);
+}
+
+.confirm {
+  color: var(--yoyi-color-text-inverse);
+  background: var(--yoyi-color-seal-red);
+  border: 0;
+  font-weight: 600;
+}
+
+.confirm:hover {
+  background: var(--yoyi-color-seal-red-hover);
+}
+
+.confirm:active {
+  background: var(--yoyi-color-seal-red-pressed);
+}
+
+.cancel:focus-visible,
+.confirm:focus-visible {
+  outline: 2px solid var(--yoyi-color-focus-ring);
+  outline-offset: 2px;
+}

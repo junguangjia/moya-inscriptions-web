@@ -79,7 +79,7 @@ export interface CommentSectionProps {
   readonly catalogId?: string;
   readonly contentKey?: string;
   readonly onOpenAuthor?: (id: string, opener: HTMLElement) => void;
-  readonly onDeleteBody?: (id: string) => void;
+  readonly onDeleteBody?: (id: string, opener?: HTMLElement) => void;
   /** Formal composition supplies the quiet one-click report symbol. */
   readonly renderReport?: ((id: string) => ReactNode) | undefined;
   readonly highlightCommentId?: string;
@@ -123,7 +123,7 @@ export interface CommentSectionProps {
 interface RowInteractions {
   readonly actor: string;
   readonly open?: ((id: string, opener: HTMLElement) => void) | undefined;
-  readonly remove?: ((id: string) => void) | undefined;
+  readonly remove?: ((id: string, opener?: HTMLElement) => void) | undefined;
   readonly report?: ((id: string) => ReactNode) | undefined;
 }
 const RowContext = createContext<RowInteractions>({ actor: "" });
@@ -159,7 +159,7 @@ const BodyDelete = ({
       type="button"
       aria-label="删除正文"
       className={`${styles.textAction} ${styles.iconAction}`}
-      onClick={() => actions.remove?.(id)}
+      onClick={(event) => actions.remove?.(id, event.currentTarget)}
     >
       <svg
         aria-hidden="true"
