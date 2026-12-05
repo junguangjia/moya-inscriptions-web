@@ -520,7 +520,7 @@ internal fun ColophonRail(
 @Composable
 private fun ColophonHead(total: Long?) {
     val spacing = ArtVennDesign.spacing
-    Row(Modifier.fillMaxHeight().padding(top = spacing.getValue(6), end = spacing.getValue(6)),
+    Row(Modifier.fillMaxHeight().padding(top = spacing.getValue(6), start = spacing.getValue(6), end = spacing.getValue(6)),
         horizontalArrangement = Arrangement.spacedBy(spacing.getValue(3))) {
         VerticalColophonText(stringResource(R.string.colophon_title), 150.dp, "page-title",
             modifier = Modifier.semantics { heading() }, weight = FontWeight.SemiBold)
