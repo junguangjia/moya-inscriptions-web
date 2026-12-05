@@ -508,7 +508,7 @@ describe("Own comment deletion confirmation", () => {
     try {
       await render();
       const deleteButton = node.querySelector<HTMLButtonElement>(
-        '[data-comment-id="hot"] [aria-label="删除正文"]',
+        '[data-comment-id="hot"] [aria-label="删除评论"]',
       )!;
       expect(deleteButton).not.toBeNull();
       await act(async () => deleteButton.click());
@@ -519,8 +519,10 @@ describe("Own comment deletion confirmation", () => {
         "[data-comment-delete-dialog]",
       );
       expect(dialog).not.toBeNull();
-      expect(dialog?.textContent).toContain("删除正文？");
-      expect(dialog?.textContent).toContain("其他人的回复将保留。");
+      expect(dialog?.textContent).toContain("删除这条评论？");
+      expect(dialog?.textContent).toContain(
+        "其下的所有回复也会一并删除，且无法恢复。",
+      );
 
       await act(async () =>
         dialog

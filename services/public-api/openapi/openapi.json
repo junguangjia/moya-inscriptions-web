@@ -44337,7 +44337,7 @@
     },
     "/v1/community/discussion/items/{commentId}/body": {
       "delete": {
-        "description": "Direct native use is available in Development before S1. Deletes the signed-in account's comment body and attached images. Reuse requestId when retrying an unchanged command. Private, no-store.",
+        "description": "Direct native use is available in Development before S1. Deletes the signed-in account's comment along with its descendant replies and attached images. Reuse requestId when retrying an unchanged command. Private, no-store.",
         "operationId": "deleteOwnCommentBody",
         "parameters": [
           {

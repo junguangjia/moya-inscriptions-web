@@ -204,7 +204,7 @@ const ColophonActions = ({
       </button>
       {own ? (
         <button
-          aria-label="删除正文"
+          aria-label="删除评论"
           data-colophon-delete=""
           onClick={(event) => interactions.remove(item.id, event.currentTarget)}
           onFocus={() => setActive("delete")}

@@ -157,7 +157,7 @@ const BodyDelete = ({
   return !deleted && actions.actor === userId && actions.remove ? (
     <button
       type="button"
-      aria-label="删除正文"
+      aria-label="删除评论"
       className={`${styles.textAction} ${styles.iconAction}`}
       onClick={(event) => actions.remove?.(id, event.currentTarget)}
     >

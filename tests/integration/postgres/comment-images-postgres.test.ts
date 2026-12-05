@@ -350,13 +350,13 @@ describe("#358 retained Operator image review", () => {
 
   it("keeps deleted image-only queue/detail tombstones while denying every image byte", async () => {
     const entries = await imageOnlyThread();
-    await discussion.deleteDiscussionBody(alice, entries[0]!.id, randomUUID());
     await discussion.operatorDeleteBody(
       "owner",
       entries[1]!.id,
       randomUUID(),
       "Synthetic irreversible image deletion",
     );
+    await discussion.deleteDiscussionBody(alice, entries[0]!.id, randomUUID());
     const review = moderationReview(),
       page = await review.readComments({ page: 1, pageSize: 50 }),
       reader = await ownerImageReader();
@@ -829,6 +829,7 @@ describe("#358 real comment media persistence and authorization", () => {
     expect(
       await discussion.resolveDiscussionImage(sent.id, image, "display", alice),
     ).toBeNull();
+    // Author deletion cascades across replies and immediately revokes their images too.
     expect(
       await discussion.resolveDiscussionImage(
         reply.id,
@@ -836,18 +837,72 @@ describe("#358 real comment media persistence and authorization", () => {
         "display",
         null,
       ),
+    ).toBeNull();
+    expect(
+      (
+        await db.setup.query(
+          "SELECT state FROM community.media_items WHERE id=$1",
+          [replyImage],
+        )
+      ).rows[0]!.state,
+    ).toBe("cancelled");
+
+    // Operator body-only deletion still preserves reply images until thread removal.
+    const moderatedRootImage = await readyImage(alice),
+      moderatedRoot = await discussion.submitDiscussion(
+        target(),
+        alice,
+        "operator root",
+        undefined,
+        undefined,
+        [],
+        [{ itemId: moderatedRootImage, offset: 0 }],
+        randomUUID(),
+      ),
+      moderatedReplyImage = await readyImage(bob),
+      moderatedReply = await discussion.submitDiscussion(
+        target(),
+        bob,
+        "operator reply",
+        moderatedRoot.id,
+        undefined,
+        [],
+        [{ itemId: moderatedReplyImage, offset: 0 }],
+        randomUUID(),
+      );
+    await discussion.operatorDeleteBody(
+      "owner",
+      moderatedRoot.id,
+      randomUUID(),
+      "Synthetic operator body deletion",
+    );
+    expect(
+      await discussion.resolveDiscussionImage(
+        moderatedRoot.id,
+        moderatedRootImage,
+        "display",
+        alice,
+      ),
+    ).toBeNull();
+    expect(
+      await discussion.resolveDiscussionImage(
+        moderatedReply.id,
+        moderatedReplyImage,
+        "display",
+        null,
+      ),
     ).not.toBeNull();
     await discussion.removeDiscussionThread(
       "owner",
-      sent.id,
+      moderatedRoot.id,
       randomUUID(),
       2,
       "Synthetic removal",
     );
     expect(
       await discussion.resolveDiscussionImage(
-        reply.id,
-        replyImage,
+        moderatedReply.id,
+        moderatedReplyImage,
         "display",
         null,
       ),

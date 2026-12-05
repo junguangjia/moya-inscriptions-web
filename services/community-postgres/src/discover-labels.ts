@@ -242,10 +242,10 @@ export async function postHeat(db: PoolClient, ids: string[], now: Date) {
  SELECT r.content_id AS id,r.user_id AS actor,r.created_at,1 AS weight FROM community.content_relations r
  WHERE r.content_type='work' AND r.content_id=ANY($1::text[]) AND r.relation IN ('like','favorite')
  UNION ALL SELECT c.catalog_id,c.author_id,c.created_at,2 FROM community.catalog_comments c
- WHERE c.target_type='work' AND c.catalog_id=ANY($1::text[]) AND c.thread_removed_at IS NULL AND c.moderation='visible' AND c.body_deleted_at IS NULL
+ WHERE c.target_type='work' AND c.catalog_id=ANY($1::text[]) AND c.thread_removed_at IS NULL AND c.author_deleted_at IS NULL AND c.moderation='visible' AND c.body_deleted_at IS NULL
  UNION ALL SELECT c.catalog_id,r.author_id,r.created_at,2 FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id
- WHERE c.target_type='work' AND c.catalog_id=ANY($1::text[]) AND c.thread_removed_at IS NULL AND ${rootPublic}
- AND r.moderation='visible' AND r.body_deleted_at IS NULL)
+ WHERE c.target_type='work' AND c.catalog_id=ANY($1::text[]) AND c.thread_removed_at IS NULL AND c.author_deleted_at IS NULL AND ${rootPublic}
+ AND r.moderation='visible' AND r.body_deleted_at IS NULL AND r.author_deleted_at IS NULL)
  SELECT e.id,sum(e.weight*power(2::float8,-greatest(0,extract(epoch FROM ($2::timestamptz-e.created_at)))/86400/$3)) AS engagement
  FROM events e JOIN community.works w ON w.id=e.id AND w.author_id<>e.actor JOIN community.public_users u ON u.id=e.actor AND u.status='active' GROUP BY e.id`,
     [ids, now, rules.hotHalfLife],

@@ -1440,8 +1440,9 @@ describe("Comments message content", () => {
     expect(openTopic).toHaveBeenCalledWith(target.id, opener, 0);
   });
 
-  it("deletes own comment body through an in-app modal without calling window.confirm", async () => {
+  it("deletes own comment and its replies through an in-app modal without calling window.confirm", async () => {
     const commentId = `comment-${"8".repeat(32)}`;
+    const replyId = `comment-${"7".repeat(32)}`;
     const target = {
       type: "work" as const,
       id: `work-${"9".repeat(32)}`,
@@ -1457,29 +1458,28 @@ describe("Comments message content", () => {
             deleted: false,
             target,
           },
-        ],
-        page: 1,
-        total: 1,
-      })
-      .mockResolvedValue({
-        items: [
           {
-            id: commentId,
+            id: replyId,
             rootId: commentId,
-            text: "该正文已删除",
-            createdAt: "2026-09-20T10:00:00.000Z",
-            deleted: true,
+            text: "该评论下的子回复",
+            createdAt: "2026-09-20T10:05:00.000Z",
+            deleted: false,
             target,
           },
         ],
         page: 1,
-        total: 1,
+        total: 2,
+      })
+      .mockResolvedValue({
+        items: [],
+        page: 1,
+        total: 0,
       });
     command.mockResolvedValueOnce({ deleted: true });
     const nativeConfirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     try {
       const node = await render(<MyComments entryId="messages" />);
-      const deleteButton = button(node, "删除正文")!;
+      const deleteButton = button(node, "删除")!;
       expect(deleteButton).not.toBeNull();
       await act(async () => deleteButton.click());
       expect(nativeConfirm).not.toHaveBeenCalled();
@@ -1489,8 +1489,10 @@ describe("Comments message content", () => {
         "[data-comment-delete-dialog]",
       );
       expect(dialog).not.toBeNull();
-      expect(dialog?.textContent).toContain("删除这条评论正文？");
-      expect(dialog?.textContent).toContain("其他人的回复会保留。");
+      expect(dialog?.textContent).toContain("删除这条评论？");
+      expect(dialog?.textContent).toContain(
+        "其下的所有回复也会一并删除，且无法恢复。",
+      );
 
       await act(async () =>
         dialog
@@ -1518,8 +1520,10 @@ describe("Comments message content", () => {
         { requestId: expect.any(String) },
         "DELETE",
       );
-      expect(node.textContent).toContain("该正文已删除");
-      expect(button(node, "删除正文")).toBeUndefined();
+      expect(node.textContent).not.toContain("待删除的评论");
+      expect(node.textContent).not.toContain("该评论下的子回复");
+      expect(node.textContent).not.toContain("该正文已删除");
+      expect(button(node, "删除")).toBeUndefined();
       expect(author.mutate).toHaveBeenCalled();
     } finally {
       nativeConfirm.mockRestore();

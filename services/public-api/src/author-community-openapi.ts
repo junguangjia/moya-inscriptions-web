@@ -56,7 +56,7 @@ const discussionDescriptions: Readonly<Record<string, string>> = {
   setCommentLike:
     "Sets the signed-in account's like state for an eligible comment. Reuse requestId when retrying an unchanged command.",
   deleteOwnCommentBody:
-    "Deletes the signed-in account's comment body and attached images. Reuse requestId when retrying an unchanged command.",
+    "Deletes the signed-in account's comment along with its descendant replies and attached images. Reuse requestId when retrying an unchanged command.",
 };
 const imageNegotiatedDiscussion = new Set([
   "readDiscussion",

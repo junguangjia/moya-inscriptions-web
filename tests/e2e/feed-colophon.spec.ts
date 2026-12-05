@@ -2214,8 +2214,9 @@ test("deleting own colophon works via the in-app confirmation modal even when wi
       if (!own) return;
       own.author = { id: READER.id, displayName: READER.displayName };
       if (deleted) {
-        own.deleted = true;
-        own.text = "This comment has been deleted";
+        const removedCount = 1 + own.replyTotal;
+        answer.hot = answer.hot.filter((entry) => entry.id !== own.id);
+        answer.visibleTotal = Math.max(0, answer.visibleTotal - removedCount);
       }
     },
   });
@@ -2266,8 +2267,10 @@ test("deleting own colophon works via the in-app confirmation modal even when wi
   await deleteButton.click();
   const dialog = feed.page.locator("[data-comment-delete-dialog]");
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("删除正文？");
-  await expect(dialog).toContainText("其他人的回复将保留。");
+  await expect(dialog).toContainText("删除这条评论？");
+  await expect(dialog).toContainText(
+    "其下的所有回复也会一并删除，且无法恢复。",
+  );
   await expect(dialog).toHaveCSS("writing-mode", "horizontal-tb");
   expect(deleteRequests).toHaveLength(0);
 
@@ -2276,7 +2279,7 @@ test("deleting own colophon works via the in-app confirmation modal even when wi
   expect(deleteRequests).toHaveLength(0);
   await expect(deleteButton).toHaveCount(1);
 
-  // Confirming sends DELETE /api/community/discussion/items/hot-1/body and updates the row.
+  // Confirming sends DELETE /api/community/discussion/items/hot-1/body and removes the thread.
   await deleteButton.click();
   await expect(dialog).toBeVisible();
   await dialog.locator("[data-comment-delete-confirm]").click();
@@ -2287,9 +2290,7 @@ test("deleting own colophon works via the in-app confirmation modal even when wi
     method: "DELETE",
     body: { requestId: expect.any(String) },
   });
-  await expect(root.locator("[data-colophon-deleted]")).toHaveText(
-    "该正文已删除",
-  );
+  await expect(root).toHaveCount(0);
   await expect(deleteButton).toHaveCount(0);
   const nativeConfirmCalls = await feed.page.evaluate(
     () =>

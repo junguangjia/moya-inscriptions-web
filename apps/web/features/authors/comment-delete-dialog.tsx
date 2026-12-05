@@ -17,7 +17,8 @@ export interface CommentDeleteDialogProps {
 }
 
 /**
- * In-app confirmation modal for deleting a user's own comment body.
+ * In-app confirmation modal for deleting a user's own comment and its
+ * descendant replies.
  *
  * Replaces synchronous `window.confirm()`, which mobile WebViews, standalone
  * PWAs and WeChat's built-in browser silently suppress (returning `false` with
@@ -27,9 +28,9 @@ export interface CommentDeleteDialogProps {
  * mutating any browser history entry.
  */
 export const CommentDeleteDialog = ({
-  title = "删除正文？",
-  description = "其他人的回复将保留。",
-  confirmLabel = "删除正文",
+  title = "删除这条评论？",
+  description = "其下的所有回复也会一并删除，且无法恢复。",
+  confirmLabel = "删除",
   cancelLabel = "取消",
   opener,
   onConfirm,

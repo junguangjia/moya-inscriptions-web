@@ -1608,17 +1608,14 @@ export const MyComments = ({
         "DELETE",
       );
       if (run !== epoch.current) return;
+      const nextItems = snapshotRef.current.items.filter(
+        (current) => current.id !== id && current.rootId !== id,
+      );
+      const removed = snapshotRef.current.items.length - nextItems.length;
       saveSnapshot({
         ...snapshotRef.current,
-        items: snapshotRef.current.items.map((current) =>
-          current.id === id
-            ? {
-                ...current,
-                text: "该正文已删除",
-                deleted: true,
-              }
-            : current,
-        ),
+        items: nextItems,
+        total: Math.max(0, snapshotRef.current.total - removed),
       });
       await load();
       author.mutate();
@@ -1692,7 +1689,7 @@ export const MyComments = ({
                     });
                   }}
                 >
-                  删除正文
+                  删除
                 </button>
               )}
             </div>
@@ -1723,7 +1720,6 @@ export const MyComments = ({
       )}
       {pendingDelete === null ? null : (
         <CommentDeleteDialog
-          description="其他人的回复会保留。"
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => {
             const id = pendingDelete.id;
@@ -1731,7 +1727,6 @@ export const MyComments = ({
             void deleteCommentBody(id);
           }}
           opener={pendingDelete.opener}
-          title="删除这条评论正文？"
         />
       )}
     </section>

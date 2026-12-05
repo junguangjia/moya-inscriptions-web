@@ -798,17 +798,37 @@ describe.each(["clean", "phase4-upgrade", "legacy-grants-upgrade"] as const)(
         { ...commandId(), action: "approve", expectedVersion: review.version },
         now,
       );
-      // Narrow text-update grants support irreversible body deletion while
-      // retaining the visitor's reply and moderation/audit identities.
+      // Narrow column-update grants support author cascade deletion across both
+      // root comments and replies while keeping moderation/audit identities.
       await comments.deleteDiscussionBody(actor, rootComment.id, randomUUID());
       expect(
         (
           await setup.query(
-            "SELECT text FROM community.catalog_comments WHERE id=$1",
+            "SELECT text,author_deleted_at IS NOT NULL AS author_deleted FROM community.catalog_comments WHERE id=$1",
             [rootComment.id],
           )
         ).rows,
-      ).toEqual([{ text: "This comment has been deleted" }]);
+      ).toEqual([
+        { text: "This comment has been deleted", author_deleted: true },
+      ]);
+      expect(
+        (
+          await setup.query(
+            "SELECT text,author_deleted_at IS NOT NULL AS author_deleted FROM community.catalog_comment_replies WHERE root_comment_id=$1",
+            [rootComment.id],
+          )
+        ).rows,
+      ).toEqual([
+        { text: "This comment has been deleted", author_deleted: true },
+      ]);
+      expect(
+        (
+          await comments.readDiscussion(discussionTarget, other, {
+            page: 1,
+            pageSize: 1,
+          })
+        ).visibleTotal,
+      ).toBe(0);
       await publishing.deleteWork(actor, original.workId, commandId(), now);
       expect(
         (

@@ -180,12 +180,7 @@ describe("CommentDeleteDialog", () => {
 
     act(() => {
       root.render(
-        <CommentDeleteDialog
-          description="其他人的回复会保留。"
-          onCancel={onCancel}
-          onConfirm={onConfirm}
-          title="删除这条评论正文？"
-        />,
+        <CommentDeleteDialog onCancel={onCancel} onConfirm={onConfirm} />,
       );
     });
 
@@ -193,8 +188,10 @@ describe("CommentDeleteDialog", () => {
       "[data-comment-delete-dialog]",
     )!;
     expect(dialog.hasAttribute("open")).toBe(true);
-    expect(dialog.textContent).toContain("删除这条评论正文？");
-    expect(dialog.textContent).toContain("其他人的回复会保留。");
+    expect(dialog.textContent).toContain("删除这条评论？");
+    expect(dialog.textContent).toContain(
+      "其下的所有回复也会一并删除，且无法恢复。",
+    );
 
     act(() => {
       dialog

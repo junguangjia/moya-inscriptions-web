@@ -111,6 +111,7 @@ const workPublishingMigrations = [
   "20261107010000",
   "20261129010000",
   "20261201010000",
+  "20261205010000",
 ];
 const backfillMigration = "20260914092000";
 const bridgeMigration = "20260914093000";
@@ -298,6 +299,7 @@ describe("work publishing migrations on dedicated synthetic databases", () => {
       "20261107010000",
       "20261129010000",
       "20261201010000",
+      "20261205010000",
     ]);
     for (const [index, user] of users.entries())
       expect(
@@ -951,6 +953,7 @@ describe("work publishing migrations on dedicated synthetic databases", () => {
         ...before,
         comments: before.comments!.map((comment) => ({
           ...comment,
+          author_deleted_at: null,
           image_refs: [],
           mentions: [],
           reporting_revision: "0",
@@ -958,6 +961,7 @@ describe("work publishing migrations on dedicated synthetic databases", () => {
         })),
         replies: before.replies!.map((reply) => ({
           ...reply,
+          author_deleted_at: null,
           image_refs: [],
           mentions: [],
           reporting_revision: "0",
@@ -1718,6 +1722,7 @@ describe("work publishing migrations on dedicated synthetic databases", () => {
         "20261107010000",
         "20261129010000",
         "20261201010000",
+        "20261205010000",
       ]);
 
       // Declared submissions: stored hashes unchanged and still exactly what

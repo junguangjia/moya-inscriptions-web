@@ -86,7 +86,7 @@ const replyProjection = `r.id,r.author_id,ru.display_name,ru.studio_name,ru.stat
  EXISTS(SELECT 1 FROM community.comment_likes WHERE comment_id=r.id AND user_id=$3) AS liked,
  (SELECT json_strip_nulls(json_build_object('id',tu.id,'displayName',tu.display_name,'studioName',tu.studio_name,
   'deleted',CASE WHEN tu.status='deleted' THEN TRUE END)) FROM community.catalog_comment_replies tr
- JOIN community.public_users tu ON tu.id=tr.author_id WHERE tr.id=r.reply_to_reply_id
+ JOIN community.public_users tu ON tu.id=tr.author_id WHERE tr.id=r.reply_to_reply_id AND tr.author_deleted_at IS NULL
  AND community.accounts_can_interact($3,tu.id) AND (tr.moderation='visible' OR (tr.author_id=$3 AND tu.status='active'))) AS reply_to`;
 interface ItemRow extends QueryResultRow {
   id: string;
@@ -572,7 +572,8 @@ export class PostgresDiscussionStore implements DiscussionPort {
           // A receipt establishes the command identity, never permission to replay
           // an obsolete body, author label or attachment projection.
           const current = await this.subject(db, old.result.id, false);
-          if (current.thread_removed_at) throw new CommunityNotFoundError();
+          if (current.thread_removed_at || current.author_deleted_at)
+            throw new CommunityNotFoundError();
           const rows = rootId
             ? await db.query<ItemRow>(
                 `SELECT ${replyProjection} ${replyFrom} AND r.id=$5 AND r.body_deleted_at IS NULL AND r.moderation<>'hidden' AND c.moderation<>'hidden'`,
@@ -810,9 +811,10 @@ export class PostgresDiscussionStore implements DiscussionPort {
         target_type: "catalog" | "work" | "article";
         catalog_id: string;
         thread_removed_at: Date | null;
+        author_deleted_at: Date | null;
       }>(
-        `SELECT c.id,c.id AS root_id,c.author_id,c.target_type,c.catalog_id,c.thread_removed_at FROM community.catalog_comments c WHERE c.id=$1
-   UNION ALL SELECT r.id,c.id,r.author_id,c.target_type,c.catalog_id,c.thread_removed_at FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id WHERE r.id=$1`,
+        `SELECT c.id,c.id AS root_id,c.author_id,c.target_type,c.catalog_id,c.thread_removed_at,c.author_deleted_at FROM community.catalog_comments c WHERE c.id=$1
+   UNION ALL SELECT r.id,c.id,r.author_id,c.target_type,c.catalog_id,c.thread_removed_at,COALESCE(r.author_deleted_at,c.author_deleted_at) AS author_deleted_at FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id WHERE r.id=$1`,
         [id],
       )
     ).rows[0];
@@ -822,20 +824,25 @@ export class PostgresDiscussionStore implements DiscussionPort {
         "SELECT id FROM community.catalog_comments WHERE id=$1 FOR UPDATE",
         [r.root_id],
       );
-    if (
-      (
-        await db.query(
-          "SELECT thread_removed_at FROM community.catalog_comments WHERE id=$1",
-          [r.root_id],
-        )
-      ).rows[0]?.thread_removed_at
-    )
+    const current = (
+      await db.query<{
+        thread_removed_at: Date | null;
+        author_deleted_at: Date | null;
+      }>(
+        r.id === r.root_id
+          ? "SELECT thread_removed_at,author_deleted_at FROM community.catalog_comments WHERE id=$1"
+          : "SELECT c.thread_removed_at,COALESCE(r.author_deleted_at,c.author_deleted_at) AS author_deleted_at FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id WHERE r.id=$1",
+        [r.id],
+      )
+    ).rows[0];
+    if (!current || current.thread_removed_at)
       throw new CommunityNotFoundError();
-    return r;
+    return { ...r, author_deleted_at: current.author_deleted_at };
   }
   async discussionTarget(id: string): Promise<ContentIdentity> {
     return this.run(false, async (db) => {
       const s = await this.subject(db, id, false);
+      if (s.author_deleted_at) throw new CommunityNotFoundError();
       return { type: s.target_type, id: s.catalog_id } as ContentIdentity;
     });
   }
@@ -881,11 +888,12 @@ export class PostgresDiscussionStore implements DiscussionPort {
         request,
         ["like", id, enabled],
         async () => {
-          const s = await this.subject(db, id, false),
-            target = {
-              type: s.target_type,
-              id: s.catalog_id,
-            } as ContentIdentity;
+          const s = await this.subject(db, id, false);
+          if (s.author_deleted_at) throw new CommunityNotFoundError();
+          const target = {
+            type: s.target_type,
+            id: s.catalog_id,
+          } as ContentIdentity;
           await this.interactionLocks(
             db,
             target,
@@ -936,11 +944,52 @@ export class PostgresDiscussionStore implements DiscussionPort {
       return this.receipt(db, actor, request, ["delete_body", id], async () => {
         const s = await this.subject(db, id);
         if (s.author_id !== actor) throw new CommunityNotFoundError();
-        await db.query(
-          `UPDATE community.${s.id === s.root_id ? "catalog_comments" : "catalog_comment_replies"} SET text=$2,body_deleted_at=COALESCE(body_deleted_at,CURRENT_TIMESTAMP) WHERE id=$1`,
-          [id, deletedText],
-        );
-        await releaseCommentImages(db, [id], new Date());
+        if (s.author_deleted_at !== null) return;
+        const affectedIds: string[] = [];
+        if (s.id === s.root_id) {
+          await db.query(
+            `UPDATE community.catalog_comments
+             SET text=$2,
+                 body_deleted_at=COALESCE(body_deleted_at,CURRENT_TIMESTAMP),
+                 author_deleted_at=COALESCE(author_deleted_at,CURRENT_TIMESTAMP)
+             WHERE id=$1`,
+            [id, deletedText],
+          );
+          const replies = await db.query<{ id: string }>(
+            `UPDATE community.catalog_comment_replies
+             SET text=$2,
+                 body_deleted_at=COALESCE(body_deleted_at,CURRENT_TIMESTAMP),
+                 author_deleted_at=COALESCE(author_deleted_at,CURRENT_TIMESTAMP)
+             WHERE root_comment_id=$1 AND author_deleted_at IS NULL
+             RETURNING id`,
+            [id, deletedText],
+          );
+          affectedIds.push(id, ...replies.rows.map((row) => row.id));
+        } else {
+          const replies = await db.query<{ id: string }>(
+            `WITH RECURSIVE cascade(id) AS (
+               SELECT id
+               FROM community.catalog_comment_replies
+               WHERE id=$1 AND root_comment_id=$2
+               UNION
+               SELECT r.id
+               FROM community.catalog_comment_replies r
+               JOIN cascade c ON r.reply_to_reply_id=c.id
+               WHERE r.root_comment_id=$2
+             )
+             UPDATE community.catalog_comment_replies r
+             SET text=$3,
+                 body_deleted_at=COALESCE(r.body_deleted_at,CURRENT_TIMESTAMP),
+                 author_deleted_at=COALESCE(r.author_deleted_at,CURRENT_TIMESTAMP)
+             FROM cascade
+             WHERE r.id=cascade.id AND r.author_deleted_at IS NULL
+             RETURNING r.id`,
+            [id, s.root_id, deletedText],
+          );
+          affectedIds.push(...replies.rows.map((row) => row.id));
+        }
+        if (affectedIds.length)
+          await releaseCommentImages(db, affectedIds, new Date());
         await this.authorAudit(db, actor, "comment_body_deleted", id);
       });
     });
@@ -1093,9 +1142,9 @@ export class PostgresDiscussionStore implements DiscussionPort {
   }
   async ownComments(actor: string, q: DiscussionQuery) {
     return this.run(false, async (db) => {
-      const own = `FROM (SELECT c.id,c.id AS root_id,c.author_id,c.text,c.created_at,c.body_deleted_at,c.target_type,c.catalog_id,c.thread_removed_at,c.author_id AS root_author,c.moderation AS root_moderation,${commentImagesSql("c")} AS images FROM community.catalog_comments c
-   UNION ALL SELECT r.id,c.id,r.author_id,r.text,r.created_at,r.body_deleted_at,c.target_type,c.catalog_id,c.thread_removed_at,c.author_id,c.moderation,${commentImagesSql("r")} FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id) x
-   WHERE x.author_id=$1 AND x.thread_removed_at IS NULL`;
+      const own = `FROM (SELECT c.id,c.id AS root_id,c.author_id,c.text,c.created_at,c.body_deleted_at,c.author_deleted_at,c.target_type,c.catalog_id,c.thread_removed_at,c.author_id AS root_author,c.moderation AS root_moderation,${commentImagesSql("c")} AS images FROM community.catalog_comments c
+   UNION ALL SELECT r.id,c.id,r.author_id,r.text,r.created_at,r.body_deleted_at,COALESCE(r.author_deleted_at,c.author_deleted_at),c.target_type,c.catalog_id,c.thread_removed_at,c.author_id,c.moderation,${commentImagesSql("r")} FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id) x
+   WHERE x.author_id=$1 AND x.thread_removed_at IS NULL AND x.author_deleted_at IS NULL`;
       const total = Number(
         (await db.query(`SELECT count(*) AS n ${own}`, [actor])).rows[0]?.n ??
           0,

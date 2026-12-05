@@ -788,7 +788,7 @@ describe("FeedColophon", () => {
     expect(toolbars[0]?.getAttribute("role")).toBe("toolbar");
     expect(toolbars[0]?.getAttribute("aria-orientation")).toBe("vertical");
     expect(
-      toolbars[0]?.querySelector('[aria-label="删除正文"]'),
+      toolbars[0]?.querySelector('[aria-label="删除评论"]'),
     ).not.toBeNull();
     expect(toolbars[1]?.querySelector("[data-colophon-delete]")).toBeNull();
     const like = toolbars[0]?.querySelector("[data-colophon-like]");
@@ -896,8 +896,10 @@ describe("FeedColophon", () => {
     expect(confirm).not.toHaveBeenCalled();
     const dialog = document.body.querySelector("[data-comment-delete-dialog]");
     expect(dialog).not.toBeNull();
-    expect(dialog?.textContent).toContain("删除正文？");
-    expect(dialog?.textContent).toContain("其他人的回复将保留。");
+    expect(dialog?.textContent).toContain("删除这条评论？");
+    expect(dialog?.textContent).toContain(
+      "其下的所有回复也会一并删除，且无法恢复。",
+    );
     expect(h.thread.deleteBody).not.toHaveBeenCalled();
     click(dialog?.querySelector("[data-comment-delete-cancel]") ?? null);
     expect(
