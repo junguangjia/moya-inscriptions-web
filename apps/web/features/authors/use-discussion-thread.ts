@@ -753,7 +753,7 @@ export function useDiscussionThread({
     deleteBody: (id) =>
       void mutateItem(
         id,
-        `discussion/items/${id}/body`,
+        `discussion/items/${id}/branch`,
         { requestId: requestIdentity() },
         "DELETE",
       ),

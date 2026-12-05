@@ -566,9 +566,19 @@
     "id": "deleteOwnCommentBody",
     "kind": "api",
     "source": "DELETE /v1/community/discussion/items/{commentId}/body",
-    "summary": "Delete Own Comment Body",
+    "summary": "Legacy Comment Body Deletion",
     "status": "pending",
-    "increment": "A3"
+    "increment": "A3",
+    "reason": "The legacy route refuses deletion and directs the user to refresh."
+  },
+  {
+    "id": "deleteOwnCommentBranch",
+    "kind": "api",
+    "source": "DELETE /v1/community/discussion/items/{commentId}/branch",
+    "summary": "Delete Own Comment Branch",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later Android task."
   },
   {
     "id": "setCommentLike",

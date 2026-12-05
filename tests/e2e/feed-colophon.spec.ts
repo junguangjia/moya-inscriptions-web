@@ -2221,7 +2221,7 @@ test("deleting own colophon works via the in-app confirmation modal even when wi
     },
   });
   await feed.page.route(
-    (url) => url.pathname === "/api/community/discussion/items/hot-1/body",
+    (url) => url.pathname === "/api/community/discussion/items/hot-1/branch",
     async (route) => {
       const request = route.request();
       deleteRequests.push({
@@ -2279,14 +2279,14 @@ test("deleting own colophon works via the in-app confirmation modal even when wi
   expect(deleteRequests).toHaveLength(0);
   await expect(deleteButton).toHaveCount(1);
 
-  // Confirming sends DELETE /api/community/discussion/items/hot-1/body and removes the thread.
+  // Confirming sends DELETE /api/community/discussion/items/hot-1/branch and removes the thread.
   await deleteButton.click();
   await expect(dialog).toBeVisible();
   await dialog.locator("[data-comment-delete-confirm]").click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => deleteRequests.length).toBe(1);
   expect(deleteRequests[0]).toEqual({
-    url: "/api/community/discussion/items/hot-1/body",
+    url: "/api/community/discussion/items/hot-1/branch",
     method: "DELETE",
     body: { requestId: expect.any(String) },
   });

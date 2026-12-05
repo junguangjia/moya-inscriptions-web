@@ -546,7 +546,7 @@ describe("Own comment deletion confirmation", () => {
         document.body.querySelector("[data-comment-delete-dialog]"),
       ).toBeNull();
       expect(command).toHaveBeenCalledWith(
-        "discussion/items/hot/body",
+        "discussion/items/hot/branch",
         { requestId: expect.any(String) },
         "DELETE",
       );
