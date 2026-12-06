@@ -257,7 +257,8 @@ class PublicApiContractTest {
         )
         assertContains(notes, "GET /v1/community/authors/{authorId} response 200.privacy.likes: unmodeled response enum value friends")
         assertContains(notes, "GET /v1/community/works/{workId} response 200.trashedAt: unmodeled response property")
-        assertContains(notes, "GET /v1/community/works/{workId} response 200.visibility: unmodeled response property")
+        assertTrue(notes.none { it.startsWith("GET /v1/community/works/{workId} response 200.visibility:") })
+        assertTrue(notes.none { it.startsWith("GET /v1/community/works/{workId} response 200.publiclyVisible:") })
     }
 
     @Test

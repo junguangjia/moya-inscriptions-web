@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -29,7 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -66,6 +70,12 @@ internal fun PublishingLayer(
         }
     }
     val model: PublishingModel = viewModel(factory = factory)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(model, top, lifecycle) {
+        if (top) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            model.observePhotoProgress()
+        }
+    }
     val identity by model.identity.collectAsStateWithLifecycle()
     val current by model.state.collectAsStateWithLifecycle()
     val actor = identity.publishingActor()

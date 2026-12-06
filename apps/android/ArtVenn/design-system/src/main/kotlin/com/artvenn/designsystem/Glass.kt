@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -272,26 +273,30 @@ internal fun Modifier.cssShadow(shadow: AndroidShadowToken?, geometry: GlassGeom
     if (shadow == null) {
         this
     } else {
-        drawBehind {
-            val opacity = alpha()
-            if (opacity <= 0f) return@drawBehind
+        drawWithCache {
             val bounds = geometry.bounds(size, this)
-            val path = Path().apply { addRoundRect(bounds) }
+            val clip = Path().apply { addRoundRect(bounds) }.asAndroidPath()
+            val x = shadow.x.toPx()
+            val y = shadow.y.toPx()
             val sigma = shadow.blur.toPx() / 2f
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = shadow.color.copy(alpha = shadow.color.alpha * opacity).toArgb()
                 if (sigma > 0.5f) maskFilter = BlurMaskFilter(cssBlurToAndroidRadius(sigma), BlurMaskFilter.Blur.NORMAL)
             }
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                native.save()
-                native.clipOutPath(path.asAndroidPath())
-                native.translate(shadow.x.toPx(), shadow.y.toPx())
-                native.drawRoundRect(
-                    bounds.left, bounds.top, bounds.right, bounds.bottom,
-                    bounds.topLeftCornerRadius.x, bounds.topLeftCornerRadius.y, paint,
-                )
-                native.restore()
+            onDrawBehind {
+                val opacity = alpha()
+                if (opacity <= 0f) return@onDrawBehind
+                paint.color = shadow.color.copy(alpha = shadow.color.alpha * opacity).toArgb()
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    native.save()
+                    native.clipOutPath(clip)
+                    native.translate(x, y)
+                    native.drawRoundRect(
+                        bounds.left, bounds.top, bounds.right, bounds.bottom,
+                        bounds.topLeftCornerRadius.x, bounds.topLeftCornerRadius.y, paint,
+                    )
+                    native.restore()
+                }
             }
         }
     }

@@ -73,7 +73,7 @@ internal class PublicPublishingSources(
     override val recovery: FilePublishingRecovery,
     override val photos: PlatformPublishingPhotoStore,
     override val temporaryPhotos: PlatformPublishingPhotoStore,
-    private val onContentChanged: () -> Unit,
+    private val onContentChanged: suspend (PublishingActor, String) -> Unit,
 ) : PublishingSources {
     override val identity: StateFlow<IdentityState> get() = sessions.identity
     override val management: PublishingManagement = PublishingManagement(sessions, onContentChanged)
@@ -121,7 +121,7 @@ internal class PublicPublishingSources(
 
     override suspend fun submit(actor: PublishingActor, command: PublishingSubmissionCommand): PublishingSubmissionResult =
         write(actor) { api, credential, account -> api.submitWork(command, credential, account) }
-            .also { if (it is WorkSubmissionReceipt) onContentChanged() }
+            .also { if (it is WorkSubmissionReceipt) onContentChanged(actor, it.workId) }
 
     override suspend fun receipt(actor: PublishingActor, id: String): WorkSubmissionReceipt? =
         authorized(actor) { api, credential ->
@@ -131,7 +131,7 @@ internal class PublicPublishingSources(
                 if (failure.status != 404) throw failure
                 null
             }
-        }.also { if (it != null) onContentChanged() }
+        }.also { if (it != null) onContentChanged(actor, it.workId) }
 
     suspend fun eraseDeleted(accountId: String) {
         try {

@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -83,6 +84,10 @@ private val BarSideGap = 12.dp
 private val BarBottomGap = 8.dp
 private val NavPadding = 4.dp
 private val EntryIcon = 23.dp
+private val TabletBarHeight = 56.dp
+private val TabletDockMaxWidth = 560.dp
+private val TabletDockMaxWidthWithoutAction = 480.dp
+private val TabletEntryIcon = 21.dp
 private val DragThreshold = 8.dp
 
 internal data class DockMeasure(val rail: Int, val action: Int, val gap: Int, val height: Int) {
@@ -130,6 +135,7 @@ public fun ArtVennBottomBar(
     modifier: Modifier = Modifier,
     glassMode: GlassMode = rememberGlassMode(),
     backdrop: GlassBackdrop? = null,
+    tablet: Boolean = false,
     action: (@Composable () -> Unit)? = null,
 ) {
     val reducedMotion = ArtVennDesign.reducedMotion
@@ -144,22 +150,31 @@ public fun ArtVennBottomBar(
     val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val hasAction = action != null
+    val sideGap = if (tablet) ArtVennDesign.spacing.getValue(8) else BarSideGap
+    val expandedHeight = if (tablet) TabletBarHeight else BarHeight
+    val maxWidth = when {
+        tablet && hasAction -> TabletDockMaxWidth
+        tablet -> TabletDockMaxWidthWithoutAction
+        hasAction -> DockMaxWidth
+        else -> DockMaxWidthWithoutAction
+    }
     Box(
         modifier.fillMaxWidth().padding(
-            start = max(BarSideGap, sides.calculateLeftPadding(direction)),
-            end = max(BarSideGap, sides.calculateRightPadding(direction)),
+            start = max(sideGap, sides.calculateLeftPadding(direction)),
+            end = max(sideGap, sides.calculateRightPadding(direction)),
             bottom = dockBottomOffset(bottom),
         ),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Layout(
             content = {
-                DockRail(destinations, selectedIndex, onSelect, minimized, onExpand, navigationLabel, glassMode, backdrop, morph)
+                DockRail(destinations, selectedIndex, onSelect, minimized, onExpand, navigationLabel, glassMode, backdrop, morph,
+                    if (tablet) TabletEntryIcon else EntryIcon)
                 if (action != null) Box(Modifier.fillMaxSize()) { action() }
             },
         ) { measurables, constraints ->
-            val available = minOf(constraints.maxWidth, (if (hasAction) DockMaxWidth else DockMaxWidthWithoutAction).roundToPx())
-            val bounds = measureDock(available, BarHeight.roundToPx(), BarMinimizedSize.roundToPx(), DockGap.roundToPx(), hasAction, morph.value)
+            val available = minOf(constraints.maxWidth, maxWidth.roundToPx())
+            val bounds = measureDock(available, expandedHeight.roundToPx(), BarMinimizedSize.roundToPx(), DockGap.roundToPx(), hasAction, morph.value)
             val rail = measurables.first().measure(Constraints.fixed(bounds.rail, bounds.height))
             val tail = measurables.getOrNull(1)?.measure(Constraints.fixed(bounds.action, bounds.action))
             layout(bounds.width, bounds.height) {
@@ -181,6 +196,7 @@ private fun DockRail(
     glassMode: GlassMode,
     backdrop: GlassBackdrop?,
     morph: State<Float>,
+    entryIcon: Dp,
 ) {
     val colors = ArtVennDesign.colors
     val reducedMotion = ArtVennDesign.reducedMotion
@@ -264,7 +280,7 @@ private fun DockRail(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             val color = colors.getValue(if (selected) "seal-red" else "text-primary")
-                            Icon(destination.icon, null, Modifier.size(EntryIcon), tint = color)
+                            Icon(destination.icon, null, Modifier.size(entryIcon), tint = color)
                             Text(
                                 destination.label,
                                 color = color,
@@ -273,6 +289,14 @@ private fun DockRail(
                                 style = ArtVennDesign.type("body", editorial = true).copy(
                                     fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, letterSpacing = 0.08.em,
                                 ),
+                                modifier = Modifier.layout { measurable, constraints ->
+                                    // Surplus slot width cannot affect the single unwrapped line.
+                                    // Retain the slot's constraint when the label needs clipping.
+                                    val width = measurable.maxIntrinsicWidth(Constraints.Infinity)
+                                        .coerceIn(constraints.minWidth, constraints.maxWidth)
+                                    val label = measurable.measure(constraints.copy(maxWidth = width))
+                                    layout(label.width, label.height) { label.place(0, 0) }
+                                },
                             )
                         }
                     }

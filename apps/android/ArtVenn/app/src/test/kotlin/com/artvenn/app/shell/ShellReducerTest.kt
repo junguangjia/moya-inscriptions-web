@@ -1,5 +1,6 @@
 package com.artvenn.app.shell
 
+import com.artvenn.app.article.ArticleEditorEntry
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.HomeFeed
@@ -27,6 +28,17 @@ class ShellReducerTest {
         assertSame(state, ShellReducer.reduce(state, action))
 
     private val bare = ShellState()
+
+    @Test
+    fun anOpenEditorKeepsItsDraftOnIncomingLinksAndDoesNotReplayCreationAfterRestore() {
+        val discussion = bare.then(ShellAction.SelectDestination(Destination.DISCUSSION))
+        val editor = discussion.then(ShellAction.OpenArticleAuthoring(ArticleEditorEntry.NEW))
+        assertEquals(ShellLayer.ArticleAuthoring(ArticleEditorEntry.NEW), editor.topLayer)
+        assertRefused(editor, ShellAction.ApplyLink(LinkDestination(layer = LinkLayer.Detail(catalog))))
+        val restored = ShellStateCodec.decode(ShellStateCodec.encode(editor))
+        assertEquals(ShellLayer.ArticleAuthoring(ArticleEditorEntry.DRAFTS), restored.topLayer)
+        assertEquals(discussion, editor.then(ShellAction.CloseLayer("article-authoring")))
+    }
 
     @Test
     fun commentsOnATextOnlyFeedItemOpenDetailAtItsDiscussion() {

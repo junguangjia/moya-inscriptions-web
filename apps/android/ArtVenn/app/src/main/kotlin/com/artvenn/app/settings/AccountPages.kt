@@ -23,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -66,6 +68,7 @@ internal fun AccountRows(
     onSignIn: () -> Unit,
     onRetry: () -> Unit,
     onReports: (() -> Unit)? = null,
+    rowFocus: Map<SettingsChild, FocusRequester> = emptyMap(),
 ) {
     val enabled = !account.blocked && !account.access.pending
     SettingsGroup(stringResource(R.string.settings_group_privacy)) {
@@ -78,6 +81,7 @@ internal fun AccountRows(
                 divided = false,
                 enabled = enabled,
                 onOpen = onOpenChild,
+                focus = rowFocus[SettingsChild.PRIVACY],
             )
             NavigationRow(
                 SettingsChild.BLOCKS,
@@ -87,6 +91,7 @@ internal fun AccountRows(
                 divided = true,
                 enabled = enabled,
                 onOpen = onOpenChild,
+                focus = rowFocus[SettingsChild.BLOCKS],
             )
         }
     }
@@ -100,6 +105,7 @@ internal fun AccountRows(
                 divided = false,
                 enabled = enabled,
                 onOpen = onOpenChild,
+                focus = rowFocus[SettingsChild.SECURITY],
             )
             NavigationRow(
                 SettingsChild.ACCOUNTS,
@@ -109,6 +115,7 @@ internal fun AccountRows(
                 divided = true,
                 enabled = enabled,
                 onOpen = onOpenChild,
+                focus = rowFocus[SettingsChild.ACCOUNTS],
             )
             if (onReports != null) SettingsRow(divided = true, onClick = onReports, enabled = enabled) {
                 RowIcon(ArtVennSettingsIcons.ShieldCheck)
@@ -124,6 +131,7 @@ internal fun AccountRows(
                 enabled = enabled,
                 onOpen = onOpenChild,
                 tag = SETTINGS_EDIT_PROFILE_TAG,
+                focus = rowFocus[SettingsChild.EDIT_PROFILE],
             )
         }
     }
@@ -140,12 +148,14 @@ private fun NavigationRow(
     enabled: Boolean,
     onOpen: (SettingsChild) -> Unit,
     tag: String? = null,
+    focus: FocusRequester? = null,
 ) {
     SettingsRow(
         divided = divided,
         onClick = { onOpen(child) },
         enabled = enabled,
-        modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
+        modifier = (if (tag != null) Modifier.testTag(tag) else Modifier)
+            .then(focus?.let { Modifier.focusRequester(it) } ?: Modifier),
     ) {
         RowIcon(icon)
         RowText(label, summary)

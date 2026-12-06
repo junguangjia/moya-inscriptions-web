@@ -6,6 +6,8 @@ import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentCollectionPage
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
+import com.artvenn.model.PublishingVisibility
+import com.artvenn.model.WorkMedia
 import com.artvenn.model.UserWork
 import com.artvenn.model.WorkPage
 import com.artvenn.reading.ContentCardReader
@@ -15,6 +17,7 @@ import com.artvenn.reading.ReadingRequestException
 import com.artvenn.reading.account.AccountProfile
 import com.artvenn.reading.account.IdentityChecks
 import com.artvenn.reading.account.IdentityState
+import com.artvenn.reading.account.IdentityStatus
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +28,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -46,6 +50,7 @@ class OwnUserPageViewModelTest {
         val calls = CopyOnWriteArrayList<String>()
         val recorded = CopyOnWriteArrayList<String>()
         var authorFailure: Int? = null
+        var worksAnswer: List<UserWork> = listOf(profileWork(1), profileWork(2, available = false))
 
         override val identity get() = identityFlow
         override val revision get() = revisionFlow
@@ -72,7 +77,7 @@ class OwnUserPageViewModelTest {
 
         override suspend fun works(authorId: String, page: Long): WorkPage {
             calls += "works:$authorId:$page"
-            return WorkPage(listOf(profileWork(1), profileWork(2, available = false)), 2, page, 12)
+            return WorkPage(worksAnswer, worksAnswer.size, page, 12)
         }
 
         override suspend fun ownFavorites(authorId: String, page: Long): ContentCollectionPage {
@@ -151,6 +156,46 @@ class OwnUserPageViewModelTest {
     }
 
     @Test
+    fun onlyConfirmedOwnersPrivateCoversUseTheScopedImages() = runTest {
+        val identity = IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, revision = 4, sequence = 1)
+        val sources = FakeSources(identity)
+        val privateWork = profileWork(1).copy(canEdit = true, visibility = PublishingVisibility.SELF)
+        val unpublished = profileWork(2).copy(canEdit = true, visibility = PublishingVisibility.PUBLIC, publiclyVisible = false)
+        val publicWork = profileWork(3).copy(canEdit = true, visibility = PublishingVisibility.PUBLIC, publiclyVisible = true)
+        val legacy = profileWork(4).copy(canEdit = true)
+        val foreign = profileWork(5).copy(authorId = FRIEND, canEdit = true, visibility = PublishingVisibility.SELF)
+        val readOnly = profileWork(6).copy(visibility = PublishingVisibility.SELF)
+        val expectedIds = (1..6).map { "media-item-" + it.toString().repeat(32) }
+        sources.worksAnswer = listOf(privateWork, unpublished, publicWork, legacy, foreign, readOnly).mapIndexed { index, row ->
+            val id = expectedIds[if (index == 2) 0 else index]
+            row.copy(media = listOf(WorkMedia(id, "/api/community/publishing/media/$id/display/base", 800, 600)))
+        }
+        val model = model(sources)
+        model.activate(UserTab.WORKS)
+        advanceUntilIdle()
+
+        val owner = checkNotNull(model.owner.value)
+        val images = checkNotNull(model.workImages.value)
+        assertTrue(owner.canShowWorks(identity))
+        assertEquals(OWNER, images.accountId)
+        assertEquals(4L, images.revision)
+        val cards = model.list(UserTab.WORKS)!!.state.value.items
+        assertEquals(mapOf(privateWork.id to expectedIds[0], unpublished.id to expectedIds[1]), images.coversByWork)
+        assertEquals(setOf(expectedIds[0]), images.readerFor(cards[0])?.mediaIds)
+        assertEquals(setOf(expectedIds[1]), images.readerFor(cards[1])?.mediaIds)
+        assertEquals(cards[0].media?.id, cards[2].media?.id)
+        assertTrue(cards.drop(2).all { images.readerFor(it) == null })
+        assertFalse(owner.canShowWorks(identity.copy(status = IdentityStatus.CHECKING)))
+        assertFalse(owner.canShowWorks(identity.copy(revision = 5)))
+
+        sources.identityFlow.value = identity.copy(accountId = FRIEND, revision = 5)
+        sources.revisionFlow.value = 1
+        advanceUntilIdle()
+        assertNull(model.workImages.value)
+        assertTrue(model.list(UserTab.WORKS)!!.state.value.items.isEmpty())
+    }
+
+    @Test
     fun anIdentityChangeReplacesTheListsAndASignOutReturnsToTheGuestPage() = runTest {
         val sources = FakeSources(IdentityChecks.initial(OWNER, stored))
         val model = model(sources)
@@ -161,7 +206,7 @@ class OwnUserPageViewModelTest {
         sources.identityFlow.value = IdentityChecks.current(sources.identityFlow.value, FRIEND, other)
         sources.revisionFlow.value = 1
         advanceUntilIdle()
-        assertEquals(UserPageOwner(FRIEND, other), model.owner.value)
+        assertEquals(UserPageOwner(FRIEND, other, sources.identityFlow.value.revision), model.owner.value)
         assertNotSame(works, model.list(UserTab.WORKS))
         assertNotSame(history, model.history)
         assertTrue("author:$FRIEND" in sources.calls)

@@ -1,6 +1,8 @@
 package com.artvenn.app.detail
 
 import com.artvenn.app.data.WorkDetailSources
+import com.artvenn.app.data.OwnerWorkDetail
+import com.artvenn.app.data.WorkDetailChange
 import com.artvenn.model.UserWork
 import com.artvenn.model.WorkAuthorship
 import com.artvenn.model.WorkAuthorshipKind
@@ -9,8 +11,10 @@ import com.artvenn.model.WorkMediaKind
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.ReadingRequestException
+import com.artvenn.reading.account.IdentityState
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 // Synthetic work Detail fixtures (the Web test's `authorWork`, third-party fields only); no real
@@ -72,6 +76,7 @@ internal class FakeWorkDetailSources(
     var knownWork: UserWork? = null,
     var storedWork: UserWork? = null,
     layout: FeedLayout = FeedLayout.SINGLE,
+    override val identity: MutableStateFlow<IdentityState>? = null,
 ) : WorkDetailSources {
     val answers = ArrayDeque<WorkAnswer>()
     val reads = CopyOnWriteArrayList<String>()
@@ -79,6 +84,10 @@ internal class FakeWorkDetailSources(
     val forgotten = CopyOnWriteArrayList<String>()
     val recorded = CopyOnWriteArrayList<String>()
     val layouts = MutableStateFlow(layout)
+    override val workChanges = MutableSharedFlow<WorkDetailChange>()
+    val ownerReads = CopyOnWriteArrayList<String>()
+    var ownerWork: OwnerWorkDetail? = null
+    var ownerGate: CompletableDeferred<Unit>? = null
 
     /** When set, a read waits for it, so a test can look at the state before the answer. */
     var gate: CompletableDeferred<Unit>? = null
@@ -90,6 +99,12 @@ internal class FakeWorkDetailSources(
             is WorkAnswer.Value -> answer.work
             is WorkAnswer.Failure -> throw ReadingRequestException(answer.failure, answer.status)
         }
+    }
+
+    override suspend fun readOwner(workId: String): OwnerWorkDetail? {
+        ownerReads += workId
+        ownerGate?.await()
+        return ownerWork
     }
 
     override fun known(workId: String): UserWork? = knownWork

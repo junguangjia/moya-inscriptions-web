@@ -1,5 +1,6 @@
 package com.artvenn.app.editorial
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
@@ -27,12 +29,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,23 +48,29 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
 import com.artvenn.app.discussion.DiscussionReader
@@ -171,7 +184,7 @@ internal fun TimelineEntryExperience(
     }
 }
 
-private sealed interface DeckCard {
+internal sealed interface DeckCard {
     val key: String
     data class Catalog(val entry: TimelineEntry) : DeckCard {
         override val key get() = "catalog:${entry.id}"
@@ -182,7 +195,7 @@ private sealed interface DeckCard {
 }
 
 @Composable
-private fun TimelineMountedDeck(
+internal fun TimelineMountedDeck(
     entry: TimelineEntry,
     cards: List<DeckCard>,
     total: Int,
@@ -198,60 +211,83 @@ private fun TimelineMountedDeck(
     val colors = ArtVennDesign.colors
     val space = ArtVennDesign.spacing
     val reduced = ArtVennDesign.reducedMotion
-    val pager = rememberPagerState { cards.size }
+    // Pager may keep its key and content providers across the asynchronous posts update.
+    // All three providers read the same snapshot so a new page count never indexes an old list.
+    val mountedCards = rememberUpdatedState(cards)
+    val pager = rememberPagerState { mountedCards.value.size }
     val scope = rememberCoroutineScope()
-    val selected = pager.currentPage.coerceAtMost((cards.size - 1).coerceAtLeast(0))
-    val canAdvance = total > selected + 1
+    val selectedPage = remember(pager, mountedCards) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            pager.currentPage.coerceAtMost(mountedCards.value.lastIndex.coerceAtLeast(0))
+        }
+    }
+    val loadNearEnd by rememberUpdatedState(onNearEnd)
     fun move(index: Int) {
-        if (index !in cards.indices) {
-            if (index > selected) onNearEnd()
+        if (index !in mountedCards.value.indices) {
+            if (index > selectedPage.value) loadNearEnd()
             return
         }
         scope.launch {
             if (reduced) pager.scrollToPage(index) else pager.animateScrollToPage(index)
         }
     }
-    LaunchedEffect(active, pager.settledPage, cards.size, total, failed) {
-        if (active && pager.settledPage >= cards.lastIndex - DeckWindow) onNearEnd()
+    LaunchedEffect(pager, active, cards.size, total, failed) {
+        if (!active) return@LaunchedEffect
+        snapshotFlow { pager.settledPage }.collect { page ->
+            if (page >= cards.lastIndex - DeckWindow) loadNearEnd()
+        }
     }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("timeline-entry")) {
         val short = maxHeight < 640.dp
         val veryShort = maxHeight < 448.dp
-        val lead = if (short) space.getValue(3) else space.getValue(6)
+        val inset = space.getValue(5)
+        val top = space.getValue(if (veryShort) 3 else 4) + space.getValue(if (short) 2 else 4)
+        val bottom = space.getValue(if (veryShort) 3 else 5)
+        val gap = space.getValue(if (veryShort) 3 else if (short) 4 else 6)
         val caption = if (veryShort) 0.dp else 70.dp
         val mat = if (veryShort) space.getValue(3) else space.getValue(5)
-        val cue = if (veryShort) 44.dp else 48.dp
-        val feature = (maxHeight - lead - if (veryShort) 155.dp else 206.dp).coerceAtLeast(80.dp)
-        val cardWidth = minOf(maxWidth * .76f, 340.dp, (feature - mat - caption) * .75f + mat * 2)
-            .coerceAtLeast(if (veryShort) 80.dp else 140.dp)
+        val cue = if (veryShort) 48.dp else 56.dp
+        val titleLine = 28.dp
+        val metaLine = 18.dp
+        val headerReserve = if (veryShort) 0.dp else titleLine + metaLine
+        val room = maxHeight - top - bottom - titleLine - metaLine - space.getValue(2) - headerReserve - gap * 2 - cue
+        val cardWidth = minOf(maxWidth * .76f, 340.dp, (room - mat - caption) * .75f + mat * 2)
+            .coerceAtLeast(if (veryShort) 80.dp else 160.dp)
         val cardHeight = mat + (cardWidth - mat * 2) * (4f / 3) + caption
+        val spare = (room + headerReserve - cardHeight).coerceAtLeast(0.dp)
+        val lead = (spare * .25f).coerceAtMost((spare - headerReserve).coerceAtLeast(0.dp))
         val edge = ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)
         if (active) Box(
             Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClose)
                 .clearAndSetSemantics {},
         )
         Column(
-            Modifier.fillMaxSize().padding(top = lead, bottom = space.getValue(5)),
+            Modifier.fillMaxSize().padding(top = top + lead, bottom = bottom),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
         ) {
-            val inset = space.getValue(5)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = inset),
-                horizontalArrangement = Arrangement.spacedBy(space.getValue(3)),
-                verticalAlignment = Alignment.Top,
+            Box(
+                Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = inset),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                Column(Modifier.weight(1f).timelineInkHalo(), verticalArrangement = Arrangement.spacedBy(space.getValue(2))) {
-                    Text(entry.fullTitle, style = ArtVennDesign.type("section-title", editorial = true),
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 44.dp + inset),
+                    verticalArrangement = Arrangement.spacedBy(space.getValue(2)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(entry.fullTitle, style = ArtVennDesign.type("section-title", editorial = true)
+                        .copy(fontWeight = FontWeight.Medium, letterSpacing = .06.em, lineHeight = 28.sp),
                         color = colors.getValue("text-primary"), maxLines = if (veryShort) 1 else 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() })
+                        textAlign = TextAlign.Center, modifier = Modifier.timelineInkHalo().semantics { heading() })
                     val detail = listOfNotNull(timelineEntryDate(entry), entry.province, entry.holder).joinToString(" · ")
-                    if (detail.isNotEmpty()) Text(detail, style = ArtVennDesign.type("metadata"),
-                        color = colors.getValue("text-secondary"), maxLines = if (veryShort) 1 else 2, overflow = TextOverflow.Ellipsis)
+                    if (detail.isNotEmpty()) Text(detail, style = ArtVennDesign.type("metadata").copy(letterSpacing = .04.em, lineHeight = 18.sp),
+                        color = colors.getValue("text-secondary"), maxLines = if (veryShort) 1 else 2, overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center, modifier = Modifier.timelineInkHalo())
                 }
-                DeckIcon(ArtVennIcons.Close, stringResource(R.string.web_timeline_close), active, onClose)
+                Box(Modifier.align(Alignment.TopEnd)) {
+                    DeckIcon(ArtVennIcons.Close, stringResource(R.string.web_timeline_close), active, onClose)
+                }
             }
-            Spacer(Modifier.height(space.getValue(if (short) 4 else 6)))
+            Spacer(Modifier.height(gap))
             if (cards.isEmpty()) {
                 DeckBlank(entry, cardWidth, cardHeight, loading)
             } else {
@@ -262,12 +298,25 @@ private fun TimelineMountedDeck(
                     contentPadding = PaddingValues(horizontal = edge),
                     pageSpacing = if (reduced) 0.dp else -(cardWidth * .68f),
                     beyondViewportPageCount = DeckWindow,
-                    key = { cards[it].key },
+                    key = { index -> mountedCards.value.getOrNull(index)?.key ?: "transition:$index" },
                     userScrollEnabled = active,
                 ) { index ->
-                    val front = index == selected
-                    val focusOrder = Modifier.zIndex(-abs(index - selected).toFloat())
+                    val card = mountedCards.value.getOrNull(index) ?: return@HorizontalPager
+                    val front = remember(index, selectedPage) {
+                        derivedStateOf(structuralEqualityPolicy()) { index == selectedPage.value }
+                    }.value
+                    // Stacking can change in placement. Only the two cards whose foreground
+                    // status changes need to recompose at the midpoint of a swipe.
+                    val focusOrder = Modifier.layout { measurable, constraints ->
+                        val cardPlaceable = measurable.measure(constraints)
+                        layout(cardPlaceable.width, cardPlaceable.height) {
+                            cardPlaceable.place(0, 0, zIndex = -abs(index - selectedPage.value).toFloat())
+                        }
+                    }
                     val pose = focusOrder.graphicsLayer {
+                        // MountedTimelineCard already clips all content to its bounds. Rasterize
+                        // the moving card there so each pose can reuse the same texture size.
+                        compositingStrategy = if (reduced) CompositingStrategy.Auto else CompositingStrategy.Offscreen
                         val offset = (index - pager.currentPage - pager.currentPageOffsetFraction).coerceIn(-2f, 2f)
                         val distance = abs(offset)
                         transformOrigin = TransformOrigin(.5f, 1.12f)
@@ -278,38 +327,21 @@ private fun TimelineMountedDeck(
                         alpha = if (!reduced || distance < .5f) 1f else 0f
                     }
                     MountedTimelineCard(
-                        card = cards[index], mat = mat, caption = caption, modifier = pose,
+                        card = card, mat = mat, caption = caption, modifier = pose,
                         foreground = front, onClick = {
                             if (active) {
-                                if (front) onCard(cards[index]) else move(index)
+                                if (front) onCard(card) else move(index)
                             }
                         },
                     )
                 }
             }
-            Spacer(Modifier.height(space.getValue(if (short) 4 else 6)))
+            Spacer(Modifier.height(gap))
             Box(Modifier.fillMaxWidth().height(cue).padding(horizontal = space.getValue(5))) {
                 if (total > 1) {
-                    Row(
-                        Modifier.align(Alignment.Center).timelineInkHalo(),
-                        horizontalArrangement = Arrangement.spacedBy(space.getValue(2)),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        DeckIcon(
-                            ArtVennSettingsIcons.ChevronRight, stringResource(R.string.web_timeline_previous_card),
-                            active && selected > 0, { move(selected - 1) }, rotate = 180f,
-                        )
-                        Text(
-                            "${selected + 1} / $total", style = ArtVennDesign.type("label"), color = colors.getValue("text-secondary"),
-                            textAlign = TextAlign.Center, modifier = Modifier.width(58.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                        DeckIcon(
-                            ArtVennSettingsIcons.ChevronRight, stringResource(R.string.web_timeline_next_card),
-                            active && canAdvance, { move(selected + 1) },
-                        )
-                    }
+                    DeckNavigation(selectedPage, total, active, ::move, Modifier.align(Alignment.Center))
                 }
-                Box(Modifier.align(Alignment.CenterEnd)) { DeckUpload(onUpload, active) }
+                Box(Modifier.align(Alignment.CenterEnd)) { DeckUpload(onUpload, active, cue) }
             }
             if (failed) Row(
                 Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
@@ -319,6 +351,35 @@ private fun TimelineMountedDeck(
                 SheetAction(stringResource(R.string.retry), retry, enabled = active)
             }
         }
+    }
+}
+
+@Composable
+private fun DeckNavigation(
+    selectedPage: State<Int>,
+    total: Int,
+    active: Boolean,
+    move: (Int) -> Unit,
+    modifier: Modifier,
+) {
+    val selected = selectedPage.value
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DeckIcon(
+            ArtVennSettingsIcons.ChevronRight, stringResource(R.string.web_timeline_previous_card),
+            active && selected > 0, { move(selected - 1) }, rotate = 180f,
+        )
+        Text(
+            "${selected + 1} / $total", style = ArtVennDesign.type("label"), color = ArtVennDesign.colors.getValue("text-secondary"),
+            textAlign = TextAlign.Center, modifier = Modifier.width(58.dp).timelineInkHalo().semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        DeckIcon(
+            ArtVennSettingsIcons.ChevronRight, stringResource(R.string.web_timeline_next_card),
+            active && total > selected + 1, { move(selected + 1) },
+        )
     }
 }
 
@@ -337,12 +398,35 @@ private fun DeckIcon(icon: ImageVector, label: String, enabled: Boolean, onClick
 }
 
 @Composable
-private fun DeckUpload(onClick: () -> Unit, enabled: Boolean) {
+private fun DeckUpload(onClick: () -> Unit, enabled: Boolean, diameter: Dp) {
+    val colors = ArtVennDesign.colors
+    val shape = RoundedCornerShape(ArtVennDesign.radii.getValue("full"))
+    val label = stringResource(R.string.web_timeline_upload)
+    Box(
+        Modifier.size(diameter).clip(shape).background(colors.getValue("seal-red"))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(27.dp)) {
+            val arm = 8.dp.toPx()
+            val width = 1.8.dp.toPx()
+            val ink = colors.getValue("text-inverse")
+            val across = Offset(arm, 0f)
+            val down = Offset(0f, arm)
+            drawLine(ink, center - across, center + across, width, StrokeCap.Round)
+            drawLine(ink, center - down, center + down, width, StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun TimelineTermUpload(onClick: () -> Unit) {
     val colors = ArtVennDesign.colors
     val shape = RoundedCornerShape(ArtVennDesign.radii.getValue("full"))
     Box(
         Modifier.height(44.dp).clip(shape).background(colors.getValue("seal-red"))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = ArtVennDesign.spacing.getValue(4)), contentAlignment = Alignment.Center,
     ) {
         Text(stringResource(R.string.web_timeline_upload), style = ArtVennDesign.type("label"), color = colors.getValue("paper-light"))
@@ -374,7 +458,8 @@ private fun MountedTimelineCard(
     onClick: () -> Unit,
 ) {
     val colors = ArtVennDesign.colors
-    val shape = RoundedCornerShape(ArtVennDesign.radii.getValue("lg"))
+    val space = ArtVennDesign.spacing
+    val shape = RoundedCornerShape(ArtVennDesign.radii.getValue("md"))
     val work = (card as? DeckCard.Work)?.work
     val entry = (card as? DeckCard.Catalog)?.entry
     val title = entry?.title ?: work?.title?.takeIf(String::isNotBlank) ?: stringResource(R.string.a5_untitled_work)
@@ -383,16 +468,17 @@ private fun MountedTimelineCard(
         else listOfNotNull(stringResource(R.string.web_timeline_caption_post), work?.authorStudioName ?: work?.authorName).joinToString(" · ")
     Column(
         modifier.fillMaxWidth().clip(shape).background(colors.getValue("background-elevated"))
-            .border(1.dp, colors.getValue("border-default"), shape)
+            .border(1.dp, colors.getValue("border-subtle"), shape)
             .clickable(role = Role.Button, onClick = onClick)
             .then(if (foreground) Modifier else Modifier.clearAndSetSemantics {})
             .padding(start = mat, end = mat, top = mat),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val frame = RoundedCornerShape(ArtVennDesign.radii.getValue("sm"))
+        val frame = RoundedCornerShape(ArtVennDesign.radii.getValue("xs"))
+        val framePaper = if (entry == null) Modifier.background(colors.getValue("background-muted"))
+            .border(1.dp, colors.getValue("border-subtle"), frame) else Modifier
         BoxWithConstraints(
-            Modifier.fillMaxWidth().weight(1f).aspectRatio(3f / 4).clip(frame).background(colors.getValue("background-muted"))
-                .border(1.dp, colors.getValue("border-subtle"), frame),
+            Modifier.fillMaxWidth().weight(1f).aspectRatio(3f / 4).clip(frame).then(framePaper),
             contentAlignment = Alignment.Center,
         ) {
             if (cover != null) {
@@ -409,10 +495,14 @@ private fun MountedTimelineCard(
             Modifier.fillMaxWidth().height(caption),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            Text(title, style = ArtVennDesign.type("card-title", editorial = true), color = colors.getValue("text-primary"),
+            Text(title, style = ArtVennDesign.type("card-title", editorial = true).copy(fontWeight = FontWeight.Medium, letterSpacing = .04.em),
+                color = colors.getValue("text-primary"),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, style = ArtVennDesign.type("metadata"), color = colors.getValue("text-tertiary"),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(space.getValue(3)), verticalAlignment = Alignment.CenterVertically) {
+                if (entry != null) Box(Modifier.size(space.getValue(3)).background(colors.getValue("seal-red"), frame))
+                Text(detail, style = ArtVennDesign.type("caption").copy(letterSpacing = .04.em), color = colors.getValue("text-secondary"),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -459,7 +549,7 @@ private fun TimelineTermSheet(entry: TimelineEntry, onClose: () -> Unit, onUploa
                     color = colors.getValue("text-tertiary"))
                 Text(value, style = ArtVennDesign.type("body-small"), color = colors.getValue("text-primary"))
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { DeckUpload(onUpload, true) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TimelineTermUpload(onUpload) }
         }
     }
 }

@@ -11,6 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -18,6 +21,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -104,6 +108,7 @@ class SettingsScreenTest {
     }
 
     private var shell by mutableStateOf(ShellState())
+    private var inputModes: InputModeManager? = null
 
     private val guestSettings = ShellState(destination = Destination.USER, layers = listOf(ShellLayer.Settings()))
 
@@ -132,6 +137,7 @@ class SettingsScreenTest {
                     LocalDiscoverSources provides discover?.let { lazyOf(it) },
                     LocalListSources provides lists?.let { lazyOf(it) },
                 ) {
+                    inputModes = LocalInputModeManager.current
                     ShellScreen(state = shell, onAction = { shell = ShellReducer.reduce(shell, it) })
                 }
             }
@@ -145,6 +151,19 @@ class SettingsScreenTest {
         rule.onNodeWithTag(SETTINGS_SCROLLER_TAG).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     // The root.
+
+    @Test
+    fun backFromAppearanceReturnsKeyboardFocusToItsSettingsRow() {
+        shellWith(FakeSettingsSources())
+        rule.runOnUiThread { inputModes?.requestInputMode(InputMode.Keyboard) }
+        val row = rule.onNodeWithTag(SETTINGS_DISPLAY_TAG)
+        row.performSemanticsAction(SemanticsActions.RequestFocus)
+        row.assertIsFocused()
+        row.performClick()
+        assertEquals(ShellLayer.Settings(SettingsChild.DISPLAY), shell.topLayer)
+        pressBack()
+        rule.onNodeWithTag(SETTINGS_DISPLAY_TAG).assertIsFocused()
+    }
 
     /** Without a session (no account sources) the root shows the device rows only; the B28 rows are in AccountSettingsScreenTest. */
     @Test

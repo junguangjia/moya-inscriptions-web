@@ -8,6 +8,7 @@ import com.artvenn.model.CatalogMedia
 import com.artvenn.model.FeedFit
 import com.artvenn.model.FeedFrame
 import com.artvenn.model.MediaSources
+import com.artvenn.model.PublicApiOperation
 import com.artvenn.reading.MediaCacheIdentity
 import com.artvenn.reading.RenditionCandidate
 import com.artvenn.reading.RenditionSelection
@@ -22,6 +23,7 @@ data class ImageMedia(
     val id: String,
     val responsive: ResponsiveMedia,
     val placeholderColor: String?,
+    val owner: OwnerWorkImageReader? = null,
 ) {
     companion object {
         fun of(media: CardMedia): ImageMedia = ImageMedia(media.id, ResponsiveMedia.of(media), media.placeholderColor)
@@ -64,6 +66,7 @@ data class ImageSource(
     val url: String,
     val cacheIdentity: String,
     val beyondAnchor: Boolean,
+    val ownerRequest: OwnerWorkImage? = null,
 ) {
     // The URL may carry a volatile signature; it never appears in logs or toString.
     override fun toString(): String = "ImageSource(${candidate.width}x${candidate.height})"
@@ -95,6 +98,15 @@ object ImageSources {
         val resolved = MediaSources.resolve(candidate.src, backendOrigin, allowCleartext) ?: return null
         val candidates = RenditionSelection.usable(media.responsive).ifEmpty { listOf(media.responsive.anchor) }
         val identity = MediaCacheIdentity.of(readerIdentity, media.id, candidate, candidates, resolved.url)
-        return ImageSource(candidate, resolved.url, identity, beyondAnchor = candidate.width > media.responsive.anchor.width)
+        val owner = media.owner
+        val request = owner?.let {
+            if (media.id !in it.mediaIds || resolved.operation !in setOf(
+                    PublicApiOperation.READ_PUBLISHING_MEDIA, PublicApiOperation.READ_ELIGIBLE_OWNED_MEDIA,
+                )
+            ) return null
+            OwnerWorkImage(candidate.src, media.id, it.accountId, it.revision)
+        }
+        return ImageSource(candidate, resolved.url, if (owner == null) identity else "$identity:${owner.revision}",
+            beyondAnchor = candidate.width > media.responsive.anchor.width, ownerRequest = request)
     }
 }

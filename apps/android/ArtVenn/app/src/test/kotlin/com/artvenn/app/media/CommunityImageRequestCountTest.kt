@@ -271,10 +271,10 @@ class CommunityImageRequestCountTest {
     }
 
     /**
-     * Each visible card's slot requested one rendition: the smallest listed covering [demand] of
-     * the card's measured width; nothing for a card not composed.
+     * Each visible card's slot requested one rendition: the smallest listed covering [demand]
+     * derived from the measured card and image slot widths; nothing for a card not composed.
      */
-    private fun assertOneCoveringRequestPerVisibleCard(demand: (cardWidthPx: Int) -> Double) {
+    private fun assertOneCoveringRequestPerVisibleCard(demand: (cardWidthPx: Int, imageSlotWidthPx: Int) -> Double) {
         val shown = slots()
         assertTrue("some cards are on screen", shown.isNotEmpty())
         assertEquals("one request per visible slot, nothing else", shown.size, network.seen.size)
@@ -285,17 +285,22 @@ class CommunityImageRequestCountTest {
             val cardWidth = width(rule.onNodeWithContentDescription("打开$label").fetchSemanticsNode())
             val requested = requestedWidths("card-$n")
             assertEquals("card $n: one rendition", 1, requested.size)
-            assertSmallestCovering(requested.single(), PORTRAIT_INLINE, demand(cardWidth))
+            assertSmallestCovering(requested.single(), PORTRAIT_INLINE, demand(cardWidth, width(slot)))
         }
         assertTrue("never a zoom level", images.none { it.rendition!!.beyondAnchor })
     }
 
     @Test
+    @Config(qualifiers = "w336dp-h640dp-port-xxhdpi")
     fun profileReadingCardsRequestOneCoveringRenditionEachAndNothingOnAWarmRevisit() {
         grid(FeedLayout.SINGLE, cards(8))
         waitUntilSlotsShown()
-        // ReadingCard: the column width in physical pixels, rounded up.
-        assertOneCoveringRequestPerVisibleCard { width -> ceil(width.toDouble()) }
+        assertOneCoveringRequestPerVisibleCard { cardWidth, imageSlotWidth ->
+            val thumbWidth = PORTRAIT_INLINE.first()
+            assertTrue("the thumbnail covers the image beside the caption but cannot cover the entire card",
+                imageSlotWidth in 1..thumbWidth && cardWidth > thumbWidth)
+            imageSlotWidth.toDouble()
+        }
         assertNothingOnWarmRevisits(::waitUntilSlotsShown)
     }
 
@@ -304,7 +309,7 @@ class CommunityImageRequestCountTest {
         grid(FeedLayout.DOUBLE, cards(8))
         waitUntilSlotsShown()
         // CardCoverBox: SlotDemand.feedCard of the slot width (a 2:3 cover is not widened).
-        assertOneCoveringRequestPerVisibleCard { width -> SlotDemand.feedCard(width.toDouble(), 1600, 2400) }
+        assertOneCoveringRequestPerVisibleCard { width, _ -> SlotDemand.feedCard(width.toDouble(), 1600, 2400) }
         assertNothingOnWarmRevisits(::waitUntilSlotsShown)
     }
 

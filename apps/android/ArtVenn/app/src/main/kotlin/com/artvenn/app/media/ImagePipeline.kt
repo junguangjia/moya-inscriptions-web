@@ -9,6 +9,7 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.network.ktor3.KtorNetworkFetcherFactory
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.serviceLoaderEnabled
 import coil3.size.Dimension
@@ -41,6 +42,7 @@ class ImagePipeline(
     decoders: List<Decoder.Factory> = emptyList(),
     fetchers: List<Fetcher.Factory<Uri>> = emptyList(),
     private val livePhotoRemote: LivePhotoRemote? = null,
+    ownerWorkImageFetcher: Fetcher.Factory<OwnerWorkImage>? = null,
 ) {
     private val appContext = context.applicationContext
 
@@ -53,6 +55,7 @@ class ImagePipeline(
         .components {
             // Fetchers given here are asked before the network fetcher.
             fetchers.forEach { add(it) }
+            ownerWorkImageFetcher?.let { add(it) }
             add(KtorNetworkFetcherFactory(httpClient = httpClient, concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() }))
             decoders.forEach { add(it) }
         }
@@ -71,15 +74,24 @@ class ImagePipeline(
 
     /** The request a slot issues for [source]; [sizePx] bounds the decode for prefetches. */
     fun request(source: ImageSource, sizePx: Int? = null): ImageRequest {
-        observation?.registerImage(
-            source.url,
-            source.cacheIdentity,
-            RenditionTag(source.candidate.width, source.candidate.height, source.beyondAnchor),
-        )
+        val owner = source.ownerRequest
+        if (owner == null) {
+            observation?.registerImage(
+                source.url,
+                source.cacheIdentity,
+                RenditionTag(source.candidate.width, source.candidate.height, source.beyondAnchor),
+            )
+        }
         return ImageRequest.Builder(appContext)
-            .data(source.url)
+            .data(owner ?: source.url)
             .memoryCacheKey(source.cacheIdentity)
             .diskCacheKey(source.cacheIdentity)
+            .apply {
+                if (owner != null) {
+                    memoryCachePolicy(CachePolicy.DISABLED)
+                    diskCachePolicy(CachePolicy.DISABLED)
+                }
+            }
             .apply { if (sizePx != null) size(Size(Dimension(sizePx), Dimension.Undefined)) }
             .build()
     }

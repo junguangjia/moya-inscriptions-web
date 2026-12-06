@@ -13,6 +13,8 @@ import com.artvenn.journeys.launchToHome
 import com.artvenn.journeys.openAuthorProfile
 import com.artvenn.journeys.openGalleryViewer
 import com.artvenn.journeys.openOwnUserPage
+import com.artvenn.journeys.openPageableTimelineDeck
+import com.artvenn.journeys.pageTimelineDeck
 import com.artvenn.journeys.pageViewer
 import com.artvenn.journeys.selectHomeFeed
 import com.artvenn.journeys.skimFeed
@@ -25,7 +27,7 @@ import org.junit.runner.RunWith
  * scrolling 碑刻, scrolling 书帖 全部, and paging in the Viewer; and on the A2a profile grid
  * journey (r6 acceptance criterion 4): skimming an author's 作品 reading grid, which first
  * collapses the profile's cover; and on the A2b own-profile journey (r7 criterion 5): skimming the
- * signed-in 用户 page's own 作品 grid. The budget holds when the 99th
+ * signed-in 用户 page's own 作品 grid. A5 also pages a populated 时间轴 card deck. The budget holds when the 99th
  * percentile of `frameOverrunMs` is at most 0 ms (or, on a device that reports no overrun, the 99th
  * percentile of `frameDurationCpuMs` within the display's frame budget). Each iteration starts the
  * app fresh and reaches its surface in the setup; only the gestures are measured.
@@ -75,6 +77,10 @@ class FrameTimingBenchmarks {
             check(openGalleryViewer()) { "发现 has no post with several images within reach; the Viewer journey needs one" }
         },
     ) { pageViewer() }
+
+    /** Opens a published timeline entry with enough content to swipe to the next card and back. */
+    @Test
+    fun timelineDeckPaging() = measure(setup = { openPageableTimelineDeck() }) { pageTimelineDeck() }
 
     /** Opens the profile of the first work post's author from 书法模式 发现, then skims its 作品 grid. */
     @Test

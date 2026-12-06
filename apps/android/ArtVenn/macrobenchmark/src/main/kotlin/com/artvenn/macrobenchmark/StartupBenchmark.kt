@@ -4,8 +4,10 @@ import androidx.benchmark.macro.StartupMode
 import androidx.benchmark.macro.StartupTimingMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.benchmark.macro.MacrobenchmarkScope
 import com.artvenn.journeys.APP_PACKAGE
+import com.artvenn.journeys.dropBenchmarkShaderCache
 import com.artvenn.journeys.requireGuestReader
 import com.artvenn.journeys.seedSignedInAccount
 import com.artvenn.journeys.waitForDiscoverContent
@@ -36,6 +38,19 @@ class StartupBenchmark {
     val benchmark = MacrobenchmarkRule()
 
     private var cacheWarmed = false
+
+    private val explicitShaderCacheDrop: Boolean
+        get() {
+            val arguments = InstrumentationRegistry.getArguments()
+            val explicit = arguments.getString("artvenn.explicitShaderCacheDrop") == "true"
+            check(explicit || arguments.getString("androidx.benchmark.dropShaders.enable") != "false") {
+                "Cold start requires a verified shader cache drop"
+            }
+            check(!explicit || arguments.getString("androidx.benchmark.dropShaders.enable") == "false") {
+                "The explicit shader cache drop should run in place of AndroidX's drop"
+            }
+            return explicit
+        }
 
     /** The guest cold start (A1 P1 gate): no current account, the guest's cached 发现 cards. */
     @Test
@@ -71,6 +86,7 @@ class StartupBenchmark {
                 cacheWarmed = true
             }
             setup()
+            if (explicitShaderCacheDrop) dropBenchmarkShaderCache()
         },
     ) {
         startActivityAndWait()

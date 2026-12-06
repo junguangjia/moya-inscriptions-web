@@ -89,7 +89,10 @@ fun ArtVennImage(
         return
     }
     val pipeline = LocalImagePipeline.current?.value
-    val source = remember(pipeline, media, demandPx) { pipeline?.inlineSource(media, demandPx) }
+    val owner = LocalOwnerWorkImageReader.current?.takeIf { media.id in it.mediaIds }
+    val source = remember(pipeline, media, demandPx, owner) {
+        pipeline?.inlineSource(if (owner == null) media else media.copy(owner = owner), demandPx)
+    }
     var state by remember(pipeline, source?.cacheIdentity) {
         mutableStateOf(if (pipeline != null && source == null) ImageSlotState.FAILED else ImageSlotState.PLACEHOLDER)
     }

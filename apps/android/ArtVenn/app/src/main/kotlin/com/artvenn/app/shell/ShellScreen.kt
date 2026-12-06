@@ -5,6 +5,8 @@ import androidx.activity.compose.ReportDrawn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +28,8 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.discussion.LocalColophonEditorPresence
 import com.artvenn.app.R
+import com.artvenn.app.article.ArticleEditorEntry
+import com.artvenn.app.article.LocalArticleEditorAccess
 import com.artvenn.app.actions.ContentNoticeHost
 import com.artvenn.app.actions.QuickActionHost
 import com.artvenn.app.publishing.LocalPublishingSources
@@ -35,6 +39,7 @@ import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennDestination
 import com.artvenn.designsystem.ArtVennDestinationIcons
 import com.artvenn.designsystem.glassBackdropSource
+import com.artvenn.designsystem.isArtVennTabletWindow
 import com.artvenn.designsystem.rememberGlassBackdrop
 import com.artvenn.reading.HomeFeed
 
@@ -56,12 +61,17 @@ fun ShellRoute(viewModel: ShellViewModel, modifier: Modifier = Modifier) {
 fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Modifier = Modifier) {
     val backdrop = rememberGlassBackdrop()
     val minimizer = rememberNavigationMinimizer()
+    val refreshRate = LocalReadingRefreshRate.current
     val destinations = rememberDestinations()
+    val tablet = isArtVennTabletWindow()
+    val destinationWidth = if (tablet) Modifier.widthIn(max = ArtVennDesign.containers.getValue("content"))
+        .padding(horizontal = ArtVennDesign.spacing.getValue(5)) else Modifier
     val searchFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     val messagesFocus = remember { FocusRequester() }
     val covered = state.layers.isNotEmpty()
     val identity = LocalSessionIdentity.current?.collectAsStateWithLifecycle()?.value
+    val canAuthorArticles = LocalArticleEditorAccess.current != null
     val showCreate = !covered && LocalPublishingSources.current != null
     val unread = rememberInboxBadge(identity, !covered && state.destination != Destination.USER)
 
@@ -71,11 +81,11 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
     if (state.destination != Destination.HOME) ReportDrawn()
 
     SideEffect {
-        minimizer.enabled = !covered
+        minimizer.enabled = !covered && !tablet
         minimizer.attach(scrollOwner(state))
     }
     // A destination change expands the bar (product-shell.tsx commitDestination).
-    LaunchedEffect(state.destination) { minimizer.expand() }
+    LaunchedEffect(state.destination, tablet) { minimizer.expand() }
     RestoreOpenerFocus(state.layers, searchFocus, settingsFocus, messagesFocus)
 
     val context = DestinationContext(
@@ -91,8 +101,12 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
     val onColophonEditor: (Boolean) -> Unit = remember {
         { shown -> colophonEditors.intValue += if (shown) 1 else -1 }
     }
+    SideEffect {
+        refreshRate?.expectsDockSettle = { !covered && minimizer.minimized && colophonEditors.intValue == 0 }
+    }
+    val refreshScroll = if (refreshRate != null) Modifier.nestedScroll(refreshRate) else Modifier
     // The quick-action fan (A2b B22) is drawn above everything here, the toast included.
-    QuickActionHost(modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+    QuickActionHost(modifier.fillMaxSize().then(refreshScroll).semantics { testTagsAsResourceId = true }) {
         // Keep the destination's state and scroll while the modal owns input and accessibility.
         val timelineBackdrop = state.layers.singleOrNull() is ShellLayer.TimelineEntry
         val frozenBackdrop = rememberTimelineBackdrop(state)
@@ -114,16 +128,19 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
                     .glassBackdropSource(backdrop)
                     .background(ArtVennDesign.colors.getValue("background-page"))
                     .nestedScroll(minimizer.connection),
+                contentAlignment = Alignment.TopCenter,
             ) {
                 // Only the selected destination is composed; the others keep their saveable
                 // state (tabs, pager positions, scroll anchors) under their own key.
                 holder.SaveableStateProvider(state.destination.name) {
-                    when (state.destination) {
-                        Destination.HOME -> CompositionLocalProvider(LocalColophonEditorPresence provides onColophonEditor) {
-                            HomeDestination(state, context)
+                    Box(destinationWidth.fillMaxSize()) {
+                        when (state.destination) {
+                            Destination.HOME -> CompositionLocalProvider(LocalColophonEditorPresence provides onColophonEditor) {
+                                HomeDestination(state, context)
+                            }
+                            Destination.DISCUSSION -> DiscussionDestination(state, context)
+                            Destination.USER -> UserDestination(context)
                         }
-                        Destination.DISCUSSION -> DiscussionDestination(state, context)
-                        Destination.USER -> UserDestination(context)
                     }
                 }
             }
@@ -131,10 +148,11 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
                 destinations = destinations,
                 selectedIndex = state.destination.ordinal,
                 onSelect = { onAction(ShellAction.SelectDestination(Destination.entries[it])) },
-                minimized = minimizer.minimized,
+                minimized = !tablet && minimizer.minimized,
                 onExpand = minimizer::expand,
                 navigationLabel = stringResource(R.string.primary_navigation_label),
                 backdrop = backdrop,
+                tablet = tablet,
                 modifier = Modifier.align(Alignment.BottomCenter),
                 action = if (showCreate) ({
                     CreateDockAction(
@@ -144,6 +162,7 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
                             (identity.accountId == null || identity.confirmedAccountId != null),
                         onOpenWork = { onAction(ShellAction.OpenPublishing()) },
                         onOpenTopic = { onAction(ShellAction.OpenThreadProposal) },
+                        onOpenArticle = if (canAuthorArticles) ({ onAction(ShellAction.OpenArticleAuthoring(ArticleEditorEntry.NEW)) }) else null,
                         onSignIn = { onAction(ShellAction.OpenSignIn()) },
                     )
                 }) else null,

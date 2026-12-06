@@ -16,8 +16,6 @@ import com.artvenn.model.PublishingContent
 import com.artvenn.model.PublishingCrop
 import com.artvenn.model.PublishingFeed
 import com.artvenn.model.PublishingEdit
-import com.artvenn.model.PublishingMediaItem
-import com.artvenn.model.PublishingMediaState
 import com.artvenn.model.PublishingSnapshotPage
 import com.artvenn.model.RegisterStandardImage
 import com.artvenn.model.ResetPublishingComponent
@@ -28,6 +26,7 @@ import com.artvenn.model.PublishingDraftSummary
 import com.artvenn.model.PublishingHolder
 import com.artvenn.model.PublishingItemKind
 import com.artvenn.model.PublishingLimits
+import com.artvenn.model.PublishingMediaProgress
 import com.artvenn.model.PublishingNotReady
 import com.artvenn.model.PublishingQuality
 import com.artvenn.model.PublishingSaveStatus
@@ -48,9 +47,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -88,6 +90,7 @@ internal data class PublishingViewState(
     val history: PublishingSnapshotPage? = null,
     val busy: Boolean = false,
     val uploading: Boolean = false,
+    val photoProgressPaused: Boolean = false,
     val cropUndo: PublishingCropUndo? = null,
     val notice: PublishingNotice? = null,
     val receipt: WorkSubmissionReceipt? = null,
@@ -252,6 +255,7 @@ internal class PublishingModel(
             },
             journal = journal,
             temporary = temporary,
+            photoProgressPaused = false,
             notice = null,
             receipt = null,
             reselecting = false,
@@ -322,16 +326,21 @@ internal class PublishingModel(
         // Preserve complete input, including unsupported characters, so the UI can explain limits.
         val next = journal.copy(content = content, dirty = true)
         mutable.value = view.copy(journal = next, notice = null)
+        persistSoon(actor, next)
+    }
+
+    private fun persistSoon(actor: PublishingActor, journal: PublishingJournal) {
         persistence?.cancel()
+        if (state.value.temporary) return
         persistence = work.launch {
             delay(300)
             try {
-                if (!view.temporary && isCurrent(actor) && state.value.journal == next) sources.recovery.write(actor.id, next)
+                if (isCurrent(actor) && state.value.journal == journal) sources.recovery.write(actor.id, journal)
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: Exception) {
                 update(actor) {
-                    if (it.journal == next) it.copy(notice = PublishingNotice.SAVE_FAILED) else it
+                    if (it.journal == journal) it.copy(notice = PublishingNotice.SAVE_FAILED) else it
                 }
             }
         }
@@ -797,6 +806,7 @@ internal class PublishingModel(
         if (actor != expectedActor) return@launch
         val journal = state.value.journal ?: return@launch
         if (journal.commandPending || journal.photos.isEmpty()) return@launch
+        update(actor) { it.copy(photoProgressPaused = false) }
         val holder = resolveHolder(actor, journal)
         for ((index, queued) in journal.photos.withIndex()) {
             val photo = state.value.journal?.photos?.firstOrNull { it.key == queued.key } ?: continue
@@ -809,7 +819,10 @@ internal class PublishingModel(
 
     fun pauseUpload() {
         val view = state.value
-        if (view.uploading) operation?.cancel()
+        if (view.uploading) {
+            mutable.value = view.copy(photoProgressPaused = true)
+            operation?.cancel()
+        }
     }
 
     fun retryProcessing(expectedActor: PublishingActor, key: String) = launch(PublishingNotice.PHOTO_FAILED) { actor ->
@@ -819,7 +832,8 @@ internal class PublishingModel(
         } ?: return@launch
         val id = photo.itemId ?: return@launch
         val result = sources.retryItemProcessing(actor, id, newRequestId())
-        replacePhoto(actor, photo.observe(result.item))
+        replacePhoto(actor, photo.observe(result))
+        update(actor) { it.copy(photoProgressPaused = false) }
     }
 
     private suspend fun transferPhoto(
@@ -900,8 +914,68 @@ internal class PublishingModel(
     private suspend fun settlePhoto(actor: PublishingActor, photo: LocalPublishingPhoto) {
         if (photo.phase != PublishingPhotoPhase.PROCESSING) return
         val id = requireNotNull(photo.itemId)
-        val current = photo.observe(sources.itemProgress(actor, id).item)
-        replacePhoto(actor, current)
+        val progress = try {
+            sources.itemProgress(actor, id)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            // The upload is already confirmed. The visible editor will retry the progress read.
+            return
+        }
+        replacePhoto(actor, photo.observe(progress))
+    }
+
+    /** The visible editor monitors verified uploads without holding the editor's write operation. */
+    suspend fun observePhotoProgress() {
+        state.map { view ->
+            val actor = view.actor ?: return@map null
+            val journal = view.progressJournal() ?: return@map null
+            val items = journal.photos.filter { it.needsProgress }.mapNotNull { it.itemId }
+            if (items.isEmpty()) null else actor to items
+        }.distinctUntilChanged().collectLatest { watched ->
+            if (watched == null) return@collectLatest
+            val (actor, items) = watched
+            var healthy = 0
+            var failures = 0
+            while (isCurrent(actor)) {
+                delay(if (failures == 0) PHOTO_PROGRESS_DELAYS[healthy] else PHOTO_PROGRESS_RETRY_DELAYS[failures - 1])
+                var failed = false
+                for (id in items) {
+                    if (!isCurrent(actor)) break
+                    try {
+                        val progress = sources.itemProgress(actor, id)
+                        currentCoroutineContext().ensureActive()
+                        acceptPhotoProgress(actor, id, progress)
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (_: Exception) {
+                        failed = true
+                    }
+                }
+                if (failed) failures = (failures + 1).coerceAtMost(PHOTO_PROGRESS_RETRY_DELAYS.size)
+                else {
+                    healthy = if (failures > 0) 0 else (healthy + 1).coerceAtMost(PHOTO_PROGRESS_DELAYS.lastIndex)
+                    failures = 0
+                }
+            }
+        }
+    }
+
+    private fun acceptPhotoProgress(actor: PublishingActor, id: String, progress: PublishingMediaProgress) {
+        val view = state.value
+        val journal = view.progressJournal() ?: return
+        if (!isCurrent(actor)) return
+        val photo = journal.photos.firstOrNull { it.itemId == id && it.needsProgress } ?: return
+        val updated = photo.observe(progress)
+        if (photo == updated) return
+        val next = journal.copy(photos = journal.photos.map { if (it.key == updated.key) updated else it })
+        mutable.value = view.copy(journal = next)
+        persistSoon(actor, next)
+    }
+
+    private fun PublishingViewState.progressJournal(): PublishingJournal? = journal?.takeIf {
+        !busy && !photoProgressPaused && !it.commandPending &&
+            screen != PublishingScreen.START && screen != PublishingScreen.DRAFTS
     }
 
     private suspend fun resolveHolder(actor: PublishingActor, journal: PublishingJournal): PublishingHolder {
@@ -1026,5 +1100,10 @@ internal class PublishingModel(
 
     private inline fun update(actor: PublishingActor, change: (PublishingViewState) -> PublishingViewState) {
         if (isCurrent(actor)) mutable.value = change(mutable.value)
+    }
+
+    private companion object {
+        val PHOTO_PROGRESS_DELAYS = longArrayOf(1_000, 2_000, 3_000, 5_000)
+        val PHOTO_PROGRESS_RETRY_DELAYS = longArrayOf(5_000, 8_000, 13_000, 20_000, 30_000)
     }
 }

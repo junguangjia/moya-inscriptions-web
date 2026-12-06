@@ -51,6 +51,8 @@ import com.artvenn.app.discussion.ThreadTopicPane
 import com.artvenn.app.editorial.EditorialIndex
 import com.artvenn.app.editorial.TimelinePanel
 import com.artvenn.app.R
+import com.artvenn.app.article.ArticleEditorEntry
+import com.artvenn.app.article.LocalArticleEditorAccess
 import com.artvenn.app.catalog.CalligraphyPanel
 import com.artvenn.app.catalog.InscriptionsPanel
 import com.artvenn.app.discover.DiscoverPanel
@@ -351,6 +353,9 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
             // The own media editors (A2b B31, B32) open over the 用户 page.
             onOpenAvatarEditor = { photo -> onAction(ShellAction.OpenAvatarEditor(photo)) },
             onEditBackground = { onAction(ShellAction.OpenBackgroundEditor) },
+            onOpenArticleDrafts = LocalArticleEditorAccess.current?.let {
+                { onAction(ShellAction.OpenArticleAuthoring(ArticleEditorEntry.DRAFTS)) }
+            },
             topBar = header,
             coverBottomInset = artVennBottomBarClearance(navigationBottomInset),
         )

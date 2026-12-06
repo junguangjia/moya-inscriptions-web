@@ -17,6 +17,8 @@ class KnownWorks {
 
     @Synchronized
     fun record(work: UserWork) {
+        // The author's revision can contain private edits even when a public revision exists.
+        if (work.canEdit) return
         works.remove(work.id)
         works[work.id] = work
         while (works.size > CAPACITY) works.remove(works.keys.first())

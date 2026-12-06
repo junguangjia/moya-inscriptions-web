@@ -8,6 +8,8 @@ import com.artvenn.model.CreatePublishingSession
 import com.artvenn.model.DeletePublishingDraft
 import com.artvenn.model.MentionReference
 import com.artvenn.model.NewPublishingDraft
+import com.artvenn.model.PublishingComponentRole
+import com.artvenn.model.PublishingComponentState
 import com.artvenn.model.PublishingContentItem
 import com.artvenn.model.PublishingDraft
 import com.artvenn.model.PublishingDraftKind
@@ -16,8 +18,12 @@ import com.artvenn.model.PublishingDraftSaveResult
 import com.artvenn.model.PublishingEdit
 import com.artvenn.model.PublishingItemKind
 import com.artvenn.model.PublishingLimits
+import com.artvenn.model.PublishingMediaComponent
 import com.artvenn.model.PublishingMediaItem
 import com.artvenn.model.PublishingMediaProgress
+import com.artvenn.model.PublishingMediaState
+import com.artvenn.model.PublishingProcessing
+import com.artvenn.model.PublishingProcessingPhase
 import com.artvenn.model.PublishingQuality
 import com.artvenn.model.PublishingUploadReceipt
 import com.artvenn.model.RegisterStandardImage
@@ -44,6 +50,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -146,6 +153,71 @@ class PublishingModelTest {
         model.undoPhotoReselection()
         assertEquals(PublishingScreen.MEDIA, model.state.value.screen)
         assertEquals(listOf(photo), model.state.value.journal?.photos)
+    }
+
+    @Test
+    fun confirmedUploadBecomesReadyWithoutAnotherTapAndKeepsPollingHighResolution() = runTest {
+        val itemId = "media-item-" + "a".repeat(32)
+        val componentId = "media-component-" + "b".repeat(32)
+        val photo = LocalPublishingPhoto(
+            PreparedPublishingPhoto(
+                "12345678-0000-4000-8000-000000000001", 640, 480, 500, StandardStillType.JPEG,
+                StandardStillOutcome.OPTIMIZED, "a".repeat(64),
+            ),
+            "12345678-0000-4000-8000-000000000002", itemId, componentId,
+            phase = PublishingPhotoPhase.PROCESSING,
+        )
+        val readyItem = PublishingMediaItem(
+            itemId, PublishingItemKind.STATIC, PublishingQuality.STANDARD, PublishingMediaState.READY, null,
+            listOf(PublishingMediaComponent(componentId, PublishingComponentRole.STILL, PublishingComponentState.VERIFIED, 500, 500)),
+        )
+        val started = PublishingMediaProgress(
+            readyItem.copy(state = PublishingMediaState.PROCESSING),
+            PublishingProcessing(PublishingProcessingPhase.PROCESSING, PublishingProcessingPhase.WAITING, 0),
+        )
+        val previewReady = PublishingMediaProgress(
+            readyItem, PublishingProcessing(PublishingProcessingPhase.READY, PublishingProcessingPhase.QUEUED, 2),
+        )
+        val complete = PublishingMediaProgress(
+            readyItem, PublishingProcessing(PublishingProcessingPhase.READY, PublishingProcessingPhase.READY, 3),
+        )
+        val reads = mutableListOf<String>()
+        val sources = FakePublishingSources().apply {
+            saved[actor.id] = PublishingJournal(textContent, photos = listOf(photo))
+            progressReader = { account, id ->
+                assertEquals(actor, account)
+                reads += id
+                when (reads.size) {
+                    1 -> started
+                    2 -> previewReady
+                    3 -> complete
+                    else -> error("A completed photo must stop polling")
+                }
+            }
+        }
+        val model = PublishingModel(sources, backgroundScope)
+        backgroundScope.launch { model.observePhotoProgress() }
+        runCurrent()
+        model.edit()
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(PublishingPhotoPhase.PROCESSING, model.state.value.journal?.photos?.single()?.phase)
+        assertFalse(model.state.value.busy)
+
+        model.showDescription()
+        val typed = textContent.copy(title = "处理时继续输入")
+        model.change(actor, typed)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(PublishingPhotoPhase.READY, model.state.value.journal?.photos?.single()?.phase)
+        assertEquals(true, model.state.value.journal?.photos?.single()?.highResolutionPending)
+
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(listOf(itemId, itemId, itemId), reads)
+        assertEquals(typed, sources.saved[actor.id]?.content)
+        assertEquals(false, sources.saved[actor.id]?.photos?.single()?.highResolutionPending)
     }
 
     @Test
@@ -371,10 +443,11 @@ private const val timestamp = "2026-12-04T10:00:00Z"
 
 private class FakePublishingSources : PublishingSources {
     override val photos: PublishingPhotoStore? = null
+    var progressReader: suspend (PublishingActor, String) -> PublishingMediaProgress = { _, _ -> unexpectedMedia() }
 
     override suspend fun registerImage(actor: PublishingActor, request: RegisterStandardImage): PublishingMediaItem = unexpectedMedia()
     override suspend fun item(actor: PublishingActor, id: String): PublishingMediaItem = unexpectedMedia()
-    override suspend fun itemProgress(actor: PublishingActor, id: String): PublishingMediaProgress = unexpectedMedia()
+    override suspend fun itemProgress(actor: PublishingActor, id: String): PublishingMediaProgress = progressReader(actor, id)
     override suspend fun resetStill(actor: PublishingActor, id: String, request: ResetPublishingComponent): PublishingMediaItem = unexpectedMedia()
     override suspend fun cancelItem(actor: PublishingActor, id: String, requestId: String) = unexpectedMedia()
     override suspend fun retryItemProcessing(actor: PublishingActor, id: String, requestId: String): PublishingMediaProgress = unexpectedMedia()

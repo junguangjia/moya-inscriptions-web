@@ -3,6 +3,7 @@ package com.artvenn.app.shell
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.artvenn.app.article.ArticleEditorEntry
 import com.artvenn.app.data.ResetLanding
 import com.artvenn.app.data.SessionReset
 import com.artvenn.app.detail.DetailOpenTrace
@@ -24,18 +25,26 @@ object ShellStateCodec {
         encodeDefaults = false
     }
 
-    fun encode(state: ShellState): String = json.encodeToString(ShellState.serializer(), state)
+    fun encode(state: ShellState): String = json.encodeToString(ShellState.serializer(), state.withoutArticleCreateIntent())
 
     /** An absent or unreadable value (for example from an older build) is a fresh shell. */
     fun decode(value: String?): ShellState {
         if (value.isNullOrEmpty()) return ShellState()
         return try {
-            json.decodeFromString(ShellState.serializer(), value)
+            json.decodeFromString(ShellState.serializer(), value).withoutArticleCreateIntent()
         } catch (_: SerializationException) {
             ShellState()
         } catch (_: IllegalArgumentException) {
             ShellState()
         }
+    }
+
+    private fun ShellState.withoutArticleCreateIntent(): ShellState {
+        val editor = topLayer as? ShellLayer.ArticleAuthoring ?: return this
+        // A restored editor can reopen saved material. Creation takes a fresh user action.
+        return if (editor.entry == ArticleEditorEntry.NEW) {
+            copy(layers = layers.dropLast(1) + editor.copy(entry = ArticleEditorEntry.DRAFTS))
+        } else this
     }
 }
 

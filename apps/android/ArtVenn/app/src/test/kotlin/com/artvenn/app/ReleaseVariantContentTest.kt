@@ -32,6 +32,17 @@ class ReleaseVariantContentTest {
     }
 
     @Test
+    fun `the release APK contains the compiled baseline profile and metadata`() {
+        assumeTrue("The release APK is wired into testDebugUnitTest only", apkDirectory != null)
+        val apk = apkDirectory!!.listFiles { file -> file.extension == "apk" }.orEmpty().single()
+        ZipFile(apk).use { zip ->
+            for (path in listOf("assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm")) {
+                assertTrue("Missing or empty $path", (zip.getEntry(path)?.size ?: 0L) > 0L)
+            }
+        }
+    }
+
+    @Test
     fun `the release merged manifest has one launcher, no link scheme and no cleartext traffic`() {
         assumeTrue("The release manifest is wired into testDebugUnitTest only", manifest != null)
         val text = manifest!!.readText()

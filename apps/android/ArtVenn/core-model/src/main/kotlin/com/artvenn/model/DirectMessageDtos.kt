@@ -81,7 +81,7 @@ public data class DirectMessage(
 
 private fun requireDirectMessageFields(sequence: Long, senderId: String, text: String?, removed: Boolean) {
     require(sequence in 1..MAX_DIRECT_SEQUENCE && DIRECT_USER_ID.matches(senderId))
-    require(text == null || (!removed && text.length <= MAX_DIRECT_MESSAGE_CODE_POINTS))
+    require(text == null || (!removed && text.codePointCount(0, text.length) <= MAX_DIRECT_MESSAGE_CODE_POINTS))
 }
 
 @Serializable

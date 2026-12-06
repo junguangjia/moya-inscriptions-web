@@ -218,6 +218,8 @@ public data class UserWork(
     @KeepExplicitNull public val coverSrc: WorkCoverSource = WorkCoverSource.Unstated,
     public val coverRenditions: List<CardRendition>? = null,
     public val coverFeed: FeedFrame? = null,
+    public val visibility: PublishingVisibility? = null,
+    public val publiclyVisible: Boolean? = null,
 )
 
 @Serializable

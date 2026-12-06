@@ -7,7 +7,9 @@ import com.artvenn.model.PublishingEdit
 import com.artvenn.model.PublishingItemKind
 import com.artvenn.model.PublishingMediaComponent
 import com.artvenn.model.PublishingMediaItem
+import com.artvenn.model.PublishingMediaProgress
 import com.artvenn.model.PublishingMediaState
+import com.artvenn.model.PublishingProcessingPhase
 import com.artvenn.model.PublishingQuality
 import kotlinx.serialization.Serializable
 
@@ -25,8 +27,11 @@ internal data class LocalPublishingPhoto(
     val cancelId: String? = null,
     val phase: PublishingPhotoPhase = PublishingPhotoPhase.PREPARED,
     val edit: PublishingEdit = PublishingEdit(rotation = 0, crop = null),
+    val highResolutionPending: Boolean = false,
 ) {
     val key: String get() = prepared.key
+    val needsProgress: Boolean get() = cancelId == null &&
+        (phase == PublishingPhotoPhase.PROCESSING || phase == PublishingPhotoPhase.READY && highResolutionPending)
 
     fun component(item: PublishingMediaItem): PublishingMediaComponent {
         check(itemId == null || item.id == itemId)
@@ -53,8 +58,18 @@ internal data class LocalPublishingPhoto(
             itemId = item.id, componentId = component.id, phase = phase,
             attemptId = attemptId.takeUnless { confirmedBoundary },
             resetId = resetId.takeUnless { confirmedBoundary },
+            highResolutionPending = phase == PublishingPhotoPhase.READY &&
+                (highResolutionPending || this.phase != PublishingPhotoPhase.READY),
         )
     }
+
+    fun observe(progress: PublishingMediaProgress): LocalPublishingPhoto = observe(progress.item).copy(
+        highResolutionPending = when (progress.processing.highResolutionStatus) {
+            PublishingProcessingPhase.WAITING, PublishingProcessingPhase.QUEUED,
+            PublishingProcessingPhase.PROCESSING -> true
+            else -> false
+        },
+    )
 
     fun contentItem(): PublishingContentItem {
         check(phase == PublishingPhotoPhase.READY)

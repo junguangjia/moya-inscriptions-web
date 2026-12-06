@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -38,6 +39,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.Image
+import coil3.asDrawable
 import coil3.request.ErrorResult
 import coil3.request.SuccessResult
 import coil3.size.Precision
@@ -57,8 +60,9 @@ import com.artvenn.reading.RenditionSelection
 import com.artvenn.reading.ViewerGeometry
 import com.artvenn.reading.ViewerProgression
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import me.saket.telephoto.zoomable.DoubleClickToZoomListener
@@ -120,7 +124,9 @@ internal fun ViewerPage(
     val responsive = media.responsive
     val fitDemand = ViewerProgression.fitDemand(responsive, stageWidthPx.toDouble(), stageHeightPx.toDouble())
     val fitHeld = remember(responsive, fitDemand) { ViewerProgression.initial(responsive, fitDemand) }
-    var held by remember(media.id) { mutableStateOf(fitHeld) }
+    val privatePage = media.takeIf { it.owner != null }
+    var held by remember(media.id, privatePage) { mutableStateOf(fitHeld) }
+    var ownerUpgrade by remember(privatePage) { mutableStateOf<DecodedOwnerRendition?>(null) }
     val shown = if (current) held else fitHeld
     val failed = !shown.upgraded && session.hasFailed(media.id, shown.candidate.src)
     val source = remember(pipeline, media, shown.candidate) { pipeline?.viewerSource(media, shown.candidate) }
@@ -137,7 +143,7 @@ internal fun ViewerPage(
     val density = LocalDensity.current.density.toDouble()
 
     // The last source this page showed, as the placeholder of the next (an upgrade swaps in place).
-    val previous = remember(media.id) { ShownSource() }
+    val previous = remember(media.id, privatePage) { ShownSource() }
     val onShownError by rememberUpdatedState { failedHeld: HeldRendition ->
         val reverted = ViewerProgression.onShownFailure(failedHeld, responsive, fitDemand)
         if (reverted == null) {
@@ -147,12 +153,24 @@ internal fun ViewerPage(
             held = reverted
         }
     }
-    val request = remember(pipeline, source, shown) {
-        val placeholder = previous.identity?.takeIf { it != source.cacheIdentity }
+    val decoded = ownerUpgrade?.takeIf { it.candidate == shown.candidate }
+    val resources = LocalContext.current.resources
+    val request = remember(pipeline, source, shown, decoded, resources) {
+        val previousKey = previous.identity?.takeIf { it != source.cacheIdentity }
         previous.identity = source.cacheIdentity
         pipeline.request(source).newBuilder()
-            .placeholderMemoryCacheKey(placeholder)
-            .listener(onError = { _, _ -> onShownError(shown) })
+            .apply {
+                if (privatePage == null) placeholderMemoryCacheKey(previousKey)
+                else {
+                    previous.ownerImage?.let { placeholder(it) }
+                    // Drawable uses the decoded pixels already held by this page. It cannot fetch again.
+                    decoded?.let { data(it.image.asDrawable(resources)) }
+                }
+            }
+            .listener(
+                onSuccess = { _, result -> if (privatePage != null) previous.ownerImage = result.image },
+                onError = { _, _ -> onShownError(shown) },
+            )
             .build()
     }
 
@@ -207,19 +225,26 @@ internal fun ViewerPage(
                 if (!current) {
                     zoom.resetZoom(animationSpec = snap())
                     held = fitHeld
+                    ownerUpgrade = null
+                    previous.ownerImage = null
                 }
             }
             if (current && ViewerProgression.isProgressive(responsive)) {
-                UpgradeOnRest(
-                    image = image,
-                    held = held,
-                    demand = { zoom.webScale(ceiling)?.let { it * fitDemand } ?: 0.0 },
-                    displayed = { state.isImageDisplayed },
-                    stageWidthPx = stageWidthPx,
-                    stageHeightPx = stageHeightPx,
-                    session = session,
-                    onUpgraded = { held = ViewerProgression.accept(held, it) },
-                )
+                key(privatePage) {
+                    UpgradeOnRest(
+                        image = image,
+                        held = held,
+                        demand = { zoom.webScale(ceiling)?.let { it * fitDemand } ?: 0.0 },
+                        displayed = { state.isImageDisplayed },
+                        stageWidthPx = stageWidthPx,
+                        stageHeightPx = stageHeightPx,
+                        session = session,
+                        onUpgraded = { candidate, decodedImage ->
+                            if (decodedImage != null) ownerUpgrade = DecodedOwnerRendition(candidate, decodedImage)
+                            held = ViewerProgression.accept(held, candidate)
+                        },
+                    )
+                }
             }
             Box(modifier.fillMaxSize().clipToBounds()) {
                 LivePhotoStage(
@@ -276,13 +301,21 @@ private fun Modifier.closeOnUnmovedTap(onClose: () -> Unit): Modifier = pointerI
     val slop = ViewerGeometry.AXIS_LOCK_PX.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var displacement = Offset.Zero
         var moved = false
         var several = false
         while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val event = awaitPointerEvent(PointerEventPass.Final)
             if (event.changes.count { it.pressed } > 1) several = true
             val change = event.changes.firstOrNull { it.id == down.id }
-            if (change != null && (change.position - down.position).getDistance() > slop) moved = true
+            if (change != null && !moved) {
+                // The page moves with the finger. Both coordinates in a single event are
+                // expressed in the same position of the page, unlike the original down point.
+                val delta = change.position - change.previousPosition
+                displacement += delta
+                val consumedMove = change.pressed && change.previousPressed && delta != Offset.Zero && change.isConsumed
+                moved = consumedMove || displacement.getDistance() > slop
+            }
             if (event.changes.none { it.pressed }) break
         }
         if (!moved && !several) onClose()
@@ -291,7 +324,10 @@ private fun Modifier.closeOnUnmovedTap(onClose: () -> Unit): Modifier = pointerI
 
 private class ShownSource {
     var identity: String? = null
+    var ownerImage: Image? = null
 }
+
+private data class DecodedOwnerRendition(val candidate: RenditionCandidate, val image: Image)
 
 /**
  * The rest-then-upgrade loop of the current image. One upgrade runs at a time and is not
@@ -307,7 +343,7 @@ private fun UpgradeOnRest(
     stageWidthPx: Int,
     stageHeightPx: Int,
     session: ViewerSession,
-    onUpgraded: (RenditionCandidate) -> Unit,
+    onUpgraded: (RenditionCandidate, Image?) -> Unit,
 ) {
     val pipeline = LocalImagePipeline.current?.value ?: return
     val scope = rememberCoroutineScope()
@@ -323,7 +359,7 @@ private fun UpgradeOnRest(
                 return@collectLatest
             }
             upgrade.running = true
-            upgrade.job = scope.launch {
+            scope.launch {
                 try {
                     // Decoded off screen at the stage size, into the caches the swap then reads.
                     val result = pipeline.imageLoader.execute(
@@ -332,8 +368,9 @@ private fun UpgradeOnRest(
                             .precision(Precision.INEXACT)
                             .build(),
                     )
+                    currentCoroutineContext().ensureActive()
                     when (result) {
-                        is SuccessResult -> accept(next)
+                        is SuccessResult -> accept(next, result.image.takeIf { image.media.owner != null })
                         is ErrorResult -> session.refuse(next.src)
                     }
                 } finally {
@@ -346,7 +383,6 @@ private fun UpgradeOnRest(
 
 private class UpgradeSlot {
     var running by mutableStateOf(false)
-    var job: Job? = null
 }
 
 /**

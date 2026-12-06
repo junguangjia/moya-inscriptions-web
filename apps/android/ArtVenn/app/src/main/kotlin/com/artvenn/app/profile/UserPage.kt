@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -110,6 +111,7 @@ internal fun UserPage(
     onEditBackground: () -> Unit = {},
     topBar: UserPageHeader? = null,
     coverBottomInset: Dp = 0.dp,
+    onOpenArticleDrafts: (() -> Unit)? = null,
 ) {
     val sources = LocalUserPageSources.current
     if (sources == null) {
@@ -121,10 +123,12 @@ internal fun UserPage(
     val model: UserPageViewModel = viewModel(factory = factory)
     val layout by model.layout.collectAsStateWithLifecycle()
     val owner by model.owner.collectAsStateWithLifecycle()
+    val currentIdentity by sources.value.identity.collectAsStateWithLifecycle()
+    val workImages by model.workImages.collectAsStateWithLifecycle()
     val refresh by model.refresh.collectAsStateWithLifecycle()
     val current = owner
     // Each reader has its own lists: a new account (or the guest) starts its page afresh.
-    key(current?.accountId) {
+    key(current?.accountId, current?.revision) {
         val history by model.history.state.collectAsStateWithLifecycle()
         if (current == null) {
             val favorites by model.favorites.state.collectAsStateWithLifecycle()
@@ -140,8 +144,11 @@ internal fun UserPage(
             val works by checkNotNull(model.list(UserTab.WORKS)).state.collectAsStateWithLifecycle()
             val favorites by checkNotNull(model.list(UserTab.FAVORITES)).state.collectAsStateWithLifecycle()
             val likes by checkNotNull(model.list(UserTab.LIKES)).state.collectAsStateWithLifecycle()
+            val canShowWorks = current.canShowWorks(currentIdentity)
+            val ownerWorkImages = workImages?.takeIf { canShowWorks && it.accountId == current.accountId && it.revision == current.revision }
             val lists = mapOf(
-                UserTab.WORKS to works,
+                UserTab.WORKS to if (canShowWorks && (works.items.isEmpty() || ownerWorkImages != null)) works
+                    else ProfileListState<ContentCard>(ProfilePageSizes.CONTENT),
                 UserTab.FAVORITES to favorites,
                 UserTab.LIKES to likes,
                 UserTab.HISTORY to history,
@@ -161,6 +168,8 @@ internal fun UserPage(
                 media = rememberOwnMediaEntries(onOpenAvatarEditor, onEditBackground),
                 topBar = topBar,
                 coverBottomInset = coverBottomInset,
+                ownerWorkImages = ownerWorkImages,
+                onOpenArticleDrafts = onOpenArticleDrafts?.takeIf { current.canShowWorks(currentIdentity) },
             )
         }
     }
@@ -192,6 +201,8 @@ internal fun OwnPage(
     media: OwnMediaEntries? = null,
     topBar: UserPageHeader? = null,
     coverBottomInset: Dp = 0.dp,
+    ownerWorkImages: OwnWorkGridImages? = null,
+    onOpenArticleDrafts: (() -> Unit)? = null,
 ) {
     val reading = layout == FeedLayout.SINGLE
     val profile = (header as? ProfileHeader.Loaded)?.profile
@@ -209,6 +220,8 @@ internal fun OwnPage(
         own = profile,
         media = media,
         coverBottomInset = coverBottomInset,
+        ownerWorkImages = ownerWorkImages,
+        onOpenArticleDrafts = onOpenArticleDrafts,
     ) { tabLabel, headerModifier, cover, enterCollection ->
         if (header is ProfileHeader.Loaded) {
             ProfilePanel(
@@ -292,6 +305,8 @@ private fun UserPageFrame(
     own: AuthorProfile? = null,
     media: OwnMediaEntries? = null,
     coverBottomInset: Dp = 0.dp,
+    ownerWorkImages: OwnWorkGridImages? = null,
+    onOpenArticleDrafts: (() -> Unit)? = null,
     panel: @Composable (tabLabel: String, headerModifier: Modifier, cover: CoverView, enterCollection: () -> Unit) -> Unit,
 ) {
     val tabs = UserTab.entries
@@ -362,7 +377,16 @@ private fun UserPageFrame(
                         onLoadMore = { intents.loadMore(pageTab) },
                         onRetry = { intents.retry(pageTab) },
                         onOpen = onOpenContent,
-                        header = if (favoritesNote && pageTab == UserTab.FAVORITES) ({ FavoritesNote() }) else null,
+                        header = when {
+                            favoritesNote && pageTab == UserTab.FAVORITES -> ({ FavoritesNote() })
+                            onOpenArticleDrafts != null && layout == FeedLayout.SINGLE && pageTab == UserTab.WORKS -> ({
+                                TextButton(onClick = onOpenArticleDrafts, modifier = Modifier.testTag("article-drafts-entry")) {
+                                    Text(stringResource(R.string.article_editor_drafts))
+                                }
+                            })
+                            else -> null
+                        },
+                        ownerWorkImages = ownerWorkImages.takeIf { pageTab == UserTab.WORKS },
                     )
                 }
             },

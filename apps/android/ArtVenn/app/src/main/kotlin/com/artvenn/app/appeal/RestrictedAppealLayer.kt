@@ -34,8 +34,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.evidence.EvidenceSelectionOwner
 import com.artvenn.app.evidence.PrivateEvidencePanel
+import com.artvenn.app.evidence.PrivateEvidencePicker
 import com.artvenn.app.evidence.canUploadPrivateEvidence
+import com.artvenn.app.evidence.rememberPrivateEvidencePicker
 import com.artvenn.app.messages.CommunityCaseCard
 import com.artvenn.app.messages.CommunityFormButton
 import com.artvenn.app.messages.CommunityFormNote
@@ -61,6 +64,11 @@ internal fun RestrictedAppealLayer(source: Lazy<RestrictedAppealSources>, close:
         viewModelFactory { initializer { RestrictedAppealModel(source.value) } }
     })
     val state by model.state.collectAsStateWithLifecycle()
+    val case = state.selected?.takeIf { it.canUploadPrivateEvidence() }
+    val picker = rememberPrivateEvidencePicker(
+        state.sessionAccountId?.let { account -> case?.let { EvidenceSelectionOwner(it.caseId, account, state.sessionRevision) } },
+        ready = !state.busy && !state.uncertain,
+    )
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val status by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     val onClose by rememberUpdatedState(close)
@@ -92,7 +100,7 @@ internal fun RestrictedAppealLayer(source: Lazy<RestrictedAppealSources>, close:
                 verticalArrangement = Arrangement.spacedBy(spacing.getValue(4)),
             ) {
                 when {
-                    state.name != null -> RestrictedDecisions(state, model)
+                    state.name != null -> RestrictedDecisions(state, model, picker)
                     state.capabilities != null && state.channel != null -> RestrictedAuth(state, model)
                     state.capabilities != null -> MessageStatus(stringResource(R.string.appeal_unavailable))
                     !state.busy -> CommunityFormButton(stringResource(R.string.retry), true, model::begin)
@@ -210,7 +218,7 @@ private fun RestrictedCode(state: RestrictedAppealState, identifier: String, mod
 }
 
 @Composable
-private fun RestrictedDecisions(state: RestrictedAppealState, model: RestrictedAppealModel) {
+private fun RestrictedDecisions(state: RestrictedAppealState, model: RestrictedAppealModel, picker: PrivateEvidencePicker?) {
     CommunityFormNote(stringResource(R.string.appeal_session_owner, checkNotNull(state.name)))
     CommunityFormButton(stringResource(R.string.appeal_sign_out), !state.busy && !state.uncertain, model::stop)
     CommunityFormButton(stringResource(R.string.support_refresh_cases), !state.busy && !state.uncertain, { model.reload() },
@@ -260,7 +268,7 @@ private fun RestrictedDecisions(state: RestrictedAppealState, model: RestrictedA
                     }
                 }
                 PrivateEvidencePanel(
-                    selected.caseId, selected.evidence, selected.canUploadPrivateEvidence(), ready,
+                    selected.caseId, selected.evidence, selected.canUploadPrivateEvidence(), ready, picker,
                     upload = { model.uploadEvidence(selected.caseId, it) }, read = { model.readEvidence(selected.caseId, it) },
                 )
             }

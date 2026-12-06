@@ -96,18 +96,27 @@ internal fun PassedTrackingEffect(
         val ordinals = HashMap<Int, Long>()
         rows.forEachIndexed { index, row -> if (row is DiscoverRow.Card) ordinals[index] = row.item.ordinal }
         val seen = HashSet<Long>()
+        var passedPrefix = 0
         snapshotFlow { measure() }.collect { current ->
             if (current == null) return@collect
-            val boxes = current.boxes.mapNotNull { (index, box) -> ordinals[index]?.let { it to box } }.toMap()
-            val passed = DiscoverPassedRule.newlyPassed(boxes, current.viewportWidth, current.viewportHeight, seen).toMutableList()
-            for (index in 0 until minOf(current.firstIndex, rows.size)) {
+            val passed = mutableListOf<Long>()
+            for ((index, box) in current.boxes) {
                 val ordinal = ordinals[index] ?: continue
-                if (ordinal !in seen && ordinal !in passed) passed += ordinal
+                if (ordinal !in seen && DiscoverPassedRule.isPassed(box, current.viewportWidth, current.viewportHeight)) {
+                    seen += ordinal
+                    passed += ordinal
+                }
             }
-            if (passed.isNotEmpty()) {
-                seen += passed
-                callback(passed)
+            val prefixEnd = minOf(current.firstIndex, rows.size)
+            if (prefixEnd > passedPrefix) {
+                for (index in passedPrefix until prefixEnd) {
+                    val ordinal = ordinals[index] ?: continue
+                    if (seen.add(ordinal)) passed += ordinal
+                }
+                // Revisiting earlier rows cannot un-pass their ordinals for this queue snapshot.
+                passedPrefix = prefixEnd
             }
+            if (passed.isNotEmpty()) callback(passed)
         }
     }
 }
@@ -161,10 +170,10 @@ internal fun ListPositionEffect(state: LazyListState, onPosition: (Boolean) -> U
     val callback by rememberUpdatedState(onPosition)
     var touched by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state) {
-        snapshotFlow { Triple(state.isScrollInProgress, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset) }
-            .collect { (scrolling, index, offset) ->
+        snapshotFlow { state.isScrollInProgress to state.restsAtTop() }
+            .collect { (scrolling, atTop) ->
                 if (scrolling) touched = true
-                callback(!touched && index == 0 && offset == 0)
+                callback(!touched && atTop)
             }
     }
 }

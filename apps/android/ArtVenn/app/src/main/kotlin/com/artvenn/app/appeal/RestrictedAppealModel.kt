@@ -36,6 +36,8 @@ internal data class RestrictedAppealState(
     val resendAt: Instant? = null,
     val name: String? = null,
     val expiresAt: Instant? = null,
+    val sessionAccountId: String? = null,
+    val sessionRevision: Long = 0,
     val decisions: List<CommunityReportingDecision>? = null,
     val next: Long? = null,
     val selected: CommunityReportingDecision? = null,
@@ -71,6 +73,7 @@ internal class RestrictedAppealModel(private val source: RestrictedAppealSources
     private val mutable = MutableStateFlow(RestrictedAppealState())
     val state = mutable.asStateFlow()
     private var grant: AppealSessionGrant? = null
+    private var sessionRevision = 0L
     private var challenge: AuthChallengeAccepted? = null
     private var pendingPassword: AuthPasswordLoginRequest? = null
     private var pendingVerify: AuthVerifyRequest? = null
@@ -156,8 +159,10 @@ internal class RestrictedAppealModel(private val source: RestrictedAppealSources
         require(Instant.parse(candidate.expiresAt).isAfter(Instant.now()))
         grant = candidate
         clearAuth()
+        sessionRevision += 1
         mutable.value = mutable.value.copy(
             name = candidate.profile.displayName, expiresAt = Instant.parse(candidate.expiresAt), masked = null, resendAt = null,
+            sessionAccountId = candidate.profile.id, sessionRevision = sessionRevision,
         )
         readCases(candidate, 1)
     }

@@ -5,9 +5,18 @@ import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.UserWork
 import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
+import kotlin.coroutines.cancellation.CancellationException
+
+/** The author's revision, held only while the same account revision owns the open Detail. */
+data class OwnerWorkDetail(val work: UserWork, val accountRevision: Long)
+
+data class WorkDetailChange(val workId: String, val accountId: String, val accountRevision: Long)
 
 /**
  * The reads and kept copies of a work Detail (N05 to N07, N12): `readExistingWork` on the Public
@@ -16,8 +25,16 @@ import kotlinx.coroutines.flow.map
  * and the feed layout that chooses the composition.
  */
 interface WorkDetailSources {
-    /** The work; failures arrive as [com.artvenn.reading.ReadingRequestException]. */
+    /** The public work; failures arrive as [com.artvenn.reading.ReadingRequestException]. */
     suspend fun read(workId: String): UserWork
+
+    /** After a public 404, reads the current author's revision without keeping a copy. */
+    suspend fun readOwner(workId: String): OwnerWorkDetail? = null
+
+    val identity: StateFlow<IdentityState>? get() = null
+
+    /** Successful publication or management of an individual work under the matching account. */
+    val workChanges: Flow<WorkDetailChange> get() = emptyFlow()
 
     /** A work received in this process (a post's full-text read, an earlier Detail read), at once. */
     fun known(workId: String): UserWork?
@@ -44,18 +61,48 @@ interface WorkDetailSources {
 /** [WorkDetailSources] on the community reads, the known works, the snapshot store and the preferences. */
 class PublicWorkDetailSources(
     private val community: () -> CommunitySources,
+    private val transport: () -> SessionTransport,
     private val known: KnownWorks,
     private val snapshots: () -> ReaderSnapshotStore,
     private val preferences: () -> DevicePreferenceStore,
     private val history: () -> DeviceHistoryStore,
+    override val workChanges: Flow<WorkDetailChange>,
 ) : WorkDetailSources {
     override suspend fun read(workId: String): UserWork = community().work(workId)
+
+    override val identity: StateFlow<IdentityState> get() = transport().identity
+
+    override suspend fun readOwner(workId: String): OwnerWorkDetail? {
+        val session = transport()
+        session.load()
+        val current = session.identity.value
+        val account = current.accountId ?: return null
+        val owner = if (current.confirmedAccountId == account) current else {
+            session.checkIdentity().await()?.takeIf { it.confirmed && it.state.accountId == account }?.state ?: return null
+        }
+        fun isCurrent(): Boolean = session.identity.value.let { it.accountId == account && it.revision == owner.revision }
+        val work = try {
+            session.authorized { api, credential, accountId ->
+                if (accountId != account || !isCurrent()) return@authorized null
+                api.work(workId, credential)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: SessionRequired) {
+            return null
+        } catch (error: Exception) {
+            if (!isCurrent()) return null
+            throw error.asReadingFailure()
+        } ?: return null
+        return if (isCurrent() && work.authorId == account && work.canEdit) OwnerWorkDetail(work, owner.revision) else null
+    }
 
     override fun known(workId: String): UserWork? = known.get(workId)
 
     override suspend fun stored(workId: String): UserWork? = snapshots().readWork(workId)
 
     override suspend fun store(work: UserWork) {
+        if (work.canEdit) return
         known.record(work)
         snapshots().writeWork(work)
     }

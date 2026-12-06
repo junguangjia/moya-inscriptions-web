@@ -90,6 +90,7 @@ internal fun <T> CatalogMasonry(
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Fixed(COLUMNS),
             state = state,
+            overscrollEffect = null,
             contentPadding = contentPadding,
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalItemSpacing = gap,
@@ -220,10 +221,11 @@ internal fun ReaderPositionEffect(state: LazyStaggeredGridState, onPosition: (Bo
     val callback by rememberUpdatedState(onPosition)
     var touched by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state) {
-        snapshotFlow { Triple(state.isScrollInProgress, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset) }
-            .collect { (scrolling, index, offset) ->
+        snapshotFlow { state.isScrollInProgress to
+            (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) }
+            .collect { (scrolling, atTop) ->
                 if (scrolling) touched = true
-                callback(!touched && index == 0 && offset == 0)
+                callback(!touched && atTop)
             }
     }
 }

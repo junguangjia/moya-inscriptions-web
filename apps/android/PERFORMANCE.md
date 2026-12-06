@@ -27,7 +27,7 @@ only.
 | Gate | Budget | Measurement |
 | --- | --- | --- |
 | P1 Cold start | Median `timeToFullDisplayMs` at most 1200 ms over 10 cold starts with cached content | `StartupBenchmark.coldStartWithCachedDiscover` (`StartupTimingMetric`). The app reports fully drawn in the frame that first shows the cached 发现 cards. Before the first measured start, the journey launches the app once against the Development runtime to fill the cache, then kills the process. It is the guest start: no account is current, and it fails before its warm-up launch when one is. From A2b (r7 criterion 5) also `StartupBenchmark.coldStartSignedIn`: the same start with a stored synthetic signed-in account and its copy of the guest's cached cards (see below). Record each number with the account state it was measured in: guest for `coldStartWithCachedDiscover`, seeded synthetic account for `coldStartSignedIn`. |
-| P2 Scrolling and paging | 99th percentile of `frameOverrunMs` at most 0 ms; on a device without overrun, 99th percentile of `frameDurationCpuMs` within the display's frame budget | `FrameTimingBenchmarks` (`FrameTimingMetric`), five iterations each: `discoverCalligraphyModeScroll` (发现 in 书法模式), `discoverNormalModeScroll` (发现 in 正常模式), `inscriptionsScroll` (碑刻), `calligraphyAllScroll` (书帖 全部), `viewerPaging` (feed Viewer over a 书法模式 post with several images), from A2a `profileGridScroll` (an author profile grid opened from a 发现 post header), and from A2b `ownProfileGridScroll` (the signed-in 用户 page's own 作品 grid). |
+| P2 Scrolling and paging | 99th percentile of `frameOverrunMs` at most 0 ms; on a device without overrun, 99th percentile of `frameDurationCpuMs` within the display's frame budget | `FrameTimingBenchmarks` (`FrameTimingMetric`), five iterations each: `discoverCalligraphyModeScroll` (发现 in 书法模式), `discoverNormalModeScroll` (发现 in 正常模式), `inscriptionsScroll` (碑刻), `calligraphyAllScroll` (书帖 全部), `viewerPaging` (feed Viewer over a 书法模式 post with several images), `profileGridScroll` (an author profile grid opened from a 发现 post header), `ownProfileGridScroll` (the signed-in 用户 page's own 作品 grid), and `timelineDeckPaging` (A5 时间轴 cards). |
 | P3 Opening Detail | Median at most 150 ms from the tap to the Detail layer's first frame | `DetailOpenBenchmark.detailOpen` (`TraceSectionMetric` on the asynchronous `DetailOpen` section, `Mode.First`), 10 taps on the first 碑刻 card. The section begins in `ShellViewModel.dispatch` and ends in the Detail layer's first drawn frame (`detail/DetailOpenTrace.kt`). |
 | P4 Image requests | One rendition request per visible slot on first view, none on a warm revisit, `full` only from Viewer zoom | JVM tests on the request-counting hook: `ImageRequestCountTest` (all three cases), `ImageViewerTest.opensFittedWithoutFullAndAZoomThatNeedsItRequestsFullExactlyOnce`, `ImageViewerTest.peersLoadOnlyTheirFitCandidate`, `ImageSourcesTest.neverRequestsAZoomLevelInline`. From A2b `ProfileImageRequestTest`: the post header avatar requests the smallest rendition, the profile header avatar the smallest rendition that covers its slot, the cover the largest rendition (the Web's `coverSrc`), and only the background editor's header replica requests the original. |
 | P5 Startup isolation | Process start creates only what the first frame needs | JVM tests (Robolectric, `StartupTestApplication` with a request observer and a fake network): `StartupIsolationTest` checks two launches (a fresh reader, then the interest card settled). It also checks first use of Search, Settings with its interest options, Detail and the Viewer. `QaStartupIsolationTest` (debug unit tests) checks that no QA source is created. From A2b `StartupIsolationTest` also checks two signed-in launches: a stored account the Backend accepts, and one it refuses (the P1 signed-in case). Before the first frame the app reads only the stored account and its public profile: no request, no cipher use and no Keystore key; the identity check runs after it, and a refused account leaves silently. |
@@ -74,6 +74,12 @@ would like the post.
 scrolls of the top. It fails and says so when the Development data has none.
 `DetailOpenBenchmark` taps the first 碑刻 card. Its first tap opens the record
 fresh and later taps open it from the Detail cache. Both cases fall under P3.
+
+`timelineDeckPaging` needs a published 时间轴 entry with two cards, such as a
+linked 碑刻 and a public work attached to the same entry. It opens the first
+eligible entry within the initial view and twelve scrolls, then measures two
+round trips between its first and second cards. It fails if the Development
+runtime has no eligible entry or a swipe fails to change the selected card.
 
 ## Compile on a prepared workstation
 
@@ -123,6 +129,16 @@ dependencies on first use.
    them. Commit them only from the acceptance-device run. No profile is
    committed before that run.
 
+   When the device appends extras to a successful SAVE_PROFILE broadcast and
+   AndroidX cannot read the result, capture the startup and reading journeys
+   with the [Android manual profile procedure](https://developer.android.com/topic/performance/baselineprofiles/manually-create-measure).
+   Package the captured profile in the benchmark APK, install it with
+   ProfileInstaller, and confirm `speed-profile` compilation for
+   `com.artvenn.app`. In that case pass
+   `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.compilation.enabled=false`
+   to retain the verified compilation. Keep the same journeys, metrics,
+   iteration counts and budgets.
+
 3. Measure P1 to P3 with the profile in place, in three invocations in this
    order. The order matters (see above); do not replace them with one
    invocation of the whole suite.
@@ -169,6 +185,21 @@ dependencies on first use.
    `macrobenchmark/build/outputs/connected_android_test_additional_output/`.
    Copy them to the private evidence directory and record method and fixture
    only, with no session material or response data.
+
+   Some devices append extras to the ordered ProfileInstaller broadcast result.
+   If AndroidX 1.5 cannot parse the result, give the two cold-start runs both
+   instrumentation arguments:
+
+   ```sh
+   -Pandroid.testInstrumentationRunnerArguments.artvenn.explicitShaderCacheDrop=true
+   -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.dropShaders.enable=false
+   ```
+
+   In each iteration the runner then activates the benchmark package without
+   opening the product activity, clears the shader cache through the same
+   ProfileInstaller operation, and requires result 14 before AndroidX kills
+   the process and drops its kernel page cache. Keep the usual profile
+   requirement and cold-start timing budgets.
 
 4. Decide blur against the opaque fallback (M30). `ArtVennTheme(glassBlurAllowed
    = …)` is the single switch. The product passes `BuildConfig.GLASS_BLUR_ALLOWED`,

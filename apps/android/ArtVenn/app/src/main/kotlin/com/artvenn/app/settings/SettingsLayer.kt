@@ -35,12 +35,15 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +64,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.article.ArticleEditorEntry
+import com.artvenn.app.article.LocalArticleEditorAccess
 import com.artvenn.app.data.AccountSettingsSources
 import com.artvenn.app.data.LocalProfileMediaSources
 import com.artvenn.app.data.ProfileMediaSources
@@ -72,6 +77,7 @@ import com.artvenn.app.shell.SettingsChild
 import com.artvenn.app.shell.SupportDestination
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
+import com.artvenn.designsystem.isArtVennTabletWindow
 import com.artvenn.designsystem.MotionDuration
 import com.artvenn.designsystem.MotionEasing
 import com.artvenn.reading.FeedLayout
@@ -216,6 +222,9 @@ internal fun SettingsLayer(layer: ShellLayer.Settings, onAction: (ShellAction) -
         editor = editor,
         editorIntents = editorModel ?: NoEditorIntents,
         onOpenSupport = support?.let { { target -> onAction(ShellAction.OpenSupport(target)) } },
+        onArticleConnections = LocalArticleEditorAccess.current?.let {
+            { onAction(ShellAction.OpenArticleAuthoring(ArticleEditorEntry.CONNECTIONS)) }
+        },
     )
     when (discard) {
         Discard.CLOSE -> SettingsConfirmDialog(
@@ -304,6 +313,7 @@ internal fun SettingsScreen(
     editor: ProfileEditorState? = null,
     editorIntents: ProfileEditorIntents = NoEditorIntents,
     onOpenSupport: ((SupportDestination) -> Unit)? = null,
+    onArticleConnections: (() -> Unit)? = null,
 ) {
     val title = when (child) {
         null -> stringResource(R.string.settings_title)
@@ -316,6 +326,18 @@ internal fun SettingsScreen(
         SettingsChild.EDIT_PROFILE -> stringResource(R.string.profile_editor_title)
     }
     val pages = rememberSaveableStateHolder()
+    val rowFocus = remember { SettingsChild.entries.associateWith { FocusRequester() } }
+    var returningTo by rememberSaveable { mutableStateOf<SettingsChild?>(null) }
+    LaunchedEffect(child) {
+        if (child == null) {
+            returningTo?.let { row ->
+                // The root's clickable nodes attach as its retained page returns to the screen.
+                withFrameNanos { }
+                runCatching { rowFocus.getValue(row).requestFocus() }
+            }
+            returningTo = null
+        }
+    }
     val blocked = account?.blocked == true
     val guard = remember { SettingsSwipeGuard() }
     val swipe = rememberSettingsSwipeBack(enabled = !blocked, guard = guard, onBack = onBack)
@@ -331,12 +353,13 @@ internal fun SettingsScreen(
                                 null -> SettingsRoot(
                                     state = state,
                                     intents = intents,
-                                    onOpenChild = onOpenChild,
+                                    onOpenChild = { next -> returningTo = next; onOpenChild(next) },
                                     openUrl = openUrl,
                                     account = account,
                                     onSignIn = accountActions.onSignIn,
                                     onRetryAccount = accountIntents::retryAccount,
                                     onOpenSupport = onOpenSupport,
+                                    rowFocus = rowFocus,
                                 )
                                 SettingsChild.DISPLAY -> DisplaySettings(state.preferences, intents)
                                 SettingsChild.ACCOUNTS -> if (account != null) AccountSwitcherPage(account, accountIntents, accountActions.onAdd)
@@ -352,6 +375,7 @@ internal fun SettingsScreen(
                                         SecurityOverview(
                                             it, accountIntents, accountActions.onBeginFactor, accountActions.onSignOut,
                                             onDelete = onOpenSupport?.let { open -> { open(SupportDestination.DELETE_ACCOUNT) } },
+                                            onArticleConnections = onArticleConnections,
                                         )
                                     }
                                 }
@@ -494,6 +518,7 @@ private fun SettingsHeader(title: String, onBack: () -> Unit, enabled: Boolean =
 /** The page scroller with its padding, the content centred at most 560 dp wide. */
 @Composable
 private fun SettingsPage(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val width = if (isArtVennTabletWindow()) ArtVennDesign.containers.getValue("content") else ContentMaxWidth
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -507,7 +532,7 @@ private fun SettingsPage(modifier: Modifier, content: @Composable ColumnScope.()
             ),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth(), content = content)
+        Column(Modifier.widthIn(max = width).fillMaxWidth(), content = content)
     }
 }
 

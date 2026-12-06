@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -59,6 +60,7 @@ internal fun CreateDockAction(
     onSignIn: () -> Unit,
     signedIn: Boolean,
     enabled: Boolean,
+    onOpenArticle: (() -> Unit)? = null,
 ) {
     val colors = ArtVennDesign.colors
     val label = stringResource(if (discussion) R.string.discussion_create else R.string.publishing_title)
@@ -84,7 +86,7 @@ internal fun CreateDockAction(
             val position = remember(gap) { CreateMenuPosition(gap) }
             val shape = RoundedCornerShape(ArtVennDesign.radii.getValue("md"))
             Popup(position, onDismissRequest = { menu = false }, properties = PopupProperties(focusable = true)) {
-                Box(
+                Column(
                     Modifier.width(200.dp).shadow(spacing.getValue(3), shape)
                         .background(colors.getValue("background-elevated"), shape)
                         .border(1.dp, colors.getValue("border-subtle"), shape)
@@ -97,6 +99,15 @@ internal fun CreateDockAction(
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         Text(stringResource(R.string.thread_proposal_action), style = ArtVennDesign.type("body"),
+                            color = colors.getValue("text-primary"))
+                    }
+                    if (onOpenArticle != null) Box(
+                        Modifier.width(200.dp).heightIn(min = 48.dp)
+                            .clickable(role = Role.Button) { menu = false; onOpenArticle() }
+                            .padding(horizontal = spacing.getValue(6)),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(stringResource(R.string.article_editor_create), style = ArtVennDesign.type("body"),
                             color = colors.getValue("text-primary"))
                     }
                 }

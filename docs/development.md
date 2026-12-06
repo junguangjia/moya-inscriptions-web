@@ -53,14 +53,17 @@ work-publishing runtime plan
 bootstrap granted before granting its column lists, so the role ends with
 exactly the runtime plan whichever grants it held before — and seeds the three
 Development test accounts
-(`infra/development/community-development-accounts.sql`). Last, it grants the
-local public role `SELECT` on the Catalog rendition delivery view
-(`infra/development/catalog-media/grant-public-read.sql`, piped to `psql` with
-`-v public_read_role=yoyi_dev_public`); the Backend refuses to start without it.
-The grant commands address only this Compose container; do not edit local URLs
-to target another server. Database and Admin startup run no DDL. Run migrations
-explicitly when the code changes them; an existing `yoyi_dev` that received only
-the bootstrap before this chain converges the next time `dev:migrate` runs.
+(`infra/development/community-development-accounts.sql`). After the Community
+migrations, it grants the local public role `SELECT` on the published authored
+Article view (`infra/development/article-authoring/grant-public-read.sql`) and
+the Catalog rendition delivery view
+(`infra/development/catalog-media/grant-public-read.sql`). Each script is passed
+to `psql` with `-v public_read_role=yoyi_dev_public` in one transaction. Backend
+startup requires the Catalog rendition delivery grant. Keep the local grant
+commands and database URLs scoped to this Compose container. Database and Admin
+startup run no DDL. Run migrations explicitly when the code changes them. An
+existing `yoyi_dev` that received only the bootstrap before this chain converges
+the next time `dev:migrate` runs.
 
 `dev:all` runs the existing Turbo watch mode and the standard `tsx` development
 runner; Turbo rebuilds shared dependencies and restarts affected tasks. It
@@ -248,10 +251,11 @@ Development-only composition (`NODE_ENV=development`), recorded in
   existing editorial rules: automation saves drafts only, publication needs an
   exact-revision approval (`editorial-article-approvals`) unless the Owner
   publishes, withdrawal is Owner-only, hard delete is disabled. The Backend
-  reads only the published SQL views (`article_entries`, `article_sections`,
+  reads the published Payload and Community SQL views through the public read
+  role. `dev:migrate` grants access to `article_entries`, `article_sections`,
   `article_citations`, `article_collection_entries`,
-  `article_collection_members`) through the public read role; `dev:migrate`
-  applies the Payload migrations and `grant-public-read.sql`. Web reads
+  `article_collection_members` and `community.published_authored_articles` after
+  their respective migrations. Web reads
   `GET /api/community/editorial/{articles,collections}[/{id}]` (the existing
   same-origin relay to `/v1/community/editorial/**`) for the 近闻 and 专题 tabs
   and their readers; a withdrawn Article answers 404 and leaves lists and

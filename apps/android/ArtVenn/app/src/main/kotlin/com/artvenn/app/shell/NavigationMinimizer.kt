@@ -1,5 +1,6 @@
 package com.artvenn.app.shell
 
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -21,10 +22,9 @@ import kotlin.math.max
 
 /**
  * Minimize-on-scroll for the bottom bar (M02), wired as in
- * apps/web/features/product-shell/product-shell.tsx: the active scroll owner's position
- * drives [PrimaryNavigationMotion]; every scroll event restarts a 400 ms idle timer that
- * expands the bar again; a destination change expands it; nothing happens while a layer is
- * open ([enabled] false).
+ * apps/web/features/product-shell/product-shell.tsx. The active scroll owner's position
+ * drives [PrimaryNavigationMotion]. The bar expands 400 ms after the last scroll event.
+ * A destination change expands it. An open layer disables scroll handling ([enabled] false).
  *
  * The position is followed through nested scrolling, in dp (1 Web px = 1 dp): consumed
  * vertical scroll moves it, and scroll left over towards the top (the list cannot scroll
@@ -32,7 +32,13 @@ import kotlin.math.max
  * its own position, and switching owners re-seeds the state as the Web re-attaches.
  */
 @Stable
-class NavigationMinimizer(private val scope: CoroutineScope, private val density: () -> Float) {
+class NavigationMinimizer internal constructor(
+    private val scope: CoroutineScope,
+    private val density: () -> Float,
+    private val uptimeMillis: () -> Long,
+) {
+    constructor(scope: CoroutineScope, density: () -> Float) : this(scope, density, SystemClock::uptimeMillis)
+
     var minimized: Boolean by mutableStateOf(false)
         private set
 
@@ -42,6 +48,7 @@ class NavigationMinimizer(private val scope: CoroutineScope, private val density
     private val positions = mutableMapOf<String, Float>()
     private var state = PrimaryNavigationMotion.create(0f)
     private var idle: Job? = null
+    private var idleDeadline = 0L
 
     val connection: NestedScrollConnection = object : NestedScrollConnection {
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -67,14 +74,23 @@ class NavigationMinimizer(private val scope: CoroutineScope, private val density
         if (!enabled) return
         state = PrimaryNavigationMotion.resolve(state, scrollTop)
         minimized = state.minimized
-        idle?.cancel()
-        idle = if (minimized) {
-            scope.launch {
-                delay(PrimaryNavigationMotion.IDLE_EXPAND_MS)
-                expand()
+        if (minimized) {
+            idleDeadline = uptimeMillis() + PrimaryNavigationMotion.IDLE_EXPAND_MS
+            if (idle?.isActive != true) {
+                idle = scope.launch {
+                    // New deltas extend the deadline while this job waits.
+                    var remaining = idleDeadline - uptimeMillis()
+                    while (remaining > 0L) {
+                        delay(remaining)
+                        remaining = idleDeadline - uptimeMillis()
+                    }
+                    idle = null
+                    expand()
+                }
             }
         } else {
-            null
+            idle?.cancel()
+            idle = null
         }
     }
 

@@ -236,7 +236,7 @@ internal fun DetailColophon(
         onAbandonAttachments = visit?.releaseAttachments,
     )
     val observation = jump?.observation
-    val acknowledge: (suspend () -> Unit)? = if (top && visit != null && observation != null && signals != null && jump != null) ({
+    val acknowledge: (suspend () -> Unit)? = if (top && visit != null && observation != null && signals != null) ({
         if (visit.model.hasUnmarkedObservation()) {
             try {
                 signals.value.markNotifications(MessageActor(jump.accountId, jump.revision), observation)
@@ -257,6 +257,7 @@ internal fun DetailColophon(
         },
         highlightOffset = folio.highlightOffset,
         onLocated = acknowledge,
+        publishedReveal = folio.publishedReveal,
     )
 }
 

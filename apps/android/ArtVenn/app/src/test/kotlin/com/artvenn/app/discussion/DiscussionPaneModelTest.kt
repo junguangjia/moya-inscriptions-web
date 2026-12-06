@@ -205,11 +205,60 @@ class DiscussionPaneModelTest {
         val target = checkNotNull(model.state.value.content).latest.single()
         model.replyTo(model.state.value.reader, target)
         assertEquals(target.id, model.state.value.replyingTo?.rootId)
-        model.state.value.let { model.send(it.reader, it.composerRevision, "合成回复") }
+        model.state.value.let { model.send(it.reader, it.composerRevision, "合成回复", revealPublished = true) }
         runCurrent()
         assertNull(model.state.value.replyingTo)
         assertEquals(DiscussionPublishNotice.PENDING_REVIEW, model.state.value.publishNotice)
         assertEquals(emptyList<DiscussionReply>(), model.state.value.content?.latest?.single()?.replies)
+        assertNull(model.state.value.publishedReveal)
+        assertTrue(sources.replyReads.isEmpty())
+    }
+
+    @Test
+    fun aPublishedColophonRevealsTheCommittedRootWithoutShrinkingTheOpenPages() = runTest {
+        val sources = FakeDiscussionSources().apply {
+            identity.value = IdentityState(author.id, null, IdentityStatus.CONFIRMED, 1, 1)
+            publishImmediately = true
+        }
+        val model = DiscussionPaneModel(sources, catalogTarget, backgroundScope)
+        runCurrent()
+        val reader = model.state.value.reader
+        model.loadMore(reader)
+        runCurrent()
+
+        model.send(reader, model.state.value.composerRevision, "合成题跋", revealPublished = true)
+        runCurrent()
+
+        val revealed = model.state.value
+        val target = DiscussionHighlight("published-root", "published-root")
+        assertEquals(listOf("published-root", "latest", "older"), revealed.content?.latest?.map { it.id })
+        assertEquals(target, revealed.publishedReveal)
+        assertNull(revealed.highlight)
+        model.publishedColophonRevealed(reader, target)
+        assertNull(model.state.value.publishedReveal)
+    }
+
+    @Test
+    fun aPublishedColophonReplyRevealsItsExactPageAfterEarlierReplies() = runTest {
+        val sources = FakeDiscussionSources().apply {
+            identity.value = IdentityState(author.id, null, IdentityStatus.CONFIRMED, 1, 1)
+            publishImmediately = true
+        }
+        val model = DiscussionPaneModel(sources, catalogTarget, backgroundScope)
+        runCurrent()
+        val target = checkNotNull(model.state.value.content).latest.single()
+        val reader = model.state.value.reader
+        model.replyTo(reader, target)
+        model.send(reader, model.state.value.composerRevision, "合成题跋回复", revealPublished = true)
+        runCurrent()
+
+        assertEquals(listOf("latest" to 1L, "latest" to 2L, "latest" to 3L), sources.replyReads)
+        assertEquals(listOf("earlier-1", "earlier-2", "synthetic-reply"), model.state.value.replies["latest"]?.items?.map { it.id })
+        assertEquals(DiscussionHighlight("latest", "synthetic-reply"), model.state.value.publishedReveal)
+        assertNull(model.state.value.highlight)
+        sources.identity.value = IdentityState("user-" + "b".repeat(32), null, IdentityStatus.CONFIRMED, 2, 2)
+        runCurrent()
+        assertNull(model.state.value.publishedReveal)
     }
 
     @Test
@@ -292,6 +341,9 @@ internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = nu
     var failSend = false
     var failNextLocation = false
     var includeReply = false
+    var publishImmediately = false
+    private var publishedRoot: DiscussionComment? = null
+    private var publishedReply: DiscussionReply? = null
     val likeCommands = mutableListOf<Pair<String, CommentLikeUpdate>>()
     val deletedIds = mutableListOf<String>()
     private val likedIds = mutableSetOf<String>()
@@ -305,8 +357,9 @@ internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = nu
         reads += page to pinnedRootIds
         if (page == 1L && firstPage != null) return firstPage
         if (failPage && page == 2L) error("Synthetic transport unavailable")
-        val rows = if (page == 1L) listOf(comment("latest")) else listOf(comment("hot"), comment("older"))
-        return DiscussionPage(3, listOf(comment("hot")), rows, 3, page, 10, 2)
+        val rows = if (page == 1L) listOfNotNull(publishedRoot, comment("latest")) else listOf(comment("hot"), comment("older"))
+        val total = if (publishedRoot == null) 3L else 4L
+        return DiscussionPage(total, listOf(comment("hot")), rows, total, page, 10, 2)
     }
 
     override suspend fun submit(
@@ -316,8 +369,10 @@ internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = nu
     ): DiscussionSubmitResult {
         writes += request
         if (failSend) error("Synthetic uncertain submission")
-        val item = DiscussionReply("pending", author, request.text, "2026-12-04T00:00:00Z", 0, false, false)
-        return DiscussionSubmitResult(item.id, item.id, item, awaitingApproval = true)
+        val id = if (publishImmediately) "published-root" else "pending"
+        val item = DiscussionReply(id, author, request.text, "2026-12-04T00:00:00Z", 0, false, false)
+        if (publishImmediately) publishedRoot = comment(id).copy(text = request.text)
+        return DiscussionSubmitResult(item.id, item.id, item, awaitingApproval = !publishImmediately)
     }
 
     override suspend fun locate(
@@ -328,7 +383,11 @@ internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = nu
             failNextLocation = false
             error("Synthetic readback unavailable")
         }
-        return if (commentId == "latest") DiscussionLocation("latest", 1, 1) else DiscussionLocation("older", 2, 3)
+        return when (commentId) {
+            "latest" -> DiscussionLocation("latest", 1, 1)
+            publishedReply?.id -> DiscussionLocation("latest", 1, 3)
+            else -> DiscussionLocation("older", 2, 3)
+        }
     }
 
     override suspend fun setLike(reader: DiscussionReader, commentId: String, command: CommentLikeUpdate) {
@@ -347,6 +406,11 @@ internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = nu
         page: Long,
     ): DiscussionReplyPage {
         replyReads += rootId to page
+        val posted = publishedReply
+        if (rootId == "latest" && posted != null) {
+            val item = if (page == 3L) posted else posted.copy(id = "earlier-$page")
+            return DiscussionReplyPage(21, listOf(item), 21, page, 10, 3)
+        }
         if (rootId == "older" && page == 3L) {
             val item = DiscussionReply("target-reply", author, "合成", "2026-12-04T00:00:00Z", 0, false, false)
             return DiscussionReplyPage(21, listOf(item), 21, page, 10, 3)
@@ -362,7 +426,8 @@ internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = nu
     ): DiscussionSubmitResult {
         replyWrites += rootId to request
         val item = DiscussionReply("synthetic-reply", author, request.text, "2026-12-04T00:00:00Z", 0, false, false)
-        return DiscussionSubmitResult(item.id, rootId, item, awaitingApproval = true)
+        if (publishImmediately) publishedReply = item
+        return DiscussionSubmitResult(item.id, rootId, item, awaitingApproval = !publishImmediately)
     }
 
     private fun comment(id: String): DiscussionComment {

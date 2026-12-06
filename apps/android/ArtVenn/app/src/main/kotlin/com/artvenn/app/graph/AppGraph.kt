@@ -76,9 +76,11 @@ import com.artvenn.app.data.SessionLifecycle
 import com.artvenn.app.data.SocialState
 import com.artvenn.app.data.reading
 import com.artvenn.app.data.UserPageSources
+import com.artvenn.app.data.WorkDetailChange
 import com.artvenn.app.data.WorkDetailSources
 import com.artvenn.app.media.ImagePipeline
 import com.artvenn.app.media.LivePhotoRemote
+import com.artvenn.app.media.OwnerWorkImageFetcherFactory
 import com.artvenn.reading.CatalogSearchApi
 import com.artvenn.reading.DiscoverProgressStore
 import com.artvenn.reading.DiscoverSnapshot
@@ -105,6 +107,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -242,6 +245,7 @@ class AppGraph(
                     httpClient = { networkStack.imageHttp },
                     observation = networkStack.observation,
                     decoders = imageDecoders,
+                    ownerWorkImageFetcher = OwnerWorkImageFetcherFactory(appContext.cacheDir) { sessionTransportHandle.value },
                     livePhotoRemote = LivePhotoRemote(
                         anonymousHttp = { networkStack.publicApiHttp },
                         transport = { sessionTransportHandle.value },
@@ -359,6 +363,8 @@ class AppGraph(
         PublicDiscussionSources(publicApi, { sessionTransportHandle.value }, io)
     }
 
+    private val workDetailChanges by lazy { MutableSharedFlow<WorkDetailChange>() }
+
     /** Created only by the exposed topic tab in the normal app shell. */
     internal val publishingSourcesHandle: Lazy<PublicPublishingSources> = lazy {
         PublicPublishingSources(
@@ -366,7 +372,10 @@ class AppGraph(
             FilePublishingRecovery(java.io.File(appContext.noBackupFilesDir, "standard-publishing"), io),
             PlatformPublishingPhotoStore(appContext, io),
             PlatformPublishingPhotoStore(appContext, io, temporary = true),
-            onContentChanged = { revisions.bump() },
+            onContentChanged = { actor, workId ->
+                revisions.bump()
+                workDetailChanges.emit(WorkDetailChange(workId, actor.id, actor.revision))
+            },
         )
     }
 
@@ -391,10 +400,12 @@ class AppGraph(
     val workDetailSourcesHandle: Lazy<WorkDetailSources> = lazy {
         PublicWorkDetailSources(
             community = { communitySourcesHandle.value },
+            transport = { sessionTransportHandle.value },
             known = knownWorks,
             snapshots = { snapshots },
             preferences = { preferenceStore },
             history = { deviceHistoryHandle.value },
+            workChanges = workDetailChanges,
         )
     }
 
@@ -646,7 +657,7 @@ class AppGraph(
 
     /** The sign-in layer's calls, created when the layer first opens. */
     internal val restrictedAppealSourcesHandle = lazy {
-        RestrictedAppealSources(publicApi, Dispatchers.IO, BuildConfig.DEBUG)
+        RestrictedAppealSources(publicApi, Dispatchers.IO, BuildConfig.DEVELOPMENT_AUTH)
     }
 
     val signInSourcesHandle: Lazy<SignInSources> = lazy {

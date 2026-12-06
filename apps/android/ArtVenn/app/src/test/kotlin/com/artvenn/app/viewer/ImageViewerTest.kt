@@ -1,5 +1,6 @@
 package com.artvenn.app.viewer
 
+import android.graphics.Bitmap
 import com.artvenn.app.waitWithMainLooper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -21,26 +22,39 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import coil3.ImageLoader
+import coil3.asImage
 import coil3.decode.BitmapFactoryDecoder
+import coil3.decode.DataSource
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.ImageFetchResult
+import coil3.request.Options
 import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.graph.FakeNetwork
 import com.artvenn.app.graph.NetworkConfig
 import com.artvenn.app.graph.RequestKind
 import com.artvenn.app.graph.RequestRecord
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.media.ImagePipeline
 import com.artvenn.app.media.LocalImagePipeline
+import com.artvenn.app.media.OwnerWorkImage
+import com.artvenn.app.media.OwnerWorkImageReader
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.reading.RenditionCandidate
 import com.artvenn.reading.ResponsiveMedia
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -85,11 +99,16 @@ class ImageViewerTest {
         )
     }
 
-    private fun viewer(content: ViewerContent, start: Int = 0, restoration: StateRestorationTester? = null) {
+    private fun viewer(
+        content: ViewerContent,
+        start: Int = 0,
+        restoration: StateRestorationTester? = null,
+        imagePipeline: Lazy<ImagePipeline> = graph.imagePipelineHandle,
+    ) {
         index = start
         val session = ViewerSession()
         val body: @androidx.compose.runtime.Composable () -> Unit = {
-            CompositionLocalProvider(LocalImagePipeline provides graph.imagePipelineHandle) {
+            CompositionLocalProvider(LocalImagePipeline provides imagePipeline) {
                 ArtVennTheme(ArtVennAppearance.LIGHT) {
                     Box(Modifier.size(STAGE_WIDTH.dp, STAGE_HEIGHT.dp)) {
                         ImageViewer(
@@ -181,6 +200,55 @@ class ImageViewerTest {
     }
 
     @Test
+    fun privateZoomKeepsTheFitImageAndDisplaysTheDecodedUpgradeWithoutFetchingItAgain() {
+        val account = "user-" + "a".repeat(32)
+        val item = "media-item-" + "b".repeat(32)
+        val owner = OwnerWorkImageReader(account, revision = 2, mediaIds = setOf(item))
+        fun source(variant: String) = "/api/community/publishing/media/$item/$variant/base"
+        val requested = CopyOnWriteArrayList<String>()
+        val allowUpgrade = CompletableDeferred<Unit>()
+        val pipeline = lazy {
+            ImagePipeline(
+                ApplicationProvider.getApplicationContext<android.app.Application>(),
+                readerIdentity = account,
+                backendOrigin = "https://backend.example.invalid",
+                allowCleartext = false,
+                httpClient = { error("Private images must stay off the shared client") },
+                ownerWorkImageFetcher = object : Fetcher.Factory<OwnerWorkImage> {
+                    override fun create(data: OwnerWorkImage, options: Options, imageLoader: ImageLoader): Fetcher = object : Fetcher {
+                        override suspend fun fetch(): FetchResult {
+                            requested += data.source
+                            if (data.source == source("full")) allowUpgrade.await()
+                            val pixels = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
+                            return ImageFetchResult(pixels.asImage(), isSampled = false, dataSource = DataSource.NETWORK)
+                        }
+                    }
+                },
+            )
+        }
+        val candidates = listOf(
+            RenditionCandidate(source("thumb"), 480, 270),
+            RenditionCandidate(source("display"), 1600, 900),
+            RenditionCandidate(source("full"), 3200, 1800),
+        )
+        val media = ImageMedia(item, ResponsiveMedia(source("display"), 1600, 900, candidates), null, owner)
+        viewer(ViewerContent(listOf(ViewerImage(media, "私密合成图")), false), imagePipeline = pipeline)
+        rule.waitWithMainLooper(WAIT_MS) { requested.isNotEmpty() }
+        rule.waitUntil(WAIT_MS) { current().fetchSemanticsNode().config.getOrNull(ViewerDisplayedKey) == true }
+        val fitWidth = shownWidth()
+
+        pinchOut()
+        rule.waitWithMainLooper(WAIT_MS) { source("full") in requested }
+        assertEquals(fitWidth, shownWidth())
+        assertEquals(true, current().fetchSemanticsNode().config.getOrNull(ViewerDisplayedKey))
+        allowUpgrade.complete(Unit)
+        rule.waitUntil(WAIT_MS) { shownWidth() == FULL_WIDTH && current().fetchSemanticsNode().config.getOrNull(ViewerDisplayedKey) == true }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals(1, requested.count { it == source("full") })
+    }
+
+    @Test
     fun aRefusedUpgradeKeepsTheImageAndIsNeverRequestedAgain() {
         graph("/a/3200x1800.webp")
         viewer(ViewerContent(listOf(image("a")), rightToLeft = false))
@@ -214,6 +282,31 @@ class ImageViewerTest {
         rule.waitForIdle()
         assertEquals(0, closes)
         assertEquals(listOf(1), changes)
+        current().performTouchInput { down(center); up() }
+        rule.waitForIdle()
+        assertEquals(1, closes)
+    }
+
+    @Test
+    fun slowRightToLeftPagingRoundTripKeepsTheViewerOpenUntilATap() {
+        graph()
+        viewer(ViewerContent(listOf(image("a"), image("b")), rightToLeft = true))
+        waitForImages(2)
+        val pager = rule.onNodeWithTag(VIEWER_PAGER_TAG)
+        pager.performTouchInput {
+            swipe(Offset(width * .21f, center.y), Offset(width * .79f, center.y), durationMillis = 480)
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(1), changes)
+        assertEquals(0, closes)
+
+        pager.performTouchInput {
+            swipe(Offset(width * .79f, center.y), Offset(width * .21f, center.y), durationMillis = 480)
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(1, 0), changes)
+        assertEquals(0, closes)
+
         current().performTouchInput { down(center); up() }
         rule.waitForIdle()
         assertEquals(1, closes)

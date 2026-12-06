@@ -81,6 +81,9 @@ android {
         }
         release {
             signingConfig = null
+            optimization {
+                enable = true
+            }
             buildConfigField("String", "BACKEND_ORIGIN", "\"$releaseBackend\"")
             buildConfigField("String", "WEB_ORIGIN", "\"$releaseWeb\"")
             buildConfigField("boolean", "LOOPBACK_CLEARTEXT", "false")

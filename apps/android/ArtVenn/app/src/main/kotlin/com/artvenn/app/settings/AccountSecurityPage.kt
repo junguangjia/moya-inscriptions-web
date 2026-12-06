@@ -52,8 +52,7 @@ import com.artvenn.reading.account.SecurityMessage
 // explanation, the error and 退出登录) and the factor flow (the 绑定进度 list, the step heading
 // and hint, the code or new-contact field, the primary action and the secondary actions). A factor
 // row leads with its mail or smartphone icon (`.identity`, gap 8 px, text-secondary), and 退出登录
-// (`.signOut`) is seal red with the log-out icon. 注销账号 waits for A3 and Article agent
-// connections for A6 (ruling 20).
+// (`.signOut`) is seal red with the log-out icon.
 
 internal const val SECURITY_SIGN_OUT_TAG = "settings-security-sign-out"
 internal const val FACTOR_SUBMIT_TAG = "settings-factor-submit"
@@ -86,6 +85,7 @@ internal fun SecurityOverview(
     onBegin: (FactorAction, AuthChannel) -> Unit,
     onSignOut: () -> Unit,
     onDelete: (() -> Unit)? = null,
+    onArticleConnections: (() -> Unit)? = null,
 ) {
     val security = account.security
     val label = stringResource(R.string.security_section)
@@ -112,6 +112,12 @@ internal fun SecurityOverview(
         }
         SettingsHelp(stringResource(R.string.security_explanation), Modifier.padding(vertical = ArtVennDesign.spacing.getValue(5)))
         security.error?.let { SettingsError(securityErrorText(it)) }
+        if (onArticleConnections != null) SettingsAction(
+            label = stringResource(R.string.article_agent_connections),
+            enabled = !security.busy && !security.loading && shown != null,
+            onClick = onArticleConnections,
+            modifier = Modifier.fillMaxWidth().testTag("article-agent-connections"),
+        )
         SettingsAction(
             label = stringResource(if (security.busy) R.string.security_busy else R.string.security_sign_out),
             enabled = !security.busy && !security.loading && shown != null,

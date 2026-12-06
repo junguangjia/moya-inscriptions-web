@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="article_editor_create">写专题</string>
+    <string name="article_editor_drafts">文章草稿</string>
+    <string name="article_agent_connections">文章助手连接</string>
+    <string name="article_editor_loading">正在打开编辑器…</string>
+    <string name="article_editor_unavailable">编辑器暂时无法打开。</string>
+    <string name="article_editor_return">返回</string>
+</resources>

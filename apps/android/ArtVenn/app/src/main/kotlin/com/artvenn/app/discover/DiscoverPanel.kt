@@ -245,6 +245,8 @@ internal fun DiscoverContent(
             }
             LazyColumn(
                 state = listState,
+                // A native stretch adds a fullscreen render layer to the reading feed.
+                overscrollEffect = null,
                 contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(ArtVennCardDefaults.FeedGap),
                 modifier = modifier

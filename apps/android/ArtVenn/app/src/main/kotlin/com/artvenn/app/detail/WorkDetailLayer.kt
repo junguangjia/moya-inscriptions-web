@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -28,6 +29,8 @@ import com.artvenn.app.data.LocalWorkDetailSources
 import com.artvenn.app.data.historyRefused
 import com.artvenn.app.data.WorkDetailSources
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.media.LocalOwnerWorkImageReader
+import com.artvenn.app.media.OwnerWorkImageReader
 import com.artvenn.app.messages.LocalSupportSources
 import com.artvenn.model.CommunityReportTarget
 import com.artvenn.model.CommunityReportTargetType
@@ -69,7 +72,7 @@ internal fun WorkDetailLayer(
         return
     }
     val model = workDetailViewModel(layer.workId, sources, LocalViewModelStoreOwner.current)
-    val state by model.state.collectAsStateWithLifecycle()
+    val state = model.visibleState()
     val layout by model.layout.collectAsStateWithLifecycle()
     val support = LocalSupportSources.current
     val target = DiscussionTarget(DiscussionTargetType.WORK, layer.workId)
@@ -115,6 +118,16 @@ internal fun workDetailViewModel(workId: String, sources: Lazy<WorkDetailSources
     return if (owner == null) viewModel(factory = factory) else viewModel(viewModelStoreOwner = owner, factory = factory)
 }
 
+@Composable
+private fun WorkDetailViewModel.visibleState(): WorkDetailUiState {
+    val current by state.collectAsStateWithLifecycle()
+    return current.forReader(identity?.collectAsStateWithLifecycle()?.value)
+}
+
+private fun WorkDetailUiState.Loaded.imageReader(): OwnerWorkImageReader? = ownerRevision?.let { revision ->
+    OwnerWorkImageReader(detail.authorId, revision, detail.media.mapTo(mutableSetOf()) { it.id })
+}
+
 /**
  * The images of the work Detail of [workId] for the Viewer above it, from the Detail's own
  * ViewModel in [owner]: only the renditions the work lists (N07), each labelled with the work's
@@ -125,7 +138,7 @@ internal fun workDetailViewModel(workId: String, sources: Lazy<WorkDetailSources
 internal fun workDetailViewerResolution(workId: String, owner: ViewModelStoreOwner): ViewerResolution {
     val sources = LocalWorkDetailSources.current ?: return ViewerResolution.Pending
     val model = workDetailViewModel(workId, sources, owner)
-    val state by model.state.collectAsStateWithLifecycle()
+    val state = model.visibleState()
     val layout by model.layout.collectAsStateWithLifecycle()
     val untitled = stringResource(R.string.card_untitled_work)
     return remember(state, layout, untitled) {
@@ -136,9 +149,10 @@ internal fun workDetailViewerResolution(workId: String, owner: ViewModelStoreOwn
                     ViewerResolution.Unavailable
                 } else {
                     val label = if (detail.untitled) untitled else detail.title
+                    val reader = current.imageReader()
                     ViewerResolution.Ready(
                         ViewerContent(
-                            images = detail.media.map { ViewerImage(ImageMedia(it.id, it.responsive, it.placeholderColor), label, livePhoto = it.livePhoto) },
+                            images = detail.media.map { ViewerImage(ImageMedia(it.id, it.responsive, it.placeholderColor, reader), label, livePhoto = it.livePhoto) },
                             rightToLeft = layout == FeedLayout.SINGLE,
                         ),
                     )
@@ -190,12 +204,14 @@ internal fun WorkDetailScreen(
                     },
                     onRetry.takeIf { state.retryable },
                 )
-                is WorkDetailUiState.Loaded -> when (layout) {
-                    FeedLayout.SINGLE -> CalligraphyWorkDetail(
-                        state.detail, viewerMediaId, onOpenViewer, onOpenProfile,
-                        liveActive = top, colophon = colophon, openColophon = openColophon,
-                    )
-                    FeedLayout.DOUBLE -> HeroWorkDetail(state.detail, viewerMediaId, onOpenViewer, onOpenProfile, liveActive = top)
+                is WorkDetailUiState.Loaded -> CompositionLocalProvider(LocalOwnerWorkImageReader provides state.imageReader()) {
+                    when (layout) {
+                        FeedLayout.SINGLE -> CalligraphyWorkDetail(
+                            state.detail, viewerMediaId, onOpenViewer, onOpenProfile,
+                            liveActive = top, colophon = colophon, openColophon = openColophon,
+                        )
+                        FeedLayout.DOUBLE -> HeroWorkDetail(state.detail, viewerMediaId, onOpenViewer, onOpenProfile, liveActive = top)
+                    }
                 }
             }
         }

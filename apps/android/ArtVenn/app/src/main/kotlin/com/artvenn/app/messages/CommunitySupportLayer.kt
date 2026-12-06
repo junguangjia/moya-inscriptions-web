@@ -52,7 +52,10 @@ import com.artvenn.app.feedback.FeedbackPhotos
 import com.artvenn.app.publishing.LocalPublishingSources
 import com.artvenn.app.publishing.PublishingActor
 import com.artvenn.app.evidence.PrivateEvidencePanel
+import com.artvenn.app.evidence.PrivateEvidencePicker
 import com.artvenn.app.evidence.canUploadPrivateEvidence
+import com.artvenn.app.evidence.evidenceSelectionOwner
+import com.artvenn.app.evidence.rememberPrivateEvidencePicker
 import com.artvenn.app.settings.SettingsAction
 import com.artvenn.app.settings.SettingsHelp
 import com.artvenn.app.shell.ShellAction
@@ -104,6 +107,13 @@ internal fun CommunitySupportLayer(layer: ShellLayer.Support, top: Boolean, onAc
     val identity by model.identity.collectAsStateWithLifecycle()
     val state = current
     val actor = state.actor?.takeIf { it == identity.messageActor() }
+    val evidenceCase = state.report?.takeIf { it.canUploadPrivateEvidence() }?.id
+        ?: state.decision?.takeIf { it.canUploadPrivateEvidence() }?.caseId
+    val evidencePicker = rememberPrivateEvidencePicker(
+        evidenceCase?.takeIf { top && layer.destination == SupportDestination.CASES }?.let(identity::evidenceSelectionOwner),
+        ready = actor != null && !state.loading && !state.writing && !state.uncertain,
+    )
+    val contentScroll = key(identity.accountId, identity.revision) { rememberScrollState() }
     val back = {
         if (!state.writing) {
             when {
@@ -141,13 +151,13 @@ internal fun CommunitySupportLayer(layer: ShellLayer.Support, top: Boolean, onAc
                 actor == null -> MessageStatus(stringResource(R.string.command_unconfirmed))
                 else -> key(actor) {
                     Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding),
+                        Modifier.fillMaxSize().verticalScroll(contentScroll).padding(padding),
                         verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)),
                     ) {
                         when (layer.destination) {
                             SupportDestination.FEEDBACK -> FeedbackForm(state, actor, model)
                             SupportDestination.REPORT -> ReportForm(checkNotNull(layer.reportTarget), state, actor, model)
-                            SupportDestination.CASES -> CasesPane(state, actor, model)
+                            SupportDestination.CASES -> CasesPane(state, actor, model, evidencePicker)
                             SupportDestination.DELETE_ACCOUNT, SupportDestination.OWN_COMMENTS -> Unit
                         }
                     }
@@ -223,7 +233,7 @@ private fun ReportForm(target: CommunityReportTarget, state: SupportState, actor
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CasesPane(state: SupportState, actor: MessageActor, model: CommunitySupportModel) {
+private fun CasesPane(state: SupportState, actor: MessageActor, model: CommunitySupportModel, picker: PrivateEvidencePicker?) {
     val enabled = !state.writing && !state.uncertain && !state.loading
     val collapseCurrent = {
         if (state.report != null || state.decision != null) model.leaveDetail(actor)
@@ -283,7 +293,7 @@ private fun CasesPane(state: SupportState, actor: MessageActor, model: Community
                                 { model.showForm(actor, CaseForm.SUPPLEMENT) }, Modifier.fillMaxWidth())
                         }
                         PrivateEvidencePanel(
-                            report.id, report.evidence, report.canUploadPrivateEvidence(), !state.writing,
+                            report.id, report.evidence, report.canUploadPrivateEvidence(), enabled, picker,
                             upload = { model.uploadEvidence(actor, report.id, it) }, read = { model.readEvidence(actor, report.id, it) },
                         )
                     }
@@ -326,7 +336,7 @@ private fun CasesPane(state: SupportState, actor: MessageActor, model: Community
                             }
                         }
                         PrivateEvidencePanel(
-                            decision.caseId, decision.evidence, decision.canUploadPrivateEvidence(), !state.writing,
+                            decision.caseId, decision.evidence, decision.canUploadPrivateEvidence(), enabled, picker,
                             upload = { model.uploadEvidence(actor, decision.caseId, it) },
                             read = { model.readEvidence(actor, decision.caseId, it) },
                         )

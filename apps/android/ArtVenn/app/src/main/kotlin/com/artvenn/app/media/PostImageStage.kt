@@ -105,6 +105,7 @@ internal val LocalTapClock = staticCompositionLocalOf<() -> Long> { SystemClock:
 
 /** The test tag of a post's paged gallery (several images), for the Viewer benchmark journey. */
 internal const val POST_GALLERY_TAG = "post-gallery"
+internal const val POST_FIRST_PAGEABLE_IMAGE_TAG = "post-first-pageable-image"
 
 internal fun postStripImageKey(id: String): String = "post-strip:image:$id"
 
@@ -233,6 +234,13 @@ internal fun ContinuousPostImageStage(
     }
     val scope = rememberCoroutineScope()
     val reducedMotion = ArtVennDesign.reducedMotion
+    val published = colophon?.publishedReveal
+    LaunchedEffect(strip, published?.id, published?.offset, viewerOpen) {
+        if (published != null && !viewerOpen && strip.inColophons()) {
+            strip.moveTo(count + published.offset, reducedMotion)
+            published.onRevealed()
+        }
+    }
     MediaDotRow(
         count = count,
         progress = strip::progress,
@@ -515,6 +523,7 @@ private fun StageSlide(
                 .clearAndSetSemantics {
                     contentDescription = viewLabel
                     if (slideLabel != null) stateDescription = slideLabel
+                    if (index == 0 && count > 1) testTag = POST_FIRST_PAGEABLE_IMAGE_TAG
                     role = Role.Button
                     onClick { tap.tap(index, image.id, assistive = true); true }
                 }

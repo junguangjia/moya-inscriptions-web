@@ -138,8 +138,13 @@ internal fun ReadingCard(
                 textOnly -> TextOnlyLeaf(card, excerpt, hasCaption, screenHeightDp >= TALL_SCREEN_DP)
                 !hasCaption -> ReadingMedia(card, label, slotWidthPx, Modifier.fillMaxSize())
                 vertical -> Row(Modifier.fillMaxSize()) {
-                    ReadingMedia(card, label, slotWidthPx, Modifier.weight(1f).fillMaxHeight())
-                    VerticalCaption(card, excerpt, height)
+                    val body = ArtVennDesign.type("body-small", editorial = true)
+                    val captionExtent = captionWidth(body.fontSize.value)
+                    val imageWidthPx = with(LocalDensity.current) {
+                        (slotWidthPx - captionExtent.roundToPx()).coerceAtLeast(0f)
+                    }
+                    ReadingMedia(card, label, imageWidthPx, Modifier.weight(1f).fillMaxHeight())
+                    VerticalCaption(card, excerpt, height, body, captionExtent)
                 }
                 else -> Column(Modifier.fillMaxSize()) {
                     ReadingMedia(card, label, slotWidthPx, Modifier.weight(1f).fillMaxWidth())
@@ -240,13 +245,12 @@ private fun FailedImage(label: String, modifier: Modifier, onRetry: () -> Unit) 
 
 /** The vertical caption: the title (and its note) or, untitled, the opening, two columns at most, right to left. */
 @Composable
-private fun VerticalCaption(card: ContentCard, excerpt: String, cardHeight: Dp) {
+private fun VerticalCaption(card: ContentCard, excerpt: String, cardHeight: Dp, body: TextStyle, width: Dp) {
     val colors = ArtVennDesign.colors
-    val body = ArtVennDesign.type("body-small", editorial = true)
     val captionSize = body.fontSize.value
     Box(
         Modifier
-            .width(captionWidth(captionSize))
+            .width(width)
             .fillMaxHeight()
             .background(colors.getValue("background-elevated"))
             .padding(horizontal = CaptionInset, vertical = CaptionPadding),

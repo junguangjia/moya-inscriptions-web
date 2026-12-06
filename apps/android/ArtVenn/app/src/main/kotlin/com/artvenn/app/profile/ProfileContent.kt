@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -31,6 +32,7 @@ import com.artvenn.app.catalog.NearEndEffect
 import com.artvenn.app.catalog.inscriptionsFailureMessage
 import com.artvenn.app.discover.KeepTopOnNewRows
 import com.artvenn.app.discover.restsAtTop
+import com.artvenn.app.media.LocalOwnerWorkImageReader
 import com.artvenn.designsystem.ArtVennCardDefaults
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennEmptyLine
@@ -101,6 +103,7 @@ internal fun ProfileTabContent(
     onOpen: (ContentTarget) -> Unit,
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
+    ownerWorkImages: OwnWorkGridImages? = null,
 ) {
     val items = state.items
     val extra = if (header != null) 2 else 1
@@ -125,6 +128,7 @@ internal fun ProfileTabContent(
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(2),
                     state = gridState,
+                    overscrollEffect = null,
                     contentPadding = contentPadding,
                     horizontalArrangement = Arrangement.spacedBy(gap),
                     verticalItemSpacing = gap,
@@ -135,7 +139,9 @@ internal fun ProfileTabContent(
                 ) {
                     if (header != null) item(key = HEADER_KEY, contentType = HEADER_KEY, span = StaggeredGridItemSpan.FullLine) { header() }
                     itemsIndexed(items, key = { _, card -> "card:${cardKey(card)}" }, contentType = { _, _ -> READING_TYPE }) { index, card ->
-                        ReadingCard(card, index + 1, cardHeight, slotWidthPx, windowHeight.value, opener(card))
+                        WithOwnWorkCover(ownerWorkImages, card) {
+                            ReadingCard(card, index + 1, cardHeight, slotWidthPx, windowHeight.value, opener(card))
+                        }
                     }
                     item(key = FOOTER_KEY, contentType = FOOTER_KEY, span = StaggeredGridItemSpan.FullLine) { footer() }
                 }
@@ -153,9 +159,18 @@ internal fun ProfileTabContent(
             header = header,
             footer = footer,
         ) { card, slotWidthPx, span ->
-            InscriptionCard(card, slotWidthPx, span, opener(card))
+            WithOwnWorkCover(ownerWorkImages, card) {
+                InscriptionCard(card, slotWidthPx, span, opener(card))
+            }
         }
     }
+}
+
+@Composable
+private fun WithOwnWorkCover(images: OwnWorkGridImages?, card: ContentCard, content: @Composable () -> Unit) {
+    val reader = images?.readerFor(card)
+    if (reader == null) content()
+    else CompositionLocalProvider(LocalOwnerWorkImageReader provides reader, content = content)
 }
 
 private fun contentPaddingWidth(padding: PaddingValues): Dp =

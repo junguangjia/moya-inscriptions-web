@@ -14,7 +14,19 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+
+/** The current window, including a resized split or unfolded surface, owns the breakpoint. */
+@Composable
+public fun isArtVennTabletWindow(): Boolean {
+    val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    // A wide landscape phone still uses the phone controls. An unfolded or
+    // split display also needs enough current width to show the tablet controls.
+    return LocalConfiguration.current.smallestScreenWidthDp >= 600 && width >= ArtVennDesign.breakpoints.getValue("tablet")
+}
 
 /**
  * What the activity needs so LIGHT, DARK and SYSTEM apply before the first frame, without a

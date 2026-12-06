@@ -11,8 +11,9 @@ import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.util.regex.Pattern
+import kotlin.math.roundToInt
 
-// The A1, A2a and A2b journeys shared by the macrobenchmarks (measurement) and the Baseline Profile
+// The reading journeys shared by the macrobenchmarks (measurement) and the Baseline Profile
 // producer (profile generation): the same UiAutomator steps over the benchmark build of the
 // product, which reads the Development runtime over `adb reverse` (apps/android/PERFORMANCE.md).
 // Selectors are the app's test tags, exposed as resource ids (`testTagsAsResourceId` at the shell
@@ -28,9 +29,12 @@ object Tags {
     const val DISCOVER_CARDS: String = "discover-cards"
     const val INSCRIPTIONS_GRID: String = "inscriptions-grid"
     const val CALLIGRAPHY_ALL_GRID: String = "calligraphy-all-grid"
+    const val TIMELINE_FEED: String = "timeline-feed"
+    const val TIMELINE_ENTRY: String = "timeline-entry"
+    const val TIMELINE_DECK: String = "timeline-deck"
     const val DETAIL_LAYER: String = "detail-layer"
     const val VIEWER_PAGER: String = "viewer-pager"
-    const val POST_GALLERY: String = "post-gallery"
+    const val POST_FIRST_PAGEABLE_IMAGE: String = "post-first-pageable-image"
     const val SETTINGS_DISPLAY: String = "settings-display"
     const val FEED_LAYOUT_SINGLE: String = "feed-layout-single"
     const val FEED_LAYOUT_DOUBLE: String = "feed-layout-double"
@@ -47,6 +51,9 @@ private object Copy {
     const val DISCOVER: String = "发现" // home_tab_discover
     const val INSCRIPTIONS: String = "碑刻" // home_tab_inscriptions
     const val CALLIGRAPHY: String = "书帖" // home_tab_calligraphy
+    const val TIMELINE: String = "时间轴" // home_tab_timeline
+    const val TIMELINE_POSTS: String = "篇帖子" // a5_timeline_post_count
+    const val TIMELINE_CLOSE: String = "关闭" // web_timeline_close
     const val USER: String = "用户" // destination_user
     const val SETTINGS: String = "设置" // settings_open
 }
@@ -65,12 +72,17 @@ enum class HomeFeedTab(internal val label: String) {
     DISCOVER(Copy.DISCOVER),
     INSCRIPTIONS(Copy.INSCRIPTIONS),
     CALLIGRAPHY(Copy.CALLIGRAPHY),
+    TIMELINE(Copy.TIMELINE),
 }
 
 private const val SCREEN_TIMEOUT_MS = 10_000L
 private const val CONTENT_TIMEOUT_MS = 30_000L
 private const val SHORT_TIMEOUT_MS = 1_500L
 private const val DISCOVER_SEARCH_SCROLLS = 12
+private const val TIMELINE_SEARCH_SCROLLS = 12
+private const val PAGE_SWIPE_DURATION_MS = 480L
+private const val PAGE_SWIPE_LEFT = 0.21f
+private const val PAGE_SWIPE_RIGHT = 0.79f
 
 /**
  * A2b B23: with a session in the composition, a single tap on a 书法模式 stage image opens the
@@ -84,6 +96,7 @@ private const val STAGE_TAP_SUPPRESSION_MS = 500L
 /** The benchmark build's seeding hook (app/src/benchmarkRelease) and its success result. */
 private const val SEED_RECEIVER = "$APP_PACKAGE/.benchmark.SignedInSeedReceiver"
 private const val ACTIVATION_ACTIVITY = "$APP_PACKAGE/.benchmark.BenchmarkActivationActivity"
+private const val PROFILE_INSTALL_RECEIVER = "$APP_PACKAGE/androidx.profileinstaller.ProfileInstallReceiver"
 private const val RECEIVER_NOT_DELIVERED = 0
 private const val SEED_SUCCESS = 1
 private const val SEED_FAILURE = 2
@@ -93,9 +106,12 @@ private val BroadcastResultCode = Regex("""(?m)^Broadcast completed: result=(-?\
 private const val CHECK_GUEST_ACTION = "com.artvenn.app.benchmark.CHECK_GUEST"
 private const val CHECK_GUEST_GUEST = 3
 private const val CHECK_GUEST_SIGNED_IN = 4
+private const val SHADER_CACHE_DROPPED = 14
 
 /** Either layout of the 发现 feed. */
 private val DiscoverFeed: BySelector = By.res(Pattern.compile("discover-(posts|cards)"))
+private const val MULTIPLE_IMAGES = "(?:[2-9]|[1-9][0-9]+)"
+private val FirstTimelineCardPosition: BySelector = By.text(Pattern.compile("^1 / $MULTIPLE_IMAGES$"))
 
 private fun MacrobenchmarkScope.waitFor(selector: BySelector, what: String, timeoutMs: Long = SCREEN_TIMEOUT_MS): UiObject2 =
     checkNotNull(device.wait(Until.findObject(selector), timeoutMs)) { "$what did not appear" }
@@ -132,6 +148,7 @@ fun MacrobenchmarkScope.selectHomeFeed(tab: HomeFeedTab) {
         HomeFeedTab.DISCOVER -> waitForDiscoverContent()
         HomeFeedTab.INSCRIPTIONS -> waitFor(loaded(Tags.INSCRIPTIONS_GRID), "Loaded 碑刻", CONTENT_TIMEOUT_MS)
         HomeFeedTab.CALLIGRAPHY -> waitFor(loaded(Tags.CALLIGRAPHY_ALL_GRID), "Loaded 书帖 全部", CONTENT_TIMEOUT_MS)
+        HomeFeedTab.TIMELINE -> waitFor(loaded(Tags.TIMELINE_FEED), "Loaded 时间轴", CONTENT_TIMEOUT_MS)
     }
 }
 
@@ -195,13 +212,13 @@ private inline fun MacrobenchmarkScope.findDiscoverPostElement(
     selector: BySelector,
     beforeSearch: () -> Unit = {},
 ): UiObject2? {
-    val posts = waitFor(By.res(Tags.DISCOVER_POSTS), "The 书法模式 posts")
-    posts.setGestureMargins(device.displayWidth / 10, device.displayHeight / 5, device.displayWidth / 10, device.displayHeight / 4)
     var canScroll = true
     for (scrolls in 0..DISCOVER_SEARCH_SCROLLS) {
         beforeSearch()
-        device.findObject(selector)?.let { return it }
+        val posts = waitFor(By.res(Tags.DISCOVER_POSTS), "The 书法模式 posts")
+        posts.findObject(selector)?.let { return it }
         if (!canScroll || scrolls == DISCOVER_SEARCH_SCROLLS) return null
+        posts.setGestureMargins(device.displayWidth / 10, device.displayHeight / 5, device.displayWidth / 10, device.displayHeight / 4)
         canScroll = posts.scroll(Direction.DOWN, 0.6f)
     }
     return null
@@ -210,11 +227,12 @@ private inline fun MacrobenchmarkScope.findDiscoverPostElement(
 /** Opens the feed Viewer on the first paged gallery in 书法模式 within the search range. */
 fun MacrobenchmarkScope.openGalleryViewer(): Boolean {
     // A tap that stops a fling never reaches the stage.
-    val gallery = findDiscoverPostElement(By.res(Tags.POST_GALLERY)) { device.waitForIdle() } ?: return false
+    val image = findDiscoverPostElement(By.res(Tags.POST_FIRST_PAGEABLE_IMAGE).clickable(true)) { device.waitForIdle() }
+        ?: return false
     // One tap only (B23): a second one within the window would be the double-tap like. A
     // Viewer closed just before (a previous journey) leaves taps ignored for a moment.
     Thread.sleep(STAGE_TAP_SUPPRESSION_MS)
-    gallery.click()
+    image.click()
     waitFor(By.res(Tags.VIEWER_PAGER), "The Viewer", SCREEN_TIMEOUT_MS + STAGE_TAP_WINDOW_MS)
     return true
 }
@@ -260,11 +278,25 @@ private fun MacrobenchmarkScope.seedReceiverResult(operation: String, action: St
 
     // Some devices suppress broadcasts to a stopped package even when explicitly included.
     // Activate without opening MainActivity, which could otherwise revalidate a stored account.
+    activateBenchmarkPackage(operation)
+    return orderedBroadcastResult(command, operation)
+}
+
+private fun MacrobenchmarkScope.activateBenchmarkPackage(operation: String) {
     val (output, _) = benchmarkShellResult("am start -W -n $ACTIVATION_ACTIVITY", "$operation activation")
     check(output.lineSequence().any { it.trim() == "Status: ok" }) {
         "$operation: benchmark package activation did not complete"
     }
-    return orderedBroadcastResult(command, operation)
+}
+
+/** Clear the same shader cache when AndroidX cannot parse a result with OEM broadcast extras. */
+fun MacrobenchmarkScope.dropBenchmarkShaderCache() {
+    val operation = "Cold start shader cache"
+    activateBenchmarkPackage(operation)
+    val command = "am broadcast -a androidx.profileinstaller.action.BENCHMARK_OPERATION " +
+        "--es EXTRA_BENCHMARK_OPERATION DROP_SHADER_CACHE -n $PROFILE_INSTALL_RECEIVER"
+    val result = orderedBroadcastResult(command, operation)
+    check(result == SHADER_CACHE_DROPPED) { "$operation: unexpected broadcast result $result" }
 }
 
 private fun MacrobenchmarkScope.orderedBroadcastResult(command: String, operation: String): Int {
@@ -314,10 +346,67 @@ fun MacrobenchmarkScope.openOwnUserPage() {
 /** Pages the open Viewer to the next image and back, twice (P2). */
 fun MacrobenchmarkScope.pageViewer() {
     val pager = waitFor(By.res(Tags.VIEWER_PAGER), "The Viewer")
-    pager.setGestureMargin(device.displayWidth / 5)
+    val y = pager.visibleBounds.centerY()
     // The feed Viewer pages right to left: the next image is on the left.
     repeat(2) {
-        pager.scroll(Direction.LEFT, 1f)
-        pager.scroll(Direction.RIGHT, 1f)
+        swipePage(pager, y, toRight = true, surface = "Viewer")
+        waitFor(viewerPosition(2), "The second Viewer page")
+        swipePage(pager, y, toRight = false, surface = "Viewer")
+        waitFor(viewerPosition(1), "The first Viewer page after swiping back")
+    }
+}
+
+private fun viewerPosition(page: Int): BySelector = By.text(Pattern.compile("^$page / $MULTIPLE_IMAGES$"))
+    .descStartsWith("第 $page 张图像：") // viewer_position
+
+/** A timed physical swipe using the endpoints verified on the acceptance phone. */
+private fun MacrobenchmarkScope.swipePage(pager: UiObject2, y: Int, toRight: Boolean, surface: String) {
+    val width = device.displayWidth
+    val left = (width * PAGE_SWIPE_LEFT).roundToInt()
+    val right = (width * PAGE_SWIPE_RIGHT).roundToInt()
+    val bounds = pager.visibleBounds
+    check(bounds.contains(left, y) && bounds.contains(right, y)) { "$surface swipe endpoints are outside the pager" }
+    val start = if (toRight) left else right
+    val end = if (toRight) right else left
+    val (output, errors) = benchmarkShellResult("input swipe $start $y $end $y $PAGE_SWIPE_DURATION_MS", surface)
+    check(output.isBlank() && errors.isBlank()) { "$surface touch injection failed" }
+}
+
+/** Finds a populated 时间轴 entry whose deck has at least two cards. */
+fun MacrobenchmarkScope.openPageableTimelineDeck() {
+    selectHomeFeed(HomeFeedTab.TIMELINE)
+    val posted = By.textContains(Copy.TIMELINE_POSTS)
+    val feed = By.res(Tags.TIMELINE_FEED)
+    device.wait(Until.hasObject(By.res(Tags.TIMELINE_FEED).hasDescendant(posted)), SHORT_TIMEOUT_MS)
+    var canScroll = true
+    for (scrolls in 0..TIMELINE_SEARCH_SCROLLS) {
+        val visible = waitFor(feed, "时间轴").findObjects(posted).size
+        repeat(visible) { index ->
+            val list = waitFor(feed, "时间轴")
+            val meta = list.findObjects(posted).getOrNull(index) ?: return@repeat
+            val row = generateSequence(meta) { it.parent }.firstOrNull { it.isClickable } ?: return@repeat
+            row.click()
+            if (device.wait(Until.hasObject(FirstTimelineCardPosition), SHORT_TIMEOUT_MS) && device.hasObject(By.res(Tags.TIMELINE_DECK))) return
+            if (device.hasObject(By.res(Tags.TIMELINE_ENTRY)) || device.hasObject(By.desc(Copy.TIMELINE_CLOSE))) device.pressBack()
+        }
+        if (!canScroll || scrolls == TIMELINE_SEARCH_SCROLLS) break
+        val list = waitFor(feed, "时间轴")
+        list.setGestureMargins(device.displayWidth / 10, device.displayHeight / 5, device.displayWidth / 10, device.displayHeight / 4)
+        canScroll = list.scroll(Direction.DOWN, 0.6f)
+    }
+    error("时间轴 needs a visible entry with at least two cards, such as a published 碑刻 and an attached public work")
+}
+
+/** Swipes between two real timeline cards, twice, and checks that each swipe turns a page. */
+fun MacrobenchmarkScope.pageTimelineDeck() {
+    val pager = waitFor(By.res(Tags.TIMELINE_DECK), "The 时间轴 card deck")
+    val first = waitFor(FirstTimelineCardPosition, "The first card position").text
+    val second = "2 / ${first.substringAfter(" / ")}"
+    val y = device.displayHeight / 2
+    repeat(2) {
+        swipePage(pager, y, toRight = false, surface = "The 时间轴 card deck")
+        waitFor(By.text(second), "The second 时间轴 card")
+        swipePage(pager, y, toRight = true, surface = "The 时间轴 card deck")
+        waitFor(By.text(first), "The first 时间轴 card after swiping back")
     }
 }

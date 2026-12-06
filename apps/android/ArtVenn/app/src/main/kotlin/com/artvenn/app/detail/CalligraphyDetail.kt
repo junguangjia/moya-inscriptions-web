@@ -224,6 +224,13 @@ internal fun rememberCalligraphyReadingNavigation(
             observed = true
         }
     }
+    val published = folio?.publishedReveal
+    LaunchedEffect(published?.id, published?.offset) {
+        if (published != null) {
+            scrollReading(revealCommentAnchor() + published.offset)
+            published.onRevealed()
+        }
+    }
     return CalligraphyReadingNavigation(
         onInformation = {
             scope.launch {

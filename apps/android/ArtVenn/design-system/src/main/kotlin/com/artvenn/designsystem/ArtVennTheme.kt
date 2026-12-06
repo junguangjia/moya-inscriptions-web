@@ -40,6 +40,7 @@ public object ArtVennDesign {
     public val spacing: Map<Int, Dp> get() = GeneratedAndroidTokens.spacing
     public val radii: Map<String, Dp> get() = GeneratedAndroidTokens.radii
     public val breakpoints: Map<String, Dp> get() = GeneratedAndroidTokens.breakpoints
+    public val containers: Map<String, Dp> get() = GeneratedAndroidTokens.containers
     public val durationMs: Map<String, Int> get() = GeneratedAndroidTokens.durations
     public val easing: Map<String, CubicBezierEasing> get() = GeneratedAndroidTokens.easings
     public val materialTiers: List<String> get() = GeneratedAndroidTokens.glassTiers

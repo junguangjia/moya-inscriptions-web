@@ -95,6 +95,7 @@ internal fun ImageViewer(
     val pager = rememberPagerState(initialPage = index.coerceIn(0, count - 1)) { count }
     val latestIndex by rememberUpdatedState(index)
     val report by rememberUpdatedState(onIndexChange)
+    val dismiss by rememberUpdatedState(onClose)
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { if (it != latestIndex) report(it) }
     }
@@ -144,7 +145,13 @@ internal fun ImageViewer(
                             stageWidthPx = stageWidth,
                             stageHeightPx = stageHeight,
                             session = session,
-                            onClose = onClose,
+                            onClose = remember(pager, page) {
+                                {
+                                    if (page == pager.currentPage && page == pager.settledPage && !pager.isScrollInProgress) {
+                                        dismiss()
+                                    }
+                                }
+                            },
                         )
                     }
                 }

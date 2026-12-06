@@ -4,8 +4,10 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.artvenn.app.data.UserPageSources
+import com.artvenn.app.media.OwnerWorkImageReader
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentTarget
+import com.artvenn.model.PublishingVisibility
 import com.artvenn.reading.DeviceCardPages
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ProfileListPaging
@@ -17,6 +19,7 @@ import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.ReadingRequestException
 import com.artvenn.reading.WorkCards
 import com.artvenn.reading.account.AccountProfile
+import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,7 +48,20 @@ internal interface UserPageIntents {
 
 /** The signed-in owner of the 用户 page: the account, and its stored profile shown until its own read answers. */
 @Immutable
-data class UserPageOwner(val accountId: String, val stored: AccountProfile?)
+data class UserPageOwner(val accountId: String, val stored: AccountProfile?, val revision: Long = 0) {
+    internal fun canShowWorks(identity: IdentityState): Boolean = identity.confirmedAccountId == accountId && identity.revision == revision
+
+    internal fun isCurrent(identity: IdentityState): Boolean = identity.accountId == accountId && identity.revision == revision
+}
+
+internal data class OwnWorkGridImages(val accountId: String, val revision: Long, val coversByWork: Map<String, String>) {
+    fun readerFor(card: ContentCard): OwnerWorkImageReader? {
+        val cover = card.media?.id ?: return null
+        // The same media may also be used by a different, public work.
+        if (card.authorId != accountId || coversByWork[card.target.id] != cover) return null
+        return OwnerWorkImageReader(accountId, revision, setOf(cover))
+    }
+}
 
 /**
  * The 用户 page.
@@ -82,6 +98,11 @@ internal class UserPageViewModel(
 
     /** The signed-in owner, or null for the guest page. */
     val owner: StateFlow<UserPageOwner?> = mutableOwner.asStateFlow()
+
+    private val mutableWorkImages = MutableStateFlow<OwnWorkGridImages?>(null)
+
+    /** The private cover media from this owner revision's own 作品 list. */
+    val workImages: StateFlow<OwnWorkGridImages?> = mutableWorkImages.asStateFlow()
 
     private val mutableHeader = MutableStateFlow<ProfileHeader>(ProfileHeader.Loading)
 
@@ -133,7 +154,9 @@ internal class UserPageViewModel(
 
     private fun onRevision() {
         val next = ownerNow()
-        if (next?.accountId != mutableOwner.value?.accountId) {
+        val previous = mutableOwner.value
+        if (next?.accountId != previous?.accountId || next?.revision != previous?.revision) {
+            mutableWorkImages.value = null
             own = ownLists(next)
             history = deviceList(sources::history)
             mutableHeader.value = ProfileHeader.Loading
@@ -146,7 +169,7 @@ internal class UserPageViewModel(
     private fun ownerNow(): UserPageOwner? {
         val identity = sources.identity.value
         val accountId = identity.accountId ?: return null
-        return UserPageOwner(accountId, identity.profile?.takeIf { it.id == accountId })
+        return UserPageOwner(accountId, identity.profile?.takeIf { it.id == accountId }, identity.revision)
     }
 
     private fun readProfile() {
@@ -168,11 +191,24 @@ internal class UserPageViewModel(
 
     /** The account's server lists: 作品, 收藏 and 喜欢. */
     private fun ownLists(owner: UserPageOwner?): Map<UserTab, ProfileListPaging<ContentCard>> {
-        val accountId = owner?.accountId ?: return emptyMap()
+        if (owner == null) return emptyMap()
+        val accountId = owner.accountId
+        val privateCovers = mutableMapOf<String, String>()
         val works = ProfilePageSource { page, _ ->
+            if (!owner.isCurrent(sources.identity.value)) throw CancellationException()
             val result = sources.works(accountId, page)
+            if (!owner.isCurrent(sources.identity.value)) throw CancellationException()
             sources.recordWorks(result.items)
-            ProfilePage(result.items.map(WorkCards::card), result.total.toLong())
+            val cards = result.items.map { work ->
+                val card = WorkCards.card(work)
+                privateCovers.remove(work.id)
+                if (work.canEdit && work.authorId == accountId && (work.visibility == PublishingVisibility.SELF || work.publiclyVisible == false)) {
+                    card.media?.id?.let { privateCovers[work.id] = it }
+                }
+                card
+            }
+            mutableWorkImages.value = OwnWorkGridImages(accountId, owner.revision, privateCovers.toMap())
+            ProfilePage(cards, result.total.toLong())
         }
         val favorites = ProfilePageSource { page, _ ->
             val result = sources.ownFavorites(accountId, page)

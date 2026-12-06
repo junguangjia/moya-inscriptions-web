@@ -3,10 +3,12 @@ package com.artvenn.app.shell
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,7 +20,8 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class NavigationMinimizerTest {
     private val scope = TestScope()
-    private val minimizer = NavigationMinimizer(scope) { 2f }.apply { attach("home:discover") }
+    private val minimizer = NavigationMinimizer(scope, { 2f }) { scope.testScheduler.currentTime }
+        .apply { attach("home:discover") }
 
     /** A finger drag that scrolls the content down by [dp] (nested scroll deltas are negative). */
     private fun scrollDown(dp: Float) {
@@ -31,6 +34,25 @@ class NavigationMinimizerTest {
         assertFalse(minimizer.minimized)
         scrollDown(12f)
         assertTrue(minimizer.minimized)
+        scope.advanceTimeBy(399)
+        scope.runCurrent()
+        assertTrue(minimizer.minimized)
+        scope.advanceTimeBy(1)
+        scope.runCurrent()
+        assertFalse(minimizer.minimized)
+    }
+
+    @Test
+    fun ongoingScrollExtendsTheDeadlineWithTheSameIdleJob() {
+        scrollDown(30f)
+        scope.runCurrent()
+        val idle = scope.coroutineContext.job.children.single()
+        repeat(5) {
+            scope.advanceTimeBy(110)
+            scrollDown(4f)
+            scope.runCurrent()
+            assertSame(idle, scope.coroutineContext.job.children.single())
+        }
         scope.advanceTimeBy(399)
         scope.runCurrent()
         assertTrue(minimizer.minimized)

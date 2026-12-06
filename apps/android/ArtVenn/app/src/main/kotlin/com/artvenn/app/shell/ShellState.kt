@@ -1,6 +1,7 @@
 package com.artvenn.app.shell
 
 import androidx.compose.runtime.Immutable
+import com.artvenn.app.article.ArticleEditorEntry
 import com.artvenn.model.CommunityReportTarget
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.NotificationObservation
@@ -101,6 +102,12 @@ sealed interface ViewerOwner {
 @Serializable
 sealed interface ShellLayer {
     val identity: String
+
+    @Serializable
+    @SerialName("article-authoring")
+    data class ArticleAuthoring(val entry: ArticleEditorEntry) : ShellLayer {
+        override val identity: String get() = "article-authoring"
+    }
 
     @Serializable
     @SerialName("publishing")

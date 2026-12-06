@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
@@ -14,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -28,6 +30,8 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artvenn.app.R
+import com.artvenn.app.article.ArticleEditorEntry
+import com.artvenn.app.article.ArticleEditorLayer
 import com.artvenn.app.editorial.EditorialDetailLayer
 import com.artvenn.app.editorial.TimelineLayer
 import com.artvenn.app.actions.LocalSignInEntry
@@ -51,6 +55,7 @@ import com.artvenn.app.signin.SignInLayer
 import com.artvenn.app.viewer.ViewerLayer
 import com.artvenn.app.viewer.ViewerResolution
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.designsystem.isArtVennTabletWindow
 
 /**
  * The open layers, bottom to top, as full-screen state-driven surfaces above the shell.
@@ -90,6 +95,9 @@ internal fun LayerHost(
                     val timelineFrosted = top && layer is ShellLayer.TimelineEntry && backdrop != null
                     LayerSurface(layer, top, capture, timelineFrosted) {
                         when (layer) {
+                            is ShellLayer.ArticleAuthoring -> ArticleEditorLayer(layer.entry, top) {
+                                onAction(ShellAction.CloseLayer(layer.identity))
+                            }
                             // Search keeps its model in the shell's store: closing keeps its results.
                             ShellLayer.Search -> SearchLayer(top, shellOwner, onAction)
                             is ShellLayer.Messages -> MessageCenterLayer(layer, top, onAction)
@@ -191,6 +199,11 @@ private fun LayerSurface(
     // The Detail's pane title is the Web dialog's aria-label (catalog-detail-screen.tsx, also for
     // a work); the profile's is the author profile's region label (author-profile.tsx).
     val label = when (layer) {
+        is ShellLayer.ArticleAuthoring -> stringResource(when (layer.entry) {
+            ArticleEditorEntry.NEW -> R.string.article_editor_create
+            ArticleEditorEntry.DRAFTS -> R.string.article_editor_drafts
+            ArticleEditorEntry.CONNECTIONS -> R.string.article_agent_connections
+        })
         ShellLayer.Search -> stringResource(R.string.search_dialog_label)
         is ShellLayer.Messages -> stringResource(R.string.messages_title)
         is ShellLayer.Support -> stringResource(layer.destination.title)
@@ -219,6 +232,8 @@ private fun LayerSurface(
             else Modifier.graphicsLayer { alpha = 0f },
         )
     }
+    val readingWidth = isArtVennTabletWindow() &&
+        (layer is ShellLayer.Detail || layer is ShellLayer.WorkDetail || layer is ShellLayer.EditorialDetail)
     Box(
         Modifier
             .fillMaxSize()
@@ -237,7 +252,9 @@ private fun LayerSurface(
                 }
             }
             .windowInsetsPadding(WindowInsets.safeDrawing),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        content()
+        val size = if (readingWidth) Modifier.widthIn(max = ArtVennDesign.containers.getValue("reading")) else Modifier
+        Box(size.fillMaxSize()) { content() }
     }
 }

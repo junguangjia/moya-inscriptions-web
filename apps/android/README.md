@@ -52,3 +52,10 @@ Development media that use the Admin origin also need
 `adb reverse tcp:3002 tcp:3002`. Select the assigned device explicitly when
 multiple devices are available. Each client uses the shared Public API and
 owns its native rendering and platform validation.
+## A6 编辑和 A7 发布检查
+
+- S2 的专题编辑器在 Development 提供。让 `artvenn.developmentWebOrigin` 指向含 `/article-authoring/embedded` 的本地 Web 服务，为它的端口建立 USB 转发。Backend 仍使用 Android 配置的 Development API 地址。
+- 从讨论打开新专题，覆盖中文输入、富文本、选图、预览、保存后返回、重新打开和发布回执。用明确标记的合成内容，并清理产生的测试条目。
+- 在手机、平板和折叠屏窗口检查导航、内容宽度和返回后的状态。检查设置子页返回焦点、TalkBack 朗读顺序、较大字体和减弱动效。
+- 保留真实阅读旅程的 Baseline Profile。检查未签名 release 包中的编译 Profile、代码和资源压缩以及 APK 大小。`ReleaseVariantContentTest` 校验 Profile 制品和 Development 内容隔离。P1–P6 仍按 `PERFORMANCE.md` 测量。
+- 正式网页域名和应用签名确定后，使用 S4 的关联文件检查系统能否验证并打开支持的内容链接。

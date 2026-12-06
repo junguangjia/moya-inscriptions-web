@@ -164,6 +164,7 @@ import com.artvenn.model.RegisterStandardImage
 import com.artvenn.model.ResetPublishingComponent
 import com.artvenn.model.isPublishingMediaComponentId
 import com.artvenn.model.isPublishingMediaItemId
+import com.artvenn.model.MediaSources
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngineFactory
@@ -184,6 +185,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
@@ -193,8 +195,10 @@ import io.ktor.http.encodedPath
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.charsets.TooLongLineException
+import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readBuffer
 import java.io.InputStream
+import java.io.OutputStream
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -1466,6 +1470,50 @@ public class PublicApiClient private constructor(
                 it.toLongOrNull()?.takeIf { count -> count > 0 } ?: throw InvalidPublicApiPayload()
             }
             consume(length, response.bodyAsChannel())
+        }
+    }
+
+    /** Read a still from the author's work revision, on the configured Backend only. */
+    public suspend fun readOwnerWorkStill(source: String, mediaId: String, credential: SessionCredential, output: OutputStream): String {
+        val relay = MediaSources.resolve(source, base.toString().trimEnd('/'), base.protocol == URLProtocol.HTTP)
+        val target = relay?.let { Url(it.url) } ?: throw InvalidPublicApiPayload()
+        val parts = target.encodedPath.split('/')
+        val matches = when (relay.operation) {
+            PublicApiOperation.READ_PUBLISHING_MEDIA -> parts.size == 8 && parts[5] == mediaId && parts[6] != "motion"
+            PublicApiOperation.READ_ELIGIBLE_OWNED_MEDIA -> parts.size == 5 && parts[4] == mediaId
+            else -> false
+        }
+        if (!matches) throw InvalidPublicApiPayload()
+        return client.prepareRequest(target) {
+            method = HttpMethod.Get
+            accept(ContentType.Image.Any)
+            bearerAuth(credential.value)
+        }.execute { response ->
+            val status = response.status
+            if (!status.isSuccess()) throw PublicApiFailure(status.value, null)
+            val contentType = response.contentType()?.withoutParameters()?.toString()
+            if (status != HttpStatusCode.OK || contentType !in setOf("image/webp", "image/jpeg", "image/png")) throw InvalidPublicApiPayload()
+            // Worker per-file output limit. The older owned PNG endpoint is limited to 4 MiB.
+            val limit = (if (relay.operation == PublicApiOperation.READ_ELIGIBLE_OWNED_MEDIA) 4L else 128L) * 1_024 * 1_024
+            val length = response.headers[HttpHeaders.ContentLength]?.let {
+                it.toLongOrNull()?.takeIf { count -> count in 1..limit } ?: throw InvalidPublicApiPayload()
+            }
+            val channel = response.bodyAsChannel()
+            val buffer = ByteArray(32 * 1_024)
+            var total = 0L
+            try {
+                while (true) {
+                    val count = channel.readAvailable(buffer, 0, buffer.size)
+                    if (count == -1) break
+                    total += count
+                    if (total > (length ?: limit)) throw InvalidPublicApiPayload()
+                    output.write(buffer, 0, count)
+                }
+                if (total == 0L || (length != null && total != length)) throw InvalidPublicApiPayload()
+            } finally {
+                buffer.fill(0)
+            }
+            checkNotNull(contentType)
         }
     }
 

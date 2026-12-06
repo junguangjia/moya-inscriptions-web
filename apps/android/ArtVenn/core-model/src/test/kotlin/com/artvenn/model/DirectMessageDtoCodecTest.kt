@@ -76,6 +76,38 @@ class DirectMessageDtoCodecTest {
     }
 
     @Test
+    fun repliesAndPreviewsUseTheAdvertisedCodePointLimit() {
+        val sender = "user-" + "1".repeat(32)
+        val conversationId = "dm-" + "2".repeat(32)
+        val messageId = "dmsg-" + "3".repeat(32)
+        val maximum = "🍃".repeat(2_000)
+        val overLimit = maximum + "🍃"
+        fun messageFields(text: String): String =
+            """"sequence":1,"senderId":"$sender","text":"$text","removed":false,"createdAt":"2026-01-01T00:00:00Z""""
+
+        fun message(text: String): DirectMessage = codec.decodeDirectMessage(
+            """{"id":"$messageId","conversationId":"$conversationId",${messageFields(text)}}""",
+        )
+
+        fun conversation(text: String): DirectConversation = codec.decodeDirectConversation(
+            """
+                {
+                  "id":"$conversationId",
+                  "participant":{"id":"$sender","displayName":"合成读者","available":true},
+                  "state":"active","canSend":true,"sendRefusal":null,
+                  "lastMessage":{${messageFields(text)}},"unreadCount":0,
+                  "muted":false,"hidden":false,"readSequence":1,"createdAt":"2026-01-01T00:00:00Z"
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals(maximum, message(maximum).text)
+        assertEquals(maximum, conversation(maximum).lastMessage?.text)
+        assertFailsWith<InvalidPublicApiPayload> { message(overLimit) }
+        assertFailsWith<InvalidPublicApiPayload> { conversation(overLimit) }
+    }
+
+    @Test
     fun commandsEncodeExactlyOneTargetAndTheObservedSequence() {
         val key = "11111111-1111-4111-8111-111111111111"
         val recipient = "user-" + "1".repeat(32)

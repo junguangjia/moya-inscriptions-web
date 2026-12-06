@@ -43,7 +43,7 @@
     <string name="web_timeline_already_attached">这篇帖子已关联到这个词条</string>
     <string name="web_timeline_attach_failed">关联未生效，请重试</string>
     <string name="web_timeline_loading_posts">帖子正在载入</string>
-    <string name="web_timeline_caption_catalog">馆藏</string>
+    <string name="web_timeline_caption_catalog">查看详情</string>
     <string name="web_timeline_caption_post">帖子</string>
     <string name="web_timeline_fact_date">年代</string>
     <string name="web_timeline_fact_place">地点</string>

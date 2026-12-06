@@ -1,12 +1,17 @@
 package com.artvenn.app.detail
 
+import com.artvenn.app.data.OwnerWorkDetail
+import com.artvenn.app.data.WorkDetailChange
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.WorkDetailFailure
+import com.artvenn.reading.account.IdentityState
+import com.artvenn.reading.account.IdentityStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -235,6 +240,76 @@ class WorkDetailViewModelTest {
         advanceUntilIdle()
         assertFalse(model.loaded().available)
         assertTrue(sources.recorded.isEmpty())
+    }
+
+    @Test
+    fun aPrivateWorkStaysInTheOpenLayerAndDisappearsWhenTheSessionLeaves() = runTest {
+        val reader = IdentityState(WORK_AUTHOR, null, IdentityStatus.CONFIRMED, revision = 4, sequence = 1)
+        val privateWork = detailWork(title = "仅自己可见").copy(canEdit = true)
+        val sources = FakeWorkDetailSources(knownWork = privateWork, identity = MutableStateFlow(reader)).apply {
+            answers += WorkAnswer.Failure(ReadingFailure.NOT_FOUND, 404)
+            ownerWork = OwnerWorkDetail(privateWork, reader.revision)
+        }
+        val model = model(sources)
+        assertEquals(WorkDetailUiState.Opening, model.state.value)
+        advanceUntilIdle()
+        assertEquals("仅自己可见", model.loaded().title)
+        assertEquals(listOf(WORK_ID), sources.forgotten)
+        assertTrue(sources.writes.isEmpty())
+        assertTrue(sources.recordAttempts.isEmpty())
+
+        val guest = reader.copy(accountId = null, status = IdentityStatus.GUEST, revision = 5)
+        sources.identity!!.value = guest
+        assertEquals(WorkDetailUiState.Failed(WorkDetailFailure.NOT_FOUND), model.state.value.forReader(guest))
+        runCurrent()
+        assertEquals(WorkDetailUiState.Failed(WorkDetailFailure.NOT_FOUND), model.state.value)
+    }
+
+    @Test
+    fun aLateOwnerReadCannotReappearAfterSwitchingAwayAndBack() = runTest {
+        val reader = IdentityState(WORK_AUTHOR, null, IdentityStatus.CONFIRMED, revision = 4, sequence = 1)
+        val sources = FakeWorkDetailSources(identity = MutableStateFlow(reader)).apply {
+            answers += WorkAnswer.Failure(ReadingFailure.NOT_FOUND, 404)
+            ownerWork = OwnerWorkDetail(detailWork(title = "原会话的私密资料").copy(canEdit = true), reader.revision)
+            ownerGate = CompletableDeferred()
+        }
+        val model = model(sources)
+        runCurrent()
+        assertEquals(WorkDetailUiState.Loading, model.state.value)
+        sources.identity!!.value = reader.copy(accountId = "user-" + "b".repeat(32), revision = 5)
+        sources.identity!!.value = reader.copy(revision = 6)
+        sources.ownerGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(WorkDetailUiState.Failed(WorkDetailFailure.NOT_FOUND), model.state.value)
+        assertTrue(sources.writes.isEmpty())
+        assertTrue(sources.recordAttempts.isEmpty())
+    }
+
+    @Test
+    fun onlyTheMatchingWorkChangeRefreshesAnOpenOwnerDetail() = runTest {
+        val reader = IdentityState(WORK_AUTHOR, null, IdentityStatus.CONFIRMED, revision = 4, sequence = 1)
+        val sources = FakeWorkDetailSources(identity = MutableStateFlow(reader)).apply {
+            answers += WorkAnswer.Failure(ReadingFailure.NOT_FOUND, 404)
+            ownerWork = OwnerWorkDetail(detailWork(title = "旧私密版本").copy(canEdit = true), reader.revision)
+        }
+        val model = model(sources)
+        advanceUntilIdle()
+        assertEquals("旧私密版本", model.loaded().title)
+
+        sources.ownerWork = OwnerWorkDetail(detailWork(title = "新私密版本").copy(canEdit = true), reader.revision)
+        sources.workChanges.emit(WorkDetailChange("work-" + "b".repeat(32), WORK_AUTHOR, 4))
+        sources.workChanges.emit(WorkDetailChange(WORK_ID, WORK_AUTHOR, 3))
+        advanceUntilIdle()
+        assertEquals("旧私密版本", model.loaded().title)
+        assertEquals(listOf(WORK_ID), sources.ownerReads)
+
+        sources.workChanges.emit(WorkDetailChange(WORK_ID, WORK_AUTHOR, 4))
+        advanceUntilIdle()
+        assertEquals("新私密版本", model.loaded().title)
+        assertEquals(listOf(WORK_ID), sources.reads)
+        assertEquals(listOf(WORK_ID, WORK_ID), sources.ownerReads)
+        assertTrue(sources.writes.isEmpty())
+        assertTrue(sources.recordAttempts.isEmpty())
     }
 
     @Test

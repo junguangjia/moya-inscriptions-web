@@ -9,6 +9,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.artvenn.app.article.ArticleEditorAccess
+import com.artvenn.app.article.ArticleEditorOrigin
+import com.artvenn.app.article.LocalArticleEditorAccess
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.withFrameNanos
@@ -47,7 +50,9 @@ import com.artvenn.app.search.LocalSearchSources
 import com.artvenn.app.settings.LocalAccountSettingsSources
 import com.artvenn.app.settings.LocalSettingsSources
 import com.artvenn.app.shell.AccessSession
+import com.artvenn.app.shell.LocalReadingRefreshRate
 import com.artvenn.app.shell.ProductAccessRoute
+import com.artvenn.app.shell.ReadingRefreshRate
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellRoute
 import com.artvenn.app.shell.ShellViewModel
@@ -75,6 +80,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class MainActivity : ComponentActivity() {
     private lateinit var shell: ShellViewModel
     private val links = ShellLinks(BuildConfig.LINK_SCHEME)
+    private var readingRefreshRate: ReadingRefreshRate? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
@@ -121,8 +127,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        readingRefreshRate?.release()
         super.onStop()
         if (!isChangingConfigurations) (application as ArtVennApplication).graph.setForeground(false)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) readingRefreshRate?.release()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -138,6 +150,8 @@ class MainActivity : ComponentActivity() {
 
     private fun show(graph: AppGraph, first: DevicePreferences) {
         ArtVennWindowAppearance.apply(window, first.theme.appearance)
+        val refreshRate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ReadingRefreshRate(window) else null
+        readingRefreshRate = refreshRate
         val lifecycle = graph.sessionLifecycle
         val access = AccessSession(graph)
         // No Keystore work until the first frame is on screen (criterion 5): a read that needs the
@@ -145,6 +159,10 @@ class MainActivity : ComponentActivity() {
         graph.holdUntilFirstFrame()
         // The transport exists from the cold start's session read (no cipher, no network).
         val identity = graph.sessionTransportHandle.value.identity
+        val articleEditor = if (BuildConfig.DEVELOPMENT_AUTH) {
+            ArticleEditorOrigin.from(BuildConfig.WEB_ORIGIN, BuildConfig.LOOPBACK_CLEARTEXT)
+                ?.let { origin -> ArticleEditorAccess(origin) { graph.accountSessions.currentCredential() } }
+        } else null
         setContent {
             // The first frame is drawn once the frame clock ticks after the first composition;
             // only then do the credential and the session work start (criterion 5).
@@ -169,8 +187,10 @@ class MainActivity : ComponentActivity() {
             val reader by graph.readerIdentities.collectAsStateWithLifecycle()
             PreferenceTheme(graph.preferenceStore.preferences, first) {
                 CompositionLocalProvider(
+                    LocalReadingRefreshRate provides refreshRate,
                     LocalImagePipeline provides graph.imagePipelineHandleFor(reader),
                     LocalSessionIdentity provides identity,
+                    LocalArticleEditorAccess provides articleEditor,
                     LocalMessageSources provides graph.messageSourcesHandle,
                     LocalSupportSources provides graph.supportSourcesHandle,
                     LocalRestrictedAppealSources provides graph.restrictedAppealSourcesHandle,

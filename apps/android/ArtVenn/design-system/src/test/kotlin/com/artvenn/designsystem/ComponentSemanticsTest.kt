@@ -54,6 +54,53 @@ class ComponentSemanticsTest {
     val rule = createComposeRule()
 
     @Test
+    @Config(qualifiers = "sw700dp-w900dp-h700dp-mdpi")
+    fun tabletDockUsesTheWebWidthAndKeepsAllDestinationsAccessible() {
+        rule.setContent {
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                ArtVennBottomBar(
+                    destinations = Destinations,
+                    selectedIndex = 0,
+                    onSelect = {},
+                    minimized = false,
+                    onExpand = {},
+                    navigationLabel = "主要内容",
+                    glassMode = GlassMode.FALLBACK,
+                    tablet = isArtVennTabletWindow(),
+                )
+            }
+        }
+        val rail = rule.onNodeWithContentDescription("主要内容").fetchSemanticsNode().boundsInRoot
+        assertEquals(480f, rail.width, 1f)
+        assertEquals(56f, rail.height, 1f)
+        for (label in listOf("首页", "讨论", "用户")) {
+            rule.onNodeWithText(label).assert(role(Role.Tab)).assertHeightIsAtLeast(48.dp)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "sw393dp-w873dp-h393dp-land-mdpi")
+    fun landscapePhoneRetainsThePhoneDock() {
+        rule.setContent {
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                ArtVennBottomBar(
+                    destinations = Destinations,
+                    selectedIndex = 0,
+                    onSelect = {},
+                    minimized = false,
+                    onExpand = {},
+                    navigationLabel = "主要内容",
+                    glassMode = GlassMode.FALLBACK,
+                    tablet = isArtVennTabletWindow(),
+                )
+            }
+        }
+        val rail = rule.onNodeWithContentDescription("主要内容").fetchSemanticsNode().boundsInRoot
+        assertEquals(520f, rail.width, 1f)
+        assertEquals(60f, rail.height, 1f)
+    }
+
+    @Test
     fun bottomBarListsTheDestinationsInWebOrderWithSelection() {
         val selections = mutableListOf<Int>()
         var selected by mutableStateOf(0)
@@ -73,11 +120,14 @@ class ComponentSemanticsTest {
         rule.onNodeWithContentDescription("主要内容").assertIsDisplayed()
         val labels = listOf("首页", "讨论", "用户")
         val lefts = labels.map { label ->
-            rule.onNodeWithText(label)
+            val tabBounds = rule.onNodeWithText(label)
                 .assert(role(Role.Tab))
                 .assertHeightIsAtLeast(48.dp)
                 .assertWidthIsAtLeast(48.dp)
-                .fetchSemanticsNode().boundsInRoot.left
+                .fetchSemanticsNode().boundsInRoot
+            val labelBounds = rule.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertEquals(tabBounds.center.x, labelBounds.center.x, 1f)
+            tabBounds.left
         }
         assertEquals(lefts.sorted(), lefts)
         rule.onNodeWithText("首页").assertIsSelected()

@@ -47,6 +47,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -711,16 +713,27 @@ private fun ArticleBlock(entry: DisplayBlock, article: PublishedArticleDetail, o
         }
         PublishedArticleBlockKind.UNKNOWN -> ReadingNotice(R.string.a5_unsupported_block)
         else -> {
+            val kind = block.kind
             val style = ArtVennDesign.type(
-                ArticlePresentationGeometry.typeName(block.kind, block.props.level),
-                editorial = block.kind == PublishedArticleBlockKind.HEADING,
+                ArticlePresentationGeometry.typeName(kind, block.props.level),
+                editorial = kind == PublishedArticleBlockKind.HEADING || kind == PublishedArticleBlockKind.QUOTE,
             ).copy(
                 lineHeight = (ArtVennDesign.articleLineHeight[block.props.lineSpacing]
                     ?: ArtVennDesign.articleLineHeight.getValue("normal")).em,
             )
+            val quoteRule = colors.getValue("border-strong")
+            val blockModifier = when (kind) {
+                PublishedArticleBlockKind.HEADING -> inset.semantics { heading() }
+                PublishedArticleBlockKind.QUOTE -> inset.drawBehind {
+                    val ruleWidth = 2.dp.toPx()
+                    val x = ruleWidth / 2
+                    drawLine(quoteRule, Offset(x, 0f), Offset(x, size.height), ruleWidth)
+                }.padding(start = space.getValue(6))
+                else -> inset
+            }
             Text(
                 buildAnnotatedString {
-                    if (block.kind == PublishedArticleBlockKind.BULLET_LIST_ITEM) append("• ")
+                    if (kind == PublishedArticleBlockKind.BULLET_LIST_ITEM) append("• ")
                     entry.number?.let { append("$it. ") }
                     block.content.forEach { span ->
                         val spanStyle = SpanStyle(
@@ -739,8 +752,8 @@ private fun ArticleBlock(entry: DisplayBlock, article: PublishedArticleDetail, o
                         }
                     }
                 },
-                modifier = if (block.kind == PublishedArticleBlockKind.HEADING) inset.semantics { heading() } else inset,
-                style = style, color = if (block.kind == PublishedArticleBlockKind.QUOTE) colors.getValue("text-secondary") else colors.getValue("text-primary"),
+                modifier = blockModifier,
+                style = style, color = colors.getValue("text-primary"),
                 textAlign = when (block.props.textAlignment) {
                     "center" -> TextAlign.Center
                     "right" -> TextAlign.End

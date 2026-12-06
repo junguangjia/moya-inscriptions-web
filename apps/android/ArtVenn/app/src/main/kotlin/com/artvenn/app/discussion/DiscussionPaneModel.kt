@@ -47,6 +47,7 @@ internal data class DiscussionPaneState(
     val replies: Map<String, DiscussionReplies> = emptyMap(),
     val publishNotice: DiscussionPublishNotice? = null,
     val highlight: DiscussionHighlight? = null,
+    val publishedReveal: DiscussionHighlight? = null,
     val jumpFailed: Boolean = false,
     val changingComment: Boolean = false,
     val changeFailed: Boolean = false,
@@ -62,6 +63,7 @@ private class PendingImageComment(
     val reply: DiscussionReplyTarget?,
     val images: List<CommentImageInput>,
     val mentions: List<MentionReference>,
+    val revealPublished: Boolean,
 )
 
 private data class DiscussionEdit(
@@ -93,11 +95,13 @@ internal data class DiscussionRoots(
     val latest: List<DiscussionComment>,
     val nextPage: Long?,
     val visibleTotal: Long? = null,
+    val loadedPage: Long = 1,
 ) {
     fun append(page: DiscussionPage): DiscussionRoots = copy(
         latest = mergeLatest(hot, latest + page.items),
         nextPage = page.nextDiscussionPage(),
         visibleTotal = page.visibleTotal,
+        loadedPage = page.page,
     )
 
     override fun toString(): String = "DiscussionRoots"
@@ -105,7 +109,7 @@ internal data class DiscussionRoots(
     companion object {
         fun first(page: DiscussionPage): DiscussionRoots {
             val hot = page.hot.distinctBy(DiscussionComment::id)
-            return DiscussionRoots(hot, mergeLatest(hot, page.items), page.nextDiscussionPage(), page.visibleTotal)
+            return DiscussionRoots(hot, mergeLatest(hot, page.items), page.nextDiscussionPage(), page.visibleTotal, page.page)
         }
 
         private fun mergeLatest(hot: List<DiscussionComment>, latest: List<DiscussionComment>): List<DiscussionComment> {
@@ -384,26 +388,56 @@ internal class DiscussionPaneModel(
         mutable.value = current.copy(replyingTo = null, composerRevision = current.composerRevision + 1)
     }
 
-    fun loadReplies(origin: DiscussionReader, rootId: String, refresh: Boolean = false) {
+    fun loadReplies(origin: DiscussionReader, rootId: String) = loadReplies(origin, rootId, refresh = false)
+
+    private fun loadReplies(
+        origin: DiscussionReader,
+        rootId: String,
+        refresh: Boolean,
+        reveal: DiscussionHighlight? = null,
+    ) {
         val current = mutable.value
         val run = generation
         if (!owns(origin, run) || current.content == null) return
         val previous = current.replies[rootId] ?: DiscussionReplies()
         if (previous.loading && !refresh) return
         val page = if (refresh) 1L else previous.nextPage ?: return
-        val starting = if (refresh) DiscussionReplies() else previous
+        val starting = if (refresh && reveal == null) DiscussionReplies() else previous
         replyJobs.remove(rootId)?.cancel()
         mutable.value = current.copy(replies = current.replies + (rootId to starting.copy(loading = true, failed = false)))
         replyJobs[rootId] = work.launch {
             try {
-                val result = sources.readReplies(target, rootId, current.reader, page)
+                var result = sources.readReplies(target, rootId, current.reader, page)
                 if (!isActive || !owns(origin, run)) return@launch
+                val items = if (reveal != null) {
+                    val replies = result.items.toMutableList()
+                    if (replies.none { it.id == reveal.commentId } && result.totalPages > 1L) {
+                        val pinned = current.content.hot.map(DiscussionComment::id)
+                        val location = locateOrAbsent(origin, reveal.commentId, pinned)
+                        if (!isActive || !owns(origin, run)) return@launch
+                        if (location?.rootId == rootId) {
+                            // Replies are oldest first. Retain every preceding page when revealing a new reply.
+                            for (next in 2L..minOf(location.replyPage, result.totalPages)) {
+                                result = sources.readReplies(target, rootId, origin, next)
+                                if (!isActive || !owns(origin, run)) return@launch
+                                replies.addAll(result.items)
+                            }
+                        }
+                    }
+                    replies
+                } else starting.items + result.items
                 val replies = DiscussionReplies(
-                    items = (starting.items + result.items).distinctBy(DiscussionReply::id),
-                    nextPage = if (page < result.totalPages) page + 1 else null,
+                    items = items.distinctBy(DiscussionReply::id),
+                    nextPage = if (result.page < result.totalPages) result.page + 1 else null,
                     loaded = true,
                 )
-                mutable.value = mutable.value.copy(replies = mutable.value.replies + (rootId to replies))
+                val latest = mutable.value
+                val shouldReveal = reveal != null && latest.composerRevision == current.composerRevision && !latest.sending &&
+                    replies.items.any { it.id == reveal.commentId }
+                mutable.value = latest.copy(
+                    replies = latest.replies + (rootId to replies),
+                    publishedReveal = if (shouldReveal) reveal else latest.publishedReveal,
+                )
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
@@ -426,6 +460,7 @@ internal class DiscussionPaneModel(
         draft: String,
         mentions: List<MentionReference> = emptyList(),
         imageIds: List<String> = emptyList(),
+        revealPublished: Boolean = false,
     ) {
         val current = mutable.value
         val run = generation
@@ -445,12 +480,12 @@ internal class DiscussionPaneModel(
         val id = prepared?.id ?: requestId ?: newRequestId().also { requestId = it }
         val reply = if (prepared != null) prepared.reply else current.replyingTo
         if (images.isNotEmpty() && prepared == null) {
-            pendingImages = PendingImageComment(text, id, reply, images, references)
+            pendingImages = PendingImageComment(text, id, reply, images, references, revealPublished)
         }
         mutable.value = current.copy(
             draft = if (prepared == null) draft else current.draft,
             draftMentions = if (prepared == null) mentions else current.draftMentions,
-            sending = true, publishNotice = null, attachmentSendPending = pendingImages != null,
+            sending = true, publishNotice = null, attachmentSendPending = pendingImages != null, publishedReveal = null,
         )
         sendJob = work.launch {
             try {
@@ -484,7 +519,10 @@ internal class DiscussionPaneModel(
                     attachmentReceipt = mutable.value.attachmentReceipt + if (images.isEmpty()) 0 else 1,
                 )
                 if (!result.awaitingApproval) {
-                    if (reply == null) loadPage(1) else loadReplies(origin, reply.rootId, refresh = true)
+                    val reveal = if (prepared?.revealPublished ?: revealPublished) {
+                        DiscussionHighlight(result.rootId, result.id)
+                    } else null
+                    if (reply == null) loadPage(1, reveal) else loadReplies(origin, reply.rootId, refresh = true, reveal = reveal)
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -512,7 +550,14 @@ internal class DiscussionPaneModel(
         )
     }
 
-    private fun loadPage(page: Long) {
+    fun publishedColophonRevealed(origin: DiscussionReader, reveal: DiscussionHighlight) {
+        val current = mutable.value
+        if (owns(origin, generation) && current.publishedReveal == reveal) {
+            mutable.value = current.copy(publishedReveal = null)
+        }
+    }
+
+    private fun loadPage(page: Long, reveal: DiscussionHighlight? = null) {
         val current = mutable.value
         val run = generation
         if (!owns(current.reader, run) || current.loadingPage != null || current.sending || current.changingComment) return
@@ -526,14 +571,35 @@ internal class DiscussionPaneModel(
             loadingPage = page,
             failedPage = null,
             loadIssue = null,
-            replies = if (page == 1L) emptyMap() else current.replies,
+            replies = when {
+                page != 1L -> current.replies
+                reveal != null -> current.replies.filterValues { it.loaded }
+                    .mapValues { (_, replies) -> replies.copy(loading = false) }
+                else -> emptyMap()
+            },
         )
         readerJob = work.launch {
             try {
                 val answer = sources.read(target, current.reader, page, pinned)
                 if (!owns(current.reader, run)) return@launch
-                val roots = if (page == 1L) DiscussionRoots.first(answer) else checkNotNull(current.content).append(answer)
-                mutable.value = mutable.value.copy(content = roots, loadingPage = null)
+                var roots = if (page == 1L) DiscussionRoots.first(answer) else checkNotNull(current.content).append(answer)
+                if (reveal != null && page == 1L) {
+                    // Re-read the open pages in the same hot/latest order instead of shrinking the reading strip.
+                    val depth = minOf(current.content?.loadedPage ?: 1L, answer.totalPages)
+                    val refreshedPinned = roots.hot.map(DiscussionComment::id)
+                    for (next in 2L..depth) {
+                        val fresh = sources.read(target, current.reader, next, refreshedPinned)
+                        if (!owns(current.reader, run)) return@launch
+                        roots = roots.append(fresh)
+                    }
+                }
+                val latest = mutable.value
+                val shouldReveal = reveal != null && latest.composerRevision == current.composerRevision &&
+                    (roots.hot + roots.latest).any { it.id == reveal.commentId }
+                mutable.value = latest.copy(
+                    content = roots, loadingPage = null,
+                    publishedReveal = if (shouldReveal) reveal else latest.publishedReveal,
+                )
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {

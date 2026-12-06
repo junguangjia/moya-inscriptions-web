@@ -1,5 +1,6 @@
 package com.artvenn.app.evidence
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -20,6 +21,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -44,10 +46,102 @@ import com.artvenn.model.CommunityReportEvidenceMimeType
 import com.artvenn.model.CommunityReportEvidenceUploadRequest
 import com.artvenn.network.PrivateReportEvidenceContent
 import com.artvenn.network.PublicApiFailure
+import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private class EvidencePreview(val name: String, val content: PrivateReportEvidenceContent)
+
+internal data class EvidenceSelectionOwner(val caseId: String, val accountId: String, val revision: Long)
+
+internal fun IdentityState.evidenceSelectionOwner(caseId: String): EvidenceSelectionOwner? =
+    accountId?.takeIf { checking || canWrite }?.let { EvidenceSelectionOwner(caseId, it, revision) }
+
+/** Only the current case owns the in-memory draft. A foreground identity check is not a new owner. */
+internal class PrivateEvidenceSelection(private val owner: EvidenceSelectionOwner) {
+    var choosing by mutableStateOf(false)
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var draft by mutableStateOf<CommunityReportEvidenceUploadRequest?>(null)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+
+    fun begin(): Boolean {
+        if (choosing || loading || draft != null) return false
+        choosing = true
+        failed = false
+        return true
+    }
+
+    fun delivered(currentOwner: EvidenceSelectionOwner?, hasDocument: Boolean): Boolean {
+        if (!choosing) return false
+        choosing = false
+        if (currentOwner != owner || !hasDocument) return false
+        loading = true
+        return true
+    }
+
+    fun launchFailed() {
+        choosing = false
+        failed = true
+    }
+
+    fun canRead(currentOwner: EvidenceSelectionOwner?, ready: Boolean): Boolean =
+        loading && ready && currentOwner == owner
+
+    fun finish(currentOwner: EvidenceSelectionOwner?, selected: CommunityReportEvidenceUploadRequest?) {
+        loading = false
+        if (currentOwner != owner) return
+        draft = selected
+        failed = selected == null
+    }
+
+    fun clearDraft() {
+        draft = null
+        failed = false
+    }
+}
+
+internal class PrivateEvidencePicker(val selection: PrivateEvidenceSelection, val launch: () -> Unit)
+
+/** A document activity outlives the confirmed-only UI while onStart rechecks the same account. */
+@Composable
+internal fun rememberPrivateEvidencePicker(owner: EvidenceSelectionOwner?, ready: Boolean): PrivateEvidencePicker? {
+    val currentOwner by rememberUpdatedState(owner)
+    if (owner == null) return null
+    return key(owner) {
+        val resolver = LocalContext.current.contentResolver
+        val selection = remember { PrivateEvidenceSelection(owner) }
+        var pendingUri by remember { mutableStateOf<Uri?>(null) }
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (selection.delivered(currentOwner, uri != null)) pendingUri = uri
+        }
+        LaunchedEffect(ready, pendingUri) {
+            val uri = pendingUri ?: return@LaunchedEffect
+            if (!selection.canRead(currentOwner, ready)) return@LaunchedEffect
+            val selected = try {
+                selectPrivateEvidence(resolver, uri)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            selection.finish(currentOwner, selected)
+            pendingUri = null
+        }
+        PrivateEvidencePicker(selection) {
+            if (ready && selection.begin()) {
+                try {
+                    picker.launch(CommunityReportEvidenceMimeType.entries.map { it.wire }.toTypedArray())
+                } catch (_: Exception) {
+                    selection.launchFailed()
+                }
+            }
+        }
+    }
+}
 
 /** User-selected evidence belongs to this case, in this composition only. */
 @Composable
@@ -56,11 +150,12 @@ internal fun PrivateEvidencePanel(
     evidence: List<CommunityReportEvidence>,
     allowUpload: Boolean,
     enabled: Boolean,
+    picker: PrivateEvidencePicker?,
     upload: suspend (CommunityReportEvidenceUploadRequest) -> Unit,
     read: suspend (CommunityReportEvidence) -> PrivateReportEvidenceContent,
 ) {
     if (evidence.isEmpty() && !allowUpload) return
-    key(caseId) { EvidenceControls(evidence, allowUpload, enabled, upload, read) }
+    key(caseId) { EvidenceControls(evidence, allowUpload, enabled, picker, upload, read) }
 }
 
 @Composable
@@ -68,41 +163,21 @@ private fun EvidenceControls(
     evidence: List<CommunityReportEvidence>,
     allowUpload: Boolean,
     enabled: Boolean,
+    picker: PrivateEvidencePicker?,
     upload: suspend (CommunityReportEvidenceUploadRequest) -> Unit,
     read: suspend (CommunityReportEvidence) -> PrivateReportEvidenceContent,
 ) {
-    val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
-    var pending by remember { mutableStateOf<CommunityReportEvidenceUploadRequest?>(null) }
-    var choosing by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
+    val selection = picker?.selection
+    var working by remember { mutableStateOf(false) }
+    val busy = working || selection?.loading == true
+    val choosing = selection?.choosing == true
     var notice by remember { mutableStateOf<Int?>(null) }
     var preview by remember { mutableStateOf<EvidencePreview?>(null) }
     val shown = preview
     DisposableEffect(shown) {
         onDispose { shown?.content?.close() }
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (choosing) {
-            choosing = false
-            if (uri != null && allowUpload && enabled) {
-                busy = true
-                notice = null
-                scope.launch {
-                    try {
-                        pending = selectPrivateEvidence(resolver, uri)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        notice = R.string.evidence_select_failed
-                    } finally {
-                        busy = false
-                    }
-                }
-            }
-        }
-    }
-
     SettingsGroup(stringResource(R.string.evidence_title)) {
         if (evidence.isNotEmpty()) {
             RowsCard {
@@ -111,7 +186,7 @@ private fun EvidenceControls(
                         divided = index != 0,
                         enabled = enabled && !busy && !choosing,
                         onClick = {
-                            busy = true
+                            working = true
                             notice = null
                             scope.launch {
                                 try {
@@ -121,7 +196,7 @@ private fun EvidenceControls(
                                 } catch (_: Exception) {
                                     notice = R.string.evidence_read_failed
                                 } finally {
-                                    busy = false
+                                    working = false
                                 }
                             }
                         },
@@ -132,35 +207,31 @@ private fun EvidenceControls(
                 }
             }
         }
-        if (allowUpload) {
-            val draft = pending
+        if (allowUpload && picker != null) {
+            val activeSelection = picker.selection
+            val draft = activeSelection.draft
             if (draft == null) {
                 FooterButton(stringResource(R.string.evidence_choose), enabled && !busy && !choosing, {
-                    choosing = true
-                    try {
-                        picker.launch(CommunityReportEvidenceMimeType.entries.map { it.wire }.toTypedArray())
-                    } catch (_: Exception) {
-                        choosing = false
-                        notice = R.string.evidence_select_failed
-                    }
+                    notice = null
+                    picker.launch()
                 })
             } else {
                 MessageStatus(draft.fileName)
                 Row(horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3))) {
                     SettingsAction(stringResource(R.string.dialog_cancel), enabled && !busy, {
-                        pending = null
+                        activeSelection.clearDraft()
                         notice = null
                     })
                     FooterButton(
                         stringResource(if (notice == R.string.evidence_upload_uncertain) R.string.retry else R.string.evidence_upload),
                         enabled && !busy,
                         {
-                            busy = true
+                            working = true
                             notice = null
                             scope.launch {
                                 try {
                                     upload(draft)
-                                    pending = null
+                                    activeSelection.clearDraft()
                                     notice = R.string.evidence_received
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
@@ -169,7 +240,7 @@ private fun EvidenceControls(
                                     val uncertain = status == null || status == 408 || status in listOf(409, 429) || status >= 500
                                     notice = if (uncertain) R.string.evidence_upload_uncertain else R.string.evidence_upload_failed
                                 } finally {
-                                    busy = false
+                                    working = false
                                 }
                             }
                         },
@@ -178,6 +249,7 @@ private fun EvidenceControls(
             }
         }
         if (busy) MessageStatus(stringResource(R.string.loading))
+        if (selection?.failed == true) MessageStatus(stringResource(R.string.evidence_select_failed))
         notice?.let { MessageStatus(stringResource(it)) }
     }
     if (shown != null) EvidenceDialog(shown) { preview = null }

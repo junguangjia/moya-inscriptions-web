@@ -1,5 +1,7 @@
 package com.artvenn.app.shell
 
+import com.artvenn.app.article.ArticleEditorEntry
+
 import com.artvenn.model.CommunityReportTarget
 import com.artvenn.model.CommunityReportTargetType
 import com.artvenn.model.ContentTarget
@@ -25,6 +27,8 @@ sealed interface ShellAction {
     data class SelectHomeFeed(val feed: HomeFeed) : ShellAction
 
     data class SelectDiscussionTab(val tab: DiscussionTab) : ShellAction
+
+    data class OpenArticleAuthoring(val entry: ArticleEditorEntry) : ShellAction
 
     data class OpenPublishing(
         val timelineEntryId: String? = null, val editDraftId: String? = null, val threadId: String? = null,
@@ -170,6 +174,14 @@ object ShellReducer {
         is ShellAction.SelectDiscussionTab ->
             if (state.layers.isNotEmpty() || state.discussionTab == action.tab) state
             else state.copy(discussionTab = action.tab)
+        is ShellAction.OpenArticleAuthoring -> {
+            val allowed = when (action.entry) {
+                ArticleEditorEntry.NEW -> state.topLayer == null && state.destination == Destination.DISCUSSION
+                ArticleEditorEntry.DRAFTS -> state.topLayer == null && state.destination == Destination.USER
+                ArticleEditorEntry.CONNECTIONS -> (state.topLayer as? ShellLayer.Settings)?.child == SettingsChild.SECURITY
+            }
+            if (allowed) state.push(ShellLayer.ArticleAuthoring(action.entry)) else state
+        }
         is ShellAction.OpenPublishing -> openPublishing(state, action)
         is ShellAction.OpenPublishedWork ->
             if (state.topLayer !is ShellLayer.Publishing || !CommunityIdentifiers.isWorkId(action.workId)) state
@@ -270,7 +282,8 @@ object ShellReducer {
             else -> state
         }
         ShellAction.Back -> back(state)
-        is ShellAction.ApplyLink -> applyLink(state, action.link)
+        is ShellAction.ApplyLink -> if (state.layers.any { it is ShellLayer.ArticleAuthoring }) state
+            else applyLink(state, action.link)
     }
 
     private val TIMELINE_ENTRY_ID = Regex("^[a-z0-9-]{1,64}$")

@@ -2256,30 +2256,33 @@
     "kind": "behavior",
     "source": "docs/community/special-article-editor-v1.md#behavior-matrix",
     "summary": "Open the existing Web editor with its authoring behavior and phone toolbar.",
-    "status": "pending",
+    "status": "embedded",
     "increment": "A6",
-    "reason": "Pending S2's editor surface without shell chrome and same-origin cookie handoff.",
-    "decision": "D7"
+    "reason": "The Development standalone route mounts the Web editor with an account-fenced, same-origin session handoff.",
+    "decision": "D7",
+    "evidence": "ArticleEditorOriginTest, article-embedded.test.tsx and Android Development device verification"
   },
   {
     "id": "behavior-article-draft-and-publish",
     "kind": "behavior",
     "source": "docs/community/special-article-editor-v1.md#behavior-matrix",
     "summary": "Preserve owned Article drafting, preview, validation, publishing and withdrawal.",
-    "status": "pending",
+    "status": "embedded",
     "increment": "A6",
-    "reason": "Pending the approved embedded editor and S2.",
-    "decision": "D7"
+    "reason": "S2 uses the existing Web draft, preview and publication flow. Android Back runs the editor's leave guard.",
+    "decision": "D7",
+    "evidence": "article-editor-back.test.tsx, article-publication-attempt.test.ts and Development device publish and withdrawal"
   },
   {
     "id": "behavior-article-image-editing",
     "kind": "behavior",
     "source": "docs/community/special-article-editor-v1.md#r10--precise-selection-popup-direct-crop-and-body-image-resizing",
     "summary": "Preserve Article body-image placement, resizing and crop interactions.",
-    "status": "pending",
+    "status": "embedded",
     "increment": "A6",
-    "reason": "Delivered by the existing editor through S2.",
-    "decision": "D7"
+    "reason": "S2 uses the existing image editor and native file selection. Managed upload verification uses the isolated Development media worker.",
+    "decision": "D7",
+    "evidence": "article-image-resize.test.tsx, article-image-crop-dialog.test.tsx and isolated Android device upload and insertion"
   },
   {
     "id": "behavior-article-agent-consent",
@@ -2287,7 +2290,8 @@
     "source": "#447",
     "summary": "Present the Web Article agent connection consent, approval and revocation flows.",
     "status": "pending",
-    "increment": "A6"
+    "increment": "A6",
+    "reason": "The Web connections panel is available in Development. A configured delegation runtime is required to verify live consent and revocation."
   },
   {
     "id": "behavior-tablet-and-foldable-layout",
@@ -2295,7 +2299,8 @@
     "source": "docs/design-system/visual-foundations.md#响应式",
     "summary": "Adapt to the token breakpoints while preserving the current Web information architecture and reading behavior.",
     "status": "pending",
-    "increment": "A7"
+    "increment": "A7",
+    "reason": "The live window selects the Web tablet dock at the tablet breakpoint. Automated tablet and landscape-phone layout checks pass; foldable device acceptance is pending."
   },
   {
     "id": "behavior-accessibility-pass",
@@ -2303,7 +2308,8 @@
     "source": "docs/design-system/motion-and-accessibility.md#无障碍约定",
     "summary": "Validate the platform equivalents of the Web's accessibility and motion conventions.",
     "status": "pending",
-    "increment": "A7"
+    "increment": "A7",
+    "reason": "Settings root keyboard focus restoration is tested. Device TalkBack and folded-window acceptance remain pending."
   },
   {
     "id": "behavior-verified-link-association",
@@ -2320,8 +2326,9 @@
     "kind": "behavior",
     "source": "#447",
     "summary": "Record baseline profiles for real release-like user journeys and perform release size and shrinking checks.",
-    "status": "pending",
-    "increment": "A7"
+    "status": "native",
+    "increment": "A7",
+    "evidence": "ReleaseVariantContentTest checks compiled profile artifacts; the unsigned release build enables code and resource shrinking"
   },
   {
     "id": "behavior-native-analytics-admission",

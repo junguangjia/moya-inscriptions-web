@@ -23,6 +23,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -85,6 +87,7 @@ internal fun SettingsRoot(
     onSignIn: () -> Unit = {},
     onRetryAccount: () -> Unit = {},
     onOpenSupport: ((SupportDestination) -> Unit)? = null,
+    rowFocus: Map<SettingsChild, FocusRequester> = emptyMap(),
 ) {
     val preferences = state.preferences
     val blocked = account?.blocked == true
@@ -98,7 +101,9 @@ internal fun SettingsRoot(
             SettingsRow(
                 divided = false,
                 onClick = { onOpenChild(SettingsChild.DISPLAY) },
-                modifier = Modifier.testTag(SETTINGS_DISPLAY_TAG),
+                modifier = Modifier.testTag(SETTINGS_DISPLAY_TAG).then(
+                    rowFocus[SettingsChild.DISPLAY]?.let { Modifier.focusRequester(it) } ?: Modifier,
+                ),
                 enabled = !blocked,
             ) {
                 RowIcon(ArtVennSettingsIcons.Palette)
@@ -117,6 +122,7 @@ internal fun SettingsRoot(
     if (account != null) AccountRows(
         account, onOpenChild, onSignIn, onRetryAccount,
         onReports = onOpenSupport?.let { open -> { open(SupportDestination.CASES) } },
+        rowFocus = rowFocus,
     )
     val links = state.policyLinks
     if (links == null && onOpenSupport == null) return

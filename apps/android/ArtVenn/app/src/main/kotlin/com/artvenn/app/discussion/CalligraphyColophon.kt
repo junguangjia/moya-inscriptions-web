@@ -41,6 +41,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -100,6 +102,7 @@ import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import kotlin.math.floor
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
@@ -113,7 +116,10 @@ internal class CalligraphyColophonPresentation(
     val writer: @Composable () -> Unit,
     val highlightOffset: Int?,
     val onLocated: (suspend () -> Unit)? = null,
+    val publishedReveal: PublishedColophonReveal? = null,
 )
+
+internal class PublishedColophonReveal(val id: String, val offset: Int, val onRevealed: () -> Unit)
 
 private data class ColophonDeletion(val root: String, val id: String)
 
@@ -155,6 +161,7 @@ internal fun rememberFeedColophonPresentation(
             }
         },
         highlightOffset = folio.highlightOffset,
+        publishedReveal = folio.publishedReveal,
     )
 }
 
@@ -174,11 +181,18 @@ internal fun calligraphyColophonPresentation(
     val actor = model?.identity?.collectAsStateWithLifecycle()?.value?.discussionReader()
     val reader = state?.reader?.takeIf { it == actor }
     val roots = state?.content?.takeIf { reader != null }
-    val canAct = active && reader != null && state != null && !state.sending &&
+    val canAct = active && reader != null && !state.sending &&
         !state.attachmentSendPending && !state.changingComment && state.loadingPage == null
     var writing by rememberSaveable(reader) { mutableStateOf(false) }
     var startWithPhotos by rememberSaveable(reader) { mutableStateOf(false) }
     var submittedRevision by rememberSaveable(reader) { mutableStateOf<Long?>(null) }
+    var flashedPublish by remember(reader) { mutableStateOf<String?>(null) }
+    LaunchedEffect(flashedPublish) {
+        if (flashedPublish != null) {
+            delay(1_800)
+            flashedPublish = null
+        }
+    }
     var confirmAbandon by remember(reader) { mutableStateOf(false) }
     var deleting by remember(reader) { mutableStateOf<ColophonDeletion?>(null) }
     val count = roots?.visibleTotal
@@ -207,7 +221,7 @@ internal fun calligraphyColophonPresentation(
             onDismiss = { deleting = null },
             onConfirm = {
                 deleting = null
-                if (reader != null && canAct) model?.changeComment(reader, selection.root, selection.id, delete = true)
+                if (reader != null && canAct) model.changeComment(reader, selection.root, selection.id, delete = true)
             },
         )
     }
@@ -215,16 +229,17 @@ internal fun calligraphyColophonPresentation(
         item(key = COLOPHON_HEAD_KEY, contentType = "colophon-header") {
             Box(Modifier.alpha(if (writing) 0.4f else 1f)) { ColophonHead(count) }
         }
-        if (reader != null && model != null && state != null) {
+        if (reader != null) {
             fun LazyListScope.entries(items: List<DiscussionComment>) {
                 items.forEach { comment ->
                     item(key = "$COLOPHON_ENTRY_PREFIX${comment.id}", contentType = "colophon-entry") {
                         ColophonEntry(
                             comment.id, comment.text, comment.author, comment.createdAt, comment.likeCount,
                             comment.liked, comment.deleted, comment.images.orEmpty(), width, height, false, null,
-                            state.highlight?.commentId == comment.id, reader, active,
+                            state.highlight?.commentId == comment.id || flashedPublish == comment.id, reader, active,
                             onOpenProfile,
                             writing = writing,
+                            focusOnPublish = flashedPublish == comment.id,
                             addressed = state.replyingTo?.let { it.rootId == comment.id && it.replyId == null } == true,
                             onReply = { if (!comment.deleted) reply(comment) },
                             onLike = if (canAct && !comment.deleted) ({
@@ -245,9 +260,10 @@ internal fun calligraphyColophonPresentation(
                                 child.id, child.text, child.author, child.createdAt, child.likeCount,
                                 child.liked, child.deleted, child.images.orEmpty(), width, height, true,
                                 child.replyTo?.displayName ?: comment.author.displayName,
-                                state.highlight?.commentId == child.id, reader, active,
+                                state.highlight?.commentId == child.id || flashedPublish == child.id, reader, active,
                                 onOpenProfile,
                                 writing = writing,
+                                focusOnPublish = flashedPublish == child.id,
                                 addressed = state.replyingTo?.replyId == child.id,
                                 onReply = { if (!child.deleted) reply(comment, child) },
                                 onLike = if (canAct && !child.deleted) ({
@@ -331,7 +347,7 @@ internal fun calligraphyColophonPresentation(
     }
     val writer: @Composable () -> Unit = {
         if (active) BoxWithConstraints(Modifier.fillMaxSize()) {
-            if (reader?.confirmedAccountId == null || model == null || state == null || roots == null) {
+            if (reader?.confirmedAccountId == null || roots == null) {
                 val guest = reader?.accountId == null
                 val label = stringResource(if (guest) R.string.colophon_guest else R.string.colophon_write)
                 Box(Modifier.align(Alignment.TopEnd)) {
@@ -364,7 +380,7 @@ internal fun calligraphyColophonPresentation(
                             state, model::edit,
                             { author, revision, text, mentions, images ->
                                 submittedRevision = revision
-                                model.send(author, revision, text, mentions, images)
+                                model.send(author, revision, text, mentions, images, revealPublished = true)
                             },
                             model::cancelReply,
                             onSignIn,
@@ -397,7 +413,20 @@ internal fun calligraphyColophonPresentation(
             }
         }
     }
-    return CalligraphyColophonPresentation(rows, writer, if (reader != null && roots != null && state != null) highlightOffset(roots, state) else null)
+    val notificationOffset = if (roots != null) {
+        colophonOffset(roots, state, state.highlight?.commentId)
+    } else null
+    val publishedReveal = if (active && reader != null && roots != null && !writing) {
+        state.publishedReveal?.let { published ->
+            colophonOffset(roots, state, published.commentId)?.let { offset ->
+                PublishedColophonReveal(published.commentId, offset) {
+                    model.publishedColophonRevealed(reader, published)
+                    flashedPublish = published.commentId
+                }
+            }
+        }
+    } else null
+    return CalligraphyColophonPresentation(rows, writer, notificationOffset, publishedReveal = publishedReveal)
 }
 
 /** The feed dock yields while this inline column is open. */
@@ -453,8 +482,8 @@ private fun ColophonWriterFrame(
 }
 
 /** Index in the emitted lazy items, including the headings, replies and their continuation cells. */
-private fun highlightOffset(roots: DiscussionRoots, state: DiscussionPaneState): Int? {
-    val requested = state.highlight?.commentId ?: return null
+private fun colophonOffset(roots: DiscussionRoots, state: DiscussionPaneState, requested: String?): Int? {
+    if (requested == null) return null
     var index = 1 // The head is always the first item.
     for (group in listOf(roots.hot, roots.latest)) {
         if (roots.hot.isNotEmpty() && group.isNotEmpty()) index++
@@ -583,6 +612,7 @@ private fun ColophonEntry(
     active: Boolean,
     onOpenProfile: ((String) -> Unit)?,
     writing: Boolean,
+    focusOnPublish: Boolean,
     addressed: Boolean,
     onReply: () -> Unit,
     onLike: (() -> Unit)?,
@@ -593,6 +623,10 @@ private fun ColophonEntry(
     val spacing = ArtVennDesign.spacing
     var expanded by rememberSaveable(id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    val bodyFocus = remember { FocusRequester() }
+    LaunchedEffect(focusOnPublish, active) {
+        if (focusOnPublish && active && !deleted) bodyFocus.requestFocus()
+    }
     val typeRole = if (reply) "body-small" else "body"
     val run = if (replyTo != null) stringResource(R.string.colophon_reply_to, replyTo) + body else body
     val visibleBody = if (!deleted && body.isBlank() && images.isEmpty()) stringResource(R.string.discussion_empty) else run
@@ -639,7 +673,8 @@ private fun ColophonEntry(
         Box {
             ColophonCells(
                 if (expanded) columns else columns.take(limit), typeRole, secondary = deleted,
-                modifier = if (deleted) Modifier else Modifier.clickable(enabled = active, role = Role.Button, onClick = onReply),
+                modifier = if (deleted) Modifier else Modifier.focusRequester(bodyFocus)
+                    .clickable(enabled = active, role = Role.Button, onClick = onReply),
                 accessibilityText = visibleBody.ifBlank { stringResource(R.string.discussion_reply) },
             )
             CommunityPersonAvatar(
