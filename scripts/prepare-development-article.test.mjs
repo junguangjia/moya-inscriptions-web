@@ -76,4 +76,7 @@ test("preparation rejects origins that share the issuer host or carry non-origin
   assert.throws(() =>
     developmentArticlePlan(development, ["some/relative/path"]),
   );
+  assert.throws(() =>
+    developmentArticlePlan(development, ["/ambiguous,mount/path"]),
+  );
 });

@@ -91,7 +91,8 @@ export function developmentArticlePlan(environment, args) {
     path.normalize(mediaRoot) !== mediaRoot ||
     mediaRoot === path.dirname(mediaRoot) ||
     mediaRoot.endsWith(path.sep) ||
-    /['\r\n]/u.test(mediaRoot)
+    /[,'"\r\n]/u.test(mediaRoot) ||
+    mediaRoot.includes(String.fromCharCode(0))
   )
     fail("媒体根目录必须是规范化的私有绝对路径。");
   const web = args[2] ?? "http://127.0.0.1:3000";
@@ -184,18 +185,14 @@ async function loadOrCreateSecrets(directory) {
 }
 
 const roleIdentifierSql = /^[a-z_]+$/u;
-async function provisionRoles(pool, material) {
+async function provisionRoles(db, material) {
   const roleComment = `ArtVenn Development article authorization v1 (${material.setupId})`;
-  const db = await pool.connect();
   try {
     await db.query("BEGIN");
     // The generated passwords travel as bind values. Refuse to submit any until
     // statements and parameters are disabled in this setup transaction's logs.
     await db.query(
       "SET LOCAL log_statement = 'none'; SET LOCAL log_min_duration_statement = -1; SET LOCAL log_min_duration_sample = -1; SET LOCAL log_transaction_sample_rate = 0; SET LOCAL log_min_error_statement = 'panic'; SET LOCAL log_error_verbosity = 'terse'; SET LOCAL log_parameter_max_length = 0; SET LOCAL log_parameter_max_length_on_error = 0",
-    );
-    await db.query(
-      "SELECT pg_advisory_xact_lock(hashtext('artvenn-dev-article-provision-v1'))",
     );
     const existing = await db.query(
       `SELECT rolname, rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication OR rolinherit) AS restricted, shobj_description(oid,'pg_authid') AS marker FROM pg_roles WHERE rolname=ANY($1::text[])`,
@@ -236,8 +233,6 @@ async function provisionRoles(pool, material) {
     fail(
       "Development 角色准备失败。请确认 dev:migrate 已通过，并检查本地角色和配置文件。",
     );
-  } finally {
-    db.release();
   }
 }
 
@@ -300,19 +295,46 @@ export async function prepareDevelopmentArticle(
   const directory = path.join(root, ".local", "article-development");
   const store = path.join(plan.mediaRoot, "store"),
     work = path.join(plan.mediaRoot, "work");
-  for (const dir of [plan.mediaRoot, store, work, directory])
-    await privateDirectory(dir);
-  const material = await loadOrCreateSecrets(directory);
+  const media = {
+    WORK_MEDIA_STORE_DIR: store,
+    WORK_MEDIA_WORK_DIR: work,
+    WORK_MEDIA_TOOLS_IMAGE: "yoyi-work-publishing-media-tools:v2",
+    WORK_MEDIA_WORKER: "embedded",
+  };
+  const { parsePublishingMediaConfig } =
+    await import("../services/backend-production/dist/publishing/config.js");
+  const { assertPrivateMediaDirectory } =
+    await import("../services/backend-production/dist/storage/publishing-media-store.js");
+  // Match the Backend's mount and temporary-directory rules before any role changes.
+  parsePublishingMediaConfig(media);
+  for (const dir of [plan.mediaRoot, store, work]) await privateDirectory(dir);
+  await assertPrivateMediaDirectory(store);
+  await assertPrivateMediaDirectory(work);
+  await privateDirectory(directory);
   const { createPostgresPool, parsePostgresConfig, closePostgresPool } =
     await import("../services/catalog-postgres/dist/index.js");
   const pool = createPostgresPool(
     parsePostgresConfig({ DATABASE_URL: plan.migration.href }),
   );
+  let db;
   try {
-    await provisionRoles(pool, material);
+    db = await pool.connect();
+    // Keep one session lock until both overlays have been published. An
+    // interrupted process drops the lock with its database connection.
+    const result = await db.query(
+      "SELECT pg_try_advisory_lock(hashtext('artvenn-dev-article-provision-v1')) AS acquired",
+    );
+    if (!result.rows[0]?.acquired) fail("另一轮 Development 准备正在运行。");
+    const material = await loadOrCreateSecrets(directory);
+    await provisionRoles(db, material);
+    await writeRuntimeConfig(directory, plan, media, material);
   } finally {
+    db?.release(true);
     await closePostgresPool(pool);
   }
+}
+
+async function writeRuntimeConfig(directory, plan, media, material) {
   const shared = {
     ARTICLE_AUTHORING_ENABLED: "true",
     ARTICLE_AUTHORIZATION_PORT: "3003",
@@ -337,16 +359,13 @@ export async function prepareDevelopmentArticle(
   });
   await writePrivateEnv(directory, "backend.env", {
     ...shared,
+    ...media,
     ARTICLE_AUTHORIZATION_DATABASE_TARGET: roleUrl(plan.app, roles.issuer),
     ARTICLE_AUTHORING_CONTROL_DATABASE_URL: roleUrl(
       plan.app,
       roles.control,
       material.control,
     ),
-    WORK_MEDIA_STORE_DIR: store,
-    WORK_MEDIA_WORK_DIR: work,
-    WORK_MEDIA_TOOLS_IMAGE: "yoyi-work-publishing-media-tools:v2",
-    WORK_MEDIA_WORKER: "embedded",
   });
 }
 
