@@ -1,4 +1,6 @@
 import java.util.zip.ZipFile
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.work.DisableCachingByDefault
 
 plugins {
     alias(libs.plugins.android.test) apply false
@@ -32,6 +34,44 @@ abstract class VerifyJvmRuntime : DefaultTask() {
         }
         check(androidCoordinates.isEmpty() && androidFiles.isEmpty()) {
             "Android runtime artifacts in ${path}: ${androidCoordinates + androidFiles.map { it.name }}"
+        }
+    }
+}
+
+@DisableCachingByDefault(because = "Prepares external artifacts without producing build outputs")
+abstract class PrepareAndroidValidationDependencies : DefaultTask() {
+    @get:Classpath
+    abstract val artifacts: ConfigurableFileCollection
+
+    @TaskAction
+    fun prepare() {
+        logger.lifecycle("Prepared ${artifacts.files.size} Android dependency artifacts")
+    }
+}
+
+val validationDependencies = tasks.register<PrepareAndroidValidationDependencies>("prepareAndroidValidationDependencies")
+val androidProjects = subprojects
+val validationClasspaths = Regex(
+    "(?:debug|debugUnitTest|debugAndroidTest|release|benchmarkRelease|nonMinifiedRelease|test)?(?:compileClasspath|runtimeClasspath)",
+    RegexOption.IGNORE_CASE,
+)
+val validationTools = setOf(
+    "androidLintTool", "lintChecks", "robolectricRuntime", "composeMappingProducerClasspath",
+    "kotlinCompilerClasspath", "kotlinBuildToolsApiClasspath",
+)
+gradle.projectsEvaluated {
+    validationDependencies.configure {
+        for (module in androidProjects) {
+            val configurations = module.configurations.filter { configuration ->
+                val name = configuration.name
+                configuration.isCanBeResolved &&
+                    (validationClasspaths.matches(name) || name in validationTools || name.startsWith("kotlinCompilerPluginClasspath"))
+            }
+            for (configuration in configurations) {
+                artifacts.from(configuration.incoming.artifactView {
+                    componentFilter { it is ModuleComponentIdentifier }
+                }.files)
+            }
         }
     }
 }

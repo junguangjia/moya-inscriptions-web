@@ -186,18 +186,20 @@ export function phaseCommands(mode, root, { project, wrapper, sdk }) {
   if (mode === "prepare")
     checks.push([
       "gradle-preparation",
-      [...gradle, assemble, ...unit, ...lint, ...guard, ...performanceTasks],
+      [
+        ...gradle,
+        ":prepareAndroidValidationDependencies",
+        // AGP resolves the AAPT2 binary through the Android resource task.
+        ":app:processDebugResources",
+      ],
     ]);
   else if (mode === "feedback")
     checks.push(["debug-assemble", [...gradle, assemble]]);
   else
-    checks.push(
-      ["debug-assemble", [...gradle, assemble]],
-      ["jvm-tests", [...gradle, ...unit]],
-      ["android-lint", [...gradle, ...lint]],
-      ["jvm-runtime-boundary", [...gradle, ...guard]],
-      ["performance-modules", [...gradle, ...performanceTasks]],
-    );
+    checks.push([
+      "gradle-validation",
+      [...gradle, assemble, ...unit, ...lint, ...guard, ...performanceTasks],
+    ]);
   return checks;
 }
 

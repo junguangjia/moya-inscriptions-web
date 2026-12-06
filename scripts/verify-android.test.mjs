@@ -235,3 +235,32 @@ test("validation covers every Gradle module and generator in the project", () =>
     ANDROID_GENERATORS.map((name) => [name, "--check"]),
   );
 });
+
+test("preparation acquires dependencies and full runs the unchanged checks in one Gradle invocation", () => {
+  const tools = {
+    project: "/repo/apps/android/ArtVenn",
+    wrapper: "/repo/apps/android/ArtVenn/gradlew",
+    sdk: "/sdk",
+  };
+  const preparation = phaseCommands("prepare", "/repo", tools);
+  assert.equal(preparation.length, 1);
+  assert.deepEqual(preparation[0][1].slice(-2), [
+    ":prepareAndroidValidationDependencies",
+    ":app:processDebugResources",
+  ]);
+  assert.ok(!preparation[0][1].includes("--offline"));
+
+  const gradle = phaseCommands("full", "/repo", tools).filter(([, command]) =>
+    command.includes(tools.wrapper),
+  );
+  assert.equal(gradle.length, 1);
+  assert.ok(gradle[0][1].includes("--offline"));
+  assert.ok(gradle[0][1].includes("--rerun-tasks"));
+  for (const task of [
+    ":app:assembleDebug",
+    ":app:assembleBenchmarkRelease",
+    ":macrobenchmark:assembleBenchmarkRelease",
+    ":baselineprofile:assembleNonMinifiedRelease",
+  ])
+    assert.ok(gradle[0][1].includes(task));
+});

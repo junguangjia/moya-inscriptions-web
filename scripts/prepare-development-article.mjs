@@ -110,14 +110,11 @@ export function developmentArticlePlan(environment, args) {
     ["3001", "3003", "3004"].includes(consent.port)
   )
     fail("Web 入口必须是具有独立端口的本机 127.0.0.1 HTTP origin。");
-  const app = localDatabase(environment.APP_DATABASE_URL, roles.app);
   const migration = localDatabase(
     environment.APP_MIGRATION_DATABASE_URL,
     roles.owner,
   );
-  if (app.host !== migration.host)
-    fail("Runtime 和 migration 必须指向同一 Development 数据库。");
-  return { app, migration, mediaRoot, web };
+  return { migration, mediaRoot, web };
 }
 
 const makeSecret = () => randomBytes(32).toString("base64url");
@@ -335,6 +332,9 @@ export async function prepareDevelopmentArticle(
 }
 
 async function writeRuntimeConfig(directory, plan, media, material) {
+  // Only the migration connection is read here. The running Backend checks
+  // that its App connection and the new Article roles point to the same DB.
+  const target = roleUrl(plan.migration, roles.app);
   const shared = {
     ARTICLE_AUTHORING_ENABLED: "true",
     ARTICLE_AUTHORIZATION_PORT: "3003",
@@ -349,7 +349,7 @@ async function writeRuntimeConfig(directory, plan, media, material) {
     ...shared,
     NODE_ENV: "development",
     ARTICLE_AUTHORIZATION_DATABASE_URL: roleUrl(
-      plan.app,
+      target,
       roles.issuer,
       material.issuer,
     ),
@@ -360,9 +360,9 @@ async function writeRuntimeConfig(directory, plan, media, material) {
   await writePrivateEnv(directory, "backend.env", {
     ...shared,
     ...media,
-    ARTICLE_AUTHORIZATION_DATABASE_TARGET: roleUrl(plan.app, roles.issuer),
+    ARTICLE_AUTHORIZATION_DATABASE_TARGET: roleUrl(target, roles.issuer),
     ARTICLE_AUTHORING_CONTROL_DATABASE_URL: roleUrl(
-      plan.app,
+      target,
       roles.control,
       material.control,
     ),

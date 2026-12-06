@@ -6,20 +6,17 @@ import { developmentArticlePlan } from "./prepare-development-article.mjs";
 const development = {
   NODE_ENV: "development",
   MOYA_CONTENT_SOURCE: "payload",
-  APP_DATABASE_URL:
-    "postgresql://yoyi_dev_app:synthetic-app@127.0.0.1:54330/yoyi_dev",
   APP_MIGRATION_DATABASE_URL:
     "postgresql://yoyi_dev_owner:synthetic-owner@127.0.0.1:54330/yoyi_dev",
 };
 const store = "/artvenn-development-private";
 
-test("preparation accepts the standard distinct Development roles and exact Web origin", () => {
+test("preparation needs only the Development migration role and exact Web origin", () => {
   const plan = developmentArticlePlan(development, [
     store,
     "--web-origin",
     "http://127.0.0.1:3017",
   ]);
-  assert.equal(plan.app.username, "yoyi_dev_app");
   assert.equal(plan.migration.username, "yoyi_dev_owner");
   assert.equal(plan.web, "http://127.0.0.1:3017");
   assert.equal(
@@ -35,12 +32,16 @@ test("preparation refuses production, remote or unrelated databases, and a migra
     { HOST: "0.0.0.0" },
     { PORT: "3316" },
     {
-      APP_DATABASE_URL: development.APP_DATABASE_URL.replace(
-        "127.0.0.1",
-        "db.example.invalid",
-      ),
+      APP_MIGRATION_DATABASE_URL:
+        development.APP_MIGRATION_DATABASE_URL.replace(
+          "127.0.0.1",
+          "db.example.invalid",
+        ),
     },
-    { APP_DATABASE_URL: development.APP_DATABASE_URL.replace("54330", "5432") },
+    {
+      APP_MIGRATION_DATABASE_URL:
+        development.APP_MIGRATION_DATABASE_URL.replace("54330", "5432"),
+    },
     {
       APP_MIGRATION_DATABASE_URL:
         development.APP_MIGRATION_DATABASE_URL.replace(
