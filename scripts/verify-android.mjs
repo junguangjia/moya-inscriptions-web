@@ -162,7 +162,13 @@ export function phaseCommands(mode, root, { project, wrapper, sdk }) {
     "--no-scan",
     "--console=plain",
     "-Pandroid.builder.sdkDownload=false",
-    ...(mode === "prepare" ? [] : ["--offline", "--rerun-tasks"]),
+    ...(mode === "prepare" ? [] : ["--offline"]),
+  ];
+  const workerLimits = [
+    // Kotlin compiles in-process, so bound simultaneous variant compiles
+    // and leave the hosted runner memory for the JVM test workers.
+    "--max-workers=2",
+    "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8",
   ];
   const checks = [];
   if (mode !== "prepare") {
@@ -188,26 +194,25 @@ export function phaseCommands(mode, root, { project, wrapper, sdk }) {
       "gradle-preparation",
       [
         ...gradle,
+        ...workerLimits,
         ":prepareAndroidValidationDependencies",
         // AGP resolves the AAPT2 binary through the Android resource task.
         ":app:processDebugResources",
+        // App JVM tests inspect the optimized release APK. Warm its R8
+        // prerequisite without running the tests or lint in preparation.
+        ":app:minifyReleaseWithR8",
       ],
     ]);
   else if (mode === "feedback")
-    checks.push(["debug-assemble", [...gradle, assemble]]);
+    checks.push(["debug-assemble", [...gradle, "--rerun-tasks", assemble]]);
   else
     checks.push([
       "gradle-validation",
       [
         ...gradle,
-        // Kotlin compiles in-process, so bound simultaneous variant compiles
-        // and leave the hosted runner memory for the JVM test workers.
-        "--max-workers=2",
-        "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8",
+        ...workerLimits,
         assemble,
-        ...unit,
-        ...lint,
-        ...guard,
+        ...[...unit, ...lint, ...guard].flatMap((task) => [task, "--rerun"]),
         ...performanceTasks,
       ],
     ]);

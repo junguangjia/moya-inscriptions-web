@@ -222,8 +222,10 @@ node scripts/verify-android.mjs --profile full --output <private-validation-outp
 Android full has a 600-second ceiling and Android feedback has a 120-second
 ceiling. Install the approved toolchain before preparation. The timed profile
 uses the prepared distribution and dependencies offline. Preparation resolves
-external artifacts and processes the debug resources to acquire AAPT2. Full
-validation runs all Gradle checks together so they share compilation work.
+external artifacts, processes the debug resources to acquire AAPT2, and compiles
+the R8 release input that the APK checks consume. Full validation packages the
+selected variants and explicitly reruns tests, lint and runtime-boundary checks
+against the current source in one Gradle invocation.
 
 Each validation plan owns one deadline from the explicit profiles in the
 [2026-09-16 validation-profiles amendment](../governance/amendments/2026-09-16-validation-profiles.md):

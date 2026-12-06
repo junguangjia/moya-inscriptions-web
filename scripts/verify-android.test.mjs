@@ -244,9 +244,10 @@ test("preparation acquires dependencies and full runs the unchanged checks in on
   };
   const preparation = phaseCommands("prepare", "/repo", tools);
   assert.equal(preparation.length, 1);
-  assert.deepEqual(preparation[0][1].slice(-2), [
+  assert.deepEqual(preparation[0][1].slice(-3), [
     ":prepareAndroidValidationDependencies",
     ":app:processDebugResources",
+    ":app:minifyReleaseWithR8",
   ]);
   assert.ok(!preparation[0][1].includes("--offline"));
 
@@ -255,8 +256,19 @@ test("preparation acquires dependencies and full runs the unchanged checks in on
   );
   assert.equal(gradle.length, 1);
   assert.ok(gradle[0][1].includes("--offline"));
-  assert.ok(gradle[0][1].includes("--rerun-tasks"));
+  assert.ok(!gradle[0][1].includes("--rerun-tasks"));
   assert.ok(gradle[0][1].includes("--max-workers=2"));
+  for (const task of [
+    ...ANDROID_MODULES.flatMap((name) => [
+      `:${name}:testDebugUnitTest`,
+      `:${name}:lintDebug`,
+    ]),
+    ...ANDROID_JVM_MODULES.flatMap((name) => [
+      `:${name}:test`,
+      `:${name}:verifyJvmRuntime`,
+    ]),
+  ])
+    assert.equal(gradle[0][1][gradle[0][1].indexOf(task) + 1], "--rerun");
   for (const task of [
     ":app:assembleDebug",
     ":app:assembleBenchmarkRelease",
