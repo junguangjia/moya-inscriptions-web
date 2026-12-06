@@ -201,6 +201,10 @@ export function phaseCommands(mode, root, { project, wrapper, sdk }) {
         // App JVM tests inspect the optimized release APK. Warm its R8
         // prerequisite without running the tests or lint in preparation.
         ":app:minifyReleaseWithR8",
+        // Compile inputs for the debug and performance APKs in the same checkout.
+        // Full still assembles the APKs and runs its validation tasks.
+        ":app:compileDebugKotlin",
+        ":app:compileBenchmarkReleaseKotlin",
       ],
     ]);
   else if (mode === "feedback")

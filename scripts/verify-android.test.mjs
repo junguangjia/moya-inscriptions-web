@@ -236,7 +236,7 @@ test("validation covers every Gradle module and generator in the project", () =>
   );
 });
 
-test("preparation acquires dependencies and full runs the unchanged checks in one Gradle invocation", () => {
+test("preparation warms build prerequisites and full runs all checks in one Gradle invocation", () => {
   const tools = {
     project: "/repo/apps/android/ArtVenn",
     wrapper: "/repo/apps/android/ArtVenn/gradlew",
@@ -244,10 +244,12 @@ test("preparation acquires dependencies and full runs the unchanged checks in on
   };
   const preparation = phaseCommands("prepare", "/repo", tools);
   assert.equal(preparation.length, 1);
-  assert.deepEqual(preparation[0][1].slice(-3), [
+  assert.deepEqual(preparation[0][1].slice(-5), [
     ":prepareAndroidValidationDependencies",
     ":app:processDebugResources",
     ":app:minifyReleaseWithR8",
+    ":app:compileDebugKotlin",
+    ":app:compileBenchmarkReleaseKotlin",
   ]);
   assert.ok(!preparation[0][1].includes("--offline"));
 
