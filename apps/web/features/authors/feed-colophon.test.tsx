@@ -788,7 +788,7 @@ describe("FeedColophon", () => {
     expect(toolbars[0]?.getAttribute("role")).toBe("toolbar");
     expect(toolbars[0]?.getAttribute("aria-orientation")).toBe("vertical");
     expect(
-      toolbars[0]?.querySelector('[aria-label="删除正文"]'),
+      toolbars[0]?.querySelector('[aria-label="删除评论"]'),
     ).not.toBeNull();
     expect(toolbars[1]?.querySelector("[data-colophon-delete]")).toBeNull();
     const like = toolbars[0]?.querySelector("[data-colophon-like]");
@@ -836,10 +836,15 @@ describe("FeedColophon", () => {
     const replyLike = $('[data-comment-reply="r1"] [data-colophon-like]');
     click(replyLike);
     expect(h.thread.toggleLike).toHaveBeenCalledWith("c1", "r1", replyLike);
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirm = vi.spyOn(window, "confirm");
     click($('[data-comment-reply="r1"] [data-colophon-delete]'));
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(h.thread.deleteBody).not.toHaveBeenCalled();
+    click(document.body.querySelector("[data-comment-delete-confirm]"));
     expect(h.thread.deleteBody).toHaveBeenCalledWith("r1");
+    expect(
+      document.body.querySelector("[data-comment-delete-dialog]"),
+    ).toBeNull();
     expect($('[data-comment-id="gone"] [data-colophon-delete]')).toBeNull();
     expect(
       $<HTMLButtonElement>('[data-comment-id="gone"] [data-colophon-like]')
@@ -878,7 +883,7 @@ describe("FeedColophon", () => {
     expect(document.activeElement).toBe(text);
   });
 
-  it("deletes only after confirmation", () => {
+  it("deletes only after in-app confirmation without calling window.confirm", () => {
     h.thread = makeThread({
       currentUser: user("writer", "甲"),
       items: [comment("own", writer)],
@@ -886,11 +891,29 @@ describe("FeedColophon", () => {
     render();
     click($("[data-colophon-text]"));
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    click($("[data-colophon-delete]"));
-    expect(confirm).toHaveBeenCalledWith("删除正文？其他人的回复将保留。");
+    const deleteButton = $("[data-colophon-delete]");
+    click(deleteButton);
+    expect(confirm).not.toHaveBeenCalled();
+    const dialog = document.body.querySelector("[data-comment-delete-dialog]");
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("删除这条评论？");
+    expect(dialog?.textContent).toContain(
+      "其下的所有回复也会一并删除，且无法恢复。",
+    );
     expect(h.thread.deleteBody).not.toHaveBeenCalled();
-    confirm.mockReturnValue(true);
-    click($("[data-colophon-delete]"));
+    click(dialog?.querySelector("[data-comment-delete-cancel]") ?? null);
+    expect(
+      document.body.querySelector("[data-comment-delete-dialog]"),
+    ).toBeNull();
+    expect(h.thread.deleteBody).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(deleteButton);
+
+    click(deleteButton);
+    click(document.body.querySelector("[data-comment-delete-confirm]"));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(
+      document.body.querySelector("[data-comment-delete-dialog]"),
+    ).toBeNull();
     expect(h.thread.deleteBody).toHaveBeenCalledWith("own");
     expect($("[data-colophon-text][aria-pressed='true']")).toBeNull();
     expect($("[data-colophon-actions]")).not.toBeNull();

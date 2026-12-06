@@ -732,3 +732,23 @@ BEGIN
       ON TABLE community.discover_queue_rows TO %I',current_setting('moya.runtime_app_role'));
   END IF;
 END $$;
+
+-- Author cascade comment deletion (migration 20261205010000). Guarded for
+-- historical upgrade targets where author_deleted_at is absent.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'community'
+      AND table_name = 'catalog_comments'
+      AND column_name = 'author_deleted_at'
+  ) THEN
+    EXECUTE format(
+      'GRANT UPDATE (author_deleted_at) ON TABLE community.catalog_comments TO %I',
+      current_setting('moya.runtime_app_role'));
+    EXECUTE format(
+      'GRANT UPDATE (author_deleted_at) ON TABLE community.catalog_comment_replies TO %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;

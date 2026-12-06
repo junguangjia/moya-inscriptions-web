@@ -584,6 +584,31 @@ describe.each(["clean", "upgrade"])("notification App-role %s", (mode) => {
         (item) => item.commentId === waiting.id && item.available,
       ),
     ).toBe(true);
+    // Deleting a root comment also invalidates notifications for its cascaded replies.
+    const bobUnreadBefore = (await page(bob)).unread.comments;
+    const cascadeRoot = await comments.submitDiscussion(
+      { type: "work", id: work },
+      bob,
+      "将被作者删整楼的主评",
+    );
+    const cascadedReply = await comments.submitDiscussion(
+      { type: "work", id: work },
+      cara,
+      "将被主评级联删除的回复",
+      cascadeRoot.id,
+    );
+    await pump();
+    const replyNotice = (await page(bob)).items.find(
+      (item) => item.commentId === cascadedReply.id,
+    );
+    expect(replyNotice?.available).toBe(true);
+    expect((await page(bob)).unread.comments).toBe(bobUnreadBefore + 1);
+    await comments.deleteDiscussionBody(bob, cascadeRoot.id, randomUUID());
+    const afterCascade = await page(bob);
+    expect(
+      afterCascade.items.find((item) => item.id === replyNotice!.id),
+    ).toMatchObject({ available: false, unread: false, commentId: null });
+    expect(afterCascade.unread.comments).toBe(bobUnreadBefore);
   });
   it("validates real lookup identities and freezes Work mention references with immutable revisions", async () => {
     expect(

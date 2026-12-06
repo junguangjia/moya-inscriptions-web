@@ -572,8 +572,8 @@ export const registerPhase4AuthorTests = (
           (await discussion.readDiscussion(target, viewer, query)).visibleTotal,
         ).toBe(4);
       }
-      await discussion.deleteDiscussionBody(a, first.id, randomUUID());
-      // The deleted root's surviving public reply still counts.
+      await discussion.operatorDeleteBody("test-owner", first.id, randomUUID());
+      // An operator-deleted root's surviving public reply still counts.
       expect(
         (await discussion.readDiscussion(target, null, query)).visibleTotal,
       ).toBe(3);
@@ -1110,51 +1110,258 @@ export const registerPhase4AuthorTests = (
         reply = await discussion.submitDiscussion(
           target,
           b,
-          "其他作者保留的回复",
+          "随主评一起删除的回复",
           root.id,
+        ),
+        subReply = await discussion.submitDiscussion(
+          target,
+          a,
+          "随主评一起删除的子回复",
+          root.id,
+          reply.id,
         );
-      const deletionRequest = randomUUID();
-      await discussion.deleteDiscussionBody(a, root.id, deletionRequest);
-      await discussion.deleteDiscussionBody(a, root.id, deletionRequest);
-      expect(
-        (
-          await pool.query(
-            "SELECT text,body_deleted_at IS NOT NULL AS deleted FROM community.catalog_comments WHERE id=$1",
-            [root.id],
-          )
-        ).rows,
-      ).toEqual([{ text: "This comment has been deleted", deleted: true }]);
-      expect(
-        (
-          await pool.query(
-            "SELECT text,body_deleted_at FROM community.catalog_comment_replies WHERE id=$1",
-            [reply.id],
-          )
-        ).rows,
-      ).toEqual([{ text: "其他作者保留的回复", body_deleted_at: null }]);
-      const page = await discussion.readDiscussion(target, b, query);
-      expect(page.items[0]?.text).toBe("This comment has been deleted");
-      expect(page.items[0]?.replies[0]?.id).toBe(reply.id);
       await expect(
         discussion.deleteDiscussionBody(a, reply.id, randomUUID()),
       ).rejects.toBeInstanceOf(CommunityNotFoundError);
+      const deletionRequest = randomUUID();
+      await discussion.deleteDiscussionBody(a, root.id, deletionRequest);
+      await discussion.deleteDiscussionBody(a, root.id, deletionRequest);
+      // Repeating deletion with a different requestId or targeting an already
+      // cascaded reply stays an idempotent no-op without duplicate audits.
+      await discussion.deleteDiscussionBody(a, root.id, randomUUID());
+      await discussion.deleteDiscussionBody(b, reply.id, randomUUID());
+      expect(
+        Number(
+          (
+            await pool.query(
+              "SELECT count(*) AS n FROM community.author_events WHERE action='comment_body_deleted' AND subject_id=ANY($1::text[])",
+              [[root.id, reply.id]],
+            )
+          ).rows[0]?.n,
+        ),
+      ).toBe(1);
+      expect(
+        (
+          await pool.query(
+            "SELECT text,body_deleted_at IS NOT NULL AS deleted,author_deleted_at IS NOT NULL AS author_deleted FROM community.catalog_comments WHERE id=$1",
+            [root.id],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          text: "This comment has been deleted",
+          deleted: true,
+          author_deleted: true,
+        },
+      ]);
+      expect(
+        (
+          await pool.query(
+            "SELECT id,text,body_deleted_at IS NOT NULL AS deleted,author_deleted_at IS NOT NULL AS author_deleted FROM community.catalog_comment_replies WHERE root_comment_id=$1 ORDER BY created_at,id",
+            [root.id],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          id: reply.id,
+          text: "This comment has been deleted",
+          deleted: true,
+          author_deleted: true,
+        },
+        {
+          id: subReply.id,
+          text: "This comment has been deleted",
+          deleted: true,
+          author_deleted: true,
+        },
+      ]);
+      const afterRootDelete = await discussion.readDiscussion(target, b, query);
+      expect(afterRootDelete.items).toHaveLength(0);
+      expect(afterRootDelete.visibleTotal).toBe(0);
+      expect((await discussion.ownComments(a, query)).items).toHaveLength(0);
+      expect((await discussion.ownComments(b, query)).items).toHaveLength(0);
       await expect(
-        discussion.removeDiscussionThread(operator, root.id, randomUUID(), 1),
+        discussion.readDiscussionReplies(target, root.id, a, query),
+      ).rejects.toBeInstanceOf(CommunityNotFoundError);
+      await expect(
+        discussion.locateDiscussion(target, reply.id, b, query),
+      ).rejects.toBeInstanceOf(CommunityNotFoundError);
+      await expect(
+        discussion.submitDiscussion(target, b, "已删主评不能回复", root.id),
+      ).rejects.toBeInstanceOf(CommunityNotFoundError);
+      await expect(
+        discussion.setDiscussionLike(b, reply.id, true, randomUUID()),
+      ).rejects.toBeInstanceOf(CommunityNotFoundError);
+
+      // Deleting a reply cascades across its direct and transitive sub-replies
+      // while leaving the root and unrelated sibling replies intact.
+      const replyRoot = await discussion.submitDiscussion(
+          target,
+          a,
+          "保留的主评",
+        ),
+        r1 = await discussion.submitDiscussion(
+          target,
+          b,
+          "将被删除的一级回复",
+          replyRoot.id,
+        ),
+        r2 = await discussion.submitDiscussion(
+          target,
+          a,
+          "回复给 r1 的子回复",
+          replyRoot.id,
+          r1.id,
+        ),
+        r3 = await discussion.submitDiscussion(
+          target,
+          b,
+          "回复给 r2 的孙回复",
+          replyRoot.id,
+          r2.id,
+        ),
+        sibling = await discussion.submitDiscussion(
+          target,
+          a,
+          "同楼层无关回复",
+          replyRoot.id,
+        );
+      await discussion.deleteDiscussionBody(b, r1.id, randomUUID());
+      const afterReplyDelete = await discussion.readDiscussion(
+        target,
+        a,
+        query,
+      );
+      expect(afterReplyDelete.items.map((item) => item.id)).toEqual([
+        replyRoot.id,
+      ]);
+      expect(afterReplyDelete.items[0]?.replies.map((item) => item.id)).toEqual(
+        [sibling.id],
+      );
+      expect(afterReplyDelete.items[0]?.replyTotal).toBe(1);
+      expect(afterReplyDelete.items[0]?.replyPageTotal).toBe(1);
+      expect(afterReplyDelete.visibleTotal).toBe(2);
+      expect((await discussion.ownComments(b, query)).items).toHaveLength(0);
+      expect(
+        (await discussion.ownComments(a, query)).items.map((item) => item.id),
+      ).toEqual([sibling.id, replyRoot.id]);
+      await expect(
+        discussion.submitDiscussion(
+          target,
+          a,
+          "不能回复已级联删除的子回复",
+          replyRoot.id,
+          r2.id,
+        ),
+      ).rejects.toBeInstanceOf(CommunityNotFoundError);
+      await expect(
+        discussion.setDiscussionLike(a, r3.id, true, randomUUID()),
+      ).rejects.toBeInstanceOf(CommunityNotFoundError);
+      await discussion.deleteDiscussionBody(a, replyRoot.id, randomUUID());
+
+      // Operator body-only deletion and whole-thread removal stay orthogonal.
+      const moderatedRoot = await discussion.submitDiscussion(
+          target,
+          a,
+          "管理员仅删正文的原文",
+        ),
+        moderatedReply = await discussion.submitDiscussion(
+          target,
+          b,
+          "管理员删正文后保留的回复",
+          moderatedRoot.id,
+        ),
+        moderatedChildReply = await discussion.submitDiscussion(
+          target,
+          a,
+          "回复给管理员删正文回复的子回复",
+          moderatedRoot.id,
+          moderatedReply.id,
+        ),
+        authorDeletedSibling = await discussion.submitDiscussion(
+          target,
+          b,
+          "作者自删后不应被审核恢复复活的回复",
+          moderatedRoot.id,
+        );
+      await discussion.deleteDiscussionBody(
+        b,
+        authorDeletedSibling.id,
+        randomUUID(),
+      );
+      await discussion.operatorDeleteBody(
+        operator,
+        moderatedRoot.id,
+        randomUUID(),
+      );
+      await discussion.operatorDeleteBody(
+        operator,
+        moderatedReply.id,
+        randomUUID(),
+      );
+      // After operator body-only deletion, the author cannot retroactively
+      // cascade-delete surviving replies or erase the operator tombstones.
+      await discussion.deleteDiscussionBody(a, moderatedRoot.id, randomUUID());
+      await discussion.deleteDiscussionBody(b, moderatedReply.id, randomUUID());
+      const moderatedPage = await discussion.readDiscussion(target, b, query);
+      expect(moderatedPage.items[0]?.text).toBe(
+        "This comment has been deleted",
+      );
+      expect(moderatedPage.items[0]?.replies.map((item) => item.id)).toEqual([
+        moderatedReply.id,
+        moderatedChildReply.id,
+      ]);
+      expect(moderatedPage.items[0]?.replies[1]?.text).toBe(
+        "回复给管理员删正文回复的子回复",
+      );
+      await expect(
+        discussion.removeDiscussionThread(
+          operator,
+          moderatedRoot.id,
+          randomUUID(),
+          1,
+        ),
       ).rejects.toBeInstanceOf(CommunityConflictError);
       const request = randomUUID();
       expect(
-        await discussion.removeDiscussionThread(operator, root.id, request, 2),
-      ).toEqual({ removed: 2 });
+        await discussion.removeDiscussionThread(
+          operator,
+          moderatedRoot.id,
+          request,
+          4,
+        ),
+      ).toEqual({ removed: 4 });
       expect(
-        await discussion.removeDiscussionThread(operator, root.id, request, 2),
-      ).toEqual({ removed: 2 });
+        await discussion.removeDiscussionThread(
+          operator,
+          moderatedRoot.id,
+          request,
+          4,
+        ),
+      ).toEqual({ removed: 4 });
       expect(
         (await discussion.readDiscussion(target, a, query)).items,
       ).toHaveLength(0);
       expect((await discussion.ownComments(b, query)).items).toHaveLength(0);
       await expect(
-        discussion.readDiscussionReplies(target, root.id, a, query),
+        discussion.readDiscussionReplies(target, moderatedRoot.id, a, query),
       ).rejects.toBeInstanceOf(CommunityNotFoundError);
+      // Overturning staff thread removal restores surviving items but never
+      // resurrects previously author-deleted replies.
+      await pool.query(
+        "UPDATE community.catalog_comments SET thread_removed_at=NULL WHERE id=$1",
+        [moderatedRoot.id],
+      );
+      const restored = await discussion.readDiscussion(target, b, query);
+      expect(restored.items[0]?.replies.map((item) => item.id)).toEqual([
+        moderatedReply.id,
+        moderatedChildReply.id,
+      ]);
+      expect(
+        restored.items[0]?.replies.some(
+          (item) => item.id === authorDeletedSibling.id,
+        ),
+      ).toBe(false);
       expect(
         Number(
           (
@@ -1792,14 +1999,30 @@ export const registerPhase4AuthorTests = (
         await pool.query(
           "UPDATE community.publication_setting SET policy='DIRECT_PUBLICATION' WHERE id='publication'",
         );
-        // A deleted public body stays as a tombstone for everyone.
+        // An operator-deleted public body stays as a tombstone for everyone,
+        // while an author-deleted reply disappears completely.
         const deleted = await discussion.submitDiscussion(
           many,
           a,
-          "将被删除的回复",
+          "管理员删除正文的回复",
           roots[1]!.id,
         );
-        await discussion.deleteDiscussionBody(a, deleted.id, randomUUID());
+        await discussion.operatorDeleteBody(
+          "test-owner",
+          deleted.id,
+          randomUUID(),
+        );
+        const authorDeleted = await discussion.submitDiscussion(
+          many,
+          a,
+          "作者自行删除的回复",
+          roots[1]!.id,
+        );
+        await discussion.deleteDiscussionBody(
+          a,
+          authorDeleted.id,
+          randomUUID(),
+        );
         // A blocked author: 甲 and 乙 no longer see each other's items.
         await adapter.block(a, {
           targetId: b,
@@ -1854,6 +2077,9 @@ export const registerPhase4AuthorTests = (
           (r) => r.id === roots[1]!.id,
         );
         expect(second?.replies.map((r) => r.id)).not.toContain(pending.id);
+        expect(second?.replies.map((r) => r.id)).not.toContain(
+          authorDeleted.id,
+        );
         expect(second?.replies.find((r) => r.id === deleted.id)).toMatchObject({
           deleted: true,
           text: "This comment has been deleted",

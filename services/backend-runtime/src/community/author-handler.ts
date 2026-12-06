@@ -377,7 +377,7 @@ export const handleAuthorRequest = async (
         path[1] === "items" &&
         path[2] &&
         path.length === 4 &&
-        (path[3] === "like" || path[3] === "body")
+        (path[3] === "like" || path[3] === "body" || path[3] === "branch")
       ) {
         const actor = requireActor(),
           id = parsed(catalogCommentIdSchema, path[2]);
@@ -388,6 +388,16 @@ export const handleAuthorRequest = async (
           return;
         }
         if (method === "DELETE" && path[3] === "body") {
+          parsed(requestIdentitySchema, await body());
+          // Older clients explicitly tell the author that replies will be kept.
+          sendApiError(
+            response,
+            "CONFLICT",
+            "页面版本已更新，请刷新页面后重新确认删除。",
+          );
+          return;
+        }
+        if (method === "DELETE" && path[3] === "branch") {
           await discussion.deleteDiscussionBody(
             actor,
             id,

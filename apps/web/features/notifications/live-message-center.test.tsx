@@ -660,6 +660,20 @@ describe("Owner notification reading interactions", () => {
       expect(mounts).toBe(1);
     },
   );
+  it("shows only followers, reactions, and comments in the message categories bar without a reporting shortcut", async () => {
+    await click(button("打开消息"));
+    const nav = node.querySelector('nav[aria-label="消息分类"]');
+    expect(nav).not.toBeNull();
+    const kinds = [...nav!.querySelectorAll("[data-kind]")].map((element) =>
+      element.getAttribute("data-kind"),
+    );
+    expect(kinds).toEqual(["followers", "reactions", "comments"]);
+    const labels = [...nav!.querySelectorAll("button")].map((element) =>
+      element.getAttribute("aria-label"),
+    );
+    expect(labels).toEqual(["粉丝", "赞和收藏", "评论，1 条未读动态"]);
+    expect(button("举报与系统通知")).toBeUndefined();
+  });
   it("still shows the account states while no account is confirmed", async () => {
     const viewer = author.viewer;
     author.viewer = null as unknown as typeof viewer;

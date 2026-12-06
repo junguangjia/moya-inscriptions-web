@@ -105,6 +105,7 @@ it("upgrades the Development-only connection constraint without relabelling rows
     "20261107010000",
     "20261129010000",
     "20261201010000",
+    "20261205010000",
   ]);
   expect(await rows()).toEqual(original);
   expect((await ledger()).slice(0, originalLedger.length)).toEqual(

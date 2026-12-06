@@ -44337,8 +44337,111 @@
     },
     "/v1/community/discussion/items/{commentId}/body": {
       "delete": {
-        "description": "Direct native use is available in Development before S1. Deletes the signed-in account's comment body and attached images. Reuse requestId when retrying an unchanged command. Private, no-store.",
+        "deprecated": true,
+        "description": "Direct native use is available in Development before S1. Legacy body-only deletion route. It refuses authenticated, valid requests with 409 and makes no changes. Refresh the client before confirming deletion again. Private, no-store.",
         "operationId": "deleteOwnCommentBody",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "commentId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CatalogCommentId"
+            }
+          },
+          {
+            "description": "Optional assertion of the authenticated account; mismatch rejects. Does not authorize a request.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestIdentity"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unavailable or private subject"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Legacy deletion refused without mutation. ApiErrorCode CONFLICT; the message asks the user to refresh before confirming deletion again."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Strict input validation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service unavailable; no success is claimed"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/community/discussion/items/{commentId}/branch": {
+      "delete": {
+        "description": "Direct native use is available in Development before S1. Deletes the signed-in account's comment along with its descendant replies and attached images. Clients must obtain confirmation for deleting the branch. Reuse requestId when retrying an unchanged command. Private, no-store.",
+        "operationId": "deleteOwnCommentBranch",
         "parameters": [
           {
             "in": "path",

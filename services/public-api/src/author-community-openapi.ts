@@ -56,7 +56,9 @@ const discussionDescriptions: Readonly<Record<string, string>> = {
   setCommentLike:
     "Sets the signed-in account's like state for an eligible comment. Reuse requestId when retrying an unchanged command.",
   deleteOwnCommentBody:
-    "Deletes the signed-in account's comment body and attached images. Reuse requestId when retrying an unchanged command.",
+    "Legacy body-only deletion route. It refuses authenticated, valid requests with 409 and makes no changes. Refresh the client before confirming deletion again.",
+  deleteOwnCommentBranch:
+    "Deletes the signed-in account's comment along with its descendant replies and attached images. Clients must obtain confirmation for deleting the branch. Reuse requestId when retrying an unchanged command.",
 };
 const imageNegotiatedDiscussion = new Set([
   "readDiscussion",
@@ -239,6 +241,7 @@ const operation = (
   list: boolean | "collection" | "discussion" | "discovery" = false,
 ) => ({
   operationId: name,
+  ...(name === "deleteOwnCommentBody" ? { deprecated: true } : {}),
   description:
     (discussionDescriptions[name] === undefined
       ? routeDescriptions[path]
@@ -309,9 +312,13 @@ const operation = (
       }
     : {}),
   responses: {
-    [output === "DiscussionSubmitResult" ? "201" : "200"]: output
-      ? response(output)
-      : { description: "Mutation and audit committed." },
+    ...(name === "deleteOwnCommentBody"
+      ? {}
+      : {
+          [output === "DiscussionSubmitResult" ? "201" : "200"]: output
+            ? response(output)
+            : { description: "Mutation and audit committed." },
+        }),
     "401": Object.hasOwn(discussionDescriptions, name)
       ? privateOnly
         ? accountRequired
@@ -327,7 +334,11 @@ const operation = (
       ? { "403": closedBetaRestricted }
       : {}),
     "404": failure("Unavailable or private subject"),
-    "409": failure("Version or request identity conflict"),
+    "409": failure(
+      name === "deleteOwnCommentBody"
+        ? "Legacy deletion refused without mutation. ApiErrorCode CONFLICT; the message asks the user to refresh before confirming deletion again."
+        : "Version or request identity conflict",
+    ),
     "422": failure("Strict input validation failed"),
     "503": failure("Service unavailable; no success is claimed"),
   },
@@ -489,6 +500,14 @@ const routes: readonly [
     "/v1/community/discussion/items/{commentId}/body",
     "delete",
     "deleteOwnCommentBody",
+    null,
+    "RequestIdentity",
+    true,
+  ],
+  [
+    "/v1/community/discussion/items/{commentId}/branch",
+    "delete",
+    "deleteOwnCommentBranch",
     "DeletedResult",
     "RequestIdentity",
     true,
