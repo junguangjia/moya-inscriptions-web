@@ -2311,7 +2311,7 @@
     "summary": "Adapt to the token breakpoints while preserving the current Web information architecture and reading behavior.",
     "status": "pending",
     "increment": "A7",
-    "reason": "The live window selects the Web tablet dock at the tablet breakpoint. Automated tablet and landscape-phone layout checks pass; foldable device acceptance is pending."
+    "reason": "The live window selects the Web tablet dock at the tablet breakpoint. Compact fullscreen displays request portrait; tablets, unfolded large displays and multi-window follow system orientation. Physical tablet and foldable acceptance is pending."
   },
   {
     "id": "behavior-accessibility-pass",

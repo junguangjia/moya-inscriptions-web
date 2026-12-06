@@ -1,6 +1,7 @@
 package com.artvenn.app
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.StrictMode
@@ -81,10 +82,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var shell: ShellViewModel
     private val links = ShellLinks(BuildConfig.LINK_SCHEME)
     private var readingRefreshRate: ReadingRefreshRate? = null
+    private var orientationRequest: Int? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        applyOrientation(resources.configuration, isInMultiWindowMode)
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build())
             StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().detectAll().penaltyLog().build())
@@ -117,6 +120,34 @@ class MainActivity : ComponentActivity() {
             show(graph, first ?: store.latest ?: DevicePreferences())
             ready = true
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyOrientation(newConfig, isInMultiWindowMode)
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        applyOrientation(newConfig, isInMultiWindowMode)
+    }
+
+    private fun applyOrientation(configuration: Configuration, inMultiWindow: Boolean) {
+        val orientation = appScreenOrientation(smallestDisplayWidthDp(configuration), inMultiWindow)
+        if (orientation == orientationRequest) return
+        orientationRequest = orientation
+        requestedOrientation = orientation
+    }
+
+    private fun smallestDisplayWidthDp(configuration: Configuration): Float {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Max bounds follow the active display when a foldable moves to its inner screen.
+            // They also ignore sizing imposed by the current app window.
+            val bounds = windowManager.maximumWindowMetrics.bounds
+            val shortestSide = minOf(bounds.width(), bounds.height())
+            if (shortestSide > 0) return shortestSide / resources.displayMetrics.density
+        }
+        return configuration.smallestScreenWidthDp.toFloat()
     }
 
     // The product access question is asked only while the app is in the foreground (N16); a

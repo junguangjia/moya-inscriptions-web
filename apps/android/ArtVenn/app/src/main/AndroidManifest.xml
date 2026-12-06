@@ -14,8 +14,8 @@
 
     <!-- The starting theme shows the system splash (brand mark on the page token) and hands
          over to Theme.ArtVenn (opaque paper window background). Predictive back is on; the
-         activity handles uiMode changes itself so the theme follows the system live without
-         a recreation, and no orientation is locked. Nothing is backed up or transferred:
+         activity handles theme and size changes without recreating the reading surface.
+         It sets the orientation per active display at runtime. Nothing is backed up or transferred:
          preferences, interests, queue progress, caches and the encrypted credential store exist
          only on this device (M28, acceptance criterion 7; A2b ruling 1, criterion 4). -->
     <application
