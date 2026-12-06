@@ -174,7 +174,11 @@ class QuickActionsScreenTest {
         rule.waitForIdle()
     }
 
-    private fun stateRead() = waitFor { backend.calls(statePath(SOCIAL_CATALOG)).isNotEmpty() }
+    private fun stateRead() = waitFor {
+        val content = graph.socialStateHandle.value.contents.state(SOCIAL_CATALOG)
+        val preview = card?.active ?: return@waitFor false
+        content.known && preview.liked == content.liked && preview.favorite == content.favorite
+    }
 
     private val cardNode get() = rule.onNodeWithTag(CARD)
 
@@ -542,7 +546,7 @@ class QuickActionsScreenTest {
         signInAndConfirm(graph, backend)
         backend.answer(statePath(SOCIAL_CATALOG), 503)
         show()
-        stateRead()
+        waitFor { backend.calls(statePath(SOCIAL_CATALOG)).isNotEmpty() }
         press(400)
         frame()
         releaseOver(QuickAction.LIKE)
