@@ -222,10 +222,10 @@ public enum class PublicApiOperation(
         successStatus = 201,
         acceptsAuthorAssertion = true,
     ),
-    DELETE_OWN_COMMENT_BODY(
-        "deleteOwnCommentBody",
+    DELETE_OWN_COMMENT_BRANCH(
+        "deleteOwnCommentBranch",
         "DELETE",
-        "/v1/community/discussion/items/{commentId}/body",
+        "/v1/community/discussion/items/{commentId}/branch",
         SessionSecurity.REQUIRED,
         acceptsAuthorAssertion = true,
     ),

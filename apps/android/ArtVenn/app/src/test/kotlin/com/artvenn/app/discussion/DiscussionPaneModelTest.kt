@@ -14,6 +14,7 @@ import com.artvenn.model.DiscussionSubmitResult
 import com.artvenn.model.DiscussionTarget
 import com.artvenn.model.DiscussionTargetType
 import com.artvenn.model.NotificationObservation
+import com.artvenn.network.PublicApiFailure
 import com.artvenn.reading.account.IdentityChecks
 import com.artvenn.reading.account.IdentityState
 import com.artvenn.reading.account.IdentityStatus
@@ -148,7 +149,7 @@ class DiscussionPaneModelTest {
     }
 
     @Test
-    fun onlyTheOwnerCanDeleteAndTheReadbackKeepsTheReply() = runTest {
+    fun onlyTheOwnerCanDeleteAndTheReadbackRemovesTheRootBranch() = runTest {
         val sources = FakeDiscussionSources()
         val other = CommentAuthor("user-" + "b".repeat(32), "另一位读者")
         sources.identity.value = IdentityState(other.id, null, IdentityStatus.CONFIRMED, 1, 1)
@@ -162,15 +163,45 @@ class DiscussionPaneModelTest {
 
         sources.identity.value = IdentityState(author.id, null, IdentityStatus.CONFIRMED, 2, 2)
         runCurrent()
+        val row = checkNotNull(model.state.value.content).latest.single()
+        model.replyTo(model.state.value.reader, row)
+        model.state.value.let { model.edit(it.reader, it.composerRevision, "保留这段草稿") }
         model.changeComment(model.state.value.reader, "latest", "latest", delete = true)
         runCurrent()
 
         assertEquals(listOf("latest"), sources.deletedIds)
-        val root = checkNotNull(model.state.value.content).latest.single()
-        assertTrue(root.deleted)
-        assertFalse(root.text.contains("待删除"))
-        assertEquals("kept-reply", root.replies.single().id)
-        assertFalse(root.replies.single().deleted)
+        assertTrue(checkNotNull(model.state.value.content).latest.isEmpty())
+        assertNull(model.state.value.replyingTo)
+        assertEquals("保留这段草稿", model.state.value.draft)
+    }
+
+    @Test
+    fun deletingAReplyBranchInvalidatesLoadedDescendantsAndPreservesOtherReplies() = runTest {
+        val sources = FakeDiscussionSources().apply {
+            identity.value = IdentityState(author.id, null, IdentityStatus.CONFIRMED, 1, 1)
+            includeReply = true
+            includeReplyBranch = true
+        }
+        val model = DiscussionPaneModel(sources, catalogTarget, backgroundScope)
+        runCurrent()
+        val initial = model.state.value
+        model.loadReplies(initial.reader, "latest")
+        runCurrent()
+        val replies = checkNotNull(model.state.value.replies["latest"]).items
+        assertEquals(listOf("reply-branch", "descendant", "kept-reply"), replies.map { it.id })
+        model.replyTo(initial.reader, "latest", replies[1])
+        model.state.value.let { model.edit(it.reader, it.composerRevision, "引用下的草稿") }
+        model.changeComment(initial.reader, "latest", "reply-branch", delete = true)
+        runCurrent()
+
+        assertEquals(listOf("reply-branch"), sources.deletedIds)
+        assertNull(model.state.value.replies["latest"])
+        assertNull(model.state.value.replyingTo)
+        assertEquals("引用下的草稿", model.state.value.draft)
+        assertEquals(listOf("kept-reply"), model.state.value.content?.latest?.single()?.replies?.map { it.id })
+        model.loadReplies(initial.reader, "latest")
+        runCurrent()
+        assertEquals(listOf("kept-reply"), model.state.value.replies["latest"]?.items?.map { it.id })
     }
 
     @Test
@@ -341,6 +372,7 @@ internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = nu
     var failSend = false
     var failNextLocation = false
     var includeReply = false
+    var includeReplyBranch = false
     var publishImmediately = false
     private var publishedRoot: DiscussionComment? = null
     private var publishedReply: DiscussionReply? = null
@@ -357,8 +389,9 @@ internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = nu
         reads += page to pinnedRootIds
         if (page == 1L && firstPage != null) return firstPage
         if (failPage && page == 2L) error("Synthetic transport unavailable")
-        val rows = if (page == 1L) listOfNotNull(publishedRoot, comment("latest")) else listOf(comment("hot"), comment("older"))
-        val total = if (publishedRoot == null) 3L else 4L
+        val rows = if (page == 1L) listOfNotNull(publishedRoot, comment("latest").takeUnless { it.id in deletedIds })
+            else listOf(comment("hot"), comment("older"))
+        val total = (if (publishedRoot == null) 3L else 4L) - if ("latest" in deletedIds) 1L else 0L
         return DiscussionPage(total, listOf(comment("hot")), rows, total, page, 10, 2)
     }
 
@@ -383,8 +416,12 @@ internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = nu
             failNextLocation = false
             error("Synthetic readback unavailable")
         }
+        if (commentId in deletedIds || (commentId == "descendant" && "reply-branch" in deletedIds)) {
+            throw PublicApiFailure(404, null)
+        }
         return when (commentId) {
             "latest" -> DiscussionLocation("latest", 1, 1)
+            "reply-branch", "descendant", "kept-reply" -> DiscussionLocation("latest", 1, 1)
             publishedReply?.id -> DiscussionLocation("latest", 1, 3)
             else -> DiscussionLocation("older", 2, 3)
         }
@@ -395,7 +432,7 @@ internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = nu
         if (command.enabled) likedIds.add(commentId) else likedIds.remove(commentId)
     }
 
-    override suspend fun deleteBody(reader: DiscussionReader, commentId: String, key: String) {
+    override suspend fun deleteBranch(reader: DiscussionReader, commentId: String, key: String) {
         deletedIds.add(commentId)
     }
 
@@ -415,6 +452,10 @@ internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = nu
             val item = DiscussionReply("target-reply", author, "合成", "2026-12-04T00:00:00Z", 0, false, false)
             return DiscussionReplyPage(21, listOf(item), 21, page, 10, 3)
         }
+        if (rootId == "latest" && includeReply) {
+            val items = fixtureReplies()
+            return DiscussionReplyPage(items.size.toLong(), items, items.size.toLong(), page, 10, 1)
+        }
         return DiscussionReplyPage(0, emptyList(), 0, page, 10, 0)
     }
 
@@ -431,15 +472,19 @@ internal class FakeDiscussionSources(private val firstPage: DiscussionPage? = nu
     }
 
     private fun comment(id: String): DiscussionComment {
-        val deleted = id in deletedIds
         val liked = id in likedIds
-        val replies = if (includeReply && id == "latest") listOf(
-            DiscussionReply("kept-reply", CommentAuthor("user-" + "c".repeat(32), "回复作者"), "回复保留", "2026-12-04T00:00:00Z", 0, false, false),
-        ) else emptyList()
+        val replies = if (includeReply && id == "latest") fixtureReplies() else emptyList()
         return DiscussionComment(
-            id = id, target = catalogTarget, author = author, text = if (deleted) "正文已删除" else "待删除",
-            createdAt = "2026-12-04T00:00:00Z", likeCount = if (liked) 1 else 0, liked = liked, deleted = deleted,
+            id = id, target = catalogTarget, author = author, text = "合成评论",
+            createdAt = "2026-12-04T00:00:00Z", likeCount = if (liked) 1 else 0, liked = liked, deleted = false,
             replies = replies, replyTotal = replies.size.toLong(), replyPageTotal = replies.size.toLong(),
         )
+    }
+
+    private fun fixtureReplies(): List<DiscussionReply> {
+        val other = CommentAuthor("user-" + "c".repeat(32), "回复作者")
+        val kept = DiscussionReply("kept-reply", other, "单独回复", "2026-12-04T00:00:00Z", 0, false, false)
+        if (!includeReplyBranch || "reply-branch" in deletedIds) return listOf(kept)
+        return listOf(kept.copy(id = "reply-branch", author = author), kept.copy(id = "descendant"), kept)
     }
 }

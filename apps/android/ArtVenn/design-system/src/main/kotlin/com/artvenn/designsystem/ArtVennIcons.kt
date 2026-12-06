@@ -73,7 +73,7 @@ public object ArtVennIcons {
     public val PostLikeSelected: ImageVector by lazy { postActionVector("post-like-selected", LikeContour, fillOpacity = SelectedFillOpacity) }
     public val PostLikeFilled: ImageVector by lazy { postActionVector("post-like-filled", LikeContour, fillOpacity = 1f) }
 
-    /** The Web colophon’s 删除正文 glyph. */
+    /** The Web colophon’s 删除评论 glyph. */
     public val ColophonDelete: ImageVector by lazy {
         vector("colophon-delete", listOf(GeneratedIconPart(
             "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",

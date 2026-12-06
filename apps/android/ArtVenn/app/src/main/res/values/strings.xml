@@ -1008,8 +1008,8 @@
     <string name="discussion_done_images">返回评论</string>
     <string name="discussion_image_submit_unknown">暂时无法确认评论是否已发出。重试会继续同一次发送。</string>
     <string name="discussion_like_description">%1$s，%2$d 人喜欢</string>
-    <string name="discussion_delete_body">删除正文</string>
-    <string name="discussion_delete_confirmation">删除正文？其他人的回复将保留。</string>
+    <string name="discussion_delete_comment">删除评论</string>
+    <string name="discussion_delete_confirmation">删除这条评论？其下的所有回复也会一并删除，且无法恢复。</string>
     <string name="discussion_reply">回复</string>
     <string name="discussion_replying_to">回复 %1$s</string>
     <string name="discussion_reply_author_to_author">%1$s 回复 %2$s</string>

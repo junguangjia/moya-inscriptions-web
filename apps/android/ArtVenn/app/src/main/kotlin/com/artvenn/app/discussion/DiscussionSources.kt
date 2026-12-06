@@ -56,7 +56,7 @@ internal interface DiscussionSources {
 
     suspend fun setLike(reader: DiscussionReader, commentId: String, command: CommentLikeUpdate)
 
-    suspend fun deleteBody(reader: DiscussionReader, commentId: String, key: String)
+    suspend fun deleteBranch(reader: DiscussionReader, commentId: String, key: String)
 
     suspend fun readReplies(target: DiscussionTarget, rootId: String, reader: DiscussionReader, page: Long): DiscussionReplyPage
 
@@ -125,11 +125,11 @@ internal class PublicDiscussionSources(
             client.setCommentLike(commentId, command, credential, account)
         }
 
-    override suspend fun deleteBody(reader: DiscussionReader, commentId: String, key: String) =
+    override suspend fun deleteBranch(reader: DiscussionReader, commentId: String, key: String) =
         transport().write { client, credential, account ->
             checkReader(reader)
             check(account == reader.confirmedAccountId)
-            client.deleteOwnCommentBody(commentId, key, credential, account)
+            client.deleteOwnCommentBranch(commentId, key, credential, account)
         }
 
     override suspend fun readPhoto(reader: DiscussionReader, image: DiscussionImageIdentity): ByteArray =

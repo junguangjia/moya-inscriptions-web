@@ -15,6 +15,7 @@ import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.encodedPath
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,7 +55,7 @@ internal fun discussionOperationBody(operation: PublicApiOperation): String? = w
     PublicApiOperation.LOCATE_OWN_DISCUSSION -> """{"page":2,"replyPage":3,"rootId":"$rootComment"}"""
     PublicApiOperation.SUBMIT_DISCUSSION, PublicApiOperation.SUBMIT_DISCUSSION_REPLY ->
         """{"awaitingApproval":true,"id":"$replyComment","rootId":"$rootComment","item":$replyBody}"""
-    PublicApiOperation.DELETE_OWN_COMMENT_BODY -> """{"deleted":true}"""
+    PublicApiOperation.DELETE_OWN_COMMENT_BRANCH -> """{"deleted":true}"""
     PublicApiOperation.SET_COMMENT_LIKE -> """{"saved":true}"""
     PublicApiOperation.LOOKUP_MENTION_PEOPLE -> """{"items":[]}"""
     else -> null
@@ -66,7 +67,7 @@ internal suspend fun PublicApiClient.callEveryDiscussionOperation() {
     locateOwnDiscussion(discussionTarget, replyComment, credential, ACCOUNT_ID)
     submitDiscussion(discussionTarget, DiscussionCreateRequest("测试", REQUEST_ID), credential, ACCOUNT_ID)
     submitDiscussionReply(discussionTarget, rootComment, DiscussionReplyRequest("测试", REQUEST_ID), credential, ACCOUNT_ID)
-    deleteOwnCommentBody(replyComment, REQUEST_ID, credential, ACCOUNT_ID)
+    deleteOwnCommentBranch(replyComment, REQUEST_ID, credential, ACCOUNT_ID)
     setCommentLike(replyComment, CommentLikeUpdate(REQUEST_ID, true), credential, ACCOUNT_ID)
     lookupMentionPeople("墨者", credential, ACCOUNT_ID)
     listCatalogComments(LEGACY_CATALOG_ID, page = 1, pageSize = 20)
@@ -166,7 +167,7 @@ class DiscussionOperationsTest {
                 api.submitDiscussion(discussionTarget, DiscussionCreateRequest("测试", REQUEST_ID), credential, ACCOUNT_ID)
             }
             assertFailsWith<InvalidPublicApiPayload> {
-                api.deleteOwnCommentBody(replyComment, REQUEST_ID, credential, ACCOUNT_ID)
+                api.deleteOwnCommentBranch(replyComment, REQUEST_ID, credential, ACCOUNT_ID)
             }
         }
         val (reply, replyJson) = seen.first()
@@ -178,6 +179,7 @@ class DiscussionOperationsTest {
         assertFalse(""""images":""" in replyJson)
         val (deletion, deleteJson) = seen.last()
         assertEquals("DELETE", deletion.method.value)
+        assertEquals("/v1/community/discussion/items/$replyComment/branch", deletion.url.encodedPath)
         assertEquals(ACCOUNT_ID, deletion.headers["x-author-account"])
         assertEquals("""{"requestId":"$REQUEST_ID"}""", deleteJson)
     }

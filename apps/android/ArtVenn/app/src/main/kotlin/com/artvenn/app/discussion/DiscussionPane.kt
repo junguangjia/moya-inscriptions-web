@@ -432,7 +432,7 @@ private fun CommentActions(
         )
         if (onReply != null) SettingsAction(stringResource(R.string.discussion_reply), enabled, onReply)
         if (onReport != null) SettingsAction(stringResource(R.string.support_report), enabled, onReport)
-        if (onDelete != null) SettingsAction(stringResource(R.string.discussion_delete_body), enabled, onDelete)
+        if (onDelete != null) SettingsAction(stringResource(R.string.discussion_delete_comment), enabled, onDelete)
     }
 }
 

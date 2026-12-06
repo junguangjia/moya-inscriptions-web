@@ -594,18 +594,19 @@
     "kind": "api",
     "source": "DELETE /v1/community/discussion/items/{commentId}/body",
     "summary": "Legacy Comment Body Deletion",
-    "status": "pending",
+    "status": "not-applicable",
     "increment": "A3",
-    "reason": "The legacy route refuses deletion and directs the user to refresh."
+    "reason": "The retired route refuses mutation. Android uses the branch endpoint after explicit subtree confirmation.",
+    "decision": "D21"
   },
   {
     "id": "deleteOwnCommentBranch",
     "kind": "api",
     "source": "DELETE /v1/community/discussion/items/{commentId}/branch",
     "summary": "Delete Own Comment Branch",
-    "status": "pending",
-    "increment": "unassigned",
-    "reason": "Assign a delivery increment in a later Android task."
+    "status": "native",
+    "increment": "A3",
+    "evidence": "DiscussionOperationsTest, DiscussionPaneModelTest and PublicApiContractTest"
   },
   {
     "id": "setCommentLike",

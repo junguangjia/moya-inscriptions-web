@@ -737,7 +737,7 @@ public class PublicApiClient private constructor(
         ),
     )
 
-    public suspend fun deleteOwnCommentBody(
+    public suspend fun deleteOwnCommentBranch(
         commentId: String,
         requestId: String,
         credential: SessionCredential,
@@ -745,7 +745,7 @@ public class PublicApiClient private constructor(
     ) {
         PublicApiDtoCodec.decodeDiscussionDeleted(
             call(
-                PublicApiOperation.DELETE_OWN_COMMENT_BODY,
+                PublicApiOperation.DELETE_OWN_COMMENT_BRANCH,
                 path = mapOf("commentId" to checkedCommentId(commentId)),
                 body = PublicApiDtoCodec.encodeDiscussionDelete(requestId),
                 credential = credential,

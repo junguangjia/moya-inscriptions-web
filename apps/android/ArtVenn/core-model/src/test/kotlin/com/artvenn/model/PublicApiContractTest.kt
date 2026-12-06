@@ -559,7 +559,7 @@ private fun discussionChecks(check: PublicApiCompatibility) {
         request = RequestBody.Json(DiscussionReplyRequest.serializer().descriptor, replySamples),
     )
     check.json(
-        PublicApiOperation.DELETE_OWN_COMMENT_BODY, DiscussionDeleted.serializer().descriptor, errors,
+        PublicApiOperation.DELETE_OWN_COMMENT_BRANCH, DiscussionDeleted.serializer().descriptor, errors,
         path = mapOf("commentId" to commentId), headers = assertion,
         request = RequestBody.Json(DiscussionDeleteRequest.serializer().descriptor, listOf(codec.encodeDiscussionDelete(key))),
     )

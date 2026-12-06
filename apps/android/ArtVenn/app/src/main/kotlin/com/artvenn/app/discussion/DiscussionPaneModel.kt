@@ -243,7 +243,7 @@ internal class DiscussionPaneModel(
     fun changeComment(origin: DiscussionReader, rootId: String, id: String, delete: Boolean) {
         val state = mutable.value
         if (!owns(origin, generation) || origin.confirmedAccountId == null ||
-            state.changingComment || state.sending || pendingEdit != null
+            state.changingComment || state.sending || state.attachmentSendPending || pendingEdit != null
         ) return
         val root = state.content?.let { (it.hot + it.latest).firstOrNull { row -> row.id == rootId } } ?: return
         val reply = if (id == rootId) null else {
@@ -269,11 +269,13 @@ internal class DiscussionPaneModel(
         mutable.value = mutable.value.copy(changingComment = true, changeFailed = false)
         editJob = work.launch {
             try {
+                val like = action.like
+                val deletesBranch = like == null
                 if (!action.acknowledged) {
-                    if (action.like == null) {
-                        sources.deleteBody(reader = origin, commentId = action.commentId, key = action.key)
+                    if (like == null) {
+                        sources.deleteBranch(reader = origin, commentId = action.commentId, key = action.key)
                     } else {
-                        sources.setLike(origin, action.commentId, CommentLikeUpdate(action.key, action.like))
+                        sources.setLike(origin, action.commentId, CommentLikeUpdate(action.key, like))
                     }
                     if (!owns(origin, run)) return@launch
                     pendingEdit = action.copy(acknowledged = true)
@@ -283,12 +285,16 @@ internal class DiscussionPaneModel(
                 if (oldRoots != null) {
                     val pinned = oldRoots.hot.map(DiscussionComment::id)
                     val position = locateOrAbsent(origin, action.rootId, pinned)
-                    val root = position?.let {
-                        val page = sources.read(target, origin, it.page, if (it.page == 1L) null else pinned)
-                        (page.hot + page.items).firstOrNull { row -> row.id == action.rootId }
+                    val page = (position?.page ?: 1L.takeIf { deletesBranch })?.let {
+                        sources.read(target, origin, it, if (it == 1L) null else pinned)
                     }
+                    val root = page?.let { (it.hot + it.items).firstOrNull { row -> row.id == action.rootId } }
+                    val replyTarget = current.replyingTo?.takeIf { deletesBranch && it.rootId == action.rootId }
+                    val targetReplyId = replyTarget?.replyId
+                    val replyTargetRemoved = replyTarget != null && (root == null || targetReplyId == action.commentId ||
+                        (targetReplyId != null && locateOrAbsent(origin, targetReplyId, pinned) == null))
                     val existingReplies = current.replies[action.rootId]
-                    val refreshedReplies = if (root == null || existingReplies?.loaded != true || action.rootId == action.commentId) {
+                    val refreshedReplies = if (deletesBranch || root == null || existingReplies?.loaded != true || action.rootId == action.commentId) {
                         null
                     } else {
                         val replyLocation = locateOrAbsent(origin, action.commentId, pinned)
@@ -298,16 +304,23 @@ internal class DiscussionPaneModel(
                         existingReplies.copy(items = existingReplies.items.mapNotNull { if (it.id == action.commentId) reply else it })
                     }
                     if (!owns(origin, run)) return@launch
+                    // A cached page may contain descendants of the deleted reply.
+                    if (deletesBranch) replyJobs.remove(action.rootId)?.cancel()
                     val now = mutable.value
                     val available = now.content ?: oldRoots
                     val replies = if (refreshedReplies == null) now.replies - action.rootId
                         else now.replies + (action.rootId to refreshedReplies)
+                    val clearReplyTarget = replyTargetRemoved && now.replyingTo == replyTarget
+                    if (clearReplyTarget) requestId = null
                     mutable.value = now.copy(
                         content = available.copy(
                             hot = available.hot.mapNotNull { if (it.id == action.rootId) root else it },
                             latest = available.latest.mapNotNull { if (it.id == action.rootId) root else it },
+                            visibleTotal = page?.visibleTotal ?: available.visibleTotal,
                         ),
                         replies = replies,
+                        replyingTo = if (clearReplyTarget) null else now.replyingTo,
+                        composerRevision = if (clearReplyTarget) now.composerRevision + 1 else now.composerRevision,
                     )
                 }
                 pendingEdit = null
@@ -371,7 +384,9 @@ internal class DiscussionPaneModel(
 
     private fun setReplyTarget(origin: DiscussionReader, target: DiscussionReplyTarget) {
         val current = mutable.value
-        if (!owns(origin, generation) || current.sending || current.attachmentSendPending || origin.confirmedAccountId == null) return
+        if (!owns(origin, generation) || current.sending || current.changingComment ||
+            current.attachmentSendPending || origin.confirmedAccountId == null
+        ) return
         if (current.replyingTo == target) return
         requestId = null
         mutable.value = current.copy(
@@ -465,7 +480,7 @@ internal class DiscussionPaneModel(
         val current = mutable.value
         val run = generation
         if (!ownsComposer(origin, revision) || origin.confirmedAccountId == null ||
-            current.content == null || current.loadingPage != null || current.sending
+            current.content == null || current.loadingPage != null || current.sending || current.changingComment
         ) return
 
         val prepared = pendingImages

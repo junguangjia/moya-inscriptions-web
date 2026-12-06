@@ -12,7 +12,7 @@
     <string name="colophon_reply_to">回复 %1$s：</string>
     <string name="colophon_expand">全文</string>
     <string name="colophon_fold">收起</string>
-    <string name="colophon_delete">删除正文</string>
+    <string name="colophon_delete">删除评论</string>
     <string name="colophon_like">喜欢</string>
     <string name="colophon_unlike">取消喜欢</string>
     <string name="colophon_just_now">刚刚</string>
