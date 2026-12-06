@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -106,6 +107,11 @@ class SocialActionsScreenTest {
         rule.waitForIdle()
     }
 
+    private fun waitForActionCount(label: String, count: String) {
+        val action = hasContentDescription(label) and hasText(count)
+        waitFor { rule.onAllNodes(action).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     private fun labels(): List<String> = rule.onNodeWithTag(CONTENT_ACTIONS_TAG).actionLabels()
 
     private fun pressed(value: Boolean) = SemanticsMatcher.expectValue(
@@ -130,7 +136,7 @@ class SocialActionsScreenTest {
         rule.onAllNodesWithContentDescription("评论").assertCountEquals(0)
 
         rule.runOnIdle { graph.revisions.bump() }
-        waitFor { backend.calls(statePath(SOCIAL_WORK)).size == 2 }
+        waitForActionCount("喜欢", "9,410")
         rule.onNodeWithContentDescription("喜欢").assertIsEnabled().assert(pressed(true)).assert(hasText("9,410"))
         // A zero total shows no number.
         rule.onNodeWithContentDescription("收藏").assertIsEnabled().assert(pressed(false)).assert(noCount)
@@ -154,7 +160,7 @@ class SocialActionsScreenTest {
         signInAndConfirm(graph, backend)
         backend.answer(statePath(SOCIAL_WORK), 200, stateJson(likeCount = 9410, commentCount = 1, favoriteCount = 23))
         show { PostActionRow(SOCIAL_WORK, "合成作品一", trailing = null, onComment = {}) }
-        waitFor { backend.calls(statePath(SOCIAL_WORK)).isNotEmpty() }
+        waitForActionCount("喜欢", "9,410")
 
         val actions = listOf("喜欢", "评论", "分享", "收藏").map { rule.onNodeWithContentDescription(it) }
         actions[0].assert(hasText("9,410"))
@@ -178,7 +184,7 @@ class SocialActionsScreenTest {
         signInAndConfirm(graph, backend)
         backend.answer(statePath(SOCIAL_CATALOG), 200, stateJson(favorite = true, likeCount = 1234, favoriteCount = 56))
         show { DetailContentActions(SOCIAL_CATALOG, "完整详情", FeedLayout.DOUBLE) }
-        waitFor { backend.calls(statePath(SOCIAL_CATALOG)).isNotEmpty() }
+        waitForActionCount("收藏", "56")
         rule.onNodeWithContentDescription("收藏").assert(hasText("56"))
         assertEquals(listOf("收藏", "喜欢", "分享"), labels())
         rule.onNodeWithContentDescription("喜欢").assert(hasText("1234")).assert(pressed(false))
@@ -192,10 +198,10 @@ class SocialActionsScreenTest {
         backend.answer(statePath(SOCIAL_WORK), 200, stateJson(liked = true, likeCount = 2))
         backend.answer(LIKE, 200, SAVED)
         show { PostActionRow(SOCIAL_WORK, "合成作品一", trailing = null) }
-        waitFor { backend.calls(statePath(SOCIAL_WORK)).isNotEmpty() }
+        waitForActionCount("喜欢", "1")
         rule.onNodeWithContentDescription("喜欢").assert(pressed(false)).assert(hasText("1"))
         click(rule.onNodeWithContentDescription("喜欢"))
-        waitFor { backend.calls(statePath(SOCIAL_WORK)).size == 2 }
+        waitForActionCount("喜欢", "2")
         rule.onNodeWithContentDescription("喜欢").assert(pressed(true)).assert(hasText("2"))
         assertEquals(READER_ID, backend.calls(LIKE).single().assertion)
     }
@@ -208,7 +214,7 @@ class SocialActionsScreenTest {
         backend.answer(statePath(SOCIAL_WORK), 200, stateJson(favorite = true, favoriteCount = 3))
         backend.answer(FAVORITE, 200, SAVED)
         show { PostActionRow(SOCIAL_WORK, "合成作品一", trailing = null) }
-        waitFor { backend.calls(statePath(SOCIAL_WORK)).isNotEmpty() }
+        waitForActionCount("收藏", "3")
         click(rule.onNodeWithContentDescription("收藏"))
         waitFor { rule.onAllNodesWithText("撤销取消收藏").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("已取消收藏").assertExists()
@@ -236,7 +242,7 @@ class SocialActionsScreenTest {
     fun aGuestDetailReadsTheTotalsAndItsLikeOpensSignIn() {
         backend.answer(statePath(SOCIAL_CATALOG), 200, stateJson(likeCount = 3, favoriteCount = 0))
         show { DetailContentActions(SOCIAL_CATALOG, "完整详情", FeedLayout.SINGLE) }
-        waitFor { backend.calls(statePath(SOCIAL_CATALOG)).isNotEmpty() }
+        waitForActionCount("喜欢", "3")
         assertNull(backend.calls(statePath(SOCIAL_CATALOG)).single().authorization)
         rule.onNodeWithContentDescription("喜欢").assert(hasText("3")).assertIsEnabled()
         rule.onNodeWithContentDescription("收藏").assert(noCount)
