@@ -58,6 +58,8 @@ val validationClasspaths = Regex(
 val validationTools = setOf(
     "androidLintTool", "lintChecks", "robolectricRuntime", "composeMappingProducerClasspath",
     "kotlinCompilerClasspath", "kotlinBuildToolsApiClasspath",
+    "debugLintChecksClasspath", "debugUnitTestLintChecksClasspath", "debugAndroidTestLintChecksClasspath",
+    "releaseLintChecksClasspath",
 )
 gradle.projectsEvaluated {
     validationDependencies.configure {

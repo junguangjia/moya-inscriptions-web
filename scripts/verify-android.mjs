@@ -198,7 +198,18 @@ export function phaseCommands(mode, root, { project, wrapper, sdk }) {
   else
     checks.push([
       "gradle-validation",
-      [...gradle, assemble, ...unit, ...lint, ...guard, ...performanceTasks],
+      [
+        ...gradle,
+        // Kotlin compiles in-process, so bound simultaneous variant compiles
+        // and leave the hosted runner memory for the JVM test workers.
+        "--max-workers=2",
+        "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8",
+        assemble,
+        ...unit,
+        ...lint,
+        ...guard,
+        ...performanceTasks,
+      ],
     ]);
   return checks;
 }

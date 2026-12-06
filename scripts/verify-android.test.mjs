@@ -256,6 +256,7 @@ test("preparation acquires dependencies and full runs the unchanged checks in on
   assert.equal(gradle.length, 1);
   assert.ok(gradle[0][1].includes("--offline"));
   assert.ok(gradle[0][1].includes("--rerun-tasks"));
+  assert.ok(gradle[0][1].includes("--max-workers=2"));
   for (const task of [
     ":app:assembleDebug",
     ":app:assembleBenchmarkRelease",
