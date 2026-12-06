@@ -1,0 +1,333 @@
+package com.artvenn.app.publishing
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.artvenn.app.R
+import com.artvenn.app.catalog.FooterButton
+import com.artvenn.app.shell.ShellAction
+import com.artvenn.app.shell.ShellLayer
+import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.model.PublishingContent
+import com.artvenn.model.PublishingConflictChoice
+import com.artvenn.model.PublishingVisibility
+import com.artvenn.model.RequestIdentity
+
+@Composable
+internal fun PublishingLayer(
+    layer: ShellLayer.Publishing,
+    top: Boolean,
+    onAction: (ShellAction) -> Unit,
+    fromTimeline: Boolean = false,
+) {
+    val sources = LocalPublishingSources.current
+    val onClose = { onAction(ShellAction.CloseLayer(layer.identity)) }
+    if (sources == null) {
+        PublishingPhoneFrame(stringResource(R.string.publishing_title), stringResource(R.string.publishing_back), onClose) {}
+        return
+    }
+    val factory = remember(sources, layer.timelineEntryId, layer.editDraftId, layer.threadId) {
+        viewModelFactory {
+            initializer {
+                PublishingModel(
+                    sources.value, timelineEntryId = layer.timelineEntryId, editDraftId = layer.editDraftId, threadId = layer.threadId,
+                )
+            }
+        }
+    }
+    val model: PublishingModel = viewModel(factory = factory)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(model, top, lifecycle) {
+        if (top) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            model.observePhotoProgress()
+        }
+    }
+    val identity by model.identity.collectAsStateWithLifecycle()
+    val current by model.state.collectAsStateWithLifecycle()
+    val actor = identity.publishingActor()
+    val camera = rememberPublishingCamera(actor, model)
+    val pickerOwner = actor?.let { "${it.id}:${it.revision}" }
+    var pendingPickerOwner by rememberSaveable { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
+        val owner = pendingPickerOwner
+        pendingPickerOwner = null
+        if (actor != null && owner == pickerOwner && uris.isNotEmpty()) model.pickPhotos(actor, uris)
+    }
+    val onPick: () -> Unit = {
+        if (pickerOwner != null && pendingPickerOwner == null) {
+            pendingPickerOwner = pickerOwner
+            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+    }
+    val state = current.takeIf { actor != null && it.actor == actor }
+    var selected by rememberSaveable(actor?.id) { mutableStateOf<String?>(null) }
+    var backSheet by rememberSaveable(actor?.id) { mutableStateOf(false) }
+    var discardTemporary by remember(actor) { mutableStateOf(false) }
+    val onBack = {
+        when {
+            state == null -> onClose()
+            !state.busy && model.shouldConfirmTemporaryExit(state) -> discardTemporary = true
+            !state.busy && state.screen == PublishingScreen.MEDIA && state.journal?.origin?.baseRevisionId != null -> onClose()
+            !state.busy && state.screen == PublishingScreen.MEDIA -> backSheet = true
+            else -> model.back(onClose)
+        }
+    }
+    BackHandler(enabled = top, onBack = onBack)
+    Box(Modifier.fillMaxSize().imePadding().testTag("publishing-layer")) {
+        if (actor == null || state == null) {
+            PublishingPhoneFrame(stringResource(R.string.publishing_title), stringResource(R.string.publishing_back), onClose) {
+                val space = ArtVennDesign.spacing
+                Box(Modifier.fillMaxSize().padding(space.getValue(5)), contentAlignment = Alignment.Center) {
+                    if (identity.accountId == null) {
+                        PublishingPhoneAction(
+                            stringResource(R.string.publishing_sign_in), { onAction(ShellAction.OpenSignIn()) },
+                            style = PublishingActionStyle.OUTLINE,
+                        )
+                    } else PublishingCaption(stringResource(R.string.publishing_confirming_account))
+                }
+            }
+        } else key(actor, state.screen) {
+            when (state.screen) {
+                PublishingScreen.START -> PublishingStartScreen(
+                    state, model, camera, onBack, onPick,
+                    onWork = { onAction(ShellAction.OpenPublishedWork(it)) },
+                    fromTimeline = fromTimeline,
+                    requestedTimeline = layer.timelineEntryId,
+                    requestedThread = layer.threadId,
+                )
+                PublishingScreen.MEDIA -> PublishingMediaScreen(state, model, camera, onBack, onPick, { selected = it }, selected)
+                PublishingScreen.EDIT -> PublishingDescriptionScreen(state, model, onBack, { selected = it })
+                PublishingScreen.PREVIEW -> PublishingPreviewScreen(state, model, onBack)
+                PublishingScreen.DRAFTS -> {
+                    val space = ArtVennDesign.spacing
+                    val scroll = rememberScrollState()
+                    val draftsScroll = rememberLazyGridState()
+                    val listScrolled = draftsScroll.firstVisibleItemIndex > 0 ||
+                        draftsScroll.firstVisibleItemScrollOffset > 2
+                    PublishingPhoneFrame(
+                        stringResource(R.string.publishing_drafts), stringResource(R.string.publishing_back), onBack,
+                        modifier = Modifier.testTag("publishing-drafts"),
+                        line = if (state.selectedDraft == null) listScrolled else scroll.value > 2,
+                    ) {
+                        if (state.selectedDraft == null) {
+                            PublishingDraftGrid(state, model, draftsScroll)
+                        } else {
+                            Column(
+                                Modifier.fillMaxSize().verticalScroll(scroll).padding(space.getValue(5)),
+                                verticalArrangement = Arrangement.spacedBy(space.getValue(3)),
+                            ) {
+                                PublishingStatus(state)
+                                PublishingDrafts(state, model)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (backSheet && state?.screen == PublishingScreen.MEDIA) PublishingSheet(
+            stringResource(R.string.publishing_web_edit_exit), { backSheet = false },
+        ) {
+            PublishingPhoneAction(stringResource(R.string.publishing_web_reselect), {
+                backSheet = false
+                model.chooseNewPhotos()
+            }, Modifier.fillMaxWidth(), enabled = !state.busy)
+            if (!state.temporary) PublishingPhoneAction(
+                stringResource(R.string.publishing_web_save_exit), { model.saveDraft(onSaved = onClose) },
+                Modifier.fillMaxWidth(), enabled = !state.busy,
+            )
+            if (state.notice != null) PublishingStatus(state)
+            PublishingPhoneAction(stringResource(R.string.publishing_resume), { backSheet = false }, Modifier.fillMaxWidth())
+        }
+        if (discardTemporary) PublishingConfirmation(R.string.publishing_confirm_discard_temporary, { discardTemporary = false }) {
+            discardTemporary = false
+            model.clearEditor()
+        }
+    }
+}
+
+internal val PublishingPhotoPhase.message: Int
+    get() = when (this) {
+        PublishingPhotoPhase.PREPARED -> R.string.publishing_photo_prepared
+        PublishingPhotoPhase.UNCONFIRMED -> R.string.publishing_photo_unconfirmed
+        PublishingPhotoPhase.PROCESSING -> R.string.publishing_photo_processing
+        PublishingPhotoPhase.READY -> R.string.publishing_photo_ready
+        PublishingPhotoPhase.FAILED -> R.string.publishing_photo_failed
+    }
+
+@Composable
+internal fun PendingSubmission(state: PublishingViewState, model: PublishingModel) {
+    FooterButton(stringResource(R.string.publishing_check_receipt), enabled = !state.busy, onClick = {
+        model.checkSubmission(retry = false)
+    })
+    FooterButton(stringResource(R.string.publishing_retry_same_submission), enabled = !state.busy, onClick = {
+        model.checkSubmission(retry = true)
+    })
+}
+
+@Composable
+private fun PublishingDrafts(state: PublishingViewState, model: PublishingModel) {
+    val selected = state.selectedDraft
+    var confirmDelete by remember(selected?.id) { mutableStateOf(false) }
+    var snapshot by remember(selected?.id) { mutableStateOf<String?>(null) }
+    var conflictChoice by remember(selected?.id) { mutableStateOf<PublishingConflictChoice?>(null) }
+    if (selected != null) {
+        PublishingText(selected.content.title.ifBlank { stringResource(R.string.publishing_untitled_draft) })
+        if (selected.content.body.isNotBlank()) PublishingText(selected.content.body)
+        if (!selected.content.canEditText()) PublishingText(stringResource(R.string.publishing_existing_media))
+        val conflict = selected.conflict
+        if (conflict != null) {
+            PublishingText(stringResource(R.string.publishing_conflict))
+            conflict.device?.let {
+                PublishingText(stringResource(R.string.publishing_device_revision, it.baseRevision))
+                PublishingDraftComparison(it.content, it.savedAt)
+            }
+            FooterButton(stringResource(R.string.publishing_conflict_device), enabled = !state.busy, onClick = {
+                conflictChoice = PublishingConflictChoice.DEVICE
+            })
+            conflict.account?.let {
+                PublishingText(stringResource(R.string.publishing_account_revision, it.revision))
+                PublishingDraftComparison(it.content, it.updatedAt)
+            }
+            FooterButton(stringResource(R.string.publishing_conflict_account), enabled = !state.busy, onClick = {
+                conflictChoice = PublishingConflictChoice.ACCOUNT
+            })
+        }
+        if (selected.conflict == null && selected.content.canEditText()) {
+            FooterButton(
+                stringResource(R.string.publishing_open_draft),
+                enabled = !state.busy && state.journal?.dirty != true && state.journal?.commandPending != true,
+                onClick = { model.resumeDraft() },
+            )
+        }
+        FooterButton(
+            stringResource(R.string.publishing_delete_draft),
+            enabled = !state.busy && state.journal?.origin?.id != selected.id && state.journal?.commandPending != true,
+            onClick = { confirmDelete = true },
+        )
+        val history = state.history
+        if (history == null) {
+            FooterButton(stringResource(R.string.publishing_draft_history), enabled = !state.busy, onClick = { model.draftHistory() })
+        } else {
+            if (history.items.isEmpty()) PublishingText(stringResource(R.string.publishing_draft_history_empty))
+            for (item in history.items) {
+                PublishingText(item.createdAt)
+                if (item.content.title.isNotBlank()) PublishingText(item.content.title)
+                FooterButton(
+                    stringResource(R.string.publishing_restore_version),
+                    enabled = !state.busy && selected.conflict == null && state.journal?.let { it.commandPending || it.dirty } != true,
+                    onClick = { snapshot = item.id },
+                )
+            }
+            if (history.page > 1) FooterButton(stringResource(R.string.a5_previous_entry), !state.busy, onClick = {
+                model.draftHistory(history.page.toInt() - 1)
+            })
+            if (history.page < history.totalPages && history.page < 10_000) {
+                FooterButton(stringResource(R.string.publishing_more_drafts), !state.busy, onClick = {
+                    model.draftHistory(history.page.toInt() + 1)
+                })
+            }
+        }
+        snapshot?.let { id ->
+            val requestId = remember(selected.id, id) { RequestIdentity.next() }
+            PublishingConfirmation(R.string.publishing_confirm_restore_version, { snapshot = null }) {
+                snapshot = null
+                model.restoreSnapshot(selected.id, id, requestId)
+            }
+        }
+        conflictChoice?.let { choice ->
+            val requestId = remember(selected.id, selected.conflict?.id, choice) { RequestIdentity.next() }
+            PublishingConfirmation(R.string.publishing_confirm_conflict, { conflictChoice = null }) {
+                conflictChoice = null
+                model.resolveConflict(selected.id, choice, requestId)
+            }
+        }
+        if (confirmDelete) {
+            PublishingConfirmation(R.string.publishing_confirm_delete, { confirmDelete = false }) {
+                confirmDelete = false
+                model.deleteDraft()
+            }
+        }
+        return
+    }
+}
+
+@Composable
+private fun PublishingDraftComparison(content: PublishingContent, savedAt: String) {
+    PublishingText(savedAt)
+    if (content.title.isNotBlank()) PublishingText(content.title)
+    if (content.body.isNotBlank()) PublishingText(content.body.lineSequence().take(4).joinToString("\n").take(280))
+    if (content.items.isNotEmpty()) PublishingText(stringResource(R.string.publishing_draft_photo_count, content.items.size))
+}
+
+@Composable
+private fun PublishingText(value: String) {
+    Text(value, style = ArtVennDesign.type("body"), color = ArtVennDesign.colors.getValue("text-primary"))
+}
+
+@Composable
+internal fun PublishingConfirmation(message: Int, cancel: () -> Unit, confirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = cancel,
+        text = { PublishingText(stringResource(message)) },
+        dismissButton = { FooterButton(stringResource(R.string.dialog_cancel), enabled = true, onClick = cancel) },
+        confirmButton = { FooterButton(stringResource(R.string.dialog_confirm), enabled = true, onClick = confirm) },
+    )
+}
+
+internal val PublishingVisibility.title: Int
+    get() = when (this) {
+        PublishingVisibility.PUBLIC -> R.string.publishing_public
+        PublishingVisibility.SELF -> R.string.publishing_self
+        PublishingVisibility.UNKNOWN -> R.string.publishing_visibility
+    }
+
+internal val PublishingNotice.message: Int
+    get() = when (this) {
+        PublishingNotice.LOAD_FAILED -> R.string.publishing_load_failed
+        PublishingNotice.SAVE_FAILED -> R.string.publishing_save_failed
+        PublishingNotice.SAVED -> R.string.publishing_saved
+        PublishingNotice.CONFLICT -> R.string.publishing_conflict
+        PublishingNotice.INVALID -> R.string.publishing_invalid
+        PublishingNotice.UNSUPPORTED -> R.string.publishing_unsupported_draft
+        PublishingNotice.NOT_READY -> R.string.publishing_not_ready
+        PublishingNotice.UNKNOWN_RESULT -> R.string.publishing_unknown
+        PublishingNotice.FAILED -> R.string.publishing_failed
+        PublishingNotice.PHOTO_FAILED -> R.string.publishing_photos_failed
+    PublishingNotice.OTHER_CONTEXT -> R.string.publishing_other_context
+    PublishingNotice.IMAGE_REQUIRED -> R.string.publishing_requires_photo
+    PublishingNotice.TITLE_REQUIRED -> R.string.publishing_requires_title
+    }

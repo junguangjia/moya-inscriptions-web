@@ -1,5 +1,5 @@
--- Task-owned disposable Development database only. Existing roles must be
--- provisioned by the controlled runtime owner; no passwords or CREATE ROLE.
+-- Development only: local yoyi_dev or a task-owned disposable database.
+-- The caller provisions the runtime roles first; no passwords or CREATE ROLE.
 -- Article app role also needs the sibling's Article runtime grants. It can
 -- consume an approval but cannot create a human approval or provider artifact.
 DO $$

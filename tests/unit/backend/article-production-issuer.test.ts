@@ -220,6 +220,30 @@ describe("Production Article issuer configuration", () => {
       articleAuthorizationConfigFrom(env, { databaseRole: "resource" }),
     ).toThrow("ARTICLE_DATABASE_ROLE_REFUSED");
   });
+  it("keeps the Development issuer on its own connection URL when resource metadata is present", () => {
+    const env: NodeJS.ProcessEnv = {
+      ...environment(),
+      NODE_ENV: "development",
+      ARTICLE_AUTHORING_ISSUER: "http://article-issuer.localhost:44551",
+      ARTICLE_AUTHORING_RESOURCE:
+        "http://localhost:44552/mcp/article-authoring",
+      ARTICLE_AUTHORING_CONSENT_ORIGIN: "http://localhost:44550",
+      ARTICLE_AUTHORIZATION_PORT: "44551",
+      ARTICLE_AUTHORIZATION_DATABASE_URL:
+        "postgres://article_issuer:synthetic-placeholder@127.0.0.1:5432/fixture",
+      ARTICLE_AUTHORIZATION_DATABASE_TARGET:
+        "postgres://article_issuer@127.0.0.1:5432/fixture",
+    };
+    expect(configFrom(env).databaseUrl).toBe(
+      env.ARTICLE_AUTHORIZATION_DATABASE_URL,
+    );
+    expect(
+      articleAuthorizationConfigFrom(env, { databaseRole: "resource" })
+        ?.databaseUrl,
+    ).toBe(env.ARTICLE_AUTHORIZATION_DATABASE_TARGET);
+    delete env.ARTICLE_AUTHORIZATION_DATABASE_URL;
+    expect(() => configFrom(env)).toThrow("ARTICLE_AUTHORIZATION_DATABASE_URL");
+  });
   it("retains Development loopback and direct issuer-port rules", () => {
     const env: NodeJS.ProcessEnv = {
       ...environment(),

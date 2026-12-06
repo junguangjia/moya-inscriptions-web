@@ -1,0 +1,145 @@
+package com.artvenn.app.media
+
+import android.content.Context
+import coil3.ImageLoader
+import coil3.Uri
+import coil3.decode.Decoder
+import coil3.fetch.Fetcher
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
+import coil3.network.DeDupeConcurrentRequestStrategy
+import coil3.network.ktor3.KtorNetworkFetcherFactory
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.serviceLoaderEnabled
+import coil3.size.Dimension
+import coil3.size.Size
+import com.artvenn.app.graph.RenditionTag
+import com.artvenn.app.graph.RequestObservation
+import com.artvenn.reading.RenditionCandidate
+import io.ktor.client.HttpClient
+import com.artvenn.model.PublishedLivePhoto
+import java.io.FileDescriptor
+import java.io.File
+import okio.Path.Companion.toOkioPath
+
+/**
+ * The image pipeline of one reader identity (M27, M28, P4): one Coil [ImageLoader] on the shared
+ * image Ktor client, a bounded memory cache and a bounded disk cache under
+ * `cacheDir/images/<identity>/`. Memory and disk entries are keyed by the stable cache identity
+ * ([com.artvenn.reading.MediaCacheIdentity]), never by the volatile URL; every fetch uses the
+ * resolved URL exactly. Decoding runs on Coil's background dispatchers. [decoders] and [fetchers]
+ * are additions for tests and the debug build's QA harness, which serves its synthetic media from
+ * debug assets; the product graph passes none.
+ */
+class ImagePipeline(
+    context: Context,
+    val readerIdentity: String,
+    private val backendOrigin: String?,
+    private val allowCleartext: Boolean,
+    httpClient: () -> HttpClient,
+    private val observation: RequestObservation? = null,
+    decoders: List<Decoder.Factory> = emptyList(),
+    fetchers: List<Fetcher.Factory<Uri>> = emptyList(),
+    private val livePhotoRemote: LivePhotoRemote? = null,
+    ownerWorkImageFetcher: Fetcher.Factory<OwnerWorkImage>? = null,
+) {
+    private val appContext = context.applicationContext
+
+    /** `cacheDir/images/<identity>/`, resolved on Coil's disk thread at first use. */
+    val diskDirectory: File get() = imageCacheDirectory(appContext, readerIdentity)
+
+    val imageLoader: ImageLoader = ImageLoader.Builder(appContext)
+        // No other network stack: Coil's service loader would add a fetcher with its own client.
+        .serviceLoaderEnabled(false)
+        .components {
+            // Fetchers given here are asked before the network fetcher.
+            fetchers.forEach { add(it) }
+            ownerWorkImageFetcher?.let { add(it) }
+            add(KtorNetworkFetcherFactory(httpClient = httpClient, concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() }))
+            decoders.forEach { add(it) }
+        }
+        .memoryCache { MemoryCache.Builder().maxSizePercent(appContext, MEMORY_CACHE_PERCENT).build() }
+        .diskCache {
+            DiskCache.Builder()
+                .directory(diskDirectory.toOkioPath())
+                .maxSizeBytes(DISK_CACHE_BYTES)
+                .build()
+        }
+        .build()
+
+    /** The inline source of [media] for a slot of [demandPx] physical pixels, or null when unusable. */
+    fun inlineSource(media: ImageMedia, demandPx: Double): ImageSource? =
+        ImageSources.inline(media, demandPx, readerIdentity, backendOrigin, allowCleartext)
+
+    /** The request a slot issues for [source]; [sizePx] bounds the decode for prefetches. */
+    fun request(source: ImageSource, sizePx: Int? = null): ImageRequest {
+        val owner = source.ownerRequest
+        if (owner == null) {
+            observation?.registerImage(
+                source.url,
+                source.cacheIdentity,
+                RenditionTag(source.candidate.width, source.candidate.height, source.beyondAnchor),
+            )
+        }
+        return ImageRequest.Builder(appContext)
+            .data(owner ?: source.url)
+            .memoryCacheKey(source.cacheIdentity)
+            .diskCacheKey(source.cacheIdentity)
+            .apply {
+                if (owner != null) {
+                    memoryCachePolicy(CachePolicy.DISABLED)
+                    diskCachePolicy(CachePolicy.DISABLED)
+                }
+            }
+            .apply { if (sizePx != null) size(Size(Dimension(sizePx), Dimension.Undefined)) }
+            .build()
+    }
+
+    /**
+     * Prefetch the card renditions of a next page: each entry is a card's cover media and its
+     * slot demand in physical pixels. Only inline renditions are requested (never `full`), at
+     * most [MAX_PREFETCH] of them; the decoded images land in the same caches the slots read.
+     */
+    fun prefetchCards(cards: List<Pair<ImageMedia, Double>>) {
+        for ((media, demandPx) in cards.take(MAX_PREFETCH)) {
+            val source = inlineSource(media, demandPx) ?: continue
+            imageLoader.enqueue(request(source, sizePx = demandPx.toInt().coerceAtLeast(1)))
+        }
+    }
+
+    /**
+     * The Viewer's request for any listed candidate, zoom levels included. This is the only way
+     * to request a rendition wider than the anchor (`full`), and only the Viewer calls it.
+     */
+    fun viewerRequest(media: ImageMedia, candidate: RenditionCandidate): ImageRequest? =
+        viewerSource(media, candidate)?.let { request(it) }
+
+    /** The resolved Viewer source of [candidate] (its URL and cache identity), or null when unusable. */
+    fun viewerSource(media: ImageMedia, candidate: RenditionCandidate): ImageSource? =
+        ImageSources.resolve(media, candidate, readerIdentity, backendOrigin, allowCleartext)
+
+    internal suspend fun prepareLivePhoto(photo: PublishedLivePhoto, consume: suspend (FileDescriptor) -> Unit) {
+        checkNotNull(livePhotoRemote).prepare(appContext.cacheDir, photo, consume)
+    }
+
+    /** Remove every cached image of this identity (memory and disk). Call off the main thread. */
+    fun clear() {
+        imageLoader.memoryCache?.clear()
+        imageLoader.diskCache?.clear()
+    }
+
+    companion object {
+        /** The memory cache: 20 % of the app's memory class (Coil's own default is 20 to 25 %). */
+        const val MEMORY_CACHE_PERCENT: Double = 0.20
+
+        /** The disk cache of one identity: 128 MiB. */
+        const val DISK_CACHE_BYTES: Long = 128L * 1024 * 1024
+
+        /** Prefetch covers at most one next page of cards (the Catalog list's 24). */
+        const val MAX_PREFETCH: Int = 24
+
+        fun imageCacheDirectory(context: Context, readerIdentity: String): File =
+            File(context.cacheDir, "images/$readerIdentity")
+    }
+}

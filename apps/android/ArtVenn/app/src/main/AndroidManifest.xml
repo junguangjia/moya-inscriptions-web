@@ -1,17 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- A2b ruling 23: the avatar save resumes when connectivity returns while in the foreground
+         (a normal permission: no prompt). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
+    <!-- The starting theme shows the system splash (brand mark on the page token) and hands
+         over to Theme.ArtVenn (opaque paper window background). Predictive back is on; the
+         activity handles theme and size changes without recreating the reading surface.
+         It sets the orientation per active display at runtime. Nothing is backed up or transferred:
+         preferences, interests, queue progress, caches and the encrypted credential store exist
+         only on this device (M28, acceptance criterion 7; A2b ruling 1, criterion 4). -->
     <application
+        android:name=".ArtVennApplication"
         android:allowBackup="false"
-        android:label="ArtVenn"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:usesCleartextTraffic="false">
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@style/Theme.ArtVenn.Starting"
+        android:usesCleartextTraffic="false"
+        tools:targetApi="33">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <provider
+            android:name=".publishing.PublishingCameraProvider"
+            android:authorities="${applicationId}.publishing-camera"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/publishing_camera_paths" />
+        </provider>
+
+        <!-- OkHttp's platform initializer would run at process start; the network stack gives
+             OkHttp the application context on first use instead (P5). -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="okhttp3.internal.platform.PlatformInitializer"
+                tools:node="remove" />
+        </provider>
     </application>
 </manifest>

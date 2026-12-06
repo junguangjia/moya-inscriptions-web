@@ -1,0 +1,600 @@
+package com.artvenn.app.messages
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.artvenn.model.AuthorPeoplePage
+import com.artvenn.model.DirectConversation
+import com.artvenn.model.DirectMessage
+import com.artvenn.model.DirectMessagePage
+import com.artvenn.model.DirectMessageReadCommand
+import com.artvenn.model.NotificationCursor
+import com.artvenn.model.NotificationFilter
+import com.artvenn.model.NotificationItem
+import com.artvenn.model.NotificationObservation
+import com.artvenn.model.NotificationUnread
+import com.artvenn.model.RequestIdentity
+import com.artvenn.model.SendDirectMessageCommand
+import com.artvenn.network.PublicApiFailure
+import com.artvenn.reading.account.IdentityState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+internal const val MESSAGE_TEXT_LIMIT = 2_000
+
+internal enum class MessageSection { DIRECT, FOLLOWERS, REACTIONS, COMMENTS }
+internal enum class MessageCommentTab { RECEIVED, SENT, MENTIONS }
+internal enum class MessageIssue { LOAD, SEND, UNKNOWN_SEND, UPDATE, ACCESS }
+
+internal data class ConversationTarget(
+    val name: String,
+    val conversationId: String? = null,
+    val recipientId: String? = null,
+) {
+    override fun toString(): String = "ConversationTarget"
+}
+
+/** One visible account at a time; private rows, observations and drafts are never saved to a Bundle. */
+internal data class MessageCenterState(
+    val identity: IdentityState,
+    val section: MessageSection = MessageSection.DIRECT,
+    val commentTab: MessageCommentTab = MessageCommentTab.RECEIVED,
+    val unread: NotificationUnread? = null,
+    val followers: AuthorPeoplePage? = null,
+    val notifications: List<NotificationItem>? = null,
+    val notificationCursor: NotificationCursor? = null,
+    val observation: NotificationObservation? = null,
+    val categoryReadFailed: Boolean = false,
+    val conversations: List<DirectConversation>? = null,
+    val conversationCursor: String? = null,
+    val target: ConversationTarget? = null,
+    val conversation: DirectConversation? = null,
+    val history: List<DirectMessage>? = null,
+    val nextBefore: Long? = null,
+    val loading: Boolean = false,
+    val changing: Boolean = false,
+    val issue: MessageIssue? = null,
+    val draft: String = "",
+    val pendingSend: Boolean = false,
+    val draftRevision: Long = 0,
+    val hiddenUndo: String? = null,
+) {
+    val actor: MessageActor? get() = identity.messageActor()
+    val filter: NotificationFilter? get() = when (section) {
+        MessageSection.REACTIONS -> NotificationFilter.LIKES
+        MessageSection.COMMENTS -> when (commentTab) {
+            MessageCommentTab.RECEIVED -> NotificationFilter.COMMENTS
+            MessageCommentTab.MENTIONS -> NotificationFilter.MENTIONS
+            MessageCommentTab.SENT -> null
+        }
+        else -> null
+    }
+    override fun toString(): String = "MessageCenterState"
+}
+
+private const val INBOX_LIMIT = 200
+private const val REFRESH_MS = 10_000L
+private const val REFRESH_MAX_MS = 60_000L
+private const val UNDO_MS = 4_000L
+
+internal class MessageCenterModel(
+    private val source: MessageSources,
+    scope: CoroutineScope? = null,
+    private val requestId: () -> String = RequestIdentity::next,
+) : ViewModel() {
+    private val work = scope ?: viewModelScope
+    private val mutable = MutableStateFlow(MessageCenterState(source.identity.value))
+    val state = mutable.asStateFlow()
+    val identity: StateFlow<IdentityState> get() = source.identity
+
+    private var active = false
+    private var readJob: Job? = null
+    private var updates: Job? = null
+    private var mutation: Job? = null
+    private var seenJob: Job? = null
+    private var undoJob: Job? = null
+    private var pending: SendDirectMessageCommand? = null
+    private var refreshRequested = false
+    private var failedMore = false
+    private var epoch = 0L
+    private var initialEntryHandled = false
+    private var badges: Job? = null
+    private var notificationVisit: Job? = null
+    private var visitObservation: NotificationObservation? = null
+
+    init {
+        work.launch {
+            source.identity.collect { next ->
+                val old = mutable.value.identity
+                if (next.accountId != old.accountId || next.revision != old.revision) {
+                    cancelViewReads()
+                    mutation?.cancel()
+                    undoJob?.cancel()
+                    pending = null
+                    visitObservation = null
+                    mutable.value = MessageCenterState(next)
+                    resume()
+                } else {
+                    mutable.value = mutable.value.copy(identity = next)
+                    if (old.messageActor() != next.messageActor()) {
+                        if (next.messageActor() == null) cancelViewReads()
+                        else resume()
+                    }
+                }
+            }
+        }
+    }
+
+    fun setActive(value: Boolean) {
+        if (active == value) return
+        active = value
+        if (value) resume()
+        else cancelViewReads()
+    }
+
+    fun changeSection(actor: MessageActor, section: MessageSection) {
+        val current = mutable.value
+        if (!owns(actor) || current.section == section || current.changing || current.pendingSend) return
+        cancelViewReads()
+        visitObservation = null
+        mutable.value = current.copy(section = section, issue = null, loading = false, hiddenUndo = null,
+            notifications = null, notificationCursor = null, observation = null, categoryReadFailed = false,
+            followers = current.followers.takeUnless { section == MessageSection.FOLLOWERS })
+        resume()
+    }
+
+    fun selectCommentTab(actor: MessageActor, tab: MessageCommentTab) {
+        val current = mutable.value
+        if (!owns(actor) || current.section != MessageSection.COMMENTS || current.commentTab == tab || current.changing) return
+        cancelViewReads()
+        visitObservation = null
+        mutable.value = current.copy(commentTab = tab, notifications = null, notificationCursor = null,
+            observation = null, issue = null, loading = false, categoryReadFailed = false)
+        resume()
+    }
+
+    fun loadFollowerPage(actor: MessageActor, page: Long) {
+        if (!owns(actor) || mutable.value.section != MessageSection.FOLLOWERS || page < 1) return
+        load(actor, more = false, followerPage = page)
+    }
+
+    fun openConversation(actor: MessageActor, entry: DirectConversation) =
+        openTarget(actor, ConversationTarget(entry.participant.displayName, conversationId = entry.id))
+
+    fun enterRecipient(actor: MessageActor, recipient: String, name: String) {
+        if (!owns(actor) || initialEntryHandled) return
+        initialEntryHandled = true
+        openTarget(actor, ConversationTarget(name, recipientId = recipient))
+    }
+
+    private fun openTarget(actor: MessageActor, target: ConversationTarget) {
+        val current = mutable.value
+        if (!owns(actor) || current.target != null || current.changing) return
+        cancelViewReads()
+        mutable.value = current.copy(
+            section = MessageSection.DIRECT,
+            target = target,
+            conversation = null,
+            history = null,
+            nextBefore = null,
+            draft = "",
+            issue = null,
+            loading = false,
+            hiddenUndo = null,
+        )
+        resume()
+    }
+
+    fun closeConversation(actor: MessageActor, target: ConversationTarget) {
+        val current = mutable.value
+        if (!owns(actor) || current.target != target || current.changing || current.pendingSend) return
+        leaveConversation()
+    }
+
+    private fun leaveConversation(undo: String? = null) {
+        cancelViewReads()
+        mutable.value = mutable.value.copy(
+            target = null,
+            conversation = null,
+            history = null,
+            nextBefore = null,
+            draft = "",
+            issue = null,
+            loading = false,
+            hiddenUndo = undo,
+        )
+        resume()
+    }
+
+    fun edit(actor: MessageActor, target: ConversationTarget, revision: Long, value: String) {
+        val current = mutable.value
+        if (!owns(actor) || current.target != target || current.draftRevision != revision || current.changing || current.pendingSend) return
+        if (value.length > MESSAGE_TEXT_LIMIT * 4 || value.codePointCount(0, value.length) > MESSAGE_TEXT_LIMIT) return
+        mutable.value = current.copy(draft = value, issue = null)
+    }
+
+    fun send(actor: MessageActor, target: ConversationTarget, revision: Long) {
+        val current = mutable.value
+        if (!owns(actor) || current.target != target || current.draftRevision != revision || current.history == null || current.changing) return
+        if (!current.canCompose()) return
+        val command = pending ?: runCatching {
+            val conversation = current.conversation?.id ?: target.conversationId
+            SendDirectMessageCommand(
+                requestId = requestId(),
+                text = current.draft,
+                recipientId = target.recipientId.takeIf { conversation == null },
+                conversationId = conversation,
+            )
+        }.getOrNull() ?: return
+        pending = command
+        mutable.value = current.copy(pendingSend = true)
+        mutate(actor, failed = { error ->
+            val status = (error as? PublicApiFailure)?.status
+            // Definitive business refusals can be corrected with a new intent. For an unknown
+            // result keep exactly the original destination, body and request identity.
+            val definite = status in setOf(400, 401, 403, 404, 409, 422, 429)
+            if (definite) pending = null
+            mutable.value = mutable.value.copy(
+                pendingSend = !definite,
+                issue = if (definite) MessageIssue.SEND else MessageIssue.UNKNOWN_SEND,
+            )
+        }) {
+            val sent = source.send(actor, command)
+            if (!sameOwner(actor) || mutable.value.target != target) return@mutate
+            pending = null
+            val next = if (target.conversationId == sent.conversationId) target else {
+                ConversationTarget(target.name, conversationId = sent.conversationId)
+            }
+            mutable.value = mutable.value.copy(
+                target = next,
+                conversation = null,
+                history = mergeMessages(mutable.value.history.orEmpty(), listOf(sent)),
+                draft = "",
+                draftRevision = revision + 1,
+                pendingSend = false,
+            )
+        }
+    }
+
+    fun markNotifications(actor: MessageActor, observation: NotificationObservation) {
+        val current = mutable.value
+        if (!owns(actor) || current.observation != observation) return
+        mutate(actor) {
+            source.markNotifications(actor, observation)
+        }
+    }
+
+    fun markConversation(actor: MessageActor, target: ConversationTarget, observed: Long) {
+        val current = mutable.value
+        val conversation = current.conversation ?: return
+        if (!owns(actor) || current.target != target || seenJob?.isActive == true) return
+        if (observed <= conversation.readSequence || current.history.orEmpty().none { it.sequence == observed }) return
+        val ticket = epoch
+        seenJob = work.launch {
+            try {
+                val updated = source.markConversation(actor, conversation.id, DirectMessageReadCommand(requestId(), observed))
+                if (valid(actor, ticket) && mutable.value.target == target) {
+                    val latest = mutable.value
+                    if ((latest.conversation?.readSequence ?: 0) < updated.readSequence) {
+                        mutable.value = latest.copy(
+                            conversation = updated,
+                            conversations = latest.conversations?.map { if (it.id == updated.id) updated else it },
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The next foreground read can reacquire the actual observation. No local ack.
+            }
+        }
+    }
+
+    fun updateConversation(actor: MessageActor, id: String, action: ConversationAction) {
+        if (!owns(actor)) return
+        val current = mutable.value
+        val fromDetail = current.conversation?.id == id
+        val fromList = current.target == null && current.conversations.orEmpty().any { it.id == id }
+        val isUndo = current.target == null && current.hiddenUndo == id && action == ConversationAction.RESTORE
+        if (!fromDetail && !fromList && !isUndo) return
+        mutate(actor) {
+            val value = source.conversationAction(actor, id, requestId(), action)
+            if (!sameOwner(actor)) return@mutate
+            val latest = mutable.value
+            if (action == ConversationAction.HIDE) {
+                mutable.value = latest.copy(conversations = latest.conversations?.filterNot { it.id == id })
+                leaveConversation(id)
+                undoJob?.cancel()
+                undoJob = work.launch {
+                    delay(UNDO_MS)
+                    val shown = mutable.value
+                    if (shown.actor == actor && shown.hiddenUndo == id) mutable.value = shown.copy(hiddenUndo = null)
+                }
+            } else {
+                mutable.value = latest.copy(
+                    conversation = if (fromDetail) value else latest.conversation,
+                    conversations = latest.conversations?.map { if (it.id == id) value else it },
+                    hiddenUndo = null,
+                )
+            }
+        }
+    }
+
+    fun refresh(actor: MessageActor) {
+        if (owns(actor)) load(actor, more = false)
+    }
+
+    fun retry(actor: MessageActor) {
+        if (owns(actor)) load(actor, more = failedMore)
+    }
+
+    fun loadMore(actor: MessageActor) {
+        if (owns(actor)) load(actor, more = true)
+    }
+
+    fun retryVisit(actor: MessageActor) {
+        val observation = visitObservation ?: return
+        if (owns(actor) && mutable.value.categoryReadFailed && notificationVisit?.isActive != true) {
+            mutable.value = mutable.value.copy(categoryReadFailed = false)
+            markVisit(actor, observation, epoch)
+        }
+    }
+
+    private fun resume(passive: Boolean = false) {
+        val actor = mutable.value.actor ?: return
+        if (!active) return
+        val current = mutable.value
+        if (current.section == MessageSection.COMMENTS && current.commentTab == MessageCommentTab.SENT) return
+        load(actor, more = false, passive = passive)
+        if (current.section == MessageSection.FOLLOWERS) return
+        if (current.section == MessageSection.DIRECT && current.target == null) refreshUnread(actor)
+        updates?.cancel()
+        updates = work.launch {
+            if (current.filter != null) {
+                var interval = REFRESH_MS
+                while (isActive && owns(actor)) {
+                    try {
+                        source.notificationSignals(actor).collect {
+                            if (owns(actor)) {
+                                interval = REFRESH_MS
+                                refresh(actor)
+                            }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // The already observed page stays visible; use foreground backoff.
+                    }
+                    delay(interval)
+                    interval = (interval * 2).coerceAtMost(REFRESH_MAX_MS)
+                    refresh(actor)
+                }
+            } else {
+                var interval = REFRESH_MS
+                while (isActive && owns(actor)) {
+                    delay(interval)
+                    if (readJob?.isActive != true) {
+                        load(actor, more = false, passive = true)?.join()
+                        if (current.target == null) refreshUnread(actor)
+                        interval = if (passiveFailure) (interval * 2).coerceAtMost(REFRESH_MAX_MS) else REFRESH_MS
+                    }
+                }
+            }
+        }
+    }
+
+    private var passiveFailure = false
+
+    private fun refreshUnread(actor: MessageActor) {
+        if (badges?.isActive == true) return
+        val ticket = epoch
+        badges = work.launch {
+            try {
+                val count = source.notificationUnread(actor)
+                if (valid(actor, ticket)) mutable.value = mutable.value.copy(unread = count)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The inbox remains available while its independent count is rechecked.
+            }
+        }
+    }
+
+    private fun load(actor: MessageActor, more: Boolean, passive: Boolean = false, followerPage: Long? = null): Job? {
+        val current = mutable.value
+        val ticket = epoch
+        if (!valid(actor, ticket) || current.changing) return null
+        if (readJob?.isActive == true) {
+            if (!more && !passive) refreshRequested = true
+            return null
+        }
+        if (more && !hasMore(current)) return null
+        if (!passive) mutable.value = current.copy(loading = true, issue = null)
+        val job = work.launch {
+            try {
+                val filter = current.filter
+                val changed = when {
+                    filter != null -> {
+                        val next = source.notifications(actor, filter, current.notificationCursor.takeIf { more })
+                        if (!valid(actor, ticket)) return@launch
+                        val preceding = current.notifications.orEmpty().takeIf { more }.orEmpty()
+                        val combined = (preceding + next.items).distinctBy(NotificationItem::id)
+                        mutable.value.copy(
+                            notifications = combined.take(INBOX_LIMIT),
+                            notificationCursor = next.nextCursor.takeIf { combined.size < INBOX_LIMIT },
+                            observation = next.observation,
+                            unread = next.unread,
+                        )
+                    }
+                    current.section == MessageSection.FOLLOWERS -> {
+                        val next = source.followers(actor, followerPage ?: current.followers?.page ?: 1L)
+                        if (!valid(actor, ticket)) return@launch
+                        mutable.value.copy(followers = next)
+                    }
+                    current.target == null -> {
+                        val next = source.conversations(actor, current.conversationCursor.takeIf { more })
+                        if (!valid(actor, ticket)) return@launch
+                        val preceding = current.conversations.orEmpty().takeIf { more }.orEmpty()
+                        mutable.value.copy(
+                            conversations = (preceding + next.items).distinctBy(DirectConversation::id),
+                            conversationCursor = next.nextCursor,
+                        )
+                    }
+                    else -> loadHistory(actor, ticket, current, more) ?: return@launch
+                }
+                passiveFailure = false
+                failedMore = false
+                if (valid(actor, ticket)) {
+                    // A passive refresh never discards a pending send/command error.
+                    mutable.value = changed.copy(loading = false, issue = if (passive) changed.issue else null)
+                    if (filter != null && !more && !passive && visitObservation == null) {
+                        val observation = changed.observation
+                        visitObservation = observation
+                        if (observation != null && changed.notifications.orEmpty().any(NotificationItem::unread)) {
+                            markVisit(actor, observation, ticket)
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (valid(actor, ticket)) {
+                    if (passive) {
+                        passiveFailure = true
+                    } else {
+                        failedMore = more && (error as? PublicApiFailure)?.status != 422
+                        val issue = if ((error as? PublicApiFailure)?.status in setOf(401, 403, 404)) {
+                            MessageIssue.ACCESS
+                        } else {
+                            MessageIssue.LOAD
+                        }
+                        mutable.value = mutable.value.copy(loading = false, issue = issue)
+                    }
+                }
+            }
+        }
+        readJob = job
+        // A refresh received during pagination is not lost.
+        work.launch {
+            job.join()
+            if (readJob == job && refreshRequested && valid(actor, ticket)) {
+                refreshRequested = false
+                load(actor, more = false)
+            }
+        }
+        return job
+    }
+
+    private suspend fun loadHistory(
+        actor: MessageActor,
+        ticket: Long,
+        current: MessageCenterState,
+        more: Boolean,
+    ): MessageCenterState? {
+        val target = current.target ?: return null
+        val found = current.conversation ?: target.recipientId?.let { source.lookup(actor, it) }
+        val id = target.conversationId ?: found?.id
+        if (!valid(actor, ticket) || mutable.value.target != target) return null
+        if (id == null) return mutable.value.copy(history = emptyList())
+        val next = source.history(actor, id, current.nextBefore.takeIf { more })
+        if (!valid(actor, ticket) || mutable.value.target != target) return null
+        return mergeHistory(current, next, more)
+    }
+
+    private fun mergeHistory(current: MessageCenterState, page: DirectMessagePage, more: Boolean): MessageCenterState {
+        val latest = mutable.value
+        val cutoff = page.items.minOfOrNull(DirectMessage::sequence)
+        val old = if (more) latest.history.orEmpty() else latest.history.orEmpty().filter { cutoff != null && it.sequence < cutoff }
+        return latest.copy(
+            conversation = page.conversation,
+            history = mergeMessages(old, page.items),
+            nextBefore = if (more || current.history == null || old.isEmpty()) page.nextBefore else current.nextBefore,
+        )
+    }
+
+    private fun mutate(actor: MessageActor, failed: ((Exception) -> Unit)? = null, block: suspend () -> Unit) {
+        val current = mutable.value
+        if (!owns(actor) || mutation?.isActive == true || current.changing) return
+        cancelViewReads()
+        mutable.value = mutable.value.copy(changing = true, issue = null)
+        mutation = work.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                if (sameOwner(actor) && pending != null) {
+                    mutable.value = mutable.value.copy(pendingSend = true, issue = MessageIssue.UNKNOWN_SEND)
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                if (sameOwner(actor)) {
+                    if (failed != null) failed(error) else mutable.value = mutable.value.copy(issue = MessageIssue.UPDATE)
+                }
+            } finally {
+                if (sameOwner(actor)) {
+                    mutable.value = mutable.value.copy(changing = false)
+                    resume(passive = true)
+                }
+            }
+        }
+    }
+
+    private fun cancelViewReads() {
+        epoch += 1
+        readJob?.cancel()
+        readJob = null
+        updates?.cancel()
+        updates = null
+        seenJob?.cancel()
+        seenJob = null
+        badges?.cancel()
+        badges = null
+        notificationVisit?.cancel()
+        notificationVisit = null
+        refreshRequested = false
+        failedMore = false
+        mutable.value = mutable.value.copy(loading = false)
+    }
+
+    private fun sameOwner(actor: MessageActor): Boolean =
+        source.identity.value.let { it.accountId == actor.accountId && it.revision == actor.revision }
+
+    private fun owns(actor: MessageActor): Boolean =
+        active && mutable.value.actor == actor && source.identity.value.messageActor() == actor
+
+    private fun valid(actor: MessageActor, ticket: Long): Boolean = ticket == epoch && owns(actor)
+
+    private fun hasMore(state: MessageCenterState): Boolean = when {
+        state.filter != null -> state.notificationCursor != null
+        state.section != MessageSection.DIRECT -> false
+        state.target == null -> state.conversationCursor != null
+        else -> state.nextBefore != null
+    }
+
+    private fun mergeMessages(earlier: List<DirectMessage>, latest: List<DirectMessage>): List<DirectMessage> =
+        (latest + earlier).distinctBy(DirectMessage::id).sortedByDescending(DirectMessage::sequence)
+
+    private fun markVisit(actor: MessageActor, observation: NotificationObservation, ticket: Long) {
+        notificationVisit = work.launch {
+            try {
+                source.markNotifications(actor, observation)
+                if (valid(actor, ticket)) refresh(actor)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (valid(actor, ticket)) mutable.value = mutable.value.copy(categoryReadFailed = true)
+            }
+        }
+    }
+}
+
+/** An unresolved send keeps its exact command available for reconciliation and retry. */
+internal fun MessageCenterState.canCompose(): Boolean =
+    pendingSend || (history != null && (conversation?.canSend == true ||
+        (conversation == null && target?.recipientId != null && target.conversationId == null)))

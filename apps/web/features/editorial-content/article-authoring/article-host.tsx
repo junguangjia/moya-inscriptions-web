@@ -8,6 +8,7 @@ import type {
   PublishingMediaItem,
 } from "@moya/contracts";
 import { useVisualViewportFrame } from "../../publishing/ui/editor/editor-overlay";
+import type { EditorLayout } from "../../publishing/ui/editor/editor-layout";
 import { Icon } from "@moya/ui";
 import { authorClient } from "../../../lib/public-api/author-community-client";
 import { requestIdentity } from "../../shell/request-identity";
@@ -37,12 +38,40 @@ const status = {
   withdrawn: "已撤回",
 } as const;
 
-export const ArticleAuthoringHost = ({
+type ArticleHostControls = Pick<
+  ProductShellEditorOverlayControls,
+  | "backButtonRef"
+  | "close"
+  | "replaceTarget"
+  | "registerLeaveGuard"
+  | "openDraftBox"
+>;
+
+interface ArticleHostProps {
+  readonly target: ArticleEditorTarget;
+  readonly controls: ArticleHostControls;
+}
+
+export const ArticleAuthoringHost = (props: ArticleHostProps) => {
+  const shell = useProductShell();
+  return (
+    <ArticleEditorSurface
+      {...props}
+      layout={shell.platform === "phone" ? "phone" : "desktop"}
+    />
+  );
+};
+
+export const ArticleEditorSurface = ({
   target,
   controls,
-}: {
-  readonly target: ArticleEditorTarget;
-  readonly controls: ProductShellEditorOverlayControls;
+  layout,
+  openRelated,
+  embedded = false,
+}: ArticleHostProps & {
+  readonly layout: EditorLayout;
+  readonly openRelated?: (path: string) => void;
+  readonly embedded?: boolean;
 }) => {
   const author = useAuthors();
   const host = useRef<HTMLElement>(null);
@@ -68,12 +97,16 @@ export const ArticleAuthoringHost = ({
               <Icon name="back" />
             </button>
           </header>
-          <p>
+          <p role="status">
             {author.checking
               ? "正在确认账号…"
-              : "登录后可创建、编辑和发布自己的专题文章。"}
+              : embedded
+                ? "请返回 App 确认当前登录账号后重试。"
+                : "登录后可创建、编辑和发布自己的专题文章。"}
           </p>
-          {author.checking ? null : <a href={author.signInHref}>登录</a>}
+          {author.checking || embedded ? null : (
+            <a href={author.signInHref}>登录</a>
+          )}
         </>
       ) : (
         <OwnedArticles
@@ -81,6 +114,8 @@ export const ArticleAuthoringHost = ({
           ownerId={author.viewer.id}
           target={target}
           controls={controls}
+          layout={layout}
+          openRelated={openRelated}
         />
       )}
     </section>
@@ -90,12 +125,13 @@ const OwnedArticles = ({
   ownerId,
   target,
   controls,
-}: {
+  layout,
+  openRelated,
+}: ArticleHostProps & {
   readonly ownerId: string;
-  readonly target: ArticleEditorTarget;
-  readonly controls: ProductShellEditorOverlayControls;
+  readonly layout: EditorLayout;
+  readonly openRelated: ((path: string) => void) | undefined;
 }) => {
-  const shell = useProductShell();
   const author = useAuthors();
   const accountEpoch = authorClient.accountEpoch();
   const accountReady = authorClient.account() === ownerId;
@@ -305,7 +341,7 @@ const OwnedArticles = ({
           initial={draft}
           sessionKey={`${ownerId}:${epoch.current}:${draft.id}:${reload}`}
           accountEpoch={epoch.current}
-          layout={shell.platform === "phone" ? "phone" : "desktop"}
+          layout={layout}
           mediaItems={mediaItems}
           mediaLoading={mediaBusy}
           mediaHasMore={mediaCursor !== null}
@@ -327,13 +363,12 @@ const OwnedArticles = ({
               setReload((value) => value + 1);
             }
           }}
-          onOpenCatalog={(id) =>
-            window.open(
-              `/?catalogId=${encodeURIComponent(id)}#detail`,
-              "_blank",
-              "noopener,noreferrer",
-            )
-          }
+          onOpenCatalog={(id) => {
+            const path = `/?catalogId=${encodeURIComponent(id)}#detail`;
+            if (openRelated === undefined)
+              window.open(path, "_blank", "noopener,noreferrer");
+            else openRelated(path);
+          }}
         />
       </>
     );
@@ -385,6 +420,16 @@ const OwnedArticles = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       href={`/?topic=${encodeURIComponent(item.id)}`}
+                      onClick={
+                        openRelated === undefined
+                          ? undefined
+                          : (event) => {
+                              event.preventDefault();
+                              openRelated(
+                                `/?topic=${encodeURIComponent(item.id)}`,
+                              );
+                            }
+                      }
                     >
                       公开版本
                     </a>

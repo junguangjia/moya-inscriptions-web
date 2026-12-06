@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        The activity theme: the opaque paper (page token + paper texture) as the window
+        background and system bar icons that contrast with it, so the starting window
+        already shows the product surface. The night variant lives in values-night.
+        ArtVennWindowAppearance.apply overrides both from the stored preference before the
+        first frame.
+    -->
+    <style name="Theme.ArtVenn" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/artvenn_window_background</item>
+        <item name="android:colorBackground">@color/artvenn_background_page</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

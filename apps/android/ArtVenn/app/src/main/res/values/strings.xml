@@ -1,0 +1,1342 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher label (M31): the brand name, packages/ui/src/assets/brand/yoyi-logo.svg <title>
+         and packages/ui/src/components/brand.tsx (YoyiLogo aria-label). -->
+    <string name="app_name">由于艺</string>
+
+    <!-- Shell: primary navigation. apps/web/features/shell/primary-bottom-navigation.tsx
+         (destination labels = aria-label = title; the nav's aria-label). -->
+    <string name="destination_home">首页</string>
+    <string name="destination_discussion">讨论</string>
+    <string name="destination_user">用户</string>
+    <string name="primary_navigation_label">主要内容</string>
+
+    <!-- Home feeds. apps/web/features/home/home-screen.tsx (tab labels, tablist aria-label). -->
+    <string name="home_tab_discover">发现</string>
+    <string name="home_tab_timeline">时间轴</string>
+    <string name="home_tab_inscriptions">碑刻</string>
+    <string name="home_tab_calligraphy">书帖</string>
+    <string name="home_tabs_label">首页内容范围</string>
+
+    <!-- 讨论 tabs. apps/web/features/home/discussion-screen.tsx (labels, tablist aria-label). -->
+    <string name="discussion_tab_news">近闻</string>
+    <string name="discussion_tab_threads">话题</string>
+    <string name="discussion_tab_topics">专题</string>
+    <string name="discussion_tabs_label">讨论内容范围</string>
+
+    <!-- Header actions. apps/web/features/search/search-presentation.tsx (SearchTrigger
+         aria-label); apps/web/features/authors/author-profile.tsx (主页管理 nav, 设置 button,
+         用户主页 region). -->
+    <string name="search_open">打开搜索</string>
+    <string name="user_actions_label">主页管理</string>
+    <string name="settings_open">设置</string>
+    <string name="user_region_label">用户主页</string>
+
+    <!-- Layer chrome (the layers' content lands in later slices).
+         apps/web/features/search/search-presentation.tsx (搜索, the Search dialog label);
+         apps/web/features/authors/profile-settings.tsx (设置, the root page title);
+         apps/web/features/detail/catalog-viewer.tsx (图像查看, the Viewer dialog label). -->
+    <string name="search_dialog_label">搜索</string>
+    <string name="settings_title">设置</string>
+    <string name="viewer_label">图像查看</string>
+
+    <!-- Viewer. apps/web/features/detail/catalog-viewer.tsx: the counter `${index + 1} / ${media.length}`,
+         the edge labels 上一张图像 and 下一张图像 (here TalkBack actions), the dot label
+         `第 ${n} 张图像：${item.alt}` (here the counter's accessible name) and the failure text. -->
+    <string name="viewer_counter">%1$d / %2$d</string>
+    <string name="viewer_previous">上一张图像</string>
+    <string name="viewer_next">下一张图像</string>
+    <string name="viewer_position">第 %1$d 张图像：%2$s</string>
+    <string name="viewer_failed">图像无法加载</string>
+
+    <!-- Loading line. apps/web/features/authors/discovery-feed.tsx and
+         apps/web/features/catalog-paging/catalog-paging-control.tsx. -->
+    <string name="loading">正在加载…</string>
+
+    <!-- Media fallbacks. apps/web/features/home/card-media-parts.tsx (MediaFallback visible text);
+         accessible names from apps/web/features/authors/feed-post.tsx, feed-post-stage.tsx and
+         apps/web/features/home/catalog-card.tsx (`暂无公开图像：${label}`, `图像无法加载：${alt}`). -->
+    <string name="media_missing">暂无公开图像</string>
+    <string name="media_failed">图像无法加载</string>
+    <string name="media_missing_label">暂无公开图像：%1$s</string>
+    <string name="media_failed_label">图像无法加载：%1$s</string>
+
+    <!-- Two-column cards. apps/web/features/authors/content-card.tsx (未命名作品, a label only) and
+         apps/web/features/home/catalog-card.tsx (`打开${title}`, the full-card button; the kind labels
+         and the " · " metadata join); apps/web/features/home/card-media-parts.tsx (LIVE badge text
+         and its aria-label 实况照片). -->
+    <string name="card_open">打开%1$s</string>
+    <string name="card_untitled_work">未命名作品</string>
+    <string name="catalog_kind_calligraphy">书帖</string>
+    <string name="catalog_kind_inscription">碑刻</string>
+    <string name="catalog_card_metadata">%1$s · %2$s</string>
+    <string name="card_live_badge">LIVE</string>
+    <string name="card_live_label">实况照片</string>
+    <string name="live_motion_play">播放实况照片</string>
+    <string name="live_motion_loading">加载实况照片，点按取消</string>
+    <string name="live_motion_stop">停止播放实况照片</string>
+    <string name="live_motion_unmute">开启声音</string>
+    <string name="live_motion_mute">关闭声音</string>
+    <string name="live_motion_failed">实况照片无法播放</string>
+
+    <!-- 碑刻 list. apps/web/features/authors/discovery-feed.tsx (list label, empty state, 重试,
+         the refusal retry label, 加载更多); apps/web/lib/public-api/author-community-client.ts
+         (the error lines: 404, 409 fallback, and the generic line of 403 and other failures). -->
+    <string name="inscriptions_list_label">碑刻筛选结果</string>
+    <string name="inscriptions_empty">没有符合条件的内容</string>
+    <string name="inscriptions_failed">暂时无法完成，请重试</string>
+    <string name="inscriptions_not_found">内容不可用或此列表未公开</string>
+    <string name="inscriptions_conflict">状态已变化，请检查后重试</string>
+    <string name="retry">重试</string>
+    <string name="inscriptions_restart">重新加载内容（顺序将更新）</string>
+    <string name="inscriptions_load_more">加载更多</string>
+
+    <!-- 发现. apps/web/features/authors/discovery-feed.tsx (the feed region's label, the end status
+         and 再看一轮). The empty state, 加载更多, 重试, 重新加载内容（顺序将更新） and the error lines
+         are the 碑刻 strings above (the same Web sources). -->
+    <string name="discover_list_label">发现内容</string>
+    <string name="discover_ended">已看完全部内容</string>
+    <string name="discover_round">再看一轮</string>
+
+    <!-- 书法模式 posts. apps/web/features/authors/feed-post-stage.tsx (the strip label, the slide
+         label, the image button); feed-post-dots.tsx (the dot group and each dot);
+         apps/web/features/quick-actions/feed-post-actions.tsx (the trailing actions);
+         apps/web/features/authors/feed-post.tsx (PostDate: Intl.DateTimeFormat zh-CN
+         {month: "long", day: "numeric"} and {dateStyle: "long"}, as formatted). -->
+    <string name="post_media_label">作品图像</string>
+    <string name="post_slide_label">第 %1$d 张，共 %2$d 张</string>
+    <string name="post_view_image">查看图像：%1$s</string>
+    <string name="post_dots_label">选择图像</string>
+    <string name="post_dots_with_colophon">选择图像与题跋</string>
+    <string name="post_colophon_marker">查看题跋</string>
+    <string name="post_dot_label">第 %1$d 张图像：%2$s</string>
+    <string name="post_expand">展开正文</string>
+    <string name="post_collapse">收起正文</string>
+    <string name="post_detail">查看详情</string>
+    <string name="catalog_post_excerpt_open">查看%1$s详情</string>
+    <string name="post_day">%1$d月%2$d日</string>
+    <string name="post_date">%1$d年%2$d月%3$d日</string>
+
+    <!-- Content actions (N09, N10, N13; r6 rulings 2, 4, 5): the group, 分享 and 收藏 of
+         apps/web/features/quick-actions/feed-post-actions.tsx (the post row) and
+         apps/web/features/authors/content-actions.tsx (the Detail row); 喜欢 is in the A2b group below, no 评论. The guest
+         favorite toasts and 撤销取消收藏 of apps/web/features/authors/author-context.tsx; the refused
+         device write of apps/web/features/authors/local-library.ts. -->
+    <string name="content_actions_label">内容操作</string>
+    <string name="content_action_share">分享</string>
+    <string name="content_action_comment">评论</string>
+    <string name="content_action_favorite">收藏</string>
+    <string name="favorite_saved">已收藏在本机；登录后可合并到账户</string>
+    <string name="favorite_removed">已取消本机收藏</string>
+    <string name="favorite_restored">已恢复收藏</string>
+    <string name="favorite_undo">撤销取消收藏</string>
+    <string name="favorite_failed">本机存储未完成，请重试</string>
+    <!-- The refused device history write of a Catalog or work Detail (N12), shown in the same
+         feedback region: apps/web/features/authors/work-detail.tsx. -->
+    <string name="history_failed">浏览记录无法保存在本机</string>
+
+    <!-- Work post author header and body (A2a N01, N08). apps/web/features/authors/feed-post-author.tsx
+         (the author button's aria-label `查看 ${name} 的主页`, or 查看作者 without a name);
+         apps/web/features/authors/user-identity.tsx (the studio plaque's aria-label `斋号：${value}`);
+         apps/web/features/authors/feed-post-body.tsx (the body status lines; its opener 查看详情 and
+         重试 are the shared strings above). -->
+    <string name="post_author_open">查看 %1$s 的主页</string>
+    <string name="post_author_open_unknown">查看作者</string>
+    <string name="studio_name_label">斋号：%1$s</string>
+    <string name="post_body_loading">正文加载中…</string>
+    <string name="post_body_failed">正文暂时无法加载</string>
+
+    <!-- Author profile layer. apps/web/features/authors/author-profile.tsx (the profile region's
+         aria-label for another author, 作者主页). -->
+    <string name="profile_dialog_label">作者主页</string>
+
+    <!-- Author profile (A2a N02, N03). apps/web/features/authors/author-profile.tsx: 返回, the name
+         while unread (作者主页), the avatar's aria-label `${name}的头像`,
+         the IP line `IP 属地：${ipLocation ?? "属地暂不可用"}`, the 关注 / 粉丝 count buttons, 主页背景,
+         the 用户内容分类 tablist with 作品 / 收藏 / 喜欢, the compact summary
+         (`查看${name}的完整资料`, 资料, `返回${tab}展读`), `查看${tab}` and the scroll hint
+         `向下查看${tab}`. The error line uses the 碑刻 error strings above
+         (apps/web/lib/public-api/author-community-client.ts) and the shared 重试. -->
+    <string name="profile_back">返回</string>
+    <string name="profile_name_pending">作者主页</string>
+    <string name="profile_avatar_label">%1$s的头像</string>
+    <string name="profile_ip">IP 属地：%1$s</string>
+    <string name="profile_ip_unavailable">属地暂不可用</string>
+    <string name="profile_following">关注</string>
+    <string name="profile_followers">粉丝</string>
+    <string name="profile_cover_label">主页背景</string>
+    <string name="profile_tabs_label">用户内容分类</string>
+    <string name="profile_tab_works">作品</string>
+    <string name="profile_tab_favorites">收藏</string>
+    <string name="profile_tab_likes">喜欢</string>
+    <string name="profile_summary_open">查看%1$s的完整资料</string>
+    <string name="profile_summary_disclosure">资料</string>
+    <string name="profile_summary_return">返回%1$s展读</string>
+    <string name="profile_collection_entry">查看%1$s</string>
+    <string name="profile_scroll_hint">向下查看%1$s</string>
+
+    <!-- Profile content lists. apps/web/features/authors/profile-list.tsx (暂无可显示的内容 and the
+         reading grids' labels 作品展读 / 收藏展读 / 喜欢的作品 / 浏览历史; 正在加载…, 加载更多 and 重试 are the
+         shared strings above). -->
+    <string name="profile_list_empty">暂无可显示的内容</string>
+    <string name="profile_grid_works">作品展读</string>
+    <string name="profile_grid_favorites">收藏展读</string>
+    <string name="profile_grid_likes">喜欢的作品</string>
+    <string name="profile_grid_history">浏览历史</string>
+
+    <!-- 用户 guest page (A2a N11). apps/web/features/authors/author-profile.tsx (the guest name
+         访客 with `id = null`, the explanation line under it, the owner tab 历史); the avatar's
+         label is profile_avatar_label (`${name}的头像`). The favorites note is the Android copy
+         approved in r6 ruling 7 (apps/android/COPY.md) for the Web's 收藏保存在此浏览器；登录后可合并到账户。
+         清除浏览器数据可能移除本机收藏。 of apps/web/features/authors/profile-list.tsx. -->
+    <string name="user_guest_name">访客</string>
+    <string name="user_guest_line">无需登录即可浏览与搜索。登录后可跨设备收藏、喜欢、关注。</string>
+    <string name="user_tab_history">历史</string>
+    <string name="user_favorites_note">收藏保存在此设备；登录后可合并到账户。清除应用数据可能移除本机收藏。</string>
+
+    <!-- Reading card. apps/web/features/authors/profile-reading-card.tsx (the hidden ordinal
+         `第 ${position} 项`, 暂无可预览的内容, the image retry `重试图像：${label}`, the count badge
+         `${count} 张图像`; 暂无公开图像, 图像无法加载, 打开… and 重试 are the shared strings above). -->
+    <string name="reading_position">第 %1$d 项</string>
+    <string name="reading_empty">暂无可预览的内容</string>
+    <string name="reading_image_retry">重试图像：%1$s</string>
+    <string name="reading_image_count">%1$d 张图像</string>
+
+    <!-- People lists (A2a N04). apps/web/features/authors/people-list.tsx (titles 关注 / 粉丝, the
+         section labels 关注列表 / 粉丝列表, `已显示 ${loaded} / ${total} 位`, 暂无关注 / 暂无粉丝,
+         读取中…; 加载更多 and 重试 are the shared strings above); apps/web/features/authors/
+         author-dialog.tsx (返回). -->
+    <string name="people_back">返回</string>
+    <string name="people_title_following">关注</string>
+    <string name="people_title_followers">粉丝</string>
+    <string name="people_label_following">关注列表</string>
+    <string name="people_label_followers">粉丝列表</string>
+    <string name="people_shown">已显示 %1$d / %2$d 位</string>
+    <string name="people_empty_following">暂无关注</string>
+    <string name="people_empty_followers">暂无粉丝</string>
+    <string name="people_loading">读取中…</string>
+    <!-- Own people lists (A2b B25). apps/web/features/authors/people-list.tsx (the `canManage` branch:
+         全选, 正在加载全部名单…, 取消选择, `${action}所选（${n}）`, ` · 已选择 ${n} 位`,
+         `选择 ${name}（@${handle}）`, 取关 / 拉黑, the confirmations, 正在逐一处理，请稍候…,
+         正在读取完整名单，全选将在读取完成后生效。, `已完成 ${x} 位，未完成 ${y} 位`, 操作结果,
+         `${name}：${message}`, 已取关 / 已拉黑, 操作未完成, the stop line and 名单已变化，请重新读取后再全选). -->
+    <string name="people_select_all">全选</string>
+    <string name="people_selecting_all">正在加载全部名单…</string>
+    <string name="people_clear_selection">取消选择</string>
+    <string name="people_apply_following">取关所选（%1$d）</string>
+    <string name="people_apply_followers">拉黑所选（%1$d）</string>
+    <string name="people_selected">\u0020·\u0020已选择 %1$d 位</string>
+    <string name="people_select_row">选择 %1$s（@%2$s）</string>
+    <string name="people_action_following">取关</string>
+    <string name="people_action_followers">拉黑</string>
+    <string name="people_confirm_following">取消关注这 %1$d 位用户？</string>
+    <string name="people_confirm_followers">拉黑这 %1$d 位用户？双方的关注关系将移除。</string>
+    <string name="people_processing">正在逐一处理，请稍候…</string>
+    <string name="people_selecting_status">正在读取完整名单，全选将在读取完成后生效。</string>
+    <string name="people_outcome_summary">已完成 %1$d 位，未完成 %2$d 位</string>
+    <string name="people_outcomes_label">操作结果</string>
+    <string name="people_outcome">%1$s：%2$s</string>
+    <string name="people_done_following">已取关</string>
+    <string name="people_done_followers">已拉黑</string>
+    <string name="people_action_failed">操作未完成</string>
+    <string name="people_stopped">账户状态已变化，未继续处理剩余用户。请确认账户后重新读取名单。</string>
+    <string name="people_list_changed">名单已变化，请重新读取后再全选</string>
+
+    <!-- The interest card. apps/web/features/authors/discover-interest-card.tsx (label, heading,
+         text, 隐私政策); apps/web/features/settings/discover-recommendations.tsx (the dimension
+         legends, 完成 and 跳过). -->
+    <string name="interest_card_label">兴趣方向</string>
+    <string name="interest_card_title">想多看些什么？</string>
+    <string name="interest_card_text">选几个感兴趣的方向，发现页会多安排这类内容，可在设置里修改或关闭。</string>
+    <string name="interest_dimension_category">类别</string>
+    <string name="interest_dimension_script">书体</string>
+    <string name="interest_dimension_era">时代</string>
+    <string name="interest_done">完成</string>
+    <string name="interest_skip">跳过</string>
+    <string name="privacy_policy">隐私政策</string>
+
+    <!-- 书帖 paging control. apps/web/features/catalog-paging/catalog-paging-control.tsx
+         (正在加载… is the shared `loading` string above). -->
+    <string name="paging_continue">继续加载</string>
+    <string name="paging_failed">加载失败，重新加载</string>
+
+    <!-- 书帖 categories and states. apps/web/features/calligraphy/calligraphy-category-screen.tsx
+         (tablist label, category labels, CategoryMessage headings, texts and marks). -->
+    <string name="calligraphy_tabs_label">书帖分类</string>
+    <string name="calligraphy_category_all">全部</string>
+    <string name="calligraphy_category_ink">墨迹</string>
+    <string name="calligraphy_category_rubbing">拓本</string>
+    <string name="calligraphy_unclassified_title">%1$s分类数据尚未接入</string>
+    <string name="calligraphy_unclassified_text">当前公开目录尚未提供规范分类。</string>
+    <string name="calligraphy_empty_title">暂无公开书帖</string>
+    <!-- apps/web/features/calligraphy/calligraphy-category-screen.tsx: `暂无${label}书帖` for 墨迹 and 拓本. -->
+    <string name="calligraphy_category_empty_title">暂无%1$s书帖</string>
+    <string name="calligraphy_empty_text">当前没有可展示的公开书帖。</string>
+    <string name="catalog_unavailable_title">档案服务暂时不可用</string>
+    <string name="catalog_unavailable_text">请稍后再试。</string>
+    <string name="catalog_error_title">无法加载公开档案</string>
+    <string name="catalog_error_text">发生了未预期的错误。</string>
+    <string name="calligraphy_mark_notice">!</string>
+    <string name="calligraphy_mark_empty">空</string>
+
+    <!-- Catalog Detail frame and states. apps/web/features/detail/catalog-detail-screen.tsx (the
+         dialog's aria-label, the 返回 button, the skeleton's aria-label, the DetailMessage titles and
+         descriptions, the 又名 / 基本资料 / 资料来源 headings, 查看来源 and 适用于：). -->
+    <string name="detail_dialog_label">资料详情</string>
+    <string name="detail_back">返回</string>
+    <string name="detail_loading">正在加载资料</string>
+    <string name="detail_not_found_title">未找到这项资料</string>
+    <string name="detail_not_found_text">这项资料可能不存在，或已无法访问。</string>
+    <string name="detail_unavailable_title">暂时无法加载资料</string>
+    <string name="detail_unavailable_text">资料服务当前不可用，请返回后稍后再试。</string>
+    <string name="detail_error_title">暂时无法显示此页面</string>
+    <string name="detail_error_text">发生了未预期的错误，请返回上一页。</string>
+    <string name="detail_aliases">又名</string>
+    <string name="detail_facts">基本资料</string>
+    <string name="detail_sources">资料来源</string>
+    <string name="detail_source_link">查看来源</string>
+    <string name="detail_source_scope">适用于：%1$s</string>
+
+    <!-- Catalog Detail labels. apps/web/features/detail/catalog-detail-presentation.ts (the fact
+         labels, the 传 prefix of #438, the content section titles, the citation scope labels and
+         their 、 joiner). -->
+    <string name="detail_fact_dynasty">朝代</string>
+    <string name="detail_fact_date">年代</string>
+    <string name="detail_fact_text_author">撰文者</string>
+    <string name="detail_fact_calligrapher">书者</string>
+    <string name="detail_fact_script_style">书体</string>
+    <string name="detail_fact_region">地区</string>
+    <string name="detail_fact_location">现址</string>
+    <string name="detail_fact_custodian">现藏单位</string>
+    <string name="detail_traditional">传%1$s</string>
+    <string name="detail_section_description">简介</string>
+    <string name="detail_section_transcription">释文</string>
+    <string name="detail_section_historical_context">历史背景</string>
+    <string name="detail_section_scholarly_research">学术研究</string>
+    <string name="detail_scope_record">整体资料</string>
+    <string name="detail_scope_separator">、</string>
+
+    <!-- Calligraphy Detail. apps/web/features/detail/calligraphy-detail-layout.tsx (the 详情与评论
+         navigation and its 详情 button); catalog-detail-reading-strip.tsx (the strip's default
+         region label). The stage reuses the 书法模式 post strings above (feed-post-stage.tsx). -->
+    <string name="detail_reading_navigation">详情与评论</string>
+    <string name="detail_reading_information">详情</string>
+    <string name="detail_reading_strip">正文与题跋</string>
+
+    <!-- 正常模式 Detail Carousel. apps/web/features/detail/catalog-media-carousel.tsx (the section
+         labels 图像轮播 and 图像, the counter); its dots, image button and failed and missing texts
+         are the strings above (the same literals in that file). -->
+    <string name="detail_carousel_label">图像轮播</string>
+    <string name="detail_media_label">图像</string>
+    <string name="detail_carousel_counter">%1$d / %2$d</string>
+
+    <!-- Work Detail. apps/web/features/detail/catalog-detail-screen.tsx (the visually hidden heading
+         UNTITLED_WORK_HEADING, `WorkPublication`: the Intl zh-CN long date and 已编辑, the 作品性质
+         heading); apps/web/features/detail/catalog-detail-presentation.ts (the authorship labels
+         and the reference labels); apps/web/features/authors/work-detail.tsx (the non-owner notice). -->
+    <string name="work_detail_untitled">未命名作品</string>
+    <string name="work_detail_publication">%1$d年%2$d月%3$d日</string>
+    <string name="work_detail_edited">已编辑</string>
+    <string name="work_detail_authorship">作品性质</string>
+    <string name="work_authorship_original">原创</string>
+    <string name="work_authorship_copy_practice">临摹或练习</string>
+    <string name="work_authorship_material_sharing">素材分享</string>
+    <string name="work_reference_title">参考作品</string>
+    <string name="work_reference_original_author">原作者</string>
+    <string name="work_reference_source">来源</string>
+    <string name="work_detail_not_public">此作品当前不可公开访问。</string>
+
+    <!-- Search composer. apps/web/features/search/search-presentation.tsx (the submit control's
+         aria-label, the visually hidden field label, the placeholder with two U+2026, the close
+         control's aria-label). -->
+    <string name="search_submit">提交搜索</string>
+    <string name="search_field_label">搜索关键词</string>
+    <string name="search_placeholder">搜索碑刻、书帖……</string>
+    <string name="search_close">关闭搜索</string>
+
+    <!-- Search states and results. apps/web/features/search/catalog-search.tsx (the state headings
+         and texts, 重试 is the shared `retry` string above, the results status line
+         `找到 {total} 条资料` and the match labels `matchLabels`). -->
+    <string name="search_idle_title">搜索馆藏资料</string>
+    <string name="search_idle_text">输入名称、人物或正文中的文字</string>
+    <string name="search_loading_title">正在搜索…</string>
+    <string name="search_empty_title">没有找到相关内容</string>
+    <string name="search_empty_text">请尝试其他关键词</string>
+    <string name="search_invalid_title">请检查搜索关键词</string>
+    <string name="search_invalid_text">请输入 1 至 200 个字符，避免特殊控制字符</string>
+    <string name="search_error_title">搜索暂时不可用</string>
+    <string name="search_error_text">请求失败，请稍后重试</string>
+    <string name="search_results_count">找到 %1$d 条资料</string>
+    <string name="search_match_title_exact">标题精确匹配</string>
+    <string name="search_match_alias_exact">别名精确匹配</string>
+    <string name="search_match_normalized_exact">规范化精确匹配</string>
+    <string name="search_match_title_alias_partial">标题或别名匹配</string>
+    <string name="search_match_structured">基本资料匹配</string>
+    <string name="search_match_body">正文匹配</string>
+
+    <!-- Settings frame. apps/web/features/authors/author-dialog.tsx (返回, the header back control's
+         aria-label); apps/web/features/authors/profile-settings.tsx (group headings 偏好 and 帮助与规则,
+         the 外观 row and page title, its summary `${themeLabels[theme]} · ${feedLayoutLabels[feedLayout]}`,
+         the policy rows 服务条款与社区规则 and 举报与申诉说明). -->
+    <string name="settings_back">返回</string>
+    <string name="settings_group_preferences">偏好</string>
+    <string name="settings_display">外观</string>
+    <string name="settings_display_summary">%1$s · %2$s</string>
+    <string name="settings_group_help">帮助与规则</string>
+    <string name="settings_terms">服务条款与社区规则</string>
+    <string name="settings_reporting">举报与申诉说明</string>
+
+    <!-- 外观. apps/web/features/authors/profile-settings.tsx (主题, the theme labels 跟随系统, 浅色,
+         深色, 首页布局); apps/web/features/product-shell/preferences.ts (feedLayoutLabels 书法模式,
+         正常模式); apps/web/features/settings/feed-layout-preview.tsx (the figure label
+         `${feedLayoutLabels[value]}示意图`). The help line is the r5 approved Android copy (M09);
+         the Web reads 立即生效，保存在当前浏览器。. -->
+    <string name="settings_theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="settings_feed_layout">首页布局</string>
+    <string name="feed_layout_single">书法模式</string>
+    <string name="feed_layout_double">正常模式</string>
+    <string name="settings_layout_preview">%1$s示意图</string>
+    <string name="settings_display_help">立即生效，保存在当前设备。</string>
+
+    <!-- 推荐. apps/web/features/settings/discover-recommendations.tsx (the heading 推荐, the switch
+         个性化推荐, the 兴趣方向 expander and 清空; 完成, the dimension legends and 重试 are the
+         shared strings above). -->
+    <string name="settings_group_recommendations">推荐</string>
+    <string name="settings_personalization">个性化推荐</string>
+    <string name="settings_interests">兴趣方向</string>
+    <string name="interest_clear">清空</string>
+
+    <!-- Product access notice (N16, r6 ruling 10). apps/web/features/product-access/
+         product-access-notice.tsx (the 由于艺 wordmark, the titles and descriptions); its 重试
+         (product-access-actions.tsx) is the shared string above. -->
+    <string name="access_wordmark">由于艺</string>
+    <string name="access_closed_beta_title">网站施工中</string>
+    <string name="access_closed_beta_text">内测请联系博主本人，小红书、B站、抖音、微信都可以。</string>
+    <string name="access_unavailable_title">暂时无法访问</string>
+    <string name="access_unavailable_text">服务暂时不可用，请稍后再试。</string>
+    <!-- Closed beta with a session (A2b B17). apps/web/features/product-access/product-access-notice.tsx
+         (the 当前账号 line: 当前账号：<strong>{displayName}</strong>（@{handle}）, in two parts around
+         the name) and product-access-actions.tsx (登录, 退出登录, 退出未能确认，请重试。).
+         access_sign_out_mismatch is Android-only copy approved in A2b r7 ruling 28 (apps/android/COPY.md). -->
+    <string name="access_sign_in">登录</string>
+    <string name="access_sign_out">退出登录</string>
+    <string name="access_sign_out_failed">退出未能确认，请重试。</string>
+    <string name="access_sign_out_mismatch">当前账户已变化，请返回后再退出。</string>
+    <string name="access_account_prefix">当前账号：</string>
+    <string name="access_account_handle">（@%1$s）</string>
+
+    <!-- The device favorites merge (A2b B18). apps/web/features/authors/author-context.tsx (the
+         merge notices and the feedback bar's 重试合并). -->
+    <string name="merge_merged">本机收藏已合并到账户</string>
+    <string name="merge_partial">部分本机收藏尚未导入，可重试</string>
+    <string name="merge_failed">本机收藏仍保留，可重试合并</string>
+    <string name="merge_other_account">另一个账户有待确认的本机收藏，请登录原账户继续合并</string>
+    <string name="merge_retry">重试合并</string>
+    <!-- A guest's like in a post row or the quick actions (A2b ruling 5). apps/web/features/authors/author-context.tsx. -->
+    <string name="like_sign_in">登录后可以喜欢内容</string>
+
+    <!-- Signed-in social state (A2b B21, B24 to B26). apps/web/features/quick-actions/feed-post-actions.tsx
+         and apps/web/features/authors/content-actions.tsx (喜欢, 内容状态尚未确认，请稍后重试);
+         apps/web/features/authors/author-context.tsx (正在确认账户，请稍后重试, 喜欢未完成, 收藏未完成);
+         apps/web/features/authors/feed-post-author.tsx (关注, 已关注, 关注未完成);
+         apps/web/features/authors/author-profile.tsx (关注, 取消关注, 更多操作, `对 ${name} 的更多操作`,
+         屏蔽, `屏蔽 ${displayName}？双方的关注将移除。`, 屏蔽未完成). favorite_removed_account (已取消收藏)
+         is Android-only copy approved in A2b r7 rulings 17 and 28 (apps/android/COPY.md). -->
+    <string name="content_action_like">喜欢</string>
+    <string name="content_state_unknown">内容状态尚未确认，请稍后重试</string>
+    <string name="content_account_pending">正在确认账户，请稍后重试</string>
+    <string name="favorite_removed_account">已取消收藏</string>
+    <string name="like_failed">喜欢未完成</string>
+    <string name="favorite_command_failed">收藏未完成</string>
+    <string name="follow">关注</string>
+    <string name="follow_following">已关注</string>
+    <string name="follow_failed">关注未完成</string>
+    <string name="profile_follow">关注</string>
+    <string name="profile_unfollow">取消关注</string>
+    <string name="profile_more_actions">更多操作</string>
+    <string name="profile_more_menu">对 %1$s 的更多操作</string>
+    <string name="profile_block">屏蔽</string>
+    <string name="profile_block_confirm">屏蔽 %1$s？双方的关注将移除。</string>
+    <string name="block_failed">屏蔽未完成</string>
+
+    <!-- The long-press quick actions (A2b B22, ruling 16). apps/web/features/quick-actions/quick-action-card-action.tsx:
+         the targets 喜欢 / 收藏 / 分享 (content_action_*), named 取消喜欢 / 取消收藏 while active; the same
+         names are the TalkBack custom actions of every fan card (ruling 16). The overlay's group label
+         drops the Web's "QA " prefix (ruling 16; apps/android/COPY.md). -->
+    <string name="quick_actions_label">内容快捷操作</string>
+    <string name="quick_action_unlike">取消喜欢</string>
+    <string name="quick_action_unfavorite">取消收藏</string>
+
+    <!-- Sign-in entries of the profiles (A2b B01). apps/web/features/authors/author-profile.tsx (the
+         guest page's 登录 pill and 登录后关注 on another author's profile). -->
+    <string name="user_sign_in">登录</string>
+    <string name="profile_sign_in_to_follow">登录后关注</string>
+    <!-- 切换账号 (A2b B11). apps/web/features/authors/profile-settings.tsx (the page title). -->
+    <string name="settings_accounts">切换账号</string>
+
+    <!-- Sign-in layer frame (A2b B01 to B08). apps/web/features/auth/auth-flow.tsx: the back
+         icon's label 返回原页面, the navigation label 认证导航, the step titles, the sign-in
+         subtitles, the channel group labels and pills, the password-only hint and the capability
+         notices (正在获取登录方式…, 暂时无法获取登录方式。 with the shared 重试, the unavailable
+         lines and 注册说明暂时不可用…). The wordmark is the shared access_wordmark. -->
+    <string name="signin_back">返回原页面</string>
+    <string name="signin_navigation">认证导航</string>
+    <string name="signin_title_profile">完善资料</string>
+    <string name="signin_title_new_password">设置新密码</string>
+    <string name="signin_title_set_password">设置密码</string>
+    <string name="signin_title_code">填写验证码</string>
+    <string name="signin_title_avatar">设置头像</string>
+    <string name="signin_title_reset_complete">密码已重置</string>
+    <string name="signin_title_find_password">找回密码</string>
+    <string name="signin_title_register">注册</string>
+    <string name="signin_title_add_account">添加账号</string>
+    <string name="signin_title_sign_in">登录</string>
+    <string name="signin_subtitle_add_account">登录后切换到这个账户，当前账户仍可在“切换账号”中切回。</string>
+    <string name="signin_subtitle_registration_closed">内测阶段暂不开放注册，已有账户可直接登录。</string>
+    <string name="signin_subtitle_invitation_only">内测阶段可凭邀请码注册，已有账户可直接登录。</string>
+    <string name="signin_subtitle_default">已有账户可直接登录。</string>
+    <string name="signin_channels_register">注册方式</string>
+    <string name="signin_channels_sign_in">登录方式</string>
+    <string name="signin_channel_email">邮箱</string>
+    <string name="signin_channel_phone">手机</string>
+    <string name="signin_password_only_hint">验证码登录、注册、找回密码和联系方式绑定暂不可用。请使用已开通的账号和密码登录。</string>
+    <string name="signin_capabilities_loading">正在获取登录方式…</string>
+    <string name="signin_capabilities_error">暂时无法获取登录方式。</string>
+    <string name="signin_email_unavailable">邮箱登录当前不可用。</string>
+    <string name="signin_phone_unavailable">手机登录当前不可用。</string>
+    <string name="signin_choose_other">请选择另一种方式。</string>
+    <string name="signin_try_later">请稍后再试。</string>
+    <string name="signin_registration_unavailable">注册说明暂时不可用，暂时无法创建账户。</string>
+
+    <!-- Sign-in fields and actions. apps/web/features/auth/auth-flow.tsx: the identifier labels and
+         placeholders, +86 and its hint, 邀请码, 密码, the code step (已发送至, 修改账号, 验证码,
+         6 位验证码, 重新发送, the resend countdown), the password step, 昵称, the agreement row,
+         the primary labels with their pending forms and countdown, the recovery actions, the
+         secondary row, 返回并重新验证, the footer (the appeal link waits for A3, ruling 20) and
+         返回登录. -->
+    <string name="signin_label_handle">账号</string>
+    <string name="signin_label_email_or_handle">邮箱或账号</string>
+    <string name="signin_label_email">邮箱地址</string>
+    <string name="signin_label_phone">手机号</string>
+    <string name="signin_placeholder_phone">11 位手机号</string>
+    <string name="signin_dial_code">+86</string>
+    <string name="signin_phone_hint">仅支持中国大陆手机号（+86）。</string>
+    <string name="signin_label_invitation">邀请码</string>
+    <string name="signin_placeholder_invitation">输入邀请码</string>
+    <string name="signin_label_password">密码</string>
+    <string name="signin_sent_to">已发送至 %1$s</string>
+    <string name="signin_change_account">修改账号</string>
+    <string name="appeal_restricted_title">受限账号申诉</string>
+    <string name="appeal_restricted_help">验证原账号后，可以查看处置理由并提交申诉。账号限制继续生效。</string>
+    <string name="appeal_unavailable">当前没有可用的申诉登录方式。</string>
+    <string name="appeal_password_mode">使用密码</string>
+    <string name="appeal_code_mode">使用验证码</string>
+    <string name="appeal_password">账号密码</string>
+    <string name="appeal_email">邮箱</string>
+    <string name="appeal_phone">手机号</string>
+    <string name="appeal_handle">账号用户名</string>
+    <string name="appeal_verify">验证账号</string>
+    <string name="appeal_send_code">发送验证码</string>
+    <string name="appeal_session_owner">申诉账号 %1$s</string>
+    <string name="appeal_sign_out">退出申诉会话</string>
+    <string name="appeal_session_expired">申诉会话已结束，请重新验证账号。</string>
+    <string name="appeal_retry">操作未完成，请核对输入或重试。</string>
+    <string name="signin_label_code">验证码</string>
+    <string name="signin_placeholder_code">6 位验证码</string>
+    <string name="signin_resend">重新发送</string>
+    <string name="signin_resend_countdown">%1$d 秒后可重发</string>
+    <string name="signin_label_new_password">新密码</string>
+    <string name="signin_label_confirm_password">确认密码</string>
+    <string name="signin_label_confirm_new_password">确认新密码</string>
+    <string name="signin_password_hint">6–20 个字符，包含大写字母和数字。</string>
+    <string name="signin_label_nickname">昵称</string>
+    <string name="signin_agree">我已阅读并同意</string>
+    <string name="signin_agreement">注册说明</string>
+    <string name="signin_pending_send">正在发送…</string>
+    <string name="signin_pending_verify">正在验证…</string>
+    <string name="signin_pending_confirm">正在创建…</string>
+    <string name="signin_pending_password_login">正在登录…</string>
+    <string name="signin_pending_reset">正在重置…</string>
+    <string name="signin_submit_sign_in">登录</string>
+    <string name="signin_submit_countdown">%1$d 秒后可重新获取</string>
+    <string name="signin_submit_send">发送验证码</string>
+    <string name="signin_submit_reset">重置密码</string>
+    <string name="signin_submit_next">下一步</string>
+    <string name="signin_submit_create">创建账户</string>
+    <string name="signin_submit_confirm_code">确认验证码</string>
+    <string name="signin_recover_login">去登录</string>
+    <string name="signin_recover_restart">重新验证</string>
+    <string name="signin_method_code">验证码登录</string>
+    <string name="signin_method_password">密码登录</string>
+    <string name="signin_forgot_password">忘记密码</string>
+    <string name="signin_back_to_verify">返回并重新验证</string>
+    <string name="signin_footer_has_account">已有账户？</string>
+    <string name="signin_footer_no_account">还没有账户？</string>
+    <string name="signin_footer_register">去注册</string>
+    <string name="signin_back_to_sign_in">返回登录</string>
+
+    <!-- 斋号. apps/web/features/authors/studio-name-field.tsx (斋号 and 选填, 名称 and 如：听雨,
+         称谓 and its choices, 自定义称谓 and its placeholder, the hint and 显示为). -->
+    <string name="studio_legend">斋号</string>
+    <string name="studio_optional">选填</string>
+    <string name="studio_name">名称</string>
+    <string name="studio_name_placeholder">如：听雨</string>
+    <string name="studio_suffix">称谓</string>
+    <string name="studio_suffix_other">其他</string>
+    <string name="studio_custom_suffix">自定义称谓</string>
+    <string name="studio_custom_placeholder">最多 2 字，如：书屋</string>
+    <string name="studio_hint">名称最多 5 字，称谓最多 2 字；留空即可。</string>
+    <string name="studio_preview">显示为</string>
+
+    <!-- 注册说明 view (ruling 26). apps/web/features/auth/auth-flow.tsx: the navigation label 注册说明,
+         返回填写, the Development draft title and its three paragraphs (the line break after
+         由于艺 renders as a space), and 版本：{version} for approved material. -->
+    <string name="agreement_back">返回填写</string>
+    <string name="agreement_development_title">开发环境注册说明</string>
+    <string name="agreement_development_1">这是开发环境草稿，不是已批准的用户协议或隐私政策。</string>
+    <string name="agreement_development_2">注册只创建由于艺 的公开账户，用来登录、绑定邮箱或手机号，以及继续使用现有的作品与评论功能。验证邮箱或手机号不是身份证实名，也不是人脸核验。</string>
+    <string name="agreement_development_3">正式上线前需要替换为已批准的法律文本。这里没有客服渠道。账号可以在“设置 → 账号与安全 → 注销账号”中自行注销；注销立即生效，不能恢复。</string>
+    <string name="agreement_version">版本：%1$s</string>
+
+    <!-- Registration avatar step (B06). apps/web/features/auth/registration-avatar.tsx (默认头像,
+         the 艺 fallback initial and 跳过); the rest of the step follows the profile background. -->
+    <string name="registration_avatar_default">默认头像</string>
+    <string name="registration_avatar_fallback">艺</string>
+    <string name="registration_avatar_skip">跳过</string>
+
+    <!-- Sign-in messages. apps/web/features/auth/auth-flow.tsx: the reason table (reasons), the
+         generic 暂时无法完成…, 验证结果暂时无法确认…, the 连接中断… lines of each operation, the
+         challenge and verify outcomes, 账户创建结果暂时无法确认…, and the client checks. The add-mode
+         limit lines are the Web relay's refusals, shown natively before the request (ruling 6). -->
+    <string name="signin_error_channel_unavailable">这个登录方式暂时不可用，请选择其他方式。</string>
+    <string name="signin_error_invalid_identifier">请检查邮箱或手机号格式。</string>
+    <string name="signin_error_invalid_display_name">昵称需要 1 到 40 个字符。</string>
+    <string name="signin_error_invalid_password">密码需要 6–20 个字符，包含大写字母和数字。</string>
+    <string name="signin_error_invalid_studio_name">斋号名称最多 5 字，称谓需要 1 到 2 字。</string>
+    <string name="signin_error_invalid_credentials">账号或密码不正确，请重试或找回密码。</string>
+    <string name="signin_error_agreement_required">请先阅读并勾选注册说明。</string>
+    <string name="signin_error_rate_limited">操作过于频繁，请稍后重试。</string>
+    <string name="signin_error_code_exhausted">验证尝试次数已用完，请稍后重新获取验证码。</string>
+    <string name="signin_error_code_invalid">验证码不正确，请检查后重新输入。</string>
+    <string name="signin_error_code_expired">验证码已过期，请重新获取。</string>
+    <string name="signin_error_code_superseded">这次验证码已被替代，请重新获取验证码。</string>
+    <string name="signin_error_proof_rejected">这次验证已失效，请重新验证。</string>
+    <string name="signin_error_account_suspended">这个账户已停用。</string>
+    <string name="signin_error_unauthenticated">登录状态已失效，请重新验证。</string>
+    <string name="signin_error_delivery_failed">验证码没有发出，请稍后重新获取。</string>
+    <string name="signin_error_delivery_unknown">发送结果暂时无法确认，请稍后重新获取验证码。</string>
+    <string name="signin_error_provenance_rejected">这次验证无法继续，请重新验证。</string>
+    <string name="signin_error_not_configured">登录服务暂时不可用，请稍后重试。</string>
+    <string name="signin_error_invitation_required">请输入邀请码后注册。</string>
+    <string name="signin_error_invitation_invalid">邀请码无效、已过期或名额已用完，请联系邀请人。</string>
+    <string name="signin_error_account_limit">这台设备最多同时登录 3 个账户。请先在“切换账号”中移除一个账户，再添加。</string>
+    <string name="signin_error_account_state_unavailable">暂时无法确认这台设备上已登录的账户，请稍后重试。</string>
+    <string name="signin_error_generic">暂时无法完成，请稍后重试。</string>
+    <string name="signin_error_verify_result_unknown">验证结果暂时无法确认，请稍后再点确认。</string>
+    <string name="signin_error_thrown_send">连接中断，尚未确认验证码是否发出。请检查网络后重试。</string>
+    <string name="signin_error_thrown_verify">连接中断，尚未确认验证结果。请检查网络后重试。</string>
+    <string name="signin_error_thrown_confirm">连接中断，尚未确认账户是否创建。请检查网络后重试。</string>
+    <string name="signin_error_thrown_password_login">连接中断，尚未确认登录结果。请检查网络后重试。</string>
+    <string name="signin_error_thrown_reset">连接中断，尚未确认密码是否重置。请检查网络后重试。</string>
+    <string name="signin_error_send_cannot_continue">这次发送无法继续验证，请重新获取验证码。</string>
+    <string name="signin_error_verify_cannot_continue">这次验证无法继续，请重新验证。</string>
+    <string name="signin_error_already_registered">这个账号已经注册，请前往登录并重新验证。</string>
+    <string name="signin_error_registration_unconfirmed">账户创建结果暂时无法确认，请重新验证。</string>
+    <string name="signin_error_enter_valid_handle">请输入有效的账号。</string>
+    <string name="signin_error_enter_valid_email_or_handle">请输入有效的邮箱或账号。</string>
+    <string name="signin_error_enter_valid_email">请输入有效的邮箱地址。</string>
+    <string name="signin_error_enter_valid_phone">请输入 11 位中国大陆手机号。</string>
+    <string name="signin_error_enter_valid_invitation">请输入有效的邀请码。</string>
+    <string name="signin_error_enter_password">请输入密码。</string>
+    <string name="signin_error_password_mismatch">两次输入的密码不一致。</string>
+
+    <!-- Signed-in and guest Settings (A2b B28). apps/web/features/authors/profile-settings.tsx (the
+         group headings 隐私 and 账户, the rows 列表隐私, 已屏蔽账户, 账号与安全, 切换账号 with their
+         summaries, 有未保存的更改, the guest block 正在读取账户设置…, 账户状态暂时无法确认，请重试。 and
+         登录后管理账户设置, the page title 验证登录方式, the sign-out confirm text and the
+         unfinished-work line 列表隐私有未保存的更改); apps/web/features/settings/product-settings-host.tsx
+         (账户资料暂时无法读取，请重试。); apps/web/features/authors/author-dialog.tsx (更改尚未保存，放弃这些更改？);
+         apps/web/features/authors/account-switcher.tsx (头像仍在保存 and the 「；」 joining the lines).
+         dialog_cancel and dialog_confirm are Android-only copy approved in r7 ruling 28 (the buttons
+         of the Web's window.confirm; apps/android/COPY.md). -->
+    <string name="settings_group_privacy">隐私</string>
+    <string name="settings_privacy">列表隐私</string>
+    <string name="settings_privacy_unsaved">有未保存的更改</string>
+    <string name="settings_blocks">已屏蔽账户</string>
+    <string name="settings_group_account">账户</string>
+    <string name="settings_security">账号与安全</string>
+    <string name="settings_security_summary">手机号、邮箱换绑</string>
+    <string name="settings_accounts_summary">添加、切换或退出账户</string>
+    <string name="settings_account_pending">正在读取账户设置…</string>
+    <string name="settings_account_session_error">账户状态暂时无法确认，请重试。</string>
+    <string name="settings_account_profile_error">账户资料暂时无法读取，请重试。</string>
+    <string name="settings_guest_sign_in">登录后管理账户设置</string>
+    <string name="settings_discard_changes">更改尚未保存，放弃这些更改？</string>
+    <string name="settings_discard_and_sign_out">更改尚未保存，放弃这些更改并退出登录？</string>
+    <string name="settings_handle">\@%1$s</string>
+    <string name="work_avatar_saving">头像仍在保存</string>
+    <string name="work_privacy_unsaved">列表隐私有未保存的更改</string>
+    <string name="work_separator">；</string>
+    <string name="dialog_cancel">取消</string>
+    <string name="dialog_confirm">确定</string>
+    <!-- 取消 of the inline confirmations and of the factor flow. apps/web/features/publishing/ui/drafts/drafts-shared.tsx
+         (ConfirmPanel) and apps/web/features/auth/account-security.tsx. -->
+    <string name="settings_confirm_cancel">取消</string>
+    <!-- Community command failures. apps/web/lib/public-api/author-community-client.ts (401 请先登录 and
+         the local refusal 请先确认当前账户; 404, 409 and the generic line are the 碑刻 strings above). -->
+    <string name="command_sign_in">请先登录</string>
+    <string name="command_unconfirmed">请先确认当前账户</string>
+
+    <!-- 列表隐私 (A2b B29). apps/web/features/authors/profile-settings.tsx (the list labels, 公开,
+         仅自己可见, the help, 保存隐私设置, 正在保存, 更改尚未保存, 隐私设置已保存, 保存失败，请重试。). -->
+    <string name="privacy_following">关注列表</string>
+    <string name="privacy_followers">粉丝列表</string>
+    <string name="privacy_favorites">收藏列表</string>
+    <string name="privacy_likes">喜欢列表</string>
+    <string name="privacy_public">公开</string>
+    <string name="privacy_private">仅自己可见</string>
+    <string name="privacy_help">只隐藏自己的列表，另一方的公开列表仍可能显示关系。浏览历史、我的评论与草稿始终私密。</string>
+    <string name="privacy_save">保存隐私设置</string>
+    <string name="privacy_saving">正在保存</string>
+    <string name="privacy_unsaved">更改尚未保存</string>
+    <string name="privacy_saved">隐私设置已保存</string>
+    <string name="privacy_save_failed">保存失败，请重试。</string>
+
+    <!-- 已屏蔽账户 (A2b B27). apps/web/features/authors/profile-settings.tsx (the help, 解除屏蔽, 暂无已屏蔽账户,
+         正在读取屏蔽列表…, 屏蔽列表暂时无法读取。, 该账号已注销，屏蔽将继续有效, 解除失败，请重试。; 加载更多 and
+         重试 are the shared strings above). -->
+    <string name="blocks_help">解除后不恢复关注；屏蔽不限制匿名访问公开内容。</string>
+    <string name="blocks_unblock">解除屏蔽</string>
+    <string name="blocks_empty">暂无已屏蔽账户</string>
+    <string name="blocks_loading">正在读取屏蔽列表…</string>
+    <string name="blocks_read_failed">屏蔽列表暂时无法读取。</string>
+    <string name="blocks_deleted">该账号已注销，屏蔽将继续有效</string>
+    <string name="blocks_unblock_failed">解除失败，请重试。</string>
+
+    <!-- 切换账号 (A2b B11 to B15). apps/web/features/authors/account-switcher.tsx (every line, label and
+         confirmation) and apps/web/features/authors/session-change.ts users (the one-time notice of a
+         partial 退出所有账号). accounts_help, accounts_switch_work and accounts_add_work are the
+         Android wording of r7 ruling 28 (apps/android/COPY.md). -->
+    <string name="accounts_loading">正在读取账户…</string>
+    <string name="accounts_unavailable">暂时无法读取这台设备上的账户。</string>
+    <string name="accounts_current">当前账户</string>
+    <string name="accounts_signed_out">未登录</string>
+    <string name="accounts_signed_out_hint">选择下面的账户切换，或添加账号。</string>
+    <string name="accounts_current_badge">当前</string>
+    <string name="accounts_others">其他账户</string>
+    <string name="accounts_reauth_suffix">" · 需重新登录"</string>
+    <string name="accounts_switch">切换</string>
+    <string name="accounts_switch_label">切换到「%1$s」</string>
+    <string name="accounts_reauth">重新登录</string>
+    <string name="accounts_reauth_label">重新登录「%1$s」</string>
+    <string name="accounts_remove">移除</string>
+    <string name="accounts_remove_label">移除「%1$s」</string>
+    <string name="accounts_none">还没有添加其他账户。</string>
+    <string name="accounts_reauth_help">登录已过期或失效的账户需要重新登录后才能切换，不再使用时可以移除。</string>
+    <string name="accounts_add">添加账号</string>
+    <string name="accounts_add_hint">登录另一个账户，之后可在这里切换。</string>
+    <string name="accounts_add_full">这台设备最多同时登录 3 个账户，请先移除一个账户。</string>
+    <string name="accounts_help">最多同时登录 3 个账户（含当前账户）。账户只保存在这台设备上，其他设备不受影响。</string>
+    <string name="accounts_updating">正在更新账户…</string>
+    <string name="accounts_sign_out_all">退出所有账号</string>
+    <string name="accounts_signing_out">正在退出</string>
+    <string name="accounts_unfinished_title">还有未完成的内容</string>
+    <string name="accounts_switch_work">%1$s。切换后会回到首页：未保存的更改会丢失，上传会暂停，回到这个账户后可继续。</string>
+    <string name="accounts_switch_confirm">仍然切换</string>
+    <string name="accounts_switching">正在切换</string>
+    <string name="accounts_add_work">%1$s。添加账号会先离开这个页面：未保存的更改会丢失，上传会暂停，回到这个账户后可继续。</string>
+    <string name="accounts_add_confirm">仍然添加</string>
+    <string name="accounts_adding">正在前往</string>
+    <string name="accounts_remove_title">移除「%1$s」？</string>
+    <string name="accounts_remove_text">这个账户会在这台设备上退出登录，其他设备不受影响。</string>
+    <string name="accounts_removing">正在移除</string>
+    <string name="accounts_sign_out_all_title">退出所有账号？</string>
+    <string name="accounts_sign_out_all_work">%1$s，未保存的更改会丢失。</string>
+    <string name="accounts_sign_out_all_text">这台设备上的所有账户都会退出登录，其他设备不受影响。</string>
+    <string name="accounts_reauth_error">「%1$s」的登录已失效，需要重新登录。</string>
+    <string name="accounts_not_found">这个账户已不在这台设备上。</string>
+    <string name="accounts_switch_failed">暂时无法切换账户，请检查网络后重试。</string>
+    <string name="accounts_remove_failed">暂时无法移除这个账户，请稍后重试。</string>
+    <string name="accounts_removed">已移除「%1$s」</string>
+    <string name="accounts_partial">部分账户未能确认退出，请重试。</string>
+    <string name="accounts_sign_out_unconfirmed">退出未能确认，请重试。</string>
+    <string name="session_partial_notice">已退出当前账号；另有 %1$d 个账号未能确认退出：%2$s。请到 设置 → 切换账号 再次退出。</string>
+
+    <!-- 账号与安全 (A2b B16, B33). apps/web/features/auth/account-security.tsx (the labels, states, notes,
+         actions, the explanation, the success lines, the flow titles, the progress list, the headings,
+         hints, placeholders, buttons and the reason copy). security_reason_stale_version is the Android
+         wording of r7 ruling 28 (apps/android/COPY.md); the 退出登录 failures are the access strings
+         above (access_sign_out_failed; access_sign_out_mismatch, ruling 28). -->
+    <string name="security_section">登录与安全</string>
+    <string name="security_email">邮箱</string>
+    <string name="security_phone">手机号</string>
+    <string name="security_state_unbound">未绑定</string>
+    <string name="security_state_verified">已验证</string>
+    <string name="security_state_unavailable">当前不可用</string>
+    <string name="security_state_pending">操作进行中</string>
+    <string name="security_loading">正在读取登录方式。</string>
+    <string name="security_not_open">登录方式暂未开放，或当前没有可用会话。</string>
+    <string name="security_read_failed">登录方式暂时无法读取，请重试。</string>
+    <string name="security_change_reread">变更已确认，请重新读取账户信息。</string>
+    <string name="security_usable">可用于登录当前账户</string>
+    <string name="security_unusable">此方式当前不可用</string>
+    <string name="security_link">绑定</string>
+    <string name="security_replace">换绑</string>
+    <string name="security_replace_label">换绑%1$s</string>
+    <string name="security_unlink">解除</string>
+    <string name="security_explanation">换绑时需先验证原联系方式，再验证新的手机号或邮箱。完成前，原绑定保持不变。</string>
+    <string name="security_replaced">%1$s换绑成功。下次请使用新的%1$s登录；其他设备需重新登录。</string>
+    <string name="security_linked">%1$s绑定成功。</string>
+    <string name="security_unlinked">%1$s解除绑定成功。</string>
+    <string name="security_sign_out">退出登录</string>
+    <string name="security_busy">处理中</string>
+    <string name="security_factor_title">验证登录方式</string>
+    <string name="security_title_link">绑定%1$s</string>
+    <string name="security_title_replace">换绑%1$s</string>
+    <string name="security_title_unlink">解除%1$s</string>
+    <string name="security_progress">绑定进度</string>
+    <string name="security_step_proof">验证身份</string>
+    <string name="security_step_identifier">填写新账号</string>
+    <string name="security_step_factor">确认绑定</string>
+    <string name="security_heading_proof_original">验证原%1$s</string>
+    <string name="security_heading_proof_current">验证当前%1$s</string>
+    <string name="security_heading_identifier">输入新%1$s</string>
+    <string name="security_heading_factor">验证新%1$s</string>
+    <string name="security_hint_identifier_replace">输入要更换的%1$s。这会留在当前账户。</string>
+    <string name="security_hint_identifier_link">输入要绑定的%1$s。这会留在当前账户。</string>
+    <string name="security_hint_before_code">验证当前的%1$s；获取验证码后继续。</string>
+    <string name="security_hint_factor_sent">验证码已发往 %1$s。</string>
+    <string name="security_hint_unlink">解除%1$s前，先验证当前的%2$s%3$s。</string>
+    <string name="security_hint_proof_sent">验证码已发往当前的%1$s%2$s。</string>
+    <string name="security_replace_help">原%1$s无法接收验证码时，暂时无法换绑。请先确认原联系方式可以正常使用。</string>
+    <string name="security_placeholder_email">输入新的邮箱地址</string>
+    <string name="security_placeholder_phone">输入新的中国大陆手机号</string>
+    <string name="security_send">发送验证码</string>
+    <string name="security_send_countdown">%1$d 秒后可发送</string>
+    <string name="security_confirm_replace">确认换绑</string>
+    <string name="security_verify_continue">验证并继续</string>
+    <string name="security_continue">继续</string>
+    <string name="security_resend">重新获取验证码</string>
+    <string name="security_resend_countdown">%1$d 秒后重新获取</string>
+    <string name="security_edit_identifier">修改%1$s</string>
+    <string name="security_restart">返回并重新验证</string>
+    <string name="security_reason_channel_unavailable">这个登录方式当前不可用。</string>
+    <string name="security_reason_invalid_identifier">请检查邮箱或手机号格式。</string>
+    <string name="security_reason_code_exhausted">尝试次数已用完，请稍后再试。</string>
+    <string name="security_reason_code_invalid">验证码不正确。</string>
+    <string name="security_reason_code_expired">验证码已过期，请重新获取。</string>
+    <string name="security_reason_code_superseded">这是较早的验证码，请使用最新的一封。</string>
+    <string name="security_reason_rate_limited">操作过于频繁，请稍后重新获取验证码。</string>
+    <string name="security_reason_proof_rejected">这次验证已失效，请重新开始。</string>
+    <string name="security_reason_identifier_conflict">这个联系方式无法绑定到当前账户。</string>
+    <string name="security_reason_last_factor">至少需要保留一种可用的登录方式。</string>
+    <string name="security_reason_stale_version">账户信息已变化，请重新验证。</string>
+    <string name="security_reason_unauthenticated">请重新登录。</string>
+    <string name="security_reason_delivery_failed">验证消息没有发出，请稍后重试。</string>
+    <string name="security_reason_delivery_unknown">发送结果不确定，请稍后再试，不要立刻重复提交。</string>
+    <string name="security_reason_provenance_rejected">这条验证记录不能在当前环境使用。</string>
+    <string name="security_reason_account_suspended">当前账户已停用，无法更改登录方式。</string>
+    <string name="security_reason_fallback">请求失败，请稍后重试。</string>
+    <string name="security_network">网络暂时不可用，请稍后重试。</string>
+    <string name="security_challenge_cannot_continue">这次验证无法继续，请重新获取验证码。</string>
+    <string name="security_proof_cannot_continue">这次验证不能继续，请重新开始。</string>
+    <string name="security_keep_one_factor">请先保留一种可用的登录方式。</string>
+    <string name="security_replace_proof_unavailable">原%1$s当前无法验证，暂时不能换绑。请在原联系方式恢复可用后重试。</string>
+
+    <!-- 编辑信息 and 编辑资料 (A2b B30). apps/web/features/authors/profile-settings.tsx (编辑信息);
+         apps/web/features/authors/profile-editor.tsx (编辑资料, 昵称, 现有斋号：{name}。填写新名称后替换。,
+         斋号, 修改斋号, 清除斋号, 简介, 账户名, 身份标识, the note, 尚未保存 / 已保存, 保存 / 正在保存…,
+         保存失败 and 资料已保存). The 斋号 field reuses the sign-in field's strings. -->
+    <string name="settings_edit_profile">编辑信息</string>
+    <string name="profile_editor_title">编辑资料</string>
+    <string name="profile_editor_name">昵称</string>
+    <string name="profile_editor_legacy_notice">现有斋号：%1$s。填写新名称后替换。</string>
+    <string name="profile_editor_studio">斋号</string>
+    <string name="profile_editor_change_studio">修改斋号</string>
+    <string name="profile_editor_clear_studio">清除斋号</string>
+    <string name="profile_editor_bio">简介</string>
+    <string name="profile_editor_handle">账户名</string>
+    <string name="profile_editor_id">身份标识</string>
+    <string name="profile_editor_note">昵称允许重名；身份标识保持不变。</string>
+    <string name="profile_editor_unsaved">尚未保存</string>
+    <string name="profile_editor_saved">已保存</string>
+    <string name="profile_editor_save">保存</string>
+    <string name="profile_editor_saving">正在保存…</string>
+    <string name="profile_editor_failed">保存失败</string>
+    <string name="profile_saved">资料已保存</string>
+
+    <!-- The photo source (A2b ruling 21) and the avatar (B31). apps/web/features/authors/avatar-image.ts
+         and profile-cover.ts (the source copy; 当前设备无法打开这张 HEIC 照片…, 当前设备无法打开这张照片…,
+         当前设备无法导出图像 and 当前设备导出的图像格式不支持 are r7 ruling 28's Android wording),
+         apps/web/features/authors/avatar-editor.tsx (更换头像, 待裁剪的头像照片, 正在打开照片…,
+         选择照片，调整你的头像。, 重新选择 and 重新选择头像照片, 保存头像, 正在确认账户…, the session alert,
+         重新确认账户, 图像无法打开，请重新选择, 头像尚未开始保存，请重试), apps/web/features/authors/crop-tools.tsx
+         and crop-gestures.ts (还原 and the touch hint), apps/web/features/authors/profile-cover-stage.tsx
+         (已放大到最大), apps/web/features/authors/avatar-save.ts and author-context.tsx (the refusals, the
+         status lines, 重试保存, 头像已更换; the lines naming a refresh, the browser or another page are
+         r7 ruling 28's Android wording). -->
+    <string name="photo_heic">当前设备无法打开这张 HEIC 照片，请在相册中导出为 JPG 后再选择</string>
+    <string name="photo_pixels">照片像素超出当前设备可处理的范围，请换一张</string>
+    <string name="photo_decode">当前设备无法打开这张照片，请换一张</string>
+    <string name="photo_blank">当前设备无法处理这张照片，请换一张</string>
+    <string name="photo_unreadable">图像无法打开，请重新选择</string>
+    <string name="avatar_change">更换头像</string>
+    <string name="avatar_editor_stage">待裁剪的头像照片</string>
+    <string name="avatar_editor_opening">正在打开照片…</string>
+    <string name="avatar_editor_prompt">选择照片，调整你的头像。</string>
+    <string name="avatar_editor_reselect">重新选择</string>
+    <string name="avatar_editor_reselect_label">重新选择头像照片</string>
+    <string name="avatar_editor_save">保存头像</string>
+    <string name="avatar_editor_checking">正在确认账户…</string>
+    <string name="avatar_editor_session">暂时无法确认账户，裁剪已保留。请检查网络后重试。</string>
+    <string name="avatar_editor_reconfirm">重新确认账户</string>
+    <string name="avatar_crop_not_ready">裁剪区域尚未就绪，请重试</string>
+    <string name="avatar_export_failed">图像导出失败，请重试</string>
+    <string name="avatar_export_context">当前设备无法导出图像</string>
+    <string name="avatar_export_unsupported">当前设备导出的图像格式不支持</string>
+    <string name="avatar_not_started">头像尚未开始保存，请重试</string>
+    <string name="avatar_refused_unconfirmed">正在确认账户，请稍后保存</string>
+    <string name="avatar_refused_saving">已有头像正在保存，请等待完成</string>
+    <string name="avatar_refused_storage">本机存储不可用，尚未开始保存。请释放设备存储空间后重试。</string>
+    <string name="avatar_status_pending">正在保存头像，回到应用后会继续。</string>
+    <string name="avatar_status_waiting">头像保存等待网络恢复，回到应用后会自动继续。</string>
+    <string name="avatar_status_conflict">头像未更换：保存状态冲突，请重新选择照片。</string>
+    <string name="avatar_status_not_accepted">头像未更换：服务器未接受图像，请重新选择照片。</string>
+    <string name="avatar_status_unreadable">无法读取本机头像保存记录，请检查设备存储。</string>
+    <string name="avatar_retry_save">重试保存</string>
+    <string name="avatar_changed">头像已更换</string>
+    <string name="avatar_changed_elsewhere">保存已确认，当前头像已在其他设备更新。</string>
+    <string name="crop_reset">还原</string>
+    <string name="crop_hint">拖动照片调整位置，双指缩放。</string>
+    <string name="crop_max_zoom">已放大到最大</string>
+
+    <!-- The profile background (A2b B32). apps/web/features/authors/author-profile.tsx (编辑主页背景);
+         apps/web/features/authors/profile-background-editor.tsx (the titles, the captions and the note,
+         移除背景, 更换照片 / 选择照片, 选择主页背景照片, 重新选择, 保存 / 保存中… / 重试保存, 取消,
+         确认移除 / 移除中… / 重试移除, the phase lines, the account lines, 照片和裁剪已保留。, the
+         account-change failures and the notices; 主页背景已保存，重新打开主页后显示 is r7 ruling 28's
+         Android wording); apps/web/features/authors/profile-cover-stage.tsx (预览设备, 手机, 电脑,
+         待裁剪的主页背景, 参考线 and its description, 照片分辨率较低…); apps/web/features/authors/profile-cover.ts
+         (`coverErrorMessage`: 图像处理失败… and the request failures). -->
+    <string name="background_edit">编辑主页背景</string>
+    <string name="background_title">主页背景</string>
+    <string name="background_crop_title">调整背景</string>
+    <string name="background_remove_title">移除背景</string>
+    <string name="background_devices">预览设备</string>
+    <string name="background_phone">手机</string>
+    <string name="background_desktop">电脑</string>
+    <string name="background_current">当前背景在%1$s上的效果</string>
+    <string name="background_none">尚未设置主页背景</string>
+    <string name="background_remove_caption">移除后主页将显示空白背景</string>
+    <string name="background_note">建议选择横向照片，重要内容放在画面中部偏上；不同机型显示范围略有差异。</string>
+    <string name="background_remove">移除背景</string>
+    <string name="background_change">更换照片</string>
+    <string name="background_choose">选择照片</string>
+    <string name="background_choose_label">选择主页背景照片</string>
+    <string name="background_stage">待裁剪的主页背景</string>
+    <string name="background_guides">参考线</string>
+    <string name="background_guides_help">亮处为%1$s显示范围，虚线为%2$s显示范围；重要内容请放在小框内。</string>
+    <string name="background_low_resolution">照片分辨率较低，在电脑大屏上可能不够清晰</string>
+    <string name="background_reselect">重新选择</string>
+    <string name="background_save">保存</string>
+    <string name="background_saving">保存中…</string>
+    <string name="background_retry_save">重试保存</string>
+    <string name="background_cancel">取消</string>
+    <string name="background_confirm_remove">确认移除</string>
+    <string name="background_removing">移除中…</string>
+    <string name="background_retry_remove">重试移除</string>
+    <string name="background_phase_export">正在处理图片…</string>
+    <string name="background_phase_upload">正在上传…</string>
+    <string name="background_phase_bind">正在保存…</string>
+    <string name="background_phase_refresh">正在更新主页…</string>
+    <string name="background_unconfirmed">正在确认账户，确认后可保存背景。</string>
+    <string name="background_session">暂时无法确认账户，照片和裁剪已保留。请检查网络后重试。</string>
+    <string name="background_kept">照片和裁剪已保留。</string>
+    <string name="background_fail_export">图像处理失败，背景尚未更改，请重试</string>
+    <string name="background_fail_unconfirmed">暂时无法确认账户，照片和裁剪已保留</string>
+    <string name="background_fail_session">登录状态已失效，背景尚未更改，请重新登录后再试</string>
+    <string name="background_fail_state">保存状态已变化，背景尚未更改，请重试</string>
+    <string name="background_fail_not_accepted">服务器未接受这张图片，背景尚未更改，请换一张</string>
+    <string name="background_fail_service">服务暂时不可用，背景尚未更改，请稍后重试</string>
+    <string name="background_fail_uncertain">无法确认是否已保存，请重试（不会重复保存）</string>
+    <string name="background_fail_timeout">上传超时，背景尚未更改，请检查网络后重试</string>
+    <string name="background_fail_network">网络连接失败，背景尚未更改，请重试</string>
+    <string name="background_fail_switched">账户已切换，背景尚未更改</string>
+    <string name="background_fail_epoch">账户状态已变化，无法确认是否已保存，请确认账户后重试（不会重复保存）</string>
+    <string name="background_updated">主页背景已更新</string>
+    <string name="background_removed">主页背景已移除</string>
+    <string name="background_saved_later">主页背景已保存，重新打开主页后显示</string>
+    <string name="background_saved">主页背景已保存</string>
+
+    <!-- The registration avatar step (A2b B06). apps/web/features/auth/registration-avatar.tsx (当前头像,
+         the account lines, 重新确认账户, 暂时无法获取头像设置。, 正在获取头像设置…, 选择照片 / 更换照片 and
+         完成; 默认头像, 艺 and 跳过 are above). 登录账户已变化，请返回原页面继续。 stays Web copy (ruling 28). -->
+    <string name="registration_avatar_current">当前头像</string>
+    <string name="registration_avatar_session">账户已创建，暂时无法确认登录状态。</string>
+    <string name="registration_avatar_signed_out">账户已创建，请重新登录后设置头像。</string>
+    <string name="registration_avatar_changed">登录账户已变化，请返回原页面继续。</string>
+    <string name="registration_avatar_failed">暂时无法获取头像设置。</string>
+    <string name="registration_avatar_loading">正在获取头像设置…</string>
+    <string name="registration_avatar_choose">选择照片</string>
+    <string name="registration_avatar_change">更换照片</string>
+    <string name="registration_avatar_done">完成</string>
+
+    <!-- Interim surfaces: A1 rulings 1 and 4 (Android-only copy approved in r5). -->
+    <string name="interim_title">尚未开放</string>
+    <string name="interim_text">这部分内容将在后续版本中提供。</string>
+    <!-- Text comments, from the live Web comment section and discussion thread. -->
+    <string name="discussion_title">评论</string>
+    <string name="discussion_loading">正在加载评论</string>
+    <string name="discussion_not_open">这条资料暂不开放评论。</string>
+    <string name="discussion_read_failed">评论暂时无法加载，请稍后再试。</string>
+    <string name="discussion_empty">还没有评论，来说说你的看法。</string>
+    <string name="discussion_hot">热门</string>
+    <string name="discussion_latest">最新</string>
+    <string name="discussion_load_more">加载更多评论</string>
+    <string name="discussion_sign_in">登录后即可发表评论。</string>
+    <string name="discussion_send">发送</string>
+    <string name="discussion_sending">发送中…</string>
+    <string name="discussion_sent">已发送</string>
+    <string name="discussion_pending_review">已提交，待审核通过后才会显示。</string>
+    <string name="discussion_send_failed">发送失败，输入仍保留</string>
+    <string name="discussion_images">图片</string>
+    <string name="discussion_image_limits">最多 6 张，每张不超过 10 MB。图片会附在正文末尾。</string>
+    <string name="discussion_images_attached">%1$d 张图片</string>
+    <string name="discussion_done_images">返回评论</string>
+    <string name="discussion_image_submit_unknown">暂时无法确认评论是否已发出。重试会继续同一次发送。</string>
+    <string name="discussion_like_description">%1$s，%2$d 人喜欢</string>
+    <string name="discussion_delete_comment">删除评论</string>
+    <string name="discussion_delete_confirmation">删除这条评论？其下的所有回复也会一并删除，且无法恢复。</string>
+    <string name="discussion_reply">回复</string>
+    <string name="discussion_replying_to">回复 %1$s</string>
+    <string name="discussion_reply_author_to_author">%1$s 回复 %2$s</string>
+    <string name="discussion_load_replies">加载更多回复</string>
+    <!-- Live Threads, from the Web topic list and detail. -->
+    <string name="thread_empty">暂无话题</string>
+    <string name="thread_unavailable">话题暂时不可用</string>
+    <string name="thread_missing">话题不可见</string>
+    <string name="thread_closed">已关闭</string>
+    <string name="thread_read">已读</string>
+    <string name="thread_unread">未读</string>
+    <string name="thread_post_count">%1$d 条帖子</string>
+    <string name="thread_more">继续加载</string>
+    <string name="thread_back">返回讨论</string>
+    <string name="thread_posts">帖子</string>
+    <string name="thread_posts_loading">正在加载帖子…</string>
+    <string name="thread_posts_empty">还没有帖子。</string>
+    <string name="thread_posts_unavailable">帖子暂时不可用。</string>
+
+    <string name="a5_timeline_failed">时间轴暂时无法加载。</string>
+    <string name="a5_timeline_empty">暂无时间轴词条。</string>
+    <string name="a5_timeline_year">年份</string>
+    <string name="a5_timeline_jump">跳到年份</string>
+    <string name="a5_timeline_undated">年代不详</string>
+    <string name="a5_group_open">展开 %1$s（%2$d 条）</string>
+    <string name="a5_group_close">收起 %1$s（%2$d 条）</string>
+    <string name="a5_timeline_disputed">年代有争议</string>
+    <string name="a5_timeline_post_count">%1$d 篇帖子</string>
+    <string name="a5_timeline_relation">收录于 %1$s</string>
+    <string name="a5_entry_unavailable">这个词条暂不可查看。</string>
+    <string name="a5_entries_posts_failed">词条帖子暂时无法加载。</string>
+    <string name="a5_entries_posts_empty">这个词条暂无帖子。</string>
+    <string name="a5_more_posts">加载更多帖子</string>
+    <string name="a5_deck_previous">上一张卡片</string>
+    <string name="a5_deck_next">下一张卡片</string>
+    <string name="a5_untitled_work">未命名作品</string>
+    <string name="a5_open_catalog">查看详情</string>
+    <string name="a5_article">文章</string>
+    <string name="a5_collection">专题</string>
+    <string name="a5_editorial_failed">内容暂时无法加载。</string>
+    <string name="a5_editorial_unavailable">内容暂不可查看。</string>
+    <string name="a5_articles_empty">暂无近闻。</string>
+    <string name="a5_collections_empty">暂无专题。</string>
+    <string name="a5_collection_no_members">这个专题暂无条目。</string>
+    <string name="a5_load_more">加载更多</string>
+    <string name="a5_citations">参考资料</string>
+    <string name="a5_media_unavailable">此图片暂不可查看。</string>
+    <string name="a5_unsupported_block">此段内容暂无法显示。</string>
+    <string name="publishing_entry">新建作品</string>
+    <string name="publishing_title">发布作品</string>
+    <string name="publishing_back">返回</string>
+    <string name="publishing_working">处理中…</string>
+    <string name="publishing_sign_in">登录后发布作品</string>
+    <string name="publishing_confirming_account">确认当前账号后可发布作品。</string>
+    <string name="publishing_write">写作品</string>
+    <string name="publishing_resume">继续编辑</string>
+    <string name="publishing_drafts">草稿箱</string>
+    <string name="publishing_receipt_confirmed">已收到作品提交回执。</string>
+    <string name="publishing_view_work">查看作品</string>
+    <string name="publishing_submit">确认发布</string>
+    <string name="publishing_work_title">标题</string>
+    <string name="publishing_work_body">正文</string>
+    <string name="publishing_authorship">作品性质</string>
+    <string name="publishing_original">原创</string>
+    <string name="publishing_copy_practice">临摹习作</string>
+    <string name="publishing_material_sharing">资料分享</string>
+    <string name="publishing_original_author">原作者（选填）</string>
+    <string name="publishing_reference_title">原作名称（选填）</string>
+    <string name="publishing_source_note">来源说明（选填）</string>
+    <string name="publishing_visibility">可见范围</string>
+    <string name="publishing_public">公开</string>
+    <string name="publishing_self">仅自己可见</string>
+    <string name="publishing_check_save">核对保存结果</string>
+    <string name="publishing_save">保存草稿</string>
+    <string name="publishing_preview">预览发布</string>
+    <string name="publishing_clear">放弃本机编辑</string>
+    <string name="publishing_confirm_clear">放弃当前设备上的编辑？账号里的已保存草稿会保留。</string>
+    <string name="publishing_check_receipt">检查发布结果</string>
+    <string name="publishing_retry_same_submission">重新提交同一请求</string>
+    <string name="publishing_untitled_draft">未命名草稿</string>
+    <string name="publishing_existing_media">此草稿包含当前编辑器尚不能处理的内容，可在草稿箱中查看。</string>
+    <string name="publishing_open_draft">打开草稿</string>
+    <string name="publishing_delete_draft">删除草稿</string>
+    <string name="publishing_confirm_delete">确定删除这份草稿吗？</string>
+    <string name="publishing_no_drafts">还没有草稿。</string>
+    <string name="publishing_more_drafts">加载更多草稿</string>
+    <string name="publishing_load_failed">暂时无法读取发布数据。</string>
+    <string name="publishing_save_failed">暂时无法确认已保存，请重试。</string>
+    <string name="publishing_saved">草稿已保存。</string>
+    <string name="publishing_conflict">草稿在其他设备更新，已保留两个版本。</string>
+    <string name="publishing_invalid">请检查文字长度、内容和作品性质。</string>
+    <string name="publishing_unsupported_draft">请先处理本机编辑或草稿冲突。</string>
+    <string name="publishing_not_ready">作品尚未就绪，请检查后重试。</string>
+    <string name="publishing_unknown">暂时无法确认发布结果，请检查后重试。</string>
+    <string name="publishing_failed">暂时无法完成发布，请重试。</string>
+    <string name="publishing_timeline_linked">已关联时间轴词条</string>
+    <string name="publishing_photos">照片</string>
+    <string name="publishing_choose_photos">选择照片</string>
+    <string name="publishing_take_photo">拍照</string>
+    <string name="publishing_camera_failed">暂时无法使用相机。可以重试或选择照片。</string>
+    <string name="publishing_upload_photos">上传或检查照片</string>
+    <string name="publishing_pause_upload">暂停上传</string>
+    <string name="publishing_photo_progress">照片 %1$d / %2$d · %3$d%%</string>
+    <string name="publishing_photo_prepared">待上传</string>
+    <string name="publishing_photo_unconfirmed">正在核对是否上传</string>
+    <string name="publishing_photo_processing">服务器处理中</string>
+    <string name="publishing_photo_ready">已就绪</string>
+    <string name="publishing_photo_failed">上传或处理失败</string>
+    <string name="publishing_photos_failed">部分照片无法准备或上传。请检查照片状态后重试。</string>
+    <string name="publishing_photo_description">照片 %1$d</string>
+    <string name="publishing_photo_move_up">上移</string>
+    <string name="publishing_photo_move_down">下移</string>
+    <string name="publishing_photo_rotate">旋转</string>
+    <string name="publishing_crop_photo">裁剪</string>
+    <string name="publishing_crop_free">自由</string>
+    <string name="publishing_crop_drag">拖动裁剪框的四个角</string>
+    <string name="publishing_crop_original">原始比例</string>
+    <string name="publishing_crop_four_five">4:5</string>
+    <string name="publishing_crop_three_four">3:4</string>
+    <string name="publishing_crop_square">1:1</string>
+    <string name="publishing_crop_four_three">4:3</string>
+    <string name="publishing_crop_preview">裁剪预览</string>
+    <string name="publishing_crop_apply">应用裁剪</string>
+    <string name="publishing_crop_apply_all">应用到全部照片</string>
+    <string name="publishing_crop_undo">撤销裁剪</string>
+    <string name="publishing_crop_applied">已裁剪</string>
+    <string name="publishing_cover_framing">封面构图</string>
+    <string name="publishing_feed_framing">动态流构图</string>
+    <string name="publishing_feed_whole">整张</string>
+    <string name="publishing_feed_window">局部</string>
+    <string name="publishing_framing_move">调整构图位置</string>
+    <string name="publishing_photo_cover">封面</string>
+    <string name="publishing_photo_make_cover">设为封面</string>
+    <string name="publishing_photo_remove">移除</string>
+    <string name="publishing_photo_retry_processing">重试处理</string>
+    <string name="messages_open">打开消息</string>
+    <string name="messages_title">消息</string>
+    <string name="messages_back">返回</string>
+    <string name="messages_sign_in">登录后查看消息</string>
+    <string name="messages_activity">活动</string>
+    <string name="messages_direct">私信</string>
+    <string name="messages_all">全部</string>
+    <string name="messages_likes">赞和收藏</string>
+    <string name="messages_comments">评论</string>
+    <string name="messages_mentions">提及</string>
+    <string name="messages_reply">回复了你</string>
+    <string name="messages_mark_read">标为已读</string>
+    <string name="messages_empty">暂无消息</string>
+    <string name="messages_no_conversations">暂无私信</string>
+    <string name="messages_unread">未读</string>
+    <string name="messages_removed">消息已移除</string>
+    <string name="messages_more">加载更多</string>
+    <string name="messages_unavailable">暂时无法访问消息</string>
+    <string name="messages_load_error">消息加载失败，请重试</string>
+    <string name="messages_send_error">消息未发送，请检查后重试</string>
+    <string name="messages_send_unknown">发送结果尚未确认。重试会继续同一次发送。</string>
+    <string name="messages_update_error">消息状态更新失败，请重试</string>
+    <string name="messages_draft">输入私信</string>
+    <string name="messages_send">发送</string>
+    <string name="messages_mute">免打扰</string>
+    <string name="messages_unmute">取消免打扰</string>
+    <string name="messages_hide">隐藏会话</string>
+    <string name="messages_hidden">已隐藏会话</string>
+    <string name="messages_undo">撤销</string>
+    <string name="messages_first_message">发送第一条私信后，需等待对方回复才能继续发送。</string>
+    <string name="messages_no_history">暂无会话消息</string>
+    <string name="messages_waiting">你已发送一条私信，等对方回复后才能继续发送。</string>
+    <string name="messages_cannot_send">暂时无法发送私信</string>
+    <string name="support_title">社区支持</string>
+    <string name="support_feedback">反馈与建议</string>
+    <string name="support_cases">我的举报与申诉</string>
+    <string name="support_report">举报</string>
+    <string name="support_unavailable">暂时无法打开此页面</string>
+    <string name="support_sign_in">请登录后继续</string>
+    <string name="support_feedback_label">你的反馈或建议</string>
+    <string name="feedback_images">反馈图片</string>
+    <string name="feedback_image_limits">最多 3 张，每张不超过 10 MB。支持 JPEG、PNG 和 WebP。</string>
+    <string name="feedback_image_position">图片 %1$d</string>
+    <string name="feedback_image_pick">添加图片</string>
+    <string name="feedback_image_remove">移除</string>
+    <string name="feedback_image_ready">已就绪</string>
+    <string name="feedback_image_preparing">正在准备图片</string>
+    <string name="feedback_image_retry_status">图片尚未就绪</string>
+    <string name="feedback_image_removal_pending">尚未确认移除</string>
+    <string name="feedback_image_reconnect">恢复图片连接</string>
+    <string name="feedback_image_failed">图片操作未完成，请重试。</string>
+    <string name="support_report_reason">举报原因</string>
+    <string name="support_report_notes">补充说明（选填）</string>
+    <string name="support_selected">已选择</string>
+    <string name="support_quick_report">确认举报这条评论</string>
+    <string name="support_submit_report">提交举报</string>
+    <string name="support_submit">提交</string>
+    <string name="support_submitting">正在提交…</string>
+    <string name="support_submitted">已提交</string>
+    <string name="support_result_unknown">无法确认提交结果。重试会继续同一次提交。</string>
+    <string name="support_failed">暂时无法完成，请重试</string>
+    <string name="support_report_list">我的举报</string>
+    <string name="support_decisions">处置与申诉</string>
+    <string name="support_notices">举报与系统通知</string>
+    <string name="support_no_reports">暂无举报记录</string>
+    <string name="support_no_decisions">暂无处置记录</string>
+    <string name="support_supplement">补充材料</string>
+    <string name="evidence_title">私有证据附件</string>
+    <string name="evidence_choose">选择附件</string>
+    <string name="evidence_upload">上传附件</string>
+    <string name="evidence_received">附件已收到</string>
+    <string name="evidence_select_failed">无法读取文件。请选择 8 MB 以内的 JPEG、PNG、WebP 或 PDF。</string>
+    <string name="evidence_read_failed">暂时无法查看这个附件。</string>
+    <string name="evidence_upload_failed">此附件暂时无法上传。</string>
+    <string name="evidence_upload_uncertain">暂时无法确认上传结果。重试会继续同一次上传。</string>
+    <string name="evidence_page">第 %1$d 页，共 %2$d 页</string>
+    <string name="evidence_prev_page">上一页</string>
+    <string name="evidence_next_page">下一页</string>
+    <string name="evidence_close">关闭预览</string>
+    <string name="support_statement">提交说明</string>
+    <string name="support_appeal">提交申诉</string>
+    <string name="support_reason_harmful">违法和不良信息</string>
+    <string name="support_reason_spam">垃圾信息或诈骗</string>
+    <string name="support_reason_harassment">骚扰或攻击</string>
+    <string name="support_reason_privacy">侵犯隐私</string>
+    <string name="support_reason_impersonation">冒充他人</string>
+    <string name="support_reason_copyright">侵犯版权</string>
+    <string name="support_reason_other">其他</string>
+    <string name="support_status_open">已受理</string>
+    <string name="support_status_reviewing">处理中</string>
+    <string name="support_status_resolved">已处理</string>
+    <string name="support_status_appealed">申诉处理中</string>
+    <string name="support_status_unknown">状态暂不可用</string>
+
+    <string name="deletion_title">注销账号</string>
+    <string name="deletion_consequences">注销后无法再使用这个账号登录。个人资料、未公开草稿及账号绑定的发现队列将被清除，已发布的公开内容按站点规则处理。注销无法撤销。</string>
+    <string name="deletion_unfinished">如果有未保存的编辑或尚未完成的上传，请先返回处理。</string>
+    <string name="deletion_understood">我了解注销的后果</string>
+    <string name="deletion_continue">继续验证</string>
+    <string name="deletion_choose">请选择一个已验证的渠道接收验证码。</string>
+    <string name="deletion_ineligible">当前账号没有可用的已验证邮箱或手机，暂时无法注销。</string>
+    <string name="deletion_by_email">使用邮箱验证</string>
+    <string name="deletion_by_phone">使用手机验证</string>
+    <string name="deletion_code_sent">验证码已发送至 %1$s。</string>
+    <string name="deletion_code">六位验证码</string>
+    <string name="deletion_verify">验证</string>
+    <string name="deletion_resend">重新发送</string>
+    <string name="deletion_resend_wait">%1$d 秒后可重发</string>
+    <string name="deletion_final_help">确认永久注销当前账号？注销完成后将返回发现页。</string>
+    <string name="deletion_final_action">确认注销账号</string>
+    <string name="deletion_retry">查询并重试注销</string>
+    <string name="deletion_retry_step">暂时无法完成此操作，请重试。</string>
+    <string name="deletion_limited">请求太频繁，请稍后重试。</string>
+    <string name="deletion_proof_rejected">注销尚未执行。请重新验证后继续。</string>
+    <string name="deletion_code_expired">验证已过期，请重新获取验证码。</string>
+    <string name="deletion_code_wrong">验证码不正确，请重试。</string>
+    <string name="deletion_unknown">暂时无法确认注销结果。请留在此页重试，尝试取回本次请求的结果。</string>
+    <string name="deletion_leave_unknown">注销结果仍未确认。离开后将无法从此页面重试这次请求。仍然离开吗？</string>
+
+    <string name="thread_proposal_action">提出话题</string>
+    <string name="thread_proposal_title">话题标题</string>
+    <string name="thread_proposal_description">话题说明（选填）</string>
+    <string name="thread_proposal_submit">提交话题</string>
+    <string name="thread_proposal_invalid">请检查标题和说明的格式。</string>
+    <string name="thread_proposal_failed">未能提交话题，请稍后重试。</string>
+    <string name="thread_proposal_unknown">暂时无法确认提交结果。重试将使用同一次请求。</string>
+    <string name="discussion_jump_unavailable">原内容或评论暂时无法定位。</string>
+    <string name="publishing_manage_work">管理作品</string>
+    <string name="publishing_edit_work">编辑已发布作品</string>
+    <string name="publishing_delete_work">永久删除作品</string>
+    <string name="publishing_delete_work_confirm">永久删除这件作品？</string>
+    <string name="publishing_delete_work_explanation">删除后无法恢复。</string>
+    <string name="publishing_work_make_public">设为公开</string>
+    <string name="publishing_work_make_private">设为仅自己可见</string>
+    <string name="publishing_work_command_failed">作品管理暂未完成，可以重试。</string>
+    <string name="publishing_change_timeline">选择时间轴词条</string>
+    <string name="publishing_clear_timeline">清除关联</string>
+    <string name="publishing_search_timeline">搜索词条</string>
+    <string name="publishing_timeline_missing">已关联的词条当前不可选。</string>
+    <string name="publishing_select_from_timeline">关联此词条并发布作品</string>
+    <string name="publishing_thread_entry">在此话题发布作品</string>
+    <string name="publishing_thread_attached">将发布到当前话题，最多可选三张照片。</string>
+    <string name="publishing_start_temporary">仅本次编辑，不存草稿</string>
+    <string name="publishing_temporary_description">退出或关闭应用后，本次编辑不会恢复。</string>
+    <string name="publishing_confirm_discard_temporary">放弃这次未保存的编辑？</string>
+    <string name="publishing_other_context">本机还有来自其他入口的编辑，需先处理。</string>
+    <string name="publishing_requires_photo">发布作品至少需要一张照片。文字草稿已保留。</string>
+    <string name="publishing_requires_title">发布作品需要标题。当前内容已保留。</string>
+    <string name="publishing_resume_other">继续原来的内容</string>
+    <string name="publishing_remote_media_preserved">图片将随作品保留。</string>
+    <string name="publishing_draft_history">查看版本历史</string>
+    <string name="publishing_draft_history_empty">没有可查看的历史版本。</string>
+    <string name="publishing_restore_version">恢复这个版本</string>
+    <string name="publishing_confirm_restore_version">将此版本恢复到草稿？</string>
+    <string name="publishing_conflict_device">保留此设备版本</string>
+    <string name="publishing_conflict_account">使用账号版本</string>
+    <string name="publishing_confirm_conflict">采用所选版本处理草稿冲突？</string>
+    <string name="publishing_device_revision">此设备版本 · 基于版本 %1$d</string>
+    <string name="publishing_account_revision">账号版本 · 版本 %1$d</string>
+    <string name="publishing_draft_photo_count">%1$d 张图片</string>
+    <string name="a5_previous_entry">上一个词条</string>
+    <string name="a5_next_entry">下一个词条</string>
+    <string name="own_comments_title">我的评论</string>
+    <string name="own_comments_private">仅自己可见。不可用的第三方内容不显示上下文。</string>
+    <string name="own_comments_empty">还没有发表过评论。</string>
+    <string name="own_comments_failed">评论记录暂时无法读取。</string>
+    <string name="own_comments_deleted">该正文已删除</string>
+    <string name="own_comments_target_unavailable">目标内容或讨论已不可用</string>
+    <string name="own_comments_open">前往评论位置</string>
+    <string name="own_comments_images">%1$d 张图片</string>
+    <string name="discussion_mention">\@ 提醒用户</string>
+    <string name="discussion_mention_search">查找要提醒的用户</string>
+    <string name="discussion_mention_query">输入至少两个字符</string>
+    <string name="discussion_mention_empty">没有找到可提醒的用户</string>
+    <string name="discussion_mention_option">%1$s · @%2$s</string>
+    <string name="discussion_mention_no_room">无法添加，请检查正文长度和已选用户。</string>
+    <string name="discussion_view_photo">查看评论图片</string>
+    <string name="discussion_photo_retry">重新加载图片</string>
+    <string name="discussion_confirm_leave_uncertain">这条评论可能已经发送。退出会放弃本机的重试记录，是否退出？</string>
+    <string name="discussion_create">发起讨论</string>
+    <string name="messages_open_unread">打开消息，%1$d 条未读动态，%2$d 个未读私信会话</string>
+    <string name="thread_proposal_public_hint">发布后立即公开，不显示发起人，暂不能修改或撤回。</string>
+    <string name="thread_proposal_retry">重试确认发布</string>
+    <string name="thread_proposal_abandon">放弃</string>
+    <string name="thread_proposal_abandon_unknown">上一次发布的结果还未确认，话题可能已经发布。确定放弃吗？</string>
+    <string name="thread_proposal_abandon_draft">放弃这次的话题编辑？</string>
+    <string name="thread_field_length">%1$d / %2$d</string>
+    <string name="thread_heat_count">热度 %1$d</string>
+    <string name="thread_heat_notice">热度为按 7 天半衰期加权的近期公开活动，仅作排序参考。</string>
+    <string name="thread_join">参与话题</string>
+    <string name="thread_description_expand">展开</string>
+    <string name="thread_description_collapse">收起</string>
+    <string name="thread_photo_overflow">+%1$d</string>
+    <string name="thread_read_post">展开阅读 →</string>
+</resources>
