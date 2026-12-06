@@ -9,6 +9,8 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import okhttp3.Interceptor
@@ -52,6 +54,7 @@ class ScriptedBackend : Interceptor {
     val seen = CopyOnWriteArrayList<SeenCall>()
     private val answers = ConcurrentHashMap<String, ConcurrentLinkedDeque<Pair<Int, String>>>()
     private val failures = ConcurrentHashMap<String, ConcurrentLinkedDeque<IOException>>()
+    private val heldResponses = ConcurrentHashMap<String, CountDownLatch>()
 
     /** Queues one answer for [path]; the last queued answer repeats. */
     fun answer(path: String, status: Int, body: String = "{}") {
@@ -61,6 +64,11 @@ class ScriptedBackend : Interceptor {
     /** The next request to [path] fails with [failure] (once) instead of being answered. */
     fun fail(path: String, failure: IOException) {
         failures.getOrPut(path) { ConcurrentLinkedDeque() }.add(failure)
+    }
+
+    /** Records the next request to [path], then waits for the test to release its response. */
+    fun holdNextResponse(path: String): CountDownLatch = CountDownLatch(1).also {
+        check(heldResponses.putIfAbsent(path, it) == null)
     }
 
     fun calls(path: String): List<SeenCall> = seen.filter { it.path == path }
@@ -77,6 +85,9 @@ class ScriptedBackend : Interceptor {
             request.header("x-author-account"),
             body,
         )
+        heldResponses.remove(path)?.let {
+            check(it.await(10, TimeUnit.SECONDS)) { "Scripted response was not released" }
+        }
         failures[path]?.poll()?.let { throw it }
         val queue = answers[path]
         val (status, text) = when {

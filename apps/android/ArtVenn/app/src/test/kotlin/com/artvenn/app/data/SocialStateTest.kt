@@ -227,11 +227,18 @@ class SocialStateTest {
         val revision = graph.revisions.revision.value
         val revalidations = graph.revisions.revalidations.value
 
-        social.followAsync(SOCIAL_AUTHOR)
-        // The second tap finds the follow running: nothing is sent.
-        val second = runBlocking { social.follow(SOCIAL_AUTHOR) }
-        assertEquals(FollowResult.Ignored, second)
-        idleUntil { !social.headers.state.value.isFollowing(SOCIAL_AUTHOR) }
+        val heldResponse = backend.holdNextResponse(FOLLOW)
+        val first = social.followAsync(SOCIAL_AUTHOR)
+        try {
+            idleUntil {
+                backend.calls(FOLLOW).isNotEmpty() && social.headers.state.value.isFollowing(SOCIAL_AUTHOR)
+            }
+            assertEquals(FollowResult.Ignored, runBlocking { social.follow(SOCIAL_AUTHOR) })
+        } finally {
+            heldResponse.countDown()
+        }
+        idleUntil { first.isCompleted }
+        assertFalse(social.headers.state.value.isFollowing(SOCIAL_AUTHOR))
         val follow = backend.calls(FOLLOW).single()
         assertEquals(READER_ID, follow.assertion)
         assertTrue(follow.body!!.contains("\"enabled\":true"))
