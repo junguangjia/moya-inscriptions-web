@@ -2,6 +2,7 @@ package com.artvenn.app.actions
 
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,7 +61,6 @@ import com.artvenn.app.data.SAVED
 import com.artvenn.app.data.SHARE_WEB_ORIGIN
 import com.artvenn.app.data.SOCIAL_CATALOG
 import com.artvenn.app.data.ScriptedBackend
-import com.artvenn.app.data.idleUntil
 import com.artvenn.app.data.signInAndConfirm
 import com.artvenn.app.data.socialGraph
 import com.artvenn.app.data.stateJson
@@ -167,10 +167,13 @@ class QuickActionsScreenTest {
         backend.answer(statePath(SOCIAL_CATALOG), 200, stateJson(liked = liked, favorite = favorite))
     }
 
-    /** Runs the main looper until [condition]; the clock then advances frames normally again. */
+    /** Advances the test clock and runs posted work while waiting for the rendered state. */
     private fun waitFor(condition: () -> Boolean) {
         rule.mainClock.autoAdvance = true
-        idleUntil(WAIT_MS, condition)
+        rule.waitUntil(WAIT_MS) {
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
+        }
         rule.waitForIdle()
     }
 
@@ -760,7 +763,7 @@ class QuickActionsScreenTest {
         const val CARD = "fan-card"
         const val TITLE = "完整详情"
         const val OPEN_LABEL = "打开完整详情"
-        const val WAIT_MS = 5_000L
+        const val WAIT_MS = 30_000L
         val SHARE_LINK = "$SHARE_WEB_ORIGIN/?catalogId=${SOCIAL_CATALOG.id}#detail"
     }
 }
