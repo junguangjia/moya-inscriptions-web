@@ -1,11 +1,16 @@
 package com.artvenn.designsystem
 
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -22,6 +27,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -161,6 +167,55 @@ class ComponentSemanticsTest {
         rule.onNodeWithContentDescription("讨论").assertIsSelected().assertHeightIsAtLeast(44.dp).performClick()
         assertEquals(1, expanded)
         assertTrue(selections.isEmpty())
+    }
+
+    @Test
+    fun dockTouchesDoNotAttachTheInheritedIndication() {
+        var attachedIndications = 0
+        val inheritedIndication = object : IndicationNodeFactory {
+            override fun create(interactionSource: InteractionSource): DelegatableNode {
+                attachedIndications++
+                return object : Modifier.Node() {}
+            }
+
+            override fun equals(other: Any?): Boolean = this === other
+            override fun hashCode(): Int = System.identityHashCode(this)
+        }
+        var selected by mutableStateOf(0)
+        var minimized by mutableStateOf(false)
+        var expanded = 0
+        rule.setContent {
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                CompositionLocalProvider(LocalIndication provides inheritedIndication) {
+                    ArtVennBottomBar(
+                        destinations = Destinations,
+                        selectedIndex = selected,
+                        onSelect = { selected = it },
+                        minimized = minimized,
+                        onExpand = { expanded++ },
+                        navigationLabel = "主要内容",
+                        glassMode = GlassMode.FALLBACK,
+                    )
+                }
+            }
+        }
+
+        rule.onNodeWithText("讨论").performTouchInput {
+            down(center)
+            advanceEventTime(400)
+            up()
+        }
+        rule.onNodeWithText("讨论").assertIsSelected()
+        rule.runOnIdle { minimized = true }
+        rule.onNodeWithContentDescription("讨论").performTouchInput {
+            down(center)
+            advanceEventTime(400)
+            up()
+        }
+        rule.runOnIdle {
+            assertEquals(1, expanded)
+            assertEquals(0, attachedIndications)
+        }
     }
 
     @Test
