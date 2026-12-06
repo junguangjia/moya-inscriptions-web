@@ -115,6 +115,36 @@ No custom watchdog, session controller or new process platform is added. `tsx`
 version. The ordinary `pnpm verify` and production `pnpm build` commands remain
 in place.
 
+## Development 专题素材与文章助手
+
+专题素材上传和文章助手连接使用常用 Development 的 `yoyi_dev`
+数据库与现有登录态。运行 `pnpm dev:migrate` 后，在仓库根目录执行下面两条命令。
+
+```sh
+pnpm dev:media-sandbox
+pnpm dev:article:prepare "$HOME/.local/share/artvenn/yoyi-development-publishing"
+```
+
+准备命令构建 Backend 和 Issuer，并配置本地运行所需的资源。
+
+- 常用 App 继续使用 `yoyi_dev_app`。Issuer 和控制面各用独立的数据库角色。
+- 两套运行配置写到 Git 忽略的
+  `.local/article-development/`。其中的角色凭据及签名、封装密钥是私有配置。
+- 素材存储与处理工作目录是两个独立的绝对路径，归当前用户所有，权限仅限该用户，并位于 Git 工作树和系统临时目录之外。
+- 媒体处理使用本机镜像
+  `yoyi-work-publishing-media-tools:v2`。文章助手的本地 OAuth 测试客户端使用公开客户端元数据。
+
+在一个终端运行 `pnpm dev:article:issuer`，它只加载
+`.local/article-development/issuer.env`。在另一个终端运行 `pnpm dev:backend` 或
+`pnpm dev:all`，它们在常用 `.env.local` 之后加载存在时的
+`.local/article-development/backend.env`。Web 默认位于
+`http://127.0.0.1:3000`。Android 若使用 3017 端口的 S2 网页入口，为
+`dev:article:prepare` 加上
+`--web-origin http://127.0.0.1:3017`，再启动 Issuer 和 Backend。手机继续使用 3001 的常用 Backend。
+
+素材处理使用 Backend 的已编译渲染器。修改渲染器后，重新执行
+`pnpm --filter @moya/backend-production build`。用手机连接常用 Development 后，从「讨论 → 写专题」选图，等素材处理完成再插入正文。保存并重新打开同一篇草稿，确认图片仍能显示，然后预览并核对发布回执。在「账号与安全 → 文章助手连接」确认连接列表可读取。用合成专题验收，完成后撤回并清理。
+
 ## Community V1 Development sign-in
 
 Community V1 (Owner amendment 2026-09-11, Mission 2A) adds Backend-owned public

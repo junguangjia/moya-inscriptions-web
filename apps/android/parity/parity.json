@@ -2291,7 +2291,7 @@
     "summary": "Present the Web Article agent connection consent, approval and revocation flows.",
     "status": "pending",
     "increment": "A6",
-    "reason": "The Web connections panel is available in Development. A configured delegation runtime is required to verify live consent and revocation."
+    "reason": "The configured loopback Development issuer and control role support the Web connection list, verified from signed-in Android. Live consent and revocation with an actual client remain pending."
   },
   {
     "id": "behavior-tablet-and-foldable-layout",
