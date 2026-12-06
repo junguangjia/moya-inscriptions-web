@@ -177,7 +177,7 @@ class QuickActionsScreenTest {
     private fun stateRead() = waitFor {
         val content = graph.socialStateHandle.value.contents.state(SOCIAL_CATALOG)
         val preview = card?.active ?: return@waitFor false
-        content.known && preview.liked == content.liked && preview.favorite == content.favorite
+        content.ready && preview.liked == content.liked && preview.favorite == content.favorite
     }
 
     private val cardNode get() = rule.onNodeWithTag(CARD)
@@ -532,6 +532,7 @@ class QuickActionsScreenTest {
         assertEquals(READER_ID, like.assertion)
         assertTrue(like.body!!.contains("\"enabled\":true"))
         waitFor { backend.calls(statePath(SOCIAL_CATALOG)).size >= 2 }
+        stateRead()
 
         press(400)
         frame()
