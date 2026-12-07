@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -73,7 +74,6 @@ import com.artvenn.model.PublishedLivePhoto
 import com.artvenn.designsystem.MediaSlotSurface
 import com.artvenn.reading.FeedSlides
 import com.artvenn.reading.PostImage
-import com.artvenn.reading.SlotDemand
 import com.artvenn.reading.media.PostTapGate
 import com.artvenn.reading.media.PostTapResult
 import kotlinx.coroutines.Job
@@ -152,6 +152,7 @@ internal fun ContinuousPostImageStage(
     val hasColophons = colophon != null
     val count = images.size
     var settled by remember(strip) { mutableIntStateOf(0) }
+    var readingDirection by remember(strip) { mutableIntStateOf(1) }
     var burst by remember(strip) { mutableIntStateOf(0) }
     val tap = rememberStageTap(doubleTap, viewerOpen, onOpenViewer) { burst += 1 }
     val first = images.first().responsive
@@ -164,7 +165,10 @@ internal fun ContinuousPostImageStage(
     }
     LaunchedEffect(strip, hasColophons) {
         snapshotFlow { if (strip.list.isScrollInProgress) null else indicated }.collect { index ->
-            if (index != null) settled = index
+            if (index != null && index != settled) {
+                readingDirection = if (index > settled) 1 else -1
+                settled = index
+            }
         }
     }
     val touch = rememberStripTouch(strip, tap) {
@@ -201,7 +205,16 @@ internal fun ContinuousPostImageStage(
     ) {
         val width = maxWidth
         val height = maxHeight
-        val demand = SlotDemand.postStage(constraints.maxWidth.toDouble())
+        val stageSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+        val next = if (LocalDiscoverGalleryLookAhead.current && !viewerOpen && settled < count) {
+            images.getOrNull(settled + readingDirection)?.let { image ->
+                InlinePrefetchTarget(
+                    ImageMedia(image.id, image.responsive, image.placeholderColor),
+                    InlineImageFrame(stageSize.width, stageSize.height, framingOf(image, ratio)),
+                )
+            }
+        } else null
+        DiscoverImageLookAheadEffect(DiscoverImageLookAhead.GALLERY, next)
         val mediaLabel = stringResource(R.string.post_media_label)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             LazyRow(
@@ -217,7 +230,7 @@ internal fun ContinuousPostImageStage(
                     Box(Modifier.width(width).fillMaxHeight()) {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             StageSlide(
-                                image, page, count, framingOf(image, ratio), demand, labelOf(page), live, tap,
+                                image, page, count, framingOf(image, ratio), stageSize, labelOf(page), live, tap,
                                 photo = null, liveActive = false, interactable = indicated == page,
                             )
                         }
@@ -290,10 +303,17 @@ internal fun PostImageStage(
             .background(ArtVennDesign.colors.getValue("background-page"))
             .clipToBounds(),
     ) {
-        val demand = SlotDemand.postStage(constraints.maxWidth.toDouble())
+        val stageSize = IntSize(constraints.maxWidth, constraints.maxHeight)
         if (pager == null) {
-            StageSlide(images[0], 0, 1, framingOf(images[0], ratio), demand, labelOf(0), live, tap, livePhotos(0), liveActive)
+            StageSlide(images[0], 0, 1, framingOf(images[0], ratio), stageSize, labelOf(0), live, tap, livePhotos(0), liveActive)
         } else {
+            if (!viewerOpen) PagerImageLookAhead(pager, images.size) { index ->
+                val image = images[index]
+                InlinePrefetchTarget(
+                    ImageMedia(image.id, image.responsive, image.placeholderColor),
+                    InlineImageFrame(stageSize.width, stageSize.height, framingOf(image, ratio)),
+                )
+            }
             val mediaLabel = stringResource(R.string.post_media_label)
             val strip = rememberStripTouch(pager, tap)
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -313,7 +333,7 @@ internal fun PostImageStage(
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         val image = images[page]
                         StageSlide(
-                            image, page, images.size, framingOf(image, ratio), demand, labelOf(page), live, tap,
+                            image, page, images.size, framingOf(image, ratio), stageSize, labelOf(page), live, tap,
                             livePhotos(page), liveActive && page == pager.currentPage && page == pager.settledPage,
                         )
                     }
@@ -494,7 +514,7 @@ private fun StageSlide(
     index: Int,
     count: Int,
     framing: ImageFraming,
-    demand: Double,
+    stageSize: IntSize,
     label: String,
     live: Boolean,
     tap: StageTap,
@@ -504,6 +524,8 @@ private fun StageSlide(
 ) {
     var slot by remember(image.id) { mutableStateOf(ImageSlotState.PLACEHOLDER) }
     val failed = slot == ImageSlotState.FAILED
+    val frame = remember(stageSize, framing) { InlineImageFrame(stageSize.width, stageSize.height, framing) }
+    val demand = frame.demandPx(image.responsive)
     val viewLabel = stringResource(R.string.post_view_image, label)
     val slideLabel = if (count > 1) stringResource(R.string.post_slide_label, index + 1, count) else null
     Box(Modifier.fillMaxSize()) {
@@ -543,6 +565,7 @@ private fun StageSlide(
                     modifier = Modifier.fillMaxSize(),
                     surface = MediaSlotSurface.STAGE,
                     onStateChange = { slot = it },
+                    frame = frame,
                 )
             }
         }

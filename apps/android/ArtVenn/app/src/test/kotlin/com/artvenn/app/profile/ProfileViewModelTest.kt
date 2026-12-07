@@ -90,6 +90,51 @@ class ProfileViewModelTest {
     }
 
     @Test
+    fun aTransientRefreshKeepsTheVerifiedHeaderAndRetriesInPlace() = runTest {
+        val cached = authorProfile(name = "已读资料")
+        val sources = FakeProfileSources(cached = cached).apply {
+            authors += Scripted.Failure(503)
+            authors += Scripted.Value(authorProfile(name = "新资料"))
+        }
+        val model = model(sources)
+        advanceUntilIdle()
+        assertEquals(ProfileHeader.Loaded(cached, ReadingFailure.UNAVAILABLE), model.header.value)
+        model.retryProfile()
+        assertEquals(ProfileHeader.Loaded(cached), model.header.value)
+        advanceUntilIdle()
+        assertEquals("新资料", (model.header.value as ProfileHeader.Loaded).profile.displayName)
+        assertEquals(2, sources.authorReads())
+    }
+
+    @Test
+    fun aTransientRefreshCannotRetainTheHeaderAfterReaderMemoryWasCleared() = runTest {
+        val cached = authorProfile()
+        val sources = FakeProfileSources(cached = cached).apply {
+            authors += Scripted.Failure(null)
+            gate = CompletableDeferred()
+        }
+        val model = model(sources)
+        runCurrent()
+        assertEquals(ProfileHeader.Loaded(cached), model.header.value)
+        sources.forgetAuthor(OWNER)
+        sources.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(ProfileHeader.Failed(ReadingFailure.NETWORK), model.header.value)
+    }
+
+    @Test
+    fun aResponseForADifferentAuthorDiscardsTheCachedProfile() = runTest {
+        val sources = FakeProfileSources(cached = authorProfile()).apply {
+            authors += Scripted.Value(authorProfile(id = "user-" + "0".repeat(32)))
+        }
+        val model = model(sources)
+        advanceUntilIdle()
+        assertEquals(ProfileHeader.Failed(ReadingFailure.INVALID_RESPONSE), model.header.value)
+        assertEquals(listOf(OWNER), sources.forgotten)
+        assertTrue(sources.remembered.isEmpty())
+    }
+
+    @Test
     fun anIdTheWebWouldNotOpenIsNotFoundWithoutARequest() = runTest {
         val sources = FakeProfileSources()
         val model = model(sources, id = "user-1")

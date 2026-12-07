@@ -32,10 +32,9 @@ import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.media.LocalImagePipeline
 
 /**
- * An image through the pipeline that draws nothing until it loads and nothing when it fails (the
- * Web's `alt=""` profile images): the box behind it shows instead. [demandPx] is the slot's
- * physical width. [onSettled] hears when the picture is drawn or has failed (the Web's `load` and
- * `error`), or at once when there is nothing to load.
+ * A profile image drawn through the shared pipeline. [fallback] is drawn when the image cannot
+ * load. [demandPx] is the slot's physical width. [onSettled] reports a completed or failed load,
+ * including when there is no usable source.
  */
 @Composable
 internal fun ProfilePipelineImage(
@@ -45,16 +44,21 @@ internal fun ProfilePipelineImage(
     modifier: Modifier = Modifier,
     alignment: Alignment = Alignment.Center,
     onSettled: (() -> Unit)? = null,
+    fallback: @Composable () -> Unit = {},
 ) {
     val settled by rememberUpdatedState(onSettled)
     val pipeline = LocalImagePipeline.current?.value
     val source = remember(pipeline, media, demandPx) { pipeline?.inlineSource(media, demandPx) }
     if (pipeline == null || source == null) {
-        LaunchedEffect(media.id) { settled?.invoke() }
+        LaunchedEffect(pipeline, media) { settled?.invoke() }
+        fallback()
         return
     }
-    var failed by remember(source.cacheIdentity) { mutableStateOf(false) }
-    if (failed) return
+    var failed by remember(pipeline, source) { mutableStateOf(false) }
+    if (failed) {
+        fallback()
+        return
+    }
     val request = remember(pipeline, source) { pipeline.request(source) }
     AsyncImage(
         model = request,
@@ -96,11 +100,14 @@ internal fun AvatarCircle(
             .background(background),
         contentAlignment = Alignment.Center,
     ) {
-        if (media != null) {
+        val fallback: @Composable () -> Unit = {
+            if (letter.isNotEmpty()) Text(text = letter, style = letterStyle)
+        }
+        if (media == null) {
+            fallback()
+        } else {
             val demand = with(LocalDensity.current) { size.toPx().toDouble() }
-            ProfilePipelineImage(media, demand, ContentScale.Crop, Modifier.fillMaxSize())
-        } else if (letter.isNotEmpty()) {
-            Text(text = letter, style = letterStyle)
+            ProfilePipelineImage(media, demand, ContentScale.Crop, Modifier.fillMaxSize(), fallback = fallback)
         }
     }
 }

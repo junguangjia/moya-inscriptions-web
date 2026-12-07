@@ -20,6 +20,7 @@ class NetworkConfig(
     val allowCleartext: Boolean = BuildConfig.LOOPBACK_CLEARTEXT,
     val observer: RequestObserver? = null,
     val interceptors: List<Interceptor> = emptyList(),
+    val transportObserver: ReadTransportObserver? = null,
 ) {
     /** The configured Backend origin, or null when none is configured (an empty origin). */
     val origin: String? get() = backendOrigin.trim().trimEnd('/').ifEmpty { null }
@@ -35,8 +36,9 @@ class NetworkConfig(
 class NetworkStack(context: Context, private val config: NetworkConfig) {
     private val appContext = context.applicationContext
 
-    /** The request-counting hook, present only when an observer was given. */
-    val observation: RequestObservation? = config.observer?.let(::RequestObservation)
+    /** The request registry, present only for a test or an explicit measurement run. */
+    val observation: RequestObservation? =
+        if (config.observer != null || config.transportObserver != null) RequestObservation(config.observer) else null
 
     val okHttp: OkHttpClient by lazy {
         // OkHttp's Android platform learns the application context here, on first use, instead
@@ -51,7 +53,11 @@ class NetworkStack(context: Context, private val config: NetworkConfig) {
             .writeTimeout(WRITE_TIMEOUT_S, TimeUnit.SECONDS)
             .callTimeout(CALL_TIMEOUT_S, TimeUnit.SECONDS)
             .apply {
-                observation?.let { addInterceptor(it.interceptor) }
+                val registry = observation
+                if (registry != null) {
+                    if (config.observer != null) addInterceptor(registry.interceptor)
+                    config.transportObserver?.let { eventListenerFactory(readTransportEvents(registry, it)) }
+                }
                 if (config.allowCleartext) {
                     // Android allows cleartext only to Development loopback. adb reverse can hide
                     // the Backend's idle socket closure, so keep these connections out of the pool.

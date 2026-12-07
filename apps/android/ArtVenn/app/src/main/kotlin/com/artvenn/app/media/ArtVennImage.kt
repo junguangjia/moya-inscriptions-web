@@ -37,6 +37,7 @@ import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.MediaSlotSurface
 import com.artvenn.designsystem.parsePlaceholderColor
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * The image pipeline for the composition: a lazy handle, so that no image stack is built until
@@ -73,7 +74,7 @@ private var SemanticsPropertyReceiver.imageSlotState by ImageSlotStateKey
  * cover kept whole by its author's framing (`.feedMedia[data-fit="contain"]`).
  */
 @Composable
-fun ArtVennImage(
+internal fun ArtVennImage(
     media: ImageMedia?,
     demandPx: Double,
     framing: ImageFraming,
@@ -82,6 +83,7 @@ fun ArtVennImage(
     surface: MediaSlotSurface = MediaSlotSurface.CARD,
     wholeOnSurface: Boolean = false,
     onStateChange: ((ImageSlotState) -> Unit)? = null,
+    frame: InlineImageFrame? = null,
 ) {
     if (media == null) {
         if (onStateChange != null) LaunchedEffect(Unit) { onStateChange(ImageSlotState.MISSING) }
@@ -90,8 +92,12 @@ fun ArtVennImage(
     }
     val pipeline = LocalImagePipeline.current?.value
     val owner = LocalOwnerWorkImageReader.current?.takeIf { media.id in it.mediaIds }
-    val source = remember(pipeline, media, demandPx, owner) {
-        pipeline?.inlineSource(if (owner == null) media else media.copy(owner = owner), demandPx)
+    val knownFrame = frame?.takeIf { it.width > 0 && it.height > 0 }
+    val source = remember(pipeline, media, demandPx, owner, knownFrame) {
+        pipeline?.inlineSource(
+            if (owner == null) media else media.copy(owner = owner),
+            knownFrame?.demandPx(media.responsive) ?: demandPx,
+        )
     }
     var state by remember(pipeline, source?.cacheIdentity) {
         mutableStateOf(if (pipeline != null && source == null) ImageSlotState.FAILED else ImageSlotState.PLACEHOLDER)
@@ -100,6 +106,25 @@ fun ArtVennImage(
     if (state == ImageSlotState.FAILED) {
         MediaFallback(ImageSlotState.FAILED, label, modifier)
         return
+    }
+    val coordinated = LocalCoordinatedInlineImages.current && LocalDiscoverPrefetchEnabled.current && knownFrame != null
+    var waitForPrefetch by remember(pipeline, source, knownFrame) {
+        mutableStateOf(coordinated && state != ImageSlotState.SHOWN && source != null &&
+            pipeline?.isLookingAhead(source, knownFrame) == true)
+    }
+    val loaded = remember(coordinated, pipeline, source, knownFrame) { if (coordinated) CompletableDeferred<Unit>() else null }
+    if (coordinated && pipeline != null && source != null) {
+        LaunchedEffect(pipeline, source, knownFrame) {
+            val visible = pipeline.showInlineImage(source, knownFrame)
+            try {
+                // Adopt the identical speculative request rather than starting a second transfer.
+                if (waitForPrefetch) visible.ready?.await()
+                waitForPrefetch = false
+                if (state != ImageSlotState.SHOWN) loaded?.await()
+            } finally {
+                visible.finish()
+            }
+        }
     }
     val colors = ArtVennDesign.colors
     val covers = framing is ImageFraming.Cover
@@ -119,8 +144,10 @@ fun ArtVennImage(
                 role = Role.Image
             },
     ) {
-        if (pipeline != null && source != null) {
-            val request = remember(pipeline, source) { pipeline.request(source) }
+        if ((!coordinated || !waitForPrefetch) && pipeline != null && source != null) {
+            val request = remember(pipeline, source, knownFrame) {
+                if (knownFrame == null) pipeline.request(source) else pipeline.inlineRequest(source, knownFrame)
+            }
             AsyncImage(
                 model = request,
                 contentDescription = null,
@@ -131,6 +158,9 @@ fun ArtVennImage(
                     is ImageFraming.Cover -> BiasAlignment(0f, framing.y * 2f - 1f)
                 },
                 onState = { painterState ->
+                    if (painterState is AsyncImagePainter.State.Success || painterState is AsyncImagePainter.State.Error) {
+                        loaded?.complete(Unit)
+                    }
                     state = when (painterState) {
                         is AsyncImagePainter.State.Success -> ImageSlotState.SHOWN
                         is AsyncImagePainter.State.Error -> ImageSlotState.FAILED

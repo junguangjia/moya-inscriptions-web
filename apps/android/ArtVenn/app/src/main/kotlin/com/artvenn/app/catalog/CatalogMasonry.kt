@@ -41,6 +41,8 @@ private const val FOOTER_KEY = "footer"
 private const val HEADER_KEY = "header"
 private const val FOOTER_TYPE = "footer"
 
+internal data class MasonrySlot(val widthPx: Float, val span: Boolean)
+
 /**
  * The two-column masonry of 碑刻 and 书帖 (M12, M18, M19): two columns whatever the feed-layout
  * setting, a 12 dp gap, each card in the shortest column (the first on a tie), and a card that
@@ -54,7 +56,8 @@ private const val FOOTER_TYPE = "footer"
  * With [spanAtAlignedRows] (发现 in 正常模式) the full-width cards follow the aligned-rows rule
  * instead ([MasonryLayout.alignedFeatureAt]): the first card, and the next card once two ordinary
  * cards have brought the column bottoms back into line; [wantsSpan] then marks rows that always
- * take the full width (the interest card).
+ * take the full width (the interest card). [lookAhead] can read a future card's width when
+ * the aligned layout has enough measurements to determine its span.
  */
 @Composable
 internal fun <T> CatalogMasonry(
@@ -69,6 +72,7 @@ internal fun <T> CatalogMasonry(
     spanAtAlignedRows: Boolean = false,
     header: (@Composable () -> Unit)? = null,
     footer: @Composable () -> Unit,
+    lookAhead: (@Composable (slotForItem: (Int) -> MasonrySlot?) -> Unit)? = null,
     card: @Composable (item: T, slotWidthPx: Float, span: Boolean) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -121,6 +125,11 @@ internal fun <T> CatalogMasonry(
             }
             item(key = FOOTER_KEY, contentType = FOOTER_TYPE, span = StaggeredGridItemSpan.FullLine) { footer() }
         }
+        lookAhead?.invoke { index ->
+            spans.knownAlignedSpan(index)?.let { span ->
+                MasonrySlot(if (span) contentWidthPx else columnWidthPx, span)
+            }
+        }
     }
 }
 
@@ -144,7 +153,7 @@ private class SpanOracle<T>(
 
     fun spans(index: Int): Boolean {
         val item = items.getOrNull(index) ?: return false
-        if (aligned) return wantsSpan(item) || alignedFeature(index)
+        if (aligned) return knownAlignedSpan(index) == true
         if (!wantsSpan(item)) return false
         decided[index]?.let { return it }
         val placed = ArrayList<MasonryLayout.Item>(index)
@@ -156,13 +165,17 @@ private class SpanOracle<T>(
         return MasonryLayout.spanHonoured(placed, COLUMNS, gap).also { decided[index] = it }
     }
 
-    private fun alignedFeature(index: Int): Boolean {
-        if (index == 0) return true
+    fun knownAlignedSpan(index: Int): Boolean? {
+        if (!aligned) return null
+        val item = items.getOrNull(index) ?: return null
+        if (index == 0 || wantsSpan(item)) return true
+        // A forced full-width row resets the aligned-feature counter.
+        if (wantsSpan(items[index - 1])) return false
         decided[index]?.let { return it }
         val placed = ArrayList<MasonryLayout.Item>(index)
         for (i in 0 until index) {
             val earlier = items[i]
-            val height = heights[key(earlier)] ?: return false
+            val height = heights[key(earlier)] ?: return null
             placed += MasonryLayout.Item(height.toDouble(), spanAll = wantsSpan(earlier))
         }
         return MasonryLayout.alignedFeatureAt(placed, COLUMNS, gap).also { decided[index] = it }

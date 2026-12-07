@@ -66,8 +66,8 @@ public data class ProfileListState<T>(
     public val loading: Boolean = false,
     public val failure: ProfileListFailure? = null,
 ) {
-    /** 暂无可显示的内容 (or the people list's 暂无关注 / 暂无粉丝). */
-    public val empty: Boolean get() = !loading && failure == null && page > 0 && items.isEmpty()
+    /** A confirmed empty result stays visible while it is being revalidated. */
+    public val empty: Boolean get() = failure == null && page > 0 && items.isEmpty()
 
     /** More pages exist (`page * pageSize < total`). */
     public val hasMore: Boolean get() = page > 0 && page * pageSize < total
@@ -78,8 +78,8 @@ public data class ProfileListState<T>(
 
 /**
  * One profile list (`ProfileList` / `PeopleList`): single flight, the next page near the end,
- * and 重试 repeating exactly the failed request. Unlike the Web, a record already shown is not
- * added again (N03). Commands launch in [scope] and return the job, or null when ignored.
+ * and 重试 repeating the failed request. A denied list starts again from page one because its
+ * previous pages are no longer valid. Commands launch in [scope] or return null when ignored.
  */
 public class ProfileListPaging<T>(
     private val scope: CoroutineScope,
@@ -107,7 +107,7 @@ public class ProfileListPaging<T>(
         return run(Request(current.page + 1, current.page + 1, replace = false))
     }
 
-    /** 重试: the failed request again. */
+    /** 重试: the failed request again, starting from page one after an access refusal. */
     public fun retry(): Job? = failed?.let(::run)
 
     private fun run(request: Request): Job? {
@@ -138,10 +138,10 @@ public class ProfileListPaging<T>(
                 mutableState.update { it.copy(loading = false) }
                 throw cancelled
             } catch (error: Exception) {
-                failed = request
                 val failure = ProfileListFailure(error.readingFailure(), (error as? ReadingRequestException)?.status)
+                failed = if (failure.clearsRecords) Request(1, 1, replace = true) else request
                 mutableState.update { old ->
-                    if (failure.clearsRecords) old.copy(items = emptyList(), total = 0, loading = false, failure = failure)
+                    if (failure.clearsRecords) old.copy(items = emptyList(), page = 0, total = 0, loading = false, failure = failure)
                     else old.copy(loading = false, failure = failure)
                 }
             } finally {

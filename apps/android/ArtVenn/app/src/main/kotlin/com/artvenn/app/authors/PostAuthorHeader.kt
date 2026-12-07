@@ -6,26 +6,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -40,19 +34,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
-import coil3.compose.AsyncImagePainter
 import com.artvenn.app.R
 import com.artvenn.app.data.LocalPostReads
 import com.artvenn.app.data.LocalSocialState
 import com.artvenn.app.data.PostAuthor
 import com.artvenn.app.data.SocialState
 import com.artvenn.app.media.ProfileImages
+import com.artvenn.app.profile.AvatarCircle
+import com.artvenn.app.profile.firstLetter
 import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.reading.social.AuthorHeaderLookup
 import com.artvenn.reading.social.FollowVisibility
 import com.artvenn.app.media.ImageMedia
-import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.designsystem.ArtVennDesign
 
 // The header of a single-column work post (N01): apps/web/features/authors/feed-post-author.tsx
@@ -224,49 +217,16 @@ private fun FollowButton(follow: HeaderFollow) {
     }
 }
 
-/**
- * The 36 dp avatar of a post header or a work Detail's author row: the avatar thumbnail through the
- * image pipeline (a failed load leaves the circle empty, as the Web's `alt=""` image), else the
- * first code point of [name], else empty.
- */
+/** The 36 dp avatar of a post header or a work Detail's author row. */
 @Composable
 internal fun PostAvatar(avatar: ImageMedia?, name: String, modifier: Modifier = Modifier) {
     val colors = ArtVennDesign.colors
-    Box(
-        // The tag sits outside [modifier], which may clear the avatar's semantics (the author row).
-        Modifier
-            .testTag(POST_AVATAR_TAG)
-            .then(modifier)
-            .size(AvatarSize)
-            .clip(CircleShape)
-            .background(colors.getValue("background-muted")),
-        contentAlignment = Alignment.Center,
-    ) {
-        val pipeline = LocalImagePipeline.current?.value
-        val demandPx = with(LocalDensity.current) { AvatarSize.toPx().toDouble() }
-        val source = if (avatar == null || pipeline == null) null else remember(pipeline, avatar, demandPx) { pipeline.inlineSource(avatar, demandPx) }
-        if (avatar != null) {
-            if (pipeline != null && source != null) {
-                var failed by remember(source.cacheIdentity) { mutableStateOf(false) }
-                if (!failed) {
-                    val request = remember(pipeline, source) { pipeline.request(source) }
-                    AsyncImage(
-                        model = request,
-                        contentDescription = null,
-                        imageLoader = pipeline.imageLoader,
-                        contentScale = ContentScale.Crop,
-                        onState = { if (it is AsyncImagePainter.State.Error) failed = true },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-        } else if (name.isNotEmpty()) {
-            val first = name.substring(0, name.offsetByCodePoints(0, 1))
-            Text(
-                text = first,
-                color = colors.getValue("text-secondary"),
-                style = ArtVennDesign.type("metadata"),
-            )
-        }
-    }
+    AvatarCircle(
+        media = avatar,
+        letter = firstLetter(name),
+        size = AvatarSize,
+        background = colors.getValue("background-muted"),
+        letterStyle = ArtVennDesign.type("metadata").copy(color = colors.getValue("text-secondary")),
+        modifier = Modifier.testTag(POST_AVATAR_TAG).then(modifier),
+    )
 }

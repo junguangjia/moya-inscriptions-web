@@ -24,6 +24,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModelStoreOwner
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.media.LocalDiscoverGalleryLookAhead
+import com.artvenn.app.media.LocalCoordinatedInlineImages
 import com.artvenn.app.viewer.ViewerContent
 import com.artvenn.app.viewer.ViewerImage
 import com.artvenn.app.viewer.ViewerResolution
@@ -86,7 +88,7 @@ private const val INTEREST_KEY = "interest-card"
 private const val FOOTER_KEY = "footer"
 
 /** The lazy-list key of a row (the masonry prefixes its own keys the same way). */
-private fun rowKey(row: DiscoverRow<DiscoverEntry>): String = when (row) {
+internal fun discoverRowKey(row: DiscoverRow<DiscoverEntry>): String = when (row) {
     is DiscoverRow.Card -> row.item.key
     DiscoverRow.InterestCard -> INTEREST_KEY
 }
@@ -131,7 +133,10 @@ fun DiscoverPanel(
     DisposableEffect(viewModel) { onDispose { viewModel.setActive(false) } }
     val state by viewModel.state.collectAsStateWithLifecycle()
     ReportDrawnWhen { state.restored }
-    CompositionLocalProvider(LocalFeedColophonVisitStore provides viewModel.colophonVisits) {
+    CompositionLocalProvider(
+        LocalFeedColophonVisitStore provides viewModel.colophonVisits,
+        LocalCoordinatedInlineImages provides active,
+    ) {
         DiscoverContent(
             state = state,
             active = active,
@@ -217,6 +222,8 @@ internal fun DiscoverContent(
         return
     }
     val feed = state.feed
+    // Restore cached cards immediately. Start speculative I/O after the live queue confirms them.
+    val canLookAhead = active && feed.cursor != null && feed.failure == null
     val rows = remember(feed.entries, state.interestCard != null) { state.rows }
     val label = stringResource(R.string.discover_list_label)
     val footer: @Composable () -> Unit = { DiscoverFooter(feed, intents) }
@@ -236,6 +243,8 @@ internal fun DiscoverContent(
             ListNearEndEffect(listState, itemCount = rows.size + 1, armed = active && feed.canLoadMore, onNearEnd = intents::loadMore)
             PassedTrackingEffect(active, rows, feed.cursor, listState::passedFrame, intents::reportPassed)
             InterestPositionEffect(active, { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, intents::reportInterestPositionNear)
+            val postWindow = rememberDiscoverPostWindow(listState, rows, contentPadding)
+            DiscoverPostLookAhead(canLookAhead, postWindow)
             val viewportTop = remember { mutableFloatStateOf(Float.NaN) }
             val revealStage: suspend (Float) -> Unit = remember(listState) {
                 { top ->
@@ -255,9 +264,12 @@ internal fun DiscoverContent(
                     .onGloballyPositioned { viewportTop.floatValue = it.positionInWindow().y }
                     .semantics { contentDescription = label },
             ) {
-                items(rows, key = { "card:${rowKey(it)}" }, contentType = ::postContentType) { row ->
+                items(rows, key = { "card:${discoverRowKey(it)}" }, contentType = ::postContentType) { row ->
                     when (row) {
-                        is DiscoverRow.Card -> CompositionLocalProvider(LocalFeedColophonStageReveal provides revealStage) {
+                        is DiscoverRow.Card -> CompositionLocalProvider(
+                            LocalFeedColophonStageReveal provides revealStage,
+                            LocalDiscoverGalleryLookAhead provides (canLookAhead && postWindow.value?.primaryKey == row.item.key),
+                        ) {
                             DiscoverPost(
                                 card = row.item.card,
                                 onOpenContent = openContent(row.item) ?: {},
@@ -284,7 +296,7 @@ internal fun DiscoverContent(
             InterestPositionEffect(active, { gridState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } }, intents::reportInterestPositionNear)
             CatalogMasonry(
                 items = rows,
-                key = ::rowKey,
+                key = ::discoverRowKey,
                 contentType = ::cardContentType,
                 wantsSpan = { it is DiscoverRow.InterestCard },
                 state = gridState,
@@ -293,6 +305,7 @@ internal fun DiscoverContent(
                 modifier = modifier.fillMaxSize().testTag(DISCOVER_CARDS_TAG),
                 spanAtAlignedRows = true,
                 footer = footer,
+                lookAhead = { slot -> DiscoverCardLookAhead(canLookAhead, gridState, rows, slot) },
             ) { row, slotWidthPx, span ->
                 when (row) {
                     // A Catalog card opens its Detail, a work card its work Detail (N05).

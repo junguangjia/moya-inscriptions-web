@@ -46,7 +46,7 @@ fun interface RequestObserver {
  * the image pipeline names the image requests it is about to issue. Production builds create
  * none of this (the graph's observer is null), so the hook costs nothing there.
  */
-class RequestObservation(private val observer: RequestObserver) {
+class RequestObservation(private val observer: RequestObserver?) {
     private val images = ConcurrentHashMap<String, Pair<String, RenditionTag>>()
 
     /** Called by the image pipeline before Coil fetches [url]; holds no more than [MAX_PENDING]. */
@@ -58,11 +58,11 @@ class RequestObservation(private val observer: RequestObserver) {
 
     val interceptor: Interceptor = Interceptor { chain ->
         val request = chain.request()
-        observer.onRequest(classify(request.method, request.url))
+        observer?.onRequest(classify(request.method, request.url))
         chain.proceed(request)
     }
 
-    private fun classify(method: String, url: HttpUrl): RequestRecord {
+    internal fun classify(method: String, url: HttpUrl): RequestRecord {
         images[url.toString()]?.let { (identity, rendition) ->
             return RequestRecord(RequestKind.IMAGE, cacheIdentity = identity, rendition = rendition)
         }

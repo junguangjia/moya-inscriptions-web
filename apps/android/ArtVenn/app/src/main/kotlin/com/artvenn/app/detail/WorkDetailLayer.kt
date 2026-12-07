@@ -29,6 +29,7 @@ import com.artvenn.app.data.LocalWorkDetailSources
 import com.artvenn.app.data.historyRefused
 import com.artvenn.app.data.WorkDetailSources
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.media.LocalCoordinatedInlineImages
 import com.artvenn.app.media.LocalOwnerWorkImageReader
 import com.artvenn.app.media.OwnerWorkImageReader
 import com.artvenn.app.messages.LocalSupportSources
@@ -204,7 +205,10 @@ internal fun WorkDetailScreen(
                     },
                     onRetry.takeIf { state.retryable },
                 )
-                is WorkDetailUiState.Loaded -> CompositionLocalProvider(LocalOwnerWorkImageReader provides state.imageReader()) {
+                is WorkDetailUiState.Loaded -> CompositionLocalProvider(
+                    LocalOwnerWorkImageReader provides state.imageReader(),
+                    LocalCoordinatedInlineImages provides (top && viewerMediaId == null),
+                ) {
                     when (layout) {
                         FeedLayout.SINGLE -> CalligraphyWorkDetail(
                             state.detail, viewerMediaId, onOpenViewer, onOpenProfile,
