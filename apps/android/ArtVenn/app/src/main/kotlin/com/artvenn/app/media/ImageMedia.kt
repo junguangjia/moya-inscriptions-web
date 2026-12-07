@@ -13,6 +13,8 @@ import com.artvenn.reading.MediaCacheIdentity
 import com.artvenn.reading.RenditionCandidate
 import com.artvenn.reading.RenditionSelection
 import com.artvenn.reading.ResponsiveMedia
+import com.artvenn.reading.SlotDemand
+import kotlin.math.ceil
 
 /**
  * One image as the pipeline sees it: the API media id, its rendition fields and its placeholder
@@ -47,6 +49,13 @@ sealed interface ImageFraming {
 
     data class Cover(val y: Float = CENTRE) : ImageFraming
 
+    /** The width actually drawn by a fitted or cropped image, in physical pixels. */
+    fun demandPx(slotWidth: Double, slotHeight: Double, media: ResponsiveMedia): Double =
+        when (this) {
+            Contain -> ceil(minOf(slotWidth, slotHeight * SlotDemand.aspect(media.width, media.height)) - 1e-9)
+            is Cover -> SlotDemand.cover(slotWidth, slotHeight, media.width, media.height)
+        }
+
     companion object {
         /** MEDIA_FEED_CENTRE (packages/contracts/src/work-publishing-schemas.ts). */
         const val CENTRE: Float = 0.5f
@@ -68,8 +77,20 @@ data class ImageSource(
     val beyondAnchor: Boolean,
     val ownerRequest: OwnerWorkImage? = null,
 ) {
+    /** Normal still derivatives issued by the publication path, without a signed query. */
+    internal val publishedInline: Boolean
+        get() = ownerRequest == null && !beyondAnchor && PUBLIC_DERIVATIVE.matches(candidate.src)
+
     // The URL may carry a volatile signature; it never appears in logs or toString.
     override fun toString(): String = "ImageSource(${candidate.width}x${candidate.height})"
+
+    private companion object {
+        // Matches the published image key shape. Owner/relay and signed URLs carry no such signal.
+        val PUBLIC_DERIVATIVE = Regex(
+            "https?://[^/?#]+/v1/[0-9a-f]{32}/[0-9a-f]{32}/(?:base|[0-9a-f]{32})/" +
+                "(?:thumb|cover|display|viewer)\\.r[1-9][0-9]{0,9}\\.(?:webp|jpg)",
+        )
+    }
 }
 
 /** Choosing and resolving a source (M27, D25). Pure, so it is tested without Android. */

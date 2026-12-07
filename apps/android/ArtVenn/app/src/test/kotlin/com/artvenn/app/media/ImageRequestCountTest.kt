@@ -26,6 +26,7 @@ import com.artvenn.model.CardRendition
 import com.artvenn.model.CatalogRenditionType
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,6 +56,7 @@ class ImageRequestCountTest {
 
     private var visible by mutableStateOf(true)
     private var slots by mutableStateOf(media("synthetic_sig_one"))
+    private var inlineFrame by mutableStateOf<InlineImageFrame?>(null)
 
     @Before
     fun setUp() {
@@ -66,12 +68,15 @@ class ImageRequestCountTest {
             imageDecoders = listOf(BitmapFactoryDecoder.Factory()),
         )
         rule.setContent {
-            CompositionLocalProvider(LocalImagePipeline provides graph.imagePipelineHandle) {
+            CompositionLocalProvider(
+                LocalImagePipeline provides graph.imagePipelineHandle,
+                LocalCoordinatedInlineImages provides (inlineFrame != null),
+            ) {
                 ArtVennTheme(ArtVennAppearance.LIGHT) {
                     if (visible) {
                         Column {
                             slots.forEachIndexed { index, (item, demand) ->
-                                ArtVennImage(item, demand, ImageFraming.Cover(), "图像$index", Modifier.size(48.dp))
+                                ArtVennImage(item, demand, ImageFraming.Cover(), "图像$index", Modifier.size(48.dp), frame = inlineFrame)
                             }
                         }
                     }
@@ -139,6 +144,34 @@ class ImageRequestCountTest {
         val fetched = network.seen.drop(before).map { it.path }.sorted()
         assertEquals(listOf("/c/1600x900.webp", "/d/480x270.webp"), fetched)
         assertFalse(records.any { it.rendition?.beyondAnchor == true })
+    }
+
+    @Test
+    fun theVisibleGalleryFrameUsesTheInFlightPublishedLookAheadWithoutASecondFetch() {
+        waitUntilShown()
+        val path = "/v1/${"a".repeat(32)}/${"b".repeat(32)}/base/display.r1.webp"
+        val media = ImageMedia.of(CardMedia(id = "prefetch-image", src = "$MEDIA$path", width = 200, height = 200))
+        val frame = InlineImageFrame(128, 128, ImageFraming.Cover())
+        val response = CountDownLatch(1)
+        network.holding[path] = response
+        rule.runOnIdle {
+            slots = listOf(media to 128.0)
+            inlineFrame = frame
+            visible = false
+        }
+        val cancel = checkNotNull(graph.imagePipeline.lookAhead(DiscoverImageLookAhead.GALLERY, InlinePrefetchTarget(media, frame)))
+        try {
+            rule.waitWithMainLooper(WAIT_MS) { network.seen.count { it.path == path } == 1 }
+            rule.runOnIdle { visible = true }
+            rule.waitForIdle()
+            assertEquals(1, network.seen.count { it.path == path })
+            response.countDown()
+            waitUntilShown()
+            assertEquals(1, network.seen.count { it.path == path })
+        } finally {
+            response.countDown()
+            cancel()
+        }
     }
 
     private companion object {

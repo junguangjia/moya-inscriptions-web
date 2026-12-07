@@ -199,10 +199,10 @@ internal fun ProfilePanel(
                 }
             }
         }
-        if (header is ProfileHeader.Failed) {
+        header.readFailure?.let { failure ->
             OverPhoto(photo) {
                 ArtVennErrorLine(
-                    message = stringResource(inscriptionsFailureMessage(header.failure)),
+                    message = stringResource(inscriptionsFailureMessage(failure)),
                     retryLabel = stringResource(R.string.retry),
                     onRetry = onRetry,
                 )

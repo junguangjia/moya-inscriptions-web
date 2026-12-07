@@ -309,15 +309,26 @@ private fun DockRail(
                 }
             }
             val compact = destinations.getOrNull(selectedIndex)
-            if (compact != null) Box(
-                Modifier.fillMaxSize().graphicsLayer { alpha = morph.value }.then(
-                    if (minimized) Modifier.dockTab(selected = true, onClick = onExpand)
-                        .semantics { contentDescription = compact.label }
-                    else Modifier.clearAndSetSemantics { },
-                ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(compact.icon, null, Modifier.size(22.dp), tint = colors.getValue("seal-red"))
+            if (compact != null) {
+                val touch = LocalInputModeManager.current.inputMode == InputMode.Touch
+                val fade = Modifier.graphicsLayer { alpha = morph.value }
+                // The touch-mode compact tab paints only the icon. Keep its alpha layer local
+                // to that icon as the rail resizes; in keyboard mode the focus ring fades too.
+                Box(
+                    Modifier.fillMaxSize().then(if (touch) Modifier else fade).then(
+                        if (minimized) Modifier.dockTab(selected = true, onClick = onExpand)
+                            .semantics { contentDescription = compact.label }
+                        else Modifier.clearAndSetSemantics { },
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        compact.icon,
+                        null,
+                        Modifier.size(22.dp).then(if (touch) fade else Modifier),
+                        tint = colors.getValue("seal-red"),
+                    )
+                }
             }
         }
     }

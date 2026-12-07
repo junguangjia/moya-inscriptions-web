@@ -536,7 +536,7 @@ private fun PostImages(
     }
 }
 
-private fun postFraming(image: PostImage, stageRatio: Double): ImageFraming {
+internal fun postFraming(image: PostImage, stageRatio: Double): ImageFraming {
     val width = image.responsive.width.toDouble()
     val height = image.responsive.height.toDouble()
     return if (FeedSlides.fit(width, height, stageRatio, image.feed) == CoverFit.COVER) {

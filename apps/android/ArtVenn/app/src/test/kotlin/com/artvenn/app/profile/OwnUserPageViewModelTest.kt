@@ -125,6 +125,24 @@ class OwnUserPageViewModelTest {
     }
 
     @Test
+    fun sameConfirmedOwnerCanRetryAStaleProfileWithoutLosingItsContent() = runTest {
+        val confirmed = IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, revision = 2, sequence = 1)
+        val sources = FakeSources(confirmed)
+        val model = model(sources)
+        advanceUntilIdle()
+        val cached = (model.header.value as ProfileHeader.Loaded).profile
+        sources.authorFailure = 503
+        sources.revisionFlow.value = 1
+        advanceUntilIdle()
+        assertEquals(ProfileHeader.Loaded(cached, ReadingFailure.UNAVAILABLE), model.header.value)
+        sources.authorFailure = 403
+        model.retryProfile()
+        assertEquals(ProfileHeader.Loaded(cached), model.header.value)
+        advanceUntilIdle()
+        assertEquals(ProfileHeader.Failed(ReadingFailure.UNAVAILABLE), model.header.value)
+    }
+
+    @Test
     fun theOwnTabsReadTheServerCollectionsAndTheAccountsHistory() = runTest {
         val sources = FakeSources(IdentityChecks.initial(OWNER, stored))
         val model = model(sources)

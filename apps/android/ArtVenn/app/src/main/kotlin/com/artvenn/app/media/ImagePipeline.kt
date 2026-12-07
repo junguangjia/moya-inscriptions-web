@@ -13,6 +13,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.serviceLoaderEnabled
 import coil3.size.Dimension
+import coil3.size.Scale
 import coil3.size.Size
 import com.artvenn.app.graph.RenditionTag
 import com.artvenn.app.graph.RequestObservation
@@ -21,6 +22,7 @@ import io.ktor.client.HttpClient
 import com.artvenn.model.PublishedLivePhoto
 import java.io.FileDescriptor
 import java.io.File
+import java.net.URI
 import okio.Path.Companion.toOkioPath
 
 /**
@@ -68,12 +70,42 @@ class ImagePipeline(
         }
         .build()
 
+    private val discoverPrefetch = DiscoverImagePrefetchQueue { work, complete ->
+        val request = imageLoader.enqueue(inlineRequest(work.source, work.frame))
+        request.job.invokeOnCompletion { complete() }
+        request::dispose
+    }
+
     /** The inline source of [media] for a slot of [demandPx] physical pixels, or null when unusable. */
     fun inlineSource(media: ImageMedia, demandPx: Double): ImageSource? =
         ImageSources.inline(media, demandPx, readerIdentity, backendOrigin, allowCleartext)
 
     /** The request a slot issues for [source]; [sizePx] bounds the decode for prefetches. */
-    fun request(source: ImageSource, sizePx: Int? = null): ImageRequest {
+    fun request(source: ImageSource, sizePx: Int? = null): ImageRequest =
+        requestBuilder(source)
+            .apply { if (sizePx != null) size(Size(Dimension(sizePx), Dimension.Undefined)) }
+            .build()
+
+    internal fun inlineRequest(source: ImageSource, frame: InlineImageFrame): ImageRequest =
+        requestBuilder(source)
+            .size(frame.width, frame.height)
+            .scale(if (frame.framing is ImageFraming.Cover) Scale.FILL else Scale.FIT)
+            .build()
+
+    internal fun lookAhead(lane: DiscoverImageLookAhead, target: InlinePrefetchTarget): (() -> Unit)? {
+        if (target.frame.width <= 0 || target.frame.height <= 0) return null
+        val source = inlineSource(target.media, target.frame.demandPx(target.media.responsive)) ?: return null
+        if (!canLookAhead(source, allowCleartext, backendOrigin)) return null
+        return discoverPrefetch.submit(lane, DiscoverImagePrefetchQueue.Request(source, target.frame))
+    }
+
+    internal fun showInlineImage(source: ImageSource, frame: InlineImageFrame): DiscoverImagePrefetchQueue.Visible =
+        discoverPrefetch.show(DiscoverImagePrefetchQueue.Request(source, frame))
+
+    internal fun isLookingAhead(source: ImageSource, frame: InlineImageFrame): Boolean =
+        discoverPrefetch.isFetching(DiscoverImagePrefetchQueue.Request(source, frame))
+
+    private fun requestBuilder(source: ImageSource): ImageRequest.Builder {
         val owner = source.ownerRequest
         if (owner == null) {
             observation?.registerImage(
@@ -92,8 +124,6 @@ class ImagePipeline(
                     diskCachePolicy(CachePolicy.DISABLED)
                 }
             }
-            .apply { if (sizePx != null) size(Size(Dimension(sizePx), Dimension.Undefined)) }
-            .build()
     }
 
     /**
@@ -125,6 +155,7 @@ class ImagePipeline(
 
     /** Remove every cached image of this identity (memory and disk). Call off the main thread. */
     fun clear() {
+        discoverPrefetch.clear()
         imageLoader.memoryCache?.clear()
         imageLoader.diskCache?.clear()
     }
@@ -142,4 +173,17 @@ class ImagePipeline(
         fun imageCacheDirectory(context: Context, readerIdentity: String): File =
             File(context.cacheDir, "images/$readerIdentity")
     }
+}
+
+/** Only the normal, versioned still variants on the public delivery channel are speculative. */
+internal fun canLookAhead(source: ImageSource, allowCleartext: Boolean, backendOrigin: String?): Boolean {
+    if (!source.publishedInline) return false
+    val url = runCatching { URI(source.url) }.getOrNull() ?: return false
+    val host = url.host ?: return false
+    if (url.rawQuery != null || url.rawFragment != null || url.rawUserInfo != null) return false
+    val backend = backendOrigin?.let { runCatching { URI(it) }.getOrNull() }
+    if (url.scheme == "https") return !host.equals(backend?.host, ignoreCase = true)
+    // A versioned test fixture may use the configured Development origin.
+    return allowCleartext && url.scheme == "http" && backend?.scheme == "http" &&
+        host.equals(backend.host, ignoreCase = true) && url.port == backend.port
 }

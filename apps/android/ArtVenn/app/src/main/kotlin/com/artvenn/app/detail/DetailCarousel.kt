@@ -39,16 +39,20 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import com.artvenn.app.R
 import com.artvenn.app.media.ArtVennImage
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.media.InlineImageFrame
+import com.artvenn.app.media.InlinePrefetchTarget
 import com.artvenn.app.media.LivePhotoStage
 import com.artvenn.app.media.livePhotoImageFrame
 import com.artvenn.model.PublishedLivePhoto
 import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.KeepSwipesLocal
 import com.artvenn.app.media.MediaDotRow
+import com.artvenn.app.media.PagerImageLookAhead
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.MediaSlotSurface
@@ -87,6 +91,13 @@ internal data class DetailImage(
     val livePhoto: PublishedLivePhoto? = null,
 ) {
     val media: ImageMedia get() = ImageMedia(id, responsive, placeholderColor)
+
+    fun inlineFrame(size: IntSize): InlineImageFrame = InlineImageFrame(
+        size.width,
+        size.height,
+        ImageFraming.Contain,
+        SlotDemand.detailCarousel(size.width.toDouble(), responsive.width, responsive.height),
+    )
 }
 
 /** The Catalog record's Carousel; without media the 图像 section shows 暂无公开图像. */
@@ -113,17 +124,21 @@ internal fun DetailCarousel(
     val label = stringResource(R.string.detail_carousel_label)
     Column(Modifier.fillMaxWidth().semantics { contentDescription = label; isTraversalGroup = true }) {
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(STAGE_RATIO).clipToBounds()) {
-            val stageWidth = constraints.maxWidth.toDouble()
+            val stageSize = IntSize(constraints.maxWidth, constraints.maxHeight)
             if (pager == null) {
-                CarouselSlide(media[0], stageWidth, active = true, failed, onOpenViewer, liveActive)
+                CarouselSlide(media[0], stageSize, active = true, failed, onOpenViewer, liveActive)
             } else {
+                PagerImageLookAhead(pager, media.size) { index ->
+                    val image = media[index]
+                    if (failed[image.id] == true) null else InlinePrefetchTarget(image.media, image.inlineFrame(stageSize))
+                }
                 HorizontalPager(
                     state = pager,
                     key = { media[it].id },
                     modifier = Modifier.fillMaxSize().nestedScroll(KeepSwipesLocal),
                 ) { page ->
                     CarouselSlide(
-                        media[page], stageWidth, active = pager.currentPage == page, failed, onOpenViewer,
+                        media[page], stageSize, active = pager.currentPage == page, failed, onOpenViewer,
                         liveActive && pager.currentPage == page && pager.settledPage == page,
                     )
                 }
@@ -156,7 +171,7 @@ internal fun DetailCarousel(
 @Composable
 private fun CarouselSlide(
     item: DetailImage,
-    stageWidth: Double,
+    stageSize: IntSize,
     active: Boolean,
     failed: MutableMap<String, Boolean>,
     onOpenViewer: (String) -> Unit,
@@ -167,6 +182,7 @@ private fun CarouselSlide(
         return
     }
     var stillReady by remember(item.id) { mutableStateOf(false) }
+    val imageFrame = remember(item, stageSize) { item.inlineFrame(stageSize) }
     val viewLabel = stringResource(R.string.post_view_image, item.alt)
     val open = { onOpenViewer(item.id) }
     val button = if (active) {
@@ -189,11 +205,12 @@ private fun CarouselSlide(
         Box(Modifier.fillMaxSize().then(button)) {
             ArtVennImage(
                 media = item.media,
-                demandPx = SlotDemand.detailCarousel(stageWidth, item.responsive.width, item.responsive.height),
+                demandPx = imageFrame.demandPx(item.responsive),
                 framing = ImageFraming.Contain,
                 label = item.alt,
                 modifier = Modifier.fillMaxSize(),
                 surface = MediaSlotSurface.STAGE,
+                frame = imageFrame,
                 onStateChange = {
                     stillReady = it == ImageSlotState.SHOWN
                     if (it == ImageSlotState.FAILED) failed[item.id] = true

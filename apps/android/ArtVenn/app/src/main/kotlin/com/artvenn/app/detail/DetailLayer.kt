@@ -77,6 +77,7 @@ import com.artvenn.app.messages.MessageActor
 import com.artvenn.app.shell.DiscussionJump
 import com.artvenn.app.settings.SettingsConfirmDialog
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.media.LocalCoordinatedInlineImages
 import com.artvenn.app.viewer.CatalogViewerZoom
 import com.artvenn.app.viewer.ViewerContent
 import com.artvenn.app.viewer.ViewerImage
@@ -155,20 +156,22 @@ internal fun DetailLayer(
     val target = DiscussionTarget(DiscussionTargetType.CATALOG, layer.catalogId)
     val render: @Composable ((() -> Unit)?, (@Composable (Boolean) -> CalligraphyColophonPresentation)?) -> Unit =
         { openDiscussion, colophon ->
-            DetailScreen(
-                state, layout, viewerMediaId, close, openViewer, model::retry, traced,
-                timeline = {
-                    TimelineRelation(ContentTarget(ContentTargetType.CATALOG, layer.catalogId), top) {
-                        onAction(ShellAction.OpenTimelineEntry(it))
-                    }
-                },
-                onOpenDiscussion = openDiscussion,
-                onReport = support?.let {
-                    { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.CATALOG, layer.catalogId))) }
-                },
-                colophon = colophon,
-                openColophon = layer.openComments || layer.jump != null,
-            )
+            CompositionLocalProvider(LocalCoordinatedInlineImages provides (top && viewerMediaId == null)) {
+                DetailScreen(
+                    state, layout, viewerMediaId, close, openViewer, model::retry, traced,
+                    timeline = {
+                        TimelineRelation(ContentTarget(ContentTargetType.CATALOG, layer.catalogId), top) {
+                            onAction(ShellAction.OpenTimelineEntry(it))
+                        }
+                    },
+                    onOpenDiscussion = openDiscussion,
+                    onReport = support?.let {
+                        { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.CATALOG, layer.catalogId))) }
+                    },
+                    colophon = colophon,
+                    openColophon = layer.openComments || layer.jump != null,
+                )
+            }
         }
     if (layout == FeedLayout.SINGLE && LocalDiscussionSources.current != null) {
         render(null, { approached -> DetailColophon(target, top, approached, onAction, layer.jump) })

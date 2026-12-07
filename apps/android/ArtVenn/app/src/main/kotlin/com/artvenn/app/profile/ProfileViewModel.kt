@@ -19,6 +19,8 @@ import com.artvenn.reading.ReadingRequestException
 import com.artvenn.reading.WorkCards
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import com.artvenn.reading.social.OwnPeopleList
 import com.artvenn.reading.social.PeopleCommand
 import com.artvenn.reading.social.PeopleListKind
@@ -41,14 +43,24 @@ sealed interface ProfileHeader {
     data object Loading : ProfileHeader
 
     /** The profile, shown from this process's earlier read or its own read. */
-    data class Loaded(val profile: AuthorProfile) : ProfileHeader
+    data class Loaded(val profile: AuthorProfile, val refreshFailure: ReadingFailure? = null) : ProfileHeader
 
     /**
      * The read failed: 作者主页 with the error line (内容不可用或此列表未公开 for 404, otherwise
      * 暂时无法完成，请重试) and 重试 (the Web re-reads only on window focus, which an app lacks).
      */
     data class Failed(val failure: ReadingFailure) : ProfileHeader
+
+    val readFailure: ReadingFailure?
+        get() = when (this) {
+            is Failed -> failure
+            is Loaded -> refreshFailure
+            Loading -> null
+        }
 }
+
+internal fun ReadingRequestException?.allowsRetainingProfile(): Boolean =
+    this?.failure == ReadingFailure.NETWORK || (this?.status ?: 0) in 500..599
 
 /**
  * One author's profile (N02 to N04): the profile read, the three content lists and the open people
@@ -106,8 +118,9 @@ internal class ProfileViewModel(
 
     /** 重试 after a failed profile read: one new read. */
     override fun retryProfile() {
-        if (mutableHeader.value !is ProfileHeader.Failed || profileRead?.isActive == true) return
-        mutableHeader.value = ProfileHeader.Loading
+        val current = mutableHeader.value
+        if (current.readFailure == null || profileRead?.isActive == true) return
+        mutableHeader.value = (current as? ProfileHeader.Loaded)?.copy(refreshFailure = null) ?: ProfileHeader.Loading
         profileRead = work.launch { readProfile() }
     }
 
@@ -118,7 +131,9 @@ internal class ProfileViewModel(
         }
         try {
             val profile = sources.author(authorId)
+            currentCoroutineContext().ensureActive()
             if (profile.id != authorId) {
+                sources.forgetAuthor(authorId)
                 mutableHeader.value = ProfileHeader.Failed(ReadingFailure.INVALID_RESPONSE)
                 return
             }
@@ -127,9 +142,17 @@ internal class ProfileViewModel(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
             val request = error as? ReadingRequestException
-            if (request?.status?.let { it in REFUSALS } == true) sources.forgetAuthor(authorId)
-            mutableHeader.value = ProfileHeader.Failed(request?.failure ?: ReadingFailure.UNEXPECTED)
+            if (request?.status?.let { it in REFUSALS } == true || request?.failure == ReadingFailure.NOT_FOUND) sources.forgetAuthor(authorId)
+            val failure = request?.failure ?: ReadingFailure.UNEXPECTED
+            val current = (mutableHeader.value as? ProfileHeader.Loaded)?.takeIf {
+                // SessionLifecycle clears this memory when the reader changes.
+                sources.cachedAuthor(authorId) == it.profile
+            }
+            mutableHeader.value = if (current != null && request.allowsRetainingProfile()) {
+                current.copy(refreshFailure = failure)
+            } else ProfileHeader.Failed(failure)
         }
     }
 

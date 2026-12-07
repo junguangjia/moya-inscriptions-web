@@ -4,21 +4,28 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import coil3.decode.BitmapFactoryDecoder
 import com.artvenn.app.data.PostAuthor
 import com.artvenn.app.data.settle
 import com.artvenn.app.authors.PostAuthorHeaderContent
+import com.artvenn.app.authors.PostAvatar
 import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.graph.FakeNetwork
 import com.artvenn.app.graph.NetworkConfig
 import com.artvenn.app.graph.RequestKind
 import com.artvenn.app.graph.RequestRecord
 import com.artvenn.app.media.LocalImagePipeline
+import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.media.ProfileImages
 import com.artvenn.app.waitWithMainLooper
 import com.artvenn.designsystem.ArtVennAppearance
+import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.model.CardRendition
 import com.artvenn.model.ContentCard
@@ -124,6 +131,33 @@ class ProfileImageRequestTest {
         awaitImageRequests(1)
         assertEquals(listOf("/v1/community/media/$MEDIA_ONE/avatar-128"), imagePaths())
         assertEquals(listOf(RequestKind.IMAGE), records.map { it.kind })
+    }
+
+    @Test
+    fun theFeedAuthorFallsBackToAnInitialAfterAFailedRendition() {
+        network.failing.add("/v1/community/media/$MEDIA_ONE/avatar-128")
+        show { PostAvatar(ProfileImages.avatarThumb(avatar), "主人甲") }
+        rule.waitWithMainLooper { rule.onAllNodesWithText("主", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("主", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(listOf("/v1/community/media/$MEDIA_ONE/avatar-128"), imagePaths())
+    }
+
+    @Test
+    fun theProfileAvatarFallsBackToAnInitialWithoutRequestingTheOriginal() {
+        network.failing.add("/v1/community/media/$MEDIA_ONE/avatar-512")
+        show {
+            AvatarCircle(
+                ImageMedia(avatar.id, com.artvenn.reading.ProfileMediaChoice.header(avatar), null),
+                "主",
+                80.dp,
+                ArtVennDesign.colors.getValue("seal-red"),
+                ArtVennDesign.type("metadata"),
+            )
+        }
+        rule.waitWithMainLooper { rule.onAllNodesWithText("主", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("主", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(listOf("/v1/community/media/$MEDIA_ONE/avatar-512"), imagePaths())
+        assertEquals(emptyList<String>(), originalRequests())
     }
 
     @Test

@@ -22,6 +22,8 @@ import com.artvenn.reading.account.AccountProfile
 import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -148,7 +150,7 @@ internal class UserPageViewModel(
     }
 
     override fun retryProfile() {
-        if (mutableHeader.value !is ProfileHeader.Failed || profileRead?.isActive == true) return
+        if (mutableHeader.value.readFailure == null || profileRead?.isActive == true) return
         readProfile()
     }
 
@@ -173,18 +175,30 @@ internal class UserPageViewModel(
     }
 
     private fun readProfile() {
-        val accountId = mutableOwner.value?.accountId ?: return
+        val owner = mutableOwner.value ?: return
         profileRead?.cancel()
-        if (mutableHeader.value is ProfileHeader.Failed) mutableHeader.value = ProfileHeader.Loading
+        val current = mutableHeader.value
+        if (current.readFailure != null) {
+            mutableHeader.value = (current as? ProfileHeader.Loaded)?.copy(refreshFailure = null) ?: ProfileHeader.Loading
+        }
         profileRead = work.launch {
-            mutableHeader.value = try {
-                val profile = sources.author(accountId)
-                if (profile.id == accountId) ProfileHeader.Loaded(profile) else ProfileHeader.Failed(ReadingFailure.INVALID_RESPONSE)
+            try {
+                val profile = sources.author(owner.accountId)
+                currentCoroutineContext().ensureActive()
+                if (!owner.isCurrent(sources.identity.value)) return@launch
+                mutableHeader.value = if (profile.id == owner.accountId) ProfileHeader.Loaded(profile)
+                    else ProfileHeader.Failed(ReadingFailure.INVALID_RESPONSE)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                // An unreachable Backend keeps the stored profile in view, with the error line.
-                ProfileHeader.Failed((error as? ReadingRequestException)?.failure ?: ReadingFailure.UNEXPECTED)
+                currentCoroutineContext().ensureActive()
+                if (!owner.isCurrent(sources.identity.value)) return@launch
+                val request = error as? ReadingRequestException
+                val failure = request?.failure ?: ReadingFailure.UNEXPECTED
+                val verified = mutableHeader.value as? ProfileHeader.Loaded
+                mutableHeader.value = if (verified != null && owner.canShowWorks(sources.identity.value) && request.allowsRetainingProfile()) {
+                    verified.copy(refreshFailure = failure)
+                } else ProfileHeader.Failed(failure)
             }
         }
     }

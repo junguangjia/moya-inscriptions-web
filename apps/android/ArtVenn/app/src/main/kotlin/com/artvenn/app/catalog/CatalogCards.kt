@@ -33,6 +33,8 @@ import com.artvenn.app.actions.quickActionHolding
 import com.artvenn.app.actions.rememberQuickActionCard
 import com.artvenn.app.media.ArtVennImage
 import com.artvenn.app.media.ImageFraming
+import com.artvenn.app.media.InlineImageFrame
+import com.artvenn.app.media.LocalCoordinatedInlineImages
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.MediaFallback
@@ -53,6 +55,7 @@ import com.artvenn.reading.CardCover
 import com.artvenn.reading.CardText
 import com.artvenn.reading.CoverFit
 import com.artvenn.reading.SlotDemand
+import kotlin.math.roundToInt
 
 // The two-column card (M12) of 碑刻 (apps/web/features/authors/content-card.tsx, variant feed)
 // and 书帖 (apps/web/features/home/catalog-card.tsx CatalogCardPresentation, variant feed), with
@@ -93,20 +96,19 @@ internal fun CardCoverBox(
         MediaFallback(ImageSlotState.MISSING, label, modifier.fillMaxWidth().aspectRatio(box.toFloat()))
         return
     }
-    val width = media.responsive.width
-    val height = media.responsive.height
-    val presentation = remember(width, height, feed, span) { CardCover.presentation(width, height, feed, span) }
-    val framing = if (presentation.fit == CoverFit.COVER) ImageFraming.Cover(presentation.y.toFloat()) else ImageFraming.Contain
-    val demand = remember(slotWidthPx, width, height) { SlotDemand.feedCard(slotWidthPx.toDouble(), width, height) }
-    val box = if (span) SPAN_ASPECT else CardCover.aspectRatio(width, height)
+    val box = cardCoverAspect(media, span)
+    val frame = remember(media.responsive, feed, slotWidthPx, span) { cardCoverFrame(media, feed, slotWidthPx, span) }
+    val coordinated = LocalCoordinatedInlineImages.current
     Box(modifier.fillMaxWidth().aspectRatio(box.toFloat())) {
         ArtVennImage(
             media = media,
-            demandPx = demand,
-            framing = framing,
+            demandPx = if (coordinated) frame.demandPx(media.responsive) else
+                SlotDemand.feedCard(slotWidthPx.toDouble(), media.responsive.width, media.responsive.height),
+            framing = frame.framing,
             label = label,
             modifier = Modifier.fillMaxSize(),
             wholeOnSurface = true,
+            frame = frame.takeIf { coordinated },
         )
         if (live) {
             ArtVennLiveBadge(
@@ -118,6 +120,25 @@ internal fun CardCoverBox(
 }
 
 private const val SPAN_ASPECT = 3.0 / 2.0
+
+private fun cardCoverAspect(media: ImageMedia, span: Boolean): Double =
+    if (span) SPAN_ASPECT else CardCover.aspectRatio(media.responsive.width, media.responsive.height)
+
+/** The same cover rendition and decode frame for a displayed or prefetched masonry card. */
+internal fun cardCoverFrame(media: ImageMedia, feed: FeedFrame?, slotWidthPx: Float, span: Boolean): InlineImageFrame {
+    val responsive = media.responsive
+    val box = cardCoverAspect(media, span)
+    val presentation = CardCover.presentation(responsive.width, responsive.height, feed, span)
+    val framing = if (presentation.fit == CoverFit.COVER) ImageFraming.Cover(presentation.y.toFloat()) else ImageFraming.Contain
+    val demand = if (framing == ImageFraming.Contain) {
+        framing.demandPx(slotWidthPx.toDouble(), slotWidthPx / box, responsive)
+    } else {
+        SlotDemand.feedCard(slotWidthPx.toDouble(), responsive.width, responsive.height)
+    }
+    val width = slotWidthPx.roundToInt().coerceAtLeast(1)
+    val height = (width / box.toFloat()).roundToInt().coerceAtLeast(1)
+    return InlineImageFrame(width, height, framing, renditionDemandPx = demand)
+}
 
 /**
  * The card shell: the frame, the province badge in its top-end corner and, when the card opens

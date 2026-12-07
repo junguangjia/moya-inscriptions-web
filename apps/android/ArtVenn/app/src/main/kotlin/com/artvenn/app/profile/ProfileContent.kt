@@ -190,8 +190,8 @@ internal fun ProfileListFooter(state: ProfileListState<ContentCard>, onLoadMore:
         } else if (state.empty) {
             ArtVennEmptyLine(stringResource(R.string.profile_list_empty))
         }
-        val loading = state.loading || (state.page == 0L && failure == null)
-        if (loading || (failure == null && state.hasMore)) {
+        val loading = !state.empty && (state.loading || (state.page == 0L && failure == null))
+        if (loading || (failure == null && !state.loading && state.hasMore)) {
             Column(
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = FooterMinHeight),
                 horizontalAlignment = Alignment.CenterHorizontally,

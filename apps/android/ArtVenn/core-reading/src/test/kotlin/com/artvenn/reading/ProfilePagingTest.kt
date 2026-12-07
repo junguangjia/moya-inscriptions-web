@@ -266,6 +266,50 @@ class ProfilePagingTest {
         assertFalse(list.state.value.hasMore)
     }
 
+    @Test
+    fun anEmptyListStaysVisibleDuringRevalidationButNotAfterARefusal() = runTest {
+        val source = Source<String>(
+            { ProfilePage(emptyList(), 0) },
+            { throw ReadingRequestException(403) },
+            { ProfilePage(listOf("fresh"), 1) },
+        )
+        val list = paging(source)
+        list.load()
+        advanceUntilIdle()
+        list.load()
+        assertTrue(list.state.value.empty)
+        assertTrue(list.state.value.loading)
+        assertNull(list.load())
+        advanceUntilIdle()
+        assertFalse(list.state.value.empty)
+        assertEquals(0L, list.state.value.page)
+        list.retry()
+        assertFalse(list.state.value.empty)
+        advanceUntilIdle()
+        assertEquals(listOf("fresh"), list.state.value.items)
+        assertEquals(listOf(1L to 12, 1L to 12, 1L to 12), source.requests)
+    }
+
+    @Test
+    fun aLaterPageDenialRetriesFromPageOne() = runTest {
+        val source = Source(
+            { ProfilePage(ids("old", 1..12), 13) },
+            { throw ReadingRequestException(403) },
+            { ProfilePage(listOf("fresh"), 1) },
+        )
+        val list = paging(source)
+        list.load()
+        advanceUntilIdle()
+        list.loadMore()
+        advanceUntilIdle()
+        assertEquals(emptyList(), list.state.value.items)
+        assertFalse(list.state.value.empty)
+        list.retry()
+        advanceUntilIdle()
+        assertEquals(listOf("fresh"), list.state.value.items)
+        assertEquals(listOf(1L to 12, 2L to 12, 1L to 12), source.requests)
+    }
+
     // profile-list.test ×4 ({single, double} × {favorites, likes}): a 403 clears the shown records; 重试 repeats the same read.
     @Test
     fun clearsRecordsAfterARefusalAndRecoversOnRetry() = runTest {
