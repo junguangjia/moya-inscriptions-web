@@ -9,10 +9,17 @@ APP = "/v1/community"
 AUTHOR = "user-0123456789abcdef0123456789abcdef"
 MEDIA = "user-media-0123456789abcdef0123456789abcdef"
 WORK = "work-0123456789abcdef0123456789abcdef"
+ARTICLE = "article-0123456789abcdef0123456789abcdef"
+COLLECTION = "collection-0123456789abcdef0123456789abcdef"
+THREAD = "thread-0123456789abcdef0123456789abcdef"
 LOGIN = f"{APP}/auth/passwords/login"
 TIMELINE = f"{APP}/timeline"
 AUTHOR_PATH = f"{APP}/authors/{AUTHOR}"
 MEDIA_PATH = f"{APP}/media/{MEDIA}"
+ARTICLES = f"{APP}/editorial/articles"
+COLLECTIONS = f"{APP}/editorial/collections"
+THREADS = f"{APP}/threads"
+ZOOM = "/v1/catalog/fixture-catalog/media/fixture-media/zoom-blocks"
 
 
 def nginx_config(routes):
@@ -99,6 +106,26 @@ def test_rows():
         )),
     ):
         yield "GET", path, "200 read application/json"
+    for path in (
+        f"{ARTICLES}?presentation=news&page=1",
+        f"{ARTICLES}?presentation=academic",
+        f"{ARTICLES}/{ARTICLE}",
+        f"{COLLECTIONS}/{COLLECTION}",
+        "/v1/catalog-search?q=%E7%A2%91",
+        ZOOM,
+        f"/v1/catalog/{'a' * 128}/media/{'b' * 128}/zoom-blocks",
+        f"{THREADS}?page=1",
+        f"{THREADS}/{THREAD}",
+        f"{THREADS}/{THREAD}/posts?page=1",
+    ):
+        yield "GET", path, "200 read application/json"
+    for path in (
+        f"{ARTICLES}/{ARTICLE}",
+        f"{COLLECTIONS}/{COLLECTION}",
+        ZOOM,
+        f"{THREADS}/{THREAD}",
+    ):
+        yield "GET", path, "404 read application/json", "s1.fixture.test", "permitted", "private"
     yield "POST", f"{APP}/discover/queue", "200 read application/json"
     yield "POST", LOGIN, "401 login application/json"
     yield "GET", f"{AUTHOR_PATH}/likes", "404 read application/json", "s1.fixture.test", "permitted", "private"
@@ -125,7 +152,26 @@ def test_rows():
         ("POST", f"{APP}/publishing/direct-uploads/fixture"),
         ("GET", f"{APP}/messages"),
         ("GET", f"{APP}/notifications"),
-        ("GET", "/internal/fixture"),
+        ("GET", COLLECTIONS),
+        ("GET", f"{ARTICLES}/private-draft"),
+        ("GET", f"{ARTICLES}/{ARTICLE}/draft"),
+        ("GET", f"{COLLECTIONS}/collection-bad"),
+        ("GET", f"{THREADS}/thread-bad"),
+        ("GET", f"{THREADS}/{THREAD}/read"),
+        ("GET", f"{THREADS}/{THREAD}/posts/extra"),
+        ("POST", THREADS),
+        ("POST", f"{THREADS}/{THREAD}/read"),
+        ("HEAD", f"{THREADS}/{THREAD}/posts"),
+        ("POST", ARTICLES),
+        ("GET", f"/v1/catalog/{'a' * 129}/media/fixture-media/zoom-blocks"),
+        ("GET", f"/v1/catalog/fixture-catalog/media/{'b' * 129}/zoom-blocks"),
+        ("GET", "/v1/catalog/fixture-catalog/media/fixture-media/master"),
+        ("GET", "/v1/catalog/fixture-catalog/media/fixture-media/zoom-blocks/extra"),
+        ("HEAD", ZOOM),
+        ("POST", ZOOM),
+        ("POST", "/v1/catalog-search?q=fixture"),
+        ("GET", "/v1/catalog-search/extra"),
+        ("GET", "/internal/community/catalog-delivery/readiness"),
     ):
         yield method, path, "404 - text/html"
 
