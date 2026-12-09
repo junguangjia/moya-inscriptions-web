@@ -83,6 +83,15 @@ vi.mock("./article-host", () => ({
 
 let root: Root;
 let container: HTMLDivElement;
+const createButton = () =>
+  Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "新建专题文章",
+  );
+const createDraft = async () => {
+  const button = createButton();
+  if (!button) throw new Error("Missing explicit create action");
+  await act(async () => button.click());
+};
 const back = async () => {
   const event = new Event(embeddedArticleBackEvent, { cancelable: true });
   await act(async () => window.dispatchEvent(event));
@@ -92,6 +101,8 @@ const back = async () => {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.create.mockReset();
+  state.author.checking = false;
+  state.author.sessionError = false;
   state.exitToApp.mockReset();
   state.leaveGuard.mockReset().mockReturnValue("allow");
   container = document.createElement("div");
@@ -106,7 +117,7 @@ afterEach(async () => {
 });
 
 describe("embedded Article navigation", () => {
-  it("consumes the new-draft launch before making one create request and keeps the draft out of the URL", async () => {
+  it("creates only after an explicit click and keeps the confirmed draft out of the URL", async () => {
     window.history.replaceState(
       { nextMarker: true },
       "",
@@ -120,6 +131,15 @@ describe("embedded Article navigation", () => {
     await act(async () =>
       root.render(<EmbeddedArticle mode="new" platform="phone" />),
     );
+    expect(state.create).not.toHaveBeenCalled();
+    expect(location.search).toBe("?mode=new");
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () =>
+      root.render(<EmbeddedArticle mode="new" platform="phone" />),
+    );
+    expect(state.create).not.toHaveBeenCalled();
+    await createDraft();
     expect(state.create).toHaveBeenCalledOnce();
     expect(window.history.state).toMatchObject({
       nextMarker: true,
@@ -136,11 +156,41 @@ describe("embedded Article navigation", () => {
     expect(state.exitToApp).toHaveBeenCalledOnce();
   });
 
+  it("keeps creation disabled until the account is confirmed without automatically creating afterwards", async () => {
+    state.author.checking = true;
+    await act(async () =>
+      root.render(<EmbeddedArticle mode="new" platform="phone" />),
+    );
+    expect(createButton()?.disabled).toBe(true);
+    await act(async () => createButton()?.click());
+    expect(state.create).not.toHaveBeenCalled();
+
+    state.author.checking = false;
+    state.author.sessionError = true;
+    await act(async () =>
+      root.render(<EmbeddedArticle mode="new" platform="phone" />),
+    );
+    expect(createButton()?.disabled).toBe(true);
+    expect(state.create).not.toHaveBeenCalled();
+
+    state.author.sessionError = false;
+    state.create.mockResolvedValue(articleId);
+    await act(async () =>
+      root.render(<EmbeddedArticle mode="new" platform="phone" />),
+    );
+    expect(createButton()?.disabled).toBe(false);
+    expect(state.create).not.toHaveBeenCalled();
+    await createDraft();
+    expect(state.create).toHaveBeenCalledOnce();
+  });
+
   it("returns directly to the app if creation fails and the author goes back", async () => {
     state.create.mockResolvedValue(null);
     await act(async () =>
       root.render(<EmbeddedArticle mode="new" platform="phone" />),
     );
+    expect(state.create).not.toHaveBeenCalled();
+    await createDraft();
     expect(state.create).toHaveBeenCalledOnce();
     await back();
     expect(state.exitToApp).toHaveBeenCalledOnce();

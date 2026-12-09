@@ -134,7 +134,6 @@ const EmbeddedEditor = ({
   const back = useRef<HTMLButtonElement>(null);
   const leaveGuard = useRef<ProductShellEditorLeaveGuard | null>(null);
   const exitAfterDraft = useRef(initialMode === "new");
-  const createOnOpen = useRef(initialMode === "new");
   const [showCreation, setShowCreation] = useState(initialMode === "new");
   const [target, setTarget] = useState<ArticleEditorTarget | null>(null);
   useAndroidBack(back);
@@ -152,25 +151,18 @@ const EmbeddedEditor = ({
     replaceEmbeddedArticleTarget(next);
     setTarget(next);
   }, []);
-  const start = useCallback(async () => {
+  const canCreate =
+    !author.checking && !author.sessionError && author.viewer !== null;
+  const start = async () => {
+    if (!canCreate || creation.creating) return;
+    // Only a user action consumes the new-draft intent. A reload opens the list
+    // while the result of the explicit creation is pending.
+    replaceEmbeddedArticleTarget(articleDraftList);
     const id = await creation.create();
     if (id === null) return;
     replaceTarget({ type: "article-draft", id });
     setShowCreation(false);
-  }, [creation.create, replaceTarget]);
-  useEffect(() => {
-    if (
-      !createOnOpen.current ||
-      author.checking ||
-      author.sessionError ||
-      author.viewer === null
-    )
-      return;
-    createOnOpen.current = false;
-    // Consume this one-shot launch intent before sending the write. A reload reopens the list.
-    replaceEmbeddedArticleTarget(articleDraftList);
-    void start();
-  }, [author.checking, author.sessionError, author.viewer, start]);
+  };
 
   const registerLeaveGuard = useCallback(
     (guard: ProductShellEditorLeaveGuard) => {
@@ -188,7 +180,16 @@ const EmbeddedEditor = ({
     else exitToApp();
   };
   if (showCreation || target === null) {
-    const retry = creation.notice !== null;
+    const notice = author.checking
+      ? "正在确认账号…"
+      : !canCreate
+        ? "暂时无法确认账号，请返回 App 后重试。"
+        : (creation.notice ??
+          (creation.creating
+            ? "正在创建专题草稿…"
+            : showCreation
+              ? null
+              : "正在准备专题编辑器…"));
     return (
       <PageFrame
         back={back}
@@ -196,19 +197,18 @@ const EmbeddedEditor = ({
         title="写专题"
         busy={creation.creating || author.checking}
       >
-        <p role="status">
-          {creation.notice ??
-            (author.sessionError || (!author.checking && author.viewer === null)
-              ? "暂时无法确认账号，请返回 App 后重试。"
-              : "正在准备专题编辑器…")}
-        </p>
-        {retry && (
+        {notice !== null && <p role="status">{notice}</p>}
+        {showCreation && (
           <button
             type="button"
-            disabled={creation.creating}
+            disabled={!canCreate || creation.creating}
             onClick={() => void start()}
           >
-            {creation.retrying ? "重试确认创建" : "重新创建草稿"}
+            {creation.retrying
+              ? "重试确认创建"
+              : creation.notice !== null
+                ? "重新创建草稿"
+                : "新建专题文章"}
           </button>
         )}
       </PageFrame>
