@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { COMMENT_IMAGE_LIMITS } from "./comment-images.ts";
+import {
+  PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
+  PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+} from "./publishing-direct-upload-protocol.ts";
 export const FEEDBACK_IMAGE_LIMITS = Object.freeze({
   maxImages: 3,
   maxBytes: 10 * 1024 * 1024,
@@ -1176,10 +1180,6 @@ export const publishingUploadResultSchema = z.strictObject({
   receivedBytes: receivedBytesSchema,
   item: publishingMediaItemSchema,
 });
-
-/** Native Original transport keeps provider details behind Backend-issued part grants. */
-export const PUBLISHING_DIRECT_UPLOAD_PART_BYTES = 8 * 1024 * 1024;
-export const PUBLISHING_DIRECT_UPLOAD_MAX_PARTS = 512;
 
 const publishingDirectUploadPartNumberSchema = z
   .number()

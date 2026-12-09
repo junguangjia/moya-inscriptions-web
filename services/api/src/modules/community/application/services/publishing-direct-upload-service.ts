@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
   PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
-} from "@moya/contracts";
+} from "@moya/contracts/publishing-direct-upload-protocol";
 
 import {
   CommunityConflictError,
@@ -18,7 +18,7 @@ import type {
   PublishingDirectUploadState,
   SignPublishingDirectUploadPartCommand,
   StartPublishingDirectUploadCommand,
-} from "@moya/contracts";
+} from "@moya/contracts/publishing-direct-upload-protocol";
 import type {
   PublishingDirectPart,
   PublishingDirectStaging,

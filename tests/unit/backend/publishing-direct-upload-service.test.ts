@@ -1,21 +1,20 @@
 import { createHash } from "node:crypto";
 
+import {
+  CommunityNotFoundError,
+  PublishingDirectUploadService,
+} from "@moya/api";
 import { PUBLISHING_DIRECT_UPLOAD_PART_BYTES } from "@moya/contracts/schemas";
 import { describe, expect, it, vi } from "vitest";
 
-import { CommunityNotFoundError } from "../../../services/api/src/modules/community/application/errors/community-request-errors.js";
-import { PublishingDirectUploadService } from "../../../services/api/src/modules/community/application/services/publishing-direct-upload-service.js";
-
-import type { PublishingUploadResult } from "@moya/contracts";
 import type {
   PublishingDirectStaging,
   PublishingDirectTask,
   PublishingDirectUploadPort,
-} from "../../../services/api/src/modules/community/application/ports/publishing-direct-upload-port.js";
-import type {
   PublishingMediaStorePort,
   PublishingMediaWriteResult,
-} from "../../../services/api/src/modules/community/application/ports/publishing-media-store-port.js";
+} from "@moya/api";
+import type { PublishingUploadResult } from "@moya/contracts";
 
 const owner = "user-" + "a".repeat(32);
 const other = "user-" + "b".repeat(32);

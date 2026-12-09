@@ -198,8 +198,6 @@ export {
   publishingSnapshotPageSchema,
   publishingSnapshotSchema,
   publishingUploadResultSchema,
-  PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
-  PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
   publishingDirectUploadCapabilitiesSchema,
   startPublishingDirectUploadCommandSchema,
   signPublishingDirectUploadPartCommandSchema,
@@ -2831,3 +2829,8 @@ export const feedbackReceiptSchema = z.strictObject({
   createdAt: z.iso.datetime(),
 });
 export type FeedbackReceipt = z.infer<typeof feedbackReceiptSchema>;
+
+export {
+  PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
+  PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+} from "./publishing-direct-upload-protocol.ts";

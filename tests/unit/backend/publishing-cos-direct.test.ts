@@ -1,13 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { PUBLISHING_DIRECT_UPLOAD_PART_BYTES } from "@moya/contracts";
+import { parseProductionPublishingDirectUploadSwitch } from "@moya/backend-production/internal/publishing-config";
+import { CosPublishingDirectStaging } from "@moya/backend-production/internal/publishing-cos-direct";
+import { PUBLISHING_DIRECT_UPLOAD_PART_BYTES } from "@moya/contracts/publishing-direct-upload-protocol";
 import { PublishingCosResponseError } from "@moya/backend-production/internal/publishing-media-store";
 import { describe, expect, it } from "vitest";
 
-import {
-  CosPublishingDirectStaging,
-  parseProductionPublishingDirectUploadSwitch,
-} from "@moya/backend-production/internal/publishing-config";
 import { cosFixture, cosOptions } from "./publishing-cos-fixture.js";
 
 const taskId = "11111111-1111-4111-8111-111111111111";

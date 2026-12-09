@@ -8,10 +8,8 @@ import { fileURLToPath } from "node:url";
 
 import { CommunitySessionService } from "@moya/api";
 import { FilesystemPublishingMediaStore } from "@moya/backend-production/internal/publishing-media-store";
-import {
-  createBackendApplication,
-  createDevelopmentPublishingDirectUploads,
-} from "@moya/backend-runtime";
+import { createBackendApplication } from "@moya/backend-runtime";
+import { createDevelopmentPublishingDirectUploads } from "@moya/backend-runtime/internal/publishing-direct-upload";
 import {
   createPostgresPool,
   parsePostgresConfig,

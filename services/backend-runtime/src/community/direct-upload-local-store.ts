@@ -7,13 +7,17 @@ import {
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import {
+  PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
+  PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+} from "@moya/contracts/publishing-direct-upload-protocol";
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 export const DEVELOPMENT_DIRECT_PART_PATH =
   "/v1/development/direct-upload-parts";
-export const LOCAL_DIRECT_PART_BYTES = 8 * 1024 * 1024;
-const maxPartNumber = 512;
+export const LOCAL_DIRECT_PART_BYTES = PUBLISHING_DIRECT_UPLOAD_PART_BYTES;
+const maxPartNumber = PUBLISHING_DIRECT_UPLOAD_MAX_PARTS;
 const maxTicketAgeMs = 5 * 60 * 1000;
 const taskIdPattern =
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;

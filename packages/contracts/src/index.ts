@@ -1,8 +1,3 @@
-export {
-  PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
-  PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
-} from "./schemas.js";
-
 export type {
   CommentImage,
   CommentImageInput,
@@ -138,12 +133,6 @@ export type {
   PublishingSnapshot,
   PublishingSnapshotPage,
   PublishingUploadResult,
-  PublishingDirectUploadCapabilities,
-  StartPublishingDirectUploadCommand,
-  SignPublishingDirectUploadPartCommand,
-  CompletePublishingDirectUploadCommand,
-  PublishingDirectUploadPartGrant,
-  PublishingDirectUploadState,
   RegisterMediaItemCommand,
   ResetMediaComponentCommand,
   ResolvePublishingConflictCommand,

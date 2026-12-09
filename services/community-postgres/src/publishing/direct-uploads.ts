@@ -19,7 +19,7 @@ import type {
   PublishingUploadCommit,
   PublishingUploadFence,
 } from "@moya/api";
-import type { StartPublishingDirectUploadCommand } from "@moya/contracts";
+import type { StartPublishingDirectUploadCommand } from "@moya/contracts/publishing-direct-upload-protocol";
 import type { Pool } from "pg";
 
 import {

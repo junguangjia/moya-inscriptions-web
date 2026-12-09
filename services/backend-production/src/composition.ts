@@ -15,6 +15,10 @@ import path from "node:path";
 
 import { PostgresNotificationAdapter } from "@moya/community-postgres";
 import { NotificationSignals } from "@moya/backend-runtime";
+import {
+  createDevelopmentPublishingDirectUploads,
+  PublishingDirectUploadService,
+} from "@moya/backend-runtime/internal/publishing-direct-upload";
 import { NotificationWorker } from "./notifications/worker.js";
 import {
   createConfiguredProductionAuthService,
@@ -27,8 +31,6 @@ import {
   createArticleCatalogReadCallbacks,
   readBoundedArticleThumbnail,
   createDevelopmentAuthService,
-  createDevelopmentPublishingDirectUploads,
-  PublishingDirectUploadService,
   createTrustedAuthRequestSource,
   createPublishingTransferRegistry,
   parseRuntimeConfig,
@@ -113,7 +115,6 @@ import {
   parsePublishingStoreDirectory,
   parseProductionPublishingStoreConfig,
   parseProductionPublishingDirectUploadSwitch,
-  CosPublishingDirectStaging,
 } from "./publishing/config.js";
 import { externalPublishingProcessor } from "./publishing/external-processor.js";
 import {
@@ -141,6 +142,7 @@ import {
 } from "./publishing/catalog-delivery-intents.js";
 import { LocalCatalogSourceReader } from "./storage/catalog-source.js";
 import { createLocalStorageUrlResolver } from "./storage/local-media.js";
+import { CosPublishingDirectStaging } from "./storage/publishing-cos-direct.js";
 import {
   ProductionCosStorageUrlResolver,
   productionCosOptions,

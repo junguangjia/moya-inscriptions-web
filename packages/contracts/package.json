@@ -35,6 +35,10 @@
       "types": "./src/internal/community-operator/index.ts",
       "import": "./dist/internal/community-operator/index.js"
     },
+    "./publishing-direct-upload-protocol": {
+      "types": "./src/publishing-direct-upload-protocol.ts",
+      "import": "./dist/publishing-direct-upload-protocol.js"
+    },
     "./internal/editorial": {
       "types": "./src/internal/editorial/index.ts",
       "import": "./dist/internal/editorial/index.js"

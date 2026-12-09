@@ -1,7 +1,5 @@
-import type {
-  PublishingUploadResult,
-  StartPublishingDirectUploadCommand,
-} from "@moya/contracts";
+import type { PublishingUploadResult } from "@moya/contracts";
+import type { StartPublishingDirectUploadCommand } from "@moya/contracts/publishing-direct-upload-protocol";
 import type { PublishingMediaWriteResult } from "./publishing-media-store-port.js";
 import type {
   PublishingUploadCommit,

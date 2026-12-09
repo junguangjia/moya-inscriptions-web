@@ -3,7 +3,7 @@ import COS from "cos-nodejs-sdk-v5";
 import {
   PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
   PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
-} from "@moya/backend-runtime";
+} from "@moya/backend-runtime/internal/publishing-direct-upload";
 
 import {
   PUBLISHING_COS_READ_BYTES,
@@ -16,7 +16,7 @@ import { PublishingMediaStoreError } from "./publishing-media-error.js";
 import type {
   PublishingDirectPart,
   PublishingDirectStaging,
-} from "@moya/backend-runtime";
+} from "@moya/backend-runtime/internal/publishing-direct-upload";
 import type { ProductionPublishingStoreConfig } from "../publishing/config.js";
 import type { PublishingCosTransport } from "./publishing-cos-transport.js";
 

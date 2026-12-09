@@ -587,5 +587,3 @@ export const openPublishingMedia = async (
     processor: createPublishingMediaProcessor({ store, sandbox }),
   };
 };
-
-export { CosPublishingDirectStaging } from "../storage/publishing-cos-direct.js";
