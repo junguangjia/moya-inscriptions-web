@@ -13,9 +13,7 @@ import { readFormalRequestContext } from "./formal-request-context";
 import { readVisitorAccess } from "./product-access";
 import { wideScreenBrowseOnlyHint } from "./wide-screen-browse-only";
 import { ProductAnalytics } from "../features/analytics/product-analytics";
-import { headers } from "next/headers";
 import { AndroidOpenInAppProvider } from "../features/product-shell/android-open-in-app";
-import { androidOpenInAppHost } from "./android-app-links-response";
 
 export default async function FormalPage({
   searchParams,
@@ -29,10 +27,9 @@ export default async function FormalPage({
   const access = await readVisitorAccess();
   if (access.state !== "granted")
     return <ProductAccessNotice access={access} />;
-  const [{ initialPlatform }, states, requestHeaders] = await Promise.all([
-    readFormalRequestContext(),
+  const [{ initialPlatform, androidAppLinkHost }, states] = await Promise.all([
+    readFormalRequestContext({ androidAppLinks: true }),
     loadProductionProductStates(access.token),
-    headers(),
   ]);
   const query = (await searchParams) ?? {};
   const initialHomeFeed = parseHomeFeed(query.feed);
@@ -42,44 +39,50 @@ export default async function FormalPage({
       : null;
   const browseOnly = wideScreenBrowseOnlyHint(access);
 
-  return (
-    <AndroidOpenInAppProvider host={androidOpenInAppHost(requestHeaders)}>
-      <CatalogSearchProvider>
-        {access.closedBeta && <ProductAccessWatcher expected="granted" />}
-        <ProductApplication
-          {...(resolveCommunityCommentSurface() !== null
-            ? {
-                liveNotifications: true,
-                articleAuthoring: true,
-                ...(browseOnly === undefined
-                  ? {}
-                  : { wideScreenBrowseOnly: browseOnly }),
+  const application = (
+    <CatalogSearchProvider>
+      {access.closedBeta && <ProductAccessWatcher expected="granted" />}
+      <ProductApplication
+        {...(resolveCommunityCommentSurface() !== null
+          ? {
+              liveNotifications: true,
+              articleAuthoring: true,
+              ...(browseOnly === undefined
+                ? {}
+                : { wideScreenBrowseOnly: browseOnly }),
+            }
+          : {})}
+        authorCommunity={resolveCommunityCommentSurface() !== null}
+        comments={resolveCommunityCommentSurface()}
+        {...(process.env.NODE_ENV === "development" &&
+        process.env.NEXT_PUBLIC_MOYA_DISCUSSION_PREVIEW === "true"
+          ? { developmentDiscussion: true }
+          : {})}
+        initialHomeFeed={initialHomeFeed}
+        initialPlatform={initialPlatform}
+        initialTopicId={initialTopicId}
+        navigationAction={<CatalogSearchNavigationAction />}
+        productUtility={
+          <>
+            <CatalogSearch />
+            <ProductAnalytics
+              enabled={
+                process.env.NODE_ENV === "production" &&
+                process.env.NEXT_PUBLIC_MOYA_ANALYTICS_ENABLED === "true"
               }
-            : {})}
-          authorCommunity={resolveCommunityCommentSurface() !== null}
-          comments={resolveCommunityCommentSurface()}
-          {...(process.env.NODE_ENV === "development" &&
-          process.env.NEXT_PUBLIC_MOYA_DISCUSSION_PREVIEW === "true"
-            ? { developmentDiscussion: true }
-            : {})}
-          initialHomeFeed={initialHomeFeed}
-          initialPlatform={initialPlatform}
-          initialTopicId={initialTopicId}
-          navigationAction={<CatalogSearchNavigationAction />}
-          productUtility={
-            <>
-              <CatalogSearch />
-              <ProductAnalytics
-                enabled={
-                  process.env.NODE_ENV === "production" &&
-                  process.env.NEXT_PUBLIC_MOYA_ANALYTICS_ENABLED === "true"
-                }
-              />
-            </>
-          }
-          states={states}
-        />
-      </CatalogSearchProvider>
+            />
+          </>
+        }
+        states={states}
+      />
+    </CatalogSearchProvider>
+  );
+
+  return androidAppLinkHost === undefined ? (
+    application
+  ) : (
+    <AndroidOpenInAppProvider host={androidAppLinkHost}>
+      {application}
     </AndroidOpenInAppProvider>
   );
 }
