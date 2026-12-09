@@ -118,6 +118,7 @@ describe("community migration family", () => {
         "20261129010000_user_proposed_threads.sql",
         "20261201010000_discover_queues.sql",
         "20261205010000_author_cascade_comment_deletion.sql",
+        "20261206010000_publishing_direct_upload_tasks.sql",
       ],
     );
     expect(files.every((file) => file.sql.includes("community."))).toBe(true);

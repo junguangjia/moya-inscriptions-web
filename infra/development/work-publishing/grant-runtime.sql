@@ -42,7 +42,6 @@ REVOKE UPDATE ON TABLE
   community.media_items,
   community.media_components,
   community.media_blobs,
-  community.publishing_direct_upload_tasks,
   community.publishing_jobs,
   community.agent_principals,
   community.agent_delegations,
@@ -174,9 +173,6 @@ GRANT UPDATE (
   upload_first_byte_at, upload_last_byte_at, upload_refusals_after_commit,
   upload_first_refusal_after_commit_at
 ) ON TABLE community.media_components TO :"app_role";
-GRANT SELECT, INSERT ON TABLE community.publishing_direct_upload_tasks TO :"app_role";
-GRANT UPDATE (state, claim, claim_expires_at, committed_blob_id, result, cleaned_at)
-ON TABLE community.publishing_direct_upload_tasks TO :"app_role";
 GRANT SELECT, INSERT ON TABLE community.media_blobs TO :"app_role";
 GRANT UPDATE (state, tombstoned_at, purged_at) ON TABLE community.media_blobs TO :"app_role";
 GRANT SELECT, INSERT, DELETE ON TABLE community.media_derivatives, community.media_item_refs TO :"app_role";
@@ -386,6 +382,28 @@ BEGIN
   END IF;
 END $$;
 GRANT SELECT ON TABLE community.operator_password_accounts TO :"app_role";
+
+-- The Original direct-upload task table is absent in historical migration
+-- fixtures. Backend startup still requires the current migration manifest.
+DO $$
+BEGIN
+  IF to_regclass('community.publishing_direct_upload_tasks') IS NOT NULL THEN
+    EXECUTE format(
+      'REVOKE UPDATE ON TABLE community.publishing_direct_upload_tasks FROM %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;
+DO $$
+BEGIN
+  IF to_regclass('community.publishing_direct_upload_tasks') IS NOT NULL THEN
+    EXECUTE format(
+      'GRANT SELECT, INSERT ON TABLE community.publishing_direct_upload_tasks TO %I',
+      current_setting('moya.runtime_app_role'));
+    EXECUTE format(
+      'GRANT UPDATE (state, claim, claim_expires_at, committed_blob_id, result, cleaned_at) ON TABLE community.publishing_direct_upload_tasks TO %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;
 
 -- unified-media-pipeline-v1 (increment 1): one rendition table for media
 -- items and Catalog assets, written by the Backend and the media worker
