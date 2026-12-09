@@ -135,6 +135,55 @@ export const handleWorkPublishingRequest = async (
       return;
     }
 
+    if (method === "GET" && route === "direct-upload-capabilities") {
+      requireActor();
+      noQuery();
+      reply({ available: service.directUploads !== undefined });
+      return;
+    }
+    if (
+      resource === "direct-uploads" &&
+      (segments.length === 2 ||
+        (segments.length === 3 && (leaf === "parts" || leaf === "complete"))) &&
+      method === "POST"
+    ) {
+      const actor = requireActor();
+      const direct = service.directUploads;
+      if (direct === undefined) throw new MediaUnavailable();
+      const component = segment("componentId", id);
+      noQuery();
+      const requestBody = await readJsonBody(request, 1024);
+      switch (leaf) {
+        case "parts":
+          reply(
+            await direct.sign(
+              actor,
+              component,
+              command("signDirectUploadPart", requestBody),
+            ),
+          );
+          break;
+        case "complete":
+          reply(
+            await direct.complete(
+              actor,
+              component,
+              command("completeDirectUpload", requestBody),
+            ),
+          );
+          break;
+        default:
+          reply(
+            await direct.start(
+              actor,
+              component,
+              command("startDirectUpload", requestBody),
+            ),
+          );
+      }
+      return;
+    }
+
     if (resource === "drafts") {
       if (segments.length === 1) {
         if (method === "POST") {

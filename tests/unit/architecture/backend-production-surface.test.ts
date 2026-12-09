@@ -62,9 +62,21 @@ describe("@moya/backend-production composition boundary", () => {
         const isStorageFile = file.startsWith(
           path.join(productionRoot, "src", "storage") + path.sep,
         );
+        const directUploadConsumer =
+          reference.specifier ===
+            "@moya/backend-runtime/internal/publishing-direct-upload" &&
+          (file === path.join(productionRoot, "src", "composition.ts") ||
+            file ===
+              path.join(
+                productionRoot,
+                "src",
+                "storage",
+                "publishing-cos-direct.ts",
+              ));
         if (
           (reference.specifier.startsWith("@moya/") &&
-            !approved.has(reference.specifier)) ||
+            !approved.has(reference.specifier) &&
+            !directUploadConsumer) ||
           (isCosSdk &&
             (!isStorageFile || reference.specifier !== "cos-nodejs-sdk-v5"))
         ) {

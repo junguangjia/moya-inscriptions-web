@@ -30,6 +30,8 @@ const collectRoutes = async (directory: string): Promise<string[]> => {
  * - `bootstrap` obtains, reads or ends a session and serves no product content;
  * - `operator`  answers only to a separate Admin session;
  * - `development` does not exist outside NODE_ENV=development;
+ * - `embeddedExit` returns only a status under the embedded editor feature flag;
+ * - `androidAssociation` serves the production host's public app signing association;
  * - `asset`     serves design-system styles and brand files only;
  * - `redirect`  carries nothing but a location.
  * - `analytics` receives bounded events through a separately verified ingress;
@@ -69,6 +71,9 @@ const routes: Readonly<Record<string, string>> = {
   "api/community/development/sign-out/route.ts": "development",
   "api/development/catalog-renditions/[renditionId]/route.ts": "development",
   "api/editorial-media/[owner]/[file]/route.ts": "development",
+  "article-authoring/embedded/page.tsx": "page",
+  "article-authoring/embedded/exit/route.ts": "embeddedExit",
+  ".well-known/assetlinks.json/route.ts": "androidAssociation",
   "dev/community/page.tsx": "development",
   "dev/community/preview/page.tsx": "development",
   "dev/t02p/page.tsx": "development",
@@ -99,6 +104,11 @@ const proof: Readonly<Record<string, RegExp>> = {
     /\brelayServerCommunity(?:Auth|Accounts)\b|\bfetchServerCurrentUser\b|<AuthPage\b|<AppealLogin\b/u,
   operator: /\bfetchServerEditorialPreview\(/u,
   development: /NODE_ENV\s*!==\s*"development"/u,
+  // The DAL handler delegates to the exact host and certificate gate.
+  androidAssociation:
+    /import \{ androidAppLinksResponse \} from "\.\.\/\.\.\/android-app-links-response";[\s\S]*export const GET = \(request: Request\) => androidAppLinksResponse\(request\);/u,
+  embeddedExit:
+    /export const GET = \(\) =>\s*new Response\(null, \{\s*status: embeddedArticleEnabled\(\) \? 204 : 404,\s*headers: \{ "Cache-Control": "no-store" \},\s*\}\);/u,
   asset: /kind: "(?:demo-assets|design-tokens|ui-styles|ui-assets)"/u,
   // A contentless 307 whose Location is the fixed same-origin template; no
   // Response.redirect (absolute URLs only), so nothing is built from the
@@ -169,13 +179,20 @@ describe("product access covers every Web entry point", () => {
     expect(gate).toContain('const operatorPrefix = "/internal/community/";');
     expect(gate).not.toMatch(/startsWith\("\/v1\/?"\)|startsWith\("\/api/u);
     expect(gate).not.toMatch(/method === "GET"\s*\)\s*return "open"/u);
-    // The application always composes the gate in front of the router.
+    // The product router is gated. Only the signed Development part receiver
+    // can dispatch ahead of it, and Production never composes that receiver.
     const application = await readFile(
       path.join(repositoryRoot, "services/backend-runtime/src/application.ts"),
       "utf8",
     );
     expect(application).toMatch(
-      /return createProductAccessGate\(\s*\{[\s\S]*?\},\s*createRouter\(/u,
+      /const handleProduct = createProductAccessGate\(\s*\{[\s\S]*?\},\s*createRouter\(/u,
+    );
+    expect(application).toMatch(
+      /const direct =\s*options\.nodeEnv === "development" &&\s*community\?\.publishingService\?\.directUploads !== undefined\s*\? options\.developmentPublishingDirectUploads\s*:\s*undefined;/u,
+    );
+    expect(application.replace(/^\s*\/\/[^\n]*$/gmu, "")).toMatch(
+      /return \(request, response\) => \{\s*if \(direct\?\.handles\(request\)\) \{\s*void direct\.receive\(request, response\)\.catch\(\(\) => response\.destroy\(\)\);\s*return;\s*\}\s*handleProduct\(request, response\);\s*\};\s*\};\s*$/u,
     );
   });
 

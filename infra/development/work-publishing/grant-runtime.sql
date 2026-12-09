@@ -383,6 +383,28 @@ BEGIN
 END $$;
 GRANT SELECT ON TABLE community.operator_password_accounts TO :"app_role";
 
+-- The Original direct-upload task table is absent in historical migration
+-- fixtures. Backend startup still requires the current migration manifest.
+DO $$
+BEGIN
+  IF to_regclass('community.publishing_direct_upload_tasks') IS NOT NULL THEN
+    EXECUTE format(
+      'REVOKE UPDATE ON TABLE community.publishing_direct_upload_tasks FROM %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;
+DO $$
+BEGIN
+  IF to_regclass('community.publishing_direct_upload_tasks') IS NOT NULL THEN
+    EXECUTE format(
+      'GRANT SELECT, INSERT ON TABLE community.publishing_direct_upload_tasks TO %I',
+      current_setting('moya.runtime_app_role'));
+    EXECUTE format(
+      'GRANT UPDATE (state, claim, claim_expires_at, committed_blob_id, result, cleaned_at) ON TABLE community.publishing_direct_upload_tasks TO %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;
+
 -- unified-media-pipeline-v1 (increment 1): one rendition table for media
 -- items and Catalog assets, written by the Backend and the media worker
 -- (same role). Rendition rows are never deleted: state moves to superseded

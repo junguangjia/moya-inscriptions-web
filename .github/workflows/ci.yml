@@ -40,6 +40,7 @@ jobs:
       contracts: ${{ steps.classify.outputs.contracts }}
       apple: ${{ steps.classify.outputs.apple }}
       android: ${{ steps.classify.outputs.android }}
+      android_hosted: ${{ steps.classify.outputs.android_hosted }}
       lightweight: ${{ steps.classify.outputs.lightweight }}
       plan: ${{ steps.classify.outputs.plan }}
     steps:
@@ -482,7 +483,8 @@ jobs:
 
   android:
     needs: classify_e2e
-    if: needs.classify_e2e.outputs.android == 'true'
+    # Android paths, and from A1 also published contract changes (D24).
+    if: needs.classify_e2e.outputs.android_hosted == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

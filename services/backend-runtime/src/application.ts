@@ -63,6 +63,7 @@ import type {
   TimelineOperatorPort,
   TimelinePostsPort,
   FeedbackPort,
+  PublishingDirectUploadService,
   PublishingMediaProcessorPort,
   PublishingMediaStorePort,
   PublishingOperatorPort,
@@ -80,6 +81,7 @@ import type {
 import type { NodeEnvironment } from "./config.js";
 import type { ArticleDelegationRuntime } from "./community/article-delegation-handler.js";
 import type { DevelopmentCatalogRenditions } from "./community/development-catalog-rendition-handler.js";
+import type { DevelopmentPublishingDirectUploads } from "./community/development-publishing-direct.js";
 import type { createArticleMcpHandler } from "./community/article-mcp.js";
 import type { HealthReadinessCheck } from "./health/health-handler.js";
 import type { AuthRequestSource } from "./community/auth-request-source.js";
@@ -160,6 +162,8 @@ export interface BackendApplicationOptions {
   readonly publishingOperatorPort?: PublishingOperatorPort;
   /** Private media bytes; without it uploads and media reads answer 503. */
   readonly publishingMediaStore?: PublishingMediaStorePort;
+  readonly developmentPublishingDirectUploads?: DevelopmentPublishingDirectUploads;
+  readonly productionPublishingDirectUploads?: PublishingDirectUploadService;
   /** Derivative processing; without it no media item is accepted (503). */
   readonly publishingMediaProcessor?: PublishingMediaProcessorPort;
   /**
@@ -250,6 +254,10 @@ const resolvePublishing = (
           options.workPublishingPort,
           {
             store: options.publishingMediaStore,
+            directUploads:
+              options.nodeEnv === "development"
+                ? options.developmentPublishingDirectUploads?.service
+                : options.productionPublishingDirectUploads,
             clock: options.publishingClock,
             processor: options.publishingMediaProcessor,
             transfers: options.publishingTransfers,
@@ -553,7 +561,7 @@ export const createBackendApplication = (
     delegatedPaths.add(resource);
     delegatedPaths.add(`/.well-known/oauth-protected-resource${resource}`);
   }
-  return createProductAccessGate(
+  const handleProduct = createProductAccessGate(
     {
       policy: productAccess,
       sessions: community?.sessionService,
@@ -586,4 +594,17 @@ export const createBackendApplication = (
       ...(community === undefined ? {} : { community }),
     }),
   );
+  const direct =
+    options.nodeEnv === "development" &&
+    community?.publishingService?.directUploads !== undefined
+      ? options.developmentPublishingDirectUploads
+      : undefined;
+  return (request, response) => {
+    if (direct?.handles(request)) {
+      // The narrowly scoped part capability is validated and fenced by the receiver.
+      void direct.receive(request, response).catch(() => response.destroy());
+      return;
+    }
+    handleProduct(request, response);
+  };
 };

@@ -46,6 +46,10 @@
       "types": "./src/publishing/processing/index.ts",
       "import": "./dist/publishing/processing/index.js"
     },
+    "./internal/publishing-cos-direct": {
+      "types": "./src/storage/publishing-cos-direct.ts",
+      "import": "./dist/storage/publishing-cos-direct.js"
+    },
     "./internal/publishing-config": {
       "types": "./src/publishing/config.ts",
       "import": "./dist/publishing/config.js"

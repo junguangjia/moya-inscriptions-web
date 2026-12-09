@@ -54,6 +54,11 @@
   border-bottom: 1px solid var(--yoyi-color-border-subtle);
 }
 
+.androidAppLink {
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+
 .tabs {
   position: relative;
   display: grid;

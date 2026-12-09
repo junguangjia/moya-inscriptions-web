@@ -1,4 +1,6 @@
 "use client";
+
+import { AndroidOpenInApp } from "../product-shell/android-open-in-app";
 import { InlineCommentBody } from "../comments/inline-comment-body";
 
 import { ReportDialog, ReportMenu } from "../reporting/report-actions";
@@ -1194,6 +1196,9 @@ const ScopedAuthorProfile = ({
                 </p>
               )}
               <div className={styles.coverBar} data-theme={coverTheme}>
+                {!isPreview && !embedded ? (
+                  <AndroidOpenInApp authorId={profile.id} />
+                ) : null}
                 {compactProfile && !profile.background && (
                   <button
                     type="button"

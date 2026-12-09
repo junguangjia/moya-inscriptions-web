@@ -332,6 +332,13 @@ export type {
   WorkPublishingPort,
 } from "./modules/community/application/ports/work-publishing-port.js";
 export type { PublishingOperatorPort } from "./modules/community/application/ports/publishing-operator-port.js";
+export type {
+  PublishingDirectPart,
+  PublishingDirectStaging,
+  PublishingDirectTask,
+  PublishingDirectUploadPort,
+} from "./modules/community/application/ports/publishing-direct-upload-port.js";
+export { PublishingDirectUploadService } from "./modules/community/application/services/publishing-direct-upload-service.js";
 export {
   PublishingTransferRegistry,
   WorkPublishingService,

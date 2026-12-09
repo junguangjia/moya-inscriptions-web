@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { COMMENT_IMAGE_LIMITS } from "./comment-images.ts";
+import {
+  PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
+  PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+} from "./publishing-direct-upload-protocol.ts";
 export const FEEDBACK_IMAGE_LIMITS = Object.freeze({
   maxImages: 3,
   maxBytes: 10 * 1024 * 1024,
@@ -1177,6 +1181,100 @@ export const publishingUploadResultSchema = z.strictObject({
   item: publishingMediaItemSchema,
 });
 
+const publishingDirectUploadPartNumberSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(PUBLISHING_DIRECT_UPLOAD_MAX_PARTS);
+const publishingDirectUploadTaskIdSchema = z
+  .string()
+  .regex(
+    /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u,
+  )
+  .meta({ format: "uuid" });
+
+export const publishingDirectUploadCapabilitiesSchema = z.strictObject({
+  available: z.boolean(),
+});
+
+export const startPublishingDirectUploadCommandSchema = z.strictObject({
+  requestId: publishingDirectUploadTaskIdSchema,
+  byteSize: z
+    .number()
+    .int()
+    .min(1)
+    .max(
+      PUBLISHING_DIRECT_UPLOAD_PART_BYTES * PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
+    ),
+  sha256: sha256Schema,
+});
+
+export const signPublishingDirectUploadPartCommandSchema = z.strictObject({
+  taskId: publishingDirectUploadTaskIdSchema,
+  partNumber: publishingDirectUploadPartNumberSchema,
+});
+
+export const completePublishingDirectUploadCommandSchema = z.strictObject({
+  taskId: publishingDirectUploadTaskIdSchema,
+});
+
+const publishingDirectUploadGrantUrlSchema = z
+  .string()
+  .max(8192)
+  .regex(
+    /^(?:https:\/\/[^/?#]+|http:\/\/127\.0\.0\.1(?::[0-9]{1,5})?)(?:[/?][^#]*)?$/u,
+  )
+  .refine((value) => {
+    if (/[\\\s]/u.test(value)) return false;
+    const authority = /^https?:\/\/([^/?#]+)/u.exec(value)?.[1];
+    if (authority === undefined || authority.includes("@")) return false;
+    try {
+      const url = new URL(value);
+      return (
+        url.hostname !== "" &&
+        (url.protocol === "https:" ||
+          (url.protocol === "http:" && url.hostname === "127.0.0.1"))
+      );
+    } catch {
+      return false;
+    }
+  }, "Invalid direct upload grant URL");
+
+export const publishingDirectUploadPartGrantSchema = z.strictObject({
+  url: publishingDirectUploadGrantUrlSchema,
+  expiresAt: timestampSchema,
+});
+
+export const publishingDirectUploadStateSchema = z.discriminatedUnion(
+  "status",
+  [
+    z
+      .strictObject({
+        status: z.literal("open"),
+        taskId: publishingDirectUploadTaskIdSchema,
+        partBytes: z.literal(PUBLISHING_DIRECT_UPLOAD_PART_BYTES),
+        partCount: publishingDirectUploadPartNumberSchema,
+        receivedParts: z
+          .array(publishingDirectUploadPartNumberSchema)
+          .max(PUBLISHING_DIRECT_UPLOAD_MAX_PARTS),
+      })
+      .refine(
+        ({ partCount, receivedParts }) =>
+          new Set(receivedParts).size === receivedParts.length &&
+          receivedParts.every((part) => part <= partCount),
+        { path: ["receivedParts"], message: "Invalid received parts" },
+      ),
+    z.strictObject({
+      status: z.literal("finalizing"),
+      taskId: publishingDirectUploadTaskIdSchema,
+    }),
+    z.strictObject({
+      status: z.literal("committed"),
+      result: publishingUploadResultSchema,
+    }),
+  ],
+);
+
 const pageShape = <Item extends z.ZodType>(item: Item) => ({
   items: z.array(item).max(50),
   total: countSchema,
@@ -1638,6 +1736,24 @@ export type ResetMediaComponentCommand = z.infer<
 >;
 export type PublishingUploadResult = z.infer<
   typeof publishingUploadResultSchema
+>;
+export type PublishingDirectUploadCapabilities = z.infer<
+  typeof publishingDirectUploadCapabilitiesSchema
+>;
+export type StartPublishingDirectUploadCommand = z.infer<
+  typeof startPublishingDirectUploadCommandSchema
+>;
+export type SignPublishingDirectUploadPartCommand = z.infer<
+  typeof signPublishingDirectUploadPartCommandSchema
+>;
+export type CompletePublishingDirectUploadCommand = z.infer<
+  typeof completePublishingDirectUploadCommandSchema
+>;
+export type PublishingDirectUploadPartGrant = z.infer<
+  typeof publishingDirectUploadPartGrantSchema
+>;
+export type PublishingDirectUploadState = z.infer<
+  typeof publishingDirectUploadStateSchema
 >;
 export type PublishingPageQuery = z.infer<typeof publishingPageQuerySchema>;
 export type CreatePublishingDraftCommand = z.infer<

@@ -303,6 +303,16 @@ const realOrResolved = async (directory: string): Promise<string> => {
   }
 };
 
+export function parseProductionPublishingDirectUploadSwitch(
+  environment: Environment,
+): boolean {
+  const key = "WORK_MEDIA_COS_DIRECT_UPLOAD";
+  const value = configured(environment, key);
+  if (value === null || value === "off") return false;
+  if (value === "on") return true;
+  throw new Error(`${key} must be on or off`);
+}
+
 export interface ProductionPublishingStoreConfig extends PublishingCosStoreOptions {
   readonly credentials: () => Promise<CosCredentials>;
   readonly requestTimeoutMs: number;

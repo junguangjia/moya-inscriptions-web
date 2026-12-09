@@ -1,0 +1,151 @@
+package com.artvenn.app.catalog
+
+import com.artvenn.app.discover.KeepTopOnNewRows
+import com.artvenn.app.discover.restsAtTop
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.artvenn.app.R
+import com.artvenn.designsystem.ArtVennLoadingLine
+import com.artvenn.model.CatalogSummary
+import com.artvenn.reading.CardCover
+import com.artvenn.reading.CatalogFirstPage
+import com.artvenn.reading.PagingRequestState
+
+/** The public 书帖 feed under Home is the Web's AllCalligraphyFeed. */
+internal const val CALLIGRAPHY_ALL_GRID_TAG = "calligraphy-all-grid"
+
+@Composable
+fun CalligraphyPanel(
+    active: Boolean,
+    contentPadding: PaddingValues,
+    onOpenDetail: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sources = LocalListSources.current
+    val viewModel: CalligraphyViewModel? = sources?.let {
+        val factory = remember(it) { viewModelFactory { initializer { CalligraphyViewModel(it.value) } } }
+        viewModel(factory = factory)
+    }
+    if (viewModel != null) {
+        LaunchedEffect(viewModel, active) { viewModel.setActive(active) }
+        DisposableEffect(viewModel) { onDispose { viewModel.setActive(false) } }
+    }
+    val content = viewModel?.state?.collectAsStateWithLifecycle()?.value ?: CalligraphyContent.Loading
+    val grid = rememberLazyStaggeredGridState()
+    Box(modifier.fillMaxSize()) {
+        AllCalligraphy(
+            content = content,
+            active = active,
+            contentPadding = contentPadding,
+            onOpenDetail = onOpenDetail,
+            onLoadNextPage = { viewModel?.loadNextPage() },
+            onRetry = { viewModel?.retryFirstPage() },
+            onPosition = { viewModel?.reportPosition(it) },
+            gridState = grid,
+        )
+    }
+}
+
+/** 书帖 全部: the first-page states, or the masonry of the records with the paging control. */
+@Composable
+private fun AllCalligraphy(
+    content: CalligraphyContent,
+    active: Boolean,
+    contentPadding: PaddingValues,
+    onOpenDetail: (String) -> Unit,
+    onLoadNextPage: () -> Unit,
+    onRetry: () -> Unit,
+    onPosition: (Boolean) -> Unit,
+    gridState: LazyStaggeredGridState,
+) {
+    when (content) {
+        CalligraphyContent.Loading -> Box(Modifier.fillMaxSize().padding(contentPadding)) {
+            ArtVennLoadingLine(stringResource(R.string.loading))
+        }
+        CalligraphyContent.Empty -> StateBox(contentPadding) { CalligraphyEmptyMessage() }
+        CalligraphyContent.Unavailable -> StateBox(contentPadding) { CalligraphyFailureMessage(unavailable = true, onRetry = onRetry) }
+        CalligraphyContent.UnexpectedError -> StateBox(contentPadding) { CalligraphyFailureMessage(unavailable = false, onRetry = onRetry) }
+        is CalligraphyContent.Records -> CalligraphyRecords(
+            content = content,
+            active = active,
+            contentPadding = contentPadding,
+            onOpenDetail = onOpenDetail,
+            onLoadNextPage = onLoadNextPage,
+            onRetry = onRetry,
+            onPosition = onPosition,
+            gridState = gridState,
+            modifier = Modifier.testTag(CALLIGRAPHY_ALL_GRID_TAG),
+        )
+    }
+}
+
+@Composable
+private fun StateBox(contentPadding: PaddingValues, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(contentPadding)) { content() }
+}
+
+/** The stateless 书帖 全部 records: two columns, an ultra-wide cover across both, then the footer. */
+@Composable
+internal fun CalligraphyRecords(
+    content: CalligraphyContent.Records,
+    active: Boolean,
+    contentPadding: PaddingValues,
+    onOpenDetail: (String) -> Unit,
+    onLoadNextPage: () -> Unit,
+    onRetry: () -> Unit,
+    onPosition: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+) {
+    ReaderPositionEffect(gridState, onPosition)
+    val armed = active &&
+        content.requestState == PagingRequestState.IDLE &&
+        content.refreshFailure == null &&
+        !content.refreshing
+    KeepTopOnNewRows(content.items, gridState::restsAtTop) { gridState.requestScrollToItem(0) }
+    NearEndEffect(gridState, armed = armed, onNearEnd = onLoadNextPage, itemCount = content.items.size + 1)
+    CatalogMasonry(
+        items = content.items,
+        key = CatalogSummary::id,
+        contentType = { "calligraphy-card" },
+        wantsSpan = { item -> item.representativeMedia?.let { CardCover.isUltraWide(it.width, it.height) } == true },
+        state = gridState,
+        contentPadding = contentPadding,
+        label = null,
+        modifier = modifier.fillMaxSize(),
+        footer = {
+            Column(Modifier.fillMaxWidth()) {
+                // Page 1 held records of another kind only: 暂无公开书帖 with the paging control.
+                if (content.items.isEmpty()) CalligraphyEmptyMessage()
+                val failure = content.refreshFailure
+                when {
+                    failure != null -> CalligraphyFailureMessage(unavailable = failure == CatalogFirstPage.Unavailable, onRetry = onRetry)
+                    content.refreshing -> ArtVennLoadingLine(stringResource(R.string.loading))
+                    else -> PagingControl(content.requestState, onLoadNextPage)
+                }
+            }
+        },
+    ) { item, slotWidthPx, span ->
+        CalligraphyCard(item, slotWidthPx, span, onOpen = { onOpenDetail(item.id) })
+    }
+}

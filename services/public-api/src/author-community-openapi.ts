@@ -1233,6 +1233,50 @@ const publishingRoutes: readonly [
     null,
   ],
   [
+    "/v1/community/publishing/direct-upload-capabilities",
+    "get",
+    "getPublishingDirectUploadCapabilities",
+    "PublishingDirectUploadCapabilities",
+    null,
+    {
+      details:
+        "Reports whether the current environment offers native Original direct upload. An unavailable transport does not affect the existing publishing limits or relay upload.",
+    },
+  ],
+  [
+    "/v1/community/publishing/direct-uploads/{componentId}",
+    "post",
+    "startPublishingDirectUpload",
+    "PublishingDirectUploadState",
+    "StartPublishingDirectUploadCommand",
+    {
+      details:
+        "Start or resume an owned, registered Original component. The declared byte count must match registration. Replay the same requestId, size and SHA-256 after a lost response.",
+    },
+  ],
+  [
+    "/v1/community/publishing/direct-uploads/{componentId}/parts",
+    "post",
+    "signPublishingDirectUploadPart",
+    "PublishingDirectUploadPartGrant",
+    "SignPublishingDirectUploadPartCommand",
+    {
+      details:
+        "Issue one opaque PUT grant for the specified part of the current task. A grant expires within 300 seconds and fixes the exact server-determined part length. Send no Backend session or account assertion to the grant URL.",
+    },
+  ],
+  [
+    "/v1/community/publishing/direct-uploads/{componentId}/complete",
+    "post",
+    "completePublishingDirectUpload",
+    "PublishingDirectUploadState",
+    "CompletePublishingDirectUploadCommand",
+    {
+      details:
+        "Idempotently finalize the current task. Only the Backend may verify the assembled byte count and SHA-256 and bind the verified immutable media. Repeating the start or complete operation recovers task state or the existing receipt.",
+    },
+  ],
+  [
     "/v1/community/publishing/drafts",
     "post",
     "createPublishingDraft",

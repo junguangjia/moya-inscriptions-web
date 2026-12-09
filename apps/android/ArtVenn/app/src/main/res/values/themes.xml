@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The system splash (M01, A1 ruling 5): the launcher's brand mark (the adaptive icon
+         foreground, whose 72 dp safe zone fits the splash icon's circle) on the page token of
+         the current night mode, with no minimum hold. Then Theme.ArtVenn from design-system. -->
+    <style name="Theme.ArtVenn.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/artvenn_background_page</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.ArtVenn</item>
+    </style>
+</resources>

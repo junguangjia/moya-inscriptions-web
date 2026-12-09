@@ -28,6 +28,7 @@ import {
 } from "./article-published-body";
 import { articleDocumentPlainText } from "../../lib/public-api/article-authoring-client";
 import { ArticleReader } from "../discussion-preview/article-reader";
+import { AndroidOpenInApp } from "../product-shell/android-open-in-app";
 import { AcademicReader } from "../discussion-preview/academic-reader";
 import type { AcademicArticleView } from "../discussion-preview/academic-reader";
 import styles from "../discussion-preview/discussion-preview.module.css";
@@ -393,6 +394,7 @@ function CollectionPage({
           </p>
         )}
         <h2>{collection.title}</h2>
+        <AndroidOpenInApp topicId={collection.id} />
         {collection.subtitle && (
           <p className={styles.byline}>{collection.subtitle}</p>
         )}
@@ -562,6 +564,9 @@ export function EditorialDetail({
           <span />
         )}
       </header>
+      {child !== null || (isArticle && loaded?.id === id) ? (
+        <AndroidOpenInApp topicId={child ?? id} />
+      ) : null}
       {isArticle ? (
         <LiveArticleReader
           id={id}

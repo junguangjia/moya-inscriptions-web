@@ -1,5 +1,7 @@
 "use client";
 
+import { contentShareUrl } from "./content-share-url";
+
 import { useAuthReturn } from "../auth/auth-return";
 import {
   createContext,
@@ -411,15 +413,8 @@ export const AuthorProvider = ({
     </AuthorContext.Provider>
   );
 };
-export const safeContentUrl = (target: ContentIdentity) => {
-  const url = new URL("/", window.location.origin);
-  url.searchParams.set(
-    target.type === "catalog" ? "catalogId" : "workId",
-    target.id,
-  );
-  url.hash = "detail";
-  return url.href;
-};
+export const safeContentUrl = (target: ContentIdentity) =>
+  contentShareUrl(target, window.location.origin).href;
 export const shareContent = async (
   target: ContentIdentity,
   title: string,

@@ -92,6 +92,11 @@ test("dispositions require the fields needed to support their claim", () => {
   assert.match(rejected, /evidence reference is required/u);
   assert.match(rejected, /invalid status/u);
   assert.match(rejected, /invalid increment/u);
+  for (const decision of ["D0", "D27"])
+    assert.match(
+      check([apiRow, { ...behaviorRow, decision }]).join("\n"),
+      /Owner decision id is required/u,
+    );
 
   assert.deepEqual(
     check([
@@ -110,6 +115,18 @@ test("dispositions require the fields needed to support their claim", () => {
         status: "not-applicable",
         reason: "Backend probe",
         decision: "D24",
+      },
+      {
+        ...behaviorRow,
+        id: "behavior-same-origin-media",
+        decision: "D25",
+      },
+      {
+        ...behaviorRow,
+        id: "behavior-policy-documents",
+        status: "not-applicable",
+        reason: "Policy pages remain Web documents",
+        decision: "D26",
       },
     ]),
     [],

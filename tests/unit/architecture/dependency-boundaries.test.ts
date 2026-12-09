@@ -641,6 +641,34 @@ describe("frontend and browser boundaries", () => {
     );
   });
 
+  it("allows only the current user lookup from the embedded Article server page", () => {
+    const directory = path.join(
+      repositoryRoot,
+      "apps/web/app/article-authoring/embedded",
+    );
+    const page = path.join(directory, "page.tsx");
+    const source =
+      'import { fetchServerCurrentUser } from "../../../lib/public-api/server";';
+    expect(frontendBoundaryViolations(page, source)).toEqual([]);
+    const boundary =
+      "../../../lib/public-api/server crosses the frontend boundary";
+    expect(
+      frontendBoundaryViolations(page, '"use client";\n' + source),
+    ).toContain(boundary);
+    expect(
+      frontendBoundaryViolations(path.join(directory, "other.tsx"), source),
+    ).toContain(boundary);
+    expect(
+      frontendBoundaryViolations(
+        page,
+        source.replace(
+          "fetchServerCurrentUser",
+          "fetchServerCurrentUser, fetchServerProductAccess",
+        ),
+      ),
+    ).toContain(boundary);
+  });
+
   it("keeps the Web Public API boundary out of Client Components", () => {
     const clientFile = path.join(
       repositoryRoot,

@@ -1,11 +1,13 @@
 # Owner Amendment — Android native client
 
 - Status: Signed by the Owner on 2026-12-01 (「批准」, approving the amendment
-  wording in r4).
+  wording in r4). The r5 additions (D25, D26) were approved by the Owner's r5
+  instruction on 2026-12-02.
 - Effective date: 2026-12-01
 - Authority: Owner instruction: Android native client, 2026-12-01, and Owner
   instruction: Android native client, r2 (2026-12-01), and Owner instruction:
-  Android native client, r4 (2026-12-01)
+  Android native client, r4 (2026-12-01), and Owner instruction: Android native
+  client, r5 (2026-12-02)
 - Applies to: A0–A7
 - Record:
   [Android native client v1](../../development/android-native-client-v1.md)
@@ -41,6 +43,8 @@ changes.
 | [Unified media pipeline](2026-10-04-unified-media-pipeline.md)                                                                                                              | PRESERVE  | Shared media scope and existing delivery exceptions retain their authority. Multipart increment 3b remains in its own task.                              |
 | Constitution §§1, 9 and 17                                                                                                                                                  | PRESERVE  | D21 is the Owner’s advance ruling under §17 item 10 for this program. D22 covers decisions outside all STOP conditions and retains the frozen scope.     |
 | Constitution §19 supporting-file rule                                                                                                                                       | PRESERVE  | A parity row is a necessary supporting file for any task that changes the published operation set.                                                       |
+| Constitution §19 runtime URL boundary                                                                                                                                       | PRESERVE  | D25 maps a same-origin relay path to the published operation behind it. Object keys, bucket names and provider URLs stay out of the client.              |
+| Embedded Web flows under D7                                                                                                                                                 | PRESERVE  | D26 opens policy and rule documents in the user's browser. The editor remains the only approved WebView flow.                                            |
 
 ## 3. Owner decisions recorded
 
@@ -88,7 +92,12 @@ changes.
     failed-component retries, with the existing bounded lost-answer recovery.
 13. **D13. Original.** Standard is the initial Android upload option. Original
     is pending the direct multipart increment.
-14. **D14. Live Photo.** Playback only.
+14. **D14. Live Photo.** The initial Android increment was playback only. The
+    Owner's full Web feature scope for first public release includes importing
+    Google Motion Photo containers and matched Apple Live Photo stills and
+    clips. Android uses the existing Web registration, quality profiles and
+    server-side validation. Signed-device publication and playback remain
+    release acceptance.
 15. **D15. Notifications.** Use the existing foreground stream and resume
     refresh. System push is outside scope.
 16. **D16. Dependencies.** Inside Android, admit Kotlin and kotlinx libraries,
@@ -116,9 +125,9 @@ changes.
 21. **D21. Web reference.** Use the merged Web implementation at increment
     freeze, followed by task records and older documents. Correct descriptions
     that differ from the current code. Android adds no setting, feature or
-    surface that the Web lacks. Keep D7, D8, D11, D13, D24 and the native
-    mapping rules. This supplies the Owner ruling for Constitution section 17
-    item 10.
+    surface that the Web lacks. Keep D7, D8, D11, D13, D24, D25, D26 and the
+    native mapping rules. This supplies the Owner ruling for Constitution
+    section 17 item 10.
 22. **D22. Decide and record.** Within the frozen scope and outside STOP
     conditions, follow Web behavior, then the Android convention that best
     serves the budgets, then the easiest reversible choice. Record the choice,
@@ -144,6 +153,15 @@ changes.
     the last reconciliation. From A1, contract changes select hosted Android CI.
     A task reporting a break to installed clients leaves the compatibility
     failure intact for an Owner decision.
+
+25. **D25. Same-origin media paths.** Where the published API returns a media
+    source that begins with `/api/community/`, Android requests the same path
+    under `/v1/community/` on the configured Backend origin. That is the
+    published operation the Web relays. Every other source is fetched exactly as
+    returned. No other rewrite is permitted, and D3 is otherwise unchanged.
+26. **D26. Policy and rule documents.** The Web's policy and rule pages remain
+    Web documents. Android opens them in the user's browser on the configured
+    Web origin. Showing them inside the app needs a separate Owner decision.
 
 ## 4. What stays as it was
 

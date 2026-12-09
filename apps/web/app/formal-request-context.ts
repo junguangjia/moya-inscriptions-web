@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { androidOpenInAppHost } from "./android-app-links-response";
 
 import {
   detectDeviceClass,
@@ -32,19 +33,28 @@ const readViewportWidth = (
 
 export interface FormalRequestContext {
   readonly initialPlatform: PresentationPlatform;
+  readonly androidAppLinkHost?: string;
 }
 
-export const readFormalRequestContext =
-  async (): Promise<FormalRequestContext> => {
-    const requestHeaders = await headers();
-    const deviceClass = detectDeviceClass({
-      userAgent: requestHeaders.get("user-agent"),
-    });
+export const readFormalRequestContext = async ({
+  androidAppLinks = false,
+}: {
+  readonly androidAppLinks?: boolean;
+} = {}): Promise<FormalRequestContext> => {
+  const requestHeaders = await headers();
+  const deviceClass = detectDeviceClass({
+    userAgent: requestHeaders.get("user-agent"),
+  });
 
-    return {
-      initialPlatform: resolvePresentationPlatform(
-        deviceClass,
-        readViewportWidth(requestHeaders, deviceClass),
-      ),
-    };
+  const androidAppLinkHost = androidAppLinks
+    ? androidOpenInAppHost(requestHeaders)
+    : null;
+
+  return {
+    ...(androidAppLinkHost === null ? {} : { androidAppLinkHost }),
+    initialPlatform: resolvePresentationPlatform(
+      deviceClass,
+      readViewportWidth(requestHeaders, deviceClass),
+    ),
   };
+};

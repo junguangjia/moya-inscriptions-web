@@ -48,9 +48,10 @@ export const editorLayout = (
  */
 export const KEYBOARD_ATTRIBUTE = "data-editor-keyboard";
 
-/** The editor layout for the shell's platform and the viewport width now. */
-export const useEditorLayout = (): EditorLayout => {
-  const shell = useProductShell();
-  const width = useViewportWidth();
-  return editorLayout(shell.platform, width);
-};
+/** The editor layout for a platform and the viewport's current width. */
+export const useEditorLayoutAtPlatform = (
+  platform: PresentationPlatform,
+): EditorLayout => editorLayout(platform, useViewportWidth());
+
+export const useEditorLayout = (): EditorLayout =>
+  useEditorLayoutAtPlatform(useProductShell().platform);

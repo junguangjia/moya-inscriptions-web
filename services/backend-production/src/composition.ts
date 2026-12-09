@@ -15,6 +15,10 @@ import path from "node:path";
 
 import { PostgresNotificationAdapter } from "@moya/community-postgres";
 import { NotificationSignals } from "@moya/backend-runtime";
+import {
+  createDevelopmentPublishingDirectUploads,
+  PublishingDirectUploadService,
+} from "@moya/backend-runtime/internal/publishing-direct-upload";
 import { NotificationWorker } from "./notifications/worker.js";
 import {
   createConfiguredProductionAuthService,
@@ -61,6 +65,7 @@ import {
   PostgresDirectMessageAdapter,
   PostgresPublishingOperatorAdapter,
   PostgresWorkPublishingAdapter,
+  PostgresPublishingDirectUploadAdapter,
   PostgresMediaPublicationAdapter,
   catalogMembershipStore,
   resolveCatalogRenditionRead,
@@ -109,6 +114,7 @@ import {
   parsePublishingMediaConfig,
   parsePublishingStoreDirectory,
   parseProductionPublishingStoreConfig,
+  parseProductionPublishingDirectUploadSwitch,
 } from "./publishing/config.js";
 import { externalPublishingProcessor } from "./publishing/external-processor.js";
 import {
@@ -136,6 +142,7 @@ import {
 } from "./publishing/catalog-delivery-intents.js";
 import { LocalCatalogSourceReader } from "./storage/catalog-source.js";
 import { createLocalStorageUrlResolver } from "./storage/local-media.js";
+import { CosPublishingDirectStaging } from "./storage/publishing-cos-direct.js";
 import {
   ProductionCosStorageUrlResolver,
   productionCosOptions,
@@ -147,6 +154,7 @@ import type {
   RuntimeEnvironment,
 } from "@moya/backend-runtime";
 import type { PublishingMediaStoreRuntime } from "./publishing/config.js";
+import { createPublishingCosTransport } from "./storage/publishing-cos-transport.js";
 import type { PublishingCosTransport } from "./storage/publishing-cos-transport.js";
 import type { RequestListener } from "node:http";
 
@@ -390,19 +398,28 @@ export const prepareProductionBackend = async (
       MEDIA_CATALOG_ZOOM_BLOCKS_RENDER,
       runtimeConfig.nodeEnv,
     );
+  const productionPublishingConfig =
+    runtimeConfig.nodeEnv === "production"
+      ? parseProductionPublishingStoreConfig(environment)
+      : undefined;
+  const productionDirectTransport =
+    productionPublishingConfig !== undefined &&
+    parseProductionPublishingDirectUploadSwitch(environment)
+      ? (dependencies.publishingCosTransport ??
+        createPublishingCosTransport(productionPublishingConfig))
+      : undefined;
   const publishing = await (async (): Promise<{
     readonly store: PublishingMediaStoreRuntime;
     readonly media?: Awaited<ReturnType<typeof openPublishingMedia>>;
     readonly concurrency: number;
   } | null> => {
-    if (runtimeConfig.nodeEnv === "production") {
-      const config = parseProductionPublishingStoreConfig(environment);
+    if (productionPublishingConfig !== undefined) {
+      const transport =
+        productionDirectTransport ?? dependencies.publishingCosTransport;
       return {
         store: openProductionPublishingStore(
-          config,
-          dependencies.publishingCosTransport === undefined
-            ? {}
-            : { transport: dependencies.publishingCosTransport },
+          productionPublishingConfig,
+          transport === undefined ? {} : { transport },
         ),
         concurrency: 1,
       };
@@ -529,6 +546,54 @@ export const prepareProductionBackend = async (
   const workPublishingPort = new PostgresWorkPublishingAdapter(communityPool, {
     publication: { allowPublish, isPublic },
   });
+  const directDevelopment = (() => {
+    // Only the isolated loopback Development listener serves local part grants.
+    if (
+      runtimeConfig.nodeEnv !== "development" ||
+      environment.MOYA_DEVELOPMENT_DIRECT_UPLOAD !== "true"
+    )
+      return undefined;
+    const directory = parsePublishingStoreDirectory(environment);
+    if (
+      runtimeConfig.host !== "127.0.0.1" ||
+      directory === null ||
+      publishing === null
+    )
+      throw new Error(
+        "Development direct uploads require a private store and loopback Backend",
+      );
+    return createDevelopmentPublishingDirectUploads({
+      port: new PostgresPublishingDirectUploadAdapter(communityPool),
+      media: publishing.store,
+      directory,
+      origin: "http://127.0.0.1:" + runtimeConfig.port,
+    });
+  })();
+  const directProduction =
+    productionPublishingConfig !== undefined &&
+    productionDirectTransport !== undefined &&
+    publishing !== null
+      ? new PublishingDirectUploadService(
+          new PostgresPublishingDirectUploadAdapter(communityPool),
+          new CosPublishingDirectStaging(
+            productionPublishingConfig,
+            productionDirectTransport,
+          ),
+          publishing.store,
+        )
+      : undefined;
+  const directUploads = directDevelopment?.service ?? directProduction;
+  const directSweep =
+    directUploads === undefined
+      ? []
+      : [
+          {
+            label: "Publishing direct upload cleanup",
+            intervalMs: 60_000,
+            run: () => directUploads.cleanup(),
+            detached: true,
+          },
+        ];
   // One upload registry shared by the HTTP upload route and the worker: a
   // session the worker expires stops its transfers still streaming here.
   const publishingTransfers = workPublishingPort
@@ -556,6 +621,7 @@ export const prepareProductionBackend = async (
             ...(blocksRender && catalogSources ? { catalogBlocks: true } : {}),
             concurrency: publishing.concurrency,
             extraMaintenance: [
+              ...directSweep,
               // Detached, as in the media worker (catalog-scale-v1 W4): a sync
               // of a large Catalog never holds the tick and its job claims;
               // stopping waits for it before the pools close.
@@ -659,6 +725,7 @@ export const prepareProductionBackend = async (
             pollIntervalMs: 5_000,
             kinds: UPLOAD_COUPLED_JOB_KINDS,
             maintenance: { requeue: true, cleanup: true, sweep: true },
+            extraMaintenance: directSweep,
             handlers: createPublishingJobHandlers({
               port: workPublishingPort,
               store: publishing.store,
@@ -899,6 +966,12 @@ export const prepareProductionBackend = async (
             }
           : {}),
         nodeEnv: runtimeConfig.nodeEnv,
+        ...(directDevelopment === undefined
+          ? {}
+          : { developmentPublishingDirectUploads: directDevelopment }),
+        ...(directProduction === undefined
+          ? {}
+          : { productionPublishingDirectUploads: directProduction }),
         analytics: {
           port: analyticsPort,
           policy: analyticsConfiguration.policy,

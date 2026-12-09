@@ -171,6 +171,7 @@ describe("login lookup-key rotation and lifecycle", () => {
       "20261129010000",
       "20261201010000",
       "20261205010000",
+      "20261206010000",
     ]);
     expect((await ledger()).slice(0, originalLedger.length)).toEqual(
       originalLedger,

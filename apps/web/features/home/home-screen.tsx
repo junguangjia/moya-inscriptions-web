@@ -19,6 +19,7 @@ import { homeFeeds, parseHomeFeed } from "./home-feed";
 import styles from "./home-screen.module.css";
 import { listMediaPriority } from "../media/responsive-media";
 import { useProductShell } from "../product-shell/product-shell";
+import { AndroidOpenInApp } from "../product-shell/android-open-in-app";
 import { AnimatedCategoryIcon, Icon } from "@moya/ui";
 import { AnimatedTopTabs } from "../shell/animated-top-tabs";
 
@@ -305,6 +306,7 @@ export const HomeScreen = ({
         {headerEnd ?? (
           <span aria-hidden="true" className={styles.settingsClearance} />
         )}
+        <AndroidOpenInApp className={styles.androidAppLink} feed={activeFeed} />
       </header>
       <HomeFeedPager
         ref={pagerRef}

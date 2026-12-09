@@ -1,0 +1,108 @@
+package com.artvenn.network
+
+import com.artvenn.model.PUBLISHING_DIRECT_MAX_BYTES
+import com.artvenn.model.PUBLISHING_DIRECT_PART_BYTES
+import com.artvenn.model.PublishingSignedPart
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.isSuccess
+import io.ktor.http.content.OutgoingContent
+import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.writeFully
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.net.InetAddress
+import java.net.URI
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** A dedicated credential-free client; no Backend identity or observer reaches storage. */
+public class PublishingDirectPartUploader(
+    private val client: () -> HttpClient,
+    developmentBackendOrigin: String? = null,
+) {
+    private val developmentOrigin = developmentBackendOrigin
+        ?.let { runCatching { URI(it) }.getOrNull() }
+        ?.takeIf { it.scheme == "http" && it.rawUserInfo == null }
+        ?.takeIf { it.host == InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)).hostAddress }
+
+    public suspend fun put(
+        part: PublishingSignedPart, file: File, sourceLength: Long, offset: Long, length: Long,
+        bytesSent: (Long) -> Unit = {},
+    ) {
+        require(sourceLength in 1..PUBLISHING_DIRECT_MAX_BYTES)
+        require(length in 1..PUBLISHING_DIRECT_PART_BYTES && offset in 0..(sourceLength - length))
+        require(offset % PUBLISHING_DIRECT_PART_BYTES == 0L && length == minOf(PUBLISHING_DIRECT_PART_BYTES, sourceLength - offset))
+        validateDestination(part.url)
+        try {
+            val response = client().request(part.url) {
+                method = HttpMethod.Put
+                timeout {
+                    connectTimeoutMillis = 10_000
+                    socketTimeoutMillis = 90_000
+                    requestTimeoutMillis = 180_000
+                }
+                setBody(OriginalPartBody(file, sourceLength, offset, length, bytesSent))
+            }
+            val accepted = response.status.isSuccess()
+            response.bodyAsChannel().cancel(null)
+            if (!accepted) throw IOException("Original photo part was refused")
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            // Provider clients can embed an authorizing URL or provider error in exceptions.
+            throw IOException("Original photo part upload failed")
+        }
+    }
+
+    private fun validateDestination(url: String) {
+        val destination = try {
+            URI(url)
+        } catch (_: Exception) {
+            throw IOException("Invalid original photo upload destination")
+        }
+        val host = destination.host?.lowercase()
+        val allowedScheme = destination.scheme == "https" ||
+            destination.scheme == "http" && developmentOrigin?.let {
+                host == it.host && destination.effectiveHttpPort() == it.effectiveHttpPort()
+            } == true
+        if (!allowedScheme || host == null || destination.rawUserInfo != null ||
+            destination.rawFragment != null || destination.rawPath.isNullOrEmpty()
+        ) throw IOException("Invalid original photo upload destination")
+    }
+
+    private fun URI.effectiveHttpPort(): Int = port.takeUnless { it == -1 } ?: 80
+}
+
+private class OriginalPartBody(
+    private val file: File,
+    private val sourceLength: Long,
+    private val offset: Long,
+    override val contentLength: Long,
+    private val bytesSent: (Long) -> Unit,
+) : OutgoingContent.WriteChannelContent() {
+    override val contentType: ContentType get() = ContentType.Application.OctetStream
+
+    override suspend fun writeTo(channel: ByteWriteChannel): Unit = withContext(Dispatchers.IO) {
+        RandomAccessFile(file, "r").use { source ->
+            if (source.length() != sourceLength) throw IOException("Original photo source changed")
+            source.seek(offset)
+            val buffer = ByteArray(64 * 1024)
+            var sent = 0L
+            while (sent < contentLength) {
+                val count = source.read(buffer, 0, minOf(buffer.size.toLong(), contentLength - sent).toInt())
+                if (count < 1) throw IOException("Original photo source changed")
+                channel.writeFully(buffer, 0, count)
+                sent += count
+                bytesSent(sent)
+            }
+        }
+    }
+}

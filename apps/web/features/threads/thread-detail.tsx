@@ -19,6 +19,7 @@ import homeStyles from "../home/home-screen.module.css";
 import { formatEditorialTime } from "../editorial-content/format-time";
 import { authorClient } from "./thread-data";
 import { useThread, useThreadPosts } from "./use-threads";
+import { AndroidOpenInApp } from "../product-shell/android-open-in-app";
 
 /**
  * A post image: inline candidates up to the display anchor and its size
@@ -407,6 +408,7 @@ export function ThreadDetail({
             <div className={styles.topicPage}>
               <section className={styles.topicIntro}>
                 <h2>{thread.state.thread.title}</h2>
+                <AndroidOpenInApp topicId={thread.state.thread.id} />
                 {description && (
                   <p
                     ref={setDescriptionNode}

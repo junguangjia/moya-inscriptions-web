@@ -348,6 +348,7 @@ describe("App migration A1, its grants and the startup checks", () => {
         "20261129010000",
         "20261201010000",
         "20261205010000",
+        "20261206010000",
       ]);
       expect(await runCommunityMigrations(upgraded.setup, migrations)).toEqual(
         [],

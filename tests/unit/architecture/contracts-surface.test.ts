@@ -257,12 +257,19 @@ describe("contracts package surface", () => {
         "./internal/admin-mcp",
         "./internal/community-operator",
         "./internal/editorial",
+        "./publishing-direct-upload-protocol",
         "./json-schema",
         "./schemas",
         "./types",
       ].sort(),
     );
     expect(manifest.sideEffects).toBe(false);
+    const directUpload =
+      await import("@moya/contracts/publishing-direct-upload-protocol");
+    expect(Object.keys(directUpload).sort()).toEqual([
+      "PUBLISHING_DIRECT_UPLOAD_MAX_PARTS",
+      "PUBLISHING_DIRECT_UPLOAD_PART_BYTES",
+    ]);
   });
 
   it("keeps the Community operator shapes on the explicit internal subpath", async () => {

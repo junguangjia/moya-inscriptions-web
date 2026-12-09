@@ -198,6 +198,12 @@ export {
   publishingSnapshotPageSchema,
   publishingSnapshotSchema,
   publishingUploadResultSchema,
+  publishingDirectUploadCapabilitiesSchema,
+  startPublishingDirectUploadCommandSchema,
+  signPublishingDirectUploadPartCommandSchema,
+  completePublishingDirectUploadCommandSchema,
+  publishingDirectUploadPartGrantSchema,
+  publishingDirectUploadStateSchema,
   registerMediaItemCommandSchema,
   resetMediaComponentCommandSchema,
   resolvePublishingConflictCommandSchema,
@@ -282,6 +288,12 @@ export type {
   PublishingSnapshot,
   PublishingSnapshotPage,
   PublishingUploadResult,
+  PublishingDirectUploadCapabilities,
+  StartPublishingDirectUploadCommand,
+  SignPublishingDirectUploadPartCommand,
+  CompletePublishingDirectUploadCommand,
+  PublishingDirectUploadPartGrant,
+  PublishingDirectUploadState,
   RegisterMediaItemCommand,
   ResolvePublishingConflictCommand,
   RestorePublishingSnapshotCommand,
@@ -2568,6 +2580,16 @@ export type ProposeThreadCommand = z.infer<typeof proposeThreadCommandSchema>;
 // contact details or read receipts of the other participant.
 // ---------------------------------------------------------------------------
 export const DIRECT_MESSAGE_TEXT_MAXIMUM = 2000;
+const directMessageTextSchema = z
+  .string()
+  .max(DIRECT_MESSAGE_TEXT_MAXIMUM * 2)
+  .refine(
+    (value) => codePointLength(value) <= DIRECT_MESSAGE_TEXT_MAXIMUM,
+    `At most ${DIRECT_MESSAGE_TEXT_MAXIMUM} code points`,
+  )
+  // JSON Schema counts code points; Zod's cheap guard measures UTF-16.
+  .meta({ maxLength: DIRECT_MESSAGE_TEXT_MAXIMUM })
+  .nullable();
 export const dmConversationIdSchema = z
   .string()
   .regex(/^dm-[0-9a-f]{32}$/u)
@@ -2592,7 +2614,7 @@ export const directMessageSchema = z.strictObject({
   sequence: z.number().int().min(1),
   senderId: userId,
   /** Null once removed by the authorized moderation path. */
-  text: z.string().max(DIRECT_MESSAGE_TEXT_MAXIMUM).nullable(),
+  text: directMessageTextSchema,
   removed: z.boolean(),
   createdAt: z.iso.datetime({ offset: true }),
 });
@@ -2615,7 +2637,7 @@ export const directConversationSchema = z.strictObject({
     .strictObject({
       sequence: z.number().int().min(1),
       senderId: userId,
-      text: z.string().max(DIRECT_MESSAGE_TEXT_MAXIMUM).nullable(),
+      text: directMessageTextSchema,
       removed: z.boolean(),
       createdAt: z.iso.datetime({ offset: true }),
     })
@@ -2807,3 +2829,8 @@ export const feedbackReceiptSchema = z.strictObject({
   createdAt: z.iso.datetime(),
 });
 export type FeedbackReceipt = z.infer<typeof feedbackReceiptSchema>;
+
+export {
+  PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
+  PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+} from "./publishing-direct-upload-protocol.ts";

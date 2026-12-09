@@ -79,6 +79,16 @@ describe("@moya/backend-runtime package boundary", () => {
       "stopServer",
       "trustedRequestSource",
     ]);
+    expect(
+      Object.keys(
+        await import("@moya/backend-runtime/internal/publishing-direct-upload"),
+      ).sort(),
+    ).toEqual([
+      "PUBLISHING_DIRECT_UPLOAD_MAX_PARTS",
+      "PUBLISHING_DIRECT_UPLOAD_PART_BYTES",
+      "PublishingDirectUploadService",
+      "createDevelopmentPublishingDirectUploads",
+    ]);
   });
 
   it("keeps runtime workspace imports on the approved application and contract roots", async () => {
@@ -90,6 +100,7 @@ describe("@moya/backend-runtime package boundary", () => {
       "@moya/contracts/comment-images-protocol",
       "@moya/contracts/internal/admin-mcp",
       "@moya/contracts/internal/editorial",
+      "@moya/contracts/publishing-direct-upload-protocol",
       "@moya/contracts/schemas",
       "@moya/image",
       "@moya/public-api",

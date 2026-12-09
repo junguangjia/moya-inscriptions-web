@@ -439,6 +439,12 @@ import {
   publishingSessionSchema,
   publishingSnapshotPageSchema,
   publishingUploadResultSchema,
+  publishingDirectUploadCapabilitiesSchema,
+  startPublishingDirectUploadCommandSchema,
+  signPublishingDirectUploadPartCommandSchema,
+  completePublishingDirectUploadCommandSchema,
+  publishingDirectUploadPartGrantSchema,
+  publishingDirectUploadStateSchema,
   registerMediaItemCommandSchema,
   resetMediaComponentCommandSchema,
   resolvePublishingConflictCommandSchema,
@@ -491,6 +497,22 @@ export const workPublishingJsonSchemas = {
   RegisterMediaItemCommand: toJsonSchema(registerMediaItemCommandSchema),
   ResetMediaComponentCommand: toJsonSchema(resetMediaComponentCommandSchema),
   PublishingUploadResult: toJsonSchema(publishingUploadResultSchema),
+  PublishingDirectUploadCapabilities: toJsonSchema(
+    publishingDirectUploadCapabilitiesSchema,
+  ),
+  StartPublishingDirectUploadCommand: toJsonSchema(
+    startPublishingDirectUploadCommandSchema,
+  ),
+  SignPublishingDirectUploadPartCommand: toJsonSchema(
+    signPublishingDirectUploadPartCommandSchema,
+  ),
+  CompletePublishingDirectUploadCommand: toJsonSchema(
+    completePublishingDirectUploadCommandSchema,
+  ),
+  PublishingDirectUploadPartGrant: toJsonSchema(
+    publishingDirectUploadPartGrantSchema,
+  ),
+  PublishingDirectUploadState: toJsonSchema(publishingDirectUploadStateSchema),
   CreatePublishingDraftCommand: toJsonSchema(
     createPublishingDraftCommandSchema,
   ),

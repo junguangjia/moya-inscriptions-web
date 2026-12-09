@@ -13,6 +13,7 @@ import { readFormalRequestContext } from "./formal-request-context";
 import { readVisitorAccess } from "./product-access";
 import { wideScreenBrowseOnlyHint } from "./wide-screen-browse-only";
 import { ProductAnalytics } from "../features/analytics/product-analytics";
+import { AndroidOpenInAppProvider } from "../features/product-shell/android-open-in-app";
 
 export default async function FormalPage({
   searchParams,
@@ -26,8 +27,8 @@ export default async function FormalPage({
   const access = await readVisitorAccess();
   if (access.state !== "granted")
     return <ProductAccessNotice access={access} />;
-  const [{ initialPlatform }, states] = await Promise.all([
-    readFormalRequestContext(),
+  const [{ initialPlatform, androidAppLinkHost }, states] = await Promise.all([
+    readFormalRequestContext({ androidAppLinks: true }),
     loadProductionProductStates(access.token),
   ]);
   const query = (await searchParams) ?? {};
@@ -38,7 +39,7 @@ export default async function FormalPage({
       : null;
   const browseOnly = wideScreenBrowseOnlyHint(access);
 
-  return (
+  const application = (
     <CatalogSearchProvider>
       {access.closedBeta && <ProductAccessWatcher expected="granted" />}
       <ProductApplication
@@ -75,5 +76,13 @@ export default async function FormalPage({
         states={states}
       />
     </CatalogSearchProvider>
+  );
+
+  return androidAppLinkHost === undefined ? (
+    application
+  ) : (
+    <AndroidOpenInAppProvider host={androidAppLinkHost}>
+      {application}
+    </AndroidOpenInAppProvider>
   );
 }

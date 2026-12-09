@@ -30,6 +30,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The A1 journeys, shared with the Baseline Profile producer (../baselineprofile).
+    sourceSets.getByName("main").kotlin.directories.add("src/journeys/kotlin")
+
     experimentalProperties["android.experimental.self-instrumenting"] = true
 }
 

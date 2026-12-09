@@ -275,6 +275,11 @@ const webCommunityServerImports: ReadonlyMap<string, string> = new Map([
     path.join(webRoot, "app", "product-access.ts"),
     "{fetchServerCurrentUser,fetchServerProductAccess,}",
   ],
+  // S2: the embedded editor verifies the native session before mounting.
+  [
+    path.join(webRoot, "app", "article-authoring", "embedded", "page.tsx"),
+    "{fetchServerCurrentUser}",
+  ],
   [
     path.join(
       webRoot,
@@ -1002,6 +1007,7 @@ const serverOnlyPackages = [
   "@moya/community-postgres",
   "@moya/contracts/json-schema",
   "@moya/contracts/internal",
+  "@moya/contracts/publishing-direct-upload-protocol",
   "@moya/contracts/schemas",
   "@moya/image",
   "@moya/public-api",

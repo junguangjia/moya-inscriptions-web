@@ -79,6 +79,7 @@ describe("@moya/api server-only surface", () => {
       "FeedbackService",
       "NotificationService",
       "PasswordHashBusyError",
+      "PublishingDirectUploadService",
       "PublishingOperatorService",
       "PublishingTransferRegistry",
       "ThreadService",

@@ -18,6 +18,7 @@ import { useDetailInteractions } from "../detail/detail-interactions";
 import type { QuickActionName } from "../quick-actions/quick-action-types";
 import styles from "./content-actions.module.css";
 import { trackContentAction } from "../analytics/client";
+import { AndroidOpenInApp } from "../product-shell/android-open-in-app";
 
 const unknownState = (key: string) => ({
   key,
@@ -278,6 +279,7 @@ export const ContentActionsView = ({
           </button>
         );
       })}
+      <AndroidOpenInApp target={target} />
       <ReportMenu target={target} />
     </div>
   );
