@@ -1,0 +1,1254 @@
+package com.artvenn.app.publishing
+
+import com.artvenn.app.discussion.EditorReplacement
+import com.artvenn.app.discussion.remapDiscussionMentions
+import com.artvenn.model.ApiError
+import com.artvenn.model.ApiErrorCode
+import com.artvenn.model.CompletePublishingDirectUpload
+import com.artvenn.model.CreatePublishingSession
+import com.artvenn.model.OriginalStillType
+import com.artvenn.model.OriginalMotionType
+import com.artvenn.model.RegisterOriginalAppleLivePhoto
+import com.artvenn.model.PUBLISHING_DIRECT_PART_BYTES
+import com.artvenn.model.PublishingDirectStatus
+import com.artvenn.model.PublishingSignedPart
+import com.artvenn.model.SignPublishingDirectPart
+import com.artvenn.model.StartPublishingDirectUpload
+import com.artvenn.model.DeletePublishingDraft
+import com.artvenn.model.MentionReference
+import com.artvenn.model.NewPublishingDraft
+import com.artvenn.model.PublishingComponentRole
+import com.artvenn.model.PublishingComponentState
+import com.artvenn.model.PublishingContentItem
+import com.artvenn.model.PublishingCrop
+import com.artvenn.model.PublishingDeviceClass
+import com.artvenn.model.PublishingDraft
+import com.artvenn.model.PublishingDraftKind
+import com.artvenn.model.PublishingDraftPage
+import com.artvenn.model.PublishingDraftSaveResult
+import com.artvenn.model.PublishingEdit
+import com.artvenn.model.PublishingItemKind
+import com.artvenn.model.PublishingLimits
+import com.artvenn.model.PublishingMediaComponent
+import com.artvenn.model.PublishingMediaItem
+import com.artvenn.model.PublishingMediaProgress
+import com.artvenn.model.PublishingMediaState
+import com.artvenn.model.PublishingProcessing
+import com.artvenn.model.PublishingProcessingPhase
+import com.artvenn.model.PublishingQuality
+import com.artvenn.model.PublishingUploadReceipt
+import com.artvenn.model.RegisterStandardImage
+import com.artvenn.model.ResetPublishingComponent
+import java.io.InputStream
+import com.artvenn.model.PublishingReadiness
+import com.artvenn.model.PublishingSaveStatus
+import com.artvenn.model.PublishingSession
+import com.artvenn.model.PublishingSessionState
+import com.artvenn.model.PublishingSubmissionCommand
+import com.artvenn.model.PublishingSubmissionResult
+import com.artvenn.model.PublishingVisibility
+import com.artvenn.model.SavePublishingDraft
+import com.artvenn.model.StandardStillOutcome
+import com.artvenn.model.StandardStillType
+import com.artvenn.model.WorkAuthorship
+import com.artvenn.model.WorkAuthorshipKind
+import com.artvenn.model.WorkSubmissionReceipt
+import com.artvenn.network.PublicApiFailure
+import com.artvenn.network.PublicApiUnreachable
+import com.artvenn.reading.account.IdentityState
+import com.artvenn.reading.account.IdentityStatus
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PublishingModelTest {
+    @Test
+    fun reopeningAnAppleLivePhotoRetriesOnlyItsUnconfirmedMotionComponent() = runTest {
+        val cache = java.nio.file.Files.createTempDirectory("publishing-live-test").toFile()
+        try {
+            val prepared = PreparedPublishingPhoto(
+                "12345678-0000-4000-8000-000000000001", 640, 480, 5, digest = "a".repeat(64),
+                originalType = OriginalStillType.JPEG,
+                liveMotion = PreparedLiveMotion(8, OriginalMotionType.QUICKTIME, "b".repeat(64), "c".repeat(64)),
+            )
+            val still = PublishingMediaComponent(
+                "media-component-" + "1".repeat(32), PublishingComponentRole.STILL, PublishingComponentState.AWAITING, 5, 0,
+            )
+            val motion = PublishingMediaComponent(
+                "media-component-" + "2".repeat(32), PublishingComponentRole.MOTION, PublishingComponentState.AWAITING, 8, 0,
+            )
+            var remote = PublishingMediaItem(
+                "media-item-" + "3".repeat(32), PublishingItemKind.LIVE, PublishingQuality.ORIGINAL,
+                PublishingMediaState.AWAITING_UPLOAD, null, listOf(still, motion),
+            )
+            val sent = mutableListOf<String>()
+            val resets = mutableListOf<ResetPublishingComponent>()
+            val registrations = mutableListOf<RegisterOriginalAppleLivePhoto>()
+            val sources = object : FakePublishingSources() {
+                override val photos = object : PublishingPhotoStore {
+                    override suspend fun prepare(account: String, uri: android.net.Uri, maximumBytes: Long): PreparedPublishingPhoto =
+                        error("Resuming a journal does not invoke the picker")
+                    override fun file(account: String, key: String) = cache.resolve("$key.image")
+                    override suspend fun remove(account: String, key: String) = Unit
+                }
+                override suspend fun registerOriginalAppleLivePhoto(
+                    actor: PublishingActor, request: RegisterOriginalAppleLivePhoto,
+                ): PublishingMediaItem {
+                    registrations += request
+                    return remote
+                }
+                override suspend fun item(actor: PublishingActor, id: String) = remote
+                override suspend fun resetMotionComponent(
+                    actor: PublishingActor, id: String, request: ResetPublishingComponent,
+                ): PublishingMediaItem {
+                    resets += request
+                    remote = remote.copy(components = listOf(remote.components.first(), motion))
+                    return remote
+                }
+                override suspend fun uploadStill(
+                    actor: PublishingActor, componentId: String, attemptId: String, length: Long,
+                    open: () -> InputStream, bytesSent: (Long) -> Unit,
+                ): PublishingUploadReceipt {
+                    sent += componentId
+                    assertEquals(length, open().use { it.readBytes().size.toLong() })
+                    return if (componentId == still.id) {
+                        bytesSent(length)
+                        remote = remote.copy(components = listOf(
+                            still.copy(state = PublishingComponentState.VERIFIED, receivedBytes = length), motion,
+                        ))
+                        PublishingUploadReceipt(componentId, length, prepared.digest, remote)
+                    } else {
+                        if (resets.isEmpty()) {
+                            bytesSent(length / 2)
+                            remote = remote.copy(components = listOf(
+                                remote.components.first(), motion.copy(state = PublishingComponentState.RECEIVING),
+                            ))
+                            throw PublicApiUnreachable(timedOut = true)
+                        }
+                        bytesSent(length)
+                        remote = remote.copy(
+                            state = PublishingMediaState.READY, components = listOf(
+                                remote.components.first(), motion.copy(state = PublishingComponentState.VERIFIED, receivedBytes = length),
+                            ),
+                        )
+                        PublishingUploadReceipt(componentId, length, requireNotNull(prepared.liveMotion).digest, remote)
+                    }
+                }
+            }
+            sources.photos.file(actor.id, prepared.key).writeBytes(ByteArray(5))
+            sources.photos.motionFile(actor.id, prepared.key).writeBytes(ByteArray(8))
+            sources.saved[actor.id] = PublishingJournal(textContent, photos = listOf(
+                LocalPublishingPhoto(prepared, "12345678-0000-4000-8000-000000000002"),
+            ))
+            val initial = PublishingModel(sources, backgroundScope)
+            runCurrent()
+            initial.edit()
+            initial.showMedia()
+            initial.uploadPhotos(actor)
+            runCurrent()
+            assertEquals(listOf(still.id, motion.id), sent)
+            val interrupted = requireNotNull(sources.saved[actor.id]).photos.single()
+            assertEquals(PublishingPhotoPhase.UNCONFIRMED, interrupted.phase)
+            assertNotNull(interrupted.motionTransfer.attemptId)
+
+            val reopened = PublishingModel(sources, backgroundScope)
+            runCurrent()
+            reopened.edit()
+            reopened.showMedia()
+            reopened.uploadPhotos(actor)
+            runCurrent()
+            assertEquals(listOf(still.id, motion.id, motion.id), sent)
+            assertEquals(1, registrations.size)
+            assertEquals(interrupted.motionTransfer.attemptId, resets.single().expectedAttempt)
+            val confirmed = requireNotNull(reopened.state.value.journal).photos.single()
+            assertEquals(PublishingItemKind.LIVE, confirmed.contentItem().kind)
+            assertEquals(remote.id, confirmed.contentItem().itemId)
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun publishingKeepsAnUntouchedMentionSpanAndDropsAChangedHandle() {
+        val reference = MentionReference("user-" + "a".repeat(32), "moyatest", 0, 9)
+        assertEquals(listOf(reference), remapDiscussionMentions(
+            listOf(reference), listOf(EditorReplacement(9, 9, 3)), "@moyatest-后续", requireBoundary = false,
+        ))
+        assertTrue(remapDiscussionMentions(
+            listOf(reference), listOf(EditorReplacement(1, 2, 1)), "@noyatest", requireBoundary = false,
+        ).isEmpty())
+    }
+
+    @Test
+    fun aMentionKeepsNormalizedUtf16PositionsAndExistingPhotoInDraftAndSubmission() = runTest {
+        val photo = PublishingContentItem(
+            "photo-one", "media-item-" + "a".repeat(32), PublishingItemKind.STATIC, PublishingQuality.STANDARD,
+            PublishingEdit(rotation = 0, crop = null),
+        )
+        val before = textContent.copy(items = listOf(photo), coverKey = photo.key,
+            timelineEntryId = "timeline-one", visibility = PublishingVisibility.SELF)
+        val body = " 😀\r\n @moyatest \r\n"
+        val start = body.indexOf('@')
+        val mention = MentionReference("user-" + "d".repeat(32), "moyatest", start, start + 9)
+        val expected = mention.copy(start = 4, end = 13)
+        val sources = FakePublishingSources()
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit()
+        model.change(actor, before)
+        model.changeBody(actor, body, listOf(mention))
+        model.changeBody(other, "Should never replace this editor", emptyList())
+        model.saveDraft()
+        runCurrent()
+
+        val saved = checkNotNull(sources.saved[actor.id]).content
+        assertEquals(before.copy(body = "😀\n @moyatest", mentions = listOf(expected)), saved)
+        model.preview()
+        model.publish()
+        runCurrent()
+        val submission = sources.submissions.single()
+        assertEquals("timeline-one", submission.timelineEntryId)
+        assertEquals(saved.copy(timelineEntryId = null), submission.content)
+    }
+
+    @Test
+    fun choosingATimelineEntryOnStartDoesNotOpenTheAlbumOrCreateACloudDraft() = runTest {
+        val sources = FakePublishingSources()
+        val model = PublishingModel(sources, backgroundScope, timelineEntryId = "first")
+        runCurrent()
+
+        model.selectStartTimeline(actor, "second")
+        runCurrent()
+
+        assertEquals(PublishingScreen.START, model.state.value.screen)
+        val local = checkNotNull(sources.saved[actor.id])
+        assertEquals("second", local.content.timelineEntryId)
+        assertNull(local.origin)
+        assertTrue(sources.submissions.isEmpty())
+
+        model.edit()
+        assertEquals(PublishingScreen.EDIT, model.state.value.screen)
+        assertEquals("second", model.state.value.journal?.content?.timelineEntryId)
+    }
+
+    @Test
+    fun photoDescriptionBackAndReselectionKeepTheExistingJournalUntilAnotherPickSucceeds() = runTest {
+        val photo = LocalPublishingPhoto(
+            PreparedPublishingPhoto(
+                "12345678-0000-4000-8000-000000000001", 640, 480, 500, StandardStillType.JPEG,
+                StandardStillOutcome.OPTIMIZED, "a".repeat(64),
+            ),
+            "12345678-0000-4000-8000-000000000002",
+        )
+        val journal = PublishingJournal(textContent, photos = listOf(photo))
+        val sources = FakePublishingSources().apply { saved[actor.id] = journal }
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit()
+        assertEquals(PublishingScreen.MEDIA, model.state.value.screen)
+        model.showDescription()
+        assertEquals(PublishingScreen.EDIT, model.state.value.screen)
+        model.back { error("Back should reopen the photo stage") }
+        assertEquals(PublishingScreen.MEDIA, model.state.value.screen)
+        model.chooseNewPhotos()
+        assertTrue(model.state.value.reselecting)
+        assertEquals(PublishingScreen.START, model.state.value.screen)
+        assertEquals(journal, sources.saved[actor.id])
+        model.undoPhotoReselection()
+        assertEquals(PublishingScreen.MEDIA, model.state.value.screen)
+        assertEquals(listOf(photo), model.state.value.journal?.photos)
+    }
+
+    @Test
+    fun standardUploadKeepsComposerEditableAndRestartsAfterRecreation() = runTest {
+        verifyBackgroundUpload(PublishingQuality.STANDARD)
+    }
+
+    @Test
+    fun originalUploadKeepsComposerEditableAndUsesConfirmedPartsAfterRecreation() = runTest {
+        verifyBackgroundUpload(PublishingQuality.ORIGINAL)
+    }
+
+    @Test
+    fun anOldAccountRevisionCannotCommitOrReportProgressAfterReauthentication() = runTest {
+        verifyBackgroundUpload(PublishingQuality.STANDARD, reauthenticate = true)
+    }
+
+    private fun TestScope.verifyBackgroundUpload(quality: PublishingQuality, reauthenticate: Boolean = false) {
+        val original = quality == PublishingQuality.ORIGINAL
+        val length = PUBLISHING_DIRECT_PART_BYTES + 128L
+        val file = java.io.File.createTempFile("publishing-background", ".image")
+        val firstResponse = CompletableDeferred<Unit>()
+        try {
+            java.io.RandomAccessFile(file, "rw").use { it.setLength(length) }
+            val itemId = "media-item-" + "e".repeat(32)
+            val componentId = "media-component-" + "e".repeat(32)
+            val key = "11111111-1111-4111-8111-111111111111"
+            val taskId = "22222222-2222-4222-8222-222222222222"
+            val prepared = if (original) PreparedPublishingPhoto(
+                key, 640, 480, length, digest = "a".repeat(64), originalType = OriginalStillType.JPEG,
+            ) else PreparedPublishingPhoto(
+                key, 640, 480, length, StandardStillType.JPEG, StandardStillOutcome.OPTIMIZED, "a".repeat(64),
+            )
+            val phase = PublishingMediaComponent(componentId, PublishingComponentRole.STILL, PublishingComponentState.AWAITING, length, 0)
+            val awaiting = PublishingMediaItem(itemId, PublishingItemKind.STATIC, quality, PublishingMediaState.AWAITING_UPLOAD, null, listOf(phase))
+            val receiving = awaiting.copy(components = listOf(phase.copy(state = PublishingComponentState.RECEIVING)))
+            val ready = awaiting.copy(state = PublishingMediaState.READY, components = listOf(
+                phase.copy(state = PublishingComponentState.VERIFIED, receivedBytes = length),
+            ))
+            val receipt = PublishingUploadReceipt(componentId, length, prepared.digest, ready)
+            val photo = LocalPublishingPhoto(prepared, key, itemId = itemId, componentId = componentId)
+            val allowSession = CompletableDeferred<Unit>()
+            val enteredReceiptWrite = CompletableDeferred<Unit>()
+            val allowReceiptWrite = CompletableDeferred<Unit>()
+            var firstProgress: ((Long) -> Unit)? = null
+            val allowOriginalRemainder = CompletableDeferred<Unit>()
+            val relayAttempts = mutableListOf<String>()
+            val relayResets = mutableListOf<String>()
+            val originalRequests = mutableListOf<String>()
+            val originalPartPuts = mutableListOf<Int>()
+            val originalAccepted = linkedSetOf<Int>()
+            var completeCalls = 0
+            var observed = awaiting
+            val sources = object : FakePublishingSources() {
+                override val recovery = object : PublishingRecovery {
+                    override suspend fun read(account: String): PublishingJournal? = saved[account]
+                    override suspend fun write(account: String, state: PublishingJournal?) {
+                        if (state?.photos?.singleOrNull()?.phase == PublishingPhotoPhase.READY) {
+                            enteredReceiptWrite.complete(Unit)
+                            allowReceiptWrite.await()
+                        }
+                        saved[account] = state
+                    }
+                }
+
+                override suspend fun createSession(actor: PublishingActor, command: CreatePublishingSession): PublishingSession {
+                    allowSession.await()
+                    return super.createSession(actor, command)
+                }
+
+                override val photos = object : PublishingPhotoStore {
+                    override suspend fun prepare(account: String, uri: android.net.Uri, maximumBytes: Long): PreparedPublishingPhoto =
+                        error("The test starts with a prepared source")
+                    override fun file(account: String, key: String): java.io.File = file
+                    override suspend fun remove(account: String, key: String) = Unit
+                }
+
+                override suspend fun item(actor: PublishingActor, id: String): PublishingMediaItem = observed
+
+                override suspend fun uploadStill(
+                    actor: PublishingActor, componentId: String, attemptId: String, length: Long,
+                    open: () -> InputStream, bytesSent: (Long) -> Unit,
+                ): PublishingUploadReceipt {
+                    relayAttempts += attemptId
+                    observed = receiving
+                    if (relayAttempts.size == 1) {
+                        firstProgress = bytesSent
+                        bytesSent(length / 2)
+                        if (reauthenticate) withContext(NonCancellable) { firstResponse.await() }
+                        else firstResponse.await()
+                    }
+                    bytesSent(length)
+                    observed = ready
+                    return receipt
+                }
+
+                override suspend fun resetStill(
+                    actor: PublishingActor, id: String, request: ResetPublishingComponent,
+                ): PublishingMediaItem {
+                    relayResets += request.expectedAttempt
+                    observed = awaiting
+                    return awaiting
+                }
+
+                override suspend fun startOriginal(
+                    actor: PublishingActor, componentId: String, request: StartPublishingDirectUpload,
+                ): PublishingDirectStatus {
+                    originalRequests += request.requestId
+                    observed = receiving
+                    return PublishingDirectStatus.Open(taskId, PUBLISHING_DIRECT_PART_BYTES, 2, originalAccepted.toList())
+                }
+
+                override suspend fun signOriginalPart(
+                    actor: PublishingActor, componentId: String, request: SignPublishingDirectPart,
+                ): PublishingSignedPart = PublishingSignedPart("https://storage.example.invalid/part", timestamp)
+
+                override suspend fun putOriginalPart(
+                    actor: PublishingActor, part: PublishingSignedPart, file: java.io.File, sourceLength: Long,
+                    offset: Long, length: Long, bytesSent: (Long) -> Unit,
+                ) {
+                    val number = (offset / PUBLISHING_DIRECT_PART_BYTES + 1).toInt()
+                    originalPartPuts += number
+                    if (originalPartPuts.size == 1) {
+                        bytesSent(length / 2)
+                        allowOriginalRemainder.await()
+                        bytesSent(length)
+                        originalAccepted += number
+                        firstResponse.await()
+                    } else {
+                        bytesSent(length)
+                        originalAccepted += number
+                    }
+                }
+
+                override suspend fun completeOriginal(
+                    actor: PublishingActor, componentId: String, request: CompletePublishingDirectUpload,
+                ): PublishingDirectStatus {
+                    assertEquals(taskId, request.taskId)
+                    assertEquals(setOf(1, 2), originalAccepted)
+                    completeCalls++
+                    observed = ready
+                    return PublishingDirectStatus.Committed(receipt)
+                }
+            }.apply {
+                saved[actor.id] = PublishingJournal(textContent, photos = listOf(photo))
+                submitSucceeds = true
+            }
+            val first = PublishingModel(sources, backgroundScope)
+            runCurrent()
+            first.edit()
+            assertEquals(PublishingScreen.MEDIA, first.state.value.screen)
+            first.uploadPhotos(actor)
+            runCurrent()
+            assertTrue(first.state.value.uploading)
+            assertFalse(first.state.value.busy)
+            first.showDescription()
+            assertEquals(PublishingScreen.EDIT, first.state.value.screen)
+            first.change(actor) { it.copy(title = "Written while opening the session") }
+            allowSession.complete(Unit)
+            runCurrent()
+
+            val active = requireNotNull(first.transfer.value)
+            assertTrue(active.bytesSent in 1 until active.length)
+            assertEquals("Written while opening the session", first.state.value.journal?.content?.title)
+            first.changeBody(actor, "Written halfway through the upload", emptyList())
+            first.publish()
+            first.saveDraft()
+            advanceTimeBy(301)
+            runCurrent()
+            assertTrue(sources.submissions.isEmpty())
+            assertNull(sources.cloudDraft)
+            assertTrue(first.state.value.uploading)
+            assertEquals(active.bytesSent, first.transfer.value?.bytesSent)
+            assertEquals("Written halfway through the upload", sources.saved[actor.id]?.content?.body)
+
+            if (reauthenticate) {
+                val previous = checkNotNull(sources.saved[actor.id])
+                val nextRevision = actor.revision + 1
+                sources.identity.value = IdentityState(actor.id, null, IdentityStatus.CONFIRMED, nextRevision, 2)
+                runCurrent()
+                assertNull(first.transfer.value)
+                firstProgress?.invoke(length)
+                firstResponse.complete(Unit)
+                runCurrent()
+                assertEquals(nextRevision, first.state.value.actor?.revision)
+                assertEquals(previous, first.state.value.journal)
+                assertEquals(previous, sources.saved[actor.id])
+                assertFalse(first.state.value.uploading)
+                assertNull(first.transfer.value)
+                return
+            }
+
+            if (original) {
+                allowOriginalRemainder.complete(Unit)
+                runCurrent()
+                assertEquals(setOf(1), originalAccepted)
+            }
+            first.changeBody(actor, "Written just before pausing", emptyList())
+            first.pauseUpload()
+            runCurrent()
+            assertFalse(first.state.value.uploading)
+            assertFalse(first.state.value.busy)
+            assertTrue(first.state.value.photoProgressPaused)
+            assertNull(first.transfer.value)
+            val interrupted = checkNotNull(sources.saved[actor.id]).photos.single()
+            if (original) assertEquals(taskId, interrupted.directTaskId) else assertNotNull(interrupted.attemptId)
+
+            val recovered = PublishingModel(sources, backgroundScope)
+            runCurrent()
+            recovered.edit()
+            recovered.showDescription()
+            assertEquals(PublishingScreen.EDIT, recovered.state.value.screen)
+            assertEquals("Written just before pausing", recovered.state.value.journal?.content?.body)
+            recovered.uploadPhotos(actor)
+            runCurrent()
+            assertTrue(enteredReceiptWrite.isCompleted)
+            recovered.change(actor) { it.copy(title = "Written during receipt persistence") }
+            allowReceiptWrite.complete(Unit)
+            runCurrent()
+
+            assertFalse(recovered.state.value.uploading)
+            assertEquals(PublishingPhotoPhase.READY, recovered.state.value.journal?.photos?.single()?.phase)
+            assertEquals("Written during receipt persistence", recovered.state.value.journal?.content?.title)
+            advanceTimeBy(301)
+            runCurrent()
+            assertEquals("Written during receipt persistence", sources.saved[actor.id]?.content?.title)
+            if (original) {
+                assertEquals(listOf(requireNotNull(interrupted.directRequestId), interrupted.directRequestId), originalRequests)
+                assertEquals(listOf(1, 2), originalPartPuts)
+                assertEquals(1, completeCalls)
+            } else {
+                assertEquals(2, relayAttempts.distinct().size)
+                assertEquals(listOf(relayAttempts.first()), relayResets)
+            }
+            recovered.publish()
+            runCurrent()
+            val submission = sources.submissions.single()
+            assertEquals("Written during receipt persistence", submission.content.title)
+            assertEquals("Written just before pausing", submission.content.body)
+            assertEquals(itemId, submission.content.items.single().itemId)
+        } finally {
+            firstResponse.complete(Unit)
+            file.delete()
+        }
+    }
+
+    @Test
+    fun restoredOriginalReusesItsTaskAndSkipsPartsAlreadyConfirmedByTheProvider() = runTest {
+        verifyOriginalRecovery(ended = false)
+    }
+
+    @Test
+    fun expiredOriginalTaskCanStartAgainFromTheRetainedSource() = runTest {
+        verifyOriginalRecovery(ended = true)
+    }
+
+    private fun TestScope.verifyOriginalRecovery(ended: Boolean) {
+        val file = java.io.File.createTempFile("publishing-original", ".image")
+        try {
+            val length = PUBLISHING_DIRECT_PART_BYTES + 3
+            java.io.RandomAccessFile(file, "rw").use { it.setLength(length) }
+            val itemId = "media-item-" + "e".repeat(32)
+            val componentId = "media-component-" + "e".repeat(32)
+            val requestId = "11111111-1111-4111-8111-111111111111"
+            val taskId = "22222222-2222-4222-8222-222222222222"
+            val replacement = "33333333-3333-4333-8333-333333333333"
+            val activeTask = if (ended) replacement else taskId
+            val prepared = PreparedPublishingPhoto(
+                requestId, 640, 480, length, digest = "a".repeat(64), originalType = OriginalStillType.JPEG,
+            )
+            val photo = LocalPublishingPhoto(
+                prepared, requestId, itemId = itemId, componentId = componentId,
+                directRequestId = requestId, directTaskId = taskId,
+            )
+            val awaiting = PublishingMediaItem(
+                itemId, PublishingItemKind.STATIC, PublishingQuality.ORIGINAL, PublishingMediaState.AWAITING_UPLOAD, null,
+                listOf(PublishingMediaComponent(componentId, PublishingComponentRole.STILL, PublishingComponentState.AWAITING, length, 0)),
+            )
+            val ready = awaiting.copy(state = PublishingMediaState.READY, components = listOf(
+                awaiting.components.single().copy(state = PublishingComponentState.VERIFIED, receivedBytes = length),
+            ))
+            val operations = mutableListOf<String>()
+            val sources = object : FakePublishingSources() {
+                override val photos = object : PublishingPhotoStore {
+                    override suspend fun prepare(account: String, uri: android.net.Uri, maximumBytes: Long): PreparedPublishingPhoto =
+                        error("A recovered source must not be prepared again")
+                    override fun file(account: String, key: String): java.io.File = file
+                    override suspend fun remove(account: String, key: String) = Unit
+                }
+                override suspend fun item(actor: PublishingActor, id: String): PublishingMediaItem = awaiting
+                override suspend fun startOriginal(
+                    actor: PublishingActor, componentId: String, request: StartPublishingDirectUpload,
+                ): PublishingDirectStatus {
+                    val expectedRequest = if (ended && operations.isNotEmpty()) replacement else requestId
+                    assertEquals(StartPublishingDirectUpload(expectedRequest, length, prepared.digest), request)
+                    operations += "start"
+                    if (ended && expectedRequest == requestId) throw PublicApiFailure(
+                        409, ApiError(ApiErrorCode.CONFLICT, "The direct upload attempt has ended", "test-request"),
+                    )
+                    return PublishingDirectStatus.Open(
+                        activeTask, PUBLISHING_DIRECT_PART_BYTES, 2, if (ended) emptyList() else listOf(1),
+                    )
+                }
+                override suspend fun signOriginalPart(
+                    actor: PublishingActor, componentId: String, request: SignPublishingDirectPart,
+                ): PublishingSignedPart {
+                    assertEquals(activeTask, request.taskId)
+                    operations += "sign ${request.partNumber}"
+                    return PublishingSignedPart("https://storage.example.invalid/part", timestamp)
+                }
+                override suspend fun putOriginalPart(
+                    actor: PublishingActor, part: PublishingSignedPart, file: java.io.File, sourceLength: Long,
+                    offset: Long, length: Long, bytesSent: (Long) -> Unit,
+                ) {
+                    assertEquals(if (offset == 0L) PUBLISHING_DIRECT_PART_BYTES else 3L, length)
+                    operations += "put ${offset / PUBLISHING_DIRECT_PART_BYTES + 1}"
+                    bytesSent(length)
+                }
+                override suspend fun completeOriginal(
+                    actor: PublishingActor, componentId: String, request: CompletePublishingDirectUpload,
+                ): PublishingDirectStatus {
+                    assertEquals(CompletePublishingDirectUpload(activeTask), request)
+                    operations += "complete"
+                    return PublishingDirectStatus.Committed(PublishingUploadReceipt(componentId, length, prepared.digest, ready))
+                }
+            }.apply {
+                saved[actor.id] = PublishingJournal(
+                    textContent, photos = listOf(photo), origin = DraftOrigin(draftId, 1L, null),
+                )
+            }
+            val model = PublishingModel(sources, backgroundScope, newRequestId = { replacement })
+            runCurrent()
+            model.edit()
+            model.uploadPhotos(actor)
+            runCurrent()
+
+            val uploaded = requireNotNull(model.state.value.journal).photos.single()
+            val expected = if (ended) listOf("start", "start", "sign 1", "put 1", "sign 2", "put 2", "complete")
+                else listOf("start", "sign 2", "put 2", "complete")
+            assertEquals(expected, operations)
+            assertEquals(PublishingQuality.ORIGINAL, uploaded.contentItem().qualityMode)
+            assertNull(uploaded.directRequestId)
+            assertNull(uploaded.directTaskId)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun confirmedUploadBecomesReadyWithoutAnotherTapAndKeepsPollingHighResolution() = runTest {
+        val itemId = "media-item-" + "a".repeat(32)
+        val componentId = "media-component-" + "b".repeat(32)
+        val photo = LocalPublishingPhoto(
+            PreparedPublishingPhoto(
+                "12345678-0000-4000-8000-000000000001", 640, 480, 500, StandardStillType.JPEG,
+                StandardStillOutcome.OPTIMIZED, "a".repeat(64),
+            ),
+            "12345678-0000-4000-8000-000000000002", itemId, componentId,
+            phase = PublishingPhotoPhase.PROCESSING,
+        )
+        val readyItem = PublishingMediaItem(
+            itemId, PublishingItemKind.STATIC, PublishingQuality.STANDARD, PublishingMediaState.READY, null,
+            listOf(PublishingMediaComponent(componentId, PublishingComponentRole.STILL, PublishingComponentState.VERIFIED, 500, 500)),
+        )
+        val started = PublishingMediaProgress(
+            readyItem.copy(state = PublishingMediaState.PROCESSING),
+            PublishingProcessing(PublishingProcessingPhase.PROCESSING, PublishingProcessingPhase.WAITING, 0),
+        )
+        val previewReady = PublishingMediaProgress(
+            readyItem, PublishingProcessing(PublishingProcessingPhase.READY, PublishingProcessingPhase.QUEUED, 2),
+        )
+        val complete = PublishingMediaProgress(
+            readyItem, PublishingProcessing(PublishingProcessingPhase.READY, PublishingProcessingPhase.READY, 3),
+        )
+        val reads = mutableListOf<String>()
+        val sources = FakePublishingSources().apply {
+            saved[actor.id] = PublishingJournal(textContent, photos = listOf(photo))
+            progressReader = { account, id ->
+                assertEquals(actor, account)
+                reads += id
+                when (reads.size) {
+                    1 -> started
+                    2 -> previewReady
+                    3 -> complete
+                    else -> error("A completed photo must stop polling")
+                }
+            }
+        }
+        val model = PublishingModel(sources, backgroundScope)
+        backgroundScope.launch { model.observePhotoProgress() }
+        runCurrent()
+        model.edit()
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(PublishingPhotoPhase.PROCESSING, model.state.value.journal?.photos?.single()?.phase)
+        assertFalse(model.state.value.busy)
+
+        model.showDescription()
+        val typed = textContent.copy(title = "处理时继续输入")
+        model.change(actor, typed)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(PublishingPhotoPhase.READY, model.state.value.journal?.photos?.single()?.phase)
+        assertEquals(true, model.state.value.journal?.photos?.single()?.highResolutionPending)
+
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(listOf(itemId, itemId, itemId), reads)
+        assertEquals(typed, sources.saved[actor.id]?.content)
+        assertEquals(false, sources.saved[actor.id]?.photos?.single()?.highResolutionPending)
+    }
+
+    @Test
+    fun confirmedValidationFailureUnlocksTheDraftForAddingARequiredPhoto() = runTest {
+        val sources = FakePublishingSources().apply {
+            submitRefusal = PublicApiFailure(422, ApiError(ApiErrorCode.INVALID_INPUT, "image_required", "fixture"))
+        }
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit()
+        model.change(actor, textContent)
+        model.preview()
+        model.publish()
+        runCurrent()
+
+        assertEquals(PublishingNotice.IMAGE_REQUIRED, model.state.value.notice)
+        assertEquals(PublishingScreen.EDIT, model.state.value.screen)
+        assertNull(sources.saved[actor.id]?.pendingSubmit)
+        assertEquals(textContent, sources.saved[actor.id]?.content)
+        assertTrue(sources.receiptReads.isEmpty())
+    }
+
+    @Test
+    fun temporaryEditorKeepsDraftAndPendingSubmissionOutOfRecovery() = runTest {
+        val sources = FakePublishingSources()
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit(temporary = true)
+        model.change(actor, textContent)
+        advanceTimeBy(301)
+        model.saveDraft()
+        runCurrent()
+        assertTrue(model.state.value.temporary)
+        assertNull(sources.saved[actor.id])
+
+        model.preview()
+        model.publish()
+        runCurrent()
+        assertNotNull(model.state.value.journal?.pendingSubmit)
+        assertEquals(1, sources.submissions.size)
+        assertNull(sources.saved[actor.id])
+
+        val recreated = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        assertFalse(recreated.state.value.temporary)
+        assertNull(recreated.state.value.journal)
+    }
+
+    @Test
+    fun differentTimelineContextOffersExistingDeviceWorkWithoutChangingItsAssociation() = runTest {
+        val sources = FakePublishingSources().apply {
+            saved[actor.id] = PublishingJournal(textContent.copy(timelineEntryId = "first"), dirty = true)
+        }
+        val model = PublishingModel(sources, backgroundScope, timelineEntryId = "second")
+        runCurrent()
+        model.edit()
+        assertEquals(PublishingNotice.OTHER_CONTEXT, model.state.value.notice)
+        assertEquals(PublishingScreen.START, model.state.value.screen)
+        model.edit(resumeOther = true)
+        assertEquals("first", model.state.value.journal?.content?.timelineEntryId)
+    }
+
+    @Test
+    fun cameraSourceCleanupRunsWhenAnOperationCannotAcceptTheResult() = runTest {
+        val model = PublishingModel(FakePublishingSources(), backgroundScope)
+        var cleanedUp = 0
+        model.pickPhotos(actor, emptyList()) { cleanedUp++ }
+        assertEquals(1, cleanedUp)
+
+        runCurrent()
+        model.edit()
+        model.pickPhotos(actor.copy(revision = actor.revision + 1), emptyList()) { cleanedUp++ }
+        runCurrent()
+        assertEquals(2, cleanedUp)
+        assertTrue(model.state.value.journal?.photos.orEmpty().isEmpty())
+    }
+
+    @Test
+    fun cropAllAndUndoPersistOnlyEditIntents() = runTest {
+        val first = LocalPublishingPhoto(
+            PreparedPublishingPhoto(
+                "11111111-1111-4111-8111-111111111111", 4000, 3000, 10,
+                StandardStillType.JPEG, StandardStillOutcome.RETAINED, "1".repeat(64),
+            ),
+            "22222222-2222-4222-8222-222222222222",
+        )
+        val second = first.copy(
+            prepared = first.prepared.copy(key = "33333333-3333-4333-8333-333333333333", width = 3000, height = 4000),
+            registerId = "44444444-4444-4444-8444-444444444444",
+        )
+        val sources = FakePublishingSources().apply {
+            saved[actor.id] = PublishingJournal(textContent, photos = listOf(first, second))
+        }
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit()
+        model.cropPhotos(actor, first.key, PublishingCropPreset.SQUARE, all = true)
+        runCurrent()
+
+        val cropped = checkNotNull(sources.saved[actor.id]).photos
+        assertEquals(listOf(first.prepared, second.prepared), cropped.map(LocalPublishingPhoto::prepared))
+        assertEquals(listOf(first.registerId, second.registerId), cropped.map(LocalPublishingPhoto::registerId))
+        assertTrue(cropped.all { it.edit.crop != null })
+
+        model.undoCrop(actor)
+        runCurrent()
+        assertEquals(listOf(first, second), sources.saved[actor.id]?.photos)
+        assertNull(model.state.value.cropUndo)
+    }
+
+    @Test
+    fun reopeningTheSameWorkEditAfterRecreationKeepsTheDirtyJournalAndOriginalRevision() = runTest {
+        val remote = existingWorkDraft()
+        val local = PublishingJournal(
+            content = textContent.copy(body = "本机尚未保存的修改"),
+            dirty = true,
+            origin = DraftOrigin(remote.id, 2L, remote.baseRevisionId),
+            photos = listOf(LocalPublishingPhoto(
+                PreparedPublishingPhoto(
+                    "12345678-0000-4000-8000-000000000001", 640, 480, 500, StandardStillType.JPEG,
+                    StandardStillOutcome.OPTIMIZED, "a".repeat(64),
+                ),
+                "12345678-0000-4000-8000-000000000002",
+            )),
+        )
+        val sources = FakePublishingSources().apply {
+            cloudDraft = remote
+            saved[actor.id] = local
+        }
+
+        val reopened = PublishingModel(sources, backgroundScope, editDraftId = remote.id)
+        runCurrent()
+
+        assertEquals(PublishingScreen.MEDIA, reopened.state.value.screen)
+        assertEquals(local, reopened.state.value.journal)
+        assertEquals(local, sources.saved[actor.id])
+        assertEquals(0, sources.saveCalls)
+    }
+
+    @Test
+    fun selectingDraftsOnlyResumesTheDirtyJournalThatBelongsToTheSelectedDraft() = runTest {
+        val remote = existingWorkDraft()
+        val otherDraft = remote.copy(id = "work-draft-" + "d".repeat(32))
+        val local = PublishingJournal(
+            content = textContent.copy(body = "本机尚未保存的修改"),
+            dirty = true,
+            origin = DraftOrigin(remote.id, 2L, remote.baseRevisionId),
+        )
+        val sources = FakePublishingSources().apply {
+            cloudDraft = otherDraft
+            saved[actor.id] = local
+        }
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.drafts()
+        runCurrent()
+        model.selectDraft(actor, otherDraft.id)
+        runCurrent()
+
+        assertFalse(model.canResumeDraft(model.state.value, otherDraft))
+        model.resumeDraft()
+        runCurrent()
+        assertEquals(PublishingNotice.UNSUPPORTED, model.state.value.notice)
+        assertEquals(local, sources.saved[actor.id])
+
+        sources.cloudDraft = remote
+        model.selectDraft(actor, remote.id)
+        runCurrent()
+        assertTrue(model.canResumeDraft(model.state.value, remote))
+        model.resumeDraft()
+        runCurrent()
+
+        assertEquals(PublishingScreen.EDIT, model.state.value.screen)
+        assertEquals(local, model.state.value.journal)
+        assertEquals(local, sources.saved[actor.id])
+        assertEquals(0, sources.saveCalls)
+    }
+
+    @Test
+    fun processRecreationChecksTheReceiptBeforeAllowingTheExactOriginalCommandToRetry() = runTest {
+        val sources = FakePublishingSources()
+        val first = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        first.edit()
+        first.change(actor, textContent)
+        first.preview()
+        first.publish()
+        runCurrent()
+
+        val original = sources.submissions.single()
+        assertEquals(original, sources.saved[actor.id]?.pendingSubmit)
+        assertEquals(listOf(original.requestId), sources.receiptReads)
+        assertEquals(PublishingNotice.UNKNOWN_RESULT, first.state.value.notice)
+
+        val second = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        assertEquals(original, second.state.value.journal?.pendingSubmit)
+        assertEquals(1, sources.submissions.size)
+        sources.submitSucceeds = true
+        second.checkSubmission(retry = true)
+        runCurrent()
+        assertEquals(listOf(original, original), sources.submissions)
+        assertEquals(listOf(original.requestId, original.requestId), sources.receiptReads)
+        assertEquals(original.requestId, second.state.value.receipt?.requestId)
+        assertNull(sources.saved[actor.id])
+    }
+
+    @Test
+    fun aPublishedReceiptNeverCausesAnotherWrite() = runTest {
+        val sources = FakePublishingSources()
+        val first = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        first.edit()
+        first.change(actor, textContent)
+        first.preview()
+        first.publish()
+        runCurrent()
+        val original = sources.submissions.single()
+        sources.returnedReceipt = sources.receiptFor(original)
+        first.checkSubmission(retry = true)
+        runCurrent()
+        assertEquals(1, sources.submissions.size)
+        assertNotNull(first.state.value.receipt)
+        assertNull(sources.saved[actor.id])
+    }
+
+    @Test
+    fun cloudSaveLostResponseIsProvenByRevisionAndContentWithoutSavingAgain() = runTest {
+        val sources = FakePublishingSources()
+        val start = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        start.edit()
+        start.change(actor, textContent)
+        start.saveDraft()
+        runCurrent()
+        assertEquals(1L, start.state.value.journal?.origin?.revision)
+        start.change(actor, textContent.copy(title = "第二版"))
+        start.saveDraft()
+        runCurrent()
+        assertNotNull(start.state.value.journal?.pendingSnapshot)
+        assertEquals(1, sources.saveCalls)
+        start.saveDraft()
+        runCurrent()
+        assertEquals(1, sources.saveCalls)
+        assertEquals(2L, start.state.value.journal?.origin?.revision)
+        assertEquals("第二版", start.state.value.journal?.content?.title)
+        assertNull(start.state.value.journal?.pendingSnapshot)
+    }
+
+    @Test
+    fun switchedAccountCannotReceiveLatePublishingResultOrTheOtherAccountsText() = runTest {
+        val sources = FakePublishingSources()
+        val blocked = CompletableDeferred<Unit>()
+        sources.delayedSubmit = blocked
+        sources.submitSucceeds = true
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit()
+        model.change(actor, textContent)
+        model.preview()
+        model.publish()
+        runCurrent()
+        assertEquals(1, sources.submissions.size)
+        sources.identity.value = IdentityState(other.id, null, IdentityStatus.CONFIRMED, other.revision, 2)
+        runCurrent()
+        model.change(actor, textContent.copy(title = "不应显示"))
+        blocked.complete(Unit)
+        runCurrent()
+        assertEquals(other, model.state.value.actor)
+        assertNull(model.state.value.journal)
+        assertNull(model.state.value.receipt)
+        assertNull(sources.saved[other.id])
+        assertNotNull(sources.saved[actor.id]?.pendingSubmit)
+    }
+
+    @Test
+    fun aLapsedEditUploadLeaseReturnsStagedPhotosToTheQueueBeforeSave() = runTest {
+        verifyLapsedEditUploadLease(pendingSave = false)
+    }
+
+    @Test
+    fun anUnknownSaveDoesNotReplayExpiredMediaAgainstAnAdvancedCloudDraft() = runTest {
+        verifyLapsedEditUploadLease(pendingSave = true)
+    }
+
+    private fun TestScope.verifyLapsedEditUploadLease(pendingSave: Boolean) {
+        val retained = PublishingContentItem(
+            "retained", "media-item-" + "c".repeat(32), PublishingItemKind.STATIC, PublishingQuality.STANDARD,
+            PublishingEdit(0, null),
+        )
+        val draft = existingWorkDraft().let { it.copy(content = it.content.copy(items = listOf(retained))) }
+        val origin = DraftOrigin(draft.id, draft.revision, draft.baseRevisionId, draft.workId)
+        val crop = PublishingCrop(0.0, 0.0, 0.5, 1.0)
+        val local = LocalPublishingPhoto(
+            PreparedPublishingPhoto(
+                "12345678-0000-4000-8000-000000000001", 640, 480, 500,
+                StandardStillType.JPEG, StandardStillOutcome.OPTIMIZED, "a".repeat(64),
+            ),
+            "12345678-0000-4000-8000-000000000002",
+            itemId = "media-item-" + "a".repeat(32),
+            componentId = "media-component-" + "b".repeat(32),
+            phase = PublishingPhotoPhase.READY,
+            edit = PublishingEdit(0, crop),
+        )
+        val sources = object : FakePublishingSources() {
+            override suspend fun renewSession(actor: PublishingActor, id: String): PublishingSession =
+                throw PublicApiFailure(404, null)
+        }.apply {
+            cloudDraft = if (pendingSave) draft.copy(revision = draft.revision + 1,
+                content = draft.content.copy(title = "另一台设备的新版本")) else draft
+            val command = SavePublishingDraft(
+                draft.revision, draft.content.copy(items = listOf(local.contentItem(), retained)),
+                PublishingDeviceClass.PHONE,
+            )
+            saved[actor.id] = PublishingJournal(
+                draft.content,
+                dirty = true,
+                photos = listOf(local),
+                origin = origin,
+                sessionRequestId = "12345678-0000-4000-8000-000000000003",
+                sessionId = "publishing-session-" + "1".repeat(32),
+                pendingSnapshot = command.takeIf { pendingSave },
+                albumOrder = listOf(local.key, retained.key),
+            )
+        }
+        val cloudBefore = sources.cloudDraft
+        val model = PublishingModel(sources, backgroundScope, editDraftId = draft.id)
+        runCurrent()
+        model.saveDraft()
+        runCurrent()
+
+        val journal = requireNotNull(model.state.value.journal)
+        val reset = journal.photos.single()
+        assertEquals(local.prepared, reset.prepared)
+        assertEquals(local.edit, reset.edit)
+        assertFalse(local.registerId == reset.registerId)
+        assertEquals(PublishingPhotoPhase.PREPARED, reset.phase)
+        assertNull(reset.itemId)
+        assertNull(journal.sessionId)
+        assertNull(journal.pendingSnapshot)
+        assertEquals(origin, journal.origin)
+        assertEquals(listOf(local.key, retained.key), journal.album.map { it.key })
+        assertEquals(cloudBefore, sources.cloudDraft)
+        assertEquals(0, sources.saveCalls)
+        assertEquals(PublishingNotice.NOT_READY, model.state.value.notice)
+        assertEquals(journal, sources.saved[actor.id])
+    }
+
+    @Test
+    fun textLimitsCountCodePointsAndRejectBrokenUnicode() {
+        assertTrue(textContent.copy(title = "𠀀".repeat(200)).readyText(limits))
+        assertFalse(textContent.copy(title = "𠀀".repeat(201)).readyText(limits))
+        assertFalse(textContent.copy(body = "\uD800").readyText(limits))
+        assertFalse(textContent.copy(body = "a\u0000b").readyText(limits))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@OptIn(ExperimentalCoroutinesApi::class)
+class PublishingMixedAlbumTest {
+    @Test
+    fun anExistingAlbumCanAddReorderRemoveSaveAndReopenWithoutUploadingRetainedPhotos() = runTest {
+        val first = PublishingContentItem(
+            "first", "media-item-" + "b".repeat(32), PublishingItemKind.STATIC, PublishingQuality.LEGACY,
+            PublishingEdit(90, null),
+        )
+        val second = PublishingContentItem(
+            "second", "media-item-" + "c".repeat(32), PublishingItemKind.LIVE, PublishingQuality.STANDARD,
+            PublishingEdit(0, null),
+        )
+        val prepared = PreparedPublishingPhoto(
+            "12345678-0000-4000-8000-000000000001", 640, 480, 500,
+            StandardStillType.JPEG, StandardStillOutcome.OPTIMIZED, "a".repeat(64),
+        )
+        val uploaded = PublishingMediaItem(
+            "media-item-" + "e".repeat(32), PublishingItemKind.STATIC, PublishingQuality.STANDARD,
+            PublishingMediaState.READY, null, listOf(PublishingMediaComponent(
+                "media-component-" + "b".repeat(32), PublishingComponentRole.STILL,
+                PublishingComponentState.VERIFIED, prepared.length, prepared.length,
+            )),
+        )
+        val firstMedia = PublishingMediaItem(requireNotNull(first.itemId), first.kind, first.qualityMode,
+            PublishingMediaState.READY, null, emptyList())
+        val crop = PublishingCrop(0.0, 0.0, 0.5, 1.0)
+        val work = existingWorkDraft().let {
+            it.copy(content = it.content.copy(items = listOf(first, second), coverKey = second.key, coverCrop = crop),
+                mediaItems = listOf(firstMedia))
+        }
+        val sessions = mutableListOf<CreatePublishingSession>()
+        val registrations = mutableListOf<RegisterStandardImage>()
+        val cancelled = mutableListOf<String>()
+        val discarded = mutableListOf<String>()
+        val removed = mutableListOf<String>()
+        val sources = object : FakePublishingSources() {
+            override val photos = object : PublishingPhotoStore {
+                override suspend fun prepare(account: String, uri: android.net.Uri, maximumBytes: Long) = prepared
+                override fun file(account: String, key: String): java.io.File = error("The test registers verified bytes")
+                override suspend fun remove(account: String, key: String) { removed += key }
+            }
+            override suspend fun createSession(actor: PublishingActor, command: CreatePublishingSession): PublishingSession {
+                sessions += command
+                return super.createSession(actor, command).copy(workId = command.workId)
+            }
+            override suspend fun registerImage(actor: PublishingActor, request: RegisterStandardImage): PublishingMediaItem {
+                registrations += request
+                return uploaded
+            }
+            override suspend fun cancelItem(actor: PublishingActor, id: String, requestId: String) { cancelled += id }
+            override suspend fun discardSession(actor: PublishingActor, id: String, requestId: String) {
+                assertTrue(requireNotNull(saved[actor.id]).photos.isEmpty())
+                discarded += id
+            }
+        }.apply { cloudDraft = work }
+        val model = PublishingModel(sources, backgroundScope, editDraftId = work.id)
+        runCurrent()
+        model.resumeDraft()
+        runCurrent()
+        assertEquals(firstMedia, model.retainedMedia(actor, requireNotNull(first.itemId)))
+        assertNull(model.retainedMedia(other, requireNotNull(first.itemId)))
+        model.showMedia()
+        assertEquals(PublishingScreen.MEDIA, model.state.value.screen)
+        model.pickPhotos(actor, listOf(android.net.Uri.parse("content://fixture/still")))
+        runCurrent()
+        model.uploadPhotos(actor)
+        runCurrent()
+        val holder = registrations.single().holder
+        assertEquals(work.workId, sessions.single().workId)
+        assertNotNull(holder.sessionId)
+        assertNull(holder.draftId)
+
+        val local = prepared.key
+        fun journal() = requireNotNull(model.state.value.journal)
+        assertEquals(listOf(first.key, second.key, local), journal().album.map { it.key })
+        model.movePhoto(actor, local, -1)
+        runCurrent()
+        assertEquals(second.key, journal().albumCoverKey)
+        assertEquals(crop, journal().albumCoverCrop)
+        assertEquals(listOf(first.key, local, second.key), requireNotNull(sources.saved[actor.id]).album.map { it.key })
+        model.movePhoto(actor, local, -1)
+        runCurrent()
+        assertEquals(local, journal().albumCoverKey)
+        assertNull(journal().albumCoverCrop)
+        model.chooseCover(actor, first.key)
+        runCurrent()
+        model.frameCover(actor, first.key, crop)
+        runCurrent()
+        model.removePhoto(actor, second.key)
+        runCurrent()
+        assertTrue(cancelled.isEmpty())
+        assertNull(model.retainedMedia(actor, requireNotNull(second.itemId)))
+        model.saveDraft()
+        runCurrent()
+        assertNotNull(journal().pendingSnapshot)
+        assertTrue(discarded.isEmpty())
+        model.saveDraft()
+        runCurrent()
+        assertEquals(1, sources.saveCalls)
+        assertEquals(listOf(holder.sessionId), discarded)
+        assertEquals(listOf(local), removed)
+        assertEquals(listOf(first, requireNotNull(sources.cloudDraft).content.items.last()), journal().content.items)
+        assertEquals(uploaded.id, journal().content.items.last().itemId)
+        assertEquals(first.key, journal().albumCoverKey)
+        assertEquals(crop, journal().albumCoverCrop)
+        assertNull(journal().sessionId)
+        assertTrue(journal().photos.isEmpty())
+
+        val reopened = PublishingModel(sources, backgroundScope, editDraftId = work.id)
+        runCurrent()
+        reopened.resumeDraft()
+        runCurrent()
+        val restored = requireNotNull(reopened.state.value.journal)
+        assertEquals(journal().content, restored.content)
+        assertEquals(listOf(first.key, local), restored.album.map { it.key })
+        assertEquals(crop, restored.albumCoverCrop)
+        reopened.publish()
+        runCurrent()
+        val submitted = sources.submissions.single()
+        assertEquals(restored.content, submitted.content)
+        assertEquals(work.baseRevisionId, submitted.baseRevisionId)
+        assertEquals(work.id, submitted.holder.draftId)
+        assertEquals(1, registrations.size)
+    }
+}
+
+private val actor = PublishingActor("user-" + "a".repeat(32), 1)
+private val other = PublishingActor("user-" + "b".repeat(32), 2)
+private val limits = PublishingLimits(50, 5000, 1000, 200, 10_000)
+private val textContent = emptyPublishingContent().copy(title = "测试", authorship = WorkAuthorship(WorkAuthorshipKind.ORIGINAL))
+private val draftId = "work-draft-" + "c".repeat(32)
+private const val timestamp = "2026-12-04T10:00:00Z"
+
+private fun existingWorkDraft() = PublishingDraft(
+    draftId, PublishingDraftKind.EDIT, "work-" + "1".repeat(32), "work-revision-" + "2".repeat(32),
+    3L, timestamp, textContent.copy(body = "云端第三版"), null,
+)
+
+private open class FakePublishingSources : PublishingSources {
+    override val photos: PublishingPhotoStore? = null
+    var progressReader: suspend (PublishingActor, String) -> PublishingMediaProgress = { _, _ -> unexpectedMedia() }
+
+    override suspend fun registerImage(actor: PublishingActor, request: RegisterStandardImage): PublishingMediaItem = unexpectedMedia()
+    override suspend fun item(actor: PublishingActor, id: String): PublishingMediaItem = unexpectedMedia()
+    override suspend fun itemProgress(actor: PublishingActor, id: String): PublishingMediaProgress = progressReader(actor, id)
+    override suspend fun resetStill(actor: PublishingActor, id: String, request: ResetPublishingComponent): PublishingMediaItem = unexpectedMedia()
+    override suspend fun cancelItem(actor: PublishingActor, id: String, requestId: String): Unit = unexpectedMedia()
+    override suspend fun retryItemProcessing(actor: PublishingActor, id: String, requestId: String): PublishingMediaProgress = unexpectedMedia()
+    override suspend fun uploadStill(
+        actor: PublishingActor, componentId: String, attemptId: String, length: Long,
+        open: () -> InputStream, bytesSent: (Long) -> Unit,
+    ): PublishingUploadReceipt = unexpectedMedia()
+
+    private fun unexpectedMedia(): Nothing = error("Text tests must not invoke publishing media.")
+
+    override val identity = MutableStateFlow(IdentityState(actor.id, null, IdentityStatus.CONFIRMED, actor.revision, 1))
+    val saved = mutableMapOf<String, PublishingJournal?>()
+    override val recovery = object : PublishingRecovery {
+        override suspend fun read(account: String): PublishingJournal? = saved[account]
+        override suspend fun write(account: String, state: PublishingJournal?) {
+            saved[account] = state
+        }
+    }
+    val submissions = mutableListOf<PublishingSubmissionCommand>()
+    val receiptReads = mutableListOf<String>()
+    var returnedReceipt: WorkSubmissionReceipt? = null
+    var submitSucceeds = false
+    var submitRefusal: PublicApiFailure? = null
+    var saveCalls = 0
+    var delayedSubmit: CompletableDeferred<Unit>? = null
+    var cloudDraft: PublishingDraft? = null
+
+    override suspend fun limits(actor: PublishingActor): PublishingLimits = limits
+    override suspend fun drafts(actor: PublishingActor, page: Long): PublishingDraftPage = PublishingDraftPage(emptyList(), page, 20, 0, 0)
+    override suspend fun draft(actor: PublishingActor, id: String): PublishingDraft = requireNotNull(cloudDraft)
+    override suspend fun createDraft(actor: PublishingActor, command: NewPublishingDraft): PublishingDraft =
+        PublishingDraft(draftId, PublishingDraftKind.NEW, null, null, 1L, timestamp, command.content, null).also { cloudDraft = it }
+    override suspend fun saveDraft(
+        actor: PublishingActor, id: String, command: SavePublishingDraft,
+    ): PublishingDraftSaveResult {
+        saveCalls++
+        cloudDraft = requireNotNull(cloudDraft).copy(revision = command.baseRevision + 1, content = command.content)
+        throw PublicApiUnreachable(timedOut = true)
+    }
+
+    override suspend fun deleteDraft(actor: PublishingActor, id: String, command: DeletePublishingDraft) = Unit
+    override suspend fun createSession(actor: PublishingActor, command: CreatePublishingSession): PublishingSession =
+        PublishingSession("publishing-session-" + "1".repeat(32), PublishingSessionState.ACTIVE, null, timestamp, timestamp)
+    override suspend fun renewSession(actor: PublishingActor, id: String): PublishingSession =
+        PublishingSession(id, PublishingSessionState.ACTIVE, null, timestamp, timestamp)
+    override suspend fun readiness(actor: PublishingActor, command: PublishingSubmissionCommand): PublishingReadiness =
+        PublishingReadiness(true, emptyList(), emptyList(), emptyMap())
+    override suspend fun submit(actor: PublishingActor, command: PublishingSubmissionCommand): PublishingSubmissionResult {
+        submissions += command
+        delayedSubmit?.let { withContext(NonCancellable) { it.await() } }
+        submitRefusal?.let { throw it }
+        if (!submitSucceeds) throw PublicApiUnreachable(timedOut = true)
+        return receiptFor(command)
+    }
+    override suspend fun receipt(actor: PublishingActor, id: String): WorkSubmissionReceipt? {
+        receiptReads += id
+        return returnedReceipt
+    }
+    fun receiptFor(command: PublishingSubmissionCommand): WorkSubmissionReceipt = WorkSubmissionReceipt(
+        "confirmed", command.requestId, "work-" + "1".repeat(32), "work-revision-" + "2".repeat(32),
+        PublishingVisibility.PUBLIC, timestamp,
+    )
+}

@@ -1602,8 +1602,10 @@ describe("the modal", () => {
     expect(query("dialog")?.getAttribute("aria-label")).toBe("北魏虚构永平碑");
     expect(window.history.state?.phase4Dialog).toBeTruthy();
     window.history.back();
-    await waitForHistory(() => expect(closed).toHaveBeenCalledOnce());
-    expect(query("dialog")).toBeNull();
+    await waitForHistory(() => {
+      expect(closed).toHaveBeenCalledOnce();
+      expect(query("dialog")).toBeNull();
+    });
   });
 
   it("closes on Escape, ×, and a tap beside the cards", async () => {

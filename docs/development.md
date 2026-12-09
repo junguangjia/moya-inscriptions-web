@@ -53,14 +53,17 @@ work-publishing runtime plan
 bootstrap granted before granting its column lists, so the role ends with
 exactly the runtime plan whichever grants it held before — and seeds the three
 Development test accounts
-(`infra/development/community-development-accounts.sql`). Last, it grants the
-local public role `SELECT` on the Catalog rendition delivery view
-(`infra/development/catalog-media/grant-public-read.sql`, piped to `psql` with
-`-v public_read_role=yoyi_dev_public`); the Backend refuses to start without it.
-The grant commands address only this Compose container; do not edit local URLs
-to target another server. Database and Admin startup run no DDL. Run migrations
-explicitly when the code changes them; an existing `yoyi_dev` that received only
-the bootstrap before this chain converges the next time `dev:migrate` runs.
+(`infra/development/community-development-accounts.sql`). After the Community
+migrations, it grants the local public role `SELECT` on the published authored
+Article view (`infra/development/article-authoring/grant-public-read.sql`) and
+the Catalog rendition delivery view
+(`infra/development/catalog-media/grant-public-read.sql`). Each script is passed
+to `psql` with `-v public_read_role=yoyi_dev_public` in one transaction. Backend
+startup requires the Catalog rendition delivery grant. Keep the local grant
+commands and database URLs scoped to this Compose container. Database and Admin
+startup run no DDL. Run migrations explicitly when the code changes them. An
+existing `yoyi_dev` that received only the bootstrap before this chain converges
+the next time `dev:migrate` runs.
 
 `dev:all` runs the existing Turbo watch mode and the standard `tsx` development
 runner; Turbo rebuilds shared dependencies and restarts affected tasks. It
@@ -111,6 +114,36 @@ No custom watchdog, session controller or new process platform is added. `tsx`
 4.22.4 is the sole direct dev-runner addition, reusing the already locked
 version. The ordinary `pnpm verify` and production `pnpm build` commands remain
 in place.
+
+## Development 专题素材与文章助手
+
+专题素材上传和文章助手连接使用常用 Development 的 `yoyi_dev`
+数据库与现有登录态。运行 `pnpm dev:migrate` 后，在仓库根目录执行下面两条命令。
+
+```sh
+pnpm dev:media-sandbox
+pnpm dev:article:prepare "$HOME/.local/share/artvenn/yoyi-development-publishing"
+```
+
+准备命令构建 Backend 和 Issuer，并配置本地运行所需的资源。
+
+- 常用 App 继续使用 `yoyi_dev_app`。Issuer 和控制面各用独立的数据库角色。
+- 两套运行配置写到 Git 忽略的
+  `.local/article-development/`。其中的角色凭据及签名、封装密钥是私有配置。
+- 素材存储与处理工作目录是两个独立的绝对路径，归当前用户所有，权限仅限该用户，并位于 Git 工作树和系统临时目录之外。
+- 媒体处理使用本机镜像
+  `yoyi-work-publishing-media-tools:v2`。文章助手的本地 OAuth 测试客户端使用公开客户端元数据。
+
+在一个终端运行 `pnpm dev:article:issuer`，它只加载
+`.local/article-development/issuer.env`。在另一个终端运行 `pnpm dev:backend` 或
+`pnpm dev:all`，它们在常用 `.env.local` 之后加载存在时的
+`.local/article-development/backend.env`。Web 默认位于
+`http://127.0.0.1:3000`。Android 若使用 3017 端口的 S2 网页入口，为
+`dev:article:prepare` 加上
+`--web-origin http://127.0.0.1:3017`，再启动 Issuer 和 Backend。手机继续使用 3001 的常用 Backend。
+
+素材处理使用 Backend 的已编译渲染器。修改渲染器后，重新执行
+`pnpm --filter @moya/backend-production build`。用手机连接常用 Development 后，从「讨论 → 写专题」选图，等素材处理完成再插入正文。保存并重新打开同一篇草稿，确认图片仍能显示，然后预览并核对发布回执。在「账号与安全 → 文章助手连接」确认连接列表可读取。用合成专题验收，完成后撤回并清理。
 
 ## Community V1 Development sign-in
 
@@ -248,10 +281,11 @@ Development-only composition (`NODE_ENV=development`), recorded in
   existing editorial rules: automation saves drafts only, publication needs an
   exact-revision approval (`editorial-article-approvals`) unless the Owner
   publishes, withdrawal is Owner-only, hard delete is disabled. The Backend
-  reads only the published SQL views (`article_entries`, `article_sections`,
+  reads the published Payload and Community SQL views through the public read
+  role. `dev:migrate` grants access to `article_entries`, `article_sections`,
   `article_citations`, `article_collection_entries`,
-  `article_collection_members`) through the public read role; `dev:migrate`
-  applies the Payload migrations and `grant-public-read.sql`. Web reads
+  `article_collection_members` and `community.published_authored_articles` after
+  their respective migrations. Web reads
   `GET /api/community/editorial/{articles,collections}[/{id}]` (the existing
   same-origin relay to `/v1/community/editorial/**`) for the 近闻 and 专题 tabs
   and their readers; a withdrawn Article answers 404 and leaves lists and

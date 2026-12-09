@@ -70,6 +70,30 @@ export function assertPublishingCosOptions(
     );
 }
 
+export async function requireUnversionedPublishingBucket(
+  transport: PublishingCosTransport,
+  bucket: { readonly Bucket: string; readonly Region: string },
+  signal?: AbortSignal,
+): Promise<void> {
+  const result = await transport.request<COS.GetBucketVersioningResult>(
+    "getBucketVersioning",
+    bucket,
+    signal,
+  );
+  const xml = result.rawBody
+    .toString("utf8")
+    .replace(/^\s*<\?xml[^?]*\?>\s*/, "")
+    .trim();
+  // Missing/malformed XML is not proof. Suspended is also rejected: COS's
+  // forbid-overwrite does not protect versioned buckets.
+  if (
+    !/^<VersioningConfiguration\s*(?:xmlns=["']http:\/\/cos\.myqcloud\.com\/doc\/2006-03-01\/["']\s*)?(?:\/>|>\s*<\/VersioningConfiguration>)$/.test(
+      xml,
+    )
+  )
+    throw failure();
+}
+
 /** Private COS adapter. Exact small derivatives are validated in bounded
  * memory before one PUT; other streams retain multipart commit semantics.
  * DB keys remain opaque and provider-independent. No public URL is produced.
@@ -97,25 +121,6 @@ export class CosPublishingMediaStore {
     const logical = key.slice(this.options.prefix.length);
     if (!validKey(logical)) throw failure();
     return logical;
-  }
-  private async unversioned(signal?: AbortSignal) {
-    const result = await this.transport.request<COS.GetBucketVersioningResult>(
-      "getBucketVersioning",
-      this.base(),
-      signal,
-    );
-    const xml = result.rawBody
-      .toString("utf8")
-      .replace(/^\s*<\?xml[^?]*\?>\s*/, "")
-      .trim();
-    // Missing/malformed XML is not proof. Suspended is also rejected: COS's
-    // forbid-overwrite does not protect versioned buckets.
-    if (
-      !/^<VersioningConfiguration\s*(?:xmlns=["']http:\/\/cos\.myqcloud\.com\/doc\/2006-03-01\/["']\s*)?(?:\/>|>\s*<\/VersioningConfiguration>)$/.test(
-        xml,
-      )
-    )
-      throw failure();
   }
   private async head(key: string, signal?: AbortSignal) {
     try {
@@ -162,7 +167,11 @@ export class CosPublishingMediaStore {
     let completing = false;
     this.inFlight.add(Key);
     try {
-      await this.unversioned(options.signal);
+      await requireUnversionedPublishingBucket(
+        this.transport,
+        this.base(),
+        options.signal,
+      );
       if (await this.head(Key, options.signal)) throw failure();
       if (
         purpose === "derivative" &&
@@ -427,7 +436,11 @@ export class CosPublishingMediaStore {
     const Key = this.key(storageKey);
     if (signal?.aborted) throw new PublishingMediaStoreError("aborted");
     try {
-      await this.unversioned(signal);
+      await requireUnversionedPublishingBucket(
+        this.transport,
+        this.base(),
+        signal,
+      );
       if (signal?.aborted) throw new PublishingMediaStoreError("aborted");
       await this.transport.request(
         "deleteObject",

@@ -1,4 +1,6 @@
 import java.util.zip.ZipFile
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.work.DisableCachingByDefault
 
 plugins {
     alias(libs.plugins.android.test) apply false
@@ -36,9 +38,49 @@ abstract class VerifyJvmRuntime : DefaultTask() {
     }
 }
 
-for (name in listOf("core-model", "core-network")) {
-    project(":$name").pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
-        val module = project(":$name")
+@DisableCachingByDefault(because = "Prepares external artifacts without producing build outputs")
+abstract class PrepareAndroidValidationDependencies : DefaultTask() {
+    @get:Classpath
+    abstract val artifacts: ConfigurableFileCollection
+
+    @TaskAction
+    fun prepare() {
+        logger.lifecycle("Prepared ${artifacts.files.size} Android dependency artifacts")
+    }
+}
+
+val validationDependencies = tasks.register<PrepareAndroidValidationDependencies>("prepareAndroidValidationDependencies")
+val androidProjects = subprojects
+val validationClasspaths = Regex(
+    "(?:debug|debugUnitTest|debugAndroidTest|release|benchmarkRelease|nonMinifiedRelease|test)?(?:compileClasspath|runtimeClasspath)",
+    RegexOption.IGNORE_CASE,
+)
+val validationTools = setOf(
+    "androidLintTool", "lintChecks", "robolectricRuntime", "composeMappingProducerClasspath",
+    "kotlinCompilerClasspath", "kotlinBuildToolsApiClasspath",
+    "debugLintChecksClasspath", "debugUnitTestLintChecksClasspath", "debugAndroidTestLintChecksClasspath",
+    "releaseLintChecksClasspath",
+)
+gradle.projectsEvaluated {
+    validationDependencies.configure {
+        for (module in androidProjects) {
+            val configurations = module.configurations.filter { configuration ->
+                val name = configuration.name
+                configuration.isCanBeResolved &&
+                    (validationClasspaths.matches(name) || name in validationTools || name.startsWith("kotlinCompilerPluginClasspath"))
+            }
+            for (configuration in configurations) {
+                artifacts.from(configuration.incoming.artifactView {
+                    componentFilter { it is ModuleComponentIdentifier }
+                }.files)
+            }
+        }
+    }
+}
+
+// Every plain Kotlin/JVM core module carries the runtime-boundary guard.
+subprojects.filter { it.name.startsWith("core-") }.forEach { module ->
+    module.pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
         val runtime = module.configurations.named("runtimeClasspath")
         module.tasks.register<VerifyJvmRuntime>("verifyJvmRuntime") {
             coordinates.set(runtime.flatMap { it.incoming.artifacts.resolvedArtifacts }.map { artifacts ->

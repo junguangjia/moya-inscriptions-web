@@ -2,7 +2,10 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-import { CommunityNotFoundError } from "@moya/api";
+import {
+  CommunityIdempotencyConflictError,
+  CommunityNotFoundError,
+} from "@moya/api";
 import {
   createPostgresPool,
   parsePostgresConfig,
@@ -12,6 +15,7 @@ import {
   PostgresCommunityCommentAdapter,
   PostgresCommunityContentOperatorAdapter,
   PostgresCommunityDiscoveryAdapter,
+  PostgresPublishingDirectUploadAdapter,
   PostgresPublishingOperatorAdapter,
   PostgresWorkPublishingAdapter,
   runCommunityMigrations,
@@ -1279,6 +1283,189 @@ describe.each(["clean", "phase4-upgrade", "legacy-grants-upgrade"] as const)(
           upload_refusals_after_commit: 1,
         },
       ]);
+
+      // The additive task table runs with the runtime grants, and the
+      // ordinary relay and reset still share its decisive component fence.
+      const direct = new PostgresPublishingDirectUploadAdapter(app);
+      const registerOriginal = () =>
+        publishing.registerItem(
+          actor,
+          {
+            ...commandId(),
+            holder: { sessionId: uploadSession.id },
+            kind: "static",
+            qualityMode: "original",
+            components: [
+              { role: "still", byteSize: 1024, contentType: "image/jpeg" },
+            ],
+          },
+          now,
+        );
+      const originalItem = await registerOriginal();
+      const originalComponent = originalItem.components[0]!;
+      const size = originalComponent.byteSize;
+      const sourceHash = createHash("sha256")
+        .update(Buffer.alloc(1024, 42))
+        .digest("hex");
+      const command = { ...commandId(), byteSize: size, sha256: sourceHash };
+      const task = await direct.start(
+        actor,
+        originalComponent.id,
+        command,
+        now,
+      );
+      expect(
+        await direct.start(actor, originalComponent.id, command, now),
+      ).toEqual(task);
+      await expect(
+        direct.start(
+          actor,
+          originalComponent.id,
+          { ...command, sha256: "0".repeat(64) },
+          now,
+        ),
+      ).rejects.toBeInstanceOf(CommunityIdempotencyConflictError);
+      await expect(
+        direct.access(other, originalComponent.id, command.requestId, now),
+      ).rejects.toBeInstanceOf(CommunityNotFoundError);
+      await expect(
+        publishing.beginComponentUpload(
+          actor,
+          originalComponent.id,
+          {
+            attempt: randomUUID(),
+            contentLength: size,
+            supersede: true,
+          },
+          now,
+        ),
+      ).rejects.toMatchObject({ name: "CommunityConflictError" });
+
+      let published = 0;
+      const publishPart = async () => {
+        published++;
+      };
+      const ticketExpires = new Date(now.getTime() + 60_000);
+      expect(
+        await direct.acceptPart(
+          command.requestId,
+          { partNumber: 2, byteSize: size },
+          ticketExpires,
+          publishPart,
+          now,
+        ),
+      ).toBe(false);
+      expect(
+        await direct.acceptPart(
+          command.requestId,
+          { partNumber: 1, byteSize: size },
+          ticketExpires,
+          publishPart,
+          now,
+        ),
+      ).toBe(true);
+      expect(published).toBe(1);
+      const firstClaim = randomUUID();
+      const claimed = await direct.claim(
+        actor,
+        originalComponent.id,
+        command.requestId,
+        firstClaim,
+        now,
+      );
+      expect(claimed.claim).toBe(firstClaim);
+      const leaseExpired = new Date(now.getTime() + 6 * 60_000);
+      const secondClaim = randomUUID();
+      const adopted = await direct.claim(
+        actor,
+        originalComponent.id,
+        command.requestId,
+        secondClaim,
+        leaseExpired,
+      );
+      expect(adopted.claim).toBe(secondClaim);
+      const key = randomBytes(16).toString("hex");
+      const blob = {
+        storageKey: `blobs/${key.slice(0, 2)}/${key.slice(2, 4)}/${key}`,
+        byteSize: size,
+        sha256: sourceHash,
+      };
+      expect(
+        await direct.commit(claimed, firstClaim, blob, leaseExpired),
+      ).toEqual({
+        status: "superseded",
+      });
+      const complete = await direct.commit(
+        adopted,
+        secondClaim,
+        blob,
+        leaseExpired,
+      );
+      expect(complete).toMatchObject({
+        status: "committed",
+        result: {
+          componentId: originalComponent.id,
+          sha256: sourceHash,
+          receivedBytes: size,
+        },
+      });
+      expect(
+        await direct.commit(adopted, secondClaim, blob, leaseExpired),
+      ).toEqual(complete);
+      expect(
+        await direct.access(
+          actor,
+          originalComponent.id,
+          command.requestId,
+          leaseExpired,
+        ),
+      ).toMatchObject({
+        state: "committed",
+        result: complete.status === "committed" ? complete.result : null,
+      });
+      expect(
+        (
+          await setup.query(
+            "SELECT id FROM community.publishing_jobs WHERE kind='process_item' AND subject_id=$1",
+            [originalItem.id],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(await direct.cleanupCandidates(leaseExpired, 16)).toContain(
+        command.requestId,
+      );
+      await direct.noteCleaned(command.requestId, leaseExpired);
+
+      const reset = await registerOriginal();
+      const resetComponent = reset.components[0]!;
+      const resetCommand = { ...command, requestId: randomUUID() };
+      await direct.start(actor, resetComponent.id, resetCommand, leaseExpired);
+      await publishing.resetComponent(
+        actor,
+        reset.id,
+        "still",
+        {
+          ...commandId(),
+          expectedAttempt: resetCommand.requestId,
+        },
+        leaseExpired,
+      );
+      expect(
+        await direct.acceptPart(
+          resetCommand.requestId,
+          { partNumber: 1, byteSize: size },
+          new Date(leaseExpired.getTime() + 60_000),
+          publishPart,
+          leaseExpired,
+        ),
+      ).toBe(false);
+      expect(published).toBe(1);
+      await expect(
+        direct.start(actor, resetComponent.id, resetCommand, leaseExpired),
+      ).rejects.toMatchObject({ name: "CommunityConflictError" });
+      expect(await direct.cleanupCandidates(leaseExpired, 16)).toContain(
+        resetCommand.requestId,
+      );
     });
   },
 );

@@ -43,6 +43,10 @@ import {
 import {
   mediaVariantSchema,
   profileMediaRenditionRoleSchema,
+  publishingDirectUploadPartGrantSchema,
+  publishingDirectUploadStateSchema,
+  signPublishingDirectUploadPartCommandSchema,
+  startPublishingDirectUploadCommandSchema,
 } from "@moya/contracts/schemas";
 import { openApiDocument, serializeOpenApiDocument } from "@moya/public-api";
 import { format, resolveConfig } from "prettier";
@@ -71,6 +75,10 @@ const requiredProperties = (schema: unknown): string[] =>
 /** Work publishing author routes (design §10); the retired Phase 4 draft routes are gone. */
 const publishingMethods: Record<string, string[]> = {
   "/v1/community/publishing/limits": ["get"],
+  "/v1/community/publishing/direct-upload-capabilities": ["get"],
+  "/v1/community/publishing/direct-uploads/{componentId}": ["post"],
+  "/v1/community/publishing/direct-uploads/{componentId}/parts": ["post"],
+  "/v1/community/publishing/direct-uploads/{componentId}/complete": ["post"],
   "/v1/community/publishing/drafts": ["post", "get"],
   "/v1/community/publishing/drafts/{draftId}": ["get", "delete"],
   "/v1/community/publishing/drafts/{draftId}/save": ["post"],
@@ -1511,6 +1519,203 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(citation.additionalProperties).toBe(false);
     expect(citation).not.toHaveProperty("default");
     expect(appliesTo).not.toHaveProperty("default");
+  });
+
+  it("documents the separate native Original multipart capability and lifecycle", () => {
+    const publishing = "/v1/community/publishing";
+    const upload = `${publishing}/direct-uploads/{componentId}`;
+    const cases = [
+      [
+        `${publishing}/direct-upload-capabilities`,
+        "get",
+        "getPublishingDirectUploadCapabilities",
+        null,
+        "PublishingDirectUploadCapabilities",
+      ],
+      [
+        upload,
+        "post",
+        "startPublishingDirectUpload",
+        "StartPublishingDirectUploadCommand",
+        "PublishingDirectUploadState",
+      ],
+      [
+        `${upload}/parts`,
+        "post",
+        "signPublishingDirectUploadPart",
+        "SignPublishingDirectUploadPartCommand",
+        "PublishingDirectUploadPartGrant",
+      ],
+      [
+        `${upload}/complete`,
+        "post",
+        "completePublishingDirectUpload",
+        "CompletePublishingDirectUploadCommand",
+        "PublishingDirectUploadState",
+      ],
+    ] as const;
+    for (const [path, method, operationId, command, output] of cases) {
+      const operation = asObject(asObject(paths[path])[method]);
+      expect(operation.operationId).toBe(operationId);
+      expect(operation.security).toEqual([{ session: [] }]);
+      const parameters = (operation.parameters as unknown[]).map(asObject);
+      if (command === null) {
+        expect(parameters).toEqual([]);
+        expect(operation).not.toHaveProperty("requestBody");
+      } else {
+        expect(parameters).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              name: "componentId",
+              in: "path",
+              required: true,
+            }),
+            expect.objectContaining({
+              name: "x-author-account",
+              in: "header",
+              required: true,
+            }),
+          ]),
+        );
+        expect(operation.requestBody).toMatchObject({
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: `#/components/schemas/${command}` },
+            },
+          },
+        });
+      }
+      const status = asObject(operation.responses);
+      expect(status).not.toHaveProperty("201");
+      expect(status["200"]).toMatchObject({
+        content: {
+          "application/json": {
+            schema: { $ref: `#/components/schemas/${output}` },
+          },
+        },
+      });
+    }
+
+    expect(schemas.PublishingDirectUploadCapabilities).toMatchObject({
+      additionalProperties: false,
+      required: ["available"],
+      properties: { available: { type: "boolean" } },
+    });
+    expect(schemas.StartPublishingDirectUploadCommand).toMatchObject({
+      additionalProperties: false,
+      required: expect.arrayContaining(["requestId", "byteSize", "sha256"]),
+      properties: {
+        requestId: { format: "uuid" },
+        byteSize: { minimum: 1, maximum: 4294967296 },
+      },
+    });
+    expect(
+      schemaProperty(
+        schemas.SignPublishingDirectUploadPartCommand,
+        "partNumber",
+      ),
+    ).toMatchObject({ minimum: 1, maximum: 512 });
+
+    const state = asObject(schemas.PublishingDirectUploadState);
+    const variants = ((state.oneOf ?? state.anyOf) as unknown[]).map(asObject);
+    const byStatus = new Map(
+      variants.map((variant) => [
+        schemaProperty(variant, "status").const,
+        variant,
+      ]),
+    );
+    expect([...byStatus.keys()]).toEqual(["open", "finalizing", "committed"]);
+    expect(byStatus.get("open")).toMatchObject({
+      properties: {
+        partBytes: { const: 8388608 },
+        partCount: { minimum: 1, maximum: 512 },
+        receivedParts: { maxItems: 512 },
+      },
+    });
+    expect(byStatus.get("committed")).toMatchObject({
+      required: expect.arrayContaining(["status", "result"]),
+      properties: {
+        result: {
+          required: expect.arrayContaining([
+            "componentId",
+            "sha256",
+            "receivedBytes",
+            "item",
+          ]),
+        },
+      },
+    });
+    expect(schemas.PublishingDirectUploadPartGrant).toMatchObject({
+      additionalProperties: false,
+      required: expect.arrayContaining(["url", "expiresAt"]),
+      properties: { expiresAt: { format: "date-time" } },
+    });
+    expect(asObject(schemas.PublishingLimits).properties).not.toHaveProperty(
+      "available",
+    );
+  });
+
+  it("rejects invalid native Original multipart grants and task payloads", () => {
+    const expiresAt = "2030-01-01T00:00:00Z";
+    const grant = (url: string) =>
+      publishingDirectUploadPartGrantSchema.safeParse({ url, expiresAt })
+        .success;
+    expect(grant("https://upload.example.invalid/staging?part=1")).toBe(true);
+    expect(grant("http://127.0.0.1:3001/development/part")).toBe(true);
+    for (const url of [
+      "http://upload.example.invalid/staging",
+      "http://localhost:3001/development/part",
+      "http://127.1:3001/development/part",
+      "https://user@upload.example.invalid/staging",
+      "https://upload.example.invalid/staging#fragment",
+      "https://upload.example.invalid:99999/staging",
+      "file:///staging",
+    ])
+      expect(grant(url)).toBe(false);
+
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    const start = {
+      requestId: taskId,
+      byteSize: 8388609,
+      sha256: "a".repeat(64),
+    };
+    expect(
+      startPublishingDirectUploadCommandSchema.safeParse(start).success,
+    ).toBe(true);
+    expect(
+      startPublishingDirectUploadCommandSchema.safeParse({
+        ...start,
+        byteSize: 4294967297,
+      }).success,
+    ).toBe(false);
+    expect(
+      signPublishingDirectUploadPartCommandSchema.safeParse({
+        taskId,
+        partNumber: 512,
+      }).success,
+    ).toBe(true);
+    expect(
+      signPublishingDirectUploadPartCommandSchema.safeParse({
+        taskId,
+        partNumber: 513,
+      }).success,
+    ).toBe(false);
+    const open = {
+      status: "open",
+      taskId,
+      partBytes: 8388608,
+      partCount: 2,
+      receivedParts: [2],
+    };
+    expect(publishingDirectUploadStateSchema.safeParse(open).success).toBe(
+      true,
+    );
+    for (const receivedParts of [[1, 1], [3], [0]])
+      expect(
+        publishingDirectUploadStateSchema.safeParse({ ...open, receivedParts })
+          .success,
+      ).toBe(false);
   });
 
   it("documents the work publishing operations with their session, transfer and range rules", () => {

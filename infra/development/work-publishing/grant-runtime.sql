@@ -42,6 +42,7 @@ REVOKE UPDATE ON TABLE
   community.media_items,
   community.media_components,
   community.media_blobs,
+  community.publishing_direct_upload_tasks,
   community.publishing_jobs,
   community.agent_principals,
   community.agent_delegations,
@@ -173,6 +174,9 @@ GRANT UPDATE (
   upload_first_byte_at, upload_last_byte_at, upload_refusals_after_commit,
   upload_first_refusal_after_commit_at
 ) ON TABLE community.media_components TO :"app_role";
+GRANT SELECT, INSERT ON TABLE community.publishing_direct_upload_tasks TO :"app_role";
+GRANT UPDATE (state, claim, claim_expires_at, committed_blob_id, result, cleaned_at)
+ON TABLE community.publishing_direct_upload_tasks TO :"app_role";
 GRANT SELECT, INSERT ON TABLE community.media_blobs TO :"app_role";
 GRANT UPDATE (state, tombstoned_at, purged_at) ON TABLE community.media_blobs TO :"app_role";
 GRANT SELECT, INSERT, DELETE ON TABLE community.media_derivatives, community.media_item_refs TO :"app_role";

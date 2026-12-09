@@ -17754,6 +17754,19 @@
         "required": ["items", "total", "page", "pageSize"],
         "type": "object"
       },
+      "CompletePublishingDirectUploadCommand": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "taskId": {
+            "format": "uuid",
+            "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$",
+            "type": "string"
+          }
+        },
+        "required": ["taskId"],
+        "type": "object"
+      },
       "ContentCard": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -26120,6 +26133,320 @@
         "required": ["id", "handle", "displayName"],
         "type": "object"
       },
+      "PublishingDirectUploadCapabilities": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          }
+        },
+        "required": ["available"],
+        "type": "object"
+      },
+      "PublishingDirectUploadPartGrant": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expiresAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 8192,
+            "pattern": "^(?:https:\\/\\/[^/?#]+|http:\\/\\/127\\.0\\.0\\.1(?::[0-9]{1,5})?)(?:[/?][^#]*)?$",
+            "type": "string"
+          }
+        },
+        "required": ["url", "expiresAt"],
+        "type": "object"
+      },
+      "PublishingDirectUploadState": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "partBytes": {
+                "const": 8388608,
+                "type": "number"
+              },
+              "partCount": {
+                "maximum": 512,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "receivedParts": {
+                "items": {
+                  "maximum": 512,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "maxItems": 512,
+                "type": "array"
+              },
+              "status": {
+                "const": "open",
+                "type": "string"
+              },
+              "taskId": {
+                "format": "uuid",
+                "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "taskId",
+              "partBytes",
+              "partCount",
+              "receivedParts"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "const": "finalizing",
+                "type": "string"
+              },
+              "taskId": {
+                "format": "uuid",
+                "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$",
+                "type": "string"
+              }
+            },
+            "required": ["status", "taskId"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "result": {
+                "additionalProperties": false,
+                "properties": {
+                  "componentId": {
+                    "pattern": "^media-component-[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  "item": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "components": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "byteSize": {
+                              "maximum": 9007199254740991,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "id": {
+                              "pattern": "^media-component-[0-9a-f]{32}$",
+                              "type": "string"
+                            },
+                            "receivedBytes": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "role": {
+                              "enum": ["still", "motion", "package"],
+                              "type": "string"
+                            },
+                            "state": {
+                              "enum": [
+                                "awaiting",
+                                "receiving",
+                                "received",
+                                "verified",
+                                "rejected",
+                                "cancelled"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "role",
+                            "state",
+                            "byteSize",
+                            "receivedBytes"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 2,
+                        "type": "array"
+                      },
+                      "failureCode": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "unsupported_type",
+                              "decode_failed",
+                              "dimensions_exceeded",
+                              "duration_exceeded",
+                              "stream_layout_unsupported",
+                              "animated_image_unsupported",
+                              "pairing_mismatch",
+                              "size_mismatch",
+                              "processing_timeout",
+                              "processing_failed"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "id": {
+                        "pattern": "^media-item-[0-9a-f]{32}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": ["static", "live"],
+                        "type": "string"
+                      },
+                      "media": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "displaySrc": {
+                                "anyOf": [
+                                  {
+                                    "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|display|full|motion|cover)\\/(?:base|[0-9a-f]{32})$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "pattern": "^\\/api\\/community\\/media\\/user-media-[0-9a-f]{32}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "fullSrc": {
+                                "anyOf": [
+                                  {
+                                    "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|display|full|motion|cover)\\/(?:base|[0-9a-f]{32})$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "pattern": "^\\/api\\/community\\/media\\/user-media-[0-9a-f]{32}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "motionSrc": {
+                                "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|display|full|motion|cover)\\/(?:base|[0-9a-f]{32})$",
+                                "type": "string"
+                              },
+                              "thumbSrc": {
+                                "anyOf": [
+                                  {
+                                    "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|display|full|motion|cover)\\/(?:base|[0-9a-f]{32})$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "pattern": "^\\/api\\/community\\/media\\/user-media-[0-9a-f]{32}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": ["thumbSrc", "displaySrc"],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "presentation": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "durationMs": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 60000,
+                                "type": "integer"
+                              },
+                              "hasAudio": {
+                                "type": "boolean"
+                              },
+                              "height": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 65535,
+                                "type": "integer"
+                              },
+                              "width": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 65535,
+                                "type": "integer"
+                              }
+                            },
+                            "required": ["width", "height"],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "qualityMode": {
+                        "enum": ["standard", "original", "legacy"],
+                        "type": "string"
+                      },
+                      "state": {
+                        "enum": [
+                          "awaiting_upload",
+                          "processing",
+                          "ready",
+                          "failed",
+                          "cancelled",
+                          "purged"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "qualityMode",
+                      "state",
+                      "failureCode",
+                      "components",
+                      "presentation",
+                      "media"
+                    ],
+                    "type": "object"
+                  },
+                  "receivedBytes": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "sha256": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  }
+                },
+                "required": ["componentId", "sha256", "receivedBytes", "item"],
+                "type": "object"
+              },
+              "status": {
+                "const": "committed",
+                "type": "string"
+              }
+            },
+            "required": ["status", "result"],
+            "type": "object"
+          }
+        ]
+      },
       "PublishingDraft": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -34285,6 +34612,46 @@
           }
         },
         "required": ["requestId", "text"],
+        "type": "object"
+      },
+      "SignPublishingDirectUploadPartCommand": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "partNumber": {
+            "maximum": 512,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "taskId": {
+            "format": "uuid",
+            "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$",
+            "type": "string"
+          }
+        },
+        "required": ["taskId", "partNumber"],
+        "type": "object"
+      },
+      "StartPublishingDirectUploadCommand": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "byteSize": {
+            "maximum": 4294967296,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "requestId": {
+            "format": "uuid",
+            "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": ["requestId", "byteSize", "sha256"],
         "type": "object"
       },
       "SubmitFeedbackRequest": {
@@ -47922,6 +48289,432 @@
               }
             },
             "description": "Connection bound reached or service unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/community/publishing/direct-upload-capabilities": {
+      "get": {
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. Reports whether the current environment offers native Original direct upload. An unavailable transport does not affect the existing publishing limits or relay upload.",
+        "operationId": "getPublishingDirectUploadCapabilities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishingDirectUploadCapabilities"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unavailable, private, deleted or not owned subject; includes a late write to a deleted draft"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Stale state (for example a draft already submitted or an ended session), or a request identity reused with different content"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Strict input validation failed or a publishing rule rejected the command; the message carries the rule code"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service or media unavailable; no success is claimed"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/community/publishing/direct-uploads/{componentId}": {
+      "post": {
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. Start or resume an owned, registered Original component. The declared byte count must match registration. Replay the same requestId, size and SHA-256 after a lost response.",
+        "operationId": "startPublishingDirectUpload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "componentId",
+            "required": true,
+            "schema": {
+              "pattern": "^media-component-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The authenticated account; a missing or different account rejects. Does not authorize a request.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": true,
+            "schema": {
+              "pattern": "^user-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartPublishingDirectUploadCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishingDirectUploadState"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unavailable, private, deleted or not owned subject; includes a late write to a deleted draft"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Stale state (for example a draft already submitted or an ended session), or a request identity reused with different content"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Strict input validation failed or a publishing rule rejected the command; the message carries the rule code"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service or media unavailable; no success is claimed"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/community/publishing/direct-uploads/{componentId}/complete": {
+      "post": {
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. Idempotently finalize the current task. Only the Backend may verify the assembled byte count and SHA-256 and bind the verified immutable media. Repeating the start or complete operation recovers task state or the existing receipt.",
+        "operationId": "completePublishingDirectUpload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "componentId",
+            "required": true,
+            "schema": {
+              "pattern": "^media-component-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The authenticated account; a missing or different account rejects. Does not authorize a request.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": true,
+            "schema": {
+              "pattern": "^user-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompletePublishingDirectUploadCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishingDirectUploadState"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unavailable, private, deleted or not owned subject; includes a late write to a deleted draft"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Stale state (for example a draft already submitted or an ended session), or a request identity reused with different content"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Strict input validation failed or a publishing rule rejected the command; the message carries the rule code"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service or media unavailable; no success is claimed"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/community/publishing/direct-uploads/{componentId}/parts": {
+      "post": {
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. Issue one opaque PUT grant for the specified part of the current task. A grant expires within 300 seconds and fixes the exact server-determined part length. Send no Backend session or account assertion to the grant URL.",
+        "operationId": "signPublishingDirectUploadPart",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "componentId",
+            "required": true,
+            "schema": {
+              "pattern": "^media-component-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The authenticated account; a missing or different account rejects. Does not authorize a request.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": true,
+            "schema": {
+              "pattern": "^user-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignPublishingDirectUploadPartCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishingDirectUploadPartGrant"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unavailable, private, deleted or not owned subject; includes a late write to a deleted draft"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Stale state (for example a draft already submitted or an ended session), or a request identity reused with different content"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Strict input validation failed or a publishing rule rejected the command; the message carries the rule code"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service or media unavailable; no success is claimed"
           }
         },
         "security": [

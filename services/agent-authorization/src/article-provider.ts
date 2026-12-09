@@ -124,18 +124,24 @@ export const articleAuthorizationConfigFrom = (
     );
   if (!production && issuer.protocol !== "http:")
     throw new Error("Local Article issuer listener requires http");
-  const databaseUrl =
-    production && options.databaseRole === "resource"
-      ? environment.ARTICLE_AUTHORIZATION_DATABASE_TARGET
-      : environment.ARTICLE_AUTHORIZATION_DATABASE_URL;
+  // The resource process only needs the issuer's role and database identity.
+  // Keep the old Development-only input for direct composition callers.
+  const resourceMetadata =
+    options.databaseRole === "resource" &&
+    (production ||
+      environment.ARTICLE_AUTHORIZATION_DATABASE_TARGET !== undefined);
+  const databaseKey = resourceMetadata
+    ? "ARTICLE_AUTHORIZATION_DATABASE_TARGET"
+    : "ARTICLE_AUTHORIZATION_DATABASE_URL";
+  const databaseUrl = environment[databaseKey];
   if (databaseUrl === undefined || databaseUrl === "")
     throw new Error(
-      "ARTICLE_AUTHORIZATION_DATABASE_URL: required protected issuer-role configuration",
+      `${databaseKey}: required protected issuer-role configuration`,
     );
-  if (production)
+  if (production || resourceMetadata)
     articleDatabaseRoleTarget(databaseUrl, {
       production,
-      metadata: options.databaseRole === "resource",
+      metadata: resourceMetadata,
     });
   if (
     environment.AGENT_AUTHORIZATION_ENABLED === "true" &&

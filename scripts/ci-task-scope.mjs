@@ -32,6 +32,8 @@ const tooling = new Set([
   "scripts/verify-android.mjs",
   "scripts/android-tokens.mjs",
   "scripts/android-parity.mjs",
+  "scripts/android-assets.mjs",
+  "scripts/android-qa-fixtures.mjs",
   "scripts/task-git.mjs",
   "scripts/task-context.mjs",
   "scripts/task-resources.mjs",
@@ -53,6 +55,7 @@ const tooling = new Set([
   "scripts/cursor-response.mjs",
   "scripts/cursor-automation.mjs",
 ]);
+const PUBLIC_OPENAPI_DOCUMENT = "services/public-api/openapi/openapi.json";
 const webRoots = [
   "apps/web/",
   "apps/admin/",
@@ -274,6 +277,9 @@ export function classifyTask(paths, event = "pull_request") {
     contracts: false,
     apple: false,
     android: false,
+    // The hosted Android job also covers published contract changes (D24 from
+    // A1). Local selection keeps following Android paths only.
+    androidHosted: false,
     harmony: false,
     harmonyNativeValidation: "none",
     scope: "none",
@@ -354,7 +360,7 @@ export function classifyTask(paths, event = "pull_request") {
       // check-browser-baseline.mjs and its spec; only the test job's Vitest
       // policy test loads ci-e2e-scope.mjs. validation-profiles.mjs supplies
       // the stage and smoke ceilings those commands import.
-      /^scripts\/(?:migrate(?:-community)?|generate-catalog-import-template|confidentiality-scan|install-confidentiality-hooks|disposable-test-target|test-target|verify|validation-profiles|ci-e2e-(?:scope|smoke)|check-browser-baseline(?:\.spec)?|materialize-phase4-fixtures|seed-phase4-acceptance|seed-phase4-support|email-auth-acceptance|provision-password-account|import-timeline|manage-registration-invitations)\.mjs$/u.test(
+      /^scripts\/(?:migrate(?:-community)?|generate-catalog-import-template|confidentiality-scan|install-confidentiality-hooks|disposable-test-target|test-target|verify|validation-profiles|ci-e2e-(?:scope|smoke)|check-browser-baseline(?:\.spec)?|materialize-phase4-fixtures|seed-phase4-acceptance|seed-phase4-support|email-auth-acceptance|provision-password-account|import-timeline|manage-registration-invitations|prepare-development-article)\.mjs$/u.test(
         file,
       )
     ) {
@@ -380,6 +386,8 @@ export function classifyTask(paths, event = "pull_request") {
     throw new Error(
       `Unmapped changed paths; extend the scoped routing with tests: ${JSON.stringify(unknown)}`,
     );
+  plan.androidHosted =
+    plan.android || plan.paths.includes(PUBLIC_OPENAPI_DOCUMENT);
   if (event === "workflow_dispatch") {
     // Existing explicitly requested Web release regression; never starts Apple implicitly.
     plan.web = true;
@@ -490,6 +498,7 @@ if (
         ]
           .map((key) => `${key}=${plan[key]}\n`)
           .join("") +
+          `android_hosted=${plan.androidHosted}\n` +
           `web_workspaces=${(plan.webWorkspaces ?? []).join(",")}\n` +
           `plan=${JSON.stringify(plan)}\n`,
       );

@@ -69,6 +69,8 @@ const routes: Readonly<Record<string, string>> = {
   "api/community/development/sign-out/route.ts": "development",
   "api/development/catalog-renditions/[renditionId]/route.ts": "development",
   "api/editorial-media/[owner]/[file]/route.ts": "development",
+  "article-authoring/embedded/page.tsx": "development",
+  "article-authoring/embedded/exit/route.ts": "development",
   "dev/community/page.tsx": "development",
   "dev/community/preview/page.tsx": "development",
   "dev/t02p/page.tsx": "development",

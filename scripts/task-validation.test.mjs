@@ -694,7 +694,7 @@ const expectedNeeds = (plan) => ({
       cms: plan.cms,
       contracts: plan.contracts,
       apple: plan.apple,
-      android: plan.android,
+      android: plan.androidHosted,
     }).map(([job, applies]) => [
       job,
       { result: applies ? "success" : "skipped" },

@@ -33,6 +33,7 @@ export { PostgresAiOperatorReader } from "./ai-operator-queries.js";
 export { OPERATOR_SOURCES } from "./operator-filters.js";
 export type { SourceQuery, SourceSpec } from "./operator-filters.js";
 export { PostgresWorkPublishingAdapter } from "./work-publishing-adapter.js";
+export { PostgresPublishingDirectUploadAdapter } from "./publishing/direct-uploads.js";
 export {
   synchronizeCatalogDeliveryIntents,
   parseCatalogPrepareRows,

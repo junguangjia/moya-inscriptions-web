@@ -1,0 +1,72 @@
+package com.artvenn.app.catalog
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.artvenn.app.data.ListSources
+import com.artvenn.reading.InscriptionList
+import com.artvenn.reading.InscriptionListState
+import com.artvenn.reading.ScopedDiscoverApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * 碑刻 (M17, M18, M20, M28, M33): drives [InscriptionList] for the panel. The list starts when the
+ * panel first becomes active: the stored first page renders first, then page 1 is requested
+ * and refreshes it under A1 ruling 6. Each successful first page is stored for the next start.
+ * When the panel becomes active again with cards on screen, the cards are re-read (M17).
+ * [scope] replaces `viewModelScope` in tests.
+ */
+class InscriptionsViewModel(
+    private val sources: ListSources,
+    scope: CoroutineScope? = null,
+) : ViewModel() {
+    private val work: CoroutineScope = scope ?: viewModelScope
+
+    @Volatile
+    private var untouchedAtTop = true
+    private var started = false
+    private var active = false
+
+    // A first page (no sequence, from the start) that arrives is stored, off the main thread.
+    private val storing = ScopedDiscoverApi { query ->
+        sources.discover.discover(query).also { page ->
+            if (query.sequence == null && query.after == 0L) work.launch { sources.storeInscriptions(page) }
+        }
+    }
+
+    private val list = InscriptionList(work, storing, sources.cards) { untouchedAtTop }
+
+    val state: StateFlow<InscriptionListState> get() = list.state
+
+    /**
+     * The panel's activity: selected feed of the visible 首页 with no layer above. The first
+     * activation starts the list; a later one loads the first page if it is still due, or
+     * re-reads the cards on screen. Returns the started work, if any.
+     */
+    fun setActive(value: Boolean): Job? {
+        if (value == active) return null
+        active = value
+        if (!value) return null
+        if (!started) {
+            started = true
+            return work.launch {
+                sources.storedInscriptions()?.let(list::restore)
+                list.loadInitial()?.join()
+            }
+        }
+        return if (list.state.value.firstLoadDue) list.loadInitial() else list.revalidate()
+    }
+
+    /** The near-end trigger and the 加载更多 button (M20); ignored unless more can load. */
+    fun loadMore(): Job? = list.loadMore()
+
+    /** 重试 (or 重新加载内容（顺序将更新） after a refusal): the failed load again, never automatic. */
+    fun retry(): Job? = list.retry()
+
+    /** Whether the reader has left the list untouched at its top (ruling 6). */
+    fun reportPosition(untouchedAtTop: Boolean) {
+        this.untouchedAtTop = untouchedAtTop
+    }
+}

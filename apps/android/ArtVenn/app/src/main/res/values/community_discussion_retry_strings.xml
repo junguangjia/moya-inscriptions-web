@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="messages_category_read_failed">已读状态未保存，请重试。</string>
+</resources>

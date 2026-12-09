@@ -200,9 +200,14 @@ export function cosFixture() {
         }
         case "multipartListPart":
           if (!upload) throw new PublishingCosResponseError(404);
-          result.Part = upload.parts.map(() => ({
-            LastModified: upload.modified.toISOString(),
-          }));
+          result.Part = upload.parts.flatMap((part, index) => [
+            {
+              PartNumber: String(index + 1),
+              Size: String(part.length),
+              ETag: `"${createHash("md5").update(part).digest("hex")}"`,
+              LastModified: upload.modified.toISOString(),
+            },
+          ]);
           result.IsTruncated = "false";
           break;
         default:

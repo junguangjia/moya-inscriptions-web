@@ -1,0 +1,126 @@
+package com.artvenn.app.discover
+
+import com.artvenn.app.catalog.modelScope
+import com.artvenn.app.data.RevisionBus
+import com.artvenn.reading.CardRevalidation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 发现's card revalidation after a block, an unblock or an identity change (A2b ruling 15, B26),
+ * against the revalidation effect of apps/web/features/authors/discovery-feed.tsx: the cards on
+ * screen are read again in batches of 12, a 404 removes a card, a failed batch keeps every card,
+ * and the run waits while a Detail or a profile is open (the panel is not active). Nothing is
+ * revalidated for the count already due when the feed starts.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class DiscoverRevalidationTest {
+    private val sources = FakeDiscoverSources()
+
+    private fun TestScope.loaded(total: Int): DiscoverViewModel {
+        sources.total = total
+        val model = DiscoverViewModel(sources, modelScope())
+        model.setActive(true)
+        advanceUntilIdle()
+        return model
+    }
+
+    private fun DiscoverViewModel.ids() = state.value.feed.entries.map { it.card.target.id }
+
+    @Test
+    fun aBlockRevalidatesTheShownCardsAndA404RemovesOne() = runTest {
+        val model = loaded(total = 3)
+        assertTrue(sources.cardRequests.isEmpty())
+        sources.cardAnswers["w1"] = workItem("w1")
+        sources.cardAnswers["w2"] = null
+        sources.cardAnswers["w3"] = workItem("w3")
+        sources.revalidationFlow.value = 1
+        advanceUntilIdle()
+        assertEquals(listOf("w1", "w2", "w3"), sources.cardRequests.toList())
+        assertEquals(listOf("w1", "w3"), model.ids())
+    }
+
+    @Test
+    fun aFailedBatchKeepsEveryCard() = runTest {
+        val model = loaded(total = 3)
+        sources.cardAnswers["w1"] = null
+        // w2 has no answer: a network failure.
+        sources.cardAnswers["w3"] = workItem("w3")
+        sources.revalidationFlow.value = 1
+        advanceUntilIdle()
+        assertEquals(listOf("w1", "w2", "w3"), model.ids())
+    }
+
+    @Test
+    fun cardsAreReadInBatchesOfTwelve() = runTest {
+        val model = loaded(total = 13)
+        model.loadMore()
+        advanceUntilIdle()
+        assertEquals(13, model.ids().size)
+        (1..13).forEach { sources.cardAnswers["w$it"] = workItem("w$it") }
+        val firstBatch = CompletableDeferred<Unit>()
+        sources.cardGate = { if (sources.cardRequests.size <= CardRevalidation.BATCH_SIZE) firstBatch.await() }
+        sources.revalidationFlow.value = 1
+        advanceUntilIdle()
+        // The first batch is held: exactly its 12 reads are in flight and the 13th waits for them.
+        assertEquals((1..12).map { "w$it" }, sources.cardRequests.toList())
+        firstBatch.complete(Unit)
+        advanceUntilIdle()
+        assertEquals((1..13).map { "w$it" }, sources.cardRequests.toList())
+        assertEquals((1..13).map { "w$it" }, model.ids())
+    }
+
+    @Test
+    fun theRevalidationWaitsWhileADetailOrAProfileIsOpen() = runTest {
+        val model = loaded(total = 2)
+        sources.cardAnswers["w1"] = null
+        sources.cardAnswers["w2"] = workItem("w2")
+        // A profile opened over 发现: the panel is not active.
+        model.setActive(false)
+        sources.revalidationFlow.value = 1
+        advanceUntilIdle()
+        assertTrue(sources.cardRequests.isEmpty())
+        assertTrue(model.revalidationPending)
+        model.setActive(true)
+        advanceUntilIdle()
+        assertEquals(listOf("w1", "w2"), sources.cardRequests.toList())
+        assertEquals(listOf("w2"), model.ids())
+    }
+
+    @Test
+    fun theCountDueWhenTheFeedStartsRevalidatesNothing() = runTest {
+        sources.revalidationFlow.value = 4
+        loaded(total = 2)
+        advanceUntilIdle()
+        assertTrue(sources.cardRequests.isEmpty())
+    }
+
+    @Test
+    fun likeFavoriteAndFollowBumpsRevalidateNothing() = runTest {
+        val bus = RevisionBus()
+        sources.revalidationSource = bus.revalidations
+        val model = loaded(total = 2)
+        (1..2).forEach { sources.cardAnswers["w$it"] = workItem("w$it") }
+        val revalidations = bus.revalidations.value
+        // A like's and a favorite's own bump (SocialState.report), then a follow's (SocialState.follow).
+        bus.bump(rereadContent = false)
+        bus.bump(rereadContent = false)
+        bus.bump()
+        advanceUntilIdle()
+        assertEquals(3L, bus.revision.value)
+        assertEquals(revalidations, bus.revalidations.value)
+        assertTrue(sources.cardRequests.isEmpty())
+        assertFalse(model.revalidationPending)
+        // A block's request does revalidate, through the same source.
+        bus.requestRevalidation()
+        advanceUntilIdle()
+        assertEquals(listOf("w1", "w2"), sources.cardRequests.toList())
+    }
+}

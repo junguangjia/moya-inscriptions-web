@@ -451,4 +451,10 @@ export const requiredCommunityMigrations: readonly RequiredCommunityMigration[] 
       checksum:
         "676dcff12234e963fe247783b839e7fd9139edccabbefcff9208f5404017d9e6",
     }),
+    Object.freeze({
+      migrationId: "20261206010000",
+      filename: "20261206010000_publishing_direct_upload_tasks.sql",
+      checksum:
+        "bf66f1b88ac4ab4e274d2138f420697f21c9f6c4541427b5e5c2ae1e9416c269",
+    }),
   ]);

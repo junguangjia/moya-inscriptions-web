@@ -27,6 +27,13 @@ export {
   createPublishingTransferRegistry,
 } from "./application.js";
 export { createDevelopmentCatalogFixtureQueryPort } from "./catalog/development-catalog-fixture.js";
+export { PublishingDirectUploadService } from "@moya/api";
+export type { PublishingDirectPart, PublishingDirectStaging } from "@moya/api";
+export {
+  PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
+  PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+} from "@moya/contracts";
+export { createDevelopmentPublishingDirectUploads } from "./community/development-publishing-direct.js";
 export { parseRuntimeConfig } from "./config.js";
 export {
   installProcessShutdownHandlers,
