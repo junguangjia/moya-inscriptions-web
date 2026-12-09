@@ -92,11 +92,12 @@ changes.
     failed-component retries, with the existing bounded lost-answer recovery.
 13. **D13. Original.** Standard is the initial Android upload option. Original
     is pending the direct multipart increment.
-14. **D14. Live Photo.** The initial Android increment was playback only.
-    The Owner's full Web feature scope for first public release includes importing
-    Google Motion Photo containers and matched Apple Live Photo stills and clips.
-    Android uses the existing Web registration, quality profiles and server-side
-    validation. Signed-device publication and playback remain release acceptance.
+14. **D14. Live Photo.** The initial Android increment was playback only. The
+    Owner's full Web feature scope for first public release includes importing
+    Google Motion Photo containers and matched Apple Live Photo stills and
+    clips. Android uses the existing Web registration, quality profiles and
+    server-side validation. Signed-device publication and playback remain
+    release acceptance.
 15. **D15. Notifications.** Use the existing foreground stream and resume
     refresh. System push is outside scope.
 16. **D16. Dependencies.** Inside Android, admit Kotlin and kotlinx libraries,

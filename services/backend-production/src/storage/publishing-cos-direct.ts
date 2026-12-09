@@ -13,7 +13,10 @@ import {
 import { PublishingCosResponseError } from "./publishing-cos-transport.js";
 import { PublishingMediaStoreError } from "./publishing-media-error.js";
 
-import type { PublishingDirectPart, PublishingDirectStaging } from "@moya/backend-runtime";
+import type {
+  PublishingDirectPart,
+  PublishingDirectStaging,
+} from "@moya/backend-runtime";
 import type { ProductionPublishingStoreConfig } from "../publishing/config.js";
 import type { PublishingCosTransport } from "./publishing-cos-transport.js";
 
