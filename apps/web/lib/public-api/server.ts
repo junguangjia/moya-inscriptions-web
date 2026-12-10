@@ -489,17 +489,27 @@ export const relayServerAuthorCommunity = async (
     suffix === "messages" || suffix.startsWith("messages/");
   if (request.method === "PUT" && !articleAuthoring) return fail(405);
   try {
+    const segments: string[] = [];
+    for (const part of suffix.split("/")) {
+      const decoded = decodeURIComponent(part);
+      if (
+        !decoded ||
+        decoded === "." ||
+        decoded === ".." ||
+        decoded.includes("\u0000") ||
+        /[\\/]/u.test(decoded)
+      )
+        return fail(404);
+      segments.push(decoded);
+    }
+    // Original multipart control belongs to the native ingress, where these
+    // operations have their own rollout gate. Compare the decoded path.
+    const decodedPath = segments.join("/");
     if (
-      suffix.split("/").some((p) => {
-        const d = decodeURIComponent(p);
-        return (
-          !d ||
-          d === "." ||
-          d === ".." ||
-          d.includes("\u0000") ||
-          /[\\/]/u.test(d)
-        );
-      })
+      decodedPath === "publishing/direct-upload-capabilities" ||
+      /^publishing\/direct-uploads\/[^/]+(?:\/(?:parts|complete))?$/u.test(
+        decodedPath,
+      )
     )
       return fail(404);
     const base = parsePublicApiBaseUrl(process.env.MOYA_PUBLIC_API_BASE_URL);

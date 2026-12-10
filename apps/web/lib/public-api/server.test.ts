@@ -56,6 +56,68 @@ describe("Public API server wiring", () => {
     expect(response.status).toBe(200);
     expect(upstream).toHaveBeenCalledOnce();
   });
+  const component = `media-component-${"a".repeat(32)}`;
+  it.each([
+    ["GET", "publishing/direct-upload-capabilities", 404],
+    ["GET", "%70ublishing/direct%2dupload%2Dcapabilities", 404],
+    ["GET", "publishing/direct-upload-capabilities/", 404],
+    ["HEAD", "publishing/direct-upload-capabilities", 405],
+    ["POST", `publishing/direct-uploads/${component}`, 404],
+    ["POST", `publishing/direct-uploads/${component}/parts`, 404],
+    ["POST", `publishing/direct-uploads/${component}/complete`, 404],
+    ["POST", `publishing/direct-uploads/${component}/parts/`, 404],
+    ["POST", "publishing/direct-uploads/invalid-component/complete", 404],
+    ["POST", `publishing/direct%2Duploads/${component}/%70arts`, 404],
+    ["POST", `publishing/direct-uploads/${component}/%63omplete`, 404],
+  ] as const)(
+    "keeps the native Original request %s %s off the Web relay",
+    async (method, route, status) => {
+      vi.stubEnv("MOYA_PUBLIC_API_BASE_URL", "http://127.0.0.1:3411");
+      const upstream = vi.fn<typeof fetch>();
+      vi.stubGlobal("fetch", upstream);
+      const response = await relayServerAuthorCommunity(
+        new Request(`https://web.example.invalid/api/community/${route}`, {
+          method,
+          headers: {
+            cookie: `yoyi-session=${"S".repeat(43)}`,
+            "x-author-account": `user-${"b".repeat(32)}`,
+            "content-type": "application/json",
+          },
+          ...(method === "POST" ? { body: "{}" } : {}),
+        }),
+      );
+      expect(response.status).toBe(status);
+      expect(upstream).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["GET", "publishing/limits"],
+    ["POST", "publishing/items"],
+    ["POST", `publishing/uploads/${component}`],
+  ] as const)(
+    "keeps relaying the existing publishing request %s %s",
+    async (method, route) => {
+      vi.stubEnv("MOYA_PUBLIC_API_BASE_URL", "http://127.0.0.1:3411");
+      const upstream = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(Response.json({ ok: true }));
+      vi.stubGlobal("fetch", upstream);
+      const response = await relayServerAuthorCommunity(
+        new Request(`https://web.example.invalid/api/community/${route}`, {
+          method,
+          headers: { "content-type": "application/json" },
+          ...(method === "POST" ? { body: "{}" } : {}),
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(upstream).toHaveBeenCalledOnce();
+      expect(String(upstream.mock.calls[0]?.[0])).toBe(
+        `http://127.0.0.1:3411/v1/community/${route}`,
+      );
+    },
+  );
+
   it.each(["https://foreign.invalid", "null", "http://127.0.0.1:3410/path"])(
     "rejects foreign or malformed mutation origin %s even with a forwarded host",
     async (origin) => {
