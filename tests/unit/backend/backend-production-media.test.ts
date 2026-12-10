@@ -2428,4 +2428,22 @@ describe("Work publishing composition", () => {
     expect(application).not.toHaveProperty("agentAdministrationPort");
     expect(application.articleDelegation).toBeUndefined();
   });
+
+  it("prepares Production startup with Original uploads enabled", async () => {
+    quietQueue();
+    const transport = { request: vi.fn() };
+    const prepared = await prepareProductionBackend(
+      { ...environment, WORK_MEDIA_COS_DIRECT_UPLOAD: "on" },
+      { publishingCosTransport: transport },
+    );
+    try {
+      const [application] = vi
+        .mocked(createBackendApplication)
+        .mock.calls.at(-1)!;
+      expect(application.productionPublishingDirectUploads).toBeDefined();
+      expect(transport.request).not.toHaveBeenCalled();
+    } finally {
+      await prepared.closeResources();
+    }
+  });
 });

@@ -588,7 +588,7 @@ export const prepareProductionBackend = async (
       ? []
       : [
           {
-            label: "Publishing direct upload cleanup",
+            label: "publishing direct upload cleanup",
             intervalMs: 60_000,
             run: () => directUploads.cleanup(),
             detached: true,
