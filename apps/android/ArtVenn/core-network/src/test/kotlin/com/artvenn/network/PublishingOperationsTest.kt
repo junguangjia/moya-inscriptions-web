@@ -6,6 +6,7 @@ import com.artvenn.model.DeletePublishingDraft
 import com.artvenn.model.DiscardPublishingSession
 import com.artvenn.model.NewPublishingDraft
 import com.artvenn.model.PublishingComponentRole
+import com.artvenn.model.PublishingDirectCapabilities
 import com.artvenn.model.RegisterStandardImage
 import com.artvenn.model.ResetPublishingComponent
 import com.artvenn.model.StandardStillOutcome
@@ -120,7 +121,7 @@ internal object PublishingTestWire {
     suspend fun invokeEveryOperation(api: PublicApiClient) {
         val actor = ACCOUNT_ID
         api.publishingLimits(credential)
-        api.publishingDirectUploadAvailable(credential)
+        assertEquals(PublishingDirectCapabilities(true), api.publishingDirectCapabilities(credential))
         api.startPublishingDirectUpload(componentId, StartPublishingDirectUpload(REQUEST_ID, 3, "f".repeat(64)), credential, actor)
         api.signPublishingDirectPart(componentId, SignPublishingDirectPart(REQUEST_ID, 1), credential, actor)
         api.completePublishingDirectUpload(componentId, CompletePublishingDirectUpload(REQUEST_ID), credential, actor)
@@ -184,6 +185,7 @@ class PublishingOperationsTest {
                     assertEquals(REQUEST_ID, request.headers["x-upload-attempt"])
                     assertContentEquals(PublishingTestWire.imageBytes, bytes)
                 }
+                PublicApiOperation.START_PUBLISHING_DIRECT_UPLOAD -> assertTrue("preferredPartBytes" !in body)
                 PublicApiOperation.REGISTER_MEDIA_ITEM -> {
                     assertTrue(""""processingProfile":"standard-image-v1"""" in body)
                     assertTrue(""""standardOutcome":"retained"""" in body)

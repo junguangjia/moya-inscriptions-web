@@ -1070,33 +1070,37 @@
     "id": "getPublishingDirectUploadCapabilities",
     "kind": "api",
     "source": "GET /v1/community/publishing/direct-upload-capabilities",
-    "summary": "Check whether Original direct upload is available",
-    "status": "pending",
-    "increment": "A4"
+    "summary": "Check Original availability and the optional small-part preference",
+    "status": "native",
+    "increment": "A4",
+    "evidence": "#503, PublicApiDtoCodecTest and PublishingOperationsTest"
   },
   {
     "id": "startPublishingDirectUpload",
     "kind": "api",
     "source": "POST /v1/community/publishing/direct-uploads/{componentId}",
-    "summary": "Start or recover an Original component upload",
-    "status": "pending",
-    "increment": "A4"
+    "summary": "Start or resume the stored Original part plan",
+    "status": "native",
+    "increment": "A4",
+    "evidence": "#503, PublishingModelTest and PublicApiContractTest"
   },
   {
     "id": "signPublishingDirectUploadPart",
     "kind": "api",
     "source": "POST /v1/community/publishing/direct-uploads/{componentId}/parts",
     "summary": "Obtain permission to upload one Original component part",
-    "status": "pending",
-    "increment": "A4"
+    "status": "native",
+    "increment": "A4",
+    "evidence": "#503, PublishingDirectPartUploaderTest and PublishingOperationsTest"
   },
   {
     "id": "completePublishingDirectUpload",
     "kind": "api",
     "source": "POST /v1/community/publishing/direct-uploads/{componentId}/complete",
     "summary": "Complete and verify an Original component upload",
-    "status": "pending",
-    "increment": "A4"
+    "status": "native",
+    "increment": "A4",
+    "evidence": "#503, PublishingModelTest and PublishingOperationsTest"
   },
   {
     "id": "uploadMediaComponent",
@@ -2109,7 +2113,7 @@
     "summary": "Offer the Web Original source-quality mode when direct multipart upload is available.",
     "status": "pending",
     "increment": "A4",
-    "reason": "Pending direct multipart upload in #206 increment 3b. Android initially offers Standard.",
+    "reason": "Native multipart transfer is implemented. Production acceptance of a resumed full-size Original remains pending.",
     "decision": "D13"
   },
   {

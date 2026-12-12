@@ -3,6 +3,7 @@ import { COMMENT_IMAGE_LIMITS } from "./comment-images.ts";
 import {
   PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
   PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+  PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES,
 } from "./publishing-direct-upload-protocol.ts";
 export const FEEDBACK_IMAGE_LIMITS = Object.freeze({
   maxImages: 3,
@@ -1195,10 +1196,16 @@ const publishingDirectUploadTaskIdSchema = z
 
 export const publishingDirectUploadCapabilitiesSchema = z.strictObject({
   available: z.boolean(),
+  preferredPartBytes: z
+    .literal(PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES)
+    .optional(),
 });
 
 export const startPublishingDirectUploadCommandSchema = z.strictObject({
   requestId: publishingDirectUploadTaskIdSchema,
+  preferredPartBytes: z
+    .literal(PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES)
+    .optional(),
   byteSize: z
     .number()
     .int()
@@ -1252,7 +1259,10 @@ export const publishingDirectUploadStateSchema = z.discriminatedUnion(
       .strictObject({
         status: z.literal("open"),
         taskId: publishingDirectUploadTaskIdSchema,
-        partBytes: z.literal(PUBLISHING_DIRECT_UPLOAD_PART_BYTES),
+        partBytes: z.literal([
+          PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+          PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES,
+        ]),
         partCount: publishingDirectUploadPartNumberSchema,
         receivedParts: z
           .array(publishingDirectUploadPartNumberSchema)

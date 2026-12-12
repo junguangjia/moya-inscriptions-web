@@ -4,6 +4,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.artvenn.app.data.SessionTransport
 import com.artvenn.model.CompletePublishingDirectUpload
 import com.artvenn.model.CreatePublishingSession
+import com.artvenn.model.PublishingDirectCapabilities
 import com.artvenn.model.PublishingDirectStatus
 import com.artvenn.model.PublishingSignedPart
 import com.artvenn.model.RegisterOriginalImage
@@ -70,7 +71,7 @@ internal interface PublishingSources {
     suspend fun registerImage(actor: PublishingActor, request: RegisterStandardImage): PublishingMediaItem
     suspend fun registerStandardLivePhoto(actor: PublishingActor, request: RegisterStandardLivePhoto): PublishingMediaItem =
         error("Standard Live Photo registration is unavailable")
-    suspend fun originalDirectUploadAvailable(actor: PublishingActor): Boolean = false
+    suspend fun originalDirectCapabilities(actor: PublishingActor): PublishingDirectCapabilities = PublishingDirectCapabilities(false)
     suspend fun registerOriginal(actor: PublishingActor, request: RegisterOriginalImage): PublishingMediaItem =
         error("Original registration is unavailable")
     suspend fun registerOriginalMotionPhoto(actor: PublishingActor, request: RegisterOriginalMotionPhoto): PublishingMediaItem =
@@ -84,8 +85,8 @@ internal interface PublishingSources {
         actor: PublishingActor, componentId: String, request: SignPublishingDirectPart,
     ): PublishingSignedPart = error("Original transfer is unavailable")
     suspend fun putOriginalPart(
-        actor: PublishingActor, part: PublishingSignedPart, file: File, sourceLength: Long, offset: Long, length: Long,
-        bytesSent: (Long) -> Unit,
+        actor: PublishingActor, part: PublishingSignedPart, file: File, sourceLength: Long,
+        offset: Long, length: Long, partBytes: Long, bytesSent: (Long) -> Unit,
     ): Unit = error("Original transfer is unavailable")
     suspend fun completeOriginal(
         actor: PublishingActor, componentId: String, request: CompletePublishingDirectUpload,
@@ -190,13 +191,13 @@ internal class PublicPublishingSources(
         actor: PublishingActor, request: RegisterStandardLivePhoto,
     ): PublishingMediaItem = write(actor) { api, credential, account -> api.registerStandardLivePhoto(request, credential, account) }
 
-    override suspend fun originalDirectUploadAvailable(actor: PublishingActor): Boolean =
+    override suspend fun originalDirectCapabilities(actor: PublishingActor): PublishingDirectCapabilities =
         authorized(actor) { api, credential ->
             try {
-                api.publishingDirectUploadAvailable(credential)
+                api.publishingDirectCapabilities(credential)
             } catch (failure: PublicApiFailure) {
                 if (failure.status != 404) throw failure
-                false
+                PublishingDirectCapabilities(false)
             }
         }
 
@@ -223,11 +224,11 @@ internal class PublicPublishingSources(
     }
 
     override suspend fun putOriginalPart(
-        actor: PublishingActor, part: PublishingSignedPart, file: File, sourceLength: Long, offset: Long, length: Long,
-        bytesSent: (Long) -> Unit,
+        actor: PublishingActor, part: PublishingSignedPart, file: File, sourceLength: Long,
+        offset: Long, length: Long, partBytes: Long, bytesSent: (Long) -> Unit,
     ) {
         check(identity.value.publishingActor() == actor)
-        originalParts.put(part, file, sourceLength, offset, length, bytesSent)
+        originalParts.put(part, file, sourceLength, offset, length, partBytes, bytesSent)
         check(identity.value.publishingActor() == actor)
     }
 

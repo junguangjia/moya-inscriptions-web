@@ -4,7 +4,11 @@ import {
   CommunityNotFoundError,
   PublishingDirectUploadService,
 } from "@moya/api";
-import { PUBLISHING_DIRECT_UPLOAD_PART_BYTES } from "@moya/contracts/schemas";
+import {
+  PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
+  PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+  PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES,
+} from "@moya/contracts/publishing-direct-upload-protocol";
 import { describe, expect, it, vi } from "vitest";
 
 import type {
@@ -37,7 +41,11 @@ const hold = () => {
   return { promise, release };
 };
 
-function fixture(content: Uint8Array, holdWrite?: Promise<void>) {
+function fixture(
+  content: Uint8Array,
+  holdWrite?: Promise<void>,
+  storedPartBytes: PublishingDirectTask["partBytes"] = partBytes,
+) {
   const command = {
     requestId: taskId,
     byteSize: content.length,
@@ -58,6 +66,7 @@ function fixture(content: Uint8Array, holdWrite?: Promise<void>) {
       purpose: "original",
     },
     sha256: command.sha256,
+    partBytes: storedPartBytes,
     state: "open",
     claim: null,
     result: null,
@@ -207,6 +216,62 @@ function fixture(content: Uint8Array, holdWrite?: Promise<void>) {
 }
 
 describe("native Original direct upload orchestration", () => {
+  it("uses the stored small plan for progress, signing and verified assembly after a retry", async () => {
+    const size = PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES;
+    const tail = 19_435;
+    const bytes = Buffer.alloc(8 * size + tail, 17);
+    bytes.fill(42, 8 * size);
+    const f = fixture(bytes, undefined, size);
+    f.stage.set(1, bytes.subarray(0, partBytes));
+    f.stage.set(9, bytes.subarray(8 * size));
+    const state = {
+      status: "open",
+      taskId,
+      partBytes: size,
+      partCount: 9,
+      receivedParts: [9],
+    };
+    await expect(
+      f.service.start(owner, componentId, f.command),
+    ).resolves.toEqual(state);
+    await expect(
+      f.service.complete(owner, componentId, { taskId }),
+    ).resolves.toEqual(state);
+    expect(f.port.claim).not.toHaveBeenCalled();
+    await f.service.sign(owner, componentId, { taskId, partNumber: 8 });
+    await f.service.sign(owner, componentId, { taskId, partNumber: 9 });
+    expect(f.staging.partUrl.mock.calls).toEqual([
+      [taskId, 8, size, expect.any(Date)],
+      [taskId, 9, tail, expect.any(Date)],
+    ]);
+    await expect(
+      f.service.sign(owner, componentId, { taskId, partNumber: 10 }),
+    ).rejects.toMatchObject({ name: "CommunityInputError" });
+    for (let i = 0; i < 8; ++i)
+      f.stage.set(i + 1, bytes.subarray(i * size, (i + 1) * size));
+    await expect(
+      f.service.complete(owner, componentId, { taskId }),
+    ).resolves.toEqual({
+      status: "finalizing",
+      taskId,
+    });
+    await vi.waitFor(() => expect(f.port.noteCleaned).toHaveBeenCalledOnce());
+    expect(f.blobs.get(storageKey)?.equals(bytes)).toBe(true);
+    expect(f.port.commit).toHaveBeenCalledOnce();
+  });
+
+  it("rejects an oversized Original before allocating a task", async () => {
+    const f = fixture(Buffer.from("unused"));
+    await expect(
+      f.service.start(owner, componentId, {
+        ...f.command,
+        byteSize: partBytes * PUBLISHING_DIRECT_UPLOAD_MAX_PARTS + 1,
+        preferredPartBytes: PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES,
+      }),
+    ).rejects.toMatchObject({ name: "CommunityInputError" });
+    expect(f.port.start).not.toHaveBeenCalled();
+  });
+
   it("signs exact server-computed part lengths and reports missing and wrong-sized parts", async () => {
     const f = fixture(Buffer.alloc(partBytes + 3, 1));
     const state = {

@@ -1600,7 +1600,10 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(schemas.PublishingDirectUploadCapabilities).toMatchObject({
       additionalProperties: false,
       required: ["available"],
-      properties: { available: { type: "boolean" } },
+      properties: {
+        available: { type: "boolean" },
+        preferredPartBytes: { const: 1048576 },
+      },
     });
     expect(schemas.StartPublishingDirectUploadCommand).toMatchObject({
       additionalProperties: false,
@@ -1608,6 +1611,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       properties: {
         requestId: { format: "uuid" },
         byteSize: { minimum: 1, maximum: 4294967296 },
+        preferredPartBytes: { const: 1048576 },
       },
     });
     expect(
@@ -1628,7 +1632,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect([...byStatus.keys()]).toEqual(["open", "finalizing", "committed"]);
     expect(byStatus.get("open")).toMatchObject({
       properties: {
-        partBytes: { const: 8388608 },
+        partBytes: { enum: [8388608, 1048576] },
         partCount: { minimum: 1, maximum: 512 },
         receivedParts: { maxItems: 512 },
       },
@@ -1686,6 +1690,19 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(
       startPublishingDirectUploadCommandSchema.safeParse({
         ...start,
+        preferredPartBytes: 1048576,
+      }).success,
+    ).toBe(true);
+    for (const preferredPartBytes of [0, 524288, 2097152, 8388608, null])
+      expect(
+        startPublishingDirectUploadCommandSchema.safeParse({
+          ...start,
+          preferredPartBytes,
+        }).success,
+      ).toBe(false);
+    expect(
+      startPublishingDirectUploadCommandSchema.safeParse({
+        ...start,
         byteSize: 4294967297,
       }).success,
     ).toBe(false);
@@ -1711,6 +1728,12 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(publishingDirectUploadStateSchema.safeParse(open).success).toBe(
       true,
     );
+    expect(
+      publishingDirectUploadStateSchema.safeParse({
+        ...open,
+        partBytes: 1048576,
+      }).success,
+    ).toBe(true);
     for (const receivedParts of [[1, 1], [3], [0]])
       expect(
         publishingDirectUploadStateSchema.safeParse({ ...open, receivedParts })

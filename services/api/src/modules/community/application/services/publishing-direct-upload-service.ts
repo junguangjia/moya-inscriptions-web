@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
   PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+  PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES,
 } from "@moya/contracts/publishing-direct-upload-protocol";
 
 import {
@@ -32,20 +33,25 @@ import type {
 
 const PART_URL_MILLISECONDS = 5 * 60 * 1_000;
 const MAX_FINALIZATIONS = 2;
-const PART_BYTES = PUBLISHING_DIRECT_UPLOAD_PART_BYTES;
 
-const partPlan = (byteSize: number): PublishingDirectPart[] => {
+const partPlan = (task: PublishingDirectTask): PublishingDirectPart[] => {
+  const {
+    partBytes,
+    fence: { byteSize },
+  } = task;
   if (
+    (partBytes !== PUBLISHING_DIRECT_UPLOAD_PART_BYTES &&
+      partBytes !== PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES) ||
     !Number.isSafeInteger(byteSize) ||
     byteSize < 1 ||
-    byteSize > PART_BYTES * PUBLISHING_DIRECT_UPLOAD_MAX_PARTS
+    byteSize > partBytes * PUBLISHING_DIRECT_UPLOAD_MAX_PARTS
   )
-    throw new CommunityInputError("component_too_large");
+    throw new CommunityStoreUnavailableError();
   return Array.from(
-    { length: Math.ceil(byteSize / PART_BYTES) },
+    { length: Math.ceil(byteSize / partBytes) },
     (_, index) => ({
       partNumber: index + 1,
-      byteSize: Math.min(PART_BYTES, byteSize - index * PART_BYTES),
+      byteSize: Math.min(partBytes, byteSize - index * partBytes),
     }),
   );
 };
@@ -65,7 +71,13 @@ export class PublishingDirectUploadService {
     component: string,
     command: StartPublishingDirectUploadCommand,
   ): Promise<PublishingDirectUploadState> {
-    partPlan(command.byteSize);
+    if (
+      !Number.isSafeInteger(command.byteSize) ||
+      command.byteSize < 1 ||
+      command.byteSize >
+        PUBLISHING_DIRECT_UPLOAD_PART_BYTES * PUBLISHING_DIRECT_UPLOAD_MAX_PARTS
+    )
+      throw new CommunityInputError("component_too_large");
     const task = await this.port.start(actor, component, command, this.clock());
     if (task.state !== "open") return this.state(task);
     const taskId = task.fence.attempt;
@@ -96,7 +108,7 @@ export class PublishingDirectUploadService {
     const task = await this.port.access(actor, component, command.taskId, now);
     if (task.state !== "open")
       throw new CommunityConflictError("The direct upload is no longer open");
-    const part = partPlan(task.fence.byteSize)[command.partNumber - 1];
+    const part = partPlan(task)[command.partNumber - 1];
     if (part === undefined) throw new CommunityInputError("invalid_input");
     const expiresAt = new Date(now.getTime() + PART_URL_MILLISECONDS);
     return {
@@ -118,7 +130,7 @@ export class PublishingDirectUploadService {
     const { taskId } = command;
     const task = await this.port.access(actor, component, taskId, this.clock());
     if (task.state === "committed") return this.state(task);
-    const expected = partPlan(task.fence.byteSize);
+    const expected = partPlan(task);
     if (
       task.state === "open" &&
       (await this.present(taskId, expected)).length !== expected.length
@@ -142,7 +154,7 @@ export class PublishingDirectUploadService {
         return this.state(claimed);
       queued = true;
       // Verification can outlive the command. Repeated Complete or Start reports its durable result.
-      void this.finalize(claimed, claim, expected)
+      void this.finalize(claimed, claim)
         .finally(() => this.finishing.delete(taskId))
         .catch(() => undefined);
       return { status: "finalizing", taskId };
@@ -201,11 +213,11 @@ export class PublishingDirectUploadService {
       return { status: "committed", result: task.result };
     }
     if (task.state === "finalizing") return { status: "finalizing", taskId };
-    const parts = partPlan(task.fence.byteSize);
+    const parts = partPlan(task);
     return {
       status: "open",
       taskId,
-      partBytes: PART_BYTES,
+      partBytes: task.partBytes,
       partCount: parts.length,
       receivedParts: await this.present(taskId, parts),
     };
@@ -214,13 +226,13 @@ export class PublishingDirectUploadService {
   private async finalize(
     task: PublishingDirectTask,
     claim: string,
-    parts: readonly PublishingDirectPart[],
   ): Promise<void> {
     const fence = task.fence;
     let written: PublishingMediaWriteResult | undefined;
     let committing = false;
     try {
       // Read a stable private snapshot and validate its bytes before attachment.
+      const parts = partPlan(task);
       if ((await this.present(fence.attempt, parts)).length !== parts.length) {
         await this.port.release(task, claim, "retry", this.clock());
         return;

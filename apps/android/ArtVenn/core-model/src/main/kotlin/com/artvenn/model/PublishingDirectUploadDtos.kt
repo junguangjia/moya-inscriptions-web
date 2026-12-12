@@ -3,6 +3,7 @@ package com.artvenn.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+public const val PUBLISHING_DIRECT_SMALL_PART_BYTES: Long = 1024L * 1024
 public const val PUBLISHING_DIRECT_PART_BYTES: Long = 8L * 1024 * 1024
 public const val PUBLISHING_DIRECT_MAX_PARTS: Int = 512
 public const val PUBLISHING_DIRECT_MAX_BYTES: Long = PUBLISHING_DIRECT_PART_BYTES * PUBLISHING_DIRECT_MAX_PARTS
@@ -95,14 +96,28 @@ internal data class WireMotionPhotoPairing(
 internal data class WireOriginalComponent(val role: String, val byteSize: Long, val contentType: String)
 
 @Serializable
-public data class PublishingDirectCapabilities(public val available: Boolean)
+public data class PublishingDirectCapabilities(
+    public val available: Boolean,
+    public val preferredPartBytes: Long? = null,
+) {
+    // Omit the preference for older services, unfamiliar plans and files that need more than 512 small parts.
+    public fun preferredPartBytesFor(byteSize: Long): Long? = preferredPartBytes?.takeIf {
+        available && it == PUBLISHING_DIRECT_SMALL_PART_BYTES && byteSize in 1..(it * PUBLISHING_DIRECT_MAX_PARTS)
+    }
+}
 
 @Serializable
-public data class StartPublishingDirectUpload(public val requestId: String, public val byteSize: Long, public val sha256: String) {
+public data class StartPublishingDirectUpload(
+    public val requestId: String,
+    public val byteSize: Long,
+    public val sha256: String,
+    public val preferredPartBytes: Long? = null,
+) {
     init {
         requireDirectUploadId(requestId)
         require(byteSize in 1..PUBLISHING_DIRECT_MAX_BYTES)
         require(sha256.matches(Regex("^[0-9a-f]{64}$")))
+        require(preferredPartBytes == null || preferredPartBytes == PUBLISHING_DIRECT_SMALL_PART_BYTES)
     }
 }
 
@@ -139,7 +154,8 @@ public sealed interface PublishingDirectStatus {
     ) : PublishingDirectStatus {
         init {
             requireDirectUploadId(taskId)
-            require(partBytes == PUBLISHING_DIRECT_PART_BYTES && partCount in 1..PUBLISHING_DIRECT_MAX_PARTS)
+            require(partBytes == PUBLISHING_DIRECT_PART_BYTES || partBytes == PUBLISHING_DIRECT_SMALL_PART_BYTES)
+            require(partCount in 1..PUBLISHING_DIRECT_MAX_PARTS)
             require(receivedParts.size <= partCount && receivedParts.toSet().size == receivedParts.size)
             require(receivedParts.all { it in 1..partCount })
         }

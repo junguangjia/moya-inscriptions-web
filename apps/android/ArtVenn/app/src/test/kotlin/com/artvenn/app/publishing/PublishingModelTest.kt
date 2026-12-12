@@ -10,6 +10,8 @@ import com.artvenn.model.OriginalStillType
 import com.artvenn.model.OriginalMotionType
 import com.artvenn.model.RegisterOriginalAppleLivePhoto
 import com.artvenn.model.PUBLISHING_DIRECT_PART_BYTES
+import com.artvenn.model.PUBLISHING_DIRECT_SMALL_PART_BYTES
+import com.artvenn.model.PublishingDirectCapabilities
 import com.artvenn.model.PublishingDirectStatus
 import com.artvenn.model.PublishingSignedPart
 import com.artvenn.model.SignPublishingDirectPart
@@ -392,9 +394,10 @@ class PublishingModelTest {
 
                 override suspend fun putOriginalPart(
                     actor: PublishingActor, part: PublishingSignedPart, file: java.io.File, sourceLength: Long,
-                    offset: Long, length: Long, bytesSent: (Long) -> Unit,
+                    offset: Long, length: Long, partBytes: Long, bytesSent: (Long) -> Unit,
                 ) {
-                    val number = (offset / PUBLISHING_DIRECT_PART_BYTES + 1).toInt()
+                    assertEquals(PUBLISHING_DIRECT_PART_BYTES, partBytes)
+                    val number = (offset / partBytes + 1).toInt()
                     originalPartPuts += number
                     if (originalPartPuts.size == 1) {
                         bytesSent(length / 2)
@@ -530,10 +533,28 @@ class PublishingModelTest {
         verifyOriginalRecovery(ended = true)
     }
 
-    private fun TestScope.verifyOriginalRecovery(ended: Boolean) {
+    @Test
+    fun originalResumeRequestsSmallPartsAndSendsOnlyMissingRangesIncludingTheTail() = runTest {
+        verifyOriginalRecovery(ended = false, preferred = PUBLISHING_DIRECT_SMALL_PART_BYTES, plan = PUBLISHING_DIRECT_SMALL_PART_BYTES)
+    }
+
+    @Test
+    fun originalResumeHonorsAnOlderEightMiBPlanDespiteTheNewPreference() = runTest {
+        verifyOriginalRecovery(ended = false, preferred = PUBLISHING_DIRECT_SMALL_PART_BYTES)
+    }
+
+    private fun TestScope.verifyOriginalRecovery(
+        ended: Boolean, preferred: Long? = null, plan: Long = PUBLISHING_DIRECT_PART_BYTES,
+    ) {
         val file = java.io.File.createTempFile("publishing-original", ".image")
         try {
-            val length = PUBLISHING_DIRECT_PART_BYTES + 3
+            val length = 8_408_043L
+            val small = plan == PUBLISHING_DIRECT_SMALL_PART_BYTES
+            val confirmed = when {
+                ended -> emptyList()
+                small -> listOf(1, 3, 4, 5, 6, 7, 8)
+                else -> listOf(1)
+            }
             java.io.RandomAccessFile(file, "rw").use { it.setLength(length) }
             val itemId = "media-item-" + "e".repeat(32)
             val componentId = "media-component-" + "e".repeat(32)
@@ -564,18 +585,18 @@ class PublishingModelTest {
                     override suspend fun remove(account: String, key: String) = Unit
                 }
                 override suspend fun item(actor: PublishingActor, id: String): PublishingMediaItem = awaiting
+                override suspend fun originalDirectCapabilities(actor: PublishingActor): PublishingDirectCapabilities =
+                    PublishingDirectCapabilities(true, preferred)
                 override suspend fun startOriginal(
                     actor: PublishingActor, componentId: String, request: StartPublishingDirectUpload,
                 ): PublishingDirectStatus {
                     val expectedRequest = if (ended && operations.isNotEmpty()) replacement else requestId
-                    assertEquals(StartPublishingDirectUpload(expectedRequest, length, prepared.digest), request)
+                    assertEquals(StartPublishingDirectUpload(expectedRequest, length, prepared.digest, preferred), request)
                     operations += "start"
                     if (ended && expectedRequest == requestId) throw PublicApiFailure(
                         409, ApiError(ApiErrorCode.CONFLICT, "The direct upload attempt has ended", "test-request"),
                     )
-                    return PublishingDirectStatus.Open(
-                        activeTask, PUBLISHING_DIRECT_PART_BYTES, 2, if (ended) emptyList() else listOf(1),
-                    )
+                    return PublishingDirectStatus.Open(activeTask, plan, if (small) 9 else 2, confirmed)
                 }
                 override suspend fun signOriginalPart(
                     actor: PublishingActor, componentId: String, request: SignPublishingDirectPart,
@@ -586,10 +607,13 @@ class PublishingModelTest {
                 }
                 override suspend fun putOriginalPart(
                     actor: PublishingActor, part: PublishingSignedPart, file: java.io.File, sourceLength: Long,
-                    offset: Long, length: Long, bytesSent: (Long) -> Unit,
+                    offset: Long, length: Long, partBytes: Long, bytesSent: (Long) -> Unit,
                 ) {
-                    assertEquals(if (offset == 0L) PUBLISHING_DIRECT_PART_BYTES else 3L, length)
-                    operations += "put ${offset / PUBLISHING_DIRECT_PART_BYTES + 1}"
+                    assertEquals(plan, partBytes)
+                    assertEquals(8_408_043L, sourceLength)
+                    assertEquals(if (offset == 8_388_608L) 19_435L else plan, length)
+                    assertEquals(0L, offset % partBytes)
+                    operations += "put ${offset / partBytes + 1}"
                     bytesSent(length)
                 }
                 override suspend fun completeOriginal(
@@ -611,8 +635,11 @@ class PublishingModelTest {
             runCurrent()
 
             val uploaded = requireNotNull(model.state.value.journal).photos.single()
-            val expected = if (ended) listOf("start", "start", "sign 1", "put 1", "sign 2", "put 2", "complete")
-                else listOf("start", "sign 2", "put 2", "complete")
+            val expected = when {
+                ended -> listOf("start", "start", "sign 1", "put 1", "sign 2", "put 2", "complete")
+                small -> listOf("start", "sign 2", "put 2", "sign 9", "put 9", "complete")
+                else -> listOf("start", "sign 2", "put 2", "complete")
+            }
             assertEquals(expected, operations)
             assertEquals(PublishingQuality.ORIGINAL, uploaded.contentItem().qualityMode)
             assertNull(uploaded.directRequestId)

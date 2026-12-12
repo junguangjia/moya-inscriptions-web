@@ -26139,6 +26139,10 @@
         "properties": {
           "available": {
             "type": "boolean"
+          },
+          "preferredPartBytes": {
+            "const": 1048576,
+            "type": "number"
           }
         },
         "required": ["available"],
@@ -26169,7 +26173,7 @@
             "additionalProperties": false,
             "properties": {
               "partBytes": {
-                "const": 8388608,
+                "enum": [8388608, 1048576],
                 "type": "number"
               },
               "partCount": {
@@ -34640,6 +34644,10 @@
             "maximum": 4294967296,
             "minimum": 1,
             "type": "integer"
+          },
+          "preferredPartBytes": {
+            "const": 1048576,
+            "type": "number"
           },
           "requestId": {
             "format": "uuid",
@@ -48300,7 +48308,7 @@
     },
     "/v1/community/publishing/direct-upload-capabilities": {
       "get": {
-        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. Reports whether the current environment offers native Original direct upload. An unavailable transport does not affect the existing publishing limits or relay upload.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. Reports whether native Original direct upload is available. When preferredPartBytes is present, clients may send that preference on Start. An absent preference preserves the legacy upload plan.",
         "operationId": "getPublishingDirectUploadCapabilities",
         "parameters": [],
         "responses": {
@@ -48384,7 +48392,7 @@
     },
     "/v1/community/publishing/direct-uploads/{componentId}": {
       "post": {
-        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. Start or resume an owned, registered Original component. The declared byte count must match registration. Replay the same requestId, size and SHA-256 after a lost response.",
+        "description": "Direct native use is available in Development before S1. Requires a session and returns private, no-store responses with Vary: Authorization. Commands require x-author-account equal to the session account and accept no query. JSON command bodies are capped at 100000 bytes. List reads accept only page and pageSize. Other reads accept no query. A rule rejection answers INVALID_INPUT with the rule code in error.message. Stale state answers CONFLICT. A conflicting draft save answers 200 with status conflict and keeps both versions. RequestIdentity commands are replay-safe for their actor. Readiness checks start missing edit derivatives and return waiting or failed item keys and the thumb edit key of ready edited items. Readiness checks have no receipt. Start or resume an owned, registered Original component. Replay the same requestId, registered size and SHA-256 after a lost response. New attempts may request 1 MiB parts when advertised. The server keeps 8 MiB for legacy clients and files requiring more than 512 small parts. Always use the returned partBytes. Each attempt keeps its initial plan across retries.",
         "operationId": "startPublishingDirectUpload",
         "parameters": [
           {

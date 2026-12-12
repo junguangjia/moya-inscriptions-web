@@ -1357,9 +1357,11 @@ private fun publishingChecks(check: PublicApiCompatibility) {
         PublicApiOperation.START_PUBLISHING_DIRECT_UPLOAD, null, listOf("401", "404", "409", "422", "503"),
         path = uploadPath, headers = asserted, request = RequestBody.Json(
             StartPublishingDirectUpload.serializer().descriptor,
-            listOf(1L, PUBLISHING_DIRECT_MAX_BYTES).map { size ->
-                codec.encodeStartPublishingDirectUpload(StartPublishingDirectUpload(requestId, size, "a".repeat(64)))
-            },
+            listOf(
+                StartPublishingDirectUpload(requestId, 1L, "a".repeat(64)),
+                StartPublishingDirectUpload(requestId, 8_408_043L, "a".repeat(64), PUBLISHING_DIRECT_SMALL_PART_BYTES),
+                StartPublishingDirectUpload(requestId, PUBLISHING_DIRECT_MAX_BYTES, "a".repeat(64)),
+            ).map(codec::encodeStartPublishingDirectUpload),
         ),
         variants = directVariants, variantDiscriminator = "status",
     )

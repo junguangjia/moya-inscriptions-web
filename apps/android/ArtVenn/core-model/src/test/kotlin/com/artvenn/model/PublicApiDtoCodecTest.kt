@@ -7,6 +7,48 @@ import kotlin.test.assertNull
 
 class PublicApiDtoCodecTest {
     @Test
+    fun originalPartsAreNegotiatedOnlyWithinTheAdvertisedPlanAndKeepTheLegacyMaximum() {
+        val codec = PublicApiDtoCodec
+        val legacy = codec.decodePublishingDirectCapabilities("""{"available":true}""")
+        val adaptive = codec.decodePublishingDirectCapabilities("""{"available":true,"preferredPartBytes":1048576}""")
+        val requestId = "11111111-1111-4111-8111-111111111111"
+        val sha = "a".repeat(64)
+        val threshold = 512L * 1024 * 1024
+        val maximum = 4L * 1024 * 1024 * 1024
+        assertNull(legacy.preferredPartBytesFor(1))
+        assertNull(adaptive.copy(available = false).preferredPartBytesFor(1))
+        assertNull(adaptive.copy(preferredPartBytes = 65536).preferredPartBytesFor(1))
+        assertEquals(1048576L, adaptive.preferredPartBytesFor(threshold))
+        assertNull(adaptive.preferredPartBytesFor(threshold + 1))
+        val request = StartPublishingDirectUpload(requestId, maximum, sha, adaptive.preferredPartBytesFor(maximum))
+        assertEquals(
+            """{"requestId":"$requestId","byteSize":4294967296,"sha256":"$sha"}""",
+            codec.encodeStartPublishingDirectUpload(request),
+        )
+        assertEquals(
+            """{"requestId":"$requestId","byteSize":8388608,"sha256":"$sha","preferredPartBytes":1048576}""",
+            codec.encodeStartPublishingDirectUpload(request.copy(
+                byteSize = 8388608L, preferredPartBytes = adaptive.preferredPartBytesFor(8388608),
+            )),
+        )
+        assertFailsWith<IllegalArgumentException> { request.copy(byteSize = maximum + 1) }
+        assertFailsWith<IllegalArgumentException> { request.copy(preferredPartBytes = 65536) }
+    }
+
+    @Test
+    fun originalPlansAcceptOnlyKnownPartSizesAndAtMost512Parts() {
+        val taskId = "11111111-1111-4111-8111-111111111111"
+        fun decode(size: Long, count: Int) = PublicApiDtoCodec.decodePublishingDirectStatus(
+            """{"status":"open","taskId":"$taskId","partBytes":$size,"partCount":$count,"receivedParts":[1,512]}""",
+        )
+        for (size in listOf(1048576L, 8388608L)) {
+            assertEquals(PublishingDirectStatus.Open(taskId, size, 512, listOf(1, 512)), decode(size, 512))
+            assertSanitized { decode(size, 513) }
+        }
+        assertSanitized { decode(2097152L, 512) }
+    }
+
+    @Test
     fun ignoresNewPropertiesAndKeepsKnownHealthAndErrorValues() {
         val health = PublicApiDtoCodec.decodeHealth("""{"status":"ok","future":{"nested":[null]}}""")
         assertEquals(HealthStatus.OK, health.status)

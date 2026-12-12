@@ -113,6 +113,7 @@ const workPublishingMigrations = [
   "20261201010000",
   "20261205010000",
   "20261206010000",
+  "20261211010000",
 ];
 const backfillMigration = "20260914092000";
 const bridgeMigration = "20260914093000";
@@ -243,6 +244,49 @@ const rows = async <Row extends Record<string, unknown>>(
 ): Promise<Row[]> => (await pool.query<Row>(sql, [...values])).rows;
 
 describe("work publishing migrations on dedicated synthetic databases", () => {
+  it("retains the 8 MiB plan of an open Original task across the part-size upgrade", async () => {
+    const pool = await createDedicatedDatabase("upgrade");
+    await runCommunityMigrations(pool, migrationsDirectory, {
+      through: "20261206010000",
+    });
+    const owner = opaque("user");
+    const item = opaque("media-item");
+    const component = opaque("media-component");
+    await pool.query(
+      "INSERT INTO community.public_users(id,handle,display_name) VALUES($1,'upload-upgrade','合成验证')",
+      [owner],
+    );
+    await pool.query(
+      "INSERT INTO community.media_items(id,owner_id,kind,quality_mode,source) VALUES($1,$2,'static','original','upload')",
+      [item, owner],
+    );
+    await pool.query(
+      "INSERT INTO community.media_components(id,item_id,owner_id,role,declared_bytes,declared_type) VALUES($1,$2,$3,'still',8408043,'image/png')",
+      [component, item, owner],
+    );
+    await pool.query(
+      "INSERT INTO community.publishing_direct_upload_tasks(id,component_id,item_id,owner_id,expected_sha256,state,expires_at) VALUES(gen_random_uuid(),$1,$2,$3,$4,'open',CURRENT_TIMESTAMP + interval '1 hour')",
+      [component, item, owner, sha256("synthetic")],
+    );
+    await runCommunityMigrations(pool, migrationsDirectory);
+    expect(
+      await rows(
+        pool,
+        "SELECT state, part_bytes FROM community.publishing_direct_upload_tasks WHERE component_id=$1",
+        [component],
+      ),
+    ).toEqual([{ state: "open", part_bytes: 8_388_608 }]);
+    await expect(
+      pool.query(
+        "UPDATE community.publishing_direct_upload_tasks SET part_bytes=2097152 WHERE component_id=$1",
+        [component],
+      ),
+    ).rejects.toMatchObject({
+      code: "23514",
+      constraint: "publishing_direct_upload_part_bytes_allowed",
+    });
+  });
+
   it("refuses a migration prefix that is not an exact manifest ID", async () => {
     await expect(
       runCommunityMigrations(administration, migrationsDirectory, {
@@ -302,6 +346,7 @@ describe("work publishing migrations on dedicated synthetic databases", () => {
       "20261201010000",
       "20261205010000",
       "20261206010000",
+      "20261211010000",
     ]);
     for (const [index, user] of users.entries())
       expect(
@@ -1726,6 +1771,7 @@ describe("work publishing migrations on dedicated synthetic databases", () => {
         "20261201010000",
         "20261205010000",
         "20261206010000",
+        "20261211010000",
       ]);
 
       // Declared submissions: stored hashes unchanged and still exactly what

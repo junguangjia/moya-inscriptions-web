@@ -1,11 +1,16 @@
 package com.artvenn.network
 
+import com.artvenn.model.PUBLISHING_DIRECT_MAX_BYTES
+import com.artvenn.model.PUBLISHING_DIRECT_MAX_PARTS
 import com.artvenn.model.PUBLISHING_DIRECT_PART_BYTES
+import com.artvenn.model.PUBLISHING_DIRECT_SMALL_PART_BYTES
 import com.artvenn.model.PublishingSignedPart
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.client.plugins.HttpTimeoutCapability
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -35,9 +40,9 @@ class PublishingDirectPartUploaderTest {
                 val uploader = PublishingDirectPartUploader({ client }, "http://127.0.0.1:3001")
                 val expiry = "2026-12-06T15:00:00Z"
                 assertFailsWith<IOException> {
-                    uploader.put(PublishingSignedPart("http://127.0.0.1:3002/photo", expiry), file, 1, 0, 1)
+                    uploader.put(PublishingSignedPart("http://127.0.0.1:3002/photo", expiry), file, 1, 0, 1, PUBLISHING_DIRECT_PART_BYTES)
                 }
-                uploader.put(PublishingSignedPart("http://127.0.0.1:3001/photo", expiry), file, 1, 0, 1)
+                uploader.put(PublishingSignedPart("http://127.0.0.1:3001/photo", expiry), file, 1, 0, 1, PUBLISHING_DIRECT_PART_BYTES)
                 assertEquals(listOf(3001), ports)
             }
         } finally {
@@ -57,6 +62,10 @@ class PublishingDirectPartUploaderTest {
             val requestUrls = mutableListOf<String>()
             val engine = MockEngine { request ->
                 assertEquals(HttpMethod.Put, request.method)
+                val timeouts = requireNotNull(request.getCapabilityOrNull(HttpTimeoutCapability))
+                assertEquals(10_000L, timeouts.connectTimeoutMillis)
+                assertEquals(90_000L, timeouts.socketTimeoutMillis)
+                assertEquals(HttpTimeoutConfig.INFINITE_TIMEOUT_MS, timeouts.requestTimeoutMillis)
                 assertNull(request.headers[HttpHeaders.Authorization])
                 assertNull(request.headers[HttpHeaders.Cookie])
                 assertNull(request.headers["x-author-account"])
@@ -67,10 +76,57 @@ class PublishingDirectPartUploaderTest {
             }
             val part = PublishingSignedPart("https://storage.example.invalid/source?partNumber=2", "2026-12-06T15:00:00Z")
             HttpClient(engine) { configureForPublicApi() }.use { client ->
-                PublishingDirectPartUploader({ client }).put(part, file, file.length(), PUBLISHING_DIRECT_PART_BYTES, 3)
+                PublishingDirectPartUploader({ client }).put(
+                    part, file, file.length(), PUBLISHING_DIRECT_PART_BYTES, 3, PUBLISHING_DIRECT_PART_BYTES,
+                )
             }
             assertEquals(listOf(part.url), requestUrls)
             assertEquals("PublishingSignedPart", part.toString())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun smallPartsSendOnlyTheRequestedRangeAndRejectInvalidPlansBeforeConnecting() = runBlocking {
+        val size = PUBLISHING_DIRECT_SMALL_PART_BYTES
+        val file = File.createTempFile("small-original-part", ".image")
+        try {
+            val middle = ByteArray(size.toInt()) { (it % 251).toByte() }
+            val tail = byteArrayOf(85, -12, 41)
+            RandomAccessFile(file, "rw").use {
+                it.seek(size)
+                it.write(middle)
+                it.write(tail)
+            }
+            var calls = 0
+            val engine = MockEngine { request ->
+                val expected = if (calls++ == 0) middle else tail
+                assertEquals(expected.size.toLong(), request.body.contentLength)
+                assertContentEquals(expected, request.body.toByteArray())
+                respond("", HttpStatusCode.OK)
+            }
+            val part = PublishingSignedPart("https://storage.example.invalid/source", "2026-12-06T15:00:00Z")
+            HttpClient(engine) { configureForPublicApi() }.use { client ->
+                val uploader = PublishingDirectPartUploader({ client })
+                val total = file.length()
+                assertFailsWith<IllegalArgumentException> { uploader.put(part, file, total, 1, size, size) }
+                assertFailsWith<IllegalArgumentException> { uploader.put(part, file, total, 0, size - 1, size) }
+                assertFailsWith<IllegalArgumentException> { uploader.put(part, file, total, 2 * size, 2, size) }
+                assertFailsWith<IllegalArgumentException> { uploader.put(part, file, total, 0, 2 * size, 2 * size) }
+                assertFailsWith<IllegalArgumentException> {
+                    uploader.put(part, file, size * PUBLISHING_DIRECT_MAX_PARTS + 1, 0, size, size)
+                }
+                assertFailsWith<IllegalArgumentException> {
+                    uploader.put(
+                        part, file, PUBLISHING_DIRECT_MAX_BYTES + 1, 0, PUBLISHING_DIRECT_PART_BYTES, PUBLISHING_DIRECT_PART_BYTES,
+                    )
+                }
+                assertEquals(0, calls)
+                uploader.put(part, file, total, size, size, size)
+                uploader.put(part, file, total, 2 * size, 3, size)
+                assertEquals(2, calls)
+            }
         } finally {
             file.delete()
         }
@@ -90,11 +146,13 @@ class PublishingDirectPartUploaderTest {
                 val put = PublishingDirectPartUploader({ client })
                 val expiry = "2026-12-06T15:00:00Z"
                 assertFailsWith<IOException> {
-                    put.put(PublishingSignedPart("http://127.0.0.1/photo", expiry), file, 1, 0, 1)
+                    put.put(PublishingSignedPart("http://127.0.0.1/photo", expiry), file, 1, 0, 1, PUBLISHING_DIRECT_PART_BYTES)
                 }
                 assertEquals(0, requests)
                 assertFailsWith<IOException> {
-                    put.put(PublishingSignedPart("https://storage.example.invalid/source", expiry), file, 1, 0, 1)
+                    put.put(
+                        PublishingSignedPart("https://storage.example.invalid/source", expiry), file, 1, 0, 1, PUBLISHING_DIRECT_PART_BYTES,
+                    )
                 }
                 assertEquals(1, requests)
             }

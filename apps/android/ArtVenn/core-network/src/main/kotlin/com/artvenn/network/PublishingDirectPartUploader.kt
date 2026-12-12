@@ -1,9 +1,12 @@
 package com.artvenn.network
 
 import com.artvenn.model.PUBLISHING_DIRECT_MAX_BYTES
+import com.artvenn.model.PUBLISHING_DIRECT_MAX_PARTS
 import com.artvenn.model.PUBLISHING_DIRECT_PART_BYTES
+import com.artvenn.model.PUBLISHING_DIRECT_SMALL_PART_BYTES
 import com.artvenn.model.PublishingSignedPart
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -35,11 +38,13 @@ public class PublishingDirectPartUploader(
 
     public suspend fun put(
         part: PublishingSignedPart, file: File, sourceLength: Long, offset: Long, length: Long,
-        bytesSent: (Long) -> Unit = {},
+        partBytes: Long, bytesSent: (Long) -> Unit = {},
     ) {
         require(sourceLength in 1..PUBLISHING_DIRECT_MAX_BYTES)
-        require(length in 1..PUBLISHING_DIRECT_PART_BYTES && offset in 0..(sourceLength - length))
-        require(offset % PUBLISHING_DIRECT_PART_BYTES == 0L && length == minOf(PUBLISHING_DIRECT_PART_BYTES, sourceLength - offset))
+        require(partBytes == PUBLISHING_DIRECT_PART_BYTES || partBytes == PUBLISHING_DIRECT_SMALL_PART_BYTES)
+        require(sourceLength <= partBytes * PUBLISHING_DIRECT_MAX_PARTS)
+        require(length in 1..partBytes && offset in 0..(sourceLength - length))
+        require(offset % partBytes == 0L && length == minOf(partBytes, sourceLength - offset))
         validateDestination(part.url)
         try {
             val response = client().request(part.url) {
@@ -47,7 +52,8 @@ public class PublishingDirectPartUploader(
                 timeout {
                     connectTimeoutMillis = 10_000
                     socketTimeoutMillis = 90_000
-                    requestTimeoutMillis = 180_000
+                    // Keep connection and socket inactivity limits while a slow part is still flowing.
+                    requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
                 }
                 setBody(OriginalPartBody(file, sourceLength, offset, length, bytesSent))
             }

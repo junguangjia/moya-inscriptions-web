@@ -9,6 +9,7 @@ import {
   parseWorkPublishingSegment as segment,
 } from "@moya/api";
 import { workPublishingFailureCodeSchema } from "@moya/contracts/schemas";
+import { PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES } from "@moya/contracts/publishing-direct-upload-protocol";
 
 import { sendApiError } from "../http/api-error-response.js";
 import { JsonBodyError, readJsonBody } from "../http/json-body.js";
@@ -138,7 +139,14 @@ export const handleWorkPublishingRequest = async (
     if (method === "GET" && route === "direct-upload-capabilities") {
       requireActor();
       noQuery();
-      reply({ available: service.directUploads !== undefined });
+      reply(
+        service.directUploads === undefined
+          ? { available: false }
+          : {
+              available: true,
+              preferredPartBytes: PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES,
+            },
+      );
       return;
     }
     if (
