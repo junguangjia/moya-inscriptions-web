@@ -53,10 +53,12 @@ import com.artvenn.model.RestorePublishingSnapshot
 import com.artvenn.model.SavePublishingDraft
 import com.artvenn.model.WorkAuthorshipKind
 import com.artvenn.model.WorkSubmissionReceipt
+import com.artvenn.network.OriginalPartReceiptTimeout
 import com.artvenn.network.PublicApiFailure
 import com.artvenn.network.PublicApiUnreachable
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -190,6 +192,7 @@ internal class PublishingModel(
     private val timelineEntryId: String? = null,
     private val editDraftId: String? = null,
     private val threadId: String? = null,
+    private val receiptClock: TimeSource = TimeSource.Monotonic,
 ) : ViewModel() {
     private val work = scope ?: viewModelScope
     val identity = sources.identity
@@ -1184,11 +1187,13 @@ internal class PublishingModel(
         check(photo.directTaskId == null || photo.directTaskId == taskId)
         photo = photo.copy(directTaskId = taskId)
         replacePhoto(photo)
-        if (started is PublishingDirectStatus.Open) uploadOriginalParts(photo, componentId, started, progress)
+        val reconciled = if (started is PublishingDirectStatus.Open) {
+            uploadOriginalParts(photo, componentId, started, progress)
+        } else null
 
         currentCoroutineContext().ensureActive()
         currentJournal()
-        val completed = try {
+        val completed = reconciled ?: try {
             sources.completeOriginal(actor, componentId, CompletePublishingDirectUpload(taskId))
         } catch (failure: CancellationException) {
             throw failure
@@ -1210,10 +1215,11 @@ internal class PublishingModel(
         }
     }
 
+    /** A non-null status means the server has already begun or finished finalization. */
     private suspend fun PhotoUpload.uploadOriginalParts(
         photo: LocalPublishingPhoto, componentId: String, task: PublishingDirectStatus.Open,
         progress: PublishingTransferProgress,
-    ) {
+    ): PublishingDirectStatus? {
         val local = photo.prepared
         val file = store?.file(actor.id, photo.key) ?: error("Original photo access was lost")
         check(file.isFile && file.length() == local.length)
@@ -1221,7 +1227,7 @@ internal class PublishingModel(
         check(task.partCount.toLong() == (local.length - 1) / task.partBytes + 1)
         fun offset(number: Int): Long = (number - 1) * task.partBytes
         fun size(number: Int): Long = minOf(task.partBytes, local.length - offset(number))
-        val received = task.receivedParts.toSet()
+        val received = task.receivedParts.toMutableSet()
         var confirmedBytes = received.sumOf(::size)
         reportBytes(progress, confirmedBytes)
         for (number in 1..task.partCount) {
@@ -1232,11 +1238,57 @@ internal class PublishingModel(
             val beforePart = confirmedBytes
             currentCoroutineContext().ensureActive()
             currentJournal()
-            sources.putOriginalPart(actor, part, file, local.length, offset(number), size(number), task.partBytes) { sent ->
-                reportBytes(progress, beforePart + sent)
+            try {
+                sources.putOriginalPart(actor, part, file, local.length, offset(number), size(number), task.partBytes) { sent ->
+                    reportBytes(progress, beforePart + sent)
+                }
+                received += number
+                confirmedBytes += size(number)
+            } catch (failure: OriginalPartReceiptTimeout) {
+                val status = reconcileOriginalPart(photo, task, number) ?: throw failure
+                if (status !is PublishingDirectStatus.Open) return status
+                received.addAll(status.receivedParts)
+                confirmedBytes = received.sumOf(::size)
+                reportBytes(progress, confirmedBytes)
             }
-            confirmedBytes += size(number)
         }
+        return null
+    }
+
+    // Storage may finish accepting the request after its response times out. Replay only
+    // the persisted Start, including a replacement identity if the old attempt ended.
+    private suspend fun PhotoUpload.reconcileOriginalPart(
+        photo: LocalPublishingPhoto, task: PublishingDirectStatus.Open, number: Int,
+    ): PublishingDirectStatus? = withTimeoutOrNull(30_000) {
+        val started = receiptClock.markNow()
+        val componentId = checkNotNull(photo.componentId)
+        val local = photo.prepared
+        val request = StartPublishingDirectUpload(
+            checkNotNull(photo.directRequestId), local.length, local.digest, directCapabilities.preferredPartBytesFor(local.length),
+        )
+        suspend fun checkActive() {
+            currentCoroutineContext().ensureActive()
+            check(currentJournal().photos.any {
+                it.key == photo.key && it.registerId == photo.registerId && it.componentId == componentId &&
+                    it.directTaskId == task.taskId && it.directRequestId == request.requestId && it.cancelId == null
+            })
+        }
+        // Anchor all checks to the original timeout. A slow first reply must
+        // leave time for storage to acknowledge the part near the deadline.
+        for (offset in listOf(0L, 5_000L, 23_000L)) {
+            delay((offset - started.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L))
+            checkActive()
+            val status = try {
+                sources.startOriginal(actor, componentId, request)
+            } catch (_: PublicApiUnreachable) {
+                continue
+            }
+            checkActive()
+            if (status !is PublishingDirectStatus.Open) return@withTimeoutOrNull status
+            check(status.taskId == task.taskId && status.partBytes == task.partBytes && status.partCount == task.partCount)
+            if (number in status.receivedParts) return@withTimeoutOrNull status
+        }
+        null
     }
 
     private suspend fun PhotoUpload.acceptOriginalReceipt(photo: LocalPublishingPhoto, receipt: PublishingUploadReceipt) {
