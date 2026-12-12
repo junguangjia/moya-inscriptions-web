@@ -1,7 +1,8 @@
 #!/usr/bin/env node
+import console from "node:console";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { availableParallelism, homedir, totalmem } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
@@ -135,7 +136,14 @@ function inspectAndroid(root, mode, env = process.env) {
   )
     return { reason: "ANDROID_PREPARATION_REQUIRED", toolVersions };
 
-  return { project, wrapper, sdk, toolVersions };
+  return {
+    project,
+    wrapper,
+    sdk,
+    toolVersions,
+    processors: availableParallelism(),
+    memoryBytes: Math.min(totalmem(), process.constrainedMemory() || Infinity),
+  };
 }
 
 // Plain Kotlin/JVM core modules: each runs its JVM tests and the runtime
@@ -150,7 +158,11 @@ export const ANDROID_MODULES = ["app", "design-system"];
 // Dependency-free generators under scripts/android-<name>.mjs with --check.
 export const ANDROID_GENERATORS = ["tokens", "parity", "assets", "qa-fixtures"];
 
-export function phaseCommands(mode, root, { project, wrapper, sdk }) {
+export function phaseCommands(
+  mode,
+  root,
+  { project, wrapper, sdk, processors, memoryBytes },
+) {
   const gradle = [
     "env",
     `ANDROID_HOME=${sdk}`,
@@ -164,11 +176,20 @@ export function phaseCommands(mode, root, { project, wrapper, sdk }) {
     "-Pandroid.builder.sdkDownload=false",
     ...(mode === "prepare" ? [] : ["--offline"]),
   ];
+  // Kotlin and R8 share the Gradle heap. Keep preparation at two workers
+  // and reserve at least half the larger runner for test JVMs and native tools.
+  const roomy = processors >= 4 && memoryBytes >= 12 * 1024 ** 3;
+  const parallelFull = roomy && mode === "full";
+  // The in-process compiler, D8 and lint can fill both method heaps in the
+  // default 240 MiB code cache and stop JIT compilation midway through DEX.
+  const jvmArgs = [
+    ...(roomy ? ["-Xmx6g", "-XX:+UseParallelGC"] : ["-Xmx4g"]),
+    "-XX:ReservedCodeCacheSize=768m",
+    "-Dfile.encoding=UTF-8",
+  ];
   const workerLimits = [
-    // Kotlin compiles in-process, so bound simultaneous variant compiles
-    // and leave the hosted runner memory for the JVM test workers.
-    "--max-workers=2",
-    "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8",
+    ...(parallelFull ? ["--parallel", "--max-workers=3"] : ["--max-workers=2"]),
+    `-Dorg.gradle.jvmargs=${jvmArgs.join(" ")}`,
   ];
   const checks = [];
   if (mode !== "prepare") {
@@ -195,6 +216,9 @@ export function phaseCommands(mode, root, { project, wrapper, sdk }) {
       [
         ...gradle,
         ...workerLimits,
+        // Gradle 9.9.3 retries HTTP 429. Space out those attempts without
+        // increasing their count or renewing the preparation deadline.
+        "-Dorg.gradle.internal.repository.initial.backoff=5000",
         ":prepareAndroidValidationDependencies",
         // AGP resolves the AAPT2 binary through the Android resource task.
         ":app:processDebugResources",
@@ -215,8 +239,11 @@ export function phaseCommands(mode, root, { project, wrapper, sdk }) {
       [
         ...gradle,
         ...workerLimits,
+        // Start the long app test suite before the independent debug DEX
+        // work so the two can overlap during the same offline invocation.
+        ...unit.flatMap((task) => [task, "--rerun"]),
         assemble,
-        ...[...unit, ...lint, ...guard].flatMap((task) => [task, "--rerun"]),
+        ...[...lint, ...guard].flatMap((task) => [task, "--rerun"]),
         ...performanceTasks,
       ],
     ]);
