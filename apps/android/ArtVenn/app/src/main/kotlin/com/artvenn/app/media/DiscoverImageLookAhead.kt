@@ -277,13 +277,20 @@ internal class DiscoverImagePrefetchQueue(
         fun accelerated(r: Request) = host != null && r.frame.discoverPost && r.host == host
         val occupied = visible.isNotEmpty() || leadBarrier != null
         val spare = visible.values.all { accelerated(it) }
+        fun canOverlap(request: Request) = spare && accelerated(request) && active.values.all { accelerated(it.request) }
         // On a slowdown retain the nearest unclaimed request. A cancelled job still
         // occupies its permit until Coil reports completion.
         val pending = active.values.filterNot { work ->
             work.lead || work.cancelling || visible.values.any { it.key.cacheIdentity == work.key.cacheIdentity }
         }
+        // A gallery or cover can adopt the next post's secondary image while it is loading.
+        val idle = pending.firstOrNull { work ->
+            work.request.afterCover && windows.values.none { window ->
+                window.candidates.any { it.request.key == work.key && !it.request.afterCover }
+            }
+        }
         val excess = if (pending.size > 1 && pending.any { !accelerated(it.request) }) {
-            pending.maxBy { work ->
+            idle ?: pending.maxBy { work ->
                 windows.values.mapNotNull { window ->
                     window.candidates.indexOfFirst { it.request.key == work.key }.takeIf { it >= 0 }
                 }.minOrNull() ?: Int.MAX_VALUE
@@ -293,14 +300,15 @@ internal class DiscoverImagePrefetchQueue(
             if (work.cancelling || visible.values.any { it.key.cacheIdentity == work.key.cacheIdentity }) continue
             val wanted = windows.values.any { window -> window.candidates.any { it.request.key == work.key } }
             if (work.lead && lead?.request?.key == work.key) continue
-            // A gallery or cover can adopt an idle transfer. Until then it gets one
-            // attempt per feed window, even if a foreground load interrupts it.
-            val idleOnly = work.request.afterCover && windows.values.none { window ->
-                window.candidates.any { it.request.key == work.key && !it.request.afterCover }
-            }
-            val yieldExtra = idleOnly && (lead?.started == false || nextCandidate(host)?.request?.afterCover == false)
+            // Keep the bytes already received if all higher-priority work can start
+            // immediately in the other measured slot. Never delay a new lead.
+            val yieldExtra = work === idle && (lead?.started == false || nextCandidate(host)?.let { next ->
+                active.size > 1 || !canOverlap(next.request) || windows.values.any { window ->
+                    window.candidates.any { !it.started && !it.request.afterCover && it.request.key != next.request.key }
+                }
+            } == true)
             if (!wanted || yieldExtra || work === excess || (occupied && !(spare && accelerated(work.request)))) {
-                if (wanted && !idleOnly) setStarted(work.key, false)
+                if (wanted && work !== idle) setStarted(work.key, false)
                 cancelActive(work)
             }
         }
@@ -312,7 +320,7 @@ internal class DiscoverImagePrefetchQueue(
         while (active.values.none { it.cancelling }) {
             val next = nextCandidate(host) ?: return
             if (next.request.afterCover && (occupied || active.isNotEmpty())) return
-            val fast = spare && accelerated(next.request) && active.values.all { accelerated(it.request) }
+            val fast = canOverlap(next.request)
             if (occupied && !fast) return
             if (active.values.count { !it.lead } >= if (fast) 2 else 1) return
             begin(next, false)

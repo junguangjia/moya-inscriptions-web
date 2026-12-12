@@ -253,6 +253,76 @@ class DiscoverImagePrefetchQueueTest {
     }
 
     @Test
+    fun advancingTheGalleryUsesSpareCapacityInsteadOfDiscardingTheNextPostsSecondPhoto() {
+        val cover = image("next-cover", discoverPost = true)
+        val second = image("next-second", discoverPost = true)
+        val fifth = image("fifth", discoverPost = true)
+        update(feed, cover, second.copy(afterCover = true))
+        queue.capacity(cover, true)
+        transfers.single().complete()
+        update(gallery, fifth)
+        assertEquals(listOf("next-cover", "next-second", "fifth"), transfers.map { it.name })
+        assertTrue(transfers.none { it.cancelled })
+        transfers.last().complete()
+        update(gallery, second)
+        update(feed)
+        val visible = queue.show(second)
+        transfers[1].complete()
+        assertTrue(checkNotNull(visible.ready).isCompleted)
+        visible.finish()
+        assertEquals(3, transfers.size)
+    }
+
+    @Test
+    fun anIdleTransferYieldsWhenNewSlidesNeedBothFastSlots() {
+        val cover = image("cover", discoverPost = true)
+        val extra = image("extra", discoverPost = true).copy(afterCover = true)
+        update(feed, cover, extra)
+        queue.capacity(cover, true)
+        transfers.single().complete()
+        val near = image("near", discoverPost = true)
+        update(gallery, near)
+        assertEquals("near", transfers.last().name)
+        update(gallery, near, image("far", discoverPost = true))
+        assertTrue(transfers[1].cancelled)
+        assertFalse(transfers[2].cancelled)
+        assertEquals(3, transfers.size)
+        transfers[1].complete()
+        assertEquals(listOf("cover", "extra", "near", "far"), transfers.map { it.name })
+    }
+
+    @Test
+    fun aSlowdownDropsTheIdleTransferEvenWhenTheGallerySlideIsThirdInLine() {
+        val cover = image("cover", discoverPost = true)
+        val extra = image("extra", discoverPost = true).copy(afterCover = true)
+        val slides = (1..3).map { image("slide-$it", discoverPost = true) }
+        update(gallery, *slides.take(2).toTypedArray())
+        transfers.single().complete()
+        transfers.last().complete()
+        update(feed, cover, extra)
+        queue.capacity(cover, true)
+        transfers[2].complete()
+        update(gallery, *slides.toTypedArray())
+        assertEquals(listOf("extra", "slide-3"), transfers.takeLast(2).map { it.name })
+        queue.capacity(slides.last(), false)
+        assertTrue(transfers[3].cancelled)
+        assertFalse(transfers[4].cancelled)
+    }
+
+    @Test
+    fun oneGalleryUpdateCanClaimBothSlotsBeforeIdleWork() {
+        val cover = image("cover", discoverPost = true)
+        val extra = image("extra", discoverPost = true).copy(afterCover = true)
+        update(feed, cover, extra)
+        queue.capacity(cover, true)
+        transfers.single().complete()
+        update(gallery, image("near", discoverPost = true), image("far", discoverPost = true))
+        assertTrue(transfers.last().cancelled)
+        transfers.last().complete()
+        assertEquals(listOf("cover", "extra", "near", "far"), transfers.map { it.name })
+    }
+
+    @Test
     fun anIdleSlideYieldsToNewGalleryWorkWithoutAnAutomaticRestart() {
         val spare = image("extra", discoverPost = true).copy(afterCover = true)
         update(feed, image("next", discoverPost = true), spare)
