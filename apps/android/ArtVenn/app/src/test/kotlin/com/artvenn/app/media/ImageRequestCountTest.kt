@@ -1,9 +1,11 @@
 package com.artvenn.app.media
 
+import android.graphics.Bitmap
 import android.os.Looper
 import com.artvenn.app.waitWithMainLooper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import coil3.decode.BitmapFactoryDecoder
+import coil3.memory.MemoryCache
 import com.artvenn.app.graph.AppGraph
 import com.artvenn.app.graph.FakeNetwork
 import com.artvenn.app.graph.NetworkConfig
@@ -25,8 +28,7 @@ import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.model.CardMedia
 import com.artvenn.model.CardRendition
 import com.artvenn.model.CatalogRenditionType
-import com.artvenn.reading.RenditionCandidate
-import com.artvenn.reading.ResponsiveMedia
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -34,7 +36,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -43,6 +44,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * P4 with a fake network: N visible slots issue exactly one rendition request each on first
@@ -61,10 +63,9 @@ class ImageRequestCountTest {
     private lateinit var graph: AppGraph
 
     private var visible by mutableStateOf(true)
+    private var belowFold by mutableStateOf(false)
     private var slots by mutableStateOf(media("synthetic_sig_one"))
     private var inlineFrame by mutableStateOf<InlineImageFrame?>(null)
-    private var home by mutableStateOf<HomeImageProgressive?>(null)
-    private var allowUpgrade by mutableStateOf(false)
 
     @Before
     fun setUp() {
@@ -79,15 +80,16 @@ class ImageRequestCountTest {
             CompositionLocalProvider(
                 LocalImagePipeline provides graph.imagePipelineHandle,
                 LocalCoordinatedInlineImages provides (inlineFrame != null),
-                LocalHomeImageProgressive provides home,
             ) {
                 ArtVennTheme(ArtVennAppearance.LIGHT) {
                     if (visible) {
                         Column {
                             slots.forEachIndexed { index, (item, demand) ->
-                                CompositionLocalProvider(LocalHomeImageUpgradeAllowed provides (allowUpgrade && index == 0)) {
-                                    ArtVennImage(item, demand, ImageFraming.Cover(), "图像$index", Modifier.size(48.dp), frame = inlineFrame)
-                                }
+                                ArtVennImage(
+                                    item, demand, inlineFrame?.framing ?: ImageFraming.Cover(), "图像$index",
+                                    Modifier.offset(y = if (belowFold) 3000.dp else 0.dp).size(48.dp),
+                                    reusePreview = inlineFrame != null, frame = inlineFrame,
+                                )
                             }
                         }
                     }
@@ -158,147 +160,167 @@ class ImageRequestCountTest {
     }
 
     @Test
-    fun aHomePreviewRequiresTheSameOriginAssetEditVersionAndFrame() {
-        val prefix = "$MEDIA/v1/${"a".repeat(32)}/${"b".repeat(32)}/base"
-        val display = RenditionCandidate("$prefix/display.r1.webp", 1600, 800)
-        val thumb = RenditionCandidate("$prefix/thumb.r1.webp", 160, 80)
-        val cover = RenditionCandidate("$prefix/cover.r1.webp", 400, 200)
-        val media = ResponsiveMedia(display.src, 1600, 800, listOf(thumb, cover, display))
-        assertEquals(thumb, homePreviewCandidate(media, display))
-        val differentImages = listOf(
-            thumb.copy(src = thumb.src.replace(MEDIA, BACKEND)),
-            thumb.copy(src = thumb.src.replace("b".repeat(32), "c".repeat(32))),
-            thumb.copy(src = thumb.src.replace("/base/", "/${"c".repeat(32)}/")),
-            thumb.copy(src = thumb.src.replace(".r1.", ".r2.")),
-            thumb.copy(src = thumb.src.replace("/thumb.", "/motion.")),
-            thumb.copy(src = thumb.src + "?sig=synthetic_preview"),
-            thumb.copy(height = 100),
-        )
-        for (different in differentImages) {
-            assertEquals(cover, homePreviewCandidate(media.copy(renditions = listOf(different, cover, display)), display))
+    fun composingAFeedSlideBelowTheViewportDoesNotStartAnotherForegroundDownload() {
+        waitUntilShown()
+        val media = discoverStill("6")
+        val path = media.responsive.src.removePrefix(MEDIA)
+        rule.runOnIdle {
+            belowFold = true
+            slots = listOf(media to 1080.0)
+            inlineFrame = InlineImageFrame(1080, 1440, ImageFraming.Contain, discoverPost = true)
         }
-        assertNull(homePreviewCandidate(media, cover))
-        assertNull(homePreviewCandidate(media, display.copy(src = display.src + "?sig=synthetic_display")))
+        rule.waitForIdle()
+        rule.onNode(SemanticsMatcher.expectValue(ImageSlotStateKey, ImageSlotState.PLACEHOLDER)).assertExists()
+        assertFalse(network.seen.any { it.path == path })
+        rule.runOnIdle { belowFold = false }
+        waitUntilShown()
+        assertEquals(1, network.seen.count { it.path == path })
     }
 
     @Test
-    fun aSettledHomePreviewStaysShownUntilOneFullDecodeAndCanWarmFromDisk() {
+    fun reachingAPrefetchedSlideDoesNotCancelTheNextTransfer() {
         waitUntilShown()
-        val prefix = "/v1/${"a".repeat(32)}/${"8".repeat(32)}/base"
-        val display = "$prefix/display.r1.webp"
-        val thumb = "$prefix/thumb.r1.webp"
-        val media = ImageMedia.of(CardMedia(
-            id = "progressive-home", src = "$MEDIA$display", width = 400, height = 400,
-            renditions = listOf(
-                CardRendition("$MEDIA$thumb", 40, 40, CatalogRenditionType.WEBP),
-                CardRendition("$MEDIA$display", 400, 400, CatalogRenditionType.WEBP),
-            ),
-        ))
-        val frame = InlineImageFrame(128, 128, ImageFraming.Cover())
+        val images = listOf(discoverStill("4"), discoverStill("5"))
+        val frame = InlineImageFrame(1080, 1320, ImageFraming.Contain, discoverPost = true)
+        val pipeline = graph.imagePipeline
+        val registration = Any()
+        val next = images.last().responsive.src.removePrefix(MEDIA)
         val response = CountDownLatch(1)
-        network.holding[display] = response
+        network.holding[next] = response
         try {
-            revisit {
+            rule.runOnIdle {
+                belowFold = true
+                slots = listOf(images.first() to 1080.0)
                 inlineFrame = frame
-                home = HomeImageProgressive().apply { recordNetworkLoad(1_250) }
-                slots = listOf(media to 128.0)
             }
-            assertEquals(listOf(thumb), network.seen.map { it.path }.filter { it.startsWith(prefix) })
-            val pipeline = graph.imagePipeline
-            pipeline.imageLoader.memoryCache!!.clear()
-            val cached = pipeline.lookAheadRequests(listOf(InlinePrefetchTarget(media, frame, homeStill = true)), homeSlow = false)
-            assertEquals("$MEDIA$thumb", cached.single().source.url)
-
-            rule.runOnIdle { allowUpgrade = true }
-            rule.mainClock.advanceTimeBy(HOME_IMAGE_UPGRADE_SETTLE_MS + 100)
-            rule.waitWithMainLooper(WAIT_MS) { network.seen.any { it.path == display } }
+            rule.waitForIdle()
+            pipeline.setLookAhead(DiscoverImageLookAhead.FEED, registration, images.map { InlinePrefetchTarget(it, frame) })
+            rule.waitWithMainLooper(WAIT_MS) { network.seen.any { it.path == next } }
+            rule.runOnIdle { belowFold = false }
             waitUntilShown()
             response.countDown()
-            val displayKey = checkNotNull(pipeline.inlineSource(media, 128.0)).cacheIdentity
-            rule.waitWithMainLooper(WAIT_MS) { pipeline.imageLoader.memoryCache!!.keys.any { it.key == displayKey } }
+            val target = checkNotNull(pipeline.inlineSource(images.last(), 1080.0))
+            rule.waitWithMainLooper(WAIT_MS) { pipeline.inlineMemoryReady(target) }
+            assertEquals(1, network.seen.count { it.path == next })
+        } finally {
+            response.countDown()
+            pipeline.setLookAhead(DiscoverImageLookAhead.FEED, registration, emptyList())
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theSameUrlDecodedForASmallSlotIsDecodedAgainAtStageResolutionWithoutRedownloading() {
+        val encoded = ByteArrayOutputStream()
+        val bitmap = Bitmap.createBitmap(1440, 1440, Bitmap.Config.ARGB_8888)
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, encoded)
+        bitmap.recycle()
+        val fake = FakeNetwork(image = encoded.toByteArray() to "image/png")
+        val local = AppGraph(
+            ApplicationProvider.getApplicationContext<android.app.Application>(),
+            NetworkConfig(backendOrigin = BACKEND, allowCleartext = false, interceptors = listOf(fake)),
+            imageDecoders = listOf(BitmapFactoryDecoder.Factory()),
+        )
+        val pipeline = local.imagePipelineHandleFor("decode-size").value
+        val path = "/v1/${"a".repeat(32)}/${"7".repeat(32)}/base/display.r1.webp"
+        val media = ImageMedia.of(CardMedia(id = "same-display", src = "$MEDIA$path", width = 1440, height = 1440))
+        val cacheKey = MemoryCache.Key(checkNotNull(pipeline.inlineSource(media, 720.0)).cacheIdentity)
+        val cache = checkNotNull(pipeline.imageLoader.memoryCache)
+        val lane = DiscoverImageLookAhead.GALLERY
+        val registration = Any()
+        fun prefetch(size: Int) {
+            val frame = InlineImageFrame(size, size, ImageFraming.Contain, discoverPost = true)
+            pipeline.setLookAhead(lane, registration, listOf(InlinePrefetchTarget(media, frame)))
+            rule.waitWithMainLooper(WAIT_MS) { (cache[cacheKey]?.image?.width ?: 0) >= size }
+        }
+        try {
+            prefetch(128)
+            assertTrue(checkNotNull(cache[cacheKey]).image.width < 720)
+            prefetch(720)
+            assertTrue(checkNotNull(cache[cacheKey]).image.height >= 720)
+            assertEquals(1, fake.seen.count { it.path == path })
+        } finally {
+            pipeline.setLookAhead(lane, registration, emptyList())
+            pipeline.imageLoader.shutdown()
+        }
+    }
+
+    @Test
+    fun aSlowDiscoverImageNeverShowsAnAlreadyCachedThumbnailEvenAfterTheOldTimeout() {
+        waitUntilShown()
+        val media = discoverStill("8")
+        val thumb = "/thumb.r1.webp"
+        val display = "/display.r1.webp"
+        val prefix = media.responsive.src.removePrefix(MEDIA).substringBefore(display)
+        // A different surface has already put this exact asset's thumbnail in memory and on disk.
+        revisit { slots = listOf(media to 240.0) }
+        val pipeline = graph.imagePipeline
+        val target = checkNotNull(pipeline.inlineSource(media, 1080.0))
+        assertTrue(pipeline.cachedInlinePreview(media, target) != null)
+        val response = CountDownLatch(1)
+        network.holding[prefix + display] = response
+        try {
+            rule.runOnIdle {
+                inlineFrame = InlineImageFrame(1080, 1320, ImageFraming.Contain, discoverPost = true)
+            }
+            rule.waitWithMainLooper(WAIT_MS) { network.seen.any { it.path == prefix + display } }
+            shadowOf(Looper.getMainLooper()).idleFor(1_500, TimeUnit.MILLISECONDS)
+            rule.onNode(SemanticsMatcher.expectValue(ImageSlotStateKey, ImageSlotState.PLACEHOLDER)).assertExists()
+            response.countDown()
             waitUntilShown()
-            assertEquals(listOf(thumb, display), network.seen.map { it.path }.filter { it.startsWith(prefix) })
+            revisit { pipeline.imageLoader.memoryCache!!.clear() }
+            assertEquals(listOf(prefix + thumb, prefix + display), network.seen.map { it.path }.filter { it.startsWith(prefix) })
         } finally {
             response.countDown()
         }
     }
 
     @Test
-    fun anAlreadyComposedHomeSlotCanAdoptTheSlowPreview() {
+    fun aFailedDiscoverImageDoesNotTurnAnOldThumbnailIntoASuccess() {
         waitUntilShown()
-        val prefix = "/v1/${"a".repeat(32)}/${"9".repeat(32)}/base"
-        val display = "$prefix/display.r1.webp"
-        val thumb = "$prefix/thumb.r1.webp"
-        val media = ImageMedia.of(CardMedia(
-            id = "progressive-composed", src = "$MEDIA$display", width = 400, height = 400,
-            renditions = listOf(
-                CardRendition("$MEDIA$thumb", 40, 40, CatalogRenditionType.WEBP),
-                CardRendition("$MEDIA$display", 400, 400, CatalogRenditionType.WEBP),
-            ),
-        ))
-        val initialResponse = CountDownLatch(1)
-        network.holding[display] = initialResponse
-        val scope = HomeImageProgressive()
-        try {
-            rule.runOnIdle {
-                inlineFrame = InlineImageFrame(128, 128, ImageFraming.Cover())
-                home = scope
-                slots = listOf(media to 128.0)
-            }
-            rule.waitWithMainLooper(WAIT_MS) { network.seen.any { it.path == display } }
-            rule.runOnIdle { scope.recordNetworkLoad(1_250) }
-            waitUntilShown()
-            assertEquals(listOf(display, thumb), network.seen.map { it.path }.filter { it.startsWith(prefix) })
-        } finally {
-            initialResponse.countDown()
+        val media = discoverStill("9")
+        revisit { slots = listOf(media to 240.0) }
+        network.failing += media.responsive.src.removePrefix(MEDIA)
+        rule.runOnIdle { inlineFrame = InlineImageFrame(1080, 1440, ImageFraming.Contain, discoverPost = true) }
+        rule.waitUntil(WAIT_MS) {
+            rule.onAllNodes(SemanticsMatcher.expectValue(ImageSlotStateKey, ImageSlotState.FAILED)).fetchSemanticsNodes().size == 1
         }
     }
 
     @Test
-    fun aSlowNeighborCannotReplaceThePrimaryDisplayBeforeItIsCached() {
+    fun afterASlowFirstPhotoBothDirectionsPrefetchTheFinalRenditionAndReuseItOnScreen() {
         waitUntilShown()
-        val base = "/v1/${"a".repeat(32)}/"
-        val displays = listOf("d", "e").map { "$base${it.repeat(32)}/base/display.r1.webp" }
-        val media = displays.mapIndexed { index, display ->
-            ImageMedia.of(CardMedia(
-                id = "home-primary-race-$index", src = "$MEDIA$display", width = 400, height = 400,
-                renditions = listOf(
-                    CardRendition("$MEDIA${display.replace("/display.", "/thumb.")}", 40, 40, CatalogRenditionType.WEBP),
-                    CardRendition("$MEDIA$display", 400, 400, CatalogRenditionType.WEBP),
-                ),
-            ))
-        }
-        val responses = displays.associateWith { CountDownLatch(1) }
-        network.holding.putAll(responses)
-        val scope = HomeImageProgressive()
+        val images = listOf("1", "2", "3").map(::discoverStill)
+        val paths = images.map { it.responsive.src.removePrefix(MEDIA) }
+        val first = CountDownLatch(1)
+        network.holding[paths.first()] = first
+        val pipeline = graph.imagePipeline
+        val frame = InlineImageFrame(1080, 1320, ImageFraming.Contain, discoverPost = true)
+        val gallery = DiscoverImageLookAhead.GALLERY
+        val feed = DiscoverImageLookAhead.FEED
+        val registration = Any()
         try {
             rule.runOnIdle {
-                inlineFrame = InlineImageFrame(128, 128, ImageFraming.Cover())
-                home = scope
-                allowUpgrade = true
-                slots = media.map { it to 128.0 }
+                inlineFrame = frame
+                slots = listOf(images.first() to 1080.0)
             }
-            rule.waitWithMainLooper(WAIT_MS) { network.seen.map { it.path }.containsAll(displays) }
-            shadowOf(Looper.getMainLooper()).idleFor(1_300, TimeUnit.MILLISECONDS)
-            responses.getValue(displays.last()).countDown()
-            rule.waitUntil(WAIT_MS) {
-                rule.onAllNodes(SemanticsMatcher.expectValue(ImageSlotStateKey, ImageSlotState.SHOWN)).fetchSemanticsNodes().size == 1
-            }
-            assertFalse(scope.slow)
-            assertEquals(displays.toSet(), network.seen.map { it.path }.filter { it.startsWith(base) }.toSet())
-
-            responses.getValue(displays.first()).countDown()
-            rule.waitWithMainLooper(WAIT_MS) { scope.slow }
+            rule.waitWithMainLooper(WAIT_MS) { network.seen.any { it.path == paths.first() } }
+            shadowOf(Looper.getMainLooper()).idleFor(1_500, TimeUnit.MILLISECONDS)
+            first.countDown()
             waitUntilShown()
-            revisit {
-                home = HomeImageProgressive()
-                graph.imagePipeline.imageLoader.memoryCache!!.clear()
+            pipeline.setLookAhead(gallery, registration, listOf(InlinePrefetchTarget(images[1], frame)))
+            pipeline.setLookAhead(feed, registration, listOf(InlinePrefetchTarget(images[2], frame)))
+            val keys = images.map { checkNotNull(pipeline.inlineSource(it, 1080.0)).cacheIdentity }.toSet()
+            rule.waitWithMainLooper(WAIT_MS) {
+                pipeline.imageLoader.memoryCache!!.keys.map { it.key }.containsAll(keys)
             }
-            val requests = network.seen.map { it.path }.filter { it.startsWith(base) }
-            assertEquals(displays.sorted(), requests.sorted())
-            assertFalse(checkNotNull(home).slow)
+            for (image in images.drop(1)) revisit { slots = listOf(image to 1080.0) }
+            assertEquals(paths, network.seen.map { it.path }.filter { it.startsWith("/v1/") && it.contains("/base/") })
+            assertFalse(records.any { it.rendition?.beyondAnchor == true })
         } finally {
-            responses.values.forEach(CountDownLatch::countDown)
+            first.countDown()
+            pipeline.setLookAhead(gallery, registration, emptyList())
+            pipeline.setLookAhead(feed, registration, emptyList())
         }
     }
 
@@ -392,6 +414,19 @@ class ImageRequestCountTest {
         const val WAIT_MS = 10_000L
         const val MEDIA = "https://media.example.invalid"
         const val BACKEND = "https://backend.example.invalid"
+
+        fun discoverStill(id: String): ImageMedia {
+            val base = "$MEDIA/v1/${"a".repeat(32)}/${id.repeat(32)}/base"
+            return ImageMedia.of(CardMedia(
+                id = "discover-$id", src = "$base/display.r1.webp", width = 1365, height = 2048,
+                renditions = listOf(
+                    CardRendition("$base/thumb.r1.webp", 320, 480, CatalogRenditionType.WEBP),
+                    CardRendition("$base/cover.r1.webp", 720, 1080, CatalogRenditionType.WEBP),
+                    CardRendition("$base/display.r1.webp", 1365, 2048, CatalogRenditionType.WEBP),
+                    CardRendition("$base/full.r1.webp", 2730, 4096, CatalogRenditionType.WEBP),
+                ),
+            ))
+        }
 
         fun rendition(path: String, w: Int, h: Int, query: String) =
             CardRendition("$MEDIA/$path/${w}x$h.webp$query", w, h, CatalogRenditionType.WEBP)

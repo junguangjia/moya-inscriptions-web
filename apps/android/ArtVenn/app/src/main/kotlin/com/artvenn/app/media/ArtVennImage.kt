@@ -1,6 +1,5 @@
 package com.artvenn.app.media
 
-import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,9 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,18 +34,15 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import coil3.Image as CoilImage
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.compose.asPainter
-import coil3.decode.DataSource
 import com.artvenn.app.R
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.MediaSlotSurface
 import com.artvenn.designsystem.parsePlaceholderColor
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.delay
 
 /**
  * The image pipeline for the composition: a lazy handle, so that no image stack is built until
@@ -105,65 +99,48 @@ internal fun ArtVennImage(
     val pipeline = LocalImagePipeline.current?.value
     val owner = LocalOwnerWorkImageReader.current?.takeIf { media.id in it.mediaIds }
     val knownFrame = frame?.takeIf { it.width > 0 && it.height > 0 }
-    val regularSource = remember(pipeline, media, demandPx, owner, knownFrame) {
+    val source = remember(pipeline, media, demandPx, owner, knownFrame) {
         pipeline?.inlineSource(
             if (owner == null) media else media.copy(owner = owner),
             knownFrame?.demandPx(media.responsive) ?: demandPx,
         )
     }
     val coordinated = LocalCoordinatedInlineImages.current && LocalDiscoverPrefetchEnabled.current && knownFrame != null
-    val home = LocalHomeImageProgressive.current
-    val preview = remember(pipeline, home, regularSource, knownFrame, owner) {
-        if (home == null || regularSource == null || knownFrame == null || owner != null) null
-        else pipeline?.homePreviewSource(media, regularSource)
-    }
-    var regularShown by remember(pipeline, regularSource, knownFrame) {
-        mutableStateOf(regularSource != null && pipeline?.inlineMemoryReady(regularSource) == true)
-    }
-    var previewChosen by remember(preview, knownFrame) { mutableStateOf(false) }
-    var previewFailed by remember(preview) { mutableStateOf(false) }
-    val source = preview?.takeIf {
-        !regularShown && !previewFailed && (previewChosen ||
-            (coordinated && home != null &&
-                (home.slow || home.expectsPreview(it, knownFrame) || pipeline?.inlineMemoryReady(it) == true)))
-    } ?: regularSource
-    if (source != regularSource && !previewChosen) SideEffect { previewChosen = true }
-    val outsideHomeCachedPreview = remember(reusePreview, pipeline, source, media, home) {
-        if (reusePreview && home == null && source != null) pipeline?.cachedInlinePreview(media, source) else null
+    // The feed must never stretch a cached grid thumbnail across a full-width slide, even for
+    // a single frame or on failure. Other surfaces can still reuse a smaller decoded rendition.
+    val cachedPreview = remember(reusePreview, pipeline, source, media, knownFrame) {
+        if (reusePreview && knownFrame?.discoverPost != true && source != null) pipeline?.cachedInlinePreview(media, source) else null
     }
     var state by remember(pipeline, source?.cacheIdentity) {
         mutableStateOf(if (pipeline != null && source == null) ImageSlotState.FAILED else ImageSlotState.PLACEHOLDER)
     }
-    val presented = if (state == ImageSlotState.PLACEHOLDER && outsideHomeCachedPreview != null) ImageSlotState.SHOWN else state
+    val presented = if (state == ImageSlotState.PLACEHOLDER && cachedPreview != null) ImageSlotState.SHOWN else state
     if (onStateChange != null) LaunchedEffect(presented) { onStateChange(presented) }
     if (state == ImageSlotState.FAILED) {
         MediaFallback(ImageSlotState.FAILED, label, modifier)
         return
     }
-    val usePreview = source != regularSource
-    val primaryHomeStage = coordinated && LocalHomeImageUpgradeAllowed.current
-    var upgraded by remember(pipeline, source, knownFrame) { mutableStateOf<CoilImage?>(null) }
-    var stageVisible by remember(pipeline, source, knownFrame, primaryHomeStage) { mutableStateOf(false) }
-    val trackVisibility = primaryHomeStage && home != null &&
-        ((usePreview && upgraded == null) || (!usePreview && !home.slow && !regularShown))
-    val visibility = if (trackVisibility) Modifier.onGloballyPositioned { coordinates ->
-        val bounds = coordinates.boundsInWindow()
-        stageVisible = bounds.width > 0f && bounds.height >= coordinates.size.height / 2f
-    } else Modifier
-    if (usePreview && primaryHomeStage && stageVisible && state == ImageSlotState.SHOWN && upgraded == null &&
-        pipeline != null && regularSource != null && knownFrame != null) {
-        LaunchedEffect(pipeline, regularSource, knownFrame) {
-            delay(HOME_IMAGE_UPGRADE_SETTLE_MS)
-            upgraded = pipeline.upgradeHomeImage(regularSource, knownFrame)
-        }
+    // Lazy rows and columns compose slides outside the viewport. Let the bounded queue fetch
+    // them until they actually enter the window. An already decoded image can draw immediately.
+    var entered by remember(pipeline, source, knownFrame) {
+        mutableStateOf(knownFrame?.discoverPost != true || (source != null && pipeline?.inlineMemoryReady(source) == true))
     }
-    var waitForPrefetch by remember(pipeline, source, knownFrame) {
-        mutableStateOf(coordinated && state != ImageSlotState.SHOWN && source != null &&
+    val visibility = if (entered) Modifier else Modifier.onGloballyPositioned {
+        if (!it.boundsInWindow().isEmpty) entered = true
+    }
+    var waitForPrefetch by remember(pipeline, source, knownFrame, entered) {
+        mutableStateOf(entered && coordinated && state != ImageSlotState.SHOWN && source != null &&
             pipeline?.isLookingAhead(source, knownFrame) == true)
     }
     val loaded = remember(coordinated, pipeline, source, knownFrame) { if (coordinated) CompletableDeferred<Unit>() else null }
-    if (coordinated && pipeline != null && source != null) {
+    if (entered && coordinated && pipeline != null && source != null) {
         LaunchedEffect(pipeline, source, knownFrame) {
+            // A slide can finish prefetching between composition and first placement. A memory
+            // hit must not cancel the next transfer and restart it after this slot has drawn.
+            if (knownFrame.discoverPost && pipeline.inlineMemoryReady(source)) {
+                waitForPrefetch = false
+                return@LaunchedEffect
+            }
             val visible = pipeline.showInlineImage(source, knownFrame)
             try {
                 // Adopt the identical speculative request rather than starting a second transfer.
@@ -199,22 +176,11 @@ internal fun ArtVennImage(
                 role = Role.Image
             },
     ) {
-        val decoded = upgraded
-        if (decoded != null) {
-            val context = LocalContext.current
-            Image(
-                painter = remember(decoded, context) { decoded.asPainter(context) },
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                alignment = imageAlignment,
-                contentScale = imageScale,
-            )
-        } else if ((!coordinated || !waitForPrefetch) && pipeline != null && source != null) {
-            val request = remember(pipeline, source, knownFrame, outsideHomeCachedPreview) {
-                if (knownFrame == null) pipeline.request(source, preview = outsideHomeCachedPreview)
-                else pipeline.inlineRequest(source, knownFrame, preview = outsideHomeCachedPreview)
+        if (entered && (!coordinated || !waitForPrefetch) && pipeline != null && source != null) {
+            val request = remember(pipeline, source, knownFrame, cachedPreview) {
+                if (knownFrame == null) pipeline.request(source, preview = cachedPreview)
+                else pipeline.inlineRequest(source, knownFrame, preview = cachedPreview)
             }
-            var requestStart by remember(request) { mutableLongStateOf(-1L) }
             AsyncImage(
                 model = request,
                 contentDescription = null,
@@ -222,32 +188,21 @@ internal fun ArtVennImage(
                 contentScale = imageScale,
                 alignment = imageAlignment,
                 onState = { painterState ->
-                    if (painterState is AsyncImagePainter.State.Loading && home != null) requestStart = SystemClock.elapsedRealtime()
-                    if (painterState is AsyncImagePainter.State.Success && home != null && !usePreview) regularShown = true
-                    // A partially visible neighbor can finish sooner than the primary display.
-                    if (painterState is AsyncImagePainter.State.Success && painterState.result.dataSource == DataSource.NETWORK &&
-                        primaryHomeStage && stageVisible && home?.slow == false && !usePreview && source.publishedInline && requestStart >= 0) {
-                        home.recordNetworkLoad(SystemClock.elapsedRealtime() - requestStart)
-                        if (home.slow) pipeline.refreshHomeLookAhead()
-                    }
                     if (painterState is AsyncImagePainter.State.Success || painterState is AsyncImagePainter.State.Error) {
                         loaded?.complete(Unit)
                     }
                     state = when (painterState) {
                         is AsyncImagePainter.State.Success -> ImageSlotState.SHOWN
-                        is AsyncImagePainter.State.Error -> if (usePreview) {
-                            previewFailed = true
-                            ImageSlotState.PLACEHOLDER
-                        } else if (outsideHomeCachedPreview != null) ImageSlotState.SHOWN else ImageSlotState.FAILED
+                        is AsyncImagePainter.State.Error -> if (cachedPreview != null) ImageSlotState.SHOWN else ImageSlotState.FAILED
                         else -> ImageSlotState.PLACEHOLDER
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-        } else if (outsideHomeCachedPreview != null) {
+        } else if (cachedPreview != null) {
             val context = LocalContext.current
             Image(
-                painter = remember(outsideHomeCachedPreview, context) { outsideHomeCachedPreview.asPainter(context) },
+                painter = remember(cachedPreview, context) { cachedPreview.asPainter(context) },
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = imageScale,

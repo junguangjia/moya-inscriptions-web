@@ -207,18 +207,16 @@ internal fun ContinuousPostImageStage(
         val height = maxHeight
         val stageSize = IntSize(constraints.maxWidth, constraints.maxHeight)
         if (LocalDiscoverGalleryLookAhead.current && !viewerOpen) {
-            val home = LocalHomeImageProgressive.current
-            val upcoming = remember(images, settled, readingDirection, stageSize, framingOf, ratio, home) {
+            val upcoming = remember(images, settled, readingDirection, stageSize, framingOf, ratio) {
                 GalleryPosition(settled, readingDirection).upcoming(count).map { index ->
                     val image = images[index]
                     InlinePrefetchTarget(
                         ImageMedia(image.id, image.responsive, image.placeholderColor),
-                        InlineImageFrame(stageSize.width, stageSize.height, framingOf(image, ratio)),
-                        homeStill = home != null,
+                        InlineImageFrame(stageSize.width, stageSize.height, framingOf(image, ratio), discoverPost = true),
                     )
                 }
             }
-            DiscoverImageLookAheadEffect(DiscoverImageLookAhead.GALLERY, upcoming, home)
+            DiscoverImageLookAheadEffect(DiscoverImageLookAhead.GALLERY, upcoming)
         }
         val mediaLabel = stringResource(R.string.post_media_label)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -233,11 +231,7 @@ internal fun ContinuousPostImageStage(
             ) {
                 itemsIndexed(images, key = { _, image -> postStripImageKey(image.id) }, contentType = { _, _ -> "image" }) { page, image ->
                     Box(Modifier.width(width).fillMaxHeight()) {
-                        CompositionLocalProvider(
-                            LocalLayoutDirection provides LayoutDirection.Ltr,
-                            LocalHomeImageUpgradeAllowed provides
-                                (LocalHomeImageUpgradeAllowed.current && settled == page && !strip.list.isScrollInProgress),
-                        ) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             StageSlide(
                                 image, page, count, framingOf(image, ratio), stageSize, labelOf(page), live, tap,
                                 photo = null, liveActive = false, interactable = indicated == page,
@@ -533,7 +527,10 @@ private fun StageSlide(
 ) {
     var slot by remember(image.id) { mutableStateOf(ImageSlotState.PLACEHOLDER) }
     val failed = slot == ImageSlotState.FAILED
-    val frame = remember(stageSize, framing) { InlineImageFrame(stageSize.width, stageSize.height, framing) }
+    val discoverPost = LocalDiscoverPost.current
+    val frame = remember(stageSize, framing, discoverPost) {
+        InlineImageFrame(stageSize.width, stageSize.height, framing, discoverPost = discoverPost)
+    }
     val demand = frame.demandPx(image.responsive)
     val viewLabel = stringResource(R.string.post_view_image, label)
     val slideLabel = if (count > 1) stringResource(R.string.post_slide_label, index + 1, count) else null

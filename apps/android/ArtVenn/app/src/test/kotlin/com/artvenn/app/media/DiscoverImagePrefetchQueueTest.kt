@@ -2,6 +2,7 @@ package com.artvenn.app.media
 
 import androidx.compose.runtime.BroadcastFrameClock
 import com.artvenn.reading.RenditionCandidate
+import com.artvenn.reading.ResponsiveMedia
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -25,12 +26,12 @@ class DiscoverImagePrefetchQueueTest {
         cancel
     }
 
-    private fun image(name: String, width: Int = 800): DiscoverImagePrefetchQueue.Request {
+    private fun image(name: String, width: Int = 800, discoverPost: Boolean = false): DiscoverImagePrefetchQueue.Request {
         val src = "https://images.example.test/$name.webp"
         val rendition = RenditionCandidate(src, 1200, 800)
         return DiscoverImagePrefetchQueue.Request(
             ImageSource(rendition, src, name, beyondAnchor = false),
-            InlineImageFrame(width, 500, ImageFraming.Cover()),
+            InlineImageFrame(width, 500, ImageFraming.Cover(), discoverPost = discoverPost),
         )
     }
 
@@ -55,30 +56,35 @@ class DiscoverImagePrefetchQueueTest {
     }
 
     @Test
-    fun aHomeUpgradeWaitsForAllAdjacentPreviewsAndYieldsToTheNextWindow() {
-        val foreground = queue.show(image("foreground"))
-        val upgrade = DiscoverImageLookAhead.UPGRADE
-        update(upgrade, image("current-display"))
-        update(feed, image("next-cover"), image("following-cover"))
+    fun aSecondDiscoverSwipeGetsTheFinalSlideWithoutWaitingForAnOffscreenPost() {
+        val foreground = queue.show(image("current", discoverPost = true))
+        update(feed, image("next-post", discoverPost = true))
+        update(gallery, image("slide-2", discoverPost = true), image("slide-3", discoverPost = true))
         foreground.finish()
-
+        assertEquals("slide-2", transfers.single().name)
         transfers.last().complete()
+        assertEquals("slide-3", transfers.last().name)
         transfers.last().complete()
-        assertEquals(listOf("next-cover", "following-cover", "current-display"), transfers.map { it.name })
-        update(gallery, image("new-slide"))
-        assertTrue(transfers.last().cancelled)
-        transfers.last().complete()
-        assertEquals("new-slide", transfers.last().name)
+        assertEquals(listOf("slide-2", "slide-3", "next-post"), transfers.map { it.name })
     }
 
     @Test
-    fun refreshingHomeLeavesAnOverlappingDetailGalleryRegistration() {
+    fun fullWidthDiscoverSlidesNeverChooseATinyRenditionForTallArt() {
+        val scroll = ResponsiveMedia("display", 1365, 8192, null)
+        val frame = InlineImageFrame(1080, 1440, ImageFraming.Contain)
+        assertEquals(240.0, frame.demandPx(scroll), 0.0)
+        assertEquals(1080.0, frame.copy(discoverPost = true).demandPx(scroll), 0.0)
+        val wide = ResponsiveMedia("display", 1600, 800, null)
+        assertEquals(2880.0, frame.copy(framing = ImageFraming.Cover(), discoverPost = true).demandPx(wide), 0.0)
+    }
+
+    @Test
+    fun disposingTheFeedLeavesAnOverlappingDetailGalleryRegistration() {
         val visible = queue.show(image("foreground"))
         update(gallery, image("detail-gallery"))
-        queue.update(feed, feed, listOf(image("home-post")), homeWindow = true)
-        queue.refreshHomeWindows()
+        update(feed, image("home-post"))
+        update(feed)
         visible.finish()
-
         transfers.single().complete()
         assertEquals(listOf("detail-gallery"), transfers.map { it.name })
     }

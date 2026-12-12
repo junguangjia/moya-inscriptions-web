@@ -18,7 +18,6 @@ import com.artvenn.app.catalog.cardCoverFrame
 import com.artvenn.app.media.DISCOVER_LOOK_AHEAD_COUNT
 import com.artvenn.app.media.DiscoverImageLookAhead
 import com.artvenn.app.media.DiscoverImageLookAheadEffect
-import com.artvenn.app.media.HomeImageProgressive
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.media.InlineImageFrame
 import com.artvenn.app.media.InlinePrefetchTarget
@@ -51,7 +50,6 @@ internal fun rememberDiscoverPostWindow(
             if (layout.totalItemsCount != rows.size + 1 || stageWidth <= 0) return@derivedStateOf null
             var primary: LazyListItemInfo? = null
             var primaryHeight = 0
-            var last: LazyListItemInfo? = null
             for (item in layout.visibleItemsInfo) {
                 val overlap = visibleHeight(item.offset, item.size, layout.viewportStartOffset, layout.viewportEndOffset)
                 if (overlap <= 0) continue
@@ -59,19 +57,19 @@ internal fun rememberDiscoverPostWindow(
                     primary = item
                     primaryHeight = overlap
                 }
-                if (last == null || item.index > last.index) last = item
             }
-            val lastVisible = last ?: return@derivedStateOf null
-            val primaryRow = primary?.let { rows.getOrNull(it.index) } as? DiscoverRow.Card
-            val primaryKey = primaryRow?.item?.key?.takeIf { primary.key == "card:$it" }
-            val next = nextDiscoverCards(rows, lastVisible.index, lastVisible.key)
+            // A sliver of the following author header does not mean its photo is on screen.
+            val lead = primary ?: return@derivedStateOf null
+            val primaryRow = rows.getOrNull(lead.index) as? DiscoverRow.Card
+            val primaryKey = primaryRow?.item?.key?.takeIf { lead.key == "card:$it" }
+            val next = nextDiscoverCards(rows, lead.index, lead.key)
             DiscoverPostWindow(primaryKey, next.map { it.value }, stageWidth)
         }
     }
 }
 
 @Composable
-internal fun DiscoverPostLookAhead(active: Boolean, window: State<DiscoverPostWindow?>, home: HomeImageProgressive) {
+internal fun DiscoverPostLookAhead(active: Boolean, window: State<DiscoverPostWindow?>) {
     if (!active) return
     val next = window.value
     val targets = remember(next?.nextCards, next?.stageWidth) {
@@ -83,14 +81,12 @@ internal fun DiscoverPostLookAhead(active: Boolean, window: State<DiscoverPostWi
                 val ratio = FeedSlides.stageAspect(media.responsive.width.toDouble(), media.responsive.height.toDouble())
                 // Match the stage's AspectRatioModifier, including its Float ratio and pixel rounding.
                 val height = (next.stageWidth / (1.0 / ratio).toFloat()).roundToInt()
-                add(InlinePrefetchTarget(media, InlineImageFrame(next.stageWidth, height, postFraming(image, ratio)), homeStill = homePreviewAllowed(card)))
+                add(InlinePrefetchTarget(media, InlineImageFrame(next.stageWidth, height, postFraming(image, ratio), discoverPost = true)))
             }
         }
     }
-    DiscoverImageLookAheadEffect(DiscoverImageLookAhead.FEED, targets, home)
+    DiscoverImageLookAheadEffect(DiscoverImageLookAhead.FEED, targets)
 }
-
-internal fun homePreviewAllowed(card: ContentCard): Boolean = card.live != true && card.gallery.orEmpty().none { it.live == true }
 
 @Composable
 internal fun DiscoverCardLookAhead(
