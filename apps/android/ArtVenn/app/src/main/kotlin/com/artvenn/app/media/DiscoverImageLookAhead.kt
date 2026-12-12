@@ -34,7 +34,11 @@ internal data class InlineImageFrame(
     }
 }
 
-internal data class InlinePrefetchTarget(val media: ImageMedia, val frame: InlineImageFrame)
+internal data class InlinePrefetchTarget(
+    val media: ImageMedia,
+    val frame: InlineImageFrame,
+    val afterCoverId: String? = null,
+)
 
 internal enum class DiscoverImageLookAhead { LEAD, GALLERY, FEED }
 
@@ -83,7 +87,9 @@ internal fun DiscoverImageLookAheadEffect(lane: DiscoverImageLookAhead, targets:
                 if (handle.isInitialized() || upcoming.isNotEmpty()) {
                     val pipeline = handle.value
                     val requests = pipeline.lookAheadRequests(upcoming)
-                    if (requests.isNotEmpty()) awaitLookAheadFrame(lane)
+                    // Even an empty last-post feed must allow the new gallery to adopt
+                    // its in-flight second photo before the previous feed is removed.
+                    if (requests.isNotEmpty() || lane == DiscoverImageLookAhead.FEED) awaitLookAheadFrame(lane)
                     pipeline.updateLookAhead(lane, registration, requests)
                 }
             }
@@ -106,6 +112,7 @@ internal class DiscoverImagePrefetchQueue(
     internal data class Request(
         val source: ImageSource,
         val frame: InlineImageFrame,
+        val afterCover: Boolean = false,
     ) {
         // Feed crop alignment changes draw placement, not the bitmap cache's decode geometry.
         val host = source.url.substringAfter("://").substringBefore('/')
@@ -147,9 +154,16 @@ internal class DiscoverImagePrefetchQueue(
                 lane == DiscoverImageLookAhead.GALLERY && requests.first().frame.discoverPost -> DISCOVER_POST_SLIDES_AHEAD
                 else -> DISCOVER_LOOK_AHEAD_COUNT
             }
-            val candidates = requests.distinctBy { it.key }.take(limit).map { request ->
+            val entries = requests.filterNot { it.afterCover }.distinctBy { it.key }.take(limit)
+            val follow = if (lane == DiscoverImageLookAhead.FEED && entries.firstOrNull()?.frame?.discoverPost == true) {
+                requests.firstOrNull { extra ->
+                    extra.afterCover && extra.frame.discoverPost && entries.none { it.key == extra.key }
+                }
+            } else null
+            val candidates = (if (follow == null) entries else entries + follow).map { request ->
                 val key = request.key
-                retained[key] ?: Candidate(request, active[key]?.cancelling == false || visible.values.any { it.key == key })
+                val started = retained[key]?.started == true || active[key]?.cancelling == false || visible.values.any { it.key == key }
+                Candidate(request, started)
             }
             windows[lane] = Window(registration, candidates)
         }
@@ -249,11 +263,12 @@ internal class DiscoverImagePrefetchQueue(
     private fun nextCandidate(host: String?): Candidate? {
         val gallery = windows[DiscoverImageLookAhead.GALLERY]?.candidates.orEmpty()
         val feed = windows[DiscoverImageLookAhead.FEED]?.candidates.orEmpty()
-        fun List<Candidate>.pending(index: Int) = getOrNull(index)?.takeUnless { it.started }
+        fun List<Candidate>.pending(index: Int) = getOrNull(index)?.takeUnless { it.started || it.request.afterCover }
         val third = gallery.pending(2)
         val prioritizeThird = host != null && third?.request?.host == host && feed.pending(1)?.request?.host == host
         return gallery.pending(0) ?: feed.pending(0) ?: gallery.pending(1)
-            ?: if (prioritizeThird) third else feed.pending(1) ?: third
+            ?: (if (prioritizeThird) third else feed.pending(1) ?: third)
+            ?: feed.lastOrNull()?.takeIf { it.request.afterCover && !it.started }
     }
 
     private fun advance() {
@@ -278,8 +293,14 @@ internal class DiscoverImagePrefetchQueue(
             if (work.cancelling || visible.values.any { it.key.cacheIdentity == work.key.cacheIdentity }) continue
             val wanted = windows.values.any { window -> window.candidates.any { it.request.key == work.key } }
             if (work.lead && lead?.request?.key == work.key) continue
-            if (!wanted || work === excess || (occupied && !(spare && accelerated(work.request)))) {
-                if (wanted) setStarted(work.key, false)
+            // A gallery or cover can adopt an idle transfer. Until then it gets one
+            // attempt per feed window, even if a foreground load interrupts it.
+            val idleOnly = work.request.afterCover && windows.values.none { window ->
+                window.candidates.any { it.request.key == work.key && !it.request.afterCover }
+            }
+            val yieldExtra = idleOnly && (lead?.started == false || nextCandidate(host)?.request?.afterCover == false)
+            if (!wanted || yieldExtra || work === excess || (occupied && !(spare && accelerated(work.request)))) {
+                if (wanted && !idleOnly) setStarted(work.key, false)
                 cancelActive(work)
             }
         }
@@ -290,6 +311,7 @@ internal class DiscoverImagePrefetchQueue(
         }
         while (active.values.none { it.cancelling }) {
             val next = nextCandidate(host) ?: return
+            if (next.request.afterCover && (occupied || active.isNotEmpty())) return
             val fast = spare && accelerated(next.request) && active.values.all { accelerated(it.request) }
             if (occupied && !fast) return
             if (active.values.count { !it.lead } >= if (fast) 2 else 1) return

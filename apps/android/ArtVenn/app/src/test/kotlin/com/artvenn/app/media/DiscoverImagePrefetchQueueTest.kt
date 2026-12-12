@@ -213,6 +213,102 @@ class DiscoverImagePrefetchQueueTest {
     }
 
     @Test
+    fun theNextPostsSecondPhotoRunsOnlyWhenBothDirectionsAreIdle() {
+        val opening = image("opening", discoverPost = true)
+        val visible = queue.show(opening)
+        val extra = image("next-2", discoverPost = true).copy(afterCover = true)
+        update(feed, image("next-1", discoverPost = true), extra)
+        update(gallery, image("slide-2", discoverPost = true), image("slide-3", discoverPost = true),
+            image("slide-4", discoverPost = true))
+        queue.capacity(opening, true)
+        assertEquals(listOf("slide-2", "next-1"), transfers.map { it.name })
+        transfers[0].complete()
+        transfers[1].complete()
+        assertEquals(listOf("slide-2", "next-1", "slide-3", "slide-4"), transfers.map { it.name })
+        transfers[2].complete()
+        transfers[3].complete()
+        assertEquals(4, transfers.size)
+        visible.finish()
+        assertEquals("next-2", transfers.last().name)
+    }
+
+    @Test
+    fun nextSlideTransfersToTheLastGalleryAndItsVisibleSlotWithoutRestarting() {
+        val cover = image("cover", discoverPost = true)
+        val second = image("second", discoverPost = true)
+        val extra = second.copy(afterCover = true)
+        update(feed, cover, extra)
+        transfers.single().complete()
+        assertEquals(listOf("cover", "second"), transfers.map { it.name })
+        update(gallery, second)
+        update(feed)
+        val showing = queue.show(second)
+        update(gallery)
+        assertFalse(transfers.last().cancelled)
+        assertFalse(checkNotNull(showing.ready).isCompleted)
+        transfers.last().complete()
+        assertTrue(checkNotNull(showing.ready).isCompleted)
+        showing.finish()
+        assertEquals(2, transfers.size)
+    }
+
+    @Test
+    fun anIdleSlideYieldsToNewGalleryWorkWithoutAnAutomaticRestart() {
+        val spare = image("extra", discoverPost = true).copy(afterCover = true)
+        update(feed, image("next", discoverPost = true), spare)
+        transfers.single().complete()
+        assertEquals("extra", transfers.last().name)
+        update(gallery, image("now-needed", discoverPost = true))
+        assertTrue(transfers.last().cancelled)
+        assertEquals(2, transfers.size)
+        transfers.last().complete()
+        transfers.last().complete()
+        assertEquals(listOf("next", "extra", "now-needed"), transfers.map { it.name })
+    }
+
+    @Test
+    fun interruptingAnIdleSlideDoesNotDownloadItAgainUntilTheGalleryNeedsIt() {
+        val cover = image("cover", discoverPost = true)
+        val second = image("second", discoverPost = true)
+        val spare = second.copy(afterCover = true)
+        update(feed, cover, spare)
+        transfers.single().complete()
+        val foreground = queue.show(image("visible", discoverPost = true))
+        assertTrue(transfers.last().cancelled)
+        transfers.last().complete()
+        foreground.finish()
+        update(feed, cover, spare)
+        assertEquals(listOf("cover", "second"), transfers.map { it.name })
+
+        update(gallery, second)
+        assertEquals(listOf("cover", "second", "second"), transfers.map { it.name })
+        assertFalse(transfers.last().cancelled)
+    }
+
+    @Test
+    fun aNewLeadDoesNotWaitBehindAnUnclaimedIdleSlide() {
+        val spare = image("extra", discoverPost = true).copy(afterCover = true)
+        update(feed, image("cover", discoverPost = true), spare)
+        transfers.single().complete()
+        update(DiscoverImageLookAhead.LEAD, image("lead", discoverPost = true))
+        assertTrue(transfers.last().cancelled)
+        transfers.last().complete()
+        assertEquals("lead", transfers.last().name)
+        transfers.last().complete()
+        assertEquals(listOf("cover", "extra", "lead"), transfers.map { it.name })
+    }
+
+    @Test
+    fun aSpareSlideCannotExpandTheGridOrStartWithoutACover() {
+        val extra = image("extra", discoverPost = true).copy(afterCover = true)
+        update(feed, extra)
+        assertTrue(transfers.isEmpty())
+        update(feed, image("grid"), extra)
+        transfers.single().complete()
+        assertEquals(listOf("grid"), transfers.map { it.name })
+    }
+
+    @Test
     fun advancingTheDiscoverWindowAdoptsTheThirdSlideAndAddsOnlyItsSuccessor() {
         val slides = (1..4).map { image("slide-$it", discoverPost = true) }
         queue.update(gallery, gallery, slides.take(3))

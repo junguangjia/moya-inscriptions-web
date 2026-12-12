@@ -135,11 +135,17 @@ class ImagePipeline(
     }
 
     internal fun lookAheadRequests(targets: List<InlinePrefetchTarget>): List<DiscoverImagePrefetchQueue.Request> =
-        targets.mapNotNull { (media, frame) ->
-            if (frame.width <= 0 || frame.height <= 0) return@mapNotNull null
-            val regular = inlineSource(media, frame.demandPx(media.responsive)) ?: return@mapNotNull null
-            if (!canLookAhead(regular, allowCleartext, backendOrigin)) return@mapNotNull null
-            DiscoverImagePrefetchQueue.Request(regular, frame)
+        buildList {
+            var firstCoverId: String? = null
+            for ((media, frame, afterCoverId) in targets) {
+                if (frame.width <= 0 || frame.height <= 0) continue
+                // Owner and non-public filtering can remove the parent cover independently.
+                if (afterCoverId != null && afterCoverId != firstCoverId) continue
+                val regular = inlineSource(media, frame.demandPx(media.responsive)) ?: continue
+                if (!canLookAhead(regular, allowCleartext, backendOrigin)) continue
+                if (firstCoverId == null) firstCoverId = media.id
+                add(DiscoverImagePrefetchQueue.Request(regular, frame, afterCover = afterCoverId != null))
+            }
         }
 
     internal fun updateLookAhead(

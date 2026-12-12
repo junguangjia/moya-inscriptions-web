@@ -288,6 +288,20 @@ class ImageRequestCountTest {
     }
 
     @Test
+    fun filteredAdjacentCoverCannotLeaveItsSecondPhotoBehind() {
+        waitUntilShown()
+        val frame = InlineImageFrame(1080, 1320, ImageFraming.Contain, discoverPost = true)
+        val cover = InlinePrefetchTarget(discoverStill("4"), frame)
+        val other = InlinePrefetchTarget(discoverStill("5"), frame)
+        val extra = InlinePrefetchTarget(discoverStill("6"), frame, afterCoverId = cover.media.id)
+        val pipeline = graph.imagePipeline
+        assertEquals(1, pipeline.lookAheadRequests(listOf(other, extra)).size)
+        val rejected = cover.copy(frame = frame.copy(width = 0))
+        assertEquals(1, pipeline.lookAheadRequests(listOf(rejected, other, extra)).size)
+        assertTrue(pipeline.lookAheadRequests(listOf(cover, other, extra)).last().afterCover)
+    }
+
+    @Test
     fun afterASlowFirstPhotoBothDirectionsPrefetchTheFinalRenditionAndReuseItOnScreen() {
         waitUntilShown()
         val images = listOf("1", "2", "3").map(::discoverStill)

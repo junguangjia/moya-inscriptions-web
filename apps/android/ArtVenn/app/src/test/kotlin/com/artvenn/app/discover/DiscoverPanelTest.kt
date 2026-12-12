@@ -161,16 +161,31 @@ class DiscoverPanelTest {
     }
 
     @Test
+    fun adjacentSlideUsesTheCoverStageAndItsOwnCrop() {
+        val first = CardGalleryItem("wide", "https://media.example.invalid/first", width = 1600, height = 800)
+        val second = CardGalleryItem("tall", "https://media.example.invalid/second", width = 800, height = 1600)
+        val card = workItem("mixed").copy(media = null, gallery = listOf(first, second))
+        val cover = checkNotNull(discoverPostTarget(card, 1080))
+        val slide = checkNotNull(discoverPostTarget(card, 1080, page = 1))
+        assertEquals("tall", slide.media.id)
+        assertEquals(1080, slide.frame.height)
+        assertEquals(cover.frame.height, slide.frame.height)
+        assertTrue(cover.frame.framing != slide.frame.framing)
+        assertTrue(slide.frame.discoverPost)
+        assertEquals(null, discoverPostTarget(card.copy(gallery = listOf(first)), 1080, page = 1))
+    }
+
+    @Test
     @Config(qualifiers = "w360dp-h540dp")
-    fun restoredHomeInterleavesThreeSlidesWithTwoPostCoversWhileTheQueueRefreshes() {
+    fun restoredHomeInterleavesThreeSlidesAndTwoCoversBeforeTheAdjacentSecondSlide() {
         val mediaOrigin = "https://media.example.invalid"
-        val paths = (1..8).map { "/v1/${"a".repeat(32)}/${it.toString().repeat(32)}/base/display.r1.webp" }
+        val paths = (1..9).map { "/v1/${"a".repeat(32)}/${it.toString().repeat(32)}/base/display.r1.webp" }
         val images = paths.mapIndexed { index, path ->
             CardGalleryItem("restored-image-$index", "$mediaOrigin$path", width = 720, height = 960)
         }
         val posts = listOf(
             workItem("restored-first").copy(media = null, gallery = images.take(5)),
-            workItem("restored-next").copy(media = null, gallery = listOf(images[5])),
+            workItem("restored-next").copy(media = null, gallery = listOf(images[5], images[8])),
             workItem("restored-third").copy(media = null, gallery = listOf(images[6])),
             workItem("restored-fourth").copy(media = null, gallery = listOf(images[7])),
         )
@@ -191,7 +206,7 @@ class DiscoverPanelTest {
             imageDecoders = listOf(BitmapFactoryDecoder.Factory()),
         )
         val pipeline = graph.imagePipeline
-        val expected = listOf(0, 1, 5, 2, 6, 3)
+        val expected = listOf(0, 1, 5, 2, 6, 3, 8)
         val cacheKeys = expected.map { index -> checkNotNull(pipeline.inlineSource(ImageMedia.of(images[index]), 720.0)).cacheIdentity }
         try {
             shellWith(sources, graph.imagePipelineHandle)

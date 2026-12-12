@@ -49,12 +49,14 @@ private fun postWidthOffset(padding: PaddingValues): Int {
     }
 }
 
-/** The first slot and upcoming posts must agree on the source and exact decode geometry. */
-internal fun firstPostTarget(card: ContentCard, width: Int): InlinePrefetchTarget? {
+/** Every page uses the first slide's stage size and its own crop, just like PostImageStage. */
+internal fun discoverPostTarget(card: ContentCard, width: Int, page: Int = 0): InlinePrefetchTarget? {
     if (width <= 0) return null
-    val image = FeedPostMedia.images(card).firstOrNull() ?: return null
+    val images = FeedPostMedia.images(card)
+    val image = images.getOrNull(page) ?: return null
     val media = ImageMedia(image.id, image.responsive, image.placeholderColor)
-    val ratio = FeedSlides.stageAspect(media.responsive.width.toDouble(), media.responsive.height.toDouble())
+    val first = images.first().responsive
+    val ratio = FeedSlides.stageAspect(first.width.toDouble(), first.height.toDouble())
     val height = (width / (1.0 / ratio).toFloat()).roundToInt()
     return InlinePrefetchTarget(media, InlineImageFrame(width, height, postFraming(image, ratio), discoverPost = true))
 }
@@ -83,7 +85,7 @@ internal fun DiscoverLeadImage(
                 val viewport = snapshotFlow { if (list.restsAtTop() && width.value > 0) width.value + offset else 0 }
                 combine(viewport, model.state) { pixels, state ->
                     if (pixels == 0 || !state.restored || state.layout != FeedLayout.SINGLE || state.feed.failure != null) null
-                    else state.feed.entries.firstOrNull()?.card?.let { firstPostTarget(it, pixels) }
+                    else state.feed.entries.firstOrNull()?.card?.let { discoverPostTarget(it, pixels) }
                         ?.takeUnless { it.media.id in ownerIds }
                 }.distinctUntilChanged().collect { target ->
                     if (!priming && (target == null || !model.claimLaunchImage())) return@collect
@@ -138,9 +140,15 @@ internal fun DiscoverPostLookAhead(active: Boolean, window: State<DiscoverPostWi
     val next = window.value
     val targets = remember(next?.nextCards, next?.stageWidth) {
         if (next == null) return@remember emptyList()
-        buildList {
+        buildList<InlinePrefetchTarget> {
             for (card in next.nextCards) {
-                add(firstPostTarget(card, next.stageWidth) ?: break)
+                add(discoverPostTarget(card, next.stageWidth) ?: break)
+            }
+            // A vertical swipe can turn into a horizontal one before the next gallery
+            // becomes primary. Only the very next post gets this idle-time slot.
+            val cover = firstOrNull() ?: return@buildList
+            discoverPostTarget(next.nextCards.first(), next.stageWidth, page = 1)?.let {
+                add(it.copy(afterCoverId = cover.media.id))
             }
         }
     }
