@@ -208,7 +208,7 @@ internal fun ContinuousPostImageStage(
         val stageSize = IntSize(constraints.maxWidth, constraints.maxHeight)
         if (LocalDiscoverGalleryLookAhead.current && !viewerOpen) {
             val upcoming = remember(images, settled, readingDirection, stageSize, framingOf, ratio) {
-                GalleryPosition(settled, readingDirection).upcoming(count).map { index ->
+                GalleryPosition(settled, readingDirection).upcoming(count, DISCOVER_POST_SLIDES_AHEAD).map { index ->
                     val image = images[index]
                     InlinePrefetchTarget(
                         ImageMedia(image.id, image.responsive, image.placeholderColor),

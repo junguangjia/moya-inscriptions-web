@@ -56,16 +56,48 @@ class DiscoverImagePrefetchQueueTest {
     }
 
     @Test
-    fun aSecondDiscoverSwipeGetsTheFinalSlideWithoutWaitingForAnOffscreenPost() {
+    fun discoverInterleavesTheNearestPostsAndSlidesBeforeTheThirdSlide() {
         val foreground = queue.show(image("current", discoverPost = true))
-        update(feed, image("next-post", discoverPost = true))
-        update(gallery, image("slide-2", discoverPost = true), image("slide-3", discoverPost = true))
+        val slides = (1..4).map { image("slide-$it", discoverPost = true) }
+        val covers = (1..3).map { image("post-$it", discoverPost = true) }
+        queue.update(feed, feed, covers)
+        queue.update(gallery, gallery, slides)
+        assertTrue(transfers.isEmpty())
         foreground.finish()
-        assertEquals("slide-2", transfers.single().name)
+
+        val order = listOf("slide-1", "post-1", "slide-2", "post-2", "slide-3")
+        for (index in order.indices) {
+            assertEquals(order.take(index + 1), transfers.map { it.name })
+            transfers.last().complete()
+        }
+        assertEquals(order, transfers.map { it.name })
+        assertTrue(transfers.none { it.cancelled })
+    }
+
+    @Test
+    fun advancingTheDiscoverWindowAdoptsTheThirdSlideAndAddsOnlyItsSuccessor() {
+        val slides = (1..4).map { image("slide-$it", discoverPost = true) }
+        queue.update(gallery, gallery, slides.take(3))
+        repeat(2) { transfers.last().complete() }
+        val visible = queue.show(slides[2])
+        queue.update(gallery, gallery, slides.drop(1))
+        assertFalse(transfers.last().cancelled)
+        assertFalse(checkNotNull(visible.ready).isCompleted)
         transfers.last().complete()
-        assertEquals("slide-3", transfers.last().name)
-        transfers.last().complete()
-        assertEquals(listOf("slide-2", "slide-3", "next-post"), transfers.map { it.name })
+        assertTrue(checkNotNull(visible.ready).isCompleted)
+        assertEquals(3, transfers.size)
+        visible.finish()
+        assertEquals(listOf("slide-1", "slide-2", "slide-3", "slide-4"), transfers.map { it.name })
+    }
+
+    @Test
+    fun aDetailGalleryAndGridRemainBoundedToTwoEach() {
+        val foreground = queue.show(image("current"))
+        update(gallery, image("a"), image("b"), image("c"))
+        update(feed, image("d"), image("e"), image("f"))
+        foreground.finish()
+        repeat(4) { transfers.last().complete() }
+        assertEquals(listOf("a", "d", "b", "e"), transfers.map { it.name })
     }
 
     @Test
@@ -195,6 +227,10 @@ class DiscoverImagePrefetchQueueTest {
     fun galleryFollowsTheLastSettledDirectionWithoutWrapping() {
         val first = GalleryPosition(0)
         assertEquals(listOf(1, 2), first.upcoming(4))
+        assertEquals(listOf(1, 2, 3), first.upcoming(5, DISCOVER_POST_SLIDES_AHEAD))
+        assertEquals(listOf(2, 1, 0), GalleryPosition(4).settledAt(3).upcoming(5, DISCOVER_POST_SLIDES_AHEAD))
+        assertEquals(listOf(3), GalleryPosition(2).upcoming(4, DISCOVER_POST_SLIDES_AHEAD))
+        assertTrue(GalleryPosition(4).upcoming(4, DISCOVER_POST_SLIDES_AHEAD).isEmpty())
         val third = first.settledAt(2)
         assertEquals(listOf(3), third.upcoming(4))
         val backwards = third.settledAt(1)

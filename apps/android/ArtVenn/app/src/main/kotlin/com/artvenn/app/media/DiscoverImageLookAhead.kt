@@ -39,6 +39,7 @@ internal data class InlinePrefetchTarget(val media: ImageMedia, val frame: Inlin
 internal enum class DiscoverImageLookAhead { GALLERY, FEED }
 
 internal const val DISCOVER_LOOK_AHEAD_COUNT = 2
+internal const val DISCOVER_POST_SLIDES_AHEAD = 3
 
 internal val LocalDiscoverPost = staticCompositionLocalOf { false }
 internal val LocalDiscoverGalleryLookAhead = staticCompositionLocalOf { false }
@@ -49,9 +50,9 @@ internal data class GalleryPosition(val page: Int, val direction: Int = 1) {
     fun settledAt(next: Int): GalleryPosition =
         if (next == page) this else GalleryPosition(next, if (next > page) 1 else -1)
 
-    fun upcoming(count: Int): List<Int> {
+    fun upcoming(count: Int, limit: Int = DISCOVER_LOOK_AHEAD_COUNT): List<Int> {
         if (page !in 0 until count) return emptyList()
-        return (1..DISCOVER_LOOK_AHEAD_COUNT).map { page + it * direction }.filter { it in 0 until count }
+        return (1..limit).map { page + it * direction }.filter { it in 0 until count }
     }
 }
 
@@ -132,7 +133,10 @@ internal class DiscoverImagePrefetchQueue(
             if (before?.registration === registration) windows.remove(lane)
         } else {
             val retained = before?.candidates.orEmpty().associateBy { it.request.key }
-            val candidates = requests.distinctBy { it.key }.take(DISCOVER_LOOK_AHEAD_COUNT).map { request ->
+            val limit = if (lane == DiscoverImageLookAhead.GALLERY && requests.first().frame.discoverPost) {
+                DISCOVER_POST_SLIDES_AHEAD
+            } else DISCOVER_LOOK_AHEAD_COUNT
+            val candidates = requests.distinctBy { it.key }.take(limit).map { request ->
                 val key = request.key
                 retained[key] ?: Candidate(
                     request,
@@ -181,11 +185,9 @@ internal class DiscoverImagePrefetchQueue(
     private fun nextCandidate(): Candidate? {
         val gallery = windows[DiscoverImageLookAhead.GALLERY]?.candidates.orEmpty()
         val feed = windows[DiscoverImageLookAhead.FEED]?.candidates.orEmpty()
-        // On Discover a second horizontal swipe can follow immediately. Finish the bounded
-        // two-slide window before the next post. Any visible photo still takes precedence.
-        val slide = gallery.firstOrNull { !it.started }
-        if (slide?.request?.frame?.discoverPost == true) return slide
-        return (0 until DISCOVER_LOOK_AHEAD_COUNT).firstNotNullOfOrNull { index ->
+        // Pick the nearest pending image across both directions, gallery first at equal
+        // distances. A third slide can use idle time without delaying either post cover.
+        return (0 until maxOf(gallery.size, feed.size)).firstNotNullOfOrNull { index ->
             gallery.getOrNull(index)?.takeUnless { it.started } ?: feed.getOrNull(index)?.takeUnless { it.started }
         }
     }

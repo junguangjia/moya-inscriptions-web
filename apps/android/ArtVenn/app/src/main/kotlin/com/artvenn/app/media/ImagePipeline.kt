@@ -114,7 +114,7 @@ class ImagePipeline(
     }
 
     internal fun lookAheadRequests(targets: List<InlinePrefetchTarget>): List<DiscoverImagePrefetchQueue.Request> =
-        targets.take(DISCOVER_LOOK_AHEAD_COUNT).mapNotNull { (media, frame) ->
+        targets.mapNotNull { (media, frame) ->
             if (frame.width <= 0 || frame.height <= 0) return@mapNotNull null
             val regular = inlineSource(media, frame.demandPx(media.responsive)) ?: return@mapNotNull null
             if (!canLookAhead(regular, allowCleartext, backendOrigin)) return@mapNotNull null
