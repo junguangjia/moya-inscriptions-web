@@ -130,15 +130,17 @@ class DiscoverPanelTest {
 
     @Test
     @Config(qualifiers = "w360dp-h540dp")
-    fun restoredHomeWarmsTheNextSlideAndPostWhileTheQueueRefreshes() {
+    fun restoredHomeInterleavesThreeSlidesWithTwoPostCoversWhileTheQueueRefreshes() {
         val mediaOrigin = "https://media.example.invalid"
-        val paths = (1..3).map { "/v1/${"a".repeat(32)}/${it.toString().repeat(32)}/base/display.r1.webp" }
+        val paths = (1..8).map { "/v1/${"a".repeat(32)}/${it.toString().repeat(32)}/base/display.r1.webp" }
         val images = paths.mapIndexed { index, path ->
             CardGalleryItem("restored-image-$index", "$mediaOrigin$path", width = 720, height = 960)
         }
         val posts = listOf(
-            workItem("restored-first").copy(media = null, gallery = images.take(2)),
-            workItem("restored-next").copy(media = null, gallery = images.takeLast(1)),
+            workItem("restored-first").copy(media = null, gallery = images.take(5)),
+            workItem("restored-next").copy(media = null, gallery = listOf(images[5])),
+            workItem("restored-third").copy(media = null, gallery = listOf(images[6])),
+            workItem("restored-fourth").copy(media = null, gallery = listOf(images[7])),
         )
         val refresh = CompletableDeferred<Unit>()
         val sources = scripted(*posts.toTypedArray()).apply {
@@ -157,7 +159,8 @@ class DiscoverPanelTest {
             imageDecoders = listOf(BitmapFactoryDecoder.Factory()),
         )
         val pipeline = graph.imagePipeline
-        val cacheKeys = images.map { checkNotNull(pipeline.inlineSource(ImageMedia.of(it), 720.0)).cacheIdentity }
+        val expected = listOf(0, 1, 5, 2, 6, 3)
+        val cacheKeys = expected.map { index -> checkNotNull(pipeline.inlineSource(ImageMedia.of(images[index]), 720.0)).cacheIdentity }
         try {
             shellWith(sources, graph.imagePipelineHandle)
             rule.waitWithMainLooper { sources.requests.isNotEmpty() && network.imageRequests.isNotEmpty() }
@@ -170,7 +173,7 @@ class DiscoverPanelTest {
                 val decoded = pipeline.imageLoader.memoryCache?.keys.orEmpty().map { it.key }
                 decoded.containsAll(cacheKeys)
             }
-            assertEquals(paths, network.imageRequests.map { it.path })
+            assertEquals(expected.map { paths[it] }, network.imageRequests.map { it.path })
             assertTrue(!refresh.isCompleted)
         } finally {
             firstImage.countDown()

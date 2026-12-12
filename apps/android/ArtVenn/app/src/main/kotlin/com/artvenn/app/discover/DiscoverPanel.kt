@@ -26,10 +26,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.media.LocalDiscoverGalleryLookAhead
 import com.artvenn.app.media.LocalCoordinatedInlineImages
-import com.artvenn.app.media.HomeImageProgressive
-import com.artvenn.app.media.LocalHomeImageProgressive
-import com.artvenn.app.media.LocalHomeImageUpgradeAllowed
-import com.artvenn.app.media.LocalImagePipeline
+import com.artvenn.app.media.LocalDiscoverPost
 import com.artvenn.app.viewer.ViewerContent
 import com.artvenn.app.viewer.ViewerImage
 import com.artvenn.app.viewer.ViewerResolution
@@ -248,9 +245,7 @@ internal fun DiscoverContent(
             PassedTrackingEffect(active, rows, feed.cursor, listState::passedFrame, intents::reportPassed)
             InterestPositionEffect(active, { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, intents::reportInterestPositionNear)
             val postWindow = rememberDiscoverPostWindow(listState, rows, contentPadding)
-            val imageHandle = LocalImagePipeline.current
-            val homeImages = remember(imageHandle) { HomeImageProgressive() }
-            DiscoverPostLookAhead(canLookAhead, postWindow, homeImages)
+            DiscoverPostLookAhead(canLookAhead, postWindow)
             val viewportTop = remember { mutableFloatStateOf(Float.NaN) }
             val revealStage: suspend (Float) -> Unit = remember(listState) {
                 { top ->
@@ -275,9 +270,7 @@ internal fun DiscoverContent(
                         is DiscoverRow.Card -> CompositionLocalProvider(
                             LocalFeedColophonStageReveal provides revealStage,
                             LocalDiscoverGalleryLookAhead provides (canLookAhead && postWindow.value?.primaryKey == row.item.key),
-                            LocalHomeImageProgressive provides homeImages.takeIf { homePreviewAllowed(row.item.card) },
-                            LocalHomeImageUpgradeAllowed provides
-                                (canLookAhead && postWindow.value?.primaryKey == row.item.key && !listState.isScrollInProgress),
+                            LocalDiscoverPost provides true,
                         ) {
                             DiscoverPost(
                                 card = row.item.card,

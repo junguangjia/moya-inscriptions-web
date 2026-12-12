@@ -14,6 +14,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.serviceLoaderEnabled
 import coil3.size.Dimension
+import coil3.size.Precision
 import coil3.size.Scale
 import coil3.size.Size
 import com.artvenn.app.graph.RenditionTag
@@ -25,7 +26,6 @@ import com.artvenn.model.PublishedLivePhoto
 import java.io.FileDescriptor
 import java.io.File
 import java.net.URI
-import kotlinx.coroutines.CompletableDeferred
 import okio.Path.Companion.toOkioPath
 
 /**
@@ -74,13 +74,8 @@ class ImagePipeline(
         .build()
 
     private val discoverPrefetch = DiscoverImagePrefetchQueue { work, complete ->
-        var decoded: Image? = null
-        val capture: ((Image?) -> Unit)? = work.onDecoded?.let { { image -> decoded = image } }
-        val request = imageLoader.enqueue(inlineRequest(work.source, work.frame, onDecoded = capture))
-        request.job.invokeOnCompletion { failure ->
-            complete()
-            if (failure == null) work.onDecoded?.invoke(decoded)
-        }
+        val request = imageLoader.enqueue(inlineRequest(work.source, work.frame))
+        request.job.invokeOnCompletion { complete() }
         request::dispose
     }
 
@@ -107,65 +102,35 @@ class ImagePipeline(
             .apply { if (sizePx != null) size(Size(Dimension(sizePx), Dimension.Undefined)) }
             .build()
 
-    internal fun inlineRequest(source: ImageSource, frame: InlineImageFrame, preview: Image? = null, onDecoded: ((Image?) -> Unit)? = null): ImageRequest =
+    internal fun inlineRequest(source: ImageSource, frame: InlineImageFrame, preview: Image? = null): ImageRequest =
         requestBuilder(source, preview)
             .size(frame.width, frame.height)
             .scale(if (frame.framing is ImageFraming.Cover) Scale.FILL else Scale.FIT)
-            .apply {
-                if (onDecoded != null) listener(onSuccess = { _, result -> onDecoded(result.image) }, onError = { _, _ -> onDecoded(null) })
-            }
+            .apply { if (frame.discoverPost) precision(Precision.INEXACT) }
             .build()
 
     internal fun setLookAhead(lane: DiscoverImageLookAhead, registration: Any, targets: List<InlinePrefetchTarget>) {
-        updateLookAhead(lane, registration, lookAheadRequests(targets, null))
+        updateLookAhead(lane, registration, lookAheadRequests(targets))
     }
 
-    internal fun lookAheadRequests(targets: List<InlinePrefetchTarget>, homeSlow: Boolean?): List<DiscoverImagePrefetchQueue.Request> =
-        targets.take(DISCOVER_LOOK_AHEAD_COUNT).mapNotNull { (media, frame, homeStill) ->
+    internal fun lookAheadRequests(targets: List<InlinePrefetchTarget>): List<DiscoverImagePrefetchQueue.Request> =
+        targets.mapNotNull { (media, frame) ->
             if (frame.width <= 0 || frame.height <= 0) return@mapNotNull null
             val regular = inlineSource(media, frame.demandPx(media.responsive)) ?: return@mapNotNull null
-            val preview = if (homeStill && homeSlow != null && !inlineMemoryReady(regular)) homePreviewSource(media, regular) else null
-            val source = preview?.takeIf { homeSlow == true || (hasDiskBytes(it) && !hasDiskBytes(regular)) } ?: regular
-            if (!canLookAhead(source, allowCleartext, backendOrigin)) return@mapNotNull null
-            DiscoverImagePrefetchQueue.Request(source, frame, homePreview = source != regular)
+            if (!canLookAhead(regular, allowCleartext, backendOrigin)) return@mapNotNull null
+            DiscoverImagePrefetchQueue.Request(regular, frame)
         }
 
     internal fun updateLookAhead(
         lane: DiscoverImageLookAhead,
         registration: Any,
         requests: List<DiscoverImagePrefetchQueue.Request>,
-        homeWindow: Boolean = false,
     ) {
-        discoverPrefetch.update(lane, registration, requests, homeWindow)
-    }
-
-    internal fun homePreviewSource(media: ImageMedia, regular: ImageSource): ImageSource? {
-        if (media.owner != null || !canLookAhead(regular, allowCleartext, backendOrigin)) return null
-        val candidate = homePreviewCandidate(media.responsive, regular.candidate) ?: return null
-        return ImageSources.resolve(media, candidate, readerIdentity, backendOrigin, allowCleartext)
-            ?.takeIf { canLookAhead(it, allowCleartext, backendOrigin) }
+        discoverPrefetch.update(lane, registration, requests)
     }
 
     internal fun inlineMemoryReady(source: ImageSource): Boolean =
         imageLoader.memoryCache?.get(MemoryCache.Key(source.cacheIdentity)) != null
-
-    private fun hasDiskBytes(source: ImageSource): Boolean =
-        imageLoader.diskCache?.openSnapshot(source.cacheIdentity)?.use { true } == true
-
-    internal fun refreshHomeLookAhead() = discoverPrefetch.refreshHomeWindows()
-
-    internal suspend fun upgradeHomeImage(source: ImageSource, frame: InlineImageFrame): Image? {
-        val completed = CompletableDeferred<Image?>()
-        val lane = DiscoverImageLookAhead.UPGRADE
-        val registration = Any()
-        val request = DiscoverImagePrefetchQueue.Request(source, frame) { completed.complete(it) }
-        try {
-            updateLookAhead(lane, registration, listOf(request))
-            return completed.await()
-        } finally {
-            updateLookAhead(lane, registration, emptyList())
-        }
-    }
 
     internal fun showInlineImage(source: ImageSource, frame: InlineImageFrame): DiscoverImagePrefetchQueue.Visible =
         discoverPrefetch.show(DiscoverImagePrefetchQueue.Request(source, frame))
