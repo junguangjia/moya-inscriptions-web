@@ -1070,7 +1070,7 @@
     "id": "getPublishingDirectUploadCapabilities",
     "kind": "api",
     "source": "GET /v1/community/publishing/direct-upload-capabilities",
-    "summary": "Check Original availability and the optional small-part preference",
+    "summary": "Check the optional part preference only when resuming a saved multipart request",
     "status": "native",
     "increment": "A4",
     "evidence": "#503, PublicApiDtoCodecTest and PublishingOperationsTest"
@@ -1106,9 +1106,10 @@
     "id": "uploadMediaComponent",
     "kind": "api",
     "source": "POST /v1/community/publishing/uploads/{componentId}",
-    "summary": "Upload Media Component",
-    "status": "pending",
-    "increment": "A4"
+    "summary": "Stream Standard and Original components through the publishing API",
+    "status": "native",
+    "increment": "A4",
+    "evidence": "#507, PublishingModelTest and PublishingMixedAlbumTest"
   },
   {
     "id": "openWorkEditDraft",
@@ -2110,10 +2111,10 @@
     "id": "behavior-original-upload-mode",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#behavior-matrix",
-    "summary": "Offer the Web Original source-quality mode when direct multipart upload is available.",
-    "status": "pending",
+    "summary": "Offer Original source quality alongside Standard when selection is available, independent of direct storage.",
+    "status": "native",
     "increment": "A4",
-    "reason": "Native multipart transfer is implemented. Production acceptance of a resumed full-size Original remains pending.",
+    "evidence": "#507, PublishingMixedAlbumTest and PublishingOriginalSourceTest",
     "decision": "D13"
   },
   {

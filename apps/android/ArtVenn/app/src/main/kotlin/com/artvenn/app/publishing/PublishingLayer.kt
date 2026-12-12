@@ -81,8 +81,8 @@ internal fun PublishingLayer(
     val identity by model.identity.collectAsStateWithLifecycle()
     val current by model.state.collectAsStateWithLifecycle()
     val actor = identity.publishingActor()
-    var chooseOriginalQuality by rememberSaveable { mutableStateOf(false) }
-    val originalQuality = chooseOriginalQuality && current.originalDirectUploadAvailable && current.actor == actor
+    var chooseOriginalQuality by rememberSaveable(actor?.id, actor?.revision) { mutableStateOf(false) }
+    val originalQuality = chooseOriginalQuality && actor != null && current.actor == actor && current.limits != null
     val setOriginalQuality: (Boolean) -> Unit = { chooseOriginalQuality = it }
     val camera = rememberPublishingCamera(actor, model, originalQuality)
     val pickerOwner = actor?.let { "${it.id}:${it.revision}" }
