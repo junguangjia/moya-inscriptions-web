@@ -127,7 +127,7 @@ internal fun PublishingStartScreen(
             }
         },
         footer = {
-            PublishingQualityBar(originalQuality, state.originalDirectUploadAvailable && canChoose, onOriginalQualityChange)
+            PublishingQualityBar(originalQuality, canChoose, onOriginalQualityChange)
         },
     ) {
         Column(
@@ -444,7 +444,7 @@ internal fun PublishingMediaScreen(
             }
         }
     }
-    if (add) PublishingAlbumAddSheet(state, camera, originalQuality, editable, { add = false }, onPick, onPastePhotos,
+    if (add) PublishingAlbumAddSheet(camera, originalQuality, editable, { add = false }, onPick, onPastePhotos,
         onOriginalQualityChange)
     if (menu) PublishingSheet(stringResource(R.string.publishing_web_more), { menu = false }) {
         PublishingPhoneAction(stringResource(R.string.publishing_crop_photo), { menu = false; cropId = photo.key }, Modifier.fillMaxWidth())
@@ -487,7 +487,6 @@ private fun Modifier.publishingAlbumSwipe(keys: List<String>, index: Int, select
 
 @Composable
 private fun PublishingAlbumAddSheet(
-    state: PublishingViewState,
     camera: PublishingCamera,
     originalQuality: Boolean,
     editable: Boolean,
@@ -497,7 +496,7 @@ private fun PublishingAlbumAddSheet(
     onOriginalQualityChange: (Boolean) -> Unit,
 ) {
     PublishingSheet(stringResource(R.string.publishing_web_add_photo), close) {
-        PublishingQualityBar(originalQuality, state.originalDirectUploadAvailable && editable, onOriginalQualityChange)
+        PublishingQualityBar(originalQuality, editable, onOriginalQualityChange)
         PublishingPhoneAction(stringResource(R.string.publishing_choose_photos), { close(); onPick() }, Modifier.fillMaxWidth(), enabled = editable)
         PublishingPhoneAction(stringResource(R.string.publishing_paste_photos), { close(); onPaste() }, Modifier.fillMaxWidth(), enabled = editable)
         if (camera.available) PublishingPhoneAction(stringResource(R.string.publishing_take_photo), {
@@ -612,7 +611,7 @@ private fun PublishingRetainedMediaScreen(
             }
         }
     }
-    if (add) PublishingAlbumAddSheet(state, camera, originalQuality, editable, { add = false }, onPick, onPastePhotos,
+    if (add) PublishingAlbumAddSheet(camera, originalQuality, editable, { add = false }, onPick, onPastePhotos,
         onOriginalQualityChange)
     if (menu) PublishingSheet(stringResource(R.string.publishing_web_more), { menu = false }) {
         if (journal.albumCoverKey == entry.key) PublishingPhoneAction(stringResource(R.string.publishing_cover_framing), {

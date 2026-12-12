@@ -9,6 +9,7 @@ import com.artvenn.model.CreatePublishingSession
 import com.artvenn.model.OriginalStillType
 import com.artvenn.model.OriginalMotionType
 import com.artvenn.model.RegisterOriginalAppleLivePhoto
+import com.artvenn.model.RegisterOriginalImage
 import com.artvenn.model.PUBLISHING_DIRECT_PART_BYTES
 import com.artvenn.model.PUBLISHING_DIRECT_SMALL_PART_BYTES
 import com.artvenn.model.PublishingDirectCapabilities
@@ -286,6 +287,11 @@ class PublishingModelTest {
 
     @Test
     fun originalUploadKeepsComposerEditableAndUsesConfirmedPartsAfterRecreation() = runTest {
+        verifyBackgroundUpload(PublishingQuality.ORIGINAL, multipart = true)
+    }
+
+    @Test
+    fun newOriginalUsesTheOrdinaryComponentRetryAfterRecreation() = runTest {
         verifyBackgroundUpload(PublishingQuality.ORIGINAL)
     }
 
@@ -294,7 +300,9 @@ class PublishingModelTest {
         verifyBackgroundUpload(PublishingQuality.STANDARD, reauthenticate = true)
     }
 
-    private fun TestScope.verifyBackgroundUpload(quality: PublishingQuality, reauthenticate: Boolean = false) {
+    private fun TestScope.verifyBackgroundUpload(
+        quality: PublishingQuality, reauthenticate: Boolean = false, multipart: Boolean = false,
+    ) {
         val original = quality == PublishingQuality.ORIGINAL
         val length = PUBLISHING_DIRECT_PART_BYTES + 128L
         val file = java.io.File.createTempFile("publishing-background", ".image")
@@ -317,7 +325,11 @@ class PublishingModelTest {
                 phase.copy(state = PublishingComponentState.VERIFIED, receivedBytes = length),
             ))
             val receipt = PublishingUploadReceipt(componentId, length, prepared.digest, ready)
-            val photo = LocalPublishingPhoto(prepared, key, itemId = itemId, componentId = componentId)
+            val photo = LocalPublishingPhoto(
+                prepared, key, itemId = itemId, componentId = componentId,
+                // A prior version persisted Start but lost the reply before it learned the task ID.
+                directRequestId = if (multipart) "33333333-3333-4333-8333-333333333333" else null,
+            )
             val allowSession = CompletableDeferred<Unit>()
             val enteredReceiptWrite = CompletableDeferred<Unit>()
             val allowReceiptWrite = CompletableDeferred<Unit>()
@@ -470,7 +482,7 @@ class PublishingModelTest {
                 return
             }
 
-            if (original) {
+            if (multipart) {
                 allowOriginalRemainder.complete(Unit)
                 runCurrent()
                 assertEquals(setOf(1), originalAccepted)
@@ -483,7 +495,7 @@ class PublishingModelTest {
             assertTrue(first.state.value.photoProgressPaused)
             assertNull(first.transfer.value)
             val interrupted = checkNotNull(sources.saved[actor.id]).photos.single()
-            if (original) assertEquals(taskId, interrupted.directTaskId) else assertNotNull(interrupted.attemptId)
+            if (multipart) assertEquals(taskId, interrupted.directTaskId) else assertNotNull(interrupted.attemptId)
 
             val recovered = PublishingModel(sources, backgroundScope)
             runCurrent()
@@ -504,11 +516,15 @@ class PublishingModelTest {
             advanceTimeBy(301)
             runCurrent()
             assertEquals("Written during receipt persistence", sources.saved[actor.id]?.content?.title)
-            if (original) {
+            if (multipart) {
+                assertEquals(photo.directRequestId, interrupted.directRequestId)
+                assertTrue(relayAttempts.isEmpty())
                 assertEquals(listOf(requireNotNull(interrupted.directRequestId), interrupted.directRequestId), originalRequests)
                 assertEquals(listOf(1, 2), originalPartPuts)
                 assertEquals(1, completeCalls)
             } else {
+                assertTrue(originalRequests.isEmpty())
+                assertNull(interrupted.directRequestId)
                 assertEquals(2, relayAttempts.distinct().size)
                 assertEquals(listOf(relayAttempts.first()), relayResets)
             }
@@ -1173,6 +1189,79 @@ class PublishingModelTest {
 @Config(sdk = [35])
 @OptIn(ExperimentalCoroutinesApi::class)
 class PublishingMixedAlbumTest {
+    @Test
+    fun originalSelectionSendsUnchangedBytesWithoutDirectStorageNegotiation() = runTest {
+        val file = java.io.File.createTempFile("album-original", ".png")
+        try {
+            val bytes = byteArrayOf(1, 10, 42, 0, -1)
+            file.writeBytes(bytes)
+            val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            val length = file.length()
+            val still = PublishingMediaComponent(
+                "media-component-" + "c".repeat(32), PublishingComponentRole.STILL, PublishingComponentState.AWAITING, length, 0,
+            )
+            val item = PublishingMediaItem(
+                "media-item-" + "f".repeat(32), PublishingItemKind.STATIC, PublishingQuality.ORIGINAL,
+                PublishingMediaState.AWAITING_UPLOAD, null, listOf(still),
+            )
+            val calls = mutableListOf<String>()
+            val sources = object : FakePublishingSources() {
+                override suspend fun originalDirectCapabilities(actor: PublishingActor): PublishingDirectCapabilities {
+                    calls += "capabilities"
+                    return PublishingDirectCapabilities(true, PUBLISHING_DIRECT_SMALL_PART_BYTES)
+                }
+                override val photos = object : PublishingPhotoStore {
+                    override suspend fun prepare(account: String, uri: android.net.Uri, maximumBytes: Long): PreparedPublishingPhoto =
+                        error("Original must never be re-encoded as Standard")
+                    override suspend fun prepareOriginal(account: String, uri: android.net.Uri, maximumBytes: Long): PreparedPublishingPhoto {
+                        assertEquals(limits.originalItemMaxBytes, maximumBytes)
+                        calls += "original"
+                        return PreparedPublishingPhoto(
+                            "12345678-0000-4000-8000-000000000001", 10, 10, length, digest = hash, originalType = OriginalStillType.PNG,
+                        )
+                    }
+                    override fun file(account: String, key: String) = file
+                    override suspend fun remove(account: String, key: String) = Unit
+                }
+                override suspend fun registerOriginal(actor: PublishingActor, request: RegisterOriginalImage): PublishingMediaItem {
+                    assertEquals(OriginalStillType.PNG, request.contentType)
+                    assertEquals(length, request.byteSize)
+                    assertNotNull(request.holder.sessionId)
+                    calls += "register"
+                    return item
+                }
+                override suspend fun uploadStill(
+                    actor: PublishingActor, componentId: String, attemptId: String, length: Long,
+                    open: () -> InputStream, bytesSent: (Long) -> Unit,
+                ): PublishingUploadReceipt {
+                    assertEquals(still.id, componentId)
+                    assertTrue(open().use { it.readBytes() }.contentEquals(bytes))
+                    calls += "stream"
+                    bytesSent(length)
+                    val accepted = still.copy(state = PublishingComponentState.VERIFIED, receivedBytes = length)
+                    return PublishingUploadReceipt(
+                        componentId, length, hash, item.copy(state = PublishingMediaState.READY, components = listOf(accepted)),
+                    )
+                }
+            }
+            val model = PublishingModel(sources, backgroundScope)
+            runCurrent()
+            assertTrue(calls.isEmpty())
+            model.pickPhotos(actor, listOf(android.net.Uri.parse("content://fixture/source")), originalQuality = true)
+            runCurrent()
+            model.uploadPhotos(actor)
+            runCurrent()
+            assertEquals(listOf("original", "register", "stream"), calls)
+            val uploaded = checkNotNull(model.state.value.journal).photos.single()
+            assertEquals(PublishingQuality.ORIGINAL, uploaded.qualityMode)
+            assertEquals(PublishingPhotoPhase.READY, uploaded.phase)
+            assertNull(uploaded.directRequestId)
+            assertNull(uploaded.directTaskId)
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test
     fun anExistingAlbumCanAddReorderRemoveSaveAndReopenWithoutUploadingRetainedPhotos() = runTest {
         val first = PublishingContentItem(

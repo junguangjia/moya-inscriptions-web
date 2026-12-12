@@ -20,7 +20,6 @@ import com.artvenn.model.PublishingEdit
 import com.artvenn.model.PublishingSnapshotPage
 import com.artvenn.model.CompletePublishingDirectUpload
 import com.artvenn.model.PUBLISHING_DIRECT_MAX_BYTES
-import com.artvenn.model.PublishingDirectCapabilities
 import com.artvenn.model.PublishingDirectStatus
 import com.artvenn.model.PublishingUploadReceipt
 import com.artvenn.model.RegisterOriginalAppleLivePhoto
@@ -119,9 +118,7 @@ internal data class PublishingViewState(
     val temporary: Boolean = false,
     val reselecting: Boolean = false,
     val selectedStartTimeline: Boolean = false,
-    val originalDirectCapabilities: PublishingDirectCapabilities = PublishingDirectCapabilities(false),
 ) {
-    val originalDirectUploadAvailable: Boolean get() = originalDirectCapabilities.available
     override fun toString(): String = "PublishingViewState"
 }
 
@@ -213,7 +210,6 @@ internal class PublishingModel(
         val threadId: String?,
         val temporary: Boolean,
         val store: PublishingPhotoStore?,
-        val directCapabilities: PublishingDirectCapabilities,
     )
 
     init {
@@ -252,18 +248,10 @@ internal class PublishingModel(
                     )
                 }
                 val limits = sources.limits(actor)
-                val directCapabilities = try {
-                    sources.originalDirectCapabilities(actor)
-                } catch (failure: CancellationException) {
-                    throw failure
-                } catch (_: Exception) {
-                    // A down or older direct-upload service must not prevent Standard publishing.
-                    PublishingDirectCapabilities(false)
-                }
                 val draft = editDraftId?.let { sources.draft(actor, it) }
                 if (draft != null) rememberRetainedMedia(actor, draft)
                 update(actor) {
-                    val loaded = it.copy(limits = limits, busy = false, originalDirectCapabilities = directCapabilities)
+                    val loaded = it.copy(limits = limits, busy = false)
                     when {
                         draft == null || journal?.commandPending == true -> loaded
                         journal?.dirty == true && canResumeDraft(loaded, draft) ->
@@ -753,10 +741,6 @@ internal class PublishingModel(
         val view = state.value
         val current = view.journal ?: PublishingJournal(emptyPublishingContent(timelineEntryId), threadId = threadId)
         if (current.commandPending || !current.content.canEditText()) return@launch
-        if (originalQuality && !view.originalDirectUploadAvailable) {
-            update(actor) { it.copy(notice = PublishingNotice.PHOTO_FAILED) }
-            return@launch
-        }
         if (fromClipboard && picked.isEmpty()) {
             update(actor) { it.copy(notice = PublishingNotice.NO_CLIPBOARD_IMAGE) }
             return@launch
@@ -963,9 +947,7 @@ internal class PublishingModel(
             view.screen !in setOf(PublishingScreen.MEDIA, PublishingScreen.EDIT) ||
             journal.photos.none { it.phase != PublishingPhotoPhase.READY && it.cancelId == null }
         ) return
-        val upload = PhotoUpload(
-            expectedActor, journal.origin, journal.threadId, view.temporary, activePhotoStore(), view.originalDirectCapabilities,
-        )
+        val upload = PhotoUpload(expectedActor, journal.origin, journal.threadId, view.temporary, activePhotoStore())
         mutable.value = view.copy(uploading = true, photoProgressPaused = false, notice = null)
         val task = work.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -1058,11 +1040,13 @@ internal class PublishingModel(
         }
         val photo = saved.observe(registered)
         replacePhoto(photo)
-        if (originalType != null && motionPhoto == null && paired == null) {
+        // New originals use the same stream as Standard. A saved Start may have
+        // reached storage even if the app never received its task ID.
+        if (photo.directRequestId != null || photo.directTaskId != null) {
+            check(originalType != null && motionPhoto == null && paired == null)
             val component = photo.component(registered)
-            if (component.hasBytes()) settlePhoto(photo)
             if (component.state in setOf(PublishingComponentState.AWAITING, PublishingComponentState.RECEIVING)) {
-                transferOriginal(photo, component.id, progress)
+                resumeOriginalParts(photo, component.id, progress)
             }
             return
         }
@@ -1155,26 +1139,35 @@ internal class PublishingModel(
         if (motion) copy(motionTransfer = state)
         else copy(componentId = state.componentId, attemptId = state.attemptId, resetId = state.resetId)
 
-    private suspend fun PhotoUpload.transferOriginal(
+    private suspend fun PhotoUpload.resumeOriginalParts(
         saved: LocalPublishingPhoto, componentId: String, progress: PublishingTransferProgress,
     ) {
         val local = saved.prepared
-        val requestId = saved.directRequestId ?: newRequestId()
-        var photo = saved.copy(directRequestId = requestId, phase = PublishingPhotoPhase.UNCONFIRMED)
+        val requestId = checkNotNull(saved.directRequestId)
+        val preferred = try {
+            sources.originalDirectCapabilities(actor).preferredPartBytesFor(local.length)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            // The server already owns the plan for this request.
+            null
+        }
+        currentCoroutineContext().ensureActive()
+        currentJournal()
+        var photo = saved.copy(phase = PublishingPhotoPhase.UNCONFIRMED)
         replacePhoto(photo)
-        val request = StartPublishingDirectUpload(
-            requestId, local.length, local.digest, directCapabilities.preferredPartBytesFor(local.length),
-        )
+        var request = StartPublishingDirectUpload(requestId, local.length, local.digest, preferred)
         val started = try {
             sources.startOriginal(actor, componentId, request)
         } catch (failure: PublicApiFailure) {
             // The previous task can no longer accept bytes. A lost answer or a live competing task
             // keeps the old request identity; only an explicit ended response permits a new one.
-            if (saved.directRequestId == null || failure.status != 409 || failure.reason != ENDED_DIRECT_UPLOAD) throw failure
+            if (failure.status != 409 || failure.reason != ENDED_DIRECT_UPLOAD) throw failure
             val replacement = newRequestId()
             photo = photo.copy(directRequestId = replacement, directTaskId = null)
             replacePhoto(photo)
-            sources.startOriginal(actor, componentId, request.copy(requestId = replacement))
+            request = request.copy(requestId = replacement)
+            sources.startOriginal(actor, componentId, request)
         }
         val taskId = when (started) {
             is PublishingDirectStatus.Committed -> {
@@ -1188,7 +1181,7 @@ internal class PublishingModel(
         photo = photo.copy(directTaskId = taskId)
         replacePhoto(photo)
         val reconciled = if (started is PublishingDirectStatus.Open) {
-            uploadOriginalParts(photo, componentId, started, progress)
+            uploadOriginalParts(photo, componentId, started, request, progress)
         } else null
 
         currentCoroutineContext().ensureActive()
@@ -1218,7 +1211,7 @@ internal class PublishingModel(
     /** A non-null status means the server has already begun or finished finalization. */
     private suspend fun PhotoUpload.uploadOriginalParts(
         photo: LocalPublishingPhoto, componentId: String, task: PublishingDirectStatus.Open,
-        progress: PublishingTransferProgress,
+        request: StartPublishingDirectUpload, progress: PublishingTransferProgress,
     ): PublishingDirectStatus? {
         val local = photo.prepared
         val file = store?.file(actor.id, photo.key) ?: error("Original photo access was lost")
@@ -1245,7 +1238,7 @@ internal class PublishingModel(
                 received += number
                 confirmedBytes += size(number)
             } catch (failure: OriginalPartReceiptTimeout) {
-                val status = reconcileOriginalPart(photo, task, number) ?: throw failure
+                val status = reconcileOriginalPart(photo, task, request, number) ?: throw failure
                 if (status !is PublishingDirectStatus.Open) return status
                 received.addAll(status.receivedParts)
                 confirmedBytes = received.sumOf(::size)
@@ -1258,14 +1251,10 @@ internal class PublishingModel(
     // Storage may finish accepting the request after its response times out. Replay only
     // the persisted Start, including a replacement identity if the old attempt ended.
     private suspend fun PhotoUpload.reconcileOriginalPart(
-        photo: LocalPublishingPhoto, task: PublishingDirectStatus.Open, number: Int,
+        photo: LocalPublishingPhoto, task: PublishingDirectStatus.Open, request: StartPublishingDirectUpload, number: Int,
     ): PublishingDirectStatus? = withTimeoutOrNull(30_000) {
         val started = receiptClock.markNow()
         val componentId = checkNotNull(photo.componentId)
-        val local = photo.prepared
-        val request = StartPublishingDirectUpload(
-            checkNotNull(photo.directRequestId), local.length, local.digest, directCapabilities.preferredPartBytesFor(local.length),
-        )
         suspend fun checkActive() {
             currentCoroutineContext().ensureActive()
             check(currentJournal().photos.any {
