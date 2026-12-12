@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { URL } from "node:url";
 import { assertTaskGate } from "./ci-task-gate.mjs";
 import { classifyTask } from "./ci-task-scope.mjs";
 import { planFeedbackCommands, taskChecks } from "./verify-task.mjs";
@@ -187,7 +188,7 @@ test("published contract changes select hosted Android CI but not local Android 
   );
   assert.match(
     workflow,
-    /\n  android:\n    needs: classify_e2e\n(?:    #.*\n)*    if: needs\.classify_e2e\.outputs\.android_hosted == 'true'\n/u,
+    /\n {2}android:\n {4}needs: classify_e2e\n(?: {4}#.*\n)* {4}if: needs\.classify_e2e\.outputs\.android_hosted == 'true'\n/u,
   );
 });
 
@@ -252,6 +253,11 @@ test("preparation warms build prerequisites and full runs all checks in one Grad
     ":app:compileBenchmarkReleaseKotlin",
   ]);
   assert.ok(!preparation[0][1].includes("--offline"));
+  assert.ok(
+    preparation[0][1].includes(
+      "-Dorg.gradle.internal.repository.initial.backoff=5000",
+    ),
+  );
 
   const gradle = phaseCommands("full", "/repo", tools).filter(([, command]) =>
     command.includes(tools.wrapper),
@@ -260,6 +266,10 @@ test("preparation warms build prerequisites and full runs all checks in one Grad
   assert.ok(gradle[0][1].includes("--offline"));
   assert.ok(!gradle[0][1].includes("--rerun-tasks"));
   assert.ok(gradle[0][1].includes("--max-workers=2"));
+  assert.ok(
+    gradle[0][1].indexOf(":app:testDebugUnitTest") <
+      gradle[0][1].indexOf(":app:assembleDebug"),
+  );
   for (const task of [
     ...ANDROID_MODULES.flatMap((name) => [
       `:${name}:testDebugUnitTest`,
@@ -278,4 +288,45 @@ test("preparation warms build prerequisites and full runs all checks in one Grad
     ":baselineprofile:assembleNonMinifiedRelease",
   ])
     assert.ok(gradle[0][1].includes(task));
+});
+
+test("Android full overlaps independent work only with enough CPU and memory", () => {
+  const tools = { project: "/project", wrapper: "/wrapper", sdk: "/sdk" };
+  const gib = 1024 ** 3;
+  const command = (mode, processors, memoryBytes) =>
+    phaseCommands(mode, "/repo", { ...tools, processors, memoryBytes }).at(
+      -1,
+    )[1];
+  const small = command("full", 4, 12 * gib - 1);
+  assert.deepEqual(command("full", 3, 16 * gib), small);
+  assert.ok(small.includes("--max-workers=2"));
+  assert.ok(!small.includes("--parallel"));
+  assert.ok(
+    small.includes(
+      "-Dorg.gradle.jvmargs=-Xmx4g -XX:ReservedCodeCacheSize=768m -Dfile.encoding=UTF-8",
+    ),
+  );
+
+  const full = command("full", 4, 12 * gib);
+  const prep = command("prepare", 4, 12 * gib);
+  assert.ok(full.includes("--parallel") && full.includes("--max-workers=3"));
+  assert.ok(prep.includes("--max-workers=2") && !prep.includes("--parallel"));
+  for (const args of [prep, full]) {
+    assert.ok(args.includes("--no-daemon"));
+    assert.ok(
+      args.includes(
+        "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -XX:ReservedCodeCacheSize=768m -Dfile.encoding=UTF-8",
+      ),
+    );
+  }
+  assert.ok(full.includes("--offline"));
+  assert.ok(!full.some((arg) => arg.includes("repository.initial.backoff")));
+  const requested = (args) =>
+    args.filter((arg) => arg.startsWith(":") || arg === "--rerun");
+  assert.deepEqual(requested(full), requested(small));
+  assert.deepEqual(requested(prep), requested(command("prepare", 2, 8 * gib)));
+  assert.deepEqual(
+    command("feedback", 4, 16 * gib),
+    command("feedback", 2, 8 * gib),
+  );
 });

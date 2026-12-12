@@ -295,6 +295,7 @@ describe("Production PNVS invitation registration on PostgreSQL", () => {
       "20261201010000",
       "20261205010000",
       "20261206010000",
+      "20261211010000",
     ]);
     expect(await authority()).toEqual(before);
     expect(before.definer).toBe(true);

@@ -162,6 +162,7 @@ import com.artvenn.model.PublishingMediaItem
 import com.artvenn.model.PublishingMediaProgress
 import com.artvenn.model.PublishingUploadReceipt
 import com.artvenn.model.CompletePublishingDirectUpload
+import com.artvenn.model.PublishingDirectCapabilities
 import com.artvenn.model.PublishingDirectStatus
 import com.artvenn.model.PublishingSignedPart
 import com.artvenn.model.RegisterOriginalImage
@@ -2172,10 +2173,10 @@ public class PublicApiClient private constructor(
         body = PublicApiDtoCodec.encodeRegisterOriginalAppleLivePhoto(request), credential = credential, authorAccount = authorAccount,
     ))
 
-    public suspend fun publishingDirectUploadAvailable(credential: SessionCredential): Boolean =
+    public suspend fun publishingDirectCapabilities(credential: SessionCredential): PublishingDirectCapabilities =
         PublicApiDtoCodec.decodePublishingDirectCapabilities(call(
             PublicApiOperation.GET_PUBLISHING_DIRECT_CAPABILITIES, credential = credential,
-        )).available
+        ))
 
     public suspend fun startPublishingDirectUpload(
         componentId: String, request: StartPublishingDirectUpload, credential: SessionCredential, authorAccount: String,

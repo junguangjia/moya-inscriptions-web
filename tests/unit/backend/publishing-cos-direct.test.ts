@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 
 import { parseProductionPublishingDirectUploadSwitch } from "@moya/backend-production/internal/publishing-config";
 import { CosPublishingDirectStaging } from "@moya/backend-production/internal/publishing-cos-direct";
-import { PUBLISHING_DIRECT_UPLOAD_PART_BYTES } from "@moya/contracts/publishing-direct-upload-protocol";
+import {
+  PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+  PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES,
+} from "@moya/contracts/publishing-direct-upload-protocol";
 import { PublishingCosResponseError } from "@moya/backend-production/internal/publishing-media-store";
 import { describe, expect, it } from "vitest";
 
@@ -100,6 +103,26 @@ describe("Production COS direct staging", () => {
     expect(Boolean(signature)).toBe(true);
     expect(signature === resized.searchParams.get("q-signature")).toBe(false);
     expect(signature === next.searchParams.get("q-signature")).toBe(false);
+  });
+
+  it("assembles a small-part upload across adapter restarts without padding its tail", async () => {
+    const f = fixture();
+    await f.open().start(taskId);
+    const bytes = Buffer.alloc(PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES, 23);
+    const tail = Buffer.from([9, 8, 7]);
+    const expected = [
+      { partNumber: 1, byteSize: bytes.length },
+      { partNumber: 2, byteSize: tail.length },
+    ];
+    await f.put("upload-1", 1, bytes);
+    expect(await f.open().listParts(taskId, expected)).toMatchObject(
+      expected.slice(0, 1),
+    );
+    await f.put("upload-1", 2, tail);
+    const staged = await collectParts(f.open().readParts(taskId, expected));
+    expect(Buffer.concat(staged).equals(Buffer.concat([bytes, tail]))).toBe(
+      true,
+    );
   });
 
   it("recovers from a lost completion reply and reads a size-checked ETag snapshot", async () => {

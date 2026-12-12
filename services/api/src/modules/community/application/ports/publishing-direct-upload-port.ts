@@ -1,5 +1,8 @@
 import type { PublishingUploadResult } from "@moya/contracts";
-import type { StartPublishingDirectUploadCommand } from "@moya/contracts/publishing-direct-upload-protocol";
+import type {
+  PublishingDirectUploadState,
+  StartPublishingDirectUploadCommand,
+} from "@moya/contracts/publishing-direct-upload-protocol";
 import type { PublishingMediaWriteResult } from "./publishing-media-store-port.js";
 import type {
   PublishingUploadCommit,
@@ -34,6 +37,11 @@ export interface PublishingDirectStaging {
 export interface PublishingDirectTask {
   readonly fence: PublishingUploadFence;
   readonly sha256: string;
+  /** Fixed at creation, even if a retry advertises a different preference. */
+  readonly partBytes: Extract<
+    PublishingDirectUploadState,
+    { status: "open" }
+  >["partBytes"];
   readonly state: "open" | "finalizing" | "committed";
   readonly claim: string | null;
   readonly result: PublishingUploadResult | null;

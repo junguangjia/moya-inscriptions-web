@@ -269,6 +269,7 @@ describe("contracts package surface", () => {
     expect(Object.keys(directUpload).sort()).toEqual([
       "PUBLISHING_DIRECT_UPLOAD_MAX_PARTS",
       "PUBLISHING_DIRECT_UPLOAD_PART_BYTES",
+      "PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES",
     ]);
   });
 

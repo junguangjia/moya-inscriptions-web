@@ -8,8 +8,9 @@ import {
 import {
   PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
   PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
-  publishingUploadResultSchema,
-} from "@moya/contracts/schemas";
+  PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES,
+} from "@moya/contracts/publishing-direct-upload-protocol";
+import { publishingUploadResultSchema } from "@moya/contracts/schemas";
 
 import type {
   PublishingDirectPart,
@@ -53,6 +54,7 @@ interface TaskIdentity {
 interface TaskRow extends TaskIdentity {
   readonly item_id: string;
   readonly expected_sha256: string;
+  readonly part_bytes: PublishingDirectTask["partBytes"];
   readonly state: PublishingDirectTask["state"] | "ended";
   readonly claim: string | null;
   readonly claim_expires_at: Date | null;
@@ -62,7 +64,7 @@ interface TaskRow extends TaskIdentity {
 }
 
 const taskColumns =
-  "id, component_id, owner_id, item_id, expected_sha256, state, claim, claim_expires_at, committed_blob_id, result, expires_at";
+  "id, component_id, owner_id, item_id, expected_sha256, part_bytes, state, claim, claim_expires_at, committed_blob_id, result, expires_at";
 
 const validIdentity = (id: string): string => {
   if (!uuidPattern.test(id)) throw new CommunityInputError();
@@ -139,6 +141,7 @@ const visibleTask = (
     return {
       fence,
       sha256: row.expected_sha256,
+      partBytes: row.part_bytes,
       state: "committed",
       claim: null,
       result: publishingUploadResultSchema.parse(row.result),
@@ -150,6 +153,7 @@ const visibleTask = (
     return {
       fence,
       sha256: row.expected_sha256,
+      partBytes: row.part_bytes,
       state: row.state,
       claim: row.claim,
       result: null,
@@ -238,20 +242,18 @@ const abandon = async (
 
 const matchingPart = (
   size: number,
+  partBytes: number,
   { partNumber, byteSize }: PublishingDirectPart,
 ): boolean => {
   if (
+    size > partBytes * PUBLISHING_DIRECT_UPLOAD_MAX_PARTS ||
     !Number.isInteger(partNumber) ||
     partNumber < 1 ||
     partNumber > PUBLISHING_DIRECT_UPLOAD_MAX_PARTS
   )
     return false;
-  const remaining =
-    size - (partNumber - 1) * PUBLISHING_DIRECT_UPLOAD_PART_BYTES;
-  return (
-    remaining > 0 &&
-    byteSize === Math.min(remaining, PUBLISHING_DIRECT_UPLOAD_PART_BYTES)
-  );
+  const remaining = size - (partNumber - 1) * partBytes;
+  return remaining > 0 && byteSize === Math.min(remaining, partBytes);
 };
 
 export class PostgresPublishingDirectUploadAdapter implements PublishingDirectUploadPort {
@@ -266,6 +268,9 @@ export class PostgresPublishingDirectUploadAdapter implements PublishingDirectUp
     const id = validIdentity(command.requestId);
     if (
       !hashPattern.test(command.sha256) ||
+      (command.preferredPartBytes !== undefined &&
+        command.preferredPartBytes !==
+          PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES) ||
       !Number.isSafeInteger(command.byteSize) ||
       command.byteSize < 1
     )
@@ -314,16 +319,26 @@ export class PostgresPublishingDirectUploadAdapter implements PublishingDirectUp
         now,
         locked,
       );
+      // Choose once, under the component lock. Replays above use the stored plan.
+      const partBytes =
+        command.preferredPartBytes ===
+          PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES &&
+        fence.byteSize <=
+          PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES *
+            PUBLISHING_DIRECT_UPLOAD_MAX_PARTS
+          ? PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES
+          : PUBLISHING_DIRECT_UPLOAD_PART_BYTES;
       const result = await db.query(
         `INSERT INTO community.publishing_direct_upload_tasks
-         (id, component_id, item_id, owner_id, expected_sha256, state, expires_at)
-         VALUES($1::uuid,$2,$3,$4,$5,'open',$6::timestamptz) ON CONFLICT(id) DO NOTHING`,
+         (id, component_id, item_id, owner_id, expected_sha256, part_bytes, state, expires_at)
+         VALUES($1::uuid,$2,$3,$4,$5,$6,'open',$7::timestamptz) ON CONFLICT(id) DO NOTHING`,
         [
           id,
           component,
           fence.itemId,
           actor,
           command.sha256,
+          partBytes,
           nowParam(new Date(now.getTime() + taskTtlMs)),
         ],
       );
@@ -331,6 +346,7 @@ export class PostgresPublishingDirectUploadAdapter implements PublishingDirectUp
       return {
         fence,
         sha256: command.sha256,
+        partBytes,
         state: "open",
         claim: null,
         result: null,
@@ -495,7 +511,11 @@ export class PostgresPublishingDirectUploadAdapter implements PublishingDirectUp
         if (
           row.state !== "open" ||
           !liveAttempt(row, locked, now) ||
-          !matchingPart(safeInteger(locked.component.declared_bytes), part)
+          !matchingPart(
+            safeInteger(locked.component.declared_bytes),
+            row.part_bytes,
+            part,
+          )
         )
           return false;
         // Only the atomic rename is inside the transaction; the body was already staged.

@@ -22,7 +22,11 @@ import {
   runCommunityMigrations,
 } from "@moya/community-postgres";
 import {
+  PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
   PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+  PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES,
+} from "@moya/contracts/publishing-direct-upload-protocol";
+import {
   publishingDirectUploadPartGrantSchema,
   publishingDirectUploadStateSchema,
   publishingMediaItemSchema,
@@ -60,6 +64,7 @@ const migrations = fileURLToPath(
 );
 const publishing = "/v1/community/publishing";
 const storagePartSize = PUBLISHING_DIRECT_UPLOAD_PART_BYTES;
+const smallPartSize = PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES;
 const digest = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
 
@@ -309,6 +314,111 @@ async function countOriginals(ownerId: string) {
 }
 
 describe("Development Original direct upload over real HTTP and PostgreSQL", () => {
+  it("resumes a small plan without the preference after a restart and accepts only its exact parts", async () => {
+    // Match the pilot image length and make each part distinguishable during reassembly.
+    const bytes = Buffer.alloc(8_408_043);
+    for (let offset = 0; offset < bytes.length; offset += smallPartSize)
+      bytes.fill(
+        offset / smallPartSize + 1,
+        offset,
+        Math.min(offset + smallPartSize, bytes.length),
+      );
+    const start = launchCommand(bytes);
+    const taskId = start.requestId;
+    const { componentId } = await register(bytes.length);
+    const path = directPath(componentId);
+    const state = {
+      status: "open",
+      taskId,
+      partBytes: smallPartSize,
+      partCount: 9,
+      receivedParts: [],
+    };
+    await expect(
+      readState(
+        await api(path, owner, {
+          ...start,
+          preferredPartBytes: smallPartSize,
+        }),
+      ),
+    ).resolves.toEqual(state);
+    const publish = vi.fn(async () => {});
+    const now = new Date();
+    await expect(
+      new PostgresPublishingDirectUploadAdapter(pool).acceptPart(
+        taskId,
+        { partNumber: 1, byteSize: bytes.length },
+        new Date(now.getTime() + 60_000),
+        publish,
+        now,
+      ),
+    ).resolves.toBe(false);
+    expect(publish).not.toHaveBeenCalled();
+    const putPart = async (number: number) => {
+      const offset = (number - 1) * smallPartSize;
+      expect(
+        await put(
+          await part(componentId, taskId, number),
+          bytes.subarray(offset, offset + smallPartSize),
+        ),
+      ).toBe(204);
+    };
+    for (const number of [1, 2, 4, 5]) await putPart(number);
+    createDirectApplication();
+    const resumed = await readState(await api(path, owner, start));
+    expect(resumed).toEqual({
+      ...state,
+      receivedParts: [1, 2, 4, 5],
+    });
+    if (resumed.status !== "open") throw new Error("Expected an open task");
+    for (let number = 1; number <= resumed.partCount; number++)
+      if (!resumed.receivedParts.includes(number)) await putPart(number);
+    await expect(readState(await api(path, owner, start))).resolves.toEqual({
+      ...state,
+      receivedParts: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    });
+    await readState(await api(path + "/complete", owner, { taskId }));
+    await vi.waitFor(async () => {
+      await expect(
+        readState(await api(path, owner, start)),
+      ).resolves.toMatchObject({
+        status: "committed",
+        result: {
+          componentId,
+          receivedBytes: bytes.length,
+          sha256: start.sha256,
+        },
+      });
+    });
+    expect(await countOriginals(owner.id)).toBe(1);
+  });
+
+  it("selects the small plan up to exactly 512 parts and uses the legacy plan beyond it", async () => {
+    const limit = smallPartSize * PUBLISHING_DIRECT_UPLOAD_MAX_PARTS;
+    for (const byteSize of [limit, limit + 1]) {
+      // Model a larger site limit on this disposable component only. No global settings change.
+      const { componentId } = await register(1);
+      await pool.query(
+        "UPDATE community.media_components SET declared_bytes=$2 WHERE id=$1 AND owner_id=$3",
+        [componentId, byteSize, owner.id],
+      );
+      const start = {
+        requestId: randomUUID(),
+        byteSize,
+        sha256: "a".repeat(64),
+        preferredPartBytes: smallPartSize,
+      };
+      const partBytes = byteSize === limit ? smallPartSize : storagePartSize;
+      await expect(
+        readState(await api(directPath(componentId), owner, start)),
+      ).resolves.toMatchObject({
+        status: "open",
+        partBytes,
+        partCount: Math.ceil(byteSize / partBytes),
+      });
+    }
+  });
+
   it("resumes after an interrupted upload and commits one durable original across repeated Complete", async () => {
     const bytes = Buffer.alloc(storagePartSize + 3, 35);
     const start = launchCommand(bytes);
@@ -317,7 +427,10 @@ describe("Development Original direct upload over real HTTP and PostgreSQL", () 
     expect((await api("/direct-upload-capabilities")).status).toBe(401);
     const capabilities = await api("/direct-upload-capabilities", owner);
     expect(capabilities.status).toBe(200);
-    expect(await capabilities.json()).toEqual({ available: true });
+    expect(await capabilities.json()).toEqual({
+      available: true,
+      preferredPartBytes: smallPartSize,
+    });
     expect((await api(path, owner, start, other.id)).status).toBe(401);
     expect((await api(path, other, start)).status).toBe(404);
 
@@ -357,7 +470,14 @@ describe("Development Original direct upload over real HTTP and PostgreSQL", () 
     // A new runtime instance uses the same database and staging directory.
     createDirectApplication();
     expect(await put(secondPart, bytes.subarray(storagePartSize))).toBe(404);
-    await expect(readState(await api(path, owner, start))).resolves.toEqual({
+    await expect(
+      readState(
+        await api(path, owner, {
+          ...start,
+          preferredPartBytes: smallPartSize,
+        }),
+      ),
+    ).resolves.toEqual({
       ...state,
       receivedParts: [1],
     });

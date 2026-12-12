@@ -20,6 +20,7 @@ import com.artvenn.model.PublishingEdit
 import com.artvenn.model.PublishingSnapshotPage
 import com.artvenn.model.CompletePublishingDirectUpload
 import com.artvenn.model.PUBLISHING_DIRECT_MAX_BYTES
+import com.artvenn.model.PublishingDirectCapabilities
 import com.artvenn.model.PublishingDirectStatus
 import com.artvenn.model.PublishingUploadReceipt
 import com.artvenn.model.RegisterOriginalAppleLivePhoto
@@ -116,8 +117,9 @@ internal data class PublishingViewState(
     val temporary: Boolean = false,
     val reselecting: Boolean = false,
     val selectedStartTimeline: Boolean = false,
-    val originalDirectUploadAvailable: Boolean = false,
+    val originalDirectCapabilities: PublishingDirectCapabilities = PublishingDirectCapabilities(false),
 ) {
+    val originalDirectUploadAvailable: Boolean get() = originalDirectCapabilities.available
     override fun toString(): String = "PublishingViewState"
 }
 
@@ -208,6 +210,7 @@ internal class PublishingModel(
         val threadId: String?,
         val temporary: Boolean,
         val store: PublishingPhotoStore?,
+        val directCapabilities: PublishingDirectCapabilities,
     )
 
     init {
@@ -246,18 +249,18 @@ internal class PublishingModel(
                     )
                 }
                 val limits = sources.limits(actor)
-                val originalAvailable = try {
-                    sources.originalDirectUploadAvailable(actor)
+                val directCapabilities = try {
+                    sources.originalDirectCapabilities(actor)
                 } catch (failure: CancellationException) {
                     throw failure
                 } catch (_: Exception) {
                     // A down or older direct-upload service must not prevent Standard publishing.
-                    false
+                    PublishingDirectCapabilities(false)
                 }
                 val draft = editDraftId?.let { sources.draft(actor, it) }
                 if (draft != null) rememberRetainedMedia(actor, draft)
                 update(actor) {
-                    val loaded = it.copy(limits = limits, busy = false, originalDirectUploadAvailable = originalAvailable)
+                    val loaded = it.copy(limits = limits, busy = false, originalDirectCapabilities = directCapabilities)
                     when {
                         draft == null || journal?.commandPending == true -> loaded
                         journal?.dirty == true && canResumeDraft(loaded, draft) ->
@@ -957,7 +960,9 @@ internal class PublishingModel(
             view.screen !in setOf(PublishingScreen.MEDIA, PublishingScreen.EDIT) ||
             journal.photos.none { it.phase != PublishingPhotoPhase.READY && it.cancelId == null }
         ) return
-        val upload = PhotoUpload(expectedActor, journal.origin, journal.threadId, view.temporary, activePhotoStore())
+        val upload = PhotoUpload(
+            expectedActor, journal.origin, journal.threadId, view.temporary, activePhotoStore(), view.originalDirectCapabilities,
+        )
         mutable.value = view.copy(uploading = true, photoProgressPaused = false, notice = null)
         val task = work.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -1154,8 +1159,11 @@ internal class PublishingModel(
         val requestId = saved.directRequestId ?: newRequestId()
         var photo = saved.copy(directRequestId = requestId, phase = PublishingPhotoPhase.UNCONFIRMED)
         replacePhoto(photo)
+        val request = StartPublishingDirectUpload(
+            requestId, local.length, local.digest, directCapabilities.preferredPartBytesFor(local.length),
+        )
         val started = try {
-            sources.startOriginal(actor, componentId, StartPublishingDirectUpload(requestId, local.length, local.digest))
+            sources.startOriginal(actor, componentId, request)
         } catch (failure: PublicApiFailure) {
             // The previous task can no longer accept bytes. A lost answer or a live competing task
             // keeps the old request identity; only an explicit ended response permits a new one.
@@ -1163,7 +1171,7 @@ internal class PublishingModel(
             val replacement = newRequestId()
             photo = photo.copy(directRequestId = replacement, directTaskId = null)
             replacePhoto(photo)
-            sources.startOriginal(actor, componentId, StartPublishingDirectUpload(replacement, local.length, local.digest))
+            sources.startOriginal(actor, componentId, request.copy(requestId = replacement))
         }
         val taskId = when (started) {
             is PublishingDirectStatus.Committed -> {
@@ -1209,6 +1217,7 @@ internal class PublishingModel(
         val local = photo.prepared
         val file = store?.file(actor.id, photo.key) ?: error("Original photo access was lost")
         check(file.isFile && file.length() == local.length)
+        // A replay can retain an older part size even after the service advertises a new preference.
         check(task.partCount.toLong() == (local.length - 1) / task.partBytes + 1)
         fun offset(number: Int): Long = (number - 1) * task.partBytes
         fun size(number: Int): Long = minOf(task.partBytes, local.length - offset(number))
@@ -1223,7 +1232,7 @@ internal class PublishingModel(
             val beforePart = confirmedBytes
             currentCoroutineContext().ensureActive()
             currentJournal()
-            sources.putOriginalPart(actor, part, file, local.length, offset(number), size(number)) { sent ->
+            sources.putOriginalPart(actor, part, file, local.length, offset(number), size(number), task.partBytes) { sent ->
                 reportBytes(progress, beforePart + sent)
             }
             confirmedBytes += size(number)

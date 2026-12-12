@@ -1240,7 +1240,7 @@ const publishingRoutes: readonly [
     null,
     {
       details:
-        "Reports whether the current environment offers native Original direct upload. An unavailable transport does not affect the existing publishing limits or relay upload.",
+        "Reports whether native Original direct upload is available. When preferredPartBytes is present, clients may send that preference on Start. An absent preference preserves the legacy upload plan.",
     },
   ],
   [
@@ -1251,7 +1251,7 @@ const publishingRoutes: readonly [
     "StartPublishingDirectUploadCommand",
     {
       details:
-        "Start or resume an owned, registered Original component. The declared byte count must match registration. Replay the same requestId, size and SHA-256 after a lost response.",
+        "Start or resume an owned, registered Original component. Replay the same requestId, registered size and SHA-256 after a lost response. New attempts may request 1 MiB parts when advertised. The server keeps 8 MiB for legacy clients and files requiring more than 512 small parts. Always use the returned partBytes. Each attempt keeps its initial plan across retries.",
     },
   ],
   [
