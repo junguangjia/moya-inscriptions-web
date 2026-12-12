@@ -6,6 +6,7 @@ import com.artvenn.model.PUBLISHING_DIRECT_PART_BYTES
 import com.artvenn.model.PUBLISHING_DIRECT_SMALL_PART_BYTES
 import com.artvenn.model.PublishingSignedPart
 import io.ktor.client.HttpClient
+import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.request
@@ -21,10 +22,14 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.InetAddress
+import java.net.SocketTimeoutException
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/** All source bytes reached the request channel, but storage has not acknowledged the part. */
+public class OriginalPartReceiptTimeout : IOException("Original photo part receipt timed out")
 
 /** A dedicated credential-free client; no Backend identity or observer reaches storage. */
 public class PublishingDirectPartUploader(
@@ -46,6 +51,8 @@ public class PublishingDirectPartUploader(
         require(length in 1..partBytes && offset in 0..(sourceLength - length))
         require(offset % partBytes == 0L && length == minOf(partBytes, sourceLength - offset))
         validateDestination(part.url)
+        val partBody = OriginalPartBody(file, sourceLength, offset, length, bytesSent)
+        var receivedResponse = false
         try {
             val response = client().request(part.url) {
                 method = HttpMethod.Put
@@ -55,15 +62,19 @@ public class PublishingDirectPartUploader(
                     // Keep connection and socket inactivity limits while a slow part is still flowing.
                     requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
                 }
-                setBody(OriginalPartBody(file, sourceLength, offset, length, bytesSent))
+                setBody(partBody)
             }
+            receivedResponse = true
             val accepted = response.status.isSuccess()
             response.bodyAsChannel().cancel(null)
             if (!accepted) throw IOException("Original photo part was refused")
         } catch (failure: CancellationException) {
             throw failure
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             // Provider clients can embed an authorizing URL or provider error in exceptions.
+            if (!receivedResponse && partBody.written && failure !is ConnectTimeoutException && failure is SocketTimeoutException) {
+                throw OriginalPartReceiptTimeout()
+            }
             throw IOException("Original photo part upload failed")
         }
     }
@@ -95,6 +106,8 @@ private class OriginalPartBody(
     private val bytesSent: (Long) -> Unit,
 ) : OutgoingContent.WriteChannelContent() {
     override val contentType: ContentType get() = ContentType.Application.OctetStream
+    @Volatile var written: Boolean = false
+        private set
 
     override suspend fun writeTo(channel: ByteWriteChannel): Unit = withContext(Dispatchers.IO) {
         RandomAccessFile(file, "r").use { source ->
@@ -110,5 +123,6 @@ private class OriginalPartBody(
                 bytesSent(sent)
             }
         }
+        written = true
     }
 }

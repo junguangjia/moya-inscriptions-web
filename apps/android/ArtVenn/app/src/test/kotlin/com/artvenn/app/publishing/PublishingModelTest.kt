@@ -55,6 +55,7 @@ import com.artvenn.model.StandardStillType
 import com.artvenn.model.WorkAuthorship
 import com.artvenn.model.WorkAuthorshipKind
 import com.artvenn.model.WorkSubmissionReceipt
+import com.artvenn.network.OriginalPartReceiptTimeout
 import com.artvenn.network.PublicApiFailure
 import com.artvenn.network.PublicApiUnreachable
 import com.artvenn.reading.account.IdentityState
@@ -543,8 +544,46 @@ class PublishingModelTest {
         verifyOriginalRecovery(ended = false, preferred = PUBLISHING_DIRECT_SMALL_PART_BYTES)
     }
 
+    @Test
+    fun delayedOriginalReceiptAdvancesWithoutRepeatingThePut() = runTest {
+        verifyOriginalRecovery(
+            ended = false, preferred = PUBLISHING_DIRECT_SMALL_PART_BYTES,
+            plan = PUBLISHING_DIRECT_SMALL_PART_BYTES, receipt = Receipt.LATE,
+        )
+    }
+
+    @Test
+    fun delayedReceiptUsesTheReplacementIdentityAfterAnExpiredTask() = runTest {
+        verifyOriginalRecovery(ended = true, receipt = Receipt.LATE)
+    }
+
+    @Test
+    fun originalTailReceiptWithNoProofOrChangedTaskStaysResumable() = runTest {
+        verifyOriginalRecovery(ended = false, receipt = Receipt.MISSING)
+        verifyOriginalRecovery(ended = false, receipt = Receipt.CHANGED)
+        verifyOriginalRecovery(ended = false, receipt = Receipt.CHANGED_LAYOUT)
+        verifyOriginalRecovery(ended = false, receipt = Receipt.STALLED)
+    }
+
+    @Test
+    fun pausingOrChangingAccountsStopsReceiptChecks() = runTest {
+        verifyOriginalRecovery(ended = false, receipt = Receipt.PAUSE)
+        verifyOriginalRecovery(ended = false, receipt = Receipt.REAUTHENTICATE)
+    }
+
+    @Test
+    fun recoveredFinalizationOrCommitNeverSendsAnotherComplete() = runTest {
+        verifyOriginalRecovery(ended = false, receipt = Receipt.FINALIZING)
+        verifyOriginalRecovery(ended = false, receipt = Receipt.COMMITTED)
+    }
+
+    private enum class Receipt {
+        NORMAL, LATE, MISSING, CHANGED, CHANGED_LAYOUT, STALLED, PAUSE, REAUTHENTICATE, FINALIZING, COMMITTED,
+    }
+
     private fun TestScope.verifyOriginalRecovery(
         ended: Boolean, preferred: Long? = null, plan: Long = PUBLISHING_DIRECT_PART_BYTES,
+        receipt: Receipt = Receipt.NORMAL,
     ) {
         val file = java.io.File.createTempFile("publishing-original", ".image")
         try {
@@ -577,6 +616,9 @@ class PublishingModelTest {
                 awaiting.components.single().copy(state = PublishingComponentState.VERIFIED, receivedBytes = length),
             ))
             val operations = mutableListOf<String>()
+            var timeoutPart: Int? = null
+            var probes = 0
+            val committed = PublishingDirectStatus.Committed(PublishingUploadReceipt(componentId, length, prepared.digest, ready))
             val sources = object : FakePublishingSources() {
                 override val photos = object : PublishingPhotoStore {
                     override suspend fun prepare(account: String, uri: android.net.Uri, maximumBytes: Long): PreparedPublishingPhoto =
@@ -584,7 +626,8 @@ class PublishingModelTest {
                     override fun file(account: String, key: String): java.io.File = file
                     override suspend fun remove(account: String, key: String) = Unit
                 }
-                override suspend fun item(actor: PublishingActor, id: String): PublishingMediaItem = awaiting
+                override suspend fun item(actor: PublishingActor, id: String): PublishingMediaItem =
+                    if (receipt == Receipt.FINALIZING && probes > 0) ready else awaiting
                 override suspend fun originalDirectCapabilities(actor: PublishingActor): PublishingDirectCapabilities =
                     PublishingDirectCapabilities(true, preferred)
                 override suspend fun startOriginal(
@@ -596,7 +639,25 @@ class PublishingModelTest {
                     if (ended && expectedRequest == requestId) throw PublicApiFailure(
                         409, ApiError(ApiErrorCode.CONFLICT, "The direct upload attempt has ended", "test-request"),
                     )
-                    return PublishingDirectStatus.Open(activeTask, plan, if (small) 9 else 2, confirmed)
+                    val open = PublishingDirectStatus.Open(activeTask, plan, if (small) 9 else 2, confirmed)
+                    val number = timeoutPart ?: return open
+                    probes++
+                    if (receipt == Receipt.LATE && small && probes == 1) {
+                        // The next check is already due when this slow call fails.
+                        kotlinx.coroutines.delay(9_000)
+                        throw PublicApiUnreachable(timedOut = true)
+                    }
+                    return when (receipt) {
+                        Receipt.LATE -> if (probes < 3) open else open.copy(receivedParts = confirmed + number)
+                        Receipt.CHANGED -> open.copy(taskId = replacement, receivedParts = confirmed + number)
+                        Receipt.CHANGED_LAYOUT -> open.copy(
+                            partBytes = PUBLISHING_DIRECT_SMALL_PART_BYTES, partCount = 9, receivedParts = confirmed + number,
+                        )
+                        Receipt.STALLED -> kotlinx.coroutines.awaitCancellation()
+                        Receipt.FINALIZING -> PublishingDirectStatus.Finalizing(activeTask)
+                        Receipt.COMMITTED -> committed
+                        else -> open
+                    }
                 }
                 override suspend fun signOriginalPart(
                     actor: PublishingActor, componentId: String, request: SignPublishingDirectPart,
@@ -615,27 +676,66 @@ class PublishingModelTest {
                     assertEquals(0L, offset % partBytes)
                     operations += "put ${offset / partBytes + 1}"
                     bytesSent(length)
+                    if (receipt != Receipt.NORMAL && timeoutPart == null) {
+                        timeoutPart = (offset / partBytes + 1).toInt()
+                        throw OriginalPartReceiptTimeout()
+                    }
                 }
                 override suspend fun completeOriginal(
                     actor: PublishingActor, componentId: String, request: CompletePublishingDirectUpload,
                 ): PublishingDirectStatus {
                     assertEquals(CompletePublishingDirectUpload(activeTask), request)
                     operations += "complete"
-                    return PublishingDirectStatus.Committed(PublishingUploadReceipt(componentId, length, prepared.digest, ready))
+                    return committed
                 }
             }.apply {
                 saved[actor.id] = PublishingJournal(
                     textContent, photos = listOf(photo), origin = DraftOrigin(draftId, 1L, null),
                 )
             }
-            val model = PublishingModel(sources, backgroundScope, newRequestId = { replacement })
+            val model = PublishingModel(
+                sources, backgroundScope, newRequestId = { replacement }, receiptClock = testScheduler.timeSource,
+            )
             runCurrent()
             model.edit()
             model.uploadPhotos(actor)
             runCurrent()
 
+            if (receipt != Receipt.NORMAL) {
+                if (receipt == Receipt.PAUSE) model.pauseUpload()
+                if (receipt == Receipt.REAUTHENTICATE) {
+                    sources.identity.value = IdentityState(actor.id, null, IdentityStatus.CONFIRMED, actor.revision + 1, 2)
+                }
+                if (receipt == Receipt.LATE) {
+                    advanceTimeBy(22_999)
+                    runCurrent()
+                    assertEquals(2, probes)
+                    assertTrue(model.state.value.uploading)
+                    advanceTimeBy(1)
+                    runCurrent()
+                    assertEquals(3, probes)
+                    assertFalse(model.state.value.uploading)
+                }
+                advanceTimeBy(30_001)
+                runCurrent()
+                assertFalse(model.state.value.uploading)
+                val interrupted = checkNotNull(sources.saved[actor.id]).photos.single()
+                if (receipt !in setOf(Receipt.LATE, Receipt.COMMITTED, Receipt.FINALIZING)) {
+                    val checks = if (receipt == Receipt.MISSING) 3 else 1
+                    assertEquals(listOf("start", "sign 2", "put 2") + List(checks) { "start" }, operations)
+                    assertEquals(requestId, interrupted.directRequestId)
+                    assertEquals(taskId, interrupted.directTaskId)
+                    assertEquals(PublishingPhotoPhase.UNCONFIRMED, interrupted.phase)
+                    return
+                }
+            }
             val uploaded = requireNotNull(model.state.value.journal).photos.single()
             val expected = when {
+                receipt == Receipt.COMMITTED || receipt == Receipt.FINALIZING -> listOf("start", "sign 2", "put 2", "start")
+                receipt == Receipt.LATE && ended ->
+                    listOf("start", "start", "sign 1", "put 1", "start", "start", "start", "sign 2", "put 2", "complete")
+                receipt == Receipt.LATE ->
+                    listOf("start", "sign 2", "put 2", "start", "start", "start", "sign 9", "put 9", "complete")
                 ended -> listOf("start", "start", "sign 1", "put 1", "sign 2", "put 2", "complete")
                 small -> listOf("start", "sign 2", "put 2", "sign 9", "put 9", "complete")
                 else -> listOf("start", "sign 2", "put 2", "complete")
