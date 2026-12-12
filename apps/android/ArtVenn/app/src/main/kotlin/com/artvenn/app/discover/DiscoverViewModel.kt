@@ -111,6 +111,15 @@ class DiscoverViewModel(
 
     @Volatile
     private var untouchedAtTop = true
+    // Returning from a viewer or resuming on a later slide must not restart page one.
+    private var launchImageClaimed = false
+
+    internal fun claimLaunchImage(): Boolean {
+        if (launchImageClaimed) return false
+        launchImageClaimed = true
+        return true
+    }
+
     private var started = false
     private var active = false
 

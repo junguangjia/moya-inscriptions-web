@@ -14,7 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DiscoverImagePrefetchQueueTest {
-    private class Transfer(val name: String, val complete: () -> Unit, var cancelled: Boolean = false)
+    private class Transfer(val name: String, val ended: (Boolean) -> Unit, var cancelled: Boolean = false) {
+        fun complete() = ended(false)
+    }
 
     private val transfers = mutableListOf<Transfer>()
     private val gallery = DiscoverImageLookAhead.GALLERY
@@ -37,6 +39,142 @@ class DiscoverImagePrefetchQueueTest {
 
     private fun update(lane: DiscoverImageLookAhead, vararg requests: DiscoverImagePrefetchQueue.Request) {
         queue.update(lane, lane, requests.toList())
+    }
+
+    @Test
+    fun leadStartsOnceAndItsSlotAdoptsItBeforeSecondaryPhotos() {
+        val first = image("lead", discoverPost = true)
+        val second = image("another-post", discoverPost = true)
+        val lead = DiscoverImageLookAhead.LEAD
+        update(lead, first)
+        val opening = queue.show(first)
+        val behind = queue.show(second)
+        update(gallery, image("second-slide", discoverPost = true))
+        assertEquals(listOf("lead"), transfers.map { it.name })
+        assertFalse(checkNotNull(opening.ready).isCompleted)
+        assertFalse(checkNotNull(behind.ready).isCompleted)
+        transfers.single().complete()
+        assertTrue(checkNotNull(opening.ready).isCompleted)
+        assertTrue(checkNotNull(behind.ready).isCompleted)
+        opening.finish()
+        behind.finish()
+        assertEquals(listOf("lead", "second-slide"), transfers.map { it.name })
+    }
+
+    @Test
+    fun movingAwayFromAHungFirstSlideReleasesItsFollowersImmediately() {
+        val first = image("lead", discoverPost = true)
+        val second = image("second-slide", discoverPost = true)
+        update(DiscoverImageLookAhead.LEAD, first)
+        val opening = queue.show(first)
+        val waiting = queue.show(image("another-post", discoverPost = true))
+        update(gallery, second)
+        val moving = queue.show(second)
+        assertTrue(checkNotNull(waiting.ready).isCompleted)
+        assertNull(moving.ready)
+        opening.finish()
+        assertTrue(transfers.single().cancelled)
+        transfers.single().complete()
+        assertEquals(listOf("lead"), transfers.map { it.name })
+        waiting.finish()
+        moving.finish()
+    }
+
+    @Test
+    fun onlyMeasuredCapacityAdmitsTwoAdjacentPublicSlidesAndLeavesTheLeadIntact() {
+        val hero = image("lead", discoverPost = true)
+        val next = image("slide-2", discoverPost = true)
+        val third = image("slide-3", discoverPost = true)
+        val fourth = image("slide-4", discoverPost = true)
+        val secondPost = image("next-post", discoverPost = true)
+        update(DiscoverImageLookAhead.LEAD, hero)
+        val first = queue.show(hero)
+        val other = queue.show(secondPost)
+        update(feed, secondPost, image("later-post", discoverPost = true))
+        update(gallery, next, third, fourth)
+        queue.capacity(image("stale", discoverPost = true), true)
+        assertEquals(1, transfers.size)
+        queue.capacity(hero, true)
+        assertTrue(checkNotNull(other.ready).isCompleted)
+        assertEquals(listOf("lead", "slide-2", "slide-3"), transfers.map { it.name })
+        transfers[2].complete()
+        assertEquals("slide-4", transfers[3].name)
+        assertFalse(transfers.first().cancelled)
+        val incoming = queue.show(next)
+        queue.capacity(hero, false)
+        assertFalse(transfers[1].cancelled)
+        assertTrue(transfers[3].cancelled)
+        queue.capacity(hero, true)
+        transfers[3].complete()
+        assertEquals(4, transfers.size)
+        transfers[1].complete()
+        assertTrue(checkNotNull(incoming.ready).isCompleted)
+        first.finish()
+        other.finish()
+        incoming.finish()
+        queue.clear()
+        assertTrue(transfers.all { it.cancelled || it.name in listOf("slide-2", "slide-3") })
+    }
+
+    @Test
+    fun aDifferentImageHostAndDetailDoNotInheritFastDiscoverAdmission() {
+        val hero = image("lead", discoverPost = true)
+        val foreign = image("foreign", discoverPost = true).let {
+            it.copy(source = it.source.copy(url = it.source.url.replace("images.", "another.")))
+        }
+        val first = queue.show(hero)
+        update(gallery, foreign)
+        queue.capacity(hero, true)
+        assertTrue(transfers.isEmpty())
+        update(gallery, image("detail-2"), image("detail-3"))
+        assertTrue(transfers.isEmpty())
+        first.finish()
+        assertEquals("detail-2", transfers.single().name)
+    }
+
+    @Test
+    fun aFailedLeadIsDeliveredOnceToTheSlotAndNeverBlocksANewVisit() = runBlocking {
+        val hero = image("lead", discoverPost = true)
+        update(DiscoverImageLookAhead.LEAD, hero)
+        transfers.single().ended(true)
+        assertTrue(queue.isFetching(hero))
+        val slot = queue.show(hero)
+        assertEquals(false, slot.ready?.await())
+        slot.finish()
+        assertFalse(queue.isFetching(hero))
+        assertEquals(1, transfers.size)
+    }
+
+    @Test
+    fun leavingAnOldSlotDoesNotRemoveTheReplacementFirstPhoto() {
+        val old = image("old", discoverPost = true)
+        val fresh = image("fresh", discoverPost = true)
+        update(DiscoverImageLookAhead.LEAD, old)
+        val slot = queue.show(old)
+        update(DiscoverImageLookAhead.LEAD, fresh)
+        slot.finish()
+        assertTrue(transfers.single().cancelled)
+        transfers.single().complete()
+        assertEquals("fresh", transfers.last().name)
+    }
+
+    @Test
+    fun slowdownAfterFirstPaintKeepsTheCloserTransferAndDrainsTheOther() {
+        val first = image("first", discoverPost = true)
+        val next = image("next", discoverPost = true)
+        val far = image("far", discoverPost = true)
+        val visible = queue.show(first)
+        update(gallery, next, far)
+        queue.capacity(first, true)
+        visible.finish()
+        assertEquals(2, transfers.size)
+        queue.capacity(next, false)
+        assertFalse(transfers.first().cancelled)
+        assertTrue(transfers.last().cancelled)
+        transfers.first().complete()
+        assertEquals(2, transfers.size)
+        transfers.last().complete()
+        assertEquals(listOf("next", "far", "far"), transfers.map { it.name })
     }
 
     @Test

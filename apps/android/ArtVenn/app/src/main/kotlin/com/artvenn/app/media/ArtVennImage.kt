@@ -144,7 +144,11 @@ internal fun ArtVennImage(
             val visible = pipeline.showInlineImage(source, knownFrame)
             try {
                 // Adopt the identical speculative request rather than starting a second transfer.
-                if (waitForPrefetch) visible.ready?.await()
+                if (waitForPrefetch && visible.ready?.await() == false) {
+                    // An adopted 404 or decode failure must not turn into a second download.
+                    state = ImageSlotState.FAILED
+                    return@LaunchedEffect
+                }
                 waitForPrefetch = false
                 if (state != ImageSlotState.SHOWN) loaded?.await()
             } finally {

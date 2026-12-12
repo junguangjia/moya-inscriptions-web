@@ -129,6 +129,38 @@ class DiscoverPanelTest {
     }
 
     @Test
+    fun aRejectedFirstPhotoDoesNotIssueAnotherGetWhenTheSlotAttaches() {
+        val path = "/v1/${"d".repeat(32)}/${"e".repeat(32)}/base/display.r1.webp"
+        val mediaOrigin = "https://media.example.invalid"
+        val item = CardGalleryItem("failed-lead", "$mediaOrigin$path", width = 900, height = 1200)
+        val post = workItem("first-read").copy(media = null, gallery = listOf(item))
+        val response = CountDownLatch(1)
+        val network = FakeNetwork().apply {
+            failing += path
+            holding[path] = response
+        }
+        val graph = AppGraph(
+            ApplicationProvider.getApplicationContext<android.app.Application>(),
+            NetworkConfig(backendOrigin = "https://backend.example.invalid", allowCleartext = false, interceptors = listOf(network)),
+            imageDecoders = listOf(BitmapFactoryDecoder.Factory()),
+        )
+        try {
+            shellWith(scripted(post), graph.imagePipelineHandle)
+            rule.waitWithMainLooper { network.imageRequests.any { it.path == path } }
+            rule.waitForIdle()
+            response.countDown()
+            rule.waitWithMainLooper {
+                rule.onAllNodesWithContentDescription("图像无法加载", substring = true, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.waitForIdle()
+            assertEquals(1, network.imageRequests.count { it.path == path })
+        } finally {
+            response.countDown()
+        }
+    }
+
+    @Test
     @Config(qualifiers = "w360dp-h540dp")
     fun restoredHomeInterleavesThreeSlidesWithTwoPostCoversWhileTheQueueRefreshes() {
         val mediaOrigin = "https://media.example.invalid"

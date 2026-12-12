@@ -5,11 +5,12 @@ import coil3.Image
 import coil3.ImageLoader
 import coil3.Uri
 import coil3.decode.Decoder
-import coil3.fetch.Fetcher
 import coil3.disk.DiskCache
+import coil3.fetch.Fetcher
 import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
-import coil3.network.ktor3.KtorNetworkFetcherFactory
+import coil3.network.NetworkFetcher
+import coil3.network.ktor3.asNetworkClient
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.serviceLoaderEnabled
@@ -19,18 +20,18 @@ import coil3.size.Scale
 import coil3.size.Size
 import com.artvenn.app.graph.RenditionTag
 import com.artvenn.app.graph.RequestObservation
+import com.artvenn.model.PublishedLivePhoto
 import com.artvenn.reading.RenditionCandidate
 import com.artvenn.reading.RenditionSelection
 import io.ktor.client.HttpClient
-import com.artvenn.model.PublishedLivePhoto
-import java.io.FileDescriptor
 import java.io.File
+import java.io.FileDescriptor
 import java.net.URI
+import java.util.concurrent.atomic.AtomicBoolean
 import okio.Path.Companion.toOkioPath
 
 /**
- * The image pipeline of one reader identity (M27, M28, P4): one Coil [ImageLoader] on the shared
- * image Ktor client, a bounded memory cache and a bounded disk cache under
+ * The image pipeline of one reader identity (M27, M28, P4): one Coil [ImageLoader] with a bounded memory cache and a bounded disk cache under
  * `cacheDir/images/<identity>/`. Memory and disk entries are keyed by the stable cache identity
  * ([com.artvenn.reading.MediaCacheIdentity]), never by the volatile URL; every fetch uses the
  * resolved URL exactly. Decoding runs on Coil's background dispatchers. [decoders] and [fetchers]
@@ -47,6 +48,7 @@ class ImagePipeline(
     decoders: List<Decoder.Factory> = emptyList(),
     fetchers: List<Fetcher.Factory<Uri>> = emptyList(),
     private val livePhotoRemote: LivePhotoRemote? = null,
+    private val platformDisplay: Boolean = false,
     ownerWorkImageFetcher: Fetcher.Factory<OwnerWorkImage>? = null,
 ) {
     private val appContext = context.applicationContext
@@ -54,14 +56,21 @@ class ImagePipeline(
     /** `cacheDir/images/<identity>/`, resolved on Coil's disk thread at first use. */
     val diskDirectory: File get() = imageCacheDirectory(appContext, readerIdentity)
 
+    @OptIn(coil3.annotation.ExperimentalCoilApi::class)
     val imageLoader: ImageLoader = ImageLoader.Builder(appContext)
-        // No other network stack: Coil's service loader would add a fetcher with its own client.
+        // Only the explicitly configured client can fetch images.
         .serviceLoaderEnabled(false)
         .components {
             // Fetchers given here are asked before the network fetcher.
             fetchers.forEach { add(it) }
             ownerWorkImageFetcher?.let { add(it) }
-            add(KtorNetworkFetcherFactory(httpClient = httpClient, concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() }))
+            add(NetworkFetcher.Factory(
+                networkClient = {
+                    val shared = httpClient().asNetworkClient()
+                    DiscoverNetworkClient(if (platformDisplay) withPublicDisplayHttp3(appContext, shared) else shared)
+                },
+                concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() },
+            ))
             decoders.forEach { add(it) }
         }
         .memoryCache { MemoryCache.Builder().maxSizePercent(appContext, MEMORY_CACHE_PERCENT).build() }
@@ -74,8 +83,12 @@ class ImagePipeline(
         .build()
 
     private val discoverPrefetch = DiscoverImagePrefetchQueue { work, complete ->
-        val request = imageLoader.enqueue(inlineRequest(work.source, work.frame))
-        request.job.invokeOnCompletion { complete() }
+        val failed = AtomicBoolean()
+        val model = inlineRequest(work.source, work.frame).newBuilder()
+            .listener(onError = { _, _ -> failed.set(true) })
+            .build()
+        val request = imageLoader.enqueue(model)
+        request.job.invokeOnCompletion { cause -> complete(cause == null && failed.get()) }
         request::dispose
     }
 
@@ -106,7 +119,15 @@ class ImagePipeline(
         requestBuilder(source, preview)
             .size(frame.width, frame.height)
             .scale(if (frame.framing is ImageFraming.Cover) Scale.FILL else Scale.FIT)
-            .apply { if (frame.discoverPost) precision(Precision.INEXACT) }
+            .apply {
+                if (frame.discoverPost) {
+                    precision(Precision.INEXACT)
+                    if (canLookAhead(source, allowCleartext, backendOrigin)) {
+                        val work = DiscoverImagePrefetchQueue.Request(source, frame)
+                        extras[DiscoverTransferKey] = DiscoverTransfer(source.url) { discoverPrefetch.capacity(work, it) }
+                    }
+                }
+            }
             .build()
 
     internal fun setLookAhead(lane: DiscoverImageLookAhead, registration: Any, targets: List<InlinePrefetchTarget>) {

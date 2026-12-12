@@ -36,10 +36,11 @@ internal data class InlineImageFrame(
 
 internal data class InlinePrefetchTarget(val media: ImageMedia, val frame: InlineImageFrame)
 
-internal enum class DiscoverImageLookAhead { GALLERY, FEED }
+internal enum class DiscoverImageLookAhead { LEAD, GALLERY, FEED }
 
 internal const val DISCOVER_LOOK_AHEAD_COUNT = 2
 internal const val DISCOVER_POST_SLIDES_AHEAD = 3
+private const val CAPACITY_TTL_NS = 8_000_000_000L
 
 internal val LocalDiscoverPost = staticCompositionLocalOf { false }
 internal val LocalDiscoverGalleryLookAhead = staticCompositionLocalOf { false }
@@ -98,66 +99,93 @@ internal suspend fun awaitLookAheadFrame(lane: DiscoverImageLookAhead) {
     if (lane == DiscoverImageLookAhead.FEED) withFrameNanos { }
 }
 
-/** The gallery and feed share one speculative request, including its decode. */
+/** One speculative transfer by default. A measured fast public host can overlap two. */
 internal class DiscoverImagePrefetchQueue(
-    private val start: (Request, () -> Unit) -> (() -> Unit),
+    private val start: (Request, (failed: Boolean) -> Unit) -> (() -> Unit),
 ) {
     internal data class Request(
         val source: ImageSource,
         val frame: InlineImageFrame,
     ) {
         // Feed crop alignment changes draw placement, not the bitmap cache's decode geometry.
+        val host = source.url.substringAfter("://").substringBefore('/')
         val key = Key(source.cacheIdentity, frame.width, frame.height, frame.framing is ImageFraming.Cover)
     }
 
     internal data class Key(val cacheIdentity: String, val width: Int, val height: Int, val fills: Boolean)
-    internal class Visible(val ready: Deferred<Unit>?, val finish: () -> Unit)
+    internal class Visible(val ready: Deferred<Boolean>?, val finish: () -> Unit)
 
     private class Candidate(val request: Request, var started: Boolean = false)
     private class Window(val registration: Any, val candidates: List<Candidate>)
-    private class Active(
-        val key: Key,
-        val ready: CompletableDeferred<Unit> = CompletableDeferred(),
-        var cancel: (() -> Unit)? = null,
-        var cancelling: Boolean = false,
-    )
+    private class Active(val request: Request, val lead: Boolean) {
+        val key = request.key
+        val ready = CompletableDeferred<Boolean>()
+        var cancel: (() -> Unit)? = null
+        var cancelling = false
+    }
 
     private val windows = mutableMapOf<DiscoverImageLookAhead, Window>()
-    private val visible = mutableMapOf<Any, Key>()
-    private var active: Active? = null
+    private val visible = mutableMapOf<Any, Request>()
+    private val active = mutableMapOf<Key, Active>()
+    private var fastHost: String? = null
+    private var fastUntil = Long.MIN_VALUE
+    private var slowHost: String? = null
+    private var slowUntil = Long.MIN_VALUE
+    private var leadBarrier: CompletableDeferred<Boolean>? = null
+    private var failedLead: Key? = null
 
     @Synchronized
     fun update(lane: DiscoverImageLookAhead, registration: Any, requests: List<Request>) {
         val before = windows[lane]
         if (requests.isEmpty()) {
-            if (before?.registration === registration) windows.remove(lane)
+            if (before?.registration !== registration) return
+            windows.remove(lane)
         } else {
             val retained = before?.candidates.orEmpty().associateBy { it.request.key }
-            val limit = if (lane == DiscoverImageLookAhead.GALLERY && requests.first().frame.discoverPost) {
-                DISCOVER_POST_SLIDES_AHEAD
-            } else DISCOVER_LOOK_AHEAD_COUNT
+            val limit = when {
+                lane == DiscoverImageLookAhead.LEAD -> 1
+                lane == DiscoverImageLookAhead.GALLERY && requests.first().frame.discoverPost -> DISCOVER_POST_SLIDES_AHEAD
+                else -> DISCOVER_LOOK_AHEAD_COUNT
+            }
             val candidates = requests.distinctBy { it.key }.take(limit).map { request ->
                 val key = request.key
-                retained[key] ?: Candidate(
-                    request,
-                    started = active?.let { it.key == key && !it.cancelling } == true || key in visible.values,
-                )
+                retained[key] ?: Candidate(request, active[key]?.cancelling == false || visible.values.any { it.key == key })
             }
             windows[lane] = Window(registration, candidates)
         }
+        if (lane == DiscoverImageLookAhead.LEAD) {
+            val key = windows[lane]?.candidates?.firstOrNull()?.request?.key
+            if (key != failedLead) failedLead = null
+            if (key == null || key !in active) releaseLead()
+        }
+        if (windows.isEmpty()) fastHost = null
         advance()
     }
 
+    private fun releaseLead() {
+        val pending = leadBarrier
+        leadBarrier = null
+        pending?.complete(true)
+    }
+
     @Synchronized
-    fun isFetching(request: Request): Boolean = active?.key == request.key
+    fun isFetching(request: Request): Boolean = request.key in active || request.key == failedLead ||
+        (request.frame.discoverPost && leadBarrier != null)
 
     @Synchronized
     fun show(request: Request): Visible {
         val slot = Any()
-        visible[slot] = request.key
-        // This slot already has a real request or is about to attach to its ongoing prefetch.
+        visible[slot] = request
         setStarted(request.key, true)
-        val pending = active?.takeIf { it.key == request.key }?.ready
+        val gallery = windows[DiscoverImageLookAhead.GALLERY]
+        if (leadBarrier != null && gallery?.candidates?.any { it.request.key == request.key } == true) {
+            // An incoming horizontal slide may be on screen before the outgoing one is disposed.
+            releaseLead()
+        }
+        val pending = if (request.key == failedLead) {
+            failedLead = null
+            CompletableDeferred(false)
+        } else active[request.key]?.ready ?: leadBarrier.takeIf { request.frame.discoverPost }
         advance()
         return Visible(pending) { finish(slot) }
     }
@@ -166,51 +194,114 @@ internal class DiscoverImagePrefetchQueue(
     fun clear() {
         windows.clear()
         visible.clear()
-        active?.let(::cancelActive)
+        failedLead = null
+        fastHost = null
+        slowHost = null
+        slowUntil = Long.MIN_VALUE
+        releaseLead()
+        active.values.toList().forEach(::cancelActive)
+    }
+
+    /** A late sample cannot change another reader's or another host's budget. */
+    @Synchronized
+    fun capacity(request: Request, fast: Boolean) {
+        val now = System.nanoTime()
+        if (!request.frame.discoverPost) return
+        if (active[request.key]?.cancelling != false && visible.values.none { it.key == request.key }) return
+        if (!fast) {
+            if (fastHost == request.host) fastHost = null
+            slowHost = request.host
+            slowUntil = now + CAPACITY_TTL_NS
+        } else if (request.host != slowHost || now >= slowUntil) {
+            fastHost = request.host
+            fastUntil = now + CAPACITY_TTL_NS
+            if (active[request.key]?.lead == true) releaseLead()
+        }
+        advance()
     }
 
     @Synchronized
     private fun finish(slot: Any) {
-        if (visible.remove(slot) != null) advance()
-    }
-
-    @Synchronized
-    private fun complete(work: Active) {
-        if (active !== work) return
-        active = null
-        work.ready.complete(Unit)
+        val gone = visible.remove(slot) ?: return
+        // The first photo is no longer the reader's destination after swiping away.
+        // Never leave other visible slots waiting on its network connection.
+        val leadKey = windows[DiscoverImageLookAhead.LEAD]?.candidates?.firstOrNull()?.request?.key
+        if (gone.key == leadKey && visible.values.none { it.key == gone.key }) {
+            windows.remove(DiscoverImageLookAhead.LEAD)
+            releaseLead()
+        }
         advance()
     }
 
-    private fun nextCandidate(): Candidate? {
+    @Synchronized
+    private fun complete(work: Active, failed: Boolean) {
+        if (active[work.key] !== work) return
+        active.remove(work.key)
+        val unavailable = failed && !work.cancelling
+        if (work.lead && windows[DiscoverImageLookAhead.LEAD]?.candidates?.firstOrNull()?.request?.key == work.key) {
+            if (unavailable && visible.values.none { it.key == work.key }) failedLead = work.key
+            releaseLead()
+        }
+        work.ready.complete(!unavailable)
+        advance()
+    }
+
+    private fun nextCandidate(host: String?): Candidate? {
         val gallery = windows[DiscoverImageLookAhead.GALLERY]?.candidates.orEmpty()
         val feed = windows[DiscoverImageLookAhead.FEED]?.candidates.orEmpty()
-        // Pick the nearest pending image across both directions, gallery first at equal
-        // distances. A third slide can use idle time without delaying either post cover.
-        return (0 until maxOf(gallery.size, feed.size)).firstNotNullOfOrNull { index ->
-            gallery.getOrNull(index)?.takeUnless { it.started } ?: feed.getOrNull(index)?.takeUnless { it.started }
-        }
+        fun List<Candidate>.pending(index: Int) = getOrNull(index)?.takeUnless { it.started }
+        val third = gallery.pending(2)
+        val prioritizeThird = host != null && third?.request?.host == host && feed.pending(1)?.request?.host == host
+        return gallery.pending(0) ?: feed.pending(0) ?: gallery.pending(1)
+            ?: if (prioritizeThird) third else feed.pending(1) ?: third
     }
 
     private fun advance() {
-        active?.let { work ->
-            if (!work.cancelling) {
-                val wanted = windows.values.any { window -> window.candidates.any { it.request.key == work.key } }
-                // Even another decode size can use the same disk bytes. Only an exact frame is adopted.
-                val servesVisible = visible.values.any { it.cacheIdentity == work.key.cacheIdentity }
-                if (!servesVisible && (!wanted || visible.isNotEmpty())) {
-                    if (wanted) setStarted(work.key, false)
-                    cancelActive(work)
-                }
+        val lead = windows[DiscoverImageLookAhead.LEAD]?.candidates?.firstOrNull()
+        val host = fastHost?.takeIf { System.nanoTime() < fastUntil }
+        fun accelerated(r: Request) = host != null && r.frame.discoverPost && r.host == host
+        val occupied = visible.isNotEmpty() || leadBarrier != null
+        val spare = visible.values.all { accelerated(it) }
+        // On a slowdown retain the nearest unclaimed request. A cancelled job still
+        // occupies its permit until Coil reports completion.
+        val pending = active.values.filterNot { work ->
+            work.lead || work.cancelling || visible.values.any { it.key.cacheIdentity == work.key.cacheIdentity }
+        }
+        val excess = if (pending.size > 1 && pending.any { !accelerated(it.request) }) {
+            pending.maxBy { work ->
+                windows.values.mapNotNull { window ->
+                    window.candidates.indexOfFirst { it.request.key == work.key }.takeIf { it >= 0 }
+                }.minOrNull() ?: Int.MAX_VALUE
+            }
+        } else null
+        for (work in active.values.toList()) {
+            if (work.cancelling || visible.values.any { it.key.cacheIdentity == work.key.cacheIdentity }) continue
+            val wanted = windows.values.any { window -> window.candidates.any { it.request.key == work.key } }
+            if (work.lead && lead?.request?.key == work.key) continue
+            if (!wanted || work === excess || (occupied && !(spare && accelerated(work.request)))) {
+                if (wanted) setStarted(work.key, false)
+                cancelActive(work)
             }
         }
-        if (active != null || visible.isNotEmpty()) return
-        val next = nextCandidate() ?: return
-        val key = next.request.key
-        setStarted(key, true)
-        val work = Active(key)
-        active = work
-        work.cancel = start(next.request) { complete(work) }
+        if (lead != null && !lead.started && active.isEmpty() && visible.isEmpty()) {
+            leadBarrier = CompletableDeferred()
+            begin(lead, true)
+            return
+        }
+        while (active.values.none { it.cancelling }) {
+            val next = nextCandidate(host) ?: return
+            val fast = spare && accelerated(next.request) && active.values.all { accelerated(it.request) }
+            if (occupied && !fast) return
+            if (active.values.count { !it.lead } >= if (fast) 2 else 1) return
+            begin(next, false)
+        }
+    }
+
+    private fun begin(next: Candidate, lead: Boolean) {
+        val work = Active(next.request, lead)
+        setStarted(work.key, true)
+        active[work.key] = work
+        work.cancel = start(next.request) { failed -> complete(work, failed) }
     }
 
     private fun setStarted(key: Key, started: Boolean) {
