@@ -29,6 +29,31 @@ For a distribution build, set the release version with
 than the last artifact on the selected channel. These properties change only
 release outputs and do not supply a signing key.
 
+## Public timeline for a distribution build
+
+Use a fresh, private export of the Android project outside Git. Set the
+release origin in the exported `ArtVenn/local.properties` and run
+`node prepare-timeline.mjs` from the exported `ArtVenn` directory before
+assembling the versioned release. The explicit preparation step needs the
+anonymous Backend Public API. It writes only a validated text directory to
+`app/src/release/assets/timeline-v1.json` and prints its digest, size and
+entry count. Keep that summary with the release evidence. Never commit the
+directory or use an operator import file as its source.
+
+Gradle stays offline. A versioned distribution with a configured release
+Backend requires the generated asset. Run `:app:assembleRelease`,
+`:app:lintRelease` and `:app:testDebugUnitTest --tests '*ReleaseVariantContentTest'`
+with the same version properties. Verify the digest against the extracted
+asset in the signed APK. Normal unconfigured CI builds use synthetic cases.
+The generator tests run with `node --test prepare-timeline.test.mjs`.
+
+The app can read the text offline, including on a first visit. The public
+timeline endpoint has no viewer-specific fields. A subsequent validated
+directory replaces the packaged copy. A withdrawal, denial or corrupt
+replacement prevents fallback to older packaged entries. The live API
+remains authoritative for media, links, counts and actions. The local
+directory follows the existing product access gate.
+
 ## Runtime configuration
 
 The Backend and Web origins come from the untracked

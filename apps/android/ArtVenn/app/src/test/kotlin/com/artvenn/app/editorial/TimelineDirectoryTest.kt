@@ -47,9 +47,9 @@ class TimelineDirectoryTest {
         val preview = TimelineSnapshot(reader, 0, shown, 1_000)
         assertFalse(preview.isFresh(1_000))
         assertTrue(preview.canShow(reader, 0, 1_000 + 300_000L))
-        assertFalse(preview.canShow(reader, 0, 1_000 + TimelineDirectory.MAX_AGE_MS))
-        assertNull(disk.age(999))
-        assertNull(disk.age(1_000 + TimelineDirectory.MAX_AGE_MS))
+        assertTrue(preview.canShow(reader, 0, 1_000 + 90L * 86_400_000))
+        assertFalse(preview.canShow(reader.copy(revision = 1), 0, 1_000))
+        assertFalse(preview.canShow(reader, 1, 1_000))
     }
 
     @Test
@@ -70,7 +70,8 @@ class TimelineDirectoryTest {
         assertNull(one.readTimelineDirectory())
         file.writeBytes(ByteArray(ReaderSnapshotStore.MAX_LIST_BYTES + 1))
         assertNull(one.readTimelineDirectory())
-        assertFalse(file.exists())
+        // A corrupt replacement must still block the older asset.
+        assertTrue(file.exists())
         one.saveTimelineDirectory(first) { true }
         one.saveTimelineDirectory(null) { true }
         assertNull(one.readTimelineDirectory())

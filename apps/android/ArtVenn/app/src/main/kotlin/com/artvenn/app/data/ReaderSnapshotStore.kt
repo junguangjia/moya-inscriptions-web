@@ -76,29 +76,39 @@ class ReaderSnapshotStore(
         writeAtomically(target, bytes)
     }
 
-    /** The file lock only covers bounded file I/O, not indexing or serialization of the directory. */
-    internal suspend fun readTimelineDirectory(): TimelineDirectory? = withContext(io) {
-        val text = locked {
-            val file = File(root(), TIMELINE_FILE)
-            if (file.length() > MAX_LIST_BYTES) file.delete()
-            readSmallText(file, MAX_LIST_BYTES.toLong())
-        } ?: return@withContext null
-        try {
-            if ("://" in text) null else writer.decodeFromString(TimelineDirectory.serializer(), text)
-        } catch (_: IllegalArgumentException) {
-            null
+    /**
+     * An installed update always wins over the APK. An empty file is an intentional withdrawal.
+     * Even a corrupt update must never silently resurrect a previously withdrawn package row.
+     */
+    internal suspend fun readTimelineDirectory(
+        bundled: (() -> java.io.InputStream)? = null,
+    ): TimelineDirectory? = locked {
+        val file = File(root(), TIMELINE_FILE)
+        when {
+            file.exists() -> if (file.length() in 1L..TimelineDirectory.MAX_BYTES.toLong()) {
+                TimelineDirectory.read { file.inputStream() }
+            } else null
+            bundled != null -> TimelineDirectory.read(bundled)
+            else -> null
         }
     }
 
     internal suspend fun saveTimelineDirectory(value: TimelineDirectory?, current: () -> Boolean) = withContext(io) {
         val bytes = value?.let {
             val text = writer.encodeToString(TimelineDirectory.serializer(), it)
-            if ("://" in text) null else text.toByteArray(Charsets.UTF_8).takeIf { data -> data.size <= MAX_LIST_BYTES }
-        }
+            if ("://" in text) null else text.toByteArray(Charsets.UTF_8).takeIf { data -> data.size <= TimelineDirectory.MAX_BYTES }
+        } ?: byteArrayOf()
         locked {
             if (!current()) return@locked
             val target = File(root(), TIMELINE_FILE)
-            if (bytes == null || !writeAtomically(target, bytes)) target.delete()
+            if (!writeAtomically(target, bytes)) {
+                // A full disk cannot leave a previously allowed version visible.
+                try {
+                    FileOutputStream(target).use { it.fd.sync() }
+                } catch (_: IOException) {
+                    // The in-memory state stays authoritative even when storage is unavailable.
+                }
+            }
         }
     }
 

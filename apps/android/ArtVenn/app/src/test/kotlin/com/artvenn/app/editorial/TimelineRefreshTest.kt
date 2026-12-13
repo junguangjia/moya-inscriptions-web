@@ -97,7 +97,7 @@ class TimelineRefreshTest {
         val revision = sources.value.contentRevision.value
         runBlocking {
             val preview = TimelineDirectory.from(PublicApiDtoCodec.decodeTimeline(rows), System.currentTimeMillis())
-            graph.snapshots.saveTimelineDirectory(preview) { true }
+            graph.publicDirectoryStore.saveTimelineDirectory(preview) { true }
             sources.value.prepareTimeline(reader, revision, allowNetwork = false)
         }
         assertTrue(backend.calls(path).isEmpty())

@@ -14,7 +14,6 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artvenn.app.data.PublicApiAccess
 import com.artvenn.app.data.ReaderSnapshotStore
-import com.artvenn.app.data.SessionRequired
 import com.artvenn.app.data.TimelineDirectory
 import com.artvenn.app.data.SessionTransport
 import com.artvenn.app.discussion.DiscussionReader
@@ -25,12 +24,11 @@ import com.artvenn.model.Timeline
 import com.artvenn.model.TimelineEntry
 import com.artvenn.network.PublicApiClient
 import com.artvenn.network.PublicApiFailure
-import com.artvenn.reading.ReaderIdentity
 import com.artvenn.reading.account.IdentityState
+import java.io.InputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
@@ -46,14 +44,14 @@ internal class EditorialSources(
     private val transport: () -> SessionTransport,
     private val io: CoroutineDispatcher,
     val contentRevision: StateFlow<Long>,
-    private val scope: CoroutineScope,
-    private val snapshotsFor: (String) -> ReaderSnapshotStore,
+    private val directoryStore: ReaderSnapshotStore,
+    private val bundledDirectory: () -> InputStream,
 ) {
     val identity: StateFlow<IdentityState> get() = transport().identity
 
-    private class TimelineSession(@Volatile var directoryRevision: Long? = 0L) {
+    private class TimelineSession {
         val restore = Mutex()
-        @Volatile var directory: ReaderSnapshotStore? = null
+        @Volatile var withdrawn = false
         val lock = Mutex()
         val opening = TimelineOpening()
         @Volatile var snapshot: TimelineSnapshot? = null
@@ -72,11 +70,9 @@ internal class EditorialSources(
 
     fun clearReader() {
         articles = newArticleLists()
-        val old = timelineSession
-        timelineSession = TimelineSession(directoryRevision = null)
-        old.directory?.let { store ->
-            scope.launch(io) { store.saveTimelineDirectory(null) { timelineSession.snapshot == null } }
-        }
+        // The installed public reference contains no viewer state. Drop all live results,
+        // permissions, counts and open handoffs before a new reader can see this layer.
+        timelineSession = TimelineSession()
     }
 
     private fun current(reader: DiscussionReader, revision: Long): Boolean =
@@ -85,50 +81,43 @@ internal class EditorialSources(
     fun cachedTimeline(reader: DiscussionReader, revision: Long): TimelineSnapshot? =
         timelineSession.snapshot?.takeIf { current(reader, revision) && it.canShow(reader, revision, SystemClock.elapsedRealtime()) }
 
-    /** A reader can open this directory while a warm-up is waiting on the network. */
+    /**
+     * The directory is public even when account confirmation is offline. Never borrow another
+     * reader's page, count or image, and never use this projection for detail navigation.
+     */
     suspend fun restoreTimeline(reader: DiscussionReader, revision: Long): TimelineSnapshot? {
         val session = timelineSession
-        if (reader.accountId != reader.confirmedAccountId || !current(reader, revision)) return null
+        if (!current(reader, revision)) return null
         return session.restore.withLock {
             cachedTimeline(reader, revision)?.let { return@withLock it }
-            if (session !== timelineSession || session.directoryRevision != revision) return@withLock null
+            if (session !== timelineSession || session.withdrawn) return@withLock null
             val previous = session.snapshot
-            val store = snapshotsFor(reader.accountId ?: ReaderIdentity.GUEST)
-            session.directory = store
-            val directory = store.readTimelineDirectory() ?: return@withLock null
-            val age = directory.age(System.currentTimeMillis()) ?: return@withLock null
-            val readAt = SystemClock.elapsedRealtime() - age
+            val directory = directoryStore.readTimelineDirectory(bundledDirectory) ?: return@withLock null
             val index = withContext(io) { TimelineIndex(directory.timeline, directory.portraits) }
             currentCoroutineContext().ensureActive()
-            if (session === timelineSession && current(reader, revision) &&
-                session.directoryRevision == revision && session.snapshot === previous
-            ) session.snapshot = TimelineSnapshot(reader, revision, index, readAt)
+            if (session === timelineSession && current(reader, revision) && !session.withdrawn && session.snapshot === previous) {
+                session.snapshot = TimelineSnapshot(reader, revision, index, SystemClock.elapsedRealtime())
+            }
             cachedTimeline(reader, revision)
         }
     }
 
-    /** No viewer counts, detail reads, or interactions are started speculatively. */
+    /** Preparing local text cannot start a network call, including when the device is offline. */
     suspend fun prepareTimeline(reader: DiscussionReader, revision: Long, allowNetwork: Boolean = true) {
-        if (reader.accountId != reader.confirmedAccountId || !current(reader, revision)) return
+        if (!current(reader, revision)) return
         restoreTimeline(reader, revision)
-        if (allowNetwork) timelinePage(reader, revision)
+        if (allowNetwork && reader.accountId == reader.confirmedAccountId) timelinePage(reader, revision)
     }
 
-    private fun saveDirectory(session: TimelineSession, reader: DiscussionReader, revision: Long, page: TimelineSnapshot?) {
-        if (reader.accountId != reader.confirmedAccountId) return
-        val store = snapshotsFor(reader.accountId ?: ReaderIdentity.GUEST)
-        session.directory = store
-        session.directoryRevision = null
-        val time = System.currentTimeMillis()
-        scope.launch(io) {
-            fun valid() = session === timelineSession && session.snapshot === page && current(reader, revision)
-            if (!valid()) return@launch
-            val directory = page?.index?.timeline?.takeIf { it.entries.isNotEmpty() }?.let {
-                try { TimelineDirectory.from(it, time) } catch (_: IllegalArgumentException) { null }
-            }
-            store.saveTimelineDirectory(directory, ::valid)
-            if (valid() && directory != null) session.directoryRevision = revision
+    private suspend fun saveDirectory(
+        session: TimelineSession, reader: DiscussionReader, revision: Long, index: TimelineIndex?,
+    ) = withContext(io) {
+        // The timeline endpoint has one public list. Viewer-specific values come from
+        // separate calls and can never enter this format. An empty selection retires the APK.
+        val text = index?.timeline?.takeIf { it.entries.isNotEmpty() }?.let {
+            try { TimelineDirectory.from(it, System.currentTimeMillis()) } catch (_: IllegalArgumentException) { null }
         }
+        directoryStore.saveTimelineDirectory(text) { session === timelineSession && current(reader, revision) }
     }
 
     fun cachedCounts(reader: DiscussionReader, revision: Long): Map<String, Long>? =
@@ -164,26 +153,32 @@ internal class EditorialSources(
             if (cached != null && (!force || cached !== prior) && cached.isFresh(SystemClock.elapsedRealtime())) {
                 return@withLock cached
             }
-            val next = try {
-                // Parsing, comparing the whole directory and building its row index all run off the UI thread.
-                read(reader) { client, credential ->
-                    val fresh = client.readTimeline(credential)
-                    cached?.index?.takeIf { !it.projected && it.timeline == fresh } ?: TimelineIndex(fresh)
+            val next = read(reader) { client, credential ->
+                val fresh = try {
+                    client.readTimeline(credential)
+                } catch (failure: PublicApiFailure) {
+                    // Persist an explicit refusal before the session transport starts a 401
+                    // recheck. A delayed reply for a different reader must never affect this one.
+                    if (failure.status in listOf(401, 403, 404, 410) && session === timelineSession &&
+                        current(reader, revision)
+                    ) {
+                        session.withdrawn = true
+                        session.snapshot = null
+                        withContext(NonCancellable) { saveDirectory(session, reader, revision, null) }
+                    }
+                    throw failure
                 }
-            } catch (error: Exception) {
-                if (error is SessionRequired || (error is PublicApiFailure && error.status in listOf(401, 403, 404, 410))) {
-                    session.snapshot = null
-                    saveDirectory(session, reader, revision, null)
-                }
-                throw error
+                // Compare and group the full directory on the reader's I/O dispatcher.
+                cached?.index?.takeIf { !it.projected && it.timeline == fresh } ?: TimelineIndex(fresh)
             }
             currentCoroutineContext().ensureActive()
             check(session === timelineSession && current(reader, revision))
-            // Until the new counts arrive, entries without a catalog require a probe.
-            TimelineSnapshot(reader, revision, next, SystemClock.elapsedRealtime()).also {
-                session.snapshot = it
-                saveDirectory(session, reader, revision, it)
-            }
+            if (next !== cached?.index) saveDirectory(session, reader, revision, next)
+            currentCoroutineContext().ensureActive()
+            check(session === timelineSession && current(reader, revision))
+            session.withdrawn = next.timeline.entries.isEmpty()
+            // Only a live directory can supply current counts, routing and pictures.
+            TimelineSnapshot(reader, revision, next, SystemClock.elapsedRealtime()).also { session.snapshot = it }
         }
     }
 
@@ -253,7 +248,7 @@ internal class TimelineSnapshot(
 
     fun canShow(current: DiscussionReader, contentRevision: Long, now: Long): Boolean =
         reader == current && revision == contentRevision &&
-            now - readAt in 0L until (if (index.projected) TimelineDirectory.MAX_AGE_MS else 240_000L)
+            (index.projected || now - readAt in 0L until 240_000L)
 }
 
 /** A successful response contains only positive counts. Missing keys mean zero for that reader and revision. */

@@ -66,6 +66,7 @@ import com.artvenn.app.data.PublicSettingsSources
 import com.artvenn.app.data.PublicWorkDetailSources
 import com.artvenn.app.data.ReaderCaches
 import com.artvenn.app.data.ReaderSnapshotStore
+import com.artvenn.app.data.TimelineDirectory
 import com.artvenn.app.data.SettingsSources
 import com.artvenn.app.data.SnapshotDeviceFavoritesStore
 import com.artvenn.app.data.SnapshotDeviceHistoryStore
@@ -391,9 +392,16 @@ class AppGraph(
         PublicThreadSources(publicApi, { sessionTransportHandle.value }, io, scope, revisions.revalidations)
     }
 
+    /** Public text updates are independent of reader caches. Never put live media or counts here. */
+    internal val publicDirectoryStore by lazy {
+        ReaderSnapshotStore({ java.io.File(appContext.noBackupFilesDir, "public-timeline") }, io)
+    }
+
     /** The published reader and timeline must stay lazy at startup. */
     internal val editorialSourcesHandle: Lazy<EditorialSources> = lazy {
-        EditorialSources(publicApi, { sessionTransportHandle.value }, io, revisions.contentRevision, scope, ::snapshotsFor)
+        EditorialSources(publicApi, { sessionTransportHandle.value }, io, revisions.contentRevision, publicDirectoryStore) {
+            appContext.assets.open(TimelineDirectory.ASSET)
+        }
     }
 
     val detailSourcesHandle: Lazy<DetailSources> = lazy {

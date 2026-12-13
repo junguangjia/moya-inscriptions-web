@@ -77,6 +77,12 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
                     refresh = TimelineRefresh.IDLE
                 }
             }
+            // A pending account check does not prevent reading the public text. Its completion
+            // changes the reader key and starts the live request with the correct authority.
+            if (page?.index?.projected == true && reader.accountId != reader.confirmedAccountId && attempt == 0) {
+                refresh = TimelineRefresh.IDLE
+                return@LaunchedEffect
+            }
             val next = sources.timelinePage(reader, revision, force = attempt > 0)
             currentCoroutineContext().ensureActive()
             page = next
@@ -85,8 +91,9 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // A transient failure can retain a recent page. A refusal or expired page cannot.
-            page = sources.cachedTimeline(reader, revision)
+            // Live media may have expired during a long visit. Keep the public text available
+            // on transport failures, without falling back after a definitive withdrawal.
+            page = sources.restoreTimeline(reader, revision)
             counts = sources.cachedCounts(reader, revision)
             refresh = TimelineRefresh.FAILED
             return@LaunchedEffect
@@ -122,7 +129,7 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
                 index == null || index.timeline.entries.isEmpty() -> TimelineUnavailable(padding, onRetry = requestRefresh.takeUnless { refreshing })
                 else -> {
                     if (refresh == TimelineRefresh.FAILED) ArtVennErrorLine(
-                        message = stringResource(R.string.web_timeline_unavailable),
+                        message = stringResource(if (index.projected) R.string.timeline_local_copy else R.string.web_timeline_unavailable),
                         retryLabel = stringResource(R.string.retry),
                         onRetry = requestRefresh,
                     )

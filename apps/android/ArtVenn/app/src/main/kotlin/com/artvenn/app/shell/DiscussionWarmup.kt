@@ -105,11 +105,15 @@ internal fun rememberReadingWarmup(
     val warmup = remember(ready, identity?.sequence) { ReadingWarmup(android.os.SystemClock::elapsedRealtime) }
     val eligible = state.layers.isEmpty() && !publishing && state.destination != Destination.USER
     LaunchedEffect(ready, lifecycle, identity, eligible, articles, threads, messages) {
-        if (!eligible || identity == null || identity.checking || identity.accountId != identity.confirmedAccountId) {
-            return@LaunchedEffect
-        }
+        if (!eligible || identity == null) return@LaunchedEffect
         val reader = identity.discussionReader()
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Keep the splash path untouched. This local read runs even with no connection,
+            // missing photos or a pending account check. The panel can join the same read.
+            delay(320)
+            val editorial = articles?.value ?: return@repeatOnLifecycle
+            editorial.prepareTimeline(reader, editorial.contentRevision.value, allowNetwork = false)
+            if (identity.checking || identity.accountId != identity.confirmedAccountId) return@repeatOnLifecycle
             val images = ready.await()
             var lastVisit: ReadingPage? = null
             var lastStart: Long? = null
@@ -123,15 +127,7 @@ internal fun rememberReadingWarmup(
                 if (page != visible || navigation.minimized) return@collect
                 lastVisit = page
                 lastStart = now
-                val editorial = articles?.value ?: return@collect
                 val revision = editorial.contentRevision.value
-                if (visible != ReadingPage.TIMELINE) {
-                    try {
-                        editorial.prepareTimeline(reader, revision, allowNetwork = false)
-                    } catch (_: Exception) {
-                        currentCoroutineContext().ensureActive()
-                    }
-                }
                 if (!withContext(Dispatchers.IO) { canWarmDiscussion(context) }) return@collect
                 warmup.run(
                     preferred, identity.confirmedAccountId != null, { visible }, { large -> !navigation.minimized && images.canPrepareReading(large) },

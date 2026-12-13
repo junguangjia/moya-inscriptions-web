@@ -114,6 +114,7 @@ fun sessionGraph(backend: ScriptedBackend): AppGraph = sessionGraph(backend, sof
 fun sessionGraph(backend: ScriptedBackend, aes: SecretKey): AppGraph {
     val context = ApplicationProvider.getApplicationContext<Application>()
     File(context.noBackupFilesDir, "credentials").deleteRecursively()
+    File(context.noBackupFilesDir, "public-timeline").deleteRecursively()
     File(context.filesDir, "reader").deleteRecursively()
     return AppGraph(
         context,
