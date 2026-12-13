@@ -50,6 +50,9 @@ import com.artvenn.app.graph.FakeNetwork
 import com.artvenn.app.graph.NetworkConfig
 import com.artvenn.app.graph.RequestKind
 import com.artvenn.app.graph.RequestRecord
+import com.artvenn.app.messages.CommunityPersonAvatar
+import com.artvenn.app.messages.InboxAvatarWarmup
+import com.artvenn.app.messages.MessageActor
 import com.artvenn.app.profile.ProfileHeader
 import com.artvenn.app.profile.ProfileIntents
 import com.artvenn.app.profile.ProfileScreen
@@ -67,6 +70,10 @@ import com.artvenn.model.CatalogRenditionType
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
+import com.artvenn.model.DirectConversation
+import com.artvenn.model.DirectConversationPage
+import com.artvenn.model.DirectConversationParticipant
+import com.artvenn.model.DirectConversationState
 import com.artvenn.model.ProfileMedia
 import com.artvenn.model.WorkMedia
 import com.artvenn.reading.FeedLayout
@@ -355,6 +362,37 @@ class CommunityImageRequestCountTest {
         assertEquals(listOf(expectedPath), network.seen.map { it.path })
         assertPicked(requestedAvatarWidths().single(), AVATAR_WIDTHS, circle.toDouble())
         assertEquals(1, images.size)
+    }
+
+    @Test
+    fun inboxWarmsTheSameReaderScopedAvatarUsedByTheFirstVisibleBinding() {
+        val actor = MessageActor("user-" + "b".repeat(32), 1L)
+        val community = FakeCommunitySources().apply { profiles[WORK_AUTHOR] = profile(WORK_AUTHOR, avatar = avatar) }
+        val posts = lazyOf(PostReads(community, scope))
+        val warmup = InboxAvatarWarmup(posts, graph::imagePipelineHandleFor)
+        val entry = DirectConversation(
+            "dm-" + "1".repeat(32), DirectConversationParticipant(WORK_AUTHOR, "合成读者", true),
+            DirectConversationState.ACTIVE, true, null, null, 0, false, false, 0, "2026-12-01T00:00:00Z",
+        )
+        val task = checkNotNull(warmup.start(scope, actor, DirectConversationPage(listOf(entry), null)) { true })
+        waitWithMainLooper { task.isCompleted }
+        assertEquals(3.0, density(), 0.0)
+        // The chat header requests the same rendition despite its smaller layout size.
+        assertEquals(listOf("/v1/community/media/$AVATAR_ID/avatar-512"), network.seen.map { it.path })
+        assertTrue(images.single().cacheIdentity.orEmpty().startsWith(actor.accountId + "|"))
+        show {
+            CompositionLocalProvider(
+                LocalPostReads provides posts,
+                LocalImagePipeline provides graph.imagePipelineHandleFor(actor.accountId),
+            ) {
+                CommunityPersonAvatar("合成读者", WORK_AUTHOR)
+                CommunityPersonAvatar("合成读者", WORK_AUTHOR, compact = true, renditionSize = 48.dp)
+            }
+        }
+        settle()
+        assertEquals(listOf(WORK_AUTHOR), community.authorRequests)
+        assertEquals(1, network.seen.size)
+        assertTrue(network.seen.single().authorization == null)
     }
 
     @Test

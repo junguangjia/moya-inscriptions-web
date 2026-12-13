@@ -20,6 +20,8 @@ import coil3.size.Scale
 import coil3.size.Size
 import com.artvenn.app.graph.RenditionTag
 import com.artvenn.app.graph.RequestObservation
+import com.artvenn.model.MediaSources
+import com.artvenn.model.PublicApiOperation
 import com.artvenn.model.PublishedLivePhoto
 import com.artvenn.reading.RenditionCandidate
 import com.artvenn.reading.RenditionSelection
@@ -28,6 +30,7 @@ import java.io.File
 import java.io.FileDescriptor
 import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 import okio.Path.Companion.toOkioPath
 
 /**
@@ -154,6 +157,19 @@ class ImagePipeline(
         requests: List<DiscoverImagePrefetchQueue.Request>,
     ) {
         discoverPrefetch.update(lane, registration, requests)
+    }
+
+    /** Match CommunityPersonAvatar's 48 dp list slot. Never speculate on an original or owner URL. */
+    internal suspend fun prepareInboxAvatar(media: ImageMedia) {
+        if (media.owner != null || media.responsive.renditions.isNullOrEmpty()) return
+        val demand = 48f * appContext.resources.displayMetrics.density
+        val source = inlineSource(media, demand.toDouble()) ?: return
+        val raw = source.candidate.src
+        if (MediaSources.resolve(raw, backendOrigin, allowCleartext)?.operation != PublicApiOperation.READ_PROFILE_MEDIA_RENDITION ||
+            raw.substringAfterLast('/') !in setOf("avatar-128", "avatar-512") || inlineMemoryReady(source)
+        ) return
+        val px = demand.roundToInt().coerceAtLeast(1)
+        imageLoader.execute(requestBuilder(source, null).size(px, px).scale(Scale.FILL).precision(Precision.INEXACT).build())
     }
 
     internal fun canPrepareReading(large: Boolean): Boolean = discoverPrefetch.idle(large)

@@ -86,6 +86,7 @@ internal fun CommunityPersonAvatar(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
     size: Dp = if (compact) 32.dp else 48.dp,
+    renditionSize: Dp = size,
 ) {
     val palette = ArtVennDesign.colors
     val reads = LocalPostReads.current
@@ -99,6 +100,7 @@ internal fun CommunityPersonAvatar(
         media = resolved,
         letter = firstLetter(name),
         size = size,
+        renditionSize = renditionSize,
         background = palette.getValue("background-muted"),
         letterStyle = ArtVennDesign.type(if (compact) "body-small" else "section-title", editorial = true)
             .copy(color = palette.getValue("text-secondary")),

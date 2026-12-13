@@ -2,6 +2,7 @@ package com.artvenn.app.graph
 
 import android.content.Context
 import com.artvenn.app.messages.MessageSources
+import com.artvenn.app.messages.InboxAvatarWarmup
 import com.artvenn.app.messages.PublicMessageSources
 import com.artvenn.app.messages.SupportSources
 import com.artvenn.app.discussion.DiscussionSources
@@ -648,7 +649,10 @@ class AppGraph(
     val accountSessions: AccountSessions by lazy { AccountSessions(credentialStore, sessionGateway) }
 
     private val communityInboxHandle: Lazy<PublicMessageSources> = lazy {
-        PublicMessageSources(scope, revisions.revalidations, foreground::get) { sessionTransportHandle.value }
+        PublicMessageSources(
+            scope, revisions.revalidations, foreground::get,
+            InboxAvatarWarmup(postReadsHandle, ::imagePipelineHandleFor),
+        ) { sessionTransportHandle.value }
     }
 
     internal val messageSourcesHandle: Lazy<MessageSources> get() = communityInboxHandle

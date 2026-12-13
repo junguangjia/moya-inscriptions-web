@@ -20,6 +20,7 @@ import com.artvenn.model.DirectConversationParticipant
 import com.artvenn.model.DirectConversationState
 import com.artvenn.model.DirectMessage
 import com.artvenn.model.DirectMessagePage
+import com.artvenn.model.DirectMessagePreview
 import com.artvenn.model.DirectMessageReadCommand
 import com.artvenn.model.NotificationCursor
 import com.artvenn.model.NotificationFilter
@@ -36,6 +37,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -628,6 +630,164 @@ class MessageCenterModelTest {
     }
 
     @Test
+    fun openingUsesCurrentSummaryImmediatelyWithoutInventingHistoryOrReadAuthority() = runTest {
+        val source = FakeMessages().withPreview()
+        val model = MessageCenterModel(source, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        val actor = checkNotNull(model.state.value.actor)
+        val gate = CompletableDeferred<Unit>()
+        source.historyGate = gate
+        val stale = source.conversation.copy(lastMessage = null)
+        model.openConversation(actor, stale)
+        val opened = model.state.value
+        assertEquals("合成内容2", opened.opening?.row?.lastMessage?.text)
+        assertEquals(source.conversation.participant, opened.opening?.row?.participant)
+        assertNull(opened.history)
+        assertNull(opened.conversation)
+        val target = checkNotNull(opened.target)
+        model.edit(actor, target, 0, "输入中")
+        model.markConversation(actor, target, 2)
+        model.send(actor, target, 0)
+        runCurrent()
+        assertEquals(0, source.lookupReads)
+        assertEquals(1, source.historyReads)
+        assertTrue(source.readReceipts.isEmpty() && source.writes.isEmpty())
+        source.removed = 2
+        gate.complete(Unit)
+        runCurrent()
+        assertNull(model.state.value.opening)
+        assertTrue(checkNotNull(model.state.value.history).first().removed)
+        assertEquals("输入中", model.state.value.draft)
+    }
+
+    @Test
+    fun onlyExplicitlyOpenedHistoryIsBrieflyReusedAndNeverMergedIntoFreshRows() = runTest {
+        val source = FakeMessages().withPreview()
+        val model = MessageCenterModel(source, backgroundScope)
+        val actor = checkNotNull(model.state.value.actor)
+        model.setActive(true)
+        runCurrent()
+        assertEquals(0, source.historyReads)
+        fun open() = model.openConversation(actor, source.conversation)
+        fun leave() = model.closeConversation(actor, checkNotNull(model.state.value.target))
+        open()
+        runCurrent()
+        leave()
+        runCurrent()
+        open()
+        assertEquals(listOf(2L, 1L), model.state.value.opening?.recent?.map { it.sequence })
+        assertNull(model.state.value.history)
+        source.removed = 1
+        runCurrent()
+        assertTrue(checkNotNull(model.state.value.history).last().removed)
+        assertNull(model.state.value.opening)
+        leave()
+        runCurrent()
+        advanceTimeBy(20_001)
+        open()
+        assertTrue(checkNotNull(model.state.value.opening).recent.isEmpty())
+        assertTrue(source.readReceipts.isEmpty() && source.writes.isEmpty())
+    }
+
+    @Test
+    fun aFreshMatchingInboxSkipsRecipientLookupButNeverPrefetchesPrivateHistory() = runTest {
+        val source = FakeMessages().withPreview()
+        source.previews = ConversationPreviews(backgroundScope, source.identity, MutableStateFlow(0L)) { 0L }
+        val actor = checkNotNull(source.identity.value.messageActor())
+        source.prepareInbox(actor)
+        assertEquals(0, source.historyReads)
+        val model = MessageCenterModel(source, backgroundScope)
+        model.startWithRecipient(other, "读者")
+        source.historyGate = CompletableDeferred()
+        model.setActive(true)
+        runCurrent()
+        assertEquals(0, source.lookupReads)
+        assertEquals(1, source.historyReads)
+        assertEquals(source.conversation, model.state.value.opening?.row)
+        source.identity.value = confirmed("user-" + "9".repeat(32), 2L)
+        runCurrent()
+        source.historyGate?.complete(Unit)
+        runCurrent()
+        assertNull(model.state.value.target)
+        assertNull(model.state.value.opening)
+        assertNull(model.state.value.history)
+        assertTrue(source.readReceipts.isEmpty())
+    }
+
+    @Test
+    fun staleAndBlockedRowsCannotProvidePreviewTextAndDenialsRemoveTheOpening() = runTest {
+        val source = FakeMessages().withPreview()
+        val model = MessageCenterModel(source, backgroundScope)
+        val actor = checkNotNull(model.state.value.actor)
+        model.setActive(true)
+        runCurrent()
+        model.openConversation(actor, source.conversation.copy(id = "dm-" + "8".repeat(32)))
+        assertNull(model.state.value.target)
+        source.historyRefused = true
+        model.openConversation(actor, source.conversation)
+        assertTrue(model.state.value.opening != null)
+        runCurrent()
+        assertEquals(MessageIssue.ACCESS, model.state.value.issue)
+        assertNull(model.state.value.opening)
+        model.closeConversation(actor, checkNotNull(model.state.value.target))
+        source.conversation = source.conversation.copy(sendRefusal = com.artvenn.model.DirectMessageSendRefusal.BLOCKED)
+        runCurrent()
+        model.openConversation(actor, source.conversation)
+        assertNull(model.state.value.opening)
+    }
+
+    @Test
+    fun removedLatestMessageCannotReappearFromThePreviouslyFreshInbox() = runTest {
+        val source = FakeMessages().withPreview()
+        val cache = ConversationPreviews(backgroundScope, source.identity, MutableStateFlow(0L)) { 0L }
+        source.previews = cache
+        val model = MessageCenterModel(source, backgroundScope)
+        val actor = checkNotNull(model.state.value.actor)
+        model.setActive(true)
+        runCurrent()
+        val old = source.conversation
+        source.conversation = old.copy(lastMessage = checkNotNull(old.lastMessage).copy(removed = true, text = null))
+        source.removed = 2L
+        model.openConversation(actor, old)
+        runCurrent()
+        assertNull(cache.peek(actor))
+        model.closeConversation(actor, checkNotNull(model.state.value.target))
+        runCurrent()
+        assertEquals(2, source.inboxReads)
+        model.openConversation(actor, old)
+        val opening = checkNotNull(model.state.value.opening)
+        assertNull(opening.row.lastMessage?.text)
+        assertTrue(opening.recent.first().removed)
+        assertNull(opening.recent.first().text)
+    }
+
+    @Test
+    fun slowReadCannotExtendTheLifetimeOfAnAlreadyReopenedHistory() = runTest {
+        val source = FakeMessages().withPreview()
+        val model = MessageCenterModel(source, backgroundScope)
+        val actor = checkNotNull(model.state.value.actor)
+        model.setActive(true)
+        runCurrent()
+        model.openConversation(actor, source.conversation)
+        runCurrent()
+        model.closeConversation(actor, checkNotNull(model.state.value.target))
+        runCurrent()
+        source.historyGate = CompletableDeferred()
+        model.openConversation(actor, source.conversation)
+        assertEquals(2, model.state.value.opening?.recent?.size)
+        advanceTimeBy(20_001)
+        assertTrue(checkNotNull(model.state.value.opening).recent.isEmpty())
+        assertNull(model.state.value.history)
+        assertTrue(source.readReceipts.isEmpty())
+        model.onBackground()
+        assertNull(model.state.value.opening)
+        source.historyGate?.complete(Unit)
+        runCurrent()
+        assertNull(model.state.value.history)
+    }
+
+    @Test
     fun staleActorCannotAccessOrMutateTheNextOwnersInbox() = runTest {
         val source = FakeMessages()
         val model = MessageCenterModel(source, backgroundScope)
@@ -652,7 +812,7 @@ class MessageCenterModelTest {
 private fun confirmed(account: String, epoch: Long) =
     IdentityState(account, null, IdentityStatus.CONFIRMED, epoch, epoch)
 
-private class FakeMessages : MessageSources {
+internal class FakeMessages : MessageSources {
     override var previews: ConversationPreviews? = null
     var newest: Long? = null
     var removed: Long? = null
@@ -661,6 +821,8 @@ private class FakeMessages : MessageSources {
     var inboxReads = 0
     var inboxGate: CompletableDeferred<Unit>? = null
     var historyReads = 0
+    var lookupReads = 0
+    var historyGate: CompletableDeferred<Unit>? = null
     var inboxRefused = false
     var offline = false
     var historyRefused = false
@@ -668,7 +830,7 @@ private class FakeMessages : MessageSources {
     val writes = mutableListOf<SendDirectMessageCommand>()
     val marks = mutableListOf<NotificationObservation>()
     val filters = mutableListOf<NotificationFilter>()
-    val conversation = DirectConversation(
+    var conversation = DirectConversation(
         conversationId, DirectConversationParticipant(other, "合成读者", true),
         DirectConversationState.ACTIVE, true, null, null, 0, false, false, 0, instant,
     )
@@ -707,10 +869,22 @@ private class FakeMessages : MessageSources {
         return DirectConversationPage(listOf(conversation), null)
     }
 
-    override suspend fun lookup(actor: MessageActor, recipient: String) = conversation
+    override suspend fun lookup(actor: MessageActor, recipient: String): DirectConversation {
+        lookupReads++
+        return conversation
+    }
+
+    fun withPreview(): FakeMessages = apply {
+        newest = 2L
+        conversation = conversation.copy(
+            lastMessage = DirectMessagePreview(2, other, "合成内容2", false, instant),
+            unreadCount = 2,
+        )
+    }
 
     override suspend fun history(actor: MessageActor, conversation: String, before: Long?): DirectMessagePage {
         historyReads++
+        historyGate?.await()
         if (historyRefused) throw PublicApiFailure(403, null)
         newest?.let { last ->
             if (failedBefore != null && before == failedBefore) throw PublicApiUnreachable()
@@ -718,7 +892,7 @@ private class FakeMessages : MessageSources {
             val rows = (end downTo maxOf(1L, end - 29L)).map { number ->
                 DirectMessage(
                     "dmsg-" + number.toString(16).padStart(32, '0'), conversation, number, other,
-                    if (number == removed) null else "合成内容", number == removed, instant,
+                    if (number == removed) null else "合成内容$number", number == removed, instant,
                 )
             }
             return DirectMessagePage(this.conversation, rows, if (end > 30) end - 29 else null)

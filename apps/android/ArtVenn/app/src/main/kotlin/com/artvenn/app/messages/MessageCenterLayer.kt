@@ -149,11 +149,12 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
     BackHandler(enabled = top && actor != null && (target != null || state.section != MessageSection.DIRECT), onBack = back)
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-            val participant = state.conversation?.participant
+            val participant = (state.conversation ?: state.opening?.row)?.participant
             val openProfile = { id: String -> onAction(ShellAction.OpenProfile(id)) }
-            val title = target?.name?.takeIf { actor != null && it.isNotBlank() } ?: stringResource(state.section.title)
+            val title = (participant?.displayName ?: target?.name)?.takeIf { actor != null && it.isNotBlank() }
+                ?: stringResource(state.section.title)
             val participantId = if (actor != null && target != null) {
-                participant?.id?.takeIf { participant.available } ?: target.recipientId.takeIf { participant == null }
+                participant?.id?.takeIf { participant.available } ?: target.recipientId.takeIf { participant == null && target.conversationId == null }
             } else null
             MessageHeader(title, back, titleContent = participantId?.let { id ->
                 {
@@ -162,7 +163,9 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)),
                     ) {
-                        CommunityPersonAvatar(title, id, compact = true)
+                        // Reuse the 48 dp inbox rendition in the 32 dp header across the transition.
+                        CommunityPersonAvatar(title, id, compact = true,
+                            renditionSize = if (target?.conversationId != null) 48.dp else 32.dp)
                         Column {
                             MessageTitle(title)
                             StudioPlaque(participant?.studioName)
@@ -701,9 +704,10 @@ private fun MessageIdentityRow(
 @Composable
 private fun ConversationPane(state: MessageCenterState, target: ConversationTarget, model: MessageCenterModel, actor: MessageActor) {
     val gap = ArtVennDesign.spacing
-    val palette = ArtVennDesign.colors
     val peer = state.conversation
     val history = state.history
+    val opening = state.opening.takeIf { history == null }
+    val rows = history ?: opening?.recent.orEmpty()
     val stream = rememberLazyListState()
     val newest = history?.firstOrNull()?.sequence
     val observed by streamObservedSequence(stream, history.orEmpty())
@@ -712,8 +716,8 @@ private fun ConversationPane(state: MessageCenterState, target: ConversationTarg
     }
     var priorNewest by remember(target) { mutableStateOf<Long?>(null) }
     LaunchedEffect(newest) {
-        val followingEnd = stream.firstVisibleItemIndex == 0
-        if (newest != null && (priorNewest == null || followingEnd || history.firstOrNull()?.senderId == actor.accountId)) {
+        val followingEnd = !stream.canScrollBackward
+        if (newest != null && (followingEnd || (priorNewest != null && history.firstOrNull()?.senderId == actor.accountId))) {
             stream.scrollToItem(0)
         }
         priorNewest = newest
@@ -723,22 +727,18 @@ private fun ConversationPane(state: MessageCenterState, target: ConversationTarg
             contentPadding = PaddingValues(horizontal = gap.getValue(5), vertical = gap.getValue(5)),
             verticalArrangement = Arrangement.spacedBy(gap.getValue(3)),
         ) {
-            items(history.orEmpty(), key = { it.id }) { message ->
-                val own = message.senderId == actor.accountId
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (own) Alignment.End else Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(gap.getValue(1))) {
-                    Text(
-                        if (message.removed) stringResource(R.string.messages_removed) else message.text.orEmpty(),
-                        Modifier.widthIn(max = 450.dp).weightFreeBubbleWidth().background(
-                            palette.getValue(if (own) "seal-red-muted" else "background-elevated"),
-                            RoundedCornerShape(ArtVennDesign.radii.getValue("lg")),
-                        ).padding(horizontal = gap.getValue(5), vertical = gap.getValue(4)),
-                        style = ArtVennDesign.type("body-small"), color = palette.getValue("text-primary"),
-                    )
-                    messageTime(message.createdAt)?.let { Text(it, style = ArtVennDesign.type("caption"), color = palette.getValue("text-tertiary")) }
+            // The list projection has no message ID. It is never fed to streamObservedSequence.
+            if (rows.isEmpty()) opening?.row?.lastMessage?.let { last ->
+                item("opening") {
+                    MessageBubble(last.senderId == actor.accountId, last.removed, last.text, last.createdAt)
                 }
             }
-            item("controls") { MessagePageControl(state, actor, model, state.nextBefore != null) }
+            items(rows, key = { it.id }) { message ->
+                MessageBubble(message.senderId == actor.accountId, message.removed, message.text, message.createdAt)
+            }
+            if (opening?.hasText != true) {
+                item("controls") { MessagePageControl(state, actor, model, state.nextBefore != null) }
+            }
             if (history?.isEmpty() == true && !state.loading && state.issue == null) item("empty") {
                 InboxEmpty(stringResource(if (peer == null) R.string.messages_first_message else R.string.messages_no_history))
             }
@@ -746,12 +746,30 @@ private fun ConversationPane(state: MessageCenterState, target: ConversationTarg
         if (state.historyGap != null && state.nextBefore != null && !state.pendingSend) {
             MessageAction(stringResource(R.string.messages_fill_gap), !state.loading && !state.changing) { model.loadMore(actor) }
         }
-        if (state.canCompose()) MessageComposer(state, actor, target, model)
+        if (state.canCompose() || opening?.row?.canSend == true) MessageComposer(state, actor, target, model)
         else if (peer != null) {
             MessageRule()
             InboxEmpty(stringResource(if (peer.sendRefusal == DirectMessageSendRefusal.REQUEST_PENDING)
                 R.string.messages_waiting else R.string.messages_cannot_send))
         }
+    }
+}
+
+@Composable
+private fun MessageBubble(own: Boolean, removed: Boolean, text: String?, createdAt: String) {
+    val gap = ArtVennDesign.spacing
+    val palette = ArtVennDesign.colors
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (own) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(gap.getValue(1))) {
+        Text(
+            if (removed) stringResource(R.string.messages_removed) else text.orEmpty(),
+            Modifier.widthIn(max = 450.dp).weightFreeBubbleWidth().background(
+                palette.getValue(if (own) "seal-red-muted" else "background-elevated"),
+                RoundedCornerShape(ArtVennDesign.radii.getValue("lg")),
+            ).padding(horizontal = gap.getValue(5), vertical = gap.getValue(4)),
+            style = ArtVennDesign.type("body-small"), color = palette.getValue("text-primary"),
+        )
+        messageTime(createdAt)?.let { Text(it, style = ArtVennDesign.type("caption"), color = palette.getValue("text-tertiary")) }
     }
 }
 
@@ -809,7 +827,8 @@ private fun MessageComposer(state: MessageCenterState, actor: MessageActor, targ
         )
         CommunityComposerButton(
             stringResource(if (state.pendingSend && !state.changing) R.string.retry else R.string.messages_send),
-            enabled = !state.changing && (state.pendingSend || (state.historyGap == null && field.text.isNotBlank())),
+            enabled = state.canCompose() && !state.changing &&
+                (state.pendingSend || (state.historyGap == null && field.text.isNotBlank())),
             onClick = {
                 model.edit(actor, target, revision, field.text.toString())
                 model.send(actor, target, revision)

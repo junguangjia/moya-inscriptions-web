@@ -76,9 +76,10 @@ internal class PublicMessageSources(
     scope: CoroutineScope,
     revalidations: StateFlow<Long>,
     foreground: () -> Boolean,
+    avatars: InboxAvatarWarmup,
     private val transport: () -> SessionTransport,
 ) : MessageSources, SupportSources {
-    override val previews by lazy { ConversationPreviews(scope, identity, revalidations, foreground) }
+    override val previews by lazy { ConversationPreviews(scope, identity, revalidations, foreground, avatars) }
     override val identity: StateFlow<IdentityState> get() = transport().identity
 
     override suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?): NotificationPage =

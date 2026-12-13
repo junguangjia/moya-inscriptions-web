@@ -3,6 +3,7 @@ package com.artvenn.app.messages
 import android.os.SystemClock
 import com.artvenn.app.data.SessionRequired
 import com.artvenn.model.DirectConversationPage
+import com.artvenn.model.DirectMessagePage
 import com.artvenn.network.PublicApiFailure
 import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,7 @@ internal class ConversationPreviews(
     private val identity: StateFlow<IdentityState>,
     val revalidations: StateFlow<Long>,
     private val foreground: () -> Boolean = { true },
+    private val avatars: InboxAvatarWarmup? = null,
     private val now: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
     class Read(val actor: MessageActor, val sequence: Long, val revision: Long, val generation: Long)
@@ -38,6 +40,7 @@ internal class ConversationPreviews(
     private var page: DirectConversationPage? = null
     private var storedAt = 0L
     private var expiry: Job? = null
+    private var avatarJob: Job? = null
     private var flight: Flight? = null
 
     @Synchronized
@@ -129,20 +132,32 @@ internal class ConversationPreviews(
         owner = read
         page = value
         storedAt = now()
+        avatarJob?.cancel()
+        avatarJob = avatars?.start(scope, read.actor, value) {
+            synchronized(this@ConversationPreviews) {
+                owner === read && matches(read, identity.value, revalidations.value)
+            }
+        }
         expiry = scope.launch {
             withTimeoutOrNull(TTL_MS) {
                 combine(identity, revalidations) { state, revision -> matches(read, state, revision) }.first { !it }
             }
             synchronized(this@ConversationPreviews) {
-                if (owner === read) {
-                    page = null
-                    owner = null
-                }
+                if (owner === read) discardPage()
             }
         }
     }
 
+    /** A confirmed withdrawal or permission change supersedes even a five-second-old inbox. */
+    @Synchronized
+    fun reconcile(actor: MessageActor, history: DirectMessagePage, latest: Boolean) {
+        val row = peek(actor)?.items?.firstOrNull { it.id == history.conversation.id } ?: return
+        if (row != history.conversation || (latest && !history.matchesSummary())) clear()
+    }
+
     private fun discardPage() {
+        avatarJob?.cancel()
+        avatarJob = null
         expiry?.cancel()
         expiry = null
         owner = null
