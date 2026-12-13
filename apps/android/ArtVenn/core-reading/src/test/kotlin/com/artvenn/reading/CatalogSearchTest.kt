@@ -39,6 +39,17 @@ class CatalogSearchTest {
         }
     }
 
+    @Test
+    fun identicalSubmitsShareOneOutstandingFirstPage() = runTest {
+        val api = Api({ success() })
+        val search = CatalogSearch(this, api)
+        search.edit("合成")
+        val first = checkNotNull(search.submit())
+        assertTrue(first === search.submit())
+        advanceUntilIdle()
+        assertEquals(1, api.calls.size)
+    }
+
     // catalog-search 1: a valid search runs (the keyboard is dismissed by the app; no analytics in A1).
     @Test
     fun aValidSearchLoadsThenShowsResults() = runTest {

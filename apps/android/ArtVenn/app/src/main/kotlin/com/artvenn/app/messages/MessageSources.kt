@@ -27,6 +27,9 @@ import com.artvenn.model.SendDirectMessageCommand
 import com.artvenn.model.SubmitFeedbackRequest
 import com.artvenn.model.SessionCredential
 import com.artvenn.network.PublicApiClient
+import com.artvenn.network.PublicApiFailure
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +37,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 
 internal val LocalMessageSources = staticCompositionLocalOf<Lazy<MessageSources>?> { null }
 
@@ -45,6 +49,7 @@ internal fun IdentityState.messageActor(): MessageActor? =
 internal enum class ConversationAction { HIDE, RESTORE, MUTE, UNMUTE }
 
 internal interface MessageSources {
+    val archive: LocalInbox? get() = null
     val previews: ConversationPreviews? get() = null
     val identity: StateFlow<IdentityState>
 
@@ -73,10 +78,11 @@ internal interface MessageSources {
 
 /** A message request always carries a confirmation from the exact account that opened the screen. */
 internal class PublicMessageSources(
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     revalidations: StateFlow<Long>,
     foreground: () -> Boolean,
     avatars: InboxAvatarWarmup,
+    override val archive: LocalInbox? = null,
     private val transport: () -> SessionTransport,
 ) : MessageSources, SupportSources {
     override val previews by lazy { ConversationPreviews(scope, identity, revalidations, foreground, avatars) }
@@ -104,30 +110,58 @@ internal class PublicMessageSources(
         emitAll(source)
     }
 
-    override suspend fun conversations(actor: MessageActor, cursor: String?): DirectConversationPage =
-        authorized(actor) { api, credential -> api.listDirectConversations(credential, actor.accountId, cursor) }
+    override suspend fun conversations(actor: MessageActor, cursor: String?): DirectConversationPage {
+        val owner = identity.value
+        val revision = archive?.changes?.value
+        val started = archive?.startRead()
+        val result = inboxRead(actor) { api, credential -> api.listDirectConversations(credential, actor.accountId, cursor) }
+        if (cursor == null) archive?.let { db ->
+            val check = db.confirmedAt(actor.accountId) ?: return@let
+            scope.launch {
+                db.save(actor.accountId, check, inbox = result, started = checkNotNull(started)) {
+                    identity.value == owner && db.changes.value == revision
+                }
+            }
+        }
+        return result
+    }
 
     override suspend fun directUnread(actor: MessageActor): Long =
-        authorized(actor) { api, credential -> api.readDirectMessageUnread(credential, actor.accountId).unreadConversations }
+        inboxRead(actor) { api, credential -> api.readDirectMessageUnread(credential, actor.accountId).unreadConversations }
 
     override suspend fun lookup(actor: MessageActor, recipient: String): DirectConversation? =
-        authorized(actor) { api, credential -> api.findDirectConversationWith(recipient, credential, actor.accountId).conversation }
+        inboxRead(actor) { api, credential -> api.findDirectConversationWith(recipient, credential, actor.accountId).conversation }
 
-    override suspend fun history(actor: MessageActor, conversation: String, before: Long?): DirectMessagePage =
-        authorized(actor) { api, credential -> api.readDirectConversation(conversation, credential, actor.accountId, before = before) }
+    override suspend fun history(actor: MessageActor, conversation: String, before: Long?): DirectMessagePage {
+        val owner = identity.value
+        val revision = archive?.changes?.value
+        val started = archive?.startRead()
+        val result = inboxRead(actor) { api, credential ->
+            api.readDirectConversation(conversation, credential, actor.accountId, before = before)
+        }
+        if (before == null) archive?.let { db ->
+            val check = db.confirmedAt(actor.accountId) ?: return@let
+            scope.launch {
+                db.save(actor.accountId, check, history = result, started = checkNotNull(started)) {
+                    identity.value == owner && db.changes.value == revision
+                }
+            }
+        }
+        return result
+    }
 
     override suspend fun send(actor: MessageActor, request: SendDirectMessageCommand): DirectMessage =
-        write(actor) { api, credential -> api.sendDirectMessage(request, credential, actor.accountId) }
+        inboxWrite(actor) { api, credential -> api.sendDirectMessage(request, credential, actor.accountId) }
 
     override suspend fun markConversation(actor: MessageActor, conversation: String, command: DirectMessageReadCommand): DirectConversation =
-        write(actor) { api, credential -> api.readDirectMessagesUpTo(conversation, command, credential, actor.accountId) }
+        inboxWrite(actor) { api, credential -> api.readDirectMessagesUpTo(conversation, command, credential, actor.accountId) }
 
     override suspend fun conversationAction(
         actor: MessageActor,
         conversation: String,
         requestId: String,
         action: ConversationAction,
-    ): DirectConversation = write(actor) { api, credential ->
+    ): DirectConversation = inboxWrite(actor) { api, credential ->
         when (action) {
             ConversationAction.HIDE -> api.hideDirectConversation(conversation, requestId, credential, actor.accountId)
             ConversationAction.RESTORE -> api.unhideDirectConversation(conversation, requestId, credential, actor.accountId)
@@ -201,6 +235,22 @@ internal class PublicMessageSources(
             override suspend fun submit() = attempt.submit()
             override fun release() = attempt.release()
         }
+    }
+
+    private suspend fun <T> inboxRead(actor: MessageActor, block: suspend (PublicApiClient, SessionCredential) -> T): T =
+        authorized(actor) { api, credential -> privateRead(actor) { block(api, credential) } }
+
+    private suspend fun <T> inboxWrite(actor: MessageActor, block: suspend (PublicApiClient, SessionCredential) -> T): T =
+        write(actor) { api, credential -> privateRead(actor) { block(api, credential) } }
+
+    private suspend fun <T> privateRead(actor: MessageActor, block: suspend () -> T): T = try {
+        block()
+    } catch (failure: PublicApiFailure) {
+        if (failure.status in setOf(401, 403, 404, 410) && identity.value.messageActor() == actor) {
+            previews.clear()
+            withContext(NonCancellable) { archive?.deny() }
+        }
+        throw failure
     }
 
     private suspend fun <T> authorized(actor: MessageActor, block: suspend (PublicApiClient, SessionCredential) -> T): T =

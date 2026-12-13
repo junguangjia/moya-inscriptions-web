@@ -139,7 +139,18 @@ internal fun PublishingStartScreen(
         ) {
             PublishingStatus(state)
             if (state.limits == null) {
-                if (!state.busy) PublishingPhoneAction(stringResource(R.string.retry), model::retryAccess)
+                if (state.localReady) {
+                    PublishingCaption(stringResource(R.string.space_draft_local))
+                    val label = when {
+                        state.notice == PublishingNotice.OTHER_CONTEXT -> R.string.publishing_resume_other
+                        state.journal == null -> R.string.publishing_web_write_first
+                        else -> R.string.publishing_resume
+                    }
+                    PublishingPhoneAction(stringResource(label), {
+                        model.edit(resumeOther = state.notice == PublishingNotice.OTHER_CONTEXT)
+                    }, enabled = !state.busy)
+                }
+                if (!state.busy && !state.checkingLimits) PublishingPhoneAction(stringResource(R.string.retry), model::retryAccess)
                 return@Column
             }
             state.receipt?.let { receipt ->
@@ -154,7 +165,7 @@ internal fun PublishingStartScreen(
                 )
                 if (camera.available) {
                     PublishingChoiceTile(
-                        stringResource(R.string.publishing_take_photo), Modifier.weight(1f),
+                        stringResource(if (camera.recoverable) R.string.space_camera_resume else R.string.publishing_take_photo), Modifier.weight(1f),
                         enabled = canChoose && !camera.pending, onClick = camera.launch,
                         glyph = {
                             Icon(
@@ -516,7 +527,7 @@ private fun PublishingAlbumAddSheet(
         PublishingQualityBar(originalQuality, editable, onOriginalQualityChange)
         PublishingPhoneAction(stringResource(R.string.publishing_choose_photos), { close(); onPick() }, Modifier.fillMaxWidth(), enabled = editable)
         PublishingPhoneAction(stringResource(R.string.publishing_paste_photos), { close(); onPaste() }, Modifier.fillMaxWidth(), enabled = editable)
-        if (camera.available) PublishingPhoneAction(stringResource(R.string.publishing_take_photo), {
+        if (camera.available) PublishingPhoneAction(stringResource(if (camera.recoverable) R.string.space_camera_resume else R.string.publishing_take_photo), {
             close()
             camera.launch()
         }, Modifier.fillMaxWidth(), enabled = editable && !camera.pending)
@@ -678,7 +689,8 @@ internal fun PublishingDescriptionScreen(
     val pending = journal.pendingSubmit != null
     val photoReady = journal.photos.all { it.phase == PublishingPhotoPhase.READY && it.cancelId == null }
     val background = model.canQueue(state)
-    val canSave = !state.busy && !state.uploading && photoReady
+    val canWrite = model.canWriteText(state, journal)
+    val canSave = available != null && !state.busy && !state.uploading && photoReady
     val hasContent = content.title.isNotBlank() || content.body.isNotBlank() || journal.photos.isNotEmpty() || content.items.isNotEmpty()
     val reason = when {
         pending -> R.string.publishing_unknown
@@ -732,7 +744,13 @@ internal fun PublishingDescriptionScreen(
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             val inset = Modifier.padding(horizontal = space.getValue(5))
-            Column(inset.padding(top = space.getValue(3))) { PublishingStatus(state) }
+            Column(inset.padding(top = space.getValue(3))) {
+                PublishingStatus(state)
+                if (available == null) {
+                    if (state.localReady) PublishingCaption(stringResource(R.string.space_draft_local))
+                    if (!state.checkingLimits && !state.busy) PublishingPhoneAction(stringResource(R.string.retry), model::retryAccess)
+                }
+            }
             if (journal.album.isNotEmpty()) {
                 Row(
                     inset.fillMaxWidth(),
@@ -779,11 +797,11 @@ internal fun PublishingDescriptionScreen(
                 PublishingBareField(
                     content.title, stringResource(R.string.publishing_work_title), stringResource(R.string.publishing_web_title_placeholder),
                     onChange = { title -> if (title.length <= 800) model.change(actor) { it.copy(title = title) } },
-                    enabled = editable,
+                    enabled = canWrite,
                     modifier = Modifier.testTag("publishing-work-title"), short = true,
                 )
                 PublishingRule()
-                PublishingBodyEditor(actor, field, tracking, enabled = editable)
+                PublishingBodyEditor(actor, field, tracking, enabled = canWrite)
                 PublishingRule()
                 PublishingSectionTitle(stringResource(R.string.publishing_authorship), optional = true)
                 PublishingAuthorshipPills(
@@ -1112,6 +1130,8 @@ private fun PublishingReferences(authorship: WorkAuthorship, onDismiss: () -> Un
 @Composable
 internal fun PublishingStatus(state: PublishingViewState) {
     val message = state.notice
-    if (state.busy && state.pendingRemoval == null) PublishingCaption(stringResource(R.string.publishing_working))
+    if (state.busy && state.pendingRemoval == null) PublishingCaption(stringResource(
+        if (state.importing) R.string.space_import_working else R.string.publishing_working,
+    ))
     if (message != null && message != PublishingNotice.SAVED) PublishingCaption(stringResource(message.message))
 }

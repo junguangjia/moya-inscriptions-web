@@ -1,5 +1,8 @@
 package com.artvenn.app.profile
 
+import com.artvenn.app.data.displayOnly
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -202,6 +205,29 @@ class ProfileImageRequestTest {
         awaitImageRequests(1)
         assertEquals(listOf("/v1/community/media/$MEDIA_TWO/background-960"), imagePaths())
         assertEquals(emptyList<String>(), originalRequests())
+    }
+
+    @Test
+    fun aDisplayOnlyOwnPreviewLoadsBothRenditionsWithoutOfferingAnyOwnerControls() {
+        val loaded = ProfileListState<ContentCard>(ProfilePageSizes.CONTENT, page = 1)
+        val saved = mediaProfile(avatar = avatar, background = background).displayOnly()
+        show {
+            OwnPage(
+                owner = UserPageOwner(MEDIA_OWNER_ID, AccountProfile(MEDIA_OWNER_ID, "owner", "主人甲")),
+                header = ProfileHeader.Loading,
+                preview = saved,
+                layout = FeedLayout.DEFAULT,
+                lists = UserTab.entries.associateWith { loaded },
+                active = true, intents = NoUserPageTestIntents, contentPadding = PaddingValues(),
+                onOpenContent = {}, onOpenPeople = { _, _ -> error("No cached counts") },
+                media = OwnMediaEntries(avatarSaving = false, onChangeAvatar = {}, onEditBackground = {}),
+            )
+        }
+        awaitImageRequests(2)
+        assertEquals(listOf("/v1/community/media/$MEDIA_ONE/avatar-512", "/v1/community/media/$MEDIA_TWO/background-1600"), imagePaths().sorted())
+        assertEquals(emptyList<String>(), originalRequests())
+        rule.onAllNodesWithTag(PROFILE_AVATAR_ENTRY_TAG).assertCountEquals(0)
+        rule.onAllNodesWithTag(USER_BACKGROUND_PENCIL_TAG).assertCountEquals(0)
     }
 
     @Test

@@ -59,6 +59,8 @@ import com.artvenn.app.settings.SettingsConfirmDialog
 import com.artvenn.app.authors.StudioPlaque
 import com.artvenn.app.catalog.inscriptionsFailureMessage
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.data.DisplayProfile
+import com.artvenn.reading.account.AccountProfile
 import com.artvenn.app.shell.ProfilePeople
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennDesign
@@ -136,11 +138,14 @@ internal fun ProfilePanel(
     relation: ProfileRelation? = null,
     avatarEntry: AvatarEntry? = null,
     coverBottomInset: Dp = 0.dp,
+    preview: DisplayProfile? = null,
+    stored: AccountProfile? = null,
 ) {
     val spacing = ArtVennDesign.spacing
     val pageColors = ArtVennDesign.colors
     val profile = (header as? ProfileHeader.Loaded)?.profile
-    val name = profile?.displayName ?: stringResource(R.string.profile_name_pending)
+    val local = preview?.takeIf { profile == null }
+    val name = profile?.displayName ?: local?.name ?: stringResource(R.string.profile_name_pending)
     val shade = pageColors.getValue("paper-dark")
     val padding = PaddingValues(
         start = spacing.getValue(5), end = spacing.getValue(5),
@@ -157,7 +162,7 @@ internal fun ProfilePanel(
         verticalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4))) {
-            ProfileAvatar(profile, name, photo, shade, avatarEntry.takeIf { profile?.isOwner == true })
+            ProfileAvatar(profile, name, photo, shade, avatarEntry.takeIf { profile?.isOwner == true }, local?.avatar)
             OverPhoto(photo) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.getValue(1))) {
                     Text(
@@ -167,6 +172,10 @@ internal fun ProfilePanel(
                         modifier = Modifier.semantics { heading() },
                     )
                     if (profile != null) Meta(profile, contentStage && photo)
+                    else if (local != null) {
+                        StudioPlaque(local.studio, prominent = true)
+                        if (stored?.id == local.id) BioLine("@${stored.handle}", contentStage && photo)
+                    }
                 }
             }
         }
@@ -454,9 +463,13 @@ private fun OverPhoto(photo: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ProfileAvatar(profile: AuthorProfile?, name: String, photo: Boolean, shade: Color, entry: AvatarEntry? = null) {
+private fun ProfileAvatar(
+    profile: AuthorProfile?, name: String, photo: Boolean, shade: Color, entry: AvatarEntry? = null,
+    preview: com.artvenn.model.ProfileMedia? = null,
+) {
     val colors = ArtVennDesign.colors
-    val media = remember(profile?.avatar) { profile?.avatar?.let { ImageMedia(it.id, ProfileMediaChoice.header(it), null) } }
+    val avatar = if (profile == null) preview else profile.avatar
+    val media = remember(avatar) { avatar?.let { ImageMedia(it.id, ProfileMediaChoice.header(it), null) } }
     val label = stringResource(R.string.profile_avatar_label, name)
     val ring = if (photo) shade else colors.getValue("background-page")
     if (entry != null) {

@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -43,6 +44,13 @@ public data class ProfilePage<T>(public val items: List<T>, public val total: Lo
  */
 public fun interface ProfilePageSource<T> {
     public suspend fun page(page: Long, pageSize: Int): ProfilePage<T>
+
+    /** A local list can expose individual hits before its final cursor is known. */
+    public suspend fun pageWithPreview(
+        page: Long,
+        pageSize: Int,
+        preview: (List<T>) -> Unit,
+    ): ProfilePage<T> = page(page, pageSize)
 }
 
 /**
@@ -52,7 +60,7 @@ public fun interface ProfilePageSource<T> {
  */
 public data class ProfileListFailure(public val kind: ReadingFailure, public val status: Int? = null) {
     public val privateList: Boolean get() = status == 404 || (status == null && kind == ReadingFailure.NOT_FOUND)
-    public val clearsRecords: Boolean get() = privateList || status == 401 || status == 403
+    public val clearsRecords: Boolean get() = privateList || status == 401 || status == 403 || status == 410
 }
 
 /**
@@ -115,6 +123,16 @@ public class ProfileListPaging<T>(
         mutableState.update { it.copy(loading = false) }
     }
 
+    /** An invalidated reader must also cancel an ordinary activation or a later page. */
+    public fun invalidate(clear: Boolean = true) {
+        val job = running
+        running = null
+        pull = null
+        failed = null
+        job?.cancel()
+        mutableState.update { if (clear) ProfileListState(pageSize) else it.copy(loading = false) }
+    }
+
     /** The next page, when [ProfileListState.canLoadMore]. */
     public fun loadMore(): Job? {
         val current = mutableState.value
@@ -129,10 +147,19 @@ public class ProfileListPaging<T>(
         if (running != null) return null
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
+                val before = mutableState.value.items
                 val items = ArrayList<T>()
                 var total = 0L
                 for (page in request.from..request.through) {
-                    val result = source.page(page, pageSize)
+                    val result = source.pageWithPreview(page, pageSize) { preview ->
+                        if (running === coroutineContext[Job]) {
+                            // Keep later pages in place while rechecking an earlier page. An append
+                            // retry replaces the previous partial tail, never commits it twice.
+                            val base = if (request.replace) items else before.take(((page - 1) * pageSize).toInt())
+                            val tail = if (request.replace) before.drop((page * pageSize).toInt()) else emptyList()
+                            mutableState.update { it.copy(items = (base + preview + tail).distinctBy(key)) }
+                        }
+                    }
                     currentCoroutineContext().ensureActive()
                     items += result.items
                     total = result.total
@@ -140,7 +167,8 @@ public class ProfileListPaging<T>(
                 failed = null
                 mutableState.update { old ->
                     old.copy(
-                        items = if (request.replace) items.distinctBy(key) else ListReconciliation.append(old.items, items, key),
+                        items = if (request.replace) items.distinctBy(key)
+                            else ListReconciliation.append(before.take(((request.from - 1) * pageSize).toInt()), items, key),
                         page = request.through,
                         total = total,
                         loading = false,
@@ -175,6 +203,8 @@ public class ProfileListPaging<T>(
 
 /** Resolving device favorites and history into cards (`resolveLocalContent`). */
 public object DeviceContentList {
+    private class Answer(val slot: Int, val live: Result<ContentCard>? = null, val saved: ContentCard? = null)
+
     /** At most this many card reads are in flight. */
     public const val BATCH_SIZE: Int = 12
 
@@ -237,30 +267,89 @@ public object DeviceContentList {
         from: Int,
         count: Int,
         reader: ContentCardReader,
+        cached: (ContentTarget) -> ContentCard? = { null },
+        preview: (List<ContentCard>) -> Unit = {},
+        stored: suspend (ContentTarget) -> ContentCard? = { null },
     ): DeviceListPage {
         require(count in 1..BATCH_SIZE)
         val items = ArrayList<ContentCard>()
         var next = from.coerceIn(0, targets.size)
         while (items.size < count && next < targets.size) {
             val batch = targets.subList(next, minOf(targets.size, next + count - items.size))
-            val cards = coroutineScope {
-                batch.map { target ->
-                    async {
-                        try {
-                            reader.card(target)
+            // A single receiver owns the slots. The order of network completions cannot
+            // change the order of the device list. A transient miss never advances its cursor.
+            val slots = batch.map { target -> cached(target)?.takeIf { it.target == target } }.toMutableList()
+            if (slots.any { it != null }) preview(items + slots.filterNotNull())
+            coroutineScope {
+                val replies = Channel<Answer>(batch.size * 2)
+                val confirmed = BooleanArray(batch.size)
+                val disk = batch.indices.filter { slots[it] == null }.map { index ->
+                    launch {
+                        val value = try {
+                            stored(batch[index])
                         } catch (cancelled: CancellationException) {
                             throw cancelled
-                        } catch (error: Exception) {
-                            if (error.readingFailure() == ReadingFailure.NOT_FOUND) null else throw error
+                        } catch (_: Exception) {
+                            null
                         }
+                        replies.trySend(Answer(index, saved = value))
+                    }.also { job ->
+                        job.invokeOnCompletion { if (it != null) replies.trySend(Answer(index)) }
                     }
-                }.awaitAll()
+                }
+                for ((index, target) in batch.withIndex()) launch {
+                    val answer = try {
+                        Result.success(reader.card(target))
+                    } catch (cancelled: CancellationException) {
+                        replies.close(cancelled)
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Result.failure(error)
+                    }
+                    replies.send(Answer(index, live = answer))
+                }
+                var failure: Throwable? = null
+                var remaining = batch.size
+                repeat(batch.size + disk.size) {
+                    if (remaining == 0 && failure == null) return@repeat
+                    val reply = replies.receive()
+                    currentCoroutineContext().ensureActive()
+                    val index = reply.slot
+                    val answer = reply.live
+                    if (answer == null) {
+                        if (!confirmed[index] && reply.saved?.target == batch[index]) {
+                            slots[index] = reply.saved
+                            preview(items + slots.filterNotNull())
+                        }
+                        return@repeat
+                    }
+                    remaining--
+                    val error = answer.exceptionOrNull()
+                    val status = (error as? ReadingRequestException)?.status
+                    val card = answer.getOrNull()
+                    when {
+                        error != null && (status == 401 || status == 403) -> throw error
+                        error != null && (error.readingFailure() == ReadingFailure.NOT_FOUND || status == 410) ->
+                            slots[index] = null
+                        error != null -> {
+                            failure = failure ?: error
+                            return@repeat
+                        }
+                        card?.target?.type == ContentTargetType.UNKNOWN -> slots[index] = null
+                        card?.target != batch[index] -> {
+                            slots[index] = null
+                            failure = failure ?: ReadingRequestException(ReadingFailure.INVALID_RESPONSE)
+                        }
+                        else -> slots[index] = card
+                    }
+                    confirmed[index] = true
+                    preview(items + slots.filterNotNull())
+                }
+                disk.forEach { it.cancel() }
+                failure?.let { throw it }
             }
             next += batch.size
-            for (card in cards) {
-                if (card == null || card.target.type == ContentTargetType.UNKNOWN) continue
-                items += card
-            }
+            items += slots.filterNotNull()
         }
         return DeviceListPage(items, next, ended = next >= targets.size)
     }
@@ -288,7 +377,12 @@ public data class DeviceListPage(
 public class DeviceCardPages(
     private val targets: suspend () -> List<ContentTarget>,
     private val reader: ContentCardReader,
+    private val cached: (ContentTarget) -> ContentCard?,
+    private val stored: suspend (ContentTarget) -> ContentCard? = { null },
 ) : ProfilePageSource<ContentCard> {
+    public constructor(targets: suspend () -> List<ContentTarget>, reader: ContentCardReader) :
+        this(targets, reader, { null })
+
     /** Where a page starts: the entry to read first and the cards on the pages before it. */
     private data class Start(val entry: Int, val cardsBefore: Long)
 
@@ -298,7 +392,14 @@ public class DeviceCardPages(
     @Volatile
     private var starts: Map<Long, Start> = emptyMap()
 
-    override suspend fun page(page: Long, pageSize: Int): ProfilePage<ContentCard> {
+    override suspend fun page(page: Long, pageSize: Int): ProfilePage<ContentCard> =
+        pageWithPreview(page, pageSize) {}
+
+    override suspend fun pageWithPreview(
+        page: Long,
+        pageSize: Int,
+        preview: (List<ContentCard>) -> Unit,
+    ): ProfilePage<ContentCard> {
         if (page <= 1L) {
             val fresh = targets()
             currentCoroutineContext().ensureActive()
@@ -306,7 +407,7 @@ public class DeviceCardPages(
             starts = mapOf(1L to Start(0, 0))
         }
         val start = starts[page] ?: return ProfilePage(emptyList(), starts.values.maxOfOrNull { it.cardsBefore } ?: 0)
-        val result = DeviceContentList.resolvePage(snapshot, start.entry, pageSize, reader)
+        val result = DeviceContentList.resolvePage(snapshot, start.entry, pageSize, reader, cached, preview, stored)
         currentCoroutineContext().ensureActive()
         val collected = start.cardsBefore + result.items.size
         starts = starts + (page + 1 to Start(result.next, collected))

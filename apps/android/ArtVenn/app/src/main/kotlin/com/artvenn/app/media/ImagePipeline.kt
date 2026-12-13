@@ -5,7 +5,6 @@ import coil3.Image
 import coil3.ImageLoader
 import coil3.Uri
 import coil3.decode.Decoder
-import coil3.disk.DiskCache
 import coil3.fetch.Fetcher
 import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
@@ -31,7 +30,8 @@ import java.io.FileDescriptor
 import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
-import okio.Path.Companion.toOkioPath
+import com.artvenn.app.storage.ImageDisks
+import com.artvenn.app.storage.SizedImageClient
 
 /**
  * The image pipeline of one reader identity (M27, M28, P4): one Coil [ImageLoader] with a bounded memory cache and a bounded disk cache under
@@ -53,6 +53,7 @@ class ImagePipeline(
     private val livePhotoRemote: LivePhotoRemote? = null,
     private val platformDisplay: Boolean = false,
     ownerWorkImageFetcher: Fetcher.Factory<OwnerWorkImage>? = null,
+    private val activeReader: () -> String = { readerIdentity },
 ) {
     private val appContext = context.applicationContext
 
@@ -70,7 +71,7 @@ class ImagePipeline(
             add(NetworkFetcher.Factory(
                 networkClient = {
                     val shared = httpClient().asNetworkClient()
-                    DiscoverNetworkClient(if (platformDisplay) withPublicDisplayHttp3(appContext, shared) else shared)
+                    SizedImageClient(DiscoverNetworkClient(if (platformDisplay) withPublicDisplayHttp3(appContext, shared) else shared))
                 },
                 concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() },
             ))
@@ -78,10 +79,7 @@ class ImagePipeline(
         }
         .memoryCache { MemoryCache.Builder().maxSizePercent(appContext, MEMORY_CACHE_PERCENT).build() }
         .diskCache {
-            DiskCache.Builder()
-                .directory(diskDirectory.toOkioPath())
-                .maxSizeBytes(DISK_CACHE_BYTES)
-                .build()
+            ImageDisks.attach(diskDirectory, activeReader)
         }
         .build()
 
@@ -248,8 +246,8 @@ class ImagePipeline(
         /** The memory cache: 20 % of the app's memory class (Coil's own default is 20 to 25 %). */
         const val MEMORY_CACHE_PERCENT: Double = 0.20
 
-        /** The disk cache of one identity: 128 MiB. */
-        const val DISK_CACHE_BYTES: Long = 128L * 1024 * 1024
+        /** One 128 MiB installation allowance, handed off between active readers. */
+        const val DISK_CACHE_BYTES: Long = com.artvenn.app.storage.IMAGE_BYTES
 
         /** Prefetch covers at most one next page of cards (the Catalog list's 24). */
         const val MAX_PREFETCH: Int = 24

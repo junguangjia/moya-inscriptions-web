@@ -58,6 +58,7 @@ class SocialState(
     private val forgetAuthor: suspend (String) -> Unit,
     private val reportRefusal: (Throwable) -> Unit,
     private val scope: CoroutineScope,
+    private val profiles: (() -> ProfileSources)? = null,
 ) {
     private val identity: StateFlow<IdentityState> get() = transport().identity
 
@@ -85,7 +86,9 @@ class SocialState(
 
     val headers: AuthorHeaderStore = AuthorHeaderStore(
         scope,
-        AuthorHeaderApi { authorId -> transport().reading { api, credential -> api.author(authorId, credential) } },
+        AuthorHeaderApi { authorId ->
+            profiles?.invoke()?.author(authorId) ?: transport().reading { api, credential -> api.author(authorId, credential) }
+        },
         FollowApi { accountId, requestId, authorId, enabled ->
             command {
                 transport().write { api, credential, account ->

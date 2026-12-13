@@ -77,6 +77,7 @@ internal fun EditorialIndex(academic: Boolean, active: Boolean, padding: Padding
     val presentation = if (academic) ArticlePresentation.ACADEMIC else ArticlePresentation.NEWS
     val revision by sources.contentRevision.collectAsStateWithLifecycle()
     val lists = sources.articles
+    val refused by lists.refusals.collectAsStateWithLifecycle()
     val state = rememberLazyListState()
     var page by remember(lists, reader, revision, presentation, active) { mutableStateOf(lists.peek(reader, revision, presentation)) }
     var load by remember(lists, reader, revision, active) { mutableStateOf(IndexLoad.IDLE) }
@@ -118,7 +119,8 @@ internal fun EditorialIndex(academic: Boolean, active: Boolean, padding: Padding
         modifier = Modifier.fillMaxSize(),
     ) {
         val shown = page
-        if (shown == null || shown.items.isEmpty()) {
+        val rows = remember(shown, refused) { shown?.items.orEmpty().filterNot { it.id in refused } }
+        if (shown == null || rows.isEmpty()) {
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 when {
                     failed != IndexLoad.IDLE -> EditorialFeedState(error, padding) { request(IndexLoad.REFRESH) }
@@ -139,9 +141,13 @@ internal fun EditorialIndex(academic: Boolean, active: Boolean, padding: Padding
                 verticalArrangement = Arrangement.spacedBy(space.getValue(4)),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                itemsIndexed(shown.items, key = { _, article -> article.id }, contentType = { at, _ -> if (academic) -1 else at % 3 == 0 }) { at, article ->
-                    if (academic) AcademicEditorialCard(article, { onOpen(article.id) })
-                    else NewsEditorialCard(article, at % 3 == 0, { onOpen(article.id) })
+                itemsIndexed(rows, key = { _, article -> article.id }, contentType = { at, _ -> if (academic) -1 else at % 3 == 0 }) { at, article ->
+                    val open = {
+                        lists.select(reader, revision, article)
+                        onOpen(article.id)
+                    }
+                    if (academic) AcademicEditorialCard(article, open)
+                    else NewsEditorialCard(article, at % 3 == 0, open)
                 }
                 if (shown.page < shown.totalPages) {
                     item("load") {

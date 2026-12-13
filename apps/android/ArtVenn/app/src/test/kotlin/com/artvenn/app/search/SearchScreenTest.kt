@@ -177,7 +177,11 @@ class SearchScreenTest {
         type("旧文")
         submit()
         rule.onNodeWithText("正在搜索…").assertIsDisplayed()
-        // The same keyword again: a new submit supersedes the running request.
+        // The same keyword joins the outstanding search. A changed query supersedes it.
+        submit()
+        assertEquals(1, api.requests.size)
+        assertTrue(api.cancelled.isEmpty())
+        type("新文")
         submit()
         assertEquals(listOf(SearchRequest("旧文", 1, 20)), api.cancelled.toList())
         second.complete(Unit)

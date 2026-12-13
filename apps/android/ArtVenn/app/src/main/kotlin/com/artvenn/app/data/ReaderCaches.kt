@@ -1,7 +1,10 @@
 package com.artvenn.app.data
 
 import com.artvenn.app.media.ImagePipeline
+import com.artvenn.app.storage.children
+import com.artvenn.app.storage.ImageDisks
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 
@@ -28,9 +31,9 @@ class ReaderCaches(
             val pipeline = openPipeline(readerIdentity)
             if (pipeline != null) {
                 pipeline.clear()
-                true
+                (pipeline.imageLoader.diskCache?.size ?: 0L) == 0L
             } else {
-                File(cacheDir(), "images/$readerIdentity").deleteFully()
+                ImageDisks.clear(File(cacheDir(), "images/$readerIdentity"), leaving = true)
             }
         }
         return snapshots && images
@@ -41,20 +44,41 @@ class ReaderCaches(
      * snapshots (first pages, Details, the 发现 cards) and its images, memory and disk. Its device
      * history and the device favorites stay. Returns false when part could not be removed.
      */
-    suspend fun clearContent(readerIdentity: String): Boolean {
+    suspend fun clearContent(readerIdentity: String, leaving: Boolean = true): Boolean {
         require(IDENTITY.matches(readerIdentity)) { "Invalid reader identity" }
-        val snapshots = openSnapshots(readerIdentity)?.clearContent()
-            ?: ReaderSnapshotStore({ ReaderSnapshotStore.directory(filesDir(), readerIdentity) }, io).clearContent()
+        val snapshots = openSnapshots(readerIdentity)?.clearContent(leaving)
+            ?: ReaderSnapshotStore({ ReaderSnapshotStore.directory(filesDir(), readerIdentity) }, io).clearContent(leaving)
         val images = withContext(io) {
             val pipeline = openPipeline(readerIdentity)
             if (pipeline != null) {
                 pipeline.clear()
-                true
+                (pipeline.imageLoader.diskCache?.size ?: 0L) == 0L
             } else {
-                File(cacheDir(), "images/$readerIdentity").deleteFully()
+                ImageDisks.clear(File(cacheDir(), "images/$readerIdentity"), leaving = leaving)
             }
         }
         return snapshots && images
+    }
+
+    /** Manual space management never uses the account-erasure path. */
+    internal suspend fun clearDownloaded(active: String): Boolean = withContext(io) {
+        val readers = linkedSetOf(active)
+        var ok = true
+        for (root in listOf(File(filesDir(), "reader"), File(cacheDir(), "images"))) {
+            if (!children(root, 64) { entry ->
+                    if (entry.isDirectory && IDENTITY.matches(entry.name)) readers += entry.name else ok = false
+                }) return@withContext false
+        }
+        for (identity in readers) {
+            try {
+                if (!clearContent(identity, leaving = false)) ok = false
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                ok = false
+            }
+        }
+        ok
     }
 
     private fun File.deleteFully(): Boolean = deleteRecursively() || !exists()

@@ -1,6 +1,7 @@
 package com.artvenn.app.discussion
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.artvenn.app.data.KnownWorks
 import com.artvenn.app.data.PublicApiAccess
 import com.artvenn.app.data.SessionTransport
 import com.artvenn.model.ProposeThreadCommand
@@ -9,6 +10,7 @@ import com.artvenn.model.ThreadPage
 import com.artvenn.model.ThreadReadResult
 import com.artvenn.model.ThreadSummary
 import com.artvenn.model.WorkPage
+import com.artvenn.model.UserWork
 import com.artvenn.network.PublicApiClient
 import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.CoroutineDispatcher
@@ -30,6 +32,8 @@ internal interface ThreadSources {
 
     suspend fun thread(reader: DiscussionReader, threadId: String): ThreadSummary
 
+    fun rememberPost(work: UserWork) = Unit
+
     suspend fun posts(reader: DiscussionReader, threadId: String, page: Long): WorkPage
 
     suspend fun markRead(reader: DiscussionReader, threadId: String): ThreadReadResult
@@ -43,6 +47,7 @@ internal class PublicThreadSources(
     private val io: CoroutineDispatcher,
     scope: CoroutineScope,
     override val visibility: StateFlow<Long>,
+    private val known: KnownWorks? = null,
 ) : ThreadSources {
     override val identity: StateFlow<IdentityState> get() = transport().identity
 
@@ -62,6 +67,10 @@ internal class PublicThreadSources(
 
     override suspend fun thread(reader: DiscussionReader, threadId: String): ThreadSummary =
         publicRead(reader) { client, credential -> client.readThread(threadId, credential) }
+
+    override fun rememberPost(work: UserWork) {
+        known?.record(work)
+    }
 
     override suspend fun posts(reader: DiscussionReader, threadId: String, page: Long): WorkPage =
         publicRead(reader) { client, credential ->

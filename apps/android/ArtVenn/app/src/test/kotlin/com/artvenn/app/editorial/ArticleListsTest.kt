@@ -4,6 +4,9 @@ import com.artvenn.app.discussion.DiscussionReader
 import com.artvenn.model.ArticlePage
 import com.artvenn.model.ArticlePresentation
 import com.artvenn.model.PublishedArticleSummary
+import com.artvenn.model.PublishedArticleDetail
+import com.artvenn.model.PublishedArticleSection
+import com.artvenn.model.PublishedArticleCitation
 import com.artvenn.network.PublicApiFailure
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -37,6 +40,33 @@ class ArticleListsTest {
             )
         }
         return ArticlePage(rows, number, 12, if (rows.isEmpty()) 0 else 60, if (rows.isEmpty()) 0 else 5)
+    }
+
+    @Test
+    fun aTapAndPublicTextCanShowBeforeRefreshButCarryNoReferencesOrAuthority() = runTest {
+        val row = pages.first(guest, revision, academic).items.first()
+        assertEquals(row.title, pages.summary(guest, revision, row.id)?.title)
+        assertNull(pages.summary(guest.copy(revision = 3L), revision, row.id))
+        val chapter = PublishedArticleSection("章", listOf("合成正文"), null, null)
+        val article = PublishedArticleDetail(
+            row.id, row.presentation, row.title, row.subtitle, row.summary, row.section, row.issue,
+            row.byline, null, row.firstPublishedAt, row.publishedAt, row.updatedAt, null, listOf(chapter),
+            listOf(PublishedArticleCitation("书目", "https://example.test/")),
+        )
+        pages.remember(guest, revision, article)
+        val preview = checkNotNull(pages.text(guest, revision, row.id))
+        assertEquals("合成正文", preview.sections.single().paragraphs.single())
+        assertNull(preview.citations.single().url)
+        assertNull(pages.text(guest.copy(revision = 3L), revision, row.id))
+        now = 90_000L
+        assertNull(pages.text(guest, revision, row.id))
+        pages.first(guest, revision, academic)
+        pages.remember(guest, revision, article)
+        pages.withdraw(guest, revision, row.id)
+        pages.select(guest, revision, row) // A covered list still holds the original row.
+        assertNull(pages.summary(guest, revision, row.id))
+        assertNull(pages.text(guest, revision, row.id))
+        assertNull(pages.peek(guest, revision, academic))
     }
 
     @Test

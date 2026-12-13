@@ -136,22 +136,24 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
             else if (top) model.setActive(false)
         }
     }
+    val local = top && model.mayDisplaySaved(state)
     val back: () -> Unit = {
         when {
+            actor == null && local && target != null -> model.openSaved(null)
             actor != null && target != null && layer.recipientId != null -> {
-                if (!state.changing && !state.pendingSend) close()
+                if (!state.changing && (!state.pendingSend || source.value.archive != null)) model.closeAfterSaving(close)
             }
             actor != null && target != null -> model.closeConversation(actor, target)
             actor != null && state.section != MessageSection.DIRECT -> model.changeSection(actor, MessageSection.DIRECT)
             else -> close()
         }
     }
-    BackHandler(enabled = top && actor != null && (target != null || state.section != MessageSection.DIRECT), onBack = back)
+    BackHandler(enabled = top && (actor != null || local) && (target != null || state.section != MessageSection.DIRECT), onBack = back)
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
             val participant = (state.conversation ?: state.opening?.row)?.participant
             val openProfile = { id: String -> onAction(ShellAction.OpenProfile(id)) }
-            val title = (participant?.displayName ?: target?.name)?.takeIf { actor != null && it.isNotBlank() }
+            val title = (participant?.displayName ?: target?.name)?.takeIf { (actor != null || local) && it.isNotBlank() }
                 ?: stringResource(state.section.title)
             val participantId = if (actor != null && target != null) {
                 participant?.id?.takeIf { participant.available } ?: target.recipientId.takeIf { participant == null && target.conversationId == null }
@@ -178,8 +180,10 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
                     stringResource(R.string.messages_sign_in), enabled = top,
                     onClick = { onAction(ShellAction.OpenSignIn()) },
                 )
+                actor == null && local -> SavedMessages(state, model)
                 actor == null -> MessageStatus(stringResource(R.string.command_unconfirmed))
                 else -> key(actor) {
+                    if (local && state.issue == MessageIssue.LOAD) MessageStatus(stringResource(R.string.local_messages_offline))
                     val conversationList = rememberLazyListState()
                     val reactions = rememberLazyListState()
                     val comments = rememberLazyListState()
@@ -503,7 +507,7 @@ private fun ConversationInbox(
                 }
             }
             items(state.conversations.orEmpty(), key = DirectConversation::id) { entry ->
-                ConversationRow(entry, expanded == entry.id, !state.changing, { open -> expanded = entry.id.takeIf { open } },
+                ConversationRow(entry, expanded == entry.id, !state.changing && state.savedGeneration == null, { open -> expanded = entry.id.takeIf { open } },
                     onMute = {
                         expanded = null
                         model.updateConversation(actor, entry.id, if (entry.muted) ConversationAction.UNMUTE else ConversationAction.MUTE)
@@ -610,7 +614,7 @@ private fun ConversationRow(
                     if (entry.muted) ActionGlyph(MessageActionGlyph.MUTED, colors.getValue("text-tertiary"), Modifier.size(16.dp))
                     else UnreadBadge(entry.unreadCount)
                 },
-                onClick = onConversation.takeIf { enabled },
+                onClick = onConversation,
                 separateAvatar = true,
             )
             MessageRule(Modifier.padding(start = 60.dp))
@@ -701,6 +705,43 @@ private fun MessageIdentityRow(
     }
 }
 
+/** No online actor, profile actions, delivery observations, or composer live in this view. */
+@Composable
+private fun SavedMessages(state: MessageCenterState, model: MessageCenterModel) {
+    val gap = ArtVennDesign.spacing
+    val opening = state.opening
+    MessageStatus(stringResource(R.string.local_messages_offline))
+    if (state.target != null && opening != null) {
+        LazyColumn(
+            Modifier.fillMaxSize().testTag("direct-conversation-saved"),
+            reverseLayout = true,
+            contentPadding = PaddingValues(gap.getValue(5)),
+            verticalArrangement = Arrangement.spacedBy(gap.getValue(3)),
+        ) {
+            if (opening.recent.isEmpty()) opening.row.lastMessage?.let { last ->
+                item { MessageBubble(last.senderId == state.identity.accountId, last.removed, last.text, last.createdAt) }
+            }
+            items(opening.recent, key = { it.id }) { row ->
+                MessageBubble(row.senderId == state.identity.accountId, row.removed, row.text, row.createdAt)
+            }
+        }
+    } else {
+        LazyColumn(Modifier.fillMaxSize().testTag("direct-list-saved"), contentPadding = PaddingValues(gap.getValue(5))) {
+            items(state.conversations.orEmpty(), key = { it.id }) { row ->
+                val last = row.lastMessage
+                MessageIdentityRow(
+                    name = row.participant.displayName,
+                    preview = if (last?.removed == true) stringResource(R.string.messages_removed) else last?.text.orEmpty(),
+                    timestamp = last?.createdAt,
+                    leading = { CommunityPersonAvatar(row.participant.displayName) },
+                    trailing = {},
+                    onClick = { model.openSaved(row) },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ConversationPane(state: MessageCenterState, target: ConversationTarget, model: MessageCenterModel, actor: MessageActor) {
     val gap = ArtVennDesign.spacing
@@ -713,6 +754,16 @@ private fun ConversationPane(state: MessageCenterState, target: ConversationTarg
     val observed by streamObservedSequence(stream, history.orEmpty())
     LaunchedEffect(actor, target, observed, peer?.readSequence, state.historyGap) {
         if (observed != null && peer != null) model.markConversation(actor, target, checkNotNull(observed))
+    }
+    LaunchedEffect(stream, actor, target, history?.size) {
+        if (history == null || history.size <= 30) return@LaunchedEffect
+        snapshotFlow {
+            if (stream.isScrollInProgress) null else {
+                val older = stream.layoutInfo.visibleItemsInfo.firstOrNull { it.index >= 30 }
+                val index = older?.let { it.index / 30 * 30 }
+                index?.let { history.getOrNull(it - 1)?.sequence }
+            }
+        }.collect { model.visibleOlderPage(actor, target, it) }
     }
     var priorNewest by remember(target) { mutableStateOf<Long?>(null) }
     LaunchedEffect(newest) {
@@ -746,6 +797,7 @@ private fun ConversationPane(state: MessageCenterState, target: ConversationTarg
         if (state.historyGap != null && state.nextBefore != null && !state.pendingSend) {
             MessageAction(stringResource(R.string.messages_fill_gap), !state.loading && !state.changing) { model.loadMore(actor) }
         }
+        if (state.inputProblem) MessageStatus(stringResource(R.string.local_message_save_problem))
         if (state.canCompose() || opening?.row?.canSend == true) MessageComposer(state, actor, target, model)
         else if (peer != null) {
             MessageRule()
@@ -809,7 +861,7 @@ private fun MessageComposer(state: MessageCenterState, actor: MessageActor, targ
         val label = stringResource(R.string.messages_draft)
         BasicTextField(
             state = field,
-            enabled = !state.changing && !state.pendingSend,
+            enabled = model.canUseInput(state) && !state.changing && !state.pendingSend,
             inputTransformation = InputTransformation {
                 val input = asCharSequence().toString()
                 if (input.codePointCount(0, input.length) > MESSAGE_TEXT_LIMIT) revertAllChanges()
@@ -827,7 +879,7 @@ private fun MessageComposer(state: MessageCenterState, actor: MessageActor, targ
         )
         CommunityComposerButton(
             stringResource(if (state.pendingSend && !state.changing) R.string.retry else R.string.messages_send),
-            enabled = state.canCompose() && !state.changing &&
+            enabled = model.canUseInput(state) && state.canCompose() && !state.changing && state.history != null &&
                 (state.pendingSend || (state.historyGap == null && field.text.isNotBlank())),
             onClick = {
                 model.edit(actor, target, revision, field.text.toString())

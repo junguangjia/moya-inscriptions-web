@@ -2,7 +2,15 @@ package com.artvenn.app.data
 
 import com.artvenn.model.CatalogDetail
 import com.artvenn.model.CatalogPage
+import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
+import com.artvenn.model.PublishingVisibility
+import com.artvenn.model.PublishedArticleDetail
+import com.artvenn.model.PublishedArticleSection
+import com.artvenn.model.PublishedArticleBlock
+import com.artvenn.model.PublishedArticleBlockKind
+import com.artvenn.reading.WorkCards
 import com.artvenn.model.DiscoveryPage
 import com.artvenn.model.InvalidPublicApiPayload
 import com.artvenn.model.PublicApiDtoCodec
@@ -11,6 +19,12 @@ import com.artvenn.reading.DeviceFavorites
 import com.artvenn.reading.DeviceFavoritesCodec
 import com.artvenn.reading.DeviceHistory
 import com.artvenn.reading.DiscoverSnapshot
+import com.artvenn.app.storage.MIN_FREE
+import com.artvenn.app.storage.MIB
+import com.artvenn.app.storage.Meter
+import com.artvenn.app.storage.READING_BYTES
+import com.artvenn.app.storage.children
+import com.artvenn.app.storage.snapshotName
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -29,6 +43,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
 
 /**
  * The content snapshots of one reader identity (M01, M28, N05, N10, N12), under
@@ -45,8 +63,12 @@ import kotlinx.serialization.json.Json
 class ReaderSnapshotStore(
     private val directory: () -> File,
     private val io: CoroutineDispatcher,
+    private val activeReader: (() -> String)? = null,
 ) {
+    private var admitted: Boolean? = null
     private val lock = Mutex()
+    private var discoverDenied = false
+    private var historyBlocked = false
 
     /** Detail file name to its size, least recently used first; loaded on first Detail access. */
     private var details: LinkedHashMap<String, Long>? = null
@@ -57,7 +79,9 @@ class ReaderSnapshotStore(
     /** The device favorites once read (null before). */
     private val favoritesState = MutableStateFlow<DeviceFavorites?>(null)
 
-    suspend fun readDiscover(): DiscoverSnapshot? = read(DISCOVER_FILE, DiscoverSnapshot.serializer(), MAX_DISCOVER_BYTES)
+    suspend fun readDiscover(): DiscoverSnapshot? = locked {
+        if (discoverDenied) null else decode(File(root(), DISCOVER_FILE), DiscoverSnapshot.serializer(), MAX_DISCOVER_BYTES)
+    }
 
     /**
      * Store the 发现 cards for the next cold start, or remove them ([snapshot] null). At most
@@ -130,7 +154,7 @@ class ReaderSnapshotStore(
      * [MAX_DETAILS] files or [MAX_DETAILS_TOTAL_BYTES] the least recently used are removed.
      */
     suspend fun writeDetail(detail: CatalogDetail): Boolean = locked {
-        writeEntry(detailName(detail.id), encode(CatalogDetail.serializer(), detail))
+        writeEntry(detailName(detail.id), confirmed(CatalogDetail.serializer(), detail))
     }
 
     /** Remove the stored Detail of [catalogId] (the record answered 404). */
@@ -142,7 +166,126 @@ class ReaderSnapshotStore(
     }
 
     /** Store an opened work Detail, in the same least-recently-used set and bounds as Catalog Details. */
-    suspend fun writeWork(work: UserWork): Boolean = locked { writeEntry(workName(work.id), encode(UserWork.serializer(), work)) }
+    suspend fun writeWork(work: UserWork): Boolean = locked {
+        if (!work.canPreview()) {
+            removeEntry(workName(work.id))
+            return@locked false
+        }
+        writeEntry(workName(work.id), confirmed(UserWork.serializer(), work))
+    }
+
+    private fun UserWork.canPreview(): Boolean = available && !canEdit && publiclyVisible != false &&
+        (visibility == null || visibility == PublishingVisibility.PUBLIC)
+
+    // File modification time tracks LRU, not access confirmation. Older readers ignore
+    // these extra local fields. Legacy entries still open as Details, never as new previews.
+    private fun <T> confirmed(type: KSerializer<T>, value: T): ByteArray {
+        val fields = writer.encodeToJsonElement(type, value).jsonObject
+        return JsonObject(fields + mapOf(
+            "_readerConfirmedAt" to JsonPrimitive(System.currentTimeMillis()),
+            "_readerScope" to JsonPrimitive(root().name),
+        )).toString().toByteArray(Charsets.UTF_8)
+    }
+
+    private fun recent(name: String, now: Long): String? {
+        val directory = root()
+        if (historyBlocked || (activeReader != null && activeReader.invoke() != directory.name)) return null
+        if (Files.isSymbolicLink(directory.toPath()) || directory.parentFile?.let { Files.isSymbolicLink(it.toPath()) } == true) return null
+        val file = File(directory, "$DETAILS_DIRECTORY/$name")
+        if (Files.isSymbolicLink(file.toPath()) || Files.isSymbolicLink(file.parentFile!!.toPath())) return null
+        val text = readSmallText(file, MAX_DETAIL_BYTES.toLong()) ?: return null
+        val fields = writer.parseToJsonElement(text).jsonObject
+        if (fields["_readerScope"] != JsonPrimitive(directory.name)) return null
+        val at = (fields["_readerConfirmedAt"] as? JsonPrimitive)?.longOrNull ?: return null
+        return text.takeIf { at > 0L && now >= at && now - at < 24L * 60 * 60 * 1000 }
+    }
+
+    internal suspend fun historyCard(target: ContentTarget, now: Long = System.currentTimeMillis()): ContentCard? = locked {
+        try {
+            val card = when (target.type) {
+                ContentTargetType.CATALOG -> {
+                    val text = recent(detailName(target.id), now) ?: return@locked null
+                    publicCatalogCard(PublicApiDtoCodec.decodeCatalogDetail(text))
+                }
+                ContentTargetType.WORK -> {
+                    val text = recent(workName(target.id), now) ?: return@locked null
+                    val work = PublicApiDtoCodec.decodeWith(text, UserWork.serializer())
+                    if (!work.canPreview()) return@locked null
+                    WorkCards.card(work)
+                }
+                ContentTargetType.UNKNOWN -> return@locked null
+            }
+            if (card.target != target) return@locked null
+            // Never reuse a potentially signed rendition or a motion URL from a previous visit.
+            val media = card.media?.takeIf { stableSource(it.src) }?.let { cover ->
+                cover.copy(renditions = cover.renditions?.filter { stableSource(it.src) }?.ifEmpty { null })
+            }
+            card.copy(media = media, gallery = null)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // Text-only article projections share the existing Detail LRU and the same 8 MiB.
+    // A live published index must name the same version before one may be rendered.
+    private fun articleName(id: String): String = hashedName("article text v1 $id")
+
+    internal suspend fun articleText(id: String, updated: String, scope: String): PublishedArticleDetail? = locked {
+        if (root().name != scope) return@locked null
+        try {
+            val text = recent(articleName(id), System.currentTimeMillis()) ?: return@locked null
+            if ("://" in text || "/api/" in text) return@locked null
+            PublicApiDtoCodec.decodeWith(text, PublishedArticleDetail.serializer()).takeIf {
+                it.id == id && it.updatedAt == updated && it.cover == null && it.managedCover == null &&
+                    it.citations.isEmpty() && it.sections.all { section -> section.image == null }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    internal suspend fun saveArticleText(
+        detail: PublishedArticleDetail, scope: String, current: () -> Boolean,
+    ): Boolean = locked {
+        if (root().name != scope || !current()) return@locked false
+        val sections = if (detail.document == null) {
+            detail.sections.map { it.copy(image = null, imageCaption = null) }
+        } else {
+            val paragraphs = mutableListOf<String>()
+            fun add(block: PublishedArticleBlock) {
+                when (block.kind) {
+                    PublishedArticleBlockKind.PARAGRAPH, PublishedArticleBlockKind.HEADING,
+                    PublishedArticleBlockKind.BULLET_LIST_ITEM, PublishedArticleBlockKind.NUMBERED_LIST_ITEM,
+                    PublishedArticleBlockKind.QUOTE ->
+                        block.content.joinToString("") { it.text }.takeIf(String::isNotBlank)?.let { paragraphs.add(it) }
+                    else -> Unit
+                }
+                block.children.forEach(::add)
+            }
+            detail.document?.blocks?.forEach(::add)
+            if (paragraphs.size !in 1..400) return@locked false
+            listOf(PublishedArticleSection(null, paragraphs, null, null))
+        }
+        val reduced = detail.copy(
+            sections = sections, cover = null, managedCover = null, document = null,
+            resolvedReferences = emptyMap(), citations = emptyList(),
+        )
+        val bytes = confirmed(PublishedArticleDetail.serializer(), reduced)
+        if (bytes.size > MAX_DETAIL_BYTES || !current()) return@locked false
+        val text = bytes.toString(Charsets.UTF_8)
+        if ("://" in text || "/api/" in text) return@locked false
+        writeEntry(articleName(detail.id), bytes)
+    }
+
+    internal suspend fun removeArticleText(id: String): Boolean = locked { removeEntry(articleName(id)) }
+
+    private fun stableSource(src: String): Boolean = try {
+        val uri = java.net.URI(src)
+        (src.startsWith("/api/community/") || (uri.scheme == "https" && !uri.host.isNullOrBlank())) &&
+            uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
+    } catch (_: java.net.URISyntaxException) {
+        false
+    }
 
     /** Remove the stored work of [workId] (its read answered 401, 403 or 404). */
     suspend fun removeWork(workId: String): Boolean = locked { removeEntry(workName(workId)) }
@@ -165,13 +308,26 @@ class ReaderSnapshotStore(
             if (file.delete() || !file.exists()) {
                 index.remove(name)
                 removed += work.id
+            } else {
+                historyBlocked = true
             }
         }
         val discover = File(root(), DISCOVER_FILE)
         peek(discover, DiscoverSnapshot.serializer(), MAX_DISCOVER_BYTES)?.let { snapshot ->
             val kept = snapshot.entries.filterNot { it.card.authorId == authorId }
             if (kept.size != snapshot.entries.size) {
-                writeAtomically(discover, encode(DiscoverSnapshot.serializer(), snapshot.copy(entries = kept)))
+                if (!writeAtomically(discover, encode(DiscoverSnapshot.serializer(), snapshot.copy(entries = kept)))) {
+                    // Low space must never preserve an unfiltered Discover page. Removal does
+                    // not require free space. A protected directory may still allow truncation.
+                    if (!discover.delete() && discover.exists()) {
+                        discoverDenied = true
+                        try {
+                            FileOutputStream(discover).use { it.fd.sync() }
+                        } catch (_: IOException) {
+                            // In-process refusal remains authoritative.
+                        }
+                    }
+                }
             }
         }
         removed
@@ -244,13 +400,24 @@ class ReaderSnapshotStore(
      * keep its device history and device favorites (A2b ruling 4: an account that leaves keeps its
      * history on the device).
      */
-    suspend fun clearContent(): Boolean = locked {
+    suspend fun clearContent(leaving: Boolean = true): Boolean = locked {
         details = null
         val root = root()
-        val kept = setOf(HISTORY_FILE, FAVORITES_FILE)
-        root.listFiles().orEmpty().filter { it.name !in kept }.fold(true) { all, file ->
-            (file.deleteRecursively() || !file.exists()) && all
+        admitted = null
+        if (Files.isSymbolicLink(root.parentFile!!.toPath())) return@locked false
+        var ok = true
+        fun remove(file: File, details: Boolean) {
+            val owned = snapshotName(file.name, details) ||
+                (leaving && (details || (file.name == TIMELINE_FILE && root.name != "public-timeline")))
+            if (file.isFile && owned && !file.delete() && file.exists()) ok = false
         }
+        if (!children(root, 128) { file ->
+                if (file.name == DETAILS_DIRECTORY) {
+                    if (!children(file, 256) { remove(it, true) }) ok = false
+                    file.delete()
+                } else remove(file, false)
+            }) ok = false
+        ok
     }
 
     private fun loadFavorites(): DeviceFavorites {
@@ -300,8 +467,12 @@ class ReaderSnapshotStore(
         index[name] = size
         while (index.size > MAX_DETAILS || (index.size > 1 && index.values.sum() > MAX_DETAILS_TOTAL_BYTES)) {
             val eldest = index.keys.first()
+            val evicted = File(root(), "$DETAILS_DIRECTORY/$eldest")
+            if (!evicted.delete() && evicted.exists()) {
+                admitted = false
+                return false
+            }
             index.remove(eldest)
-            File(root(), "$DETAILS_DIRECTORY/$eldest").delete()
         }
         return true
     }
@@ -310,7 +481,14 @@ class ReaderSnapshotStore(
         val index = detailIndex()
         index.remove(name)
         val file = File(root(), "$DETAILS_DIRECTORY/$name")
-        return file.delete() || !file.exists()
+        if (file.delete() || !file.exists()) return true
+        historyBlocked = true
+        return try {
+            FileOutputStream(file).use { it.fd.sync() }
+            true
+        } catch (_: IOException) {
+            false
+        }
     }
 
     private suspend fun <T> read(name: String, serializer: KSerializer<T>, maxBytes: Int): T? = locked {
@@ -372,7 +550,25 @@ class ReaderSnapshotStore(
         }
     }
 
+    /** One active writer has at most 12 MiB of content, one 2 MiB replacement and 1 MiB
+     * of shared timeline. Count other readers once per activation before allowing it to write. */
+    private fun canCache(root: File, bytes: Int): Boolean {
+        val active = activeReader ?: return true
+        if (active() != root.name || root.parentFile?.parentFile?.usableSpace?.let { it < MIN_FREE + bytes } != false) return false
+        admitted?.let { return it }
+        val meter = Meter(2_048)
+        var held = 0L
+        val complete = children(root.parentFile!!, 64) { reader ->
+            if (reader != root) held += meter.bytes(reader, 2) {
+                snapshotName(it.name, it.parentFile?.name == DETAILS_DIRECTORY)
+            }
+        }
+        return (complete && meter.complete && held <= READING_BYTES - 16 * MIB).also { admitted = it }
+    }
+
     private fun writeAtomically(target: File, bytes: ByteArray): Boolean {
+        val content = target.name != HISTORY_FILE && target.name != FAVORITES_FILE && target.name != TIMELINE_FILE
+        if (content && !canCache(root(), bytes.size)) return false
         val parent = target.parentFile ?: return false
         var temp: File? = null
         return try {
@@ -382,6 +578,7 @@ class ReaderSnapshotStore(
                 out.write(bytes)
                 out.fd.sync()
             }
+            if (content && activeReader != null && activeReader.invoke() != root().name) return false
             Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             temp = null
             true
@@ -395,9 +592,10 @@ class ReaderSnapshotStore(
     private fun detailIndex(): LinkedHashMap<String, Long> {
         details?.let { return it }
         val directory = File(root(), DETAILS_DIRECTORY)
-        val files = directory.listFiles().orEmpty()
+        val files = mutableListOf<File>()
+        if (!children(directory, 256) { files += it }) admitted = false
         // Leftovers of an interrupted write are never valid snapshots.
-        files.filter { it.name.endsWith(TEMP_SUFFIX) }.forEach { it.delete() }
+        files.filter { it.name.endsWith(TEMP_SUFFIX) && snapshotName(it.name, true) }.forEach { it.delete() }
         val index = LinkedHashMap<String, Long>()
         files.filter { it.isFile && DETAIL_NAME.matches(it.name) }
             .sortedBy { it.lastModified() }

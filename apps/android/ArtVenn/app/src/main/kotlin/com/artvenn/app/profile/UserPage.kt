@@ -46,6 +46,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.data.DisplayProfile
+import com.artvenn.app.data.LocalProfileSources
 import com.artvenn.app.data.LocalUserPageSources
 import com.artvenn.app.detail.windowHeight
 import com.artvenn.app.shell.ProfilePeople
@@ -127,6 +129,8 @@ internal fun UserPage(
     val workImages by model.workImages.collectAsStateWithLifecycle()
     val refresh by model.refresh.collectAsStateWithLifecycle()
     val current = owner
+    // Hide a previous account immediately, even before the revision bus rebuilds its lists.
+    if (current?.accountId != currentIdentity.accountId || (current != null && !current.isCurrent(currentIdentity))) return
     // Each reader has its own lists: a new account (or the guest) starts its page afresh.
     key(current?.accountId, current?.revision) {
         val history by model.history.state.collectAsStateWithLifecycle()
@@ -141,6 +145,13 @@ internal fun UserPage(
             GuestPage(layout, lists, active, model, contentPadding, onOpenContent, modifier, refresh, onSignIn, topBar)
         } else {
             val identity by model.header.collectAsStateWithLifecycle()
+            val display = LocalProfileSources.current?.value?.displays
+            val saved = if (display != null && active && identity !is ProfileHeader.Loaded) {
+                val flow = remember(display, current.accountId, current.revision) { display.observe(current.accountId) }
+                flow.collectAsStateWithLifecycle(display.now(current.accountId)).value?.takeIf {
+                    it.id == current.accountId && it == display.now(current.accountId)
+                }
+            } else null
             val works by checkNotNull(model.list(UserTab.WORKS)).state.collectAsStateWithLifecycle()
             val favorites by checkNotNull(model.list(UserTab.FAVORITES)).state.collectAsStateWithLifecycle()
             val likes by checkNotNull(model.list(UserTab.LIKES)).state.collectAsStateWithLifecycle()
@@ -149,9 +160,9 @@ internal fun UserPage(
             val lists = mapOf(
                 UserTab.WORKS to if (canShowWorks && (works.items.isEmpty() || ownerWorkImages != null)) works
                     else ProfileListState<ContentCard>(ProfilePageSizes.CONTENT),
-                UserTab.FAVORITES to favorites,
-                UserTab.LIKES to likes,
-                UserTab.HISTORY to history,
+                UserTab.FAVORITES to if (canShowWorks) favorites else ProfileListState<ContentCard>(ProfilePageSizes.CONTENT),
+                UserTab.LIKES to if (canShowWorks) likes else ProfileListState<ContentCard>(ProfilePageSizes.CONTENT),
+                UserTab.HISTORY to if (canShowWorks) history else ProfileListState<ContentCard>(ProfilePageSizes.CONTENT),
             )
             OwnPage(
                 current,
@@ -165,7 +176,8 @@ internal fun UserPage(
                 onOpenPeople,
                 modifier,
                 refresh,
-                media = rememberOwnMediaEntries(onOpenAvatarEditor, onEditBackground),
+                media = rememberOwnMediaEntries(onOpenAvatarEditor, onEditBackground).takeIf { canShowWorks },
+                preview = saved,
                 topBar = topBar,
                 coverBottomInset = coverBottomInset,
                 ownerWorkImages = ownerWorkImages,
@@ -202,6 +214,7 @@ internal fun OwnPage(
     topBar: UserPageHeader? = null,
     coverBottomInset: Dp = 0.dp,
     ownerWorkImages: OwnWorkGridImages? = null,
+    preview: DisplayProfile? = null,
     onOpenArticleDrafts: (() -> Unit)? = null,
 ) {
     val reading = layout == FeedLayout.SINGLE
@@ -218,14 +231,17 @@ internal fun OwnPage(
         guest = false,
         topBar = topBar,
         own = profile,
+        preview = preview,
         media = media,
         coverBottomInset = coverBottomInset,
         ownerWorkImages = ownerWorkImages,
         onOpenArticleDrafts = onOpenArticleDrafts,
     ) { tabLabel, headerModifier, cover, enterCollection ->
-        if (header is ProfileHeader.Loaded) {
+        if (header is ProfileHeader.Loaded || preview != null) {
             ProfilePanel(
                 header = header,
+                preview = preview,
+                stored = owner.stored,
                 photo = cover.photo,
                 reading = reading,
                 tabLabel = tabLabel,
@@ -303,6 +319,7 @@ private fun UserPageFrame(
     guest: Boolean,
     topBar: UserPageHeader? = null,
     own: AuthorProfile? = null,
+    preview: DisplayProfile? = null,
     media: OwnMediaEntries? = null,
     coverBottomInset: Dp = 0.dp,
     ownerWorkImages: OwnWorkGridImages? = null,
@@ -317,9 +334,9 @@ private fun UserPageFrame(
     val windowHeight = windowHeight()
     val reducedMotion = ArtVennDesign.reducedMotion
     val coroutines = rememberCoroutineScope()
-    val background = own?.background
+    val background = if (own == null) preview?.background else own.background
     val photo = background != null
-    val cover = rememberCoverView(scroll, photo, loaded = own != null)
+    val cover = rememberCoverView(scroll, photo, loaded = own != null || preview != null)
     val colors = ArtVennDesign.colors
     val page = colors.getValue("background-page")
     val shade = colors.getValue("paper-dark")
@@ -358,7 +375,7 @@ private fun UserPageFrame(
             metrics = profileFrameMetrics(photo, layout == FeedLayout.SINGLE, bar, coverBottomInset),
             cover = {
                 if (background != null) {
-                    CoverPhoto(background, scroll, cover.progress, Modifier.scrollable(scroll.header, Orientation.Vertical), ownerId = own.takeIf { it.isOwner }?.id)
+                    CoverPhoto(background, scroll, cover.progress, Modifier.scrollable(scroll.header, Orientation.Vertical), ownerId = own?.takeIf { it.isOwner }?.id)
                 }
             },
             panel = { panel(label, Modifier.scrollable(scroll.header, Orientation.Vertical), cover, enterCollection) },

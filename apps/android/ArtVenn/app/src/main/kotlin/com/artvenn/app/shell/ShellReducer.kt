@@ -391,6 +391,7 @@ object ShellReducer {
             is ShellLayer.TimelineEntry ->
                 entryId != null && entryId == opener.entryId && draftId == null && threadId == null &&
                     isPublishingTimelineEntryId(entryId)
+            is ShellLayer.Settings -> opener.child == SettingsChild.STORAGE && entryId == null && draftId == null && threadId == null
             is ShellLayer.WorkDetail -> entryId == null && draftId != null && threadId == null && isPublishingDraftId(draftId)
             is ShellLayer.ThreadDetail -> entryId == null && draftId == null && threadId == opener.id
             else -> false

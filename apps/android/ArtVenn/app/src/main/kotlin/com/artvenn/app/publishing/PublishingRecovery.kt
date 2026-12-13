@@ -120,6 +120,7 @@ internal class FilePublishingRecovery(
         mutex.withLock {
             file(account).delete()
             removedAccounts += account
+            check(!file(account).baseFile.exists())
         }
     }
 

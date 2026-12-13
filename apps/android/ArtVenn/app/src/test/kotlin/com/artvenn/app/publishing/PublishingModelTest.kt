@@ -105,6 +105,38 @@ import org.robolectric.annotation.Config
 @OptIn(ExperimentalCoroutinesApi::class)
 class PublishingModelTest {
     @Test
+    fun delayedLimitsAndRetryCannotOverwriteNewInputOrAuthorizeASubmit() = runTest {
+        val retry = CompletableDeferred<PublishingLimits>()
+        var calls = 0
+        val sources = object : FakePublishingSources() {
+            override suspend fun limits(actor: PublishingActor): PublishingLimits {
+                if (++calls == 1) throw PublicApiUnreachable(timedOut = true)
+                return retry.await()
+            }
+        }.apply { saved[actor.id] = PublishingJournal(textContent) }
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit()
+        model.change(actor) { it.copy(title = "local edit") }
+        model.retryAccess()
+        runCurrent()
+        model.change(actor) { it.copy(title = "keep typing") }
+        model.saveDraft()
+        model.publish()
+        advanceTimeBy(301)
+        runCurrent()
+        assertEquals("keep typing", sources.saved[actor.id]?.content?.title)
+        assertNull(model.state.value.limits)
+        assertTrue(sources.submissions.isEmpty())
+        assertEquals(0, sources.saveCalls)
+        retry.complete(limits)
+        runCurrent()
+        assertEquals("keep typing", model.state.value.journal?.content?.title)
+        assertEquals(PublishingScreen.EDIT, model.state.value.screen)
+        assertEquals(limits, model.state.value.limits)
+    }
+
+    @Test
     fun retainedEditsSurviveSaveReopenAndPublishWithoutReplacingTheAssetOrEditingLegacy() = runTest {
         val id = "media-item-" + "1".repeat(32)
         val relay = "/api/community/publishing/media/$id"
@@ -1564,6 +1596,56 @@ class PublishingModelTest {
 @Config(sdk = [35])
 @OptIn(ExperimentalCoroutinesApi::class)
 class PublishingMixedAlbumTest {
+    @Test
+    fun cancellationBeforeImportAndTypingDuringPreparationKeepTheJournal() = runTest {
+        val wait = CompletableDeferred<Unit>()
+        var reads = 0
+        val sources = object : FakePublishingSources() {
+            override val photos = object : PublishingPhotoStore {
+                override suspend fun importPeak(uris: List<android.net.Uri>, original: Boolean, maximum: Long) =
+                    ImportPeak(512L * 1024 * 1024, 1)
+                override suspend fun prepare(account: String, uri: android.net.Uri, maximumBytes: Long): PreparedPublishingPhoto {
+                    reads++
+                    wait.await()
+                    return PreparedPublishingPhoto(
+                        "12345678-0000-4000-8000-000000000001", 640, 480, 500, StandardStillType.JPEG,
+                        StandardStillOutcome.OPTIMIZED, "a".repeat(64),
+                    )
+                }
+                override fun file(account: String, key: String) = error("No file reads")
+                override suspend fun remove(account: String, key: String) = Unit
+            }
+        }
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        val pick = listOf(android.net.Uri.parse("content://fixture/photo"))
+        var stored = 0
+        model.pickPhotos(actor, pick, onStored = { stored++ })
+        runCurrent()
+        requireNotNull(model.state.value.importPrompt).answer.complete(false)
+        runCurrent()
+        assertEquals(0, reads)
+        assertNull(sources.saved[actor.id])
+        assertEquals(0, stored)
+        model.pickPhotos(actor, pick, onStored = {
+            assertEquals(1, sources.saved[actor.id]?.photos?.size)
+            stored++
+        })
+        runCurrent()
+        requireNotNull(model.state.value.importPrompt).answer.complete(true)
+        runCurrent()
+        assertEquals(0, stored)
+        model.writeDuringImport()
+        model.change(actor) { it.copy(title = "while waiting") }
+        wait.complete(Unit)
+        runCurrent()
+        assertEquals(1, reads)
+        assertEquals(1, stored)
+        assertEquals("while waiting", sources.saved[actor.id]?.content?.title)
+        assertEquals(1, sources.saved[actor.id]?.photos?.size)
+        assertEquals(PublishingScreen.EDIT, model.state.value.screen)
+    }
+
     @Test
     fun originalSelectionSendsUnchangedBytesWithoutDirectStorageNegotiation() = runTest {
         val file = java.io.File.createTempFile("album-original", ".png")

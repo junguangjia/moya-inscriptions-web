@@ -16,6 +16,7 @@ import com.artvenn.app.data.PublicApiAccess
 import com.artvenn.app.data.ReaderSnapshotStore
 import com.artvenn.app.data.TimelineDirectory
 import com.artvenn.app.data.SessionTransport
+import com.artvenn.app.data.SessionRequired
 import com.artvenn.app.discussion.DiscussionReader
 import com.artvenn.app.discussion.discussionReader
 import com.artvenn.model.PublishedArticleDetail
@@ -25,6 +26,7 @@ import com.artvenn.model.TimelineEntry
 import com.artvenn.network.PublicApiClient
 import com.artvenn.network.PublicApiFailure
 import com.artvenn.reading.account.IdentityState
+import com.artvenn.reading.ReaderIdentity
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -46,6 +48,7 @@ internal class EditorialSources(
     val contentRevision: StateFlow<Long>,
     private val directoryStore: ReaderSnapshotStore,
     private val bundledDirectory: () -> InputStream,
+    private val snapshots: (() -> ReaderSnapshotStore)? = null,
 ) {
     val identity: StateFlow<IdentityState> get() = transport().identity
 
@@ -182,6 +185,57 @@ internal class EditorialSources(
         }
     }
 
+    suspend fun localArticle(
+        reader: DiscussionReader, revision: Long, id: String, updated: String,
+    ): PublishedArticleDetail? {
+        val window = articles
+        val owner = reader.accountId ?: ReaderIdentity.GUEST
+        fun valid() = reader.accountId == reader.confirmedAccountId && window === articles &&
+            current(reader, revision) && window.allowed(id) && window.summary(reader, revision, id)?.updatedAt == updated
+        if (!valid()) return null
+        return snapshots?.invoke()?.articleText(id, updated, owner)?.takeIf { valid() }
+    }
+
+    suspend fun keepArticle(reader: DiscussionReader, revision: Long, detail: PublishedArticleDetail) {
+        if (reader.accountId != reader.confirmedAccountId || !current(reader, revision)) return
+        val window = articles
+        val owner = reader.accountId ?: ReaderIdentity.GUEST
+        try {
+            snapshots?.invoke()?.saveArticleText(detail, owner) {
+                current(reader, revision) && articles === window && window.allowed(detail.id)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Storage failure cannot turn a confirmed online article into an error.
+        }
+    }
+
+    /** A rejected article also leaves the index and any pending text-only handoff. */
+    suspend fun <T> readPublication(
+        reader: DiscussionReader, revision: Long, id: String,
+        request: suspend (PublicApiClient, SessionCredential?) -> T,
+    ): T {
+        val window = articles
+        val store = snapshots?.invoke()
+        try {
+            val value = read(reader, request)
+            currentCoroutineContext().ensureActive()
+            check(window === articles && current(reader, revision))
+            return value
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (failure is SessionRequired || (failure as? PublicApiFailure)?.status in setOf(401, 403, 404, 410)) {
+                window.withdraw(reader, revision, id)
+                if (window === articles && current(reader, revision)) {
+                    withContext(NonCancellable) { store?.removeArticleText(id) }
+                }
+            }
+            throw failure
+        }
+    }
+
     suspend fun <T> read(
         reader: DiscussionReader,
         request: suspend (PublicApiClient, SessionCredential?) -> T,
@@ -274,6 +328,7 @@ internal sealed interface EditorialRead<out T> {
 }
 
 internal class EditorialRequest<T> {
+    var storageAttempted = false
     var state: EditorialRead<T> by mutableStateOf(EditorialRead.Loading)
     var attempt by mutableIntStateOf(0)
         private set
@@ -286,12 +341,14 @@ internal class EditorialRequest<T> {
 
 /** One article read per layer and reader, shared with the Viewer without caching privileged results globally. */
 internal class PublishedArticleRequestStore : ViewModel() {
-    private data class Key(val sources: EditorialSources, val reader: DiscussionReader, val id: String)
+    private data class Key(
+        val lists: ArticleLists, val reader: DiscussionReader, val revision: Long, val id: String,
+    )
     private var key: Key? = null
     private var request = EditorialRequest<PublishedArticleDetail>()
 
     fun forArticle(sources: EditorialSources, reader: DiscussionReader, id: String): EditorialRequest<PublishedArticleDetail> {
-        val next = Key(sources, reader, id)
+        val next = Key(sources.articles, reader, sources.contentRevision.value, id)
         if (next != key) {
             key = next
             request = EditorialRequest()
@@ -329,11 +386,13 @@ internal fun <T> LoadEditorialRequest(result: EditorialRequest<T>, active: Boole
     LaunchedEffect(result, active, result.attempt) {
         if (!active || result.state != EditorialRead.Loading) return@LaunchedEffect
         result.state = try {
-            EditorialRead.Ready(load())
+            val value = load()
+            currentCoroutineContext().ensureActive()
+            EditorialRead.Ready(value)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            EditorialRead.Failed((error as? PublicApiFailure)?.status == 404)
+            EditorialRead.Failed(error is SessionRequired || (error as? PublicApiFailure)?.status in setOf(401, 403, 404, 410))
         }
     }
 }

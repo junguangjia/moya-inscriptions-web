@@ -9,6 +9,7 @@ import com.artvenn.reading.WorkDetailReading
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -47,22 +48,33 @@ class PostReads(
     private val scope: CoroutineScope,
     private val known: KnownWorks? = null,
     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val profiles: (() -> ProfileSources)? = null,
 ) {
     private val authors = Reads<PostAuthor>(128, PostAuthor.Pending)
     private val bodies = Reads<PostBodyRead>(KnownWorks.CAPACITY, PostBodyRead.Loading)
 
-    fun authorNow(authorId: String): PostAuthor = authors.get(authorId) ?: PostAuthor.Pending
+    fun authorNow(authorId: String): PostAuthor {
+        val saved = authors.get(authorId)
+        val display = profiles?.invoke()?.displays ?: return saved ?: PostAuthor.Pending
+        return display.header(authorId) ?: if (saved == PostAuthor.Unreadable) saved else PostAuthor.Pending
+    }
 
-    fun author(authorId: String): Flow<PostAuthor> =
-        authors.changes.map { authorNow(authorId) }.distinctUntilChanged()
+    fun author(authorId: String): Flow<PostAuthor> {
+        val display = profiles?.invoke()?.displays
+        if (display == null) return authors.changes.map { authorNow(authorId) }.distinctUntilChanged()
+        return combine(authors.changes, display.observe(authorId)) { _, _ -> authorNow(authorId) }.distinctUntilChanged()
+    }
 
     fun bodyNow(workId: String): PostBodyRead? = bodies.get(workId)
 
     fun body(workId: String): Flow<PostBodyRead?> = bodies.changes.map { bodyNow(workId) }.distinctUntilChanged()
 
     fun readAuthor(authorId: String) {
+        val shared = profiles?.invoke()
         val request = authors.claim(authorId) { value, answeredAt ->
-            value == null || (value == PostAuthor.Unreadable && elapsedMs() - answeredAt >= AUTHOR_RETRY_MS)
+            value == null || (value == PostAuthor.Unreadable && elapsedMs() - answeredAt >= AUTHOR_RETRY_MS) ||
+                (value is PostAuthor.Known && shared?.displays != null &&
+                    (shared.displays?.now(authorId) == null || elapsedMs() - answeredAt !in 0L until AUTHOR_REFRESH_MS))
         } ?: return
         if (!CommunityIdentifiers.isAuthorId(authorId)) {
             authors.finish(authorId, request, PostAuthor.Unreadable, elapsedMs())
@@ -70,7 +82,8 @@ class PostReads(
         }
         scope.launch {
             val answer = try {
-                val profile = sources.author(authorId)
+                val profile = shared?.author(authorId) ?: sources.author(authorId)
+                check(profile.id == authorId)
                 PostAuthor.Known(profile.displayName, profile.studioName, profile.avatar?.let(ProfileImages::avatarThumb))
             } catch (cancelled: CancellationException) {
                 authors.finish(authorId, request, null)
@@ -107,6 +120,11 @@ class PostReads(
     }
 
     /** A block invalidates even a late answer for a work being read again under the same id. */
+    fun forgetAuthor(authorId: String) {
+        profiles?.invoke()?.forgetAuthor(authorId)
+        authors.forget(listOf(authorId))
+    }
+
     fun forgetBodies(workIds: Collection<String>) = bodies.forget(workIds)
 
     fun clear() {
@@ -168,6 +186,7 @@ class PostReads(
 
     private companion object {
         const val AUTHOR_RETRY_MS = 15_000L
+        const val AUTHOR_REFRESH_MS = 30 * 60_000L
     }
 }
 

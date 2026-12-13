@@ -244,6 +244,6 @@ internal class ProfileViewModel(
 
     private companion object {
         /** Answers that mean the reader may not see the profile: the kept copy is dropped. */
-        val REFUSALS = setOf(401, 403, 404)
+        val REFUSALS = setOf(401, 403, 404, 410)
     }
 }

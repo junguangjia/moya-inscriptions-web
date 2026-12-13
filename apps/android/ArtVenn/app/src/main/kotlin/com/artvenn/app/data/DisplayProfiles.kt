@@ -1,0 +1,319 @@
+package com.artvenn.app.data
+
+import com.artvenn.app.storage.MIN_FREE
+import com.artvenn.app.storage.PORTRAIT_FILE
+import com.artvenn.model.AuthorProfile
+import com.artvenn.reading.CommunityIdentifiers
+import com.artvenn.reading.ReadingFailure
+import com.artvenn.reading.ReadingRequestException
+import com.artvenn.reading.account.IdentityState
+import com.artvenn.reading.account.IdentityStatus
+import com.artvenn.app.media.ProfileImages
+import java.lang.ref.WeakReference
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+/** One reader at a time. The disk projection cannot supply an AuthorProfile or an owner action. */
+class DisplayProfiles(
+    private val files: () -> File,
+    private val reader: () -> String,
+    private val identity: () -> IdentityState,
+    private val environment: String,
+    private val io: CoroutineDispatcher,
+    private val revision: () -> Long = { 0L },
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + io),
+) {
+    private data class Owner(val id: String, val revision: Long)
+    private data class Request(val owner: Owner, val check: Long, val revision: Long, val id: String)
+    private class Flight(val call: Deferred<Result<AuthorProfile>>, var consumers: Int = 0)
+    private class Loaded(val owner: Owner, val rows: Map<String, DisplayProfile>)
+
+    @Serializable
+    private class Page(val scope: String, val rows: List<DisplayProfile>)
+
+    private val disk = Mutex()
+    private val state = MutableStateFlow<Loaded?>(null)
+    private val pending = mutableMapOf<String, Pair<Request, Flight>>()
+    private var epoch = 0L
+    private val verified = LinkedHashMap<String, Pair<Request, WeakReference<AuthorProfile>>>()
+    private val withdrawn = LinkedHashMap<Pair<Owner, String>, Long>()
+
+    @Synchronized
+    internal fun matches(profile: AuthorProfile): Boolean {
+        val (stamp, source) = verified[profile.id] ?: return false
+        return source.get() === profile && request(profile.id) == stamp && now(profile.id) != null
+    }
+
+    @Synchronized
+    internal fun header(id: String): PostAuthor.Known? {
+        val stored = now(id) ?: return null
+        val live = verified[id]?.second?.get()?.takeIf { matches(it) } ?: return stored.header()
+        return PostAuthor.Known(live.displayName, live.studioName, live.avatar?.let(ProfileImages::avatarThumb))
+    }
+
+    private fun owner(): Owner? {
+        val session = identity()
+        val id = session.accountId ?: "guest"
+        if (id != reader() || (id != "guest" && !CommunityIdentifiers.isAuthorId(id))) return null
+        return Owner(id, session.revision)
+    }
+
+    private fun request(id: String): Request? {
+        val user = owner() ?: return null
+        val session = identity()
+        if (session.status != IdentityStatus.GUEST && session.confirmedAccountId != user.id) return null
+        return Request(user, session.sequence, revision(), id)
+    }
+
+    @Synchronized
+    internal fun now(id: String): DisplayProfile? {
+        val page = state.value ?: return null
+        if (page.owner != owner() || (page.owner to id) in withdrawn) return null
+        return page.rows[id]?.takeIf { it.usable(clock()) }
+    }
+
+    /** Initial disk lookup races the live request. A published newer version always wins. */
+    internal suspend fun prime() {
+        val user = owner() ?: return
+        if (state.value?.owner == user) return
+        val generation = synchronized(this) { epoch }
+        withContext(io) {
+            disk.withLock {
+                if (state.value?.owner == user) return@withLock
+                val rows = load(user)
+                synchronized(this@DisplayProfiles) {
+                    if (user == owner() && generation == epoch) state.value = Loaded(user, rows)
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal fun observe(id: String): Flow<DisplayProfile?> =
+        state.onStart { prime() }.map { now(id) }.distinctUntilChanged().transformLatest { profile ->
+            emit(profile)
+            if (profile != null) {
+                delay((DISPLAY_LIFETIME - (clock() - profile.fetched)).coerceIn(0, DISPLAY_LIFETIME))
+                emit(null)
+            }
+        }
+
+    /** Only exact current session reads share work. The last departing screen cancels the request. */
+    internal suspend fun author(id: String, remote: suspend () -> AuthorProfile): AuthorProfile {
+        val key = request(id) ?: return remote()
+        val flight = synchronized(this) {
+            val prior = pending[id]
+            val found = if (prior?.first == key) prior.second else {
+                prior?.second?.call?.cancel()
+                lateinit var next: Flight
+                next = Flight(scope.async(start = CoroutineStart.LAZY) {
+                    try {
+                        Result.success(resolve(key, next, remote))
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        // A failed shared read belongs to its callers, not the parent cache scope.
+                        Result.failure(failure)
+                    }
+                })
+                pending[id] = key to next
+                next
+            }
+            found.consumers++
+            found
+        }
+        return try {
+            val result = flight.call.await().getOrThrow()
+            if (synchronized(this) { !current(key, flight) }) throw CancellationException()
+            result
+        } finally {
+            synchronized(this) {
+                if (--flight.consumers == 0) {
+                    if (pending[id]?.second === flight) pending.remove(id)
+                    flight.call.cancel()
+                }
+            }
+        }
+    }
+
+    private fun current(key: Request, flight: Flight): Boolean =
+        pending[key.id]?.second === flight && key == request(key.id)
+
+    private suspend fun resolve(key: Request, flight: Flight, remote: suspend () -> AuthorProfile): AuthorProfile {
+        if (synchronized(this) { !current(key, flight) }) throw CancellationException()
+        val profile = try {
+            remote()
+        } catch (failure: ReadingRequestException) {
+            if (failure.status in setOf(401, 403, 404, 410) || failure.failure == ReadingFailure.NOT_FOUND) {
+                apply(key, flight, null)
+            }
+            throw failure
+        }
+        if (profile.id != key.id || profile.isOwner != (key.owner.id == key.id)) {
+            apply(key, flight, null)
+            throw ReadingRequestException(ReadingFailure.INVALID_RESPONSE)
+        }
+        apply(key, flight, profile)
+        return profile
+    }
+
+    private suspend fun apply(key: Request, flight: Flight, profile: AuthorProfile?) = withContext(io) {
+        val value = profile?.displayOnly(clock())?.takeIf(DisplayProfile::safe)
+        disk.withLock {
+            val user = key.owner
+            val rows = load(user).toMutableMap()
+            rows.remove(key.id)
+            if (value != null) rows[value.id] = value
+            while (rows.size > CAPACITY) rows.remove(rows.keys.first())
+            currentCoroutineContext().ensureActive()
+            val generation = synchronized(this@DisplayProfiles) {
+                if (!current(key, flight)) throw CancellationException()
+                verified.remove(key.id)
+                if (profile != null && value != null) {
+                    withdrawn.remove(user to key.id)
+                    verified[key.id] = key to WeakReference(profile)
+                    if (verified.size > CAPACITY) verified.remove(verified.keys.first())
+                } else ban(user, key.id)
+                rows.keys.removeAll { (user to it) in withdrawn }
+                state.value = Loaded(user, rows)
+                ++epoch
+            }
+            store(user, rows.values) { generation == epoch && current(key, flight) }
+        }
+    }
+
+    private fun ban(user: Owner, id: String) {
+        withdrawn[user to id] = ++epoch
+        if (withdrawn.size > CAPACITY) withdrawn.remove(withdrawn.keys.first())
+    }
+
+    /** Hide synchronously. Reconcile the one disposable file on IO, even if no profile had opened. */
+    internal fun forget(id: String) {
+        val user = owner() ?: return
+        synchronized(this) {
+            pending.remove(id)?.second?.call?.cancel()
+            verified.remove(id)
+            ban(user, id)
+            val old = state.value?.takeIf { it.owner == user }
+            state.value = Loaded(user, old?.rows.orEmpty() - id)
+            epoch++
+        }
+        scope.launch(io) {
+            disk.withLock {
+                val rows = load(user).toMutableMap()
+                if (rows.remove(id) == null) return@withLock
+                store(user, rows.values) { (user to id) in withdrawn }
+            }
+        }
+    }
+
+    @Synchronized
+    internal fun reset() {
+        epoch++
+        state.value = null
+        verified.clear()
+        val old = pending.values.toList()
+        pending.clear()
+        old.forEach { (_, flight) -> flight.call.cancel() }
+    }
+
+    private fun path(user: Owner): File = File(ReaderSnapshotStore.directory(files(), user.id), PORTRAIT_FILE)
+
+    private fun fingerprint(user: Owner): String =
+        MessageDigest.getInstance("SHA-256").digest(("$environment\u0000" + user.id).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    private fun safeRoot(file: File): Boolean {
+        val folder = file.parentFile ?: return false
+        return !Files.isSymbolicLink(folder.parentFile!!.toPath()) && !Files.isSymbolicLink(folder.toPath()) &&
+            !Files.isSymbolicLink(file.toPath())
+    }
+
+    private fun load(user: Owner): Map<String, DisplayProfile> {
+        val file = path(user)
+        if (!safeRoot(file) || !file.isFile || file.length() !in 1L..MAX_BYTES) return emptyMap()
+        // The process may have died while replacing an avatar. Do not revive the old page.
+        if (file.resolveSibling(PORTRAIT_FILE + "1.tmp").exists()) return emptyMap()
+        return try {
+            val saved = Json.decodeFromString(Page.serializer(), file.readText())
+            if (saved.scope != fingerprint(user) || saved.rows.size > CAPACITY) return emptyMap()
+            val now = clock()
+            saved.rows.filter { it.usable(now) && it.safe() }.associateBy(DisplayProfile::id)
+        } catch (_: IOException) {
+            emptyMap()
+        } catch (_: SerializationException) {
+            emptyMap()
+        } catch (_: IllegalArgumentException) {
+            emptyMap()
+        }
+    }
+
+    private fun discard(file: File) {
+        if (!file.delete() && file.isFile) runCatching { FileOutputStream(file).use { it.fd.sync() } }
+    }
+
+    private fun store(user: Owner, entries: Collection<DisplayProfile>, current: () -> Boolean) {
+        val file = path(user)
+        val tmp = file.resolveSibling(PORTRAIT_FILE + "1.tmp")
+        if (!safeRoot(file) || !safeRoot(tmp)) return
+        try {
+            if (entries.isEmpty() || files().usableSpace < MIN_FREE + MAX_BYTES) {
+                synchronized(this) { if (current()) discard(file) }
+                return
+            }
+            val rows = entries.toMutableList()
+            val prefix = fingerprint(user)
+            var bytes = Json.encodeToString(Page.serializer(), Page(prefix, rows)).encodeToByteArray()
+            while (bytes.size > MAX_BYTES && rows.isNotEmpty()) {
+                repeat(minOf(8, rows.size)) { rows.removeAt(0) }
+                bytes = Json.encodeToString(Page.serializer(), Page(prefix, rows)).encodeToByteArray()
+            }
+            val directory = file.parentFile ?: return
+            if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) throw IOException()
+            FileOutputStream(tmp).use { out -> out.write(bytes); out.fd.sync() }
+            synchronized(this) {
+                if (current()) Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (_: IOException) {
+            // A rejected replacement must never leave an obsolete avatar as the next cold start.
+            synchronized(this) { if (current()) discard(file) }
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    private companion object {
+        const val CAPACITY = 96
+        // One committed projection plus a simultaneous atomic rewrite fit within 256 KiB.
+        const val MAX_BYTES = 128L * 1024
+    }
+}

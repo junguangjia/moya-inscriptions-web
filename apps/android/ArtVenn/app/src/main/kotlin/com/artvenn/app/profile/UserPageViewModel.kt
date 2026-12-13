@@ -72,7 +72,8 @@ internal data class OwnWorkGridImages(val accountId: String, val revision: Long,
  *
  * Signed out (N11): 收藏 lists the device favorites and 历史 the device history, 12 per page, each
  * page resolving through `readContentCard` only the entries it shows (D22: at most 12 reads in
- * flight, a 404 entry is skipped, any other failure fails the page with 重试; the Web resolves the
+ * flight, showing hits in order. A missing entry is skipped. Transient errors retain siblings and
+ * offer 重试 without committing a partial cursor. The Web resolves the
  * whole list); 作品 and 喜欢 read nothing and are empty (profile-list.tsx resolves an empty local
  * list for them).
  *
@@ -89,6 +90,7 @@ internal data class OwnWorkGridImages(val accountId: String, val revision: Long,
 internal class UserPageViewModel(
     private val sources: UserPageSources,
     scope: CoroutineScope? = null,
+    private val elapsed: () -> Long = { System.nanoTime() / 1_000_000L },
 ) : ViewModel(), UserPageIntents {
     private val work: CoroutineScope = scope ?: viewModelScope
 
@@ -96,7 +98,8 @@ internal class UserPageViewModel(
     val layout: StateFlow<FeedLayout> = sources.feedLayout
         .stateIn(work, SharingStarted.Eagerly, sources.currentFeedLayout ?: FeedLayout.DEFAULT)
 
-    val favorites: ProfileListPaging<ContentCard> = deviceList(sources::favorites)
+    var favorites: ProfileListPaging<ContentCard> = deviceList(sources::favorites)
+        private set
 
     private val mutableOwner = MutableStateFlow(ownerNow())
 
@@ -108,7 +111,13 @@ internal class UserPageViewModel(
     /** The private cover media from this owner revision's own 作品 list. */
     val workImages: StateFlow<OwnWorkGridImages?> = mutableWorkImages.asStateFlow()
 
-    private val mutableHeader = MutableStateFlow<ProfileHeader>(ProfileHeader.Loading)
+    private fun initialHeader(owner: UserPageOwner?): ProfileHeader {
+        if (owner == null || !owner.canShowWorks(sources.identity.value)) return ProfileHeader.Loading
+        return sources.cachedOwner(owner.accountId)?.takeIf { it.id == owner.accountId && it.isOwner }
+            ?.let(ProfileHeader::Loaded) ?: ProfileHeader.Loading
+    }
+
+    private val mutableHeader = MutableStateFlow(initialHeader(mutableOwner.value))
 
     /** The own profile (signed in). */
     val header: StateFlow<ProfileHeader> = mutableHeader.asStateFlow()
@@ -124,11 +133,28 @@ internal class UserPageViewModel(
 
     private var own: Map<UserTab, ProfileListPaging<ContentCard>> = ownLists(mutableOwner.value)
     private var profileRead: Job? = null
+    private var visibility = sources.visibility.value
+    private val collectionTime = mutableMapOf<UserTab, Long>()
 
     init {
         readProfile()
         work.launch {
             sources.revision.drop(1).collect { onRevision() }
+        }
+        work.launch {
+            var previous = sources.identity.value
+            sources.identity.collect { now ->
+                val prior = previous
+                previous = now
+                val owner = mutableOwner.value ?: return@collect
+                if (!owner.isCurrent(now) || !owner.isCurrent(prior)) return@collect
+                if (now.sequence != prior.sequence || now.status != prior.status) {
+                    collectionTime.clear()
+                    own[UserTab.FAVORITES]?.invalidate()
+                    own[UserTab.LIKES]?.invalidate()
+                    if (owner.canShowWorks(now)) mutableRefresh.value++
+                }
+            }
         }
     }
 
@@ -140,6 +166,13 @@ internal class UserPageViewModel(
     }
 
     override fun activate(tab: UserTab) {
+        if (mutableOwner.value != null && (tab == UserTab.FAVORITES || tab == UserTab.LIKES)) {
+            val at = collectionTime[tab]
+            if (at != null && elapsed() - at !in 0L until 30L * 60 * 1000) {
+                own[tab]?.invalidate()
+                collectionTime.remove(tab)
+            }
+        }
         list(tab)?.load()
     }
 
@@ -169,16 +202,21 @@ internal class UserPageViewModel(
     }
 
     private fun onRevision() {
-        own.values.forEach { it.cancelRefresh() }
-        favorites.cancelRefresh()
-        history.cancelRefresh()
         val next = ownerNow()
         val previous = mutableOwner.value
-        if (next?.accountId != previous?.accountId || next?.revision != previous?.revision) {
+        val changed = next?.accountId != previous?.accountId || next?.revision != previous?.revision
+        val clear = changed || visibility != sources.visibility.value
+        visibility = sources.visibility.value
+        if (clear) collectionTime.clear()
+        own.values.forEach { it.invalidate(clear) }
+        favorites.invalidate(clear)
+        history.invalidate(clear)
+        if (changed) {
             mutableWorkImages.value = null
             own = ownLists(next)
             history = deviceList(sources::history)
-            mutableHeader.value = ProfileHeader.Loading
+            favorites = deviceList(sources::favorites)
+            mutableHeader.value = initialHeader(next)
         }
         mutableOwner.value = next
         readProfile()
@@ -242,14 +280,20 @@ internal class UserPageViewModel(
             mutableWorkImages.value = OwnWorkGridImages(accountId, owner.revision, privateCovers.toMap())
             ProfilePage(cards, result.total.toLong())
         }
-        val favorites = ProfilePageSource { page, _ ->
-            val result = sources.ownFavorites(accountId, page)
-            ProfilePage(result.items, result.total)
-        }
-        val likes = ProfilePageSource { page, _ ->
-            val result = sources.ownLikes(accountId, page)
-            ProfilePage(result.items, result.total)
-        }
+        fun collection(tab: UserTab, read: suspend (String, Long) -> com.artvenn.model.ContentCollectionPage) =
+            ProfilePageSource { page, _ ->
+                val started = sources.identity.value
+                if (!owner.isCurrent(started)) throw CancellationException()
+                val result = read(accountId, page)
+                currentCoroutineContext().ensureActive()
+                if (!owner.isCurrent(sources.identity.value) || started.sequence != sources.identity.value.sequence) {
+                    throw CancellationException()
+                }
+                if (page == 1L && owner.canShowWorks(started)) collectionTime[tab] = elapsed()
+                ProfilePage(result.items, result.total)
+            }
+        val favorites = collection(UserTab.FAVORITES, sources::ownFavorites)
+        val likes = collection(UserTab.LIKES, sources::ownLikes)
         return mapOf(
             UserTab.WORKS to ProfileListPaging(work, ProfilePageSizes.CONTENT, works, ::cardKey),
             UserTab.FAVORITES to ProfileListPaging(work, ProfilePageSizes.CONTENT, favorites, ::cardKey),
@@ -261,8 +305,32 @@ internal class UserPageViewModel(
      * A device list as a profile list: its first page reads the stored targets afresh, and each
      * page resolves only what it shows, so a removed favorite or a withdrawn record leaves.
      */
-    private fun deviceList(read: suspend () -> List<ContentTarget>): ProfileListPaging<ContentCard> =
-        ProfileListPaging(work, ProfilePageSizes.CONTENT, DeviceCardPages(read, sources.cards), ::cardKey)
+    private fun deviceList(read: suspend () -> List<ContentTarget>): ProfileListPaging<ContentCard> {
+        val reader = sources.identity.value
+        fun checkReader() {
+            val now = sources.identity.value
+            if (reader.revision != now.revision || reader.accountId != now.accountId) throw CancellationException()
+        }
+        val pages = DeviceCardPages(
+            targets = {
+                checkReader()
+                read().also { checkReader() }
+            },
+            reader = com.artvenn.reading.ContentCardReader { target ->
+                checkReader()
+                sources.cards.card(target).also { checkReader() }
+            },
+            cached = { target ->
+                checkReader()
+                sources.cachedCard(target)
+            },
+            stored = { target ->
+                checkReader()
+                sources.storedCard(target).also { checkReader() }
+            },
+        )
+        return ProfileListPaging(work, ProfilePageSizes.CONTENT, pages, ::cardKey)
+    }
 
     companion object {
         /** 作品 and 喜欢 of a guest: loaded and empty (暂无可显示的内容), with no request. */

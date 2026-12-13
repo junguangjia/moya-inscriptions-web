@@ -47,8 +47,11 @@ class OwnUserPageViewModelTest {
     private class FakeSources(initial: IdentityState) : UserPageSources {
         val identityFlow = MutableStateFlow(initial)
         val revisionFlow = MutableStateFlow(0L)
+        override val visibility = MutableStateFlow(0L)
         val calls = CopyOnWriteArrayList<String>()
         val recorded = CopyOnWriteArrayList<String>()
+        var cached: AuthorProfile? = null
+        override fun cachedOwner(authorId: String): AuthorProfile? = cached
         var authorFailure: Int? = null
         var worksAnswer: List<UserWork> = listOf(profileWork(1), profileWork(2, available = false))
 
@@ -99,6 +102,69 @@ class OwnUserPageViewModelTest {
         UserPageViewModel(sources, CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()))
 
     private fun ids(cards: List<ContentCard>) = cards.map { it.target.id.takeLast(1) }
+
+    @Test
+    fun onlyTheConfirmedOwnerCanAdoptTheHeaderAndRemovedMediaStaysGone() = runTest {
+        val identity = IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, 2L, 4L)
+        val media = com.artvenn.model.ProfileMedia("picture", "/api/community/profile/picture", 320, 320)
+        val cached = authorProfile().copy(isOwner = true, avatar = media, background = media)
+        val sources = FakeSources(identity).also { it.cached = cached }
+        val shown = model(sources)
+        assertEquals(ProfileHeader.Loaded(cached), shown.header.value)
+        val checking = FakeSources(identity.copy(status = IdentityStatus.CHECKING)).also { it.cached = cached }
+        assertEquals(ProfileHeader.Loading, model(checking).header.value)
+        val other = FakeSources(identity).also { it.cached = cached.copy(id = FRIEND) }
+        assertEquals(ProfileHeader.Loading, model(other).header.value)
+        advanceUntilIdle()
+        val fresh = (shown.header.value as ProfileHeader.Loaded).profile
+        assertNull(fresh.avatar)
+        assertNull(fresh.background)
+    }
+
+    @Test
+    fun ownerListsExpireOnReentryAndNeverReappearAcrossARecheck() = runTest {
+        var elapsed = 0L
+        val identity = IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, 2L, 4L)
+        val sources = FakeSources(identity)
+        val model = UserPageViewModel(sources, CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())) { elapsed }
+        val likes = checkNotNull(model.list(UserTab.LIKES))
+        model.activate(UserTab.LIKES)
+        advanceUntilIdle()
+        assertEquals(1, likes.state.value.items.size)
+        elapsed = 30L * 60 * 1000
+        model.activate(UserTab.LIKES)
+        assertTrue(likes.state.value.items.isEmpty())
+        advanceUntilIdle()
+        assertEquals(1, likes.state.value.items.size)
+        sources.identityFlow.value = identity.copy(sequence = 5L, status = IdentityStatus.CHECKING)
+        advanceUntilIdle()
+        assertTrue(likes.state.value.items.isEmpty())
+        sources.identityFlow.value = identity.copy(sequence = 5L)
+        advanceUntilIdle()
+        assertTrue(likes.state.value.items.isEmpty())
+        assertEquals(1L, model.refresh.value)
+    }
+
+    @Test
+    fun ordinaryRevisionsPreserveLoadedRangesAndAnAccessChangeClearsThem() = runTest {
+        val sources = FakeSources(IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, 2L, 4L))
+        val model = model(sources)
+        val list = checkNotNull(model.list(UserTab.WORKS))
+        sources.worksAnswer = (1..15).map { profileWork(it) }
+        model.activate(UserTab.WORKS)
+        advanceUntilIdle()
+        model.loadMore(UserTab.WORKS)
+        advanceUntilIdle()
+        sources.revisionFlow.value++
+        advanceUntilIdle()
+        assertEquals(2L, list.state.value.page)
+        assertEquals(15, list.state.value.items.size)
+        sources.visibility.value++
+        sources.revisionFlow.value++
+        advanceUntilIdle()
+        assertEquals(0L, list.state.value.page)
+        assertTrue(list.state.value.items.isEmpty())
+    }
 
     @Test
     fun theStoredProfileShowsFirstThenTheOwnRead() = runTest {

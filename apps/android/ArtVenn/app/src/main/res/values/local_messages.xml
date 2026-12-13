@@ -1,0 +1,4 @@
+<resources>
+    <string name="local_messages_offline">本机记录，联网后更新</string>
+    <string name="local_message_save_problem">未能保存到本机，请保留输入并检查可用空间。</string>
+</resources>

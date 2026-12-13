@@ -5,10 +5,14 @@ import com.artvenn.model.AuthorProfile
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentCollectionPage
 import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
 import com.artvenn.model.UserWork
 import com.artvenn.model.WorkPage
 import com.artvenn.reading.ContentCardReader
 import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.ReaderIdentity
+import com.artvenn.reading.ReadingRequestException
+import kotlinx.coroutines.CancellationException
 import com.artvenn.reading.account.IdentityChecks
 import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +32,12 @@ import kotlinx.coroutines.flow.map
 interface UserPageSources {
     /** `readContentCard`; failures arrive as [com.artvenn.reading.ReadingRequestException]. */
     val cards: ContentCardReader
+
+    fun cachedCard(target: ContentTarget): ContentCard? = null
+    suspend fun storedCard(target: ContentTarget): ContentCard? = null
+    val visibility: StateFlow<Long> get() = NO_REVISION
+
+    fun cachedOwner(authorId: String): AuthorProfile? = null
 
     /** The device favorites, newest first. */
     suspend fun favorites(): List<ContentTarget>
@@ -74,14 +84,42 @@ class PublicUserPageSources(
     private val preferences: () -> DevicePreferenceStore,
     private val revisions: RevisionBus,
     private val known: KnownWorks,
+    private val profiles: (() -> ProfileSources)? = null,
+    private val snapshots: (() -> ReaderSnapshotStore)? = null,
+    private val readerIdentity: () -> String = { transport().identity.value.accountId ?: ReaderIdentity.GUEST },
 ) : UserPageSources {
     override val cards = ContentCardReader { target: ContentTarget ->
-        transport().reading<ContentCard> { api, credential -> api.contentCard(target.type, target.id, credential) }
+        readCard(transport(), target, known, snapshots?.invoke())
     }
+
+    override val visibility: StateFlow<Long> get() = revisions.revalidations
+
+    override suspend fun storedCard(target: ContentTarget): ContentCard? {
+        val reader = known.begin() ?: return null
+        if (readerIdentity() != (reader.account ?: ReaderIdentity.GUEST)) return null
+        val store = snapshots?.invoke() ?: return null
+        return store.historyCard(target)?.takeIf {
+            known.current(reader, target) && readerIdentity() == (reader.account ?: ReaderIdentity.GUEST)
+        }
+    }
+
+    override fun cachedCard(target: ContentTarget): ContentCard? =
+        known.card(target)?.takeIf { readerIdentity() == (identity.value.accountId ?: ReaderIdentity.GUEST) }
+
+    override fun cachedOwner(authorId: String): AuthorProfile? =
+        profiles?.invoke()?.cachedAuthor(authorId)?.takeIf {
+            it.id == authorId && it.isOwner && identity.value.confirmedAccountId == authorId && readerIdentity() == authorId
+        }
 
     override suspend fun favorites(): List<ContentTarget> = favoritesStore().targets()
 
-    override suspend fun history(): List<ContentTarget> = historyStore().read()
+    override suspend fun history(): List<ContentTarget> {
+        val id = identity.value.accountId ?: ReaderIdentity.GUEST
+        if (readerIdentity() != id) throw CancellationException()
+        val targets = historyStore().read()
+        if (readerIdentity() != id) throw CancellationException()
+        return targets
+    }
 
     override val currentFeedLayout: FeedLayout? get() = preferences().latest?.effectiveFeedLayout
 
@@ -92,8 +130,20 @@ class PublicUserPageSources(
 
     override val revision: StateFlow<Long> get() = revisions.revision
 
-    override suspend fun author(authorId: String): AuthorProfile =
-        transport().reading { api, credential -> api.author(authorId, credential) }
+    override suspend fun author(authorId: String): AuthorProfile {
+        val start = identity.value
+        val shared = profiles?.invoke()
+        val result = try {
+            shared?.author(authorId) ?: transport().reading { api, credential -> api.author(authorId, credential) }
+        } catch (failure: ReadingRequestException) {
+            if (identity.value == start && failure.status in setOf(401, 403, 404, 410)) shared?.forgetAuthor(authorId)
+            throw failure
+        }
+        if (identity.value == start && start.confirmedAccountId == authorId && readerIdentity() == authorId) {
+            if (result.id == authorId && result.isOwner) shared?.rememberAuthor(result) else shared?.forgetAuthor(authorId)
+        }
+        return result
+    }
 
     override suspend fun works(authorId: String, page: Long): WorkPage =
         transport().reading { api, credential -> api.authorWorks(authorId, page, credential) }
@@ -111,3 +161,38 @@ class PublicUserPageSources(
 
 /** The 用户 page reads as a lazy handle: nothing is built until the 用户 destination first opens (P5). */
 val LocalUserPageSources = staticCompositionLocalOf<Lazy<UserPageSources>?> { null }
+
+
+/** A late public response may never refill a previous reader's card slot. */
+internal suspend fun readCard(
+    transport: SessionTransport, target: ContentTarget, known: KnownWorks?, store: ReaderSnapshotStore?,
+): ContentCard {
+    val owner = transport.identity.value
+    val ticket = known?.begin()
+    fun checkReader() {
+        val now = transport.identity.value
+        if (owner.accountId != now.accountId || owner.revision != now.revision) throw CancellationException()
+    }
+    val result = try {
+        transport.reading { client, credential ->
+            checkReader()
+            client.contentCard(target.type, target.id, credential)
+        }
+    } catch (failure: ReadingRequestException) {
+        checkReader()
+        if (failure.status in setOf(401, 403, 404, 410)) {
+            known?.withdraw(target)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                when (target.type) {
+                    ContentTargetType.CATALOG -> store?.removeDetail(target.id)
+                    ContentTargetType.WORK -> store?.removeWork(target.id)
+                    ContentTargetType.UNKNOWN -> Unit
+                }
+            }
+        }
+        throw failure
+    }
+    checkReader()
+    if (result.target == target) known?.remember(ticket, result)
+    return result
+}

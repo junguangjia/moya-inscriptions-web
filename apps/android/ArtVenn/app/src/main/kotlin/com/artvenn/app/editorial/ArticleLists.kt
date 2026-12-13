@@ -6,6 +6,10 @@ import com.artvenn.app.discussion.DiscussionReader
 import com.artvenn.model.ArticlePage
 import com.artvenn.model.ArticlePresentation
 import com.artvenn.model.PublishedArticleSummary
+import com.artvenn.model.PublishedArticleBlock
+import com.artvenn.model.PublishedArticleBlockKind
+import com.artvenn.model.PublishedArticleCollectionDetail
+import com.artvenn.model.PublishedArticleDetail
 import com.artvenn.network.PublicApiFailure
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -46,6 +50,93 @@ internal class ArticleLists(
     private val news = Slot()
     private val academic = Slot()
 
+    // One recently visited text and one collection heading. Never hand cached references,
+    // viewer URLs, images, discussion state or navigation to another layer.
+    private class Display<T>(val reader: DiscussionReader, val revision: Long, val at: Long, val value: T)
+    private var body: Display<PublishedArticleDetail>? = null
+    private var collection: Display<PublishedArticleCollectionDetail>? = null
+    private var selection: Display<PublishedArticleSummary>? = null
+    private val denied = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+    val refusals: kotlinx.coroutines.flow.StateFlow<Set<String>> get() = denied
+    @Volatile private var stopPreviews = false
+
+    fun allowed(id: String): Boolean = !stopPreviews && id !in denied.value
+
+
+    private fun <T> Display<T>.valid(owner: DiscussionReader, version: Long): Boolean =
+        reader == owner && owner.accountId == owner.confirmedAccountId && revision == version &&
+            current(owner, version) && now() - at in 0L until DISPLAY_MS
+
+    fun select(reader: DiscussionReader, revision: Long, item: PublishedArticleSummary) {
+        if (allowed(item.id) && current(reader, revision)) {
+            selection = Display(reader, revision, now(), item.copy(cover = null, managedCover = null))
+        }
+    }
+
+    fun summary(reader: DiscussionReader, revision: Long, id: String): PublishedArticleSummary? {
+        if (!allowed(id) || reader.accountId != reader.confirmedAccountId) return null
+        selection?.takeIf { it.value.id == id && it.valid(reader, revision) }?.let { return it.value }
+        return (peek(reader, revision, ArticlePresentation.NEWS)?.items?.firstOrNull { it.id == id }
+            ?: peek(reader, revision, ArticlePresentation.ACADEMIC)?.items?.firstOrNull { it.id == id })
+            ?.copy(cover = null, managedCover = null)
+    }
+
+    fun text(reader: DiscussionReader, revision: Long, id: String): PublishedArticleDetail? {
+        if (!allowed(id)) return null
+        val stored = body?.takeIf { it.value.id == id && it.valid(reader, revision) }?.value ?: return null
+        val item = summary(reader, revision, id)
+        return stored.takeIf { item == null || item.updatedAt == it.updatedAt }
+    }
+
+    fun collectionTitle(reader: DiscussionReader, revision: Long, id: String): PublishedArticleCollectionDetail? =
+        collection?.takeIf { it.value.id == id && it.valid(reader, revision) }?.value
+
+    fun remember(reader: DiscussionReader, revision: Long, detail: PublishedArticleCollectionDetail) {
+        if (current(reader, revision) && reader.accountId == reader.confirmedAccountId) {
+            denied.value = denied.value - detail.id
+            collection = Display(reader, revision, now(), detail.copy(cover = null, members = emptyList()))
+        }
+    }
+
+    fun remember(reader: DiscussionReader, revision: Long, detail: PublishedArticleDetail) {
+        if (!current(reader, revision) || reader.accountId != reader.confirmedAccountId) return
+        denied.value = denied.value - detail.id
+        body = Display(reader, revision, now(), detail.copy(
+            cover = null,
+            managedCover = null,
+            sections = detail.sections.map { it.copy(image = null, imageCaption = null) },
+            citations = detail.citations.map { it.copy(url = null) },
+            resolvedReferences = emptyMap(),
+            document = detail.document?.let {
+                it.copy(blocks = textBlocks(it.blocks), galleries = emptyMap(), references = emptyMap())
+            },
+        ))
+    }
+
+    private fun textBlocks(blocks: List<PublishedArticleBlock>): List<PublishedArticleBlock> =
+        blocks.mapNotNull { block ->
+            when (block.kind) {
+                PublishedArticleBlockKind.MANAGED_IMAGE, PublishedArticleBlockKind.IMAGE_GALLERY,
+                PublishedArticleBlockKind.CATALOG_REFERENCE, PublishedArticleBlockKind.UNKNOWN -> null
+                else -> block.copy(
+                    children = textBlocks(block.children),
+                    content = block.content.map { it.copy(href = null) },
+                    props = block.props.copy(refId = null, groupId = null, catalogId = null),
+                )
+            }
+        }
+
+    fun withdraw(reader: DiscussionReader, revision: Long, id: String) {
+        if (!current(reader, revision)) return
+        if (denied.value.size < 256) denied.value = denied.value + id else stopPreviews = true
+        if (body?.value?.id == id) body = null
+        if (collection?.value?.id == id) collection = null
+        if (selection?.value?.id == id) selection = null
+        for (slot in listOf(news, academic)) {
+            if (slot.value?.window?.items?.any { it.id == id } == true) slot.value = null
+        }
+    }
+
     private fun slot(kind: ArticlePresentation) = when (kind) {
         ArticlePresentation.NEWS -> news
         ArticlePresentation.ACADEMIC -> academic
@@ -71,7 +162,16 @@ internal class ArticleLists(
             val old = cached(reader, revision, kind)
             if (old != null && now() - old.time < FRESH_MS && (!force || before !== old)) return@withLock old.window
             // A matching first page says nothing about withdrawn items on later pages.
+            val blockedBefore = denied.value
             val window = ArticleWindow(request(slot, reader, revision, kind, 1))
+            if (blockedBefore.isNotEmpty() && denied.value === blockedBefore) {
+                denied.value = blockedBefore - window.items.map { it.id }.toSet()
+            }
+            if (selection?.value?.presentation == kind) selection = null
+            val previous = body?.value
+            if (previous?.presentation == kind && window.items.none { it.id == previous.id && it.updatedAt == previous.updatedAt }) {
+                body = null
+            }
             slot.value = Snapshot(reader, revision, window, now())
             window
         }
@@ -105,7 +205,11 @@ internal class ArticleLists(
             return result
         } catch (error: Exception) {
             if (error is SessionRequired || (error is PublicApiFailure && error.status in listOf(401, 403, 404, 410))) {
-                slot.value = null
+                if (current(reader, revision)) {
+                    slot.value = null
+                    selection = null
+                    body = null
+                }
             }
             throw error
         }

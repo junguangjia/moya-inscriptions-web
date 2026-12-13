@@ -221,7 +221,8 @@ class ImageRequestCountTest {
             NetworkConfig(backendOrigin = BACKEND, allowCleartext = false, interceptors = listOf(fake)),
             imageDecoders = listOf(BitmapFactoryDecoder.Factory()),
         )
-        val pipeline = local.imagePipelineHandleFor("decode-size").value
+        // A non-current reader cannot write to disk. Exercise the actual active pipeline.
+        val pipeline = local.imagePipeline
         val path = "/v1/${"a".repeat(32)}/${"7".repeat(32)}/base/display.r1.webp"
         val media = ImageMedia.of(CardMedia(id = "same-display", src = "$MEDIA$path", width = 1440, height = 1440))
         val cacheKey = MemoryCache.Key(checkNotNull(pipeline.inlineSource(media, 720.0)).cacheIdentity)

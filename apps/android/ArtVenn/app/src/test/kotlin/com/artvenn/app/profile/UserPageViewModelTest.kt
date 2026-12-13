@@ -37,6 +37,13 @@ class UserPageViewModelTest {
         var favoriteTargets: List<ContentTarget> = emptyList()
         var historyTargets: List<ContentTarget> = emptyList()
         val missing = HashSet<String>()
+        val hits = mutableMapOf<ContentTarget, ContentCard>()
+        val stored = mutableMapOf<ContentTarget, CompletableDeferred<ContentCard?>>()
+        override suspend fun storedCard(target: ContentTarget): ContentCard? = stored[target]?.await()
+        val delayed = mutableMapOf<ContentTarget, CompletableDeferred<Unit>>()
+        val errors = mutableMapOf<ContentTarget, Int>()
+        override fun cachedCard(target: ContentTarget): ContentCard? = hits[target]
+
         var failing: Int? = null
         var gate: CompletableDeferred<Unit>? = null
         val reads = CopyOnWriteArrayList<String>()
@@ -50,6 +57,8 @@ class UserPageViewModelTest {
             synchronized(this) { peak = maxOf(peak, now) }
             try {
                 gate?.await()
+                delayed[target]?.await()
+                errors[target]?.let { throw ReadingRequestException(it) }
                 failing?.let { throw ReadingRequestException(it) }
                 if (target.id in missing) throw ReadingRequestException(404)
                 cardFor(target)
@@ -202,6 +211,81 @@ class UserPageViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf(target(5).id, target(1).id), ids(model.favorites.state.value.items))
         assertEquals(listOf("favorites", "favorites"), sources.storeReads)
+    }
+
+    @Test
+    fun oneSlowCardDoesNotHoldBackHitsOrSiblingsAndRetryFillsTheSamePositions() = runTest {
+        val wait = CompletableDeferred<Unit>()
+        val sources = FakeUserPageSources().apply {
+            historyTargets = (1..15).map(::target)
+            delayed[target(1)] = wait
+            hits[target(1)] = workCardOf(1, "旧标题")
+            hits[target(4)] = workCardOf(4)
+            errors[target(4)] = 410
+            errors[target(8)] = 503
+        }
+        val model = model(sources)
+        model.activate(UserTab.HISTORY)
+        runCurrent()
+        val during = model.history.state.value
+        assertTrue(during.loading)
+        assertEquals("旧标题", during.items.first().title)
+        assertEquals((1..12).filter { it !in listOf(4, 8) }.map { target(it).id }, ids(during.items))
+        wait.complete(Unit)
+        advanceUntilIdle()
+        val failed = model.history.state.value
+        assertEquals(503, failed.failure?.status)
+        assertTrue(!failed.canLoadMore)
+        assertEquals(cardFor(target(1)), failed.items.first())
+        assertTrue(target(4).id !in ids(failed.items))
+        sources.errors.remove(target(8))
+        model.retry(UserTab.HISTORY)
+        advanceUntilIdle()
+        assertEquals((1..13).filter { it != 4 }.map { target(it).id }, ids(model.history.state.value.items))
+        model.loadMore(UserTab.HISTORY)
+        advanceUntilIdle()
+        assertEquals((1..15).filter { it != 4 }.map { target(it).id }, ids(model.history.state.value.items))
+    }
+
+    @Test
+    fun guestFavoritesUseOnlyMatchingHitsAndRefusalWithdrawsThePreview() = runTest {
+        val sources = FakeUserPageSources().apply {
+            favoriteTargets = listOf(target(1), target(2))
+            hits[target(1)] = workCardOf(1)
+            hits[target(2)] = workCardOf(9)
+            gate = CompletableDeferred()
+            failing = 403
+        }
+        val model = model(sources)
+        model.activate(UserTab.FAVORITES)
+        runCurrent()
+        assertEquals(listOf(target(1).id), ids(model.favorites.state.value.items))
+        sources.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(model.favorites.state.value.items.isEmpty())
+        assertEquals(403, model.favorites.state.value.failure?.status)
+    }
+
+    @Test
+    fun diskHitsRaceTheServerAndCanNeverUndoLiveWithdrawalOrFreshContent() = runTest {
+        val sources = FakeUserPageSources().apply {
+            historyTargets = (1..3).map(::target)
+            delayed[target(1)] = CompletableDeferred()
+            missing += target(2).id
+            for (item in historyTargets) stored[item] = CompletableDeferred()
+        }
+        val model = model(sources)
+        model.activate(UserTab.HISTORY)
+        runCurrent()
+        assertEquals(listOf(cardFor(target(3))), model.history.state.value.items)
+        for ((index, item) in sources.historyTargets.withIndex()) {
+            sources.stored.getValue(item).complete(workCardOf(index + 1, "之前"))
+        }
+        runCurrent()
+        assertEquals(listOf(workCardOf(1, "之前"), cardFor(target(3))), model.history.state.value.items)
+        sources.delayed.getValue(target(1)).complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(cardFor(target(1)), cardFor(target(3))), model.history.state.value.items)
     }
 
     private companion object {

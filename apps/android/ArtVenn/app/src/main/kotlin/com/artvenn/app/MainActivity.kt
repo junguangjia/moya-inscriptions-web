@@ -240,6 +240,7 @@ class MainActivity : ComponentActivity() {
                     LocalProfileSources provides graph.profileSourcesHandle,
                     LocalSearchSources provides graph.catalogSearchHandle,
                     LocalSettingsSources provides graph.settingsSourcesHandle,
+                    com.artvenn.app.storage.LocalDeviceStorage provides graph.storageHandle,
                     LocalAccountSettingsSources provides graph.accountSettingsSourcesHandle,
                     LocalUserPageSources provides graph.userPageSourcesHandle,
                     LocalContentActions provides graph.contentActionsHandle,

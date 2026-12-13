@@ -28,6 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import com.artvenn.app.storage.LocalDeviceStorage
+import com.artvenn.app.storage.spaceSize
+import com.artvenn.app.settings.StoragePage
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -87,7 +90,7 @@ internal fun PublishingLayer(
     var chooseOriginalQuality by rememberSaveable(actor?.id, actor?.revision) { mutableStateOf(false) }
     val originalQuality = chooseOriginalQuality && actor != null && current.actor == actor && current.limits != null
     val setOriginalQuality: (Boolean) -> Unit = { chooseOriginalQuality = it }
-    val camera = rememberPublishingCamera(actor, model, originalQuality)
+    val camera = rememberPublishingCamera(actor, model, originalQuality, current, top)
     val pickerOwner = actor?.let { "${it.id}:${it.revision}" }
     var pendingPickerOwner by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPickerOriginal by rememberSaveable { mutableStateOf(false) }
@@ -201,6 +204,12 @@ internal fun PublishingLayer(
                 }
             }
         }
+        if (top && state?.importing == true && state.screen != PublishingScreen.EDIT) {
+            PublishingPhoneAction(stringResource(R.string.publishing_web_write_first), model::writeDuringImport,
+                Modifier.align(Alignment.BottomCenter).padding(ArtVennDesign.spacing.getValue(5)),
+                style = PublishingActionStyle.SEAL)
+        }
+        if (top) state?.importPrompt?.let { ImportSpaceDialog(it) }
         if (backSheet && state?.screen == PublishingScreen.MEDIA) PublishingSheet(
             stringResource(R.string.publishing_web_edit_exit), { backSheet = false },
         ) {
@@ -361,6 +370,7 @@ internal val PublishingVisibility.title: Int
 
 internal val PublishingNotice.message: Int
     get() = when (this) {
+        PublishingNotice.DISK_LOW -> R.string.space_import_low
         PublishingNotice.LOAD_FAILED -> R.string.publishing_load_failed
         PublishingNotice.SAVE_FAILED -> R.string.publishing_save_failed
         PublishingNotice.SAVED -> R.string.publishing_saved
@@ -378,3 +388,36 @@ internal val PublishingNotice.message: Int
     PublishingNotice.IMAGE_REQUIRED -> R.string.publishing_requires_photo
     PublishingNotice.TITLE_REQUIRED -> R.string.publishing_requires_title
     }
+
+@Composable
+private fun ImportSpaceDialog(prompt: ImportPrompt) {
+    var manage by remember(prompt) { mutableStateOf(false) }
+    val cancel = { prompt.answer.complete(false); Unit }
+    AlertDialog(
+        onDismissRequest = { if (manage) manage = false else cancel() },
+        title = { Text(stringResource(when {
+            manage -> R.string.space_title
+            prompt.low -> R.string.space_import_low
+            else -> R.string.space_import_title
+        })) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (manage) StoragePage() else {
+                    Text(stringResource(
+                        if (prompt.peak.uncertain) R.string.space_import_uncertain else R.string.space_import_body,
+                        spaceSize(prompt.peak.held), spaceSize(prompt.peak.extra),
+                    ))
+                    if (LocalDeviceStorage.current != null) {
+                        PublishingPhoneAction(stringResource(R.string.space_manage), { manage = true })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (manage) PublishingPhoneAction(stringResource(R.string.publishing_back), { manage = false })
+            else PublishingPhoneAction(stringResource(if (prompt.low) R.string.retry else R.string.space_import_continue),
+                { prompt.answer.complete(true) })
+        },
+        dismissButton = { PublishingPhoneAction(stringResource(R.string.space_import_reduce), cancel) },
+    )
+}

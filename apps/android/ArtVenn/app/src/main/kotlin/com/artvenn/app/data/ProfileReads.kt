@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.map
  * Details open at once (the Web's work snapshots).
  */
 interface ProfileSources {
+    val displays: DisplayProfiles? get() = null
+
     suspend fun author(authorId: String): AuthorProfile
 
     suspend fun works(authorId: String, page: Long): WorkPage
@@ -60,10 +62,14 @@ class PublicProfileSources(
     private val transport: () -> SessionTransport,
     private val known: KnownWorks,
     private val preferences: () -> DevicePreferenceStore,
+    override val displays: DisplayProfiles? = null,
 ) : ProfileSources {
     private val profiles = LinkedHashMap<String, AuthorProfile>()
 
-    override suspend fun author(authorId: String): AuthorProfile = transport().reading { api, credential -> api.author(authorId, credential) }
+    override suspend fun author(authorId: String): AuthorProfile {
+        suspend fun read() = transport().reading { api, credential -> api.author(authorId, credential) }
+        return displays?.author(authorId) { read() } ?: read()
+    }
 
     override suspend fun works(authorId: String, page: Long): WorkPage = transport().reading { api, credential -> api.authorWorks(authorId, page, credential) }
 
@@ -77,10 +83,13 @@ class PublicProfileSources(
     override suspend fun following(authorId: String, page: Long): AuthorPeoplePage = transport().reading { api, credential -> api.following(authorId, page, credential) }
 
     @Synchronized
-    override fun cachedAuthor(authorId: String): AuthorProfile? = profiles[authorId]
+    override fun cachedAuthor(authorId: String): AuthorProfile? = profiles[authorId]?.takeIf {
+        displays?.matches(it) != false
+    }
 
     @Synchronized
     override fun rememberAuthor(profile: AuthorProfile) {
+        if (displays?.matches(profile) == false) return
         profiles.remove(profile.id)
         profiles[profile.id] = profile
         while (profiles.size > PROFILE_CAPACITY) profiles.remove(profiles.keys.first())
@@ -88,11 +97,13 @@ class PublicProfileSources(
 
     @Synchronized
     override fun forgetAuthor(authorId: String) {
+        displays?.forget(authorId)
         profiles.remove(authorId)
     }
 
     @Synchronized
     override fun forgetAllAuthors() {
+        displays?.reset()
         profiles.clear()
     }
 

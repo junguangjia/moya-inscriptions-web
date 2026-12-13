@@ -108,6 +108,11 @@ class FileAvatarSaveStore(private val directory: () -> File, private val io: Cor
         }
     }
 
+    internal suspend fun eraseDeleted(accountId: String): Boolean {
+        delete(accountId)
+        return withContext(io) { !recordFile(accountId).exists() && !pngFile(accountId).exists() }
+    }
+
     /** The intent's PNG, for the upload. */
     suspend fun png(accountId: String): ByteArray = withContext(io) { lock.withLock { pngFile(accountId).readBytes() } }
 

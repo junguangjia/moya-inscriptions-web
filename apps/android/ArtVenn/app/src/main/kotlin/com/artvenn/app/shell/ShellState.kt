@@ -61,6 +61,7 @@ enum class SettingsChild(val parent: SettingsChild? = null) {
 
     /** 编辑资料 (B30), from the root's 编辑信息; Back returns to the root, as the Web's editor returns to Settings. */
     @SerialName("edit") EDIT_PROFILE,
+    @SerialName("storage") STORAGE,
 }
 
 @Serializable
