@@ -246,4 +246,21 @@ describe("desktop calligraphy detail", () => {
     expect(html).toContain("data-normal-comments");
     expect(html).not.toContain("data-desktop-calligraphy-detail");
   });
+
+  it("omits empty identity panels on desktop when optional archive fields are absent", () => {
+    const sparseCatalogHtml = render({
+      id: "sparse-desktop-catalog",
+      source: "qa",
+      kind: "inscription",
+      title: "松岩题刻",
+      aliases: [],
+      facts: [],
+      sections: [],
+      sourceCitations: [],
+      media: [],
+    });
+    expect(sparseCatalogHtml).not.toContain("data-detail-quick-glance");
+    // Only one identity panel (heading only); no empty second panel when body fields are absent.
+    expect(sparseCatalogHtml.match(/data-detail-info-panel/g)).toHaveLength(1);
+  });
 });

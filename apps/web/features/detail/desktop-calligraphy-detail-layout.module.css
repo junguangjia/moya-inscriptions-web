@@ -458,7 +458,7 @@
 }
 @media (max-width: 1279px) {
   .hero {
-    grid-template-columns: 260px minmax(0, 1fr);
+    grid-template-columns: minmax(270px, 320px) minmax(0, 1fr);
     gap: var(--yoyi-space-5);
   }
 }

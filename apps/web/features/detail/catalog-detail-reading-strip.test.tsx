@@ -533,4 +533,103 @@ describe("CatalogDetailReadingStrip", () => {
     });
     expect(view.offset()).toBe(1110);
   });
+
+  it("jumps to 详情 sections by key and clears active section when entering comments", () => {
+    const onActiveSectionChange = vi.fn();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    const ref = createRef<CatalogDetailReadingStripHandle>();
+    act(() =>
+      root.render(
+        <CatalogDetailReadingStrip
+          ref={ref}
+          detailId="section-jump"
+          id="reading-sections"
+          onActiveSectionChange={onActiveSectionChange}
+          information={
+            <>
+              <section data-detail-jump-target="overview">题要</section>
+              <section data-detail-jump-target="facts">基本资料</section>
+              <section data-detail-jump-target="transcription">释文</section>
+            </>
+          }
+          colophon={
+            <section>
+              <header data-colophon-head="">题跋</header>
+            </section>
+          }
+        />,
+      ),
+    );
+    const strip = host.querySelector<HTMLDivElement>(
+      "[data-detail-reading-strip]",
+    )!;
+    let offset = 0;
+    Object.defineProperties(strip, {
+      clientWidth: { configurable: true, value: 300 },
+      scrollWidth: { configurable: true, value: 1800 },
+      scrollLeft: {
+        configurable: true,
+        get: () => -offset,
+        set: (value: number) => {
+          offset = -value;
+        },
+      },
+      scrollTo: {
+        configurable: true,
+        value: vi.fn((options: ScrollToOptions) => {
+          offset = -(options.left ?? 0);
+        }),
+      },
+    });
+    vi.spyOn(strip, "getBoundingClientRect").mockImplementation(() =>
+      rect(0, 300),
+    );
+    const overview = host.querySelector<HTMLElement>(
+      '[data-detail-jump-target="overview"]',
+    )!;
+    const facts = host.querySelector<HTMLElement>(
+      '[data-detail-jump-target="facts"]',
+    )!;
+    const transcription = host.querySelector<HTMLElement>(
+      '[data-detail-jump-target="transcription"]',
+    )!;
+    const head = host.querySelector<HTMLElement>("[data-colophon-head]")!;
+    vi.spyOn(overview, "getBoundingClientRect").mockImplementation(() =>
+      rect(180 + offset, 300 + offset),
+    );
+    vi.spyOn(facts, "getBoundingClientRect").mockImplementation(() =>
+      rect(20 + offset, 160 + offset),
+    );
+    vi.spyOn(transcription, "getBoundingClientRect").mockImplementation(() =>
+      rect(-320 + offset, -100 + offset),
+    );
+    vi.spyOn(head, "getBoundingClientRect").mockImplementation(() =>
+      rect(-620 + offset, -600 + offset),
+    );
+
+    act(() => {
+      expect(ref.current!.scrollToSection("transcription")).toBe(true);
+      vi.advanceTimersByTime(180);
+    });
+    expect(offset).toBe(400);
+    expect(onActiveSectionChange).toHaveBeenLastCalledWith("transcription");
+
+    act(() => {
+      expect(ref.current!.scrollToSection("overview")).toBe(true);
+      vi.advanceTimersByTime(180);
+    });
+    expect(offset).toBe(0);
+    expect(onActiveSectionChange).toHaveBeenLastCalledWith("overview");
+
+    expect(ref.current!.scrollToSection("missing")).toBe(false);
+
+    act(() => {
+      expect(ref.current!.scrollToComments()).toBe(true);
+      vi.advanceTimersByTime(180);
+    });
+    expect(onActiveSectionChange).toHaveBeenLastCalledWith(null);
+  });
 });
