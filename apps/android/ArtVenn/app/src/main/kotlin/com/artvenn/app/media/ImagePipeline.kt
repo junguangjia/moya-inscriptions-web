@@ -156,6 +156,8 @@ class ImagePipeline(
         discoverPrefetch.update(lane, registration, requests)
     }
 
+    internal fun discoveryIdle(): Boolean = discoverPrefetch.idle()
+
     internal fun inlineMemoryReady(source: ImageSource): Boolean =
         imageLoader.memoryCache?.get(MemoryCache.Key(source.cacheIdentity)) != null
 

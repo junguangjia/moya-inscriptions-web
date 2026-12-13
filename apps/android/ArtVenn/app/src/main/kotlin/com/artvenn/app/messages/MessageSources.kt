@@ -29,6 +29,7 @@ import com.artvenn.model.SessionCredential
 import com.artvenn.network.PublicApiClient
 import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emitAll
@@ -44,6 +45,7 @@ internal fun IdentityState.messageActor(): MessageActor? =
 internal enum class ConversationAction { HIDE, RESTORE, MUTE, UNMUTE }
 
 internal interface MessageSources {
+    val previews: ConversationPreviews? get() = null
     val identity: StateFlow<IdentityState>
 
     suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?): NotificationPage
@@ -70,7 +72,12 @@ internal interface MessageSources {
 }
 
 /** A message request always carries a confirmation from the exact account that opened the screen. */
-internal class PublicMessageSources(private val transport: () -> SessionTransport) : MessageSources, SupportSources {
+internal class PublicMessageSources(
+    scope: CoroutineScope,
+    revalidations: StateFlow<Long>,
+    private val transport: () -> SessionTransport,
+) : MessageSources, SupportSources {
+    override val previews by lazy { ConversationPreviews(scope, identity, revalidations) }
     override val identity: StateFlow<IdentityState> get() = transport().identity
 
     override suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?): NotificationPage =

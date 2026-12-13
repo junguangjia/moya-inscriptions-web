@@ -1,6 +1,7 @@
 package com.artvenn.app.editorial
 
 import com.artvenn.app.discussion.DiscussionReader
+import com.artvenn.model.Timeline
 import com.artvenn.model.TimelineEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -15,6 +16,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TimelineLayoutTest {
+    @Test
+    fun staleDirectoryCanBridgeARefreshOnlyForTheSameReaderAndContentRevision() {
+        val reader = DiscussionReader("reader", 1, "reader")
+        val page = TimelineSnapshot(reader, 8, TimelineIndex(Timeline(listOf(entry("row", 100)))), 1_000)
+        assertTrue(page.isFresh(60_999))
+        assertFalse(page.isFresh(61_000))
+        assertTrue(page.canShow(reader, 8, 240_999))
+        assertFalse(page.canShow(reader, 8, 241_000))
+        assertFalse(page.canShow(reader, 8, 999))
+        assertFalse(page.canShow(reader.copy(revision = 2), 8, 1_001))
+        assertFalse(page.canShow(reader.copy(confirmedAccountId = null), 8, 1_001))
+        assertFalse(page.canShow(reader, 9, 1_001))
+    }
+
+    @Test
+    fun foldedRowsCanBeReusedWhenOpeningGroupsAndReturningToTheList() {
+        val records = listOf(entry("a", 101, group = "group"), entry("b", 102, group = "group"),
+            entry("c", 103, group = "group"), entry("other", 104))
+        val index = TimelineIndex(Timeline(records))
+        val group = index.folded.filterIsInstance<TimelineRow.Group>().single()
+        val shown = expandTimelineGroups(index.folded, setOf(group.key))
+        assertEquals(listOf("a", "b", "c", "other"), shown.entryIds())
+        assertEquals(listOf("other"), index.folded.entryIds())
+        assertSame(index.folded, expandTimelineGroups(index.folded, emptySet()))
+        assertEquals(4, index.entryCounts["商"])
+        assertEquals(2, index.rail.first().rowIndices.size)
+        assertEquals(5, timelineRailCells(shown).first().rowIndices.size)
+    }
+
     @Test
     fun countsAreSparseAndScopedToTheReaderAndContentRevision() {
         val reader = DiscussionReader("test", 1, "test")

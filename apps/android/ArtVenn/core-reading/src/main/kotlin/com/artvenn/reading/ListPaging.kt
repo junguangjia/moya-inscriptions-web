@@ -313,8 +313,7 @@ public class InscriptionList(
     public fun load(reset: Boolean = false): Job? {
         if (loadRunning) return null
         loadRunning = true
-        epoch++
-        revalidation?.cancel()
+        cancelRevalidation()
         mutableState.update { it.copy(loading = true, failure = null, resetting = reset) }
         return scope.launch {
             try {
@@ -350,17 +349,24 @@ public class InscriptionList(
         }
     }
 
+    /** Stop only card checks. The queue and any page already requested keep their state. */
+    public fun cancelRevalidation() {
+        epoch++
+        revalidation?.cancel()
+        revalidation = null
+    }
+
     /** M17: re-read the shown cards; see [CardRevalidation]. */
-    public fun revalidate(): Job? {
+    public fun revalidate(visibleKeys: Set<String> = emptySet()): Job? {
         val current = mutableState.value
         if (current.loading || current.items.isEmpty()) return null
-        revalidation?.cancel()
+        cancelRevalidation()
         val run = epoch
         return scope.launch {
-            val result = CardRevalidation.read(current.items, cards) { epoch == run } ?: return@launch
-            if (epoch != run) return@launch
-            mutableState.update { state ->
-                state.copy(items = CardRevalidation.apply(state.items, result, { it.target.identityKey }) { _, card -> card })
+            CardRevalidation.readVisibleFirst(current.items, visibleKeys, cards, { epoch == run }) { result ->
+                mutableState.update { state ->
+                    state.copy(items = CardRevalidation.apply(state.items, result, { it.target.identityKey }) { _, card -> card })
+                }
             }
         }.also { revalidation = it }
     }

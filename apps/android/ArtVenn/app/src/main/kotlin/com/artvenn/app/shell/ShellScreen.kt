@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.discussion.LocalColophonEditorPresence
 import com.artvenn.app.R
+import com.artvenn.app.media.LocalDiscoveryReady
 import com.artvenn.app.article.ArticleEditorEntry
 import com.artvenn.app.article.LocalArticleEditorAccess
 import com.artvenn.app.actions.ContentNoticeHost
@@ -73,6 +74,7 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
     val messagesFocus = remember { FocusRequester() }
     val covered = state.layers.isNotEmpty()
     val identity = LocalSessionIdentity.current?.collectAsStateWithLifecycle()?.value
+    val discoveryReady = rememberDiscussionWarmup(state, identity?.accountId)
     val canAuthorArticles = LocalArticleEditorAccess.current != null
     val showCreate = !covered && LocalPublishingSources.current != null
     val unread = rememberInboxBadge(identity, !covered && state.destination != Destination.USER)
@@ -140,6 +142,7 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
                             Destination.HOME -> CompositionLocalProvider(
                                 LocalColophonEditorPresence provides onColophonEditor,
                                 LocalHomeTaps provides homeTaps,
+                                LocalDiscoveryReady provides discoveryReady,
                             ) {
                                 HomeDestination(state, context)
                             }

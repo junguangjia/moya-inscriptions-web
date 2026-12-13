@@ -1,6 +1,8 @@
 package com.artvenn.app.catalog
 
+import com.artvenn.app.data.ListSources
 import com.artvenn.model.CatalogKind
+import com.artvenn.reading.ContentCardReader
 import com.artvenn.reading.ListPageSizes
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.ScopedDiscoverQuery
@@ -148,6 +150,42 @@ class InscriptionsViewModelTest {
         advanceUntilIdle()
         // The shown card the answer still holds stays in place; the dropped one goes; new ones append.
         assertEquals(listOf("kept", "new"), model.ids())
+    }
+
+    @Test
+    fun leavingInscriptionsStopsRevalidationAndReturningUsesTheVisibleTargetFirst() = runTest {
+        val cards = (1..13).map { inscription("i$it") }
+        sources.discoverAnswers += Answer.Value(discoveryPage(*cards.take(12).toTypedArray(), hasMore = true))
+        sources.discoverAnswers += Answer.Value(discoveryPage(cards.last(), nextAfter = 13))
+        val gate = CompletableDeferred<Unit>()
+        val suspended = object : ListSources by sources {
+            override val cards = ContentCardReader { target ->
+                sources.cardRequests += target.id
+                gate.await()
+                inscription(target.id)
+            }
+        }
+        val model = InscriptionsViewModel(suspended, modelScope())
+        model.setActive(true)
+        advanceUntilIdle()
+        model.loadMore()
+        advanceUntilIdle()
+        assertEquals(13, model.ids().size)
+        model.setActive(false)
+        model.setActive(true)
+        advanceUntilIdle()
+        assertEquals(12, sources.cardRequests.size)
+        model.reportVisibleKeys(setOf("catalog:i13"))
+        model.setActive(false)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(12, sources.cardRequests.size)
+        sources.cardRequests.clear()
+        model.setActive(true)
+        advanceUntilIdle()
+        assertEquals("i13", sources.cardRequests.first())
+        assertEquals(13, sources.cardRequests.size)
+        assertEquals(cards.map { it.target.id }, model.ids())
     }
 
     @Test

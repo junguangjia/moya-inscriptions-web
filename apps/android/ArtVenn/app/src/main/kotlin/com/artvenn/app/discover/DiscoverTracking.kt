@@ -15,6 +15,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.artvenn.designsystem.ArtVennCardDefaults
 import com.artvenn.reading.CardBox
 import com.artvenn.reading.DiscoverCursor
@@ -26,6 +27,36 @@ import com.artvenn.reading.InterestCardRules
 import com.artvenn.reading.NearEnd
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+
+/**
+ * Only a started, visible panel owns revalidation. Capture stable card keys on settling,
+ * outside composition. Neither an interest row nor the footer can become a request.
+ */
+@Composable
+internal fun VisibleCardTracking(
+    active: Boolean,
+    owner: Any,
+    onActive: (Boolean) -> Unit,
+    onVisible: (Set<String>) -> Unit,
+    settledKeys: () -> List<Any>?,
+) {
+    if (!active) return
+    LifecycleStartEffect(owner) {
+        onActive(true)
+        onStopOrDispose { onActive(false) }
+    }
+    val keys by rememberUpdatedState(settledKeys)
+    LaunchedEffect(owner) {
+        snapshotFlow { keys() }.collect { rows ->
+            if (rows != null) {
+                val visible = rows.mapNotNullTo(mutableSetOf()) { key ->
+                    (key as? String)?.takeIf { it.startsWith("card:") }?.removePrefix("card:")
+                }
+                onVisible(visible)
+            }
+        }
+    }
+}
 
 /**
  * One laid-out frame of a lazy list for the passed rule (M13): the viewport size, the box of each

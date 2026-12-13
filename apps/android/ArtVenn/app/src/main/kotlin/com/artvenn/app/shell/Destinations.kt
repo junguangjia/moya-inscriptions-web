@@ -248,14 +248,14 @@ internal fun DiscussionDestination(state: ShellState, context: DestinationContex
             if (feeds[page] == DiscussionTab.THREADS && threadSources != null) {
                 ThreadTopicPane(
                     sources = threadSources,
-                    active = context.visible && state.discussionTab == DiscussionTab.THREADS && pager.settledPage == page,
+                    active = context.visible && state.discussionTab == DiscussionTab.THREADS,
                     padding = padding,
                     onOpenThread = { context.onAction(ShellAction.OpenThread(it)) },
                 )
             } else if (feeds[page] != DiscussionTab.THREADS) {
                 EditorialIndex(
                     academic = feeds[page] == DiscussionTab.TOPICS,
-                    active = context.visible && state.discussionTab == feeds[page] && pager.settledPage == page,
+                    active = context.visible && state.discussionTab == feeds[page],
                     padding = padding,
                     onOpen = { id -> context.onAction(ShellAction.OpenEditorialDetail(id)) },
                 )

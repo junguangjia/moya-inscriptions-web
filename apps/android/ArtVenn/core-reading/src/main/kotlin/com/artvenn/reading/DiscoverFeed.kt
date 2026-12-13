@@ -189,22 +189,34 @@ public class DiscoverFeed(
         return scope.launch { applyPasses(ordinals, current) }
     }
 
+    /** Stop only card checks. The queue and any page already requested keep their state. */
+    public fun cancelRevalidation() {
+        epoch++
+        revalidation?.cancel()
+        revalidation = null
+    }
+
     /**
      * Re-read the shown cards (M17) when 发现 becomes active again. A card that no
      * longer exists is removed; any other failure removes nothing. A page load
      * started meanwhile discards the run.
      */
-    public fun revalidate(): Job? {
+    public fun revalidate(visibleKeys: Set<String> = emptySet()): Job? {
         val current = mutableState.value
         if (current.loading || current.entries.isEmpty()) return null
-        revalidation?.cancel()
+        cancelRevalidation()
         val run = epoch
         return scope.launch {
-            val result = CardRevalidation.read(current.entries.map { it.card }.distinctBy { it.target }, cards) { epoch == run }
-                ?: return@launch
-            if (epoch != run) return@launch
-            mutableState.update { state ->
-                state.copy(entries = CardRevalidation.apply(state.entries, result, { it.card.target.identityKey }) { entry, card -> entry.copy(card = card) })
+            // One card may appear in several rounds. Resolve viewport row keys to targets
+            // before deduplicating requests, without ever reordering the displayed rows.
+            val visible = current.entries.filter { it.key in visibleKeys }.mapTo(mutableSetOf()) { it.card.target.identityKey }
+            val distinct = current.entries.map { it.card }.distinctBy { it.target }
+            CardRevalidation.readVisibleFirst(distinct, visible, cards, { epoch == run }) { result ->
+                mutableState.update { state ->
+                    state.copy(entries = CardRevalidation.apply(state.entries, result, { it.card.target.identityKey }) { entry, card ->
+                        entry.copy(card = card)
+                    })
+                }
             }
         }.also { revalidation = it }
     }
@@ -216,8 +228,7 @@ public class DiscoverFeed(
     private fun request(kind: Request): Job? {
         if (running != null) return null
         running = kind
-        epoch++
-        revalidation?.cancel()
+        cancelRevalidation()
         mutableState.update { it.copy(loading = true, failure = null, refreshing = kind == Request.REFRESH, refreshFailed = false) }
         return scope.launch {
             val unknown = try {

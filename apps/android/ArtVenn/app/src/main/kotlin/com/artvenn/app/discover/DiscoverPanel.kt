@@ -20,9 +20,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -135,11 +133,15 @@ fun DiscoverPanel(
     }
     val factory = remember(sources) { viewModelFactory { initializer { DiscoverViewModel(sources.value) } } }
     val viewModel: DiscoverViewModel = viewModel(factory = factory)
-    LaunchedEffect(viewModel, active) { viewModel.setActive(active) }
-    DisposableEffect(viewModel) { onDispose { viewModel.setActive(false) } }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = key(state.feed.resetCount) { rememberLazyListState() }
     val gridState = key(state.feed.resetCount) { rememberLazyStaggeredGridState() }
+    VisibleCardTracking(active, viewModel, { viewModel.setActive(it) }, viewModel::reportVisibleKeys) {
+        when (state.layout) {
+            FeedLayout.SINGLE -> if (listState.isScrollInProgress) null else listState.layoutInfo.visibleItemsInfo.map { it.key }
+            FeedLayout.DOUBLE -> if (gridState.isScrollInProgress) null else gridState.layoutInfo.visibleItemsInfo.map { it.key }
+        }
+    }
     val width = remember { mutableIntStateOf(0) }
     val refresh: () -> Unit = { if (active) viewModel.refresh() }
     when (state.layout) {

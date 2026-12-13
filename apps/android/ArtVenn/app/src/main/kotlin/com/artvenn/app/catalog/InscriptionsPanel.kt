@@ -1,6 +1,7 @@
 package com.artvenn.app.catalog
 
 import com.artvenn.app.discover.KeepTopOnNewRows
+import com.artvenn.app.discover.VisibleCardTracking
 import com.artvenn.app.discover.restsAtTop
 
 import androidx.compose.foundation.layout.Box
@@ -13,8 +14,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -68,10 +67,11 @@ fun InscriptionsPanel(
     }
     val factory = remember(sources) { viewModelFactory { initializer { InscriptionsViewModel(sources.value) } } }
     val viewModel: InscriptionsViewModel = viewModel(factory = factory)
-    LaunchedEffect(viewModel, active) { viewModel.setActive(active) }
-    DisposableEffect(viewModel) { onDispose { viewModel.setActive(false) } }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val grid = rememberLazyStaggeredGridState()
+    VisibleCardTracking(active, viewModel, { viewModel.setActive(it) }, viewModel::reportVisibleKeys) {
+        if (grid.isScrollInProgress) null else grid.layoutInfo.visibleItemsInfo.map { it.key }
+    }
     val refresh: () -> Unit = { if (active) viewModel.refresh() }
     HomeReselect(active, grid, refresh)
     PullToRefreshBox(

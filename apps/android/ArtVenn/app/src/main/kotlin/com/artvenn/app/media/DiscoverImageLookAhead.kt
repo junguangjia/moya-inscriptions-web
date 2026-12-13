@@ -205,6 +205,9 @@ internal class DiscoverImagePrefetchQueue(
     }
 
     @Synchronized
+    fun idle(): Boolean = visible.isEmpty() && active.isEmpty() && System.nanoTime() >= slowUntil
+
+    @Synchronized
     fun clear() {
         windows.clear()
         visible.clear()

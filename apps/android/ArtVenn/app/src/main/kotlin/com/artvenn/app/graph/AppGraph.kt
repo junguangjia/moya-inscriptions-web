@@ -226,6 +226,8 @@ class AppGraph(
         if (knownWorksHandle.isInitialized()) knownWorks.clear()
         if (postReadsHandle.isInitialized()) postReadsHandle.value.clear()
         if (profileSourcesHandle.isInitialized()) profileSourcesHandle.value.forgetAllAuthors()
+        if (editorialSourcesHandle.isInitialized()) editorialSourcesHandle.value.clearReader()
+        if (communityInboxHandle.isInitialized()) communityInboxHandle.value.previews.clear()
     }
 
     private val pipelines = HashMap<String, Lazy<ImagePipeline>>()
@@ -636,7 +638,7 @@ class AppGraph(
     val accountSessions: AccountSessions by lazy { AccountSessions(credentialStore, sessionGateway) }
 
     private val communityInboxHandle: Lazy<PublicMessageSources> = lazy {
-        PublicMessageSources { sessionTransportHandle.value }
+        PublicMessageSources(scope, revisions.revalidations) { sessionTransportHandle.value }
     }
 
     internal val messageSourcesHandle: Lazy<MessageSources> get() = communityInboxHandle

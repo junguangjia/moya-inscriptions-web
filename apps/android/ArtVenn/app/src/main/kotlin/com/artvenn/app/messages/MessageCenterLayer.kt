@@ -115,8 +115,14 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
         }
         return
     }
-    val model: MessageCenterModel = viewModel(key = layer.recipientId?.let { "direct:$it" }, factory = remember(source) {
-        viewModelFactory { initializer { MessageCenterModel(source.value) } }
+    val model: MessageCenterModel = viewModel(key = layer.recipientId?.let { "direct:$it" }, factory = remember(source, layer.recipientId) {
+        viewModelFactory {
+            initializer {
+                MessageCenterModel(source.value).apply {
+                    layer.recipientId?.let { startWithRecipient(it, layer.recipientName.orEmpty()) }
+                }
+            }
+        }
     })
     val state by model.state.collectAsStateWithLifecycle()
     val liveIdentity by model.identity.collectAsStateWithLifecycle()
@@ -127,11 +133,6 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
     DisposableEffect(model, active) {
         model.setActive(active)
         onDispose { model.setActive(false) }
-    }
-    LaunchedEffect(active, actor, layer.recipientId) {
-        if (active && actor != null && layer.recipientId != null) {
-            model.enterRecipient(actor, layer.recipientId, layer.recipientName.orEmpty())
-        }
     }
     val back: () -> Unit = {
         when {
@@ -148,7 +149,7 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
             val participant = state.conversation?.participant
             val openProfile = { id: String -> onAction(ShellAction.OpenProfile(id)) }
-            val title = target?.name?.takeIf(String::isNotBlank) ?: stringResource(state.section.title)
+            val title = target?.name?.takeIf { actor != null && it.isNotBlank() } ?: stringResource(state.section.title)
             val participantId = if (actor != null && target != null) {
                 participant?.id?.takeIf { participant.available } ?: target.recipientId.takeIf { participant == null }
             } else null
@@ -704,13 +705,13 @@ private fun ConversationPane(state: MessageCenterState, target: ConversationTarg
     val stream = rememberLazyListState()
     val newest = history?.firstOrNull()?.sequence
     val observed by streamObservedSequence(stream, history.orEmpty())
-    LaunchedEffect(actor, target, observed, peer?.readSequence) {
+    LaunchedEffect(actor, target, observed, peer?.readSequence, state.historyGap) {
         if (observed != null && peer != null) model.markConversation(actor, target, checkNotNull(observed))
     }
     var priorNewest by remember(target) { mutableStateOf<Long?>(null) }
     LaunchedEffect(newest) {
         val followingEnd = stream.firstVisibleItemIndex == 0
-        if (newest != null && (priorNewest == null || followingEnd || history?.firstOrNull()?.senderId == actor.accountId)) {
+        if (newest != null && (priorNewest == null || followingEnd || history.firstOrNull()?.senderId == actor.accountId)) {
             stream.scrollToItem(0)
         }
         priorNewest = newest
@@ -740,6 +741,9 @@ private fun ConversationPane(state: MessageCenterState, target: ConversationTarg
                 InboxEmpty(stringResource(if (peer == null) R.string.messages_first_message else R.string.messages_no_history))
             }
         }
+        if (state.historyGap != null && state.nextBefore != null && !state.pendingSend) {
+            MessageAction(stringResource(R.string.messages_fill_gap), !state.loading && !state.changing) { model.loadMore(actor) }
+        }
         if (state.canCompose()) MessageComposer(state, actor, target, model)
         else if (peer != null) {
             MessageRule()
@@ -761,7 +765,9 @@ private fun streamObservedSequence(
     stream: LazyListState, history: List<com.artvenn.model.DirectMessage>,
 ): androidx.compose.runtime.State<Long?> = remember(stream, history) {
     androidx.compose.runtime.derivedStateOf {
-        stream.layoutInfo.visibleItemsInfo.mapNotNull { history.getOrNull(it.index)?.sequence }.maxOrNull()
+        stream.layoutInfo.visibleItemsInfo.mapNotNull { row ->
+            history.getOrNull(row.index)?.takeIf { it.id == row.key }?.sequence
+        }.maxOrNull()
     }
 }
 
@@ -801,7 +807,7 @@ private fun MessageComposer(state: MessageCenterState, actor: MessageActor, targ
         )
         CommunityComposerButton(
             stringResource(if (state.pendingSend && !state.changing) R.string.retry else R.string.messages_send),
-            enabled = !state.changing && (state.pendingSend || field.text.isNotBlank()),
+            enabled = !state.changing && (state.pendingSend || (state.historyGap == null && field.text.isNotBlank())),
             onClick = {
                 model.edit(actor, target, revision, field.text.toString())
                 model.send(actor, target, revision)

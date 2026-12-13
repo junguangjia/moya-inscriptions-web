@@ -27,6 +27,7 @@ import com.artvenn.model.NotificationObservation
 import com.artvenn.model.NotificationPage
 import com.artvenn.model.NotificationUnread
 import com.artvenn.model.SendDirectMessageCommand
+import com.artvenn.network.PublicApiFailure
 import com.artvenn.network.PublicApiUnreachable
 import com.artvenn.reading.account.IdentityState
 import com.artvenn.reading.account.IdentityStatus
@@ -311,6 +312,170 @@ class MessageCenterModelTest {
     }
 
     @Test
+    fun unknownSendCanRetryTheSameIntentAfterHistoryIsRefused() = runTest {
+        val source = FakeMessages()
+        val model = MessageCenterModel(source, backgroundScope) { key }
+        model.setActive(true)
+        runCurrent()
+        val actor = checkNotNull(model.state.value.actor)
+        model.openConversation(actor, source.conversation)
+        runCurrent()
+        val target = checkNotNull(model.state.value.target)
+        model.edit(actor, target, 0L, "合成私信")
+        source.historyRefused = true
+        model.send(actor, target, 0L)
+        runCurrent()
+        assertNull(model.state.value.history)
+        assertTrue(model.state.value.pendingSend)
+        assertTrue(model.state.value.canCompose())
+        assertEquals(1, source.writes.size)
+        source.historyRefused = false
+        model.send(actor, target, 0L)
+        runCurrent()
+        assertEquals(listOf(key, key), source.writes.map { it.requestId })
+        assertFalse(model.state.value.pendingSend)
+        model.closeConversation(actor, checkNotNull(model.state.value.target))
+        assertNull(model.state.value.target)
+    }
+
+    @Test
+    fun recheckingTheSameAccountHidesTextButRetainsTheGapBoundary() = runTest {
+        val source = FakeMessages().apply { newest = 30L }
+        val model = MessageCenterModel(source, backgroundScope) { key }
+        model.startWithRecipient(other, "合成读者")
+        model.setActive(true)
+        runCurrent()
+        source.identity.value = confirmed(owner, 1).copy(status = IdentityStatus.CHECKING, sequence = 2)
+        runCurrent()
+        assertNull(model.state.value.history)
+        assertEquals(30L, model.state.value.historyGap)
+        source.newest = 71L
+        source.identity.value = confirmed(owner, 1).copy(sequence = 2)
+        runCurrent()
+        val state = model.state.value
+        assertTrue(state.history.orEmpty().any { it.sequence == 31L })
+        assertNull(state.historyGap)
+        assertTrue(source.readReceipts.isEmpty())
+    }
+
+    @Test
+    fun refreshingMoreThanOnePageFillsTheMiddleAndReplacesRemovedMessages() = runTest {
+        for (incoming in listOf(1L, 29L, 30L, 31L, 41L, 75L)) {
+            val source = FakeMessages().apply { newest = 30 }
+            val model = MessageCenterModel(source, backgroundScope)
+            model.startWithRecipient(other, "合成读者")
+            model.setActive(true)
+            runCurrent()
+            val actor = checkNotNull(model.state.value.actor)
+            assertTrue(source.filters.isEmpty())
+            assertEquals(0, source.inboxReads)
+            assertEquals(30, model.state.value.history?.size)
+            source.newest = 30 + incoming
+            model.refresh(actor)
+            runCurrent()
+            assertEquals((30 + incoming downTo 1L).toList(), model.state.value.history?.map { it.sequence })
+            assertNull(model.state.value.nextBefore)
+            assertNull(model.state.value.historyGap)
+            assertTrue(source.readReceipts.isEmpty())
+            source.removed = 30 + incoming
+            model.refresh(actor)
+            runCurrent()
+            val head = checkNotNull(model.state.value.history).first()
+            assertTrue(head.removed)
+            assertNull(head.text)
+            assertEquals((30 + incoming).toInt(), model.state.value.history?.size)
+            model.setActive(false)
+        }
+    }
+
+    @Test
+    fun failedBridgeKeepsCursorAndDraftAndLongGapsUseTheNewCursorWithoutAutoReading() = runTest {
+        val source = FakeMessages().apply { newest = 30 }
+        val model = MessageCenterModel(source, backgroundScope) { key }
+        model.startWithRecipient(other, "合成读者")
+        model.setActive(true)
+        runCurrent()
+        val actor = checkNotNull(model.state.value.actor)
+        val target = checkNotNull(model.state.value.target)
+        model.edit(actor, target, 0L, "尚未发送")
+        source.newest = 161
+        source.failedBefore = 132
+        model.refresh(actor)
+        runCurrent()
+        assertEquals(MessageIssue.LOAD, model.state.value.issue)
+        assertEquals(30, model.state.value.history?.size)
+        source.failedBefore = null
+        model.retry(actor)
+        runCurrent()
+        assertEquals(72L, model.state.value.nextBefore)
+        assertEquals(30L, model.state.value.historyGap)
+        model.markConversation(actor, target, 161)
+        model.send(actor, target, 0L)
+        runCurrent()
+        assertTrue(source.writes.isEmpty())
+        assertTrue(source.readReceipts.isEmpty())
+        repeat(3) { model.loadMore(actor); runCurrent() }
+        assertEquals((161L downTo 1L).toList(), model.state.value.history?.map { it.sequence })
+        assertNull(model.state.value.nextBefore)
+        assertNull(model.state.value.historyGap)
+        assertEquals("尚未发送", model.state.value.draft)
+        assertTrue(source.readReceipts.isEmpty())
+    }
+
+    @Test
+    fun inboxPreviewShowsOnlyTheConfirmedReadersPageDuringRevalidation() = runTest {
+        val source = FakeMessages()
+        val revisions = MutableStateFlow(0L)
+        var now = 0L
+        val previews = ConversationPreviews(backgroundScope, source.identity, revisions) { now }
+        source.previews = previews
+        val firstModel = MessageCenterModel(source, backgroundScope)
+        firstModel.setActive(true)
+        runCurrent()
+        firstModel.setActive(false)
+        val actor = checkNotNull(firstModel.state.value.actor)
+        val second = MessageCenterModel(source, backgroundScope)
+        second.setActive(true)
+        assertEquals(listOf(source.conversation), second.state.value.conversations)
+        runCurrent()
+        assertEquals(2, source.inboxReads)
+        assertTrue(source.readReceipts.isEmpty())
+        assertNull(previews.peek(MessageActor(other, actor.revision)))
+        assertNull(previews.peek(MessageActor(owner, actor.revision + 1)))
+        now = 10_000L
+        assertNull(previews.peek(actor))
+        second.refresh(actor)
+        runCurrent()
+        assertEquals(listOf(source.conversation), previews.peek(actor)?.items)
+        source.inboxRefused = true
+        revisions.value++
+        assertNull(previews.peek(actor))
+        runCurrent()
+        assertEquals(MessageIssue.ACCESS, second.state.value.issue)
+        assertNull(second.state.value.conversations)
+        assertNull(previews.peek(actor))
+    }
+
+    @Test
+    fun outstandingPreviewReadsCannotRepopulateAfterMutationOrIdentityCheck() = runTest {
+        val source = FakeMessages()
+        val previews = ConversationPreviews(backgroundScope, source.identity, MutableStateFlow(0L)) { 0L }
+        val actor = checkNotNull(source.identity.value.messageActor())
+        val page = DirectConversationPage(listOf(source.conversation), null)
+        val read = previews.begin(actor)
+        previews.clear()
+        previews.put(read, page)
+        assertNull(previews.peek(actor))
+        val pending = previews.begin(actor)
+        source.identity.value = source.identity.value.copy(status = IdentityStatus.CHECKING, sequence = 2L)
+        previews.put(pending, page)
+        assertNull(previews.peek(actor))
+        source.identity.value = confirmed(owner, 2L)
+        previews.put(pending, page)
+        assertNull(previews.peek(checkNotNull(source.identity.value.messageActor())))
+    }
+
+    @Test
     fun staleActorCannotAccessOrMutateTheNextOwnersInbox() = runTest {
         val source = FakeMessages()
         val model = MessageCenterModel(source, backgroundScope)
@@ -336,6 +501,14 @@ private fun confirmed(account: String, epoch: Long) =
     IdentityState(account, null, IdentityStatus.CONFIRMED, epoch, epoch)
 
 private class FakeMessages : MessageSources {
+    override var previews: ConversationPreviews? = null
+    var newest: Long? = null
+    var removed: Long? = null
+    var failedBefore: Long? = null
+    val readReceipts = mutableListOf<Long>()
+    var inboxReads = 0
+    var inboxRefused = false
+    var historyRefused = false
     override val identity = MutableStateFlow(confirmed(owner, 1))
     val writes = mutableListOf<SendDirectMessageCommand>()
     val marks = mutableListOf<NotificationObservation>()
@@ -371,17 +544,33 @@ private class FakeMessages : MessageSources {
 
     override fun notificationSignals(actor: MessageActor) = emptyFlow<Unit>()
 
-    override suspend fun conversations(actor: MessageActor, cursor: String?) =
-        DirectConversationPage(listOf(conversation), null)
+    override suspend fun conversations(actor: MessageActor, cursor: String?): DirectConversationPage {
+        inboxReads++
+        if (inboxRefused) throw PublicApiFailure(403, null)
+        return DirectConversationPage(listOf(conversation), null)
+    }
 
     override suspend fun lookup(actor: MessageActor, recipient: String) = conversation
 
-    override suspend fun history(actor: MessageActor, conversation: String, before: Long?): DirectMessagePage =
-        DirectMessagePage(
+    override suspend fun history(actor: MessageActor, conversation: String, before: Long?): DirectMessagePage {
+        if (historyRefused) throw PublicApiFailure(403, null)
+        newest?.let { last ->
+            if (failedBefore != null && before == failedBefore) throw PublicApiUnreachable()
+            val end = before?.minus(1L) ?: last
+            val rows = (end downTo maxOf(1L, end - 29L)).map { number ->
+                DirectMessage(
+                    "dmsg-" + number.toString(16).padStart(32, '0'), conversation, number, other,
+                    if (number == removed) null else "合成内容", number == removed, instant,
+                )
+            }
+            return DirectMessagePage(this.conversation, rows, if (end > 30) end - 29 else null)
+        }
+        return DirectMessagePage(
             this.conversation,
             if (writes.size == 2) listOf(DirectMessage(messageId, conversation, 1, owner, writes.last().text, false, instant)) else emptyList(),
             null,
         )
+    }
 
     override suspend fun send(actor: MessageActor, request: SendDirectMessageCommand): DirectMessage {
         writes += request
@@ -389,8 +578,10 @@ private class FakeMessages : MessageSources {
         return DirectMessage(messageId, conversationId, 1, owner, request.text, false, instant)
     }
 
-    override suspend fun markConversation(actor: MessageActor, conversation: String, command: DirectMessageReadCommand) =
-        this.conversation.copy(readSequence = command.sequence)
+    override suspend fun markConversation(actor: MessageActor, conversation: String, command: DirectMessageReadCommand): DirectConversation {
+        readReceipts.add(command.sequence)
+        return this.conversation.copy(readSequence = command.sequence)
+    }
 
     override suspend fun conversationAction(actor: MessageActor, conversation: String, requestId: String, action: ConversationAction) =
         this.conversation

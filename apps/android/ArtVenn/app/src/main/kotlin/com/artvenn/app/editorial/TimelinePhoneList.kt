@@ -82,7 +82,7 @@ private val TimeAxisRail = 36.dp
 
 @Composable
 internal fun TimelinePhoneSurface(
-    entries: List<TimelineEntry>,
+    index: TimelineIndex,
     counts: Map<String, Long>,
     active: Boolean,
     linkedYear: Int?,
@@ -95,9 +95,10 @@ internal fun TimelinePhoneSurface(
     val spacing = ArtVennDesign.spacing
     val scope = rememberCoroutineScope()
     var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val rows = remember(entries, expanded) { timelinePhoneRows(entries, expanded.toSet()) }
-    val rail = remember(rows) { timelineRailCells(rows) }
-    val entryCounts = remember(entries) { entries.groupingBy(TimelineEntry::chapter).eachCount() }
+    val entries = index.timeline.entries
+    val rows = remember(index, expanded) { expandTimelineGroups(index.folded, expanded.toSet()) }
+    val rail = remember(index, expanded) { if (rows === index.folded) index.rail else timelineRailCells(rows) }
+    val entryCounts = index.entryCounts
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     var linkedApplied by rememberSaveable(linkedYear) { mutableStateOf(false) }
     var scrub by remember { mutableStateOf<Pair<Int, Int?>?>(null) }
@@ -111,7 +112,7 @@ internal fun TimelinePhoneSurface(
         scope.launch { list.scrollToItem(index.coerceIn(rows.indices)) }
     }
 
-    LaunchedEffect(entries, linkedYear, active) {
+    LaunchedEffect(index, linkedYear, active) {
         if (active && entries.isNotEmpty() && linkedYear != null && !linkedApplied) {
             timelineNearestRow(rows, linkedYear)?.let { list.scrollToItem(it) }
             linkedApplied = true

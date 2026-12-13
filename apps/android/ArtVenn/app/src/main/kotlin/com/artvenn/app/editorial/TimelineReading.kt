@@ -20,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -49,7 +50,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-private enum class TimelineRefresh { IDLE, LOADING, FAILED }
+private enum class TimelineRefresh { INITIAL, IDLE, LOADING, FAILED }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,35 +59,48 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
     val identity by sources.identity.collectAsStateWithLifecycle()
     val reader = identity.discussionReader()
     val revision by sources.contentRevision.collectAsStateWithLifecycle()
-    val timeline = rememberEditorialRequest(sources, reader, Unit, active) { sources.timeline(reader) }
-    var refresh by remember(sources, reader, revision, active) { mutableStateOf(TimelineRefresh.IDLE) }
-    val refreshing = refresh == TimelineRefresh.LOADING
-    // A card can open before the viewer-specific counts arrive.
-    val postCounts = rememberEditorialRequest(
-        sources, reader, revision, active && !refreshing && timeline.state is EditorialRead.Ready,
-    ) { sources.timelinePostCounts(reader, revision) }
-    LaunchedEffect(postCounts, active) {
-        if (active && postCounts.state is EditorialRead.Ready && !sources.countsAreCurrent(reader, revision)) {
-            postCounts.retry()
-        }
+    val session = sources.timelineOpening
+    // Seed the first composition synchronously. Reactivating a mounted panel also checks cache age.
+    var page by remember(session, reader, revision, active) { mutableStateOf(sources.cachedTimeline(reader, revision)) }
+    var counts by remember(session, reader, revision, active) { mutableStateOf(sources.cachedCounts(reader, revision)) }
+    var refresh by remember(session, reader, revision, active) {
+        mutableStateOf(if (page == null) TimelineRefresh.INITIAL else TimelineRefresh.IDLE)
     }
-    // The API returns the whole chronology. Keep the mounted list and linked year during a pull.
-    LaunchedEffect(sources, reader, revision, active, refreshing) {
-        if (!active || !refreshing) return@LaunchedEffect
+    var attempt by remember(session, reader, revision, active) { mutableIntStateOf(0) }
+    val refreshing = refresh == TimelineRefresh.LOADING
+    LaunchedEffect(session, reader, revision, active, attempt) {
+        if (!active) return@LaunchedEffect
         try {
-            val next = sources.timeline(reader, refreshRevision = revision)
+            val next = sources.timelinePage(reader, revision, force = attempt > 0)
             currentCoroutineContext().ensureActive()
-            timeline.state = EditorialRead.Ready(next)
-            postCounts.retry()
+            page = next
+            counts = sources.cachedCounts(reader, revision)
             refresh = TimelineRefresh.IDLE
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            // A transient failure can retain a recent page. A refusal or expired page cannot.
+            page = sources.cachedTimeline(reader, revision)
+            counts = sources.cachedCounts(reader, revision)
             refresh = TimelineRefresh.FAILED
+            return@LaunchedEffect
+        }
+        // The directory is already usable; an unknown count probes the selected entry on tap.
+        if (counts == null && page?.index?.timeline?.entries?.isNotEmpty() == true) {
+            try {
+                counts = sources.timelinePostCounts(reader, revision)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                counts = null
+            }
         }
     }
     val requestRefresh: () -> Unit = {
-        if (active && timeline.state !is EditorialRead.Loading) refresh = TimelineRefresh.LOADING
+        if (active && refresh != TimelineRefresh.INITIAL && refresh != TimelineRefresh.LOADING) {
+            refresh = TimelineRefresh.LOADING
+            attempt++
+        }
     }
     val list = rememberLazyListState()
     HomeReselect(active, list, requestRefresh)
@@ -96,11 +110,10 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
         modifier = Modifier.fillMaxSize(),
     ) {
         Column(Modifier.fillMaxSize()) {
-            val state = timeline.state
-            val entries = (state as? EditorialRead.Ready)?.value?.entries.orEmpty()
+            val index = page?.index
             when {
-                state is EditorialRead.Loading -> TimelinePositionBar(stringResource(R.string.web_timeline_loading), null)
-                entries.isEmpty() -> TimelineUnavailable(padding, onRetry = requestRefresh.takeUnless { refreshing })
+                refresh == TimelineRefresh.INITIAL -> TimelinePositionBar(stringResource(R.string.web_timeline_loading), null)
+                index == null || index.timeline.entries.isEmpty() -> TimelineUnavailable(padding, onRetry = requestRefresh.takeUnless { refreshing })
                 else -> {
                     if (refresh == TimelineRefresh.FAILED) ArtVennErrorLine(
                         message = stringResource(R.string.web_timeline_unavailable),
@@ -108,7 +121,7 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
                         onRetry = requestRefresh,
                     )
                     TimelineRows(
-                        sources, reader, revision, entries, (postCounts.state as? EditorialRead.Ready)?.value,
+                        sources, reader, revision, index, counts,
                         active, linkedYear, padding, list, onOpen,
                     )
                 }
@@ -160,7 +173,7 @@ private fun TimelineRows(
     sources: EditorialSources,
     reader: DiscussionReader,
     revision: Long,
-    entries: List<TimelineEntry>,
+    index: TimelineIndex,
     counts: Map<String, Long>?,
     active: Boolean,
     linkedYear: Int?,
@@ -171,7 +184,7 @@ private fun TimelineRows(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val open by rememberUpdatedState(onOpen)
     val visible by rememberUpdatedState(active)
-    val selection = remember(sources, reader, revision, lifecycle, entries) {
+    val selection = remember(sources, reader, revision, lifecycle, index) {
         TimelineRowOpen(
             current = {
                 visible && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
@@ -205,7 +218,7 @@ private fun TimelineRows(
         }
     }
     TimelinePhoneSurface(
-        entries, counts.orEmpty(), active, linkedYear, padding, list,
+        index, counts.orEmpty(), active, linkedYear, padding, list,
         opening = attempt, onCancel = selection::cancel,
         onOpen = { entry ->
             // A successful map omits zeroes. A failed or pending map never implies zero.
@@ -265,12 +278,13 @@ internal fun TimelineLayer(
     val identity by sources.identity.collectAsStateWithLifecycle()
     val reader = identity.discussionReader()
     val revision by sources.contentRevision.collectAsStateWithLifecycle()
-    val selected = remember(sources, reader, entryId) {
-        sources.timelineOpening.forLayer(reader, revision, entryId)
+    val session = sources.timelineOpening
+    val selected = remember(session, reader, revision, entryId) {
+        session.forLayer(reader, revision, entryId)
     }
-    if (selected != null) SideEffect { sources.timelineOpening.consumed(selected) }
+    if (selected != null) SideEffect { session.consumed(selected) }
     // Restored layers and links from a detail may have no originating list.
-    val result = rememberEditorialRequest(sources, reader, entryId, top && selected == null) {
+    val result = rememberEditorialRequest(sources, reader, Triple(session, revision, entryId), top && selected == null) {
         sources.timeline(reader).entries.firstOrNull { it.id == entryId }
     }
     when (val state = selected?.let { EditorialRead.Ready(it.entry) } ?: result.state) {

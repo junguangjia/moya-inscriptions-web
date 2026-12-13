@@ -50,6 +50,8 @@ import kotlinx.coroutines.CompletableDeferred
  */
 val LocalImagePipeline = staticCompositionLocalOf<Lazy<ImagePipeline>?> { null }
 
+internal val LocalDiscoveryReady = staticCompositionLocalOf<CompletableDeferred<ImagePipeline>?> { null }
+
 /** What an image slot currently presents. */
 enum class ImageSlotState {
     /** The placeholder (color or surface) while the rendition loads. */
@@ -105,6 +107,7 @@ internal fun ArtVennImage(
             knownFrame?.demandPx(media.responsive) ?: demandPx,
         )
     }
+    val discovery = LocalDiscoveryReady.current
     val coordinated = LocalCoordinatedInlineImages.current && LocalDiscoverPrefetchEnabled.current && knownFrame != null
     // The feed must never stretch a cached grid thumbnail across a full-width slide, even for
     // a single frame or on failure. Other surfaces can still reuse a smaller decoded rendition.
@@ -194,6 +197,9 @@ internal fun ArtVennImage(
                 onState = { painterState ->
                     if (painterState is AsyncImagePainter.State.Success || painterState is AsyncImagePainter.State.Error) {
                         loaded?.complete(Unit)
+                    }
+                    if (coordinated && painterState is AsyncImagePainter.State.Success && discovery?.isCompleted == false) {
+                        discovery.complete(pipeline)
                     }
                     state = when (painterState) {
                         is AsyncImagePainter.State.Success -> ImageSlotState.SHOWN

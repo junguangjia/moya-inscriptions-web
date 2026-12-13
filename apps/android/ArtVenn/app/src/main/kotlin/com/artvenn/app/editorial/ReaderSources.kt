@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artvenn.app.data.PublicApiAccess
+import com.artvenn.app.data.SessionRequired
 import com.artvenn.app.data.SessionTransport
 import com.artvenn.app.discussion.DiscussionReader
 import com.artvenn.app.discussion.discussionReader
@@ -41,45 +42,86 @@ internal class EditorialSources(
     private val io: CoroutineDispatcher,
     val contentRevision: StateFlow<Long>,
 ) {
-    private data class TimelineCache(val reader: DiscussionReader, val readAt: Long, val value: Timeline)
-
     val identity: StateFlow<IdentityState> get() = transport().identity
-    private val timelineLock = Mutex()
-    private var timeline: TimelineCache? = null
-    private var counts: TimelineCountsSnapshot? = null
-    // One handoff between the list tap and the matching layer. Never goes into saved shell state.
-    val timelineOpening = TimelineOpening()
 
-    suspend fun timelinePostCounts(reader: DiscussionReader, revision: Long): Map<String, Long> {
-        val result = read(reader) { client, credential -> client.readTimelinePostCounts(credential).counts }
-        if (reader == identity.value.discussionReader() && revision == contentRevision.value) {
-            counts = TimelineCountsSnapshot(reader, revision, result, SystemClock.elapsedRealtime())
-        }
-        return result
+    private class TimelineSession {
+        val lock = Mutex()
+        val opening = TimelineOpening()
+        @Volatile var snapshot: TimelineSnapshot? = null
     }
 
-    fun countsAreCurrent(reader: DiscussionReader, revision: Long): Boolean =
-        counts?.isCurrent(reader, revision, SystemClock.elapsedRealtime()) == true
+    private var timelineSession by mutableStateOf(TimelineSession())
+    val timelineOpening: TimelineOpening get() = timelineSession.opening
+
+    /** Do not wait for a previous account's response or let it repopulate the cleared cache. */
+    var articles by mutableStateOf(newArticleLists())
+        private set
+
+    private fun newArticleLists() = ArticleLists(::current, { reader, kind, page ->
+        read(reader) { client, credential -> client.listPublishedArticles(page, 12, kind, credential) }
+    })
+
+    fun clearReader() {
+        articles = newArticleLists()
+        timelineSession = TimelineSession()
+    }
+
+    private fun current(reader: DiscussionReader, revision: Long): Boolean =
+        reader == identity.value.discussionReader() && revision == contentRevision.value
+
+    fun cachedTimeline(reader: DiscussionReader, revision: Long): TimelineSnapshot? =
+        timelineSession.snapshot?.takeIf { current(reader, revision) && it.canShow(reader, revision, SystemClock.elapsedRealtime()) }
+
+    fun cachedCounts(reader: DiscussionReader, revision: Long): Map<String, Long>? =
+        cachedTimeline(reader, revision)?.counts?.takeIf { it.isCurrent(reader, revision, SystemClock.elapsedRealtime()) }?.counts
 
     fun knownPostCount(reader: DiscussionReader, revision: Long, entryId: String): Long? =
-        counts?.count(reader, revision, entryId, SystemClock.elapsedRealtime())
+        cachedCounts(reader, revision)?.getOrDefault(entryId, 0L)
 
-    /** Only a pull or its retry bypasses the one-minute list cache. Failed reads leave it usable. */
-    suspend fun timeline(reader: DiscussionReader, refreshRevision: Long? = null): Timeline = timelineLock.withLock {
-        check(identity.value.discussionReader() == reader)
-        if (refreshRevision == null) {
-            val now = SystemClock.elapsedRealtime()
-            timeline?.takeIf { it.reader == reader && now - it.readAt < 60_000 }?.let { return@withLock it.value }
+    suspend fun timelinePostCounts(reader: DiscussionReader, revision: Long): Map<String, Long> {
+        val page = checkNotNull(cachedTimeline(reader, revision))
+        return page.countsLock.withLock {
+            check(cachedTimeline(reader, revision) === page)
+            cachedCounts(reader, revision)?.let { return@withLock it }
+            val result = read(reader) { client, credential -> client.readTimelinePostCounts(credential).counts }
+            currentCoroutineContext().ensureActive()
+            // A slow count response cannot restore pre-refresh routing decisions.
+            check(cachedTimeline(reader, revision) === page)
+            page.counts = TimelineCountsSnapshot(reader, revision, result, SystemClock.elapsedRealtime())
+            result
         }
-        val fresh = read(reader) { client, credential -> client.readTimeline(credential) }
-        currentCoroutineContext().ensureActive()
-        if (refreshRevision != null) {
-            check(contentRevision.value == refreshRevision)
-            // Until fresh counts arrive, tapping a row without a catalog still probes its posts.
-            counts = null
+    }
+
+    suspend fun timeline(reader: DiscussionReader): Timeline =
+        timelinePage(reader, contentRevision.value).index.timeline
+
+    /** Serialize the picker, deep links and list. A second simultaneous pull shares the accepted page. */
+    suspend fun timelinePage(reader: DiscussionReader, revision: Long, force: Boolean = false): TimelineSnapshot {
+        val session = timelineSession
+        val prior = session.snapshot
+        return session.lock.withLock {
+            check(session === timelineSession && current(reader, revision))
+            val cached = cachedTimeline(reader, revision)
+            if (cached != null && (!force || cached !== prior) && cached.isFresh(SystemClock.elapsedRealtime())) {
+                return@withLock cached
+            }
+            val next = try {
+                // Parsing, comparing the whole directory and building its row index all run off the UI thread.
+                read(reader) { client, credential ->
+                    val fresh = client.readTimeline(credential)
+                    cached?.index?.takeIf { it.timeline == fresh } ?: TimelineIndex(fresh)
+                }
+            } catch (error: Exception) {
+                if (error is SessionRequired || (error is PublicApiFailure && error.status in listOf(401, 403, 404, 410))) {
+                    session.snapshot = null
+                }
+                throw error
+            }
+            currentCoroutineContext().ensureActive()
+            check(session === timelineSession && current(reader, revision))
+            // Until the new counts arrive, entries without a catalog require a probe.
+            TimelineSnapshot(reader, revision, next, SystemClock.elapsedRealtime()).also { session.snapshot = it }
         }
-        timeline = TimelineCache(reader, SystemClock.elapsedRealtime(), fresh)
-        fresh
     }
 
     suspend fun <T> read(
@@ -134,11 +176,27 @@ internal class TimelineOpening {
     }
 }
 
+/** Same-reader stale data can bridge a reload, but never outlive the four-minute reuse window. */
+internal class TimelineSnapshot(
+    private val reader: DiscussionReader,
+    private val revision: Long,
+    val index: TimelineIndex,
+    private val readAt: Long,
+) {
+    val countsLock = Mutex()
+    @Volatile var counts: TimelineCountsSnapshot? = null
+
+    fun isFresh(now: Long): Boolean = now - readAt in 0L until 60_000L
+
+    fun canShow(current: DiscussionReader, contentRevision: Long, now: Long): Boolean =
+        reader == current && revision == contentRevision && now - readAt in 0L until 240_000L
+}
+
 /** A successful response contains only positive counts. Missing keys mean zero for that reader and revision. */
 internal class TimelineCountsSnapshot(
     private val reader: DiscussionReader,
     private val revision: Long,
-    private val counts: Map<String, Long>,
+    val counts: Map<String, Long>,
     private val readAt: Long,
 ) {
     fun isCurrent(current: DiscussionReader, contentRevision: Long, now: Long): Boolean =

@@ -127,6 +127,11 @@ class DiscoverViewModel(
     /** A revalidation came due while the panel was not active (a Detail or a profile above it). */
     private var revalidationDue = false
     private var validation: Job? = null
+    private var visibleKeys: Set<String> = emptySet()
+
+    internal fun reportVisibleKeys(keys: Set<String>) {
+        if (active && keys.isNotEmpty()) visibleKeys = keys
+    }
 
     private val devicePreferences = MutableStateFlow(sources.latestPreferences)
     private val options = MutableStateFlow<List<DiscoverInterestOption>>(emptyList())
@@ -215,7 +220,14 @@ class DiscoverViewModel(
     fun setActive(value: Boolean): Job? {
         if (value == active) return null
         active = value
-        if (!value) return null
+        if (!value) {
+            if (validation?.isActive == true) revalidationDue = true
+            validation?.cancel()
+            validation = null
+            // The reader has its own job in the ViewModel scope, independent of the waiter.
+            feed.cancelRevalidation()
+            return null
+        }
         everActive.value = true
         if (!started) {
             started = true
@@ -224,6 +236,7 @@ class DiscoverViewModel(
                 // The first request carries the stored interests or the switch's state.
                 devicePreferences.filterNotNull().first()
                 feed.loadInitial()?.join()
+                if (active && revalidationDue) validateVisibleCards()
             }
         }
         revalidationDue = false
@@ -307,12 +320,14 @@ class DiscoverViewModel(
 
     /** A new page cancels old reads. Never lose an account or block change to pagination. */
     private fun validateVisibleCards(): Job {
+        revalidationDue = false
         validation?.cancel()
+        feed.cancelRevalidation()
         return work.launch {
             while (active) {
                 feed.state.first { !it.loading }
                 if (!active) break
-                val read = feed.revalidate() ?: return@launch
+                val read = feed.revalidate(visibleKeys) ?: return@launch
                 read.join()
                 if (!read.isCancelled) return@launch
             }
