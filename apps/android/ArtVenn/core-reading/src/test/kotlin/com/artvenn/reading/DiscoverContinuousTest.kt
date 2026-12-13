@@ -139,6 +139,75 @@ class DiscoverContinuousTest {
     }
 
     @Test
+    fun identicalRankedPagesShowDifferentLeadsButUseTheOriginalProgressAndCursor() = runTest {
+        val api = FakeQueueServer(total = 20)
+        val feed = reader(api)
+        feed.loadInitial()
+        advanceUntilIdle()
+        repeat(2) { pass ->
+            feed.refresh()
+            advanceUntilIdle()
+            val entries = feed.state.value.entries
+            assertEquals((1L..12L).toSet(), entries.map { it.ordinal }.toSet())
+            assertEquals(12, entries.size)
+            assertEquals(if (pass == 0) 5L else 9L, entries.first().ordinal)
+            assertEquals(12L, feed.state.value.cursor?.nextAfter)
+        }
+        assertEquals(3, api.requests.size)
+        feed.reportPassed(listOf(feed.state.value.entries.first().ordinal))
+        advanceUntilIdle()
+        val progress = checkNotNull(DiscoverQueueRecordCodec.decode(store.value))
+        assertEquals(0L, progress.after)
+        assertEquals(listOf(9L), progress.passed)
+        feed.continueReading()
+        advanceUntilIdle()
+        assertEquals(12L, api.requests.last().after)
+        assertEquals(20, feed.state.value.entries.distinctBy { it.key }.size)
+    }
+
+    @Test
+    fun evenTwoCardsCanAlternateAndOnlyTheNewResponseIsDisplayed() = runTest {
+        val api = FakeQueueServer(total = 2)
+        val feed = reader(api)
+        feed.loadInitial()
+        advanceUntilIdle()
+        for (expected in listOf(2L, 1L, 2L)) {
+            feed.refresh()
+            advanceUntilIdle()
+            assertEquals(expected, feed.state.value.entries.first().ordinal)
+        }
+        api.withdrawn += 2L
+        feed.refresh()
+        advanceUntilIdle()
+        assertEquals(1L, feed.state.value.entries.single().ordinal)
+        assertEquals(5, api.requests.size)
+    }
+
+    @Test
+    fun refreshDuringPagingWaitsAndCoalescesRepeatedTaps() = runTest {
+        val api = FakeQueueServer(total = 20)
+        val gate = CompletableDeferred<Unit>()
+        val feed = reader { request ->
+            if (request.queue != null) gate.await()
+            api.serve(request)
+        }
+        feed.loadInitial()
+        advanceUntilIdle()
+        feed.continueReading()
+        advanceUntilIdle()
+        repeat(3) { feed.refresh() }
+        advanceUntilIdle()
+        assertEquals(1, api.requests.size)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(3, api.requests.size)
+        assertNull(api.requests.last().queue)
+        assertEquals(1L, feed.state.value.resetCount)
+        assertEquals(5L, feed.state.value.entries.first().ordinal)
+        assertFalse(feed.state.value.loading)
+    }
+
+    @Test
     fun pullIsSingleFlightAndKeepsVisibleContentOnFailure() = runTest {
         val gate = CompletableDeferred<Unit>()
         var calls = 0

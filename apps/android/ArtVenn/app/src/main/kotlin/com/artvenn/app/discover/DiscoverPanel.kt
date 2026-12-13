@@ -44,6 +44,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.shell.HomeReselect
 import com.artvenn.app.catalog.CatalogMasonry
 import com.artvenn.app.catalog.InscriptionCard
 import com.artvenn.app.catalog.ReaderPositionEffect
@@ -140,6 +141,11 @@ fun DiscoverPanel(
     val listState = key(state.feed.resetCount) { rememberLazyListState() }
     val gridState = key(state.feed.resetCount) { rememberLazyStaggeredGridState() }
     val width = remember { mutableIntStateOf(0) }
+    val refresh: () -> Unit = { if (active) viewModel.refresh() }
+    when (state.layout) {
+        FeedLayout.SINGLE -> HomeReselect(active, listState, refresh)
+        FeedLayout.DOUBLE -> HomeReselect(active, gridState, refresh)
+    }
     if (active && viewing == null) DiscoverLeadImage(viewModel, listState, width, contentPadding)
     ReportDrawnWhen { state.restored }
     CompositionLocalProvider(
@@ -148,7 +154,7 @@ fun DiscoverPanel(
     ) {
         PullToRefreshBox(
             isRefreshing = state.feed.refreshing,
-            onRefresh = { if (active) viewModel.refresh() },
+            onRefresh = refresh,
             modifier = modifier.fillMaxSize(),
         ) {
             DiscoverContent(

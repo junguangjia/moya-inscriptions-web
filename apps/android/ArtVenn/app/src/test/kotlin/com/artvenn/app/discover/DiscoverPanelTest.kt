@@ -417,6 +417,40 @@ class DiscoverPanelTest {
     }
 
     @Test
+    fun tappingHomeReturnsToTheTopThenRefreshesOnlyTheVisibleFeed() {
+        val sources = FakeDiscoverSources(total = 24)
+        shellWith(sources)
+        rule.onNodeWithTag(DISCOVER_POSTS_TAG).performScrollToKey("card:work:w5")
+        rule.onNodeWithText("首页").performClick()
+        rule.onNodeWithText("作品 1").assertIsDisplayed()
+        assertEquals(1, sources.generation)
+        rule.onNodeWithText("首页").performClick()
+        rule.onNodeWithText("作品 5").assertIsDisplayed()
+        assertEquals(2, sources.generation)
+        rule.onNodeWithText("时间轴").performClick()
+        rule.onNodeWithText("首页").performClick()
+        rule.onNodeWithText("发现").performClick()
+        rule.waitForIdle()
+        assertEquals(2, sources.generation)
+    }
+
+    @Test
+    fun doubleLayoutPullAndHomeTapBothChangeTheLeadingCard() {
+        val sources = FakeDiscoverSources(total = 24, initial = DevicePreferences(feedLayout = FeedLayout.DOUBLE))
+        shellWith(sources)
+        val grid = rule.onNodeWithTag(CATALOG_GRID_TAG)
+        grid.performScrollToKey("card:work:w6")
+        rule.onNodeWithText("首页").performClick()
+        rule.onNodeWithContentDescription("打开作品 1").assertIsDisplayed()
+        assertEquals(1, sources.generation)
+        grid.performTouchInput { swipeDown(startY = height * .10f, endY = height * .91f) }
+        rule.onNodeWithContentDescription("打开作品 5").assertIsDisplayed()
+        rule.onNodeWithText("首页").performClick()
+        rule.onNodeWithContentDescription("打开作品 9").assertIsDisplayed()
+        assertEquals(3, sources.generation)
+    }
+
+    @Test
     fun aPullAtTheTopReplacesTheListAndDoesNotReuseThePreviousQueue() {
         val sources = FakeDiscoverSources(total = 24)
         shellWith(sources)

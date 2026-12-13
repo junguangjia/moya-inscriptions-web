@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,6 +36,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
+import com.artvenn.app.shell.HomeReselect
 import com.artvenn.app.catalog.FooterButton
 import com.artvenn.app.detail.DetailHeader
 import com.artvenn.app.discussion.DiscussionReader
@@ -85,6 +88,8 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
     val requestRefresh: () -> Unit = {
         if (active && timeline.state !is EditorialRead.Loading) refresh = TimelineRefresh.LOADING
     }
+    val list = rememberLazyListState()
+    HomeReselect(active, list, requestRefresh)
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = requestRefresh,
@@ -104,7 +109,7 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
                     )
                     TimelineRows(
                         sources, reader, revision, entries, (postCounts.state as? EditorialRead.Ready)?.value,
-                        active, linkedYear, padding, onOpen,
+                        active, linkedYear, padding, list, onOpen,
                     )
                 }
             }
@@ -160,6 +165,7 @@ private fun TimelineRows(
     active: Boolean,
     linkedYear: Int?,
     padding: PaddingValues,
+    list: LazyListState,
     onOpen: (String) -> Unit,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -199,7 +205,7 @@ private fun TimelineRows(
         }
     }
     TimelinePhoneSurface(
-        entries, counts.orEmpty(), active, linkedYear, padding,
+        entries, counts.orEmpty(), active, linkedYear, padding, list,
         opening = attempt, onCancel = selection::cancel,
         onOpen = { entry ->
             // A successful map omits zeroes. A failed or pending map never implies zero.

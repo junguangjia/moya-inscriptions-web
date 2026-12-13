@@ -42,6 +42,7 @@ import com.artvenn.designsystem.glassBackdropSource
 import com.artvenn.designsystem.isArtVennTabletWindow
 import com.artvenn.designsystem.rememberGlassBackdrop
 import com.artvenn.reading.HomeFeed
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** The shell bound to its [ShellViewModel]. */
 @Composable
@@ -61,6 +62,7 @@ fun ShellRoute(viewModel: ShellViewModel, modifier: Modifier = Modifier) {
 fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Modifier = Modifier) {
     val backdrop = rememberGlassBackdrop()
     val minimizer = rememberNavigationMinimizer()
+    val homeTaps = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val refreshRate = LocalReadingRefreshRate.current
     val destinations = rememberDestinations()
     val tablet = isArtVennTabletWindow()
@@ -135,7 +137,10 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
                 holder.SaveableStateProvider(state.destination.name) {
                     Box(destinationWidth.fillMaxSize()) {
                         when (state.destination) {
-                            Destination.HOME -> CompositionLocalProvider(LocalColophonEditorPresence provides onColophonEditor) {
+                            Destination.HOME -> CompositionLocalProvider(
+                                LocalColophonEditorPresence provides onColophonEditor,
+                                LocalHomeTaps provides homeTaps,
+                            ) {
                                 HomeDestination(state, context)
                             }
                             Destination.DISCUSSION -> DiscussionDestination(state, context)
@@ -150,6 +155,9 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
                 onSelect = { onAction(ShellAction.SelectDestination(Destination.entries[it])) },
                 minimized = !tablet && minimizer.minimized,
                 onExpand = minimizer::expand,
+                onReselect = {
+                    if (!covered && state.destination == Destination.HOME) homeTaps.tryEmit(Unit)
+                },
                 navigationLabel = stringResource(R.string.primary_navigation_label),
                 backdrop = backdrop,
                 tablet = tablet,

@@ -117,7 +117,9 @@ public class DiscoverFeed(
     private val mutableState = MutableStateFlow(DiscoverFeedState())
     public val state: StateFlow<DiscoverFeedState> = mutableState.asStateFlow()
 
-    private var loadRunning = false
+    private var running: Request? = null
+    private var refreshPending = false
+    private var previousLeads = emptySet<String>()
     private var revalidation: Job? = null
     private var epoch = 0
     private enum class Request { PAGE, CONFIRM, REPLACE, REFRESH, NEXT_ROUND }
@@ -160,8 +162,14 @@ public class DiscoverFeed(
     /** Replace the list on an account reset. */
     public fun restartRound(): Job? = request(Request.REPLACE)
 
-    /** A deliberate pull restarts the ranking without first clearing the visible cards. */
-    public fun refresh(): Job? = request(Request.REFRESH)
+    /** Pull and Home reselect share one refresh, even when they overlap automatic paging. */
+    public fun refresh(): Job? {
+        if (running == Request.PAGE || running == Request.NEXT_ROUND || running == Request.CONFIRM) {
+            if (state.value.entries.isNotEmpty()) refreshPending = true
+            return null
+        }
+        return request(Request.REFRESH)
+    }
 
     /** On approach, continue paging or append the next ranked batch to this list. */
     public fun continueReading(): Job? {
@@ -206,16 +214,27 @@ public class DiscoverFeed(
         request(if (reset) Request.REPLACE else if (confirmation) Request.CONFIRM else Request.PAGE)
 
     private fun request(kind: Request): Job? {
-        if (loadRunning) return null
-        loadRunning = true
+        if (running != null) return null
+        running = kind
         epoch++
         revalidation?.cancel()
         mutableState.update { it.copy(loading = true, failure = null, refreshing = kind == Request.REFRESH, refreshFailed = false) }
         return scope.launch {
             val unknown = try {
                 runLoad(kind)
+            } catch (cancelled: CancellationException) {
+                refreshPending = false
+                throw cancelled
             } finally {
-                loadRunning = false
+                running = null
+            }
+            if (refreshPending) {
+                refreshPending = false
+                // A refused session has its own identity recovery path.
+                if (state.value.failure?.restart != true) {
+                    request(Request.REFRESH)
+                    return@launch
+                }
             }
             // Cards of an unfamiliar target type are not shown; they count as passed.
             if (unknown.isNotEmpty()) applyPasses(unknown)
@@ -298,9 +317,11 @@ public class DiscoverFeed(
             return emptyList()
         }
         failedLoad = null
+        if (kind == Request.REPLACE) previousLeads = emptySet()
+        val displayed = if (kind == Request.REFRESH) freshLeads(current.entries, entries) else entries
         mutableState.value = DiscoverFeedState(
             resetCount = if (kind == Request.REFRESH || kind == Request.REPLACE) current.resetCount + 1 else current.resetCount,
-            entries = entries.takeLast(WINDOW),
+            entries = displayed.takeLast(WINDOW),
             cursor = DiscoverCursor(page.queue, nextAfter, page.hasMore, round),
             start = result.start,
             loading = false,
@@ -335,6 +356,25 @@ public class DiscoverFeed(
             latest.entries.all { it.round != round || stored.covers(it.ordinal) }
         if (latest.allPassed != allPassed) mutableState.value = latest.copy(allPassed = allPassed)
         confirmIfDue()
+    }
+
+    /**
+     * A new queue can return the same featured works first. Only for an explicit refresh,
+     * defer the last two leading groups, keeping server order within each group. Move whole
+     * entries, so progress uses the original ordinals and paging still uses the server cursor.
+     */
+    private fun freshLeads(shown: List<DiscoverEntry>, fresh: List<DiscoverEntry>): List<DiscoverEntry> {
+        val count = (fresh.size / 2).coerceIn(1, 4)
+        val current = shown.take(count).mapTo(mutableSetOf()) { it.card.target.identityKey }
+        val ordered = fresh.sortedBy {
+            when (it.card.target.identityKey) {
+                in current -> 2
+                in previousLeads -> 1
+                else -> 0
+            }
+        }
+        previousLeads = current
+        return ordered
     }
 
     private fun confirmIfDue() {

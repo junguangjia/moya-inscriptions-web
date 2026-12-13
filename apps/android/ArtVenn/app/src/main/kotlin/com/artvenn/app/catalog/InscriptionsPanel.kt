@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.shell.HomeReselect
 import com.artvenn.app.data.ListSources
 import com.artvenn.designsystem.ArtVennLoadingLine
 import com.artvenn.model.ContentCard
@@ -70,9 +71,12 @@ fun InscriptionsPanel(
     LaunchedEffect(viewModel, active) { viewModel.setActive(active) }
     DisposableEffect(viewModel) { onDispose { viewModel.setActive(false) } }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val grid = rememberLazyStaggeredGridState()
+    val refresh: () -> Unit = { if (active) viewModel.refresh() }
+    HomeReselect(active, grid, refresh)
     PullToRefreshBox(
         isRefreshing = state.resetting && state.loading,
-        onRefresh = { if (active) viewModel.refresh() },
+        onRefresh = refresh,
         modifier = modifier.fillMaxSize(),
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -85,6 +89,7 @@ fun InscriptionsPanel(
                 onLoadMore = { viewModel.loadMore() },
                 onRetry = { viewModel.retry() },
                 onPosition = viewModel::reportPosition,
+                gridState = grid,
             )
         }
     }

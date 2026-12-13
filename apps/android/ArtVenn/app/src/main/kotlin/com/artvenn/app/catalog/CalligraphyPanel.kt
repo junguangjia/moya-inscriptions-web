@@ -28,6 +28,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.shell.HomeReselect
 import com.artvenn.designsystem.ArtVennErrorLine
 import com.artvenn.designsystem.ArtVennLoadingLine
 import com.artvenn.model.CatalogSummary
@@ -57,9 +58,11 @@ fun CalligraphyPanel(
     }
     val content = viewModel?.state?.collectAsStateWithLifecycle()?.value ?: CalligraphyContent.Loading
     val grid = rememberLazyStaggeredGridState()
+    val refresh: () -> Unit = { if (active) viewModel?.retryFirstPage() }
+    HomeReselect(active, grid, refresh)
     PullToRefreshBox(
         isRefreshing = (content as? CalligraphyContent.Records)?.refreshing == true,
-        onRefresh = { if (active) viewModel?.retryFirstPage() },
+        onRefresh = refresh,
         modifier = modifier.fillMaxSize(),
     ) {
         AllCalligraphy(

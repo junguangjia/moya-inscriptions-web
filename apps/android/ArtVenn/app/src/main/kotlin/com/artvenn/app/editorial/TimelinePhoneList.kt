@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -87,12 +87,12 @@ internal fun TimelinePhoneSurface(
     active: Boolean,
     linkedYear: Int?,
     padding: PaddingValues,
+    list: LazyListState,
     opening: TimelineRowOpen.Probe?,
     onCancel: (TimelineRowOpen.Probe?) -> Unit,
     onOpen: (TimelineEntry) -> Unit,
 ) {
     val spacing = ArtVennDesign.spacing
-    val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val rows = remember(entries, expanded) { timelinePhoneRows(entries, expanded.toSet()) }
