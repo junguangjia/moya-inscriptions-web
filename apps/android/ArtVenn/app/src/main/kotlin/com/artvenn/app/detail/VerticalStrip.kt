@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -21,10 +20,9 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.input.pointer.pointerInput
@@ -34,28 +32,23 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import com.artvenn.app.R
+import com.artvenn.app.reading.VerticalInkColumn
+import com.artvenn.app.reading.VerticalLayout
 import com.artvenn.app.discussion.CalligraphyColophonPresentation
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.reading.CatalogDetailPresentation
 import com.artvenn.reading.VerticalBlock
 import com.artvenn.reading.VerticalColumn
 import com.artvenn.reading.VerticalText
-import kotlin.math.floor
-import kotlin.math.max
 
 // The reading strip of the Calligraphy Detail (M23): apps/web/features/detail/
 // catalog-detail-reading-strip.tsx with catalog-detail-reading-strip.module.css (phone): height
@@ -106,6 +99,7 @@ internal class StripBlock(
     val key: String,
     val style: StripStyle,
     val text: VerticalBlock,
+    val original: String,
     val spans: List<StripSpan>,
     val gapAfter: Dp,
 )
@@ -117,6 +111,7 @@ internal data class StripColumnRef(val block: Int, val index: Int, val column: V
 /** Collects a block from runs, each passed through VerticalText or kept as written. */
 internal class BlockBuilder {
     private val text = StringBuilder()
+    private val original = StringBuilder()
     private val upright = ArrayList<IntRange>()
     val spans = ArrayList<StripSpan>()
 
@@ -125,10 +120,11 @@ internal class BlockBuilder {
         val shown = if (vertical) VerticalText.quotes(value) else value
         if (vertical) VerticalText.uprightRuns(shown).forEach { upright += (it.first + start)..(it.last + start) }
         text.append(shown)
+        original.append(value)
         if (span != null) spans += span(start, text.length)
     }
 
-    fun build(key: String, style: StripStyle, gap: Dp) = StripBlock(key, style, VerticalBlock(text.toString(), upright), spans.toList(), gap)
+    fun build(key: String, style: StripStyle, gap: Dp) = StripBlock(key, style, VerticalBlock(text.toString(), upright), original.toString(), spans.toList(), gap)
 }
 
 /** The blocks of DetailIdentity then DetailReadingFlow, in the Web's order, absent parts omitted. */
@@ -221,17 +217,36 @@ internal fun VerticalReadingStrip(
     val padding = ArtVennDesign.spacing.getValue(6)
     val density = LocalDensity.current
     val inner = with(density) { (height - padding * 2).toPx() }
-    val columns = remember(blocks, inner, density) {
+    val colors = ArtVennDesign.colors
+    val resolver = LocalFontFamilyResolver.current
+    val layouts = remember(blocks, colors, density, resolver) {
+        blocks.map { block ->
+            val type = ArtVennDesign.type(block.style.token, editorial = true)
+            val secondary = colors.getValue("text-secondary")
+            val style = type.copy(
+                fontWeight = block.style.weight ?: type.fontWeight,
+                color = if (block.style.secondary) secondary else colors.getValue("text-primary"),
+            )
+            val styles = block.spans.map { span ->
+                val emphasis = when (span) {
+                    is StripSpan.Strong -> SpanStyle(fontWeight = FontWeight.Bold)
+                    is StripSpan.Link -> SpanStyle(color = colors.getValue("seal-red"))
+                    is StripSpan.Scope -> SpanStyle(color = secondary, fontSize = ArtVennDesign.type("metadata").fontSize)
+                }
+                AnnotatedString.Range(emphasis, span.start, span.end)
+            }
+            VerticalLayout(block.text, style, density, resolver, styles)
+        }
+    }
+    val columns = remember(layouts, inner) {
         blocks.flatMapIndexed { blockIndex, block ->
-            val cell = with(density) { ArtVennDesign.type(block.style.token).fontSize.toPx() }
-            val capacity = max(1, floor(inner / cell).toInt())
-            val list = block.text.columns(capacity)
+            val links = block.spans.filterIsInstance<StripSpan.Link>().associate { it.start to it.end }
+            val list = layouts[blockIndex].columns(inner, keepTogether = links)
             list.mapIndexed { index, column ->
                 StripColumnRef(blockIndex, index, column, if (index == list.lastIndex) block.gapAfter else 0.dp)
             }
         }
     }
-    val colors = ArtVennDesign.colors
     val label = stringResource(R.string.detail_reading_strip)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         BoxWithConstraints(
@@ -274,7 +289,7 @@ internal fun VerticalReadingStrip(
                     contentType = { blocks[columns[it].block].style },
                 ) { position ->
                     val ref = columns[position]
-                    StripColumn(blocks[ref.block], ref, colors)
+                    StripColumn(blocks[ref.block], ref, layouts[ref.block], slotWidths.getValue(blocks[ref.block].style))
                 }
                 if (filler > 0.dp) item(key = "prose:end") { Box(Modifier.width(filler)) }
                 colophon?.rows?.invoke(this, viewportWidth, height)
@@ -288,77 +303,23 @@ internal fun VerticalReadingStrip(
 }
 
 @Composable
-private fun StripColumn(block: StripBlock, ref: StripColumnRef, colors: Map<String, Color>) {
-    val style = block.style
-    val typeStyle = ArtVennDesign.type(style.token, editorial = true)
-    val primary = colors.getValue("text-primary")
-    val secondary = colors.getValue("text-secondary")
-    val seal = colors.getValue("seal-red")
-    val scopeSize = ArtVennDesign.type("metadata").fontSize
-    val cells = remember(block, ref.column) { block.text.cells(ref.column) }
-    val text = remember(block, cells, secondary, seal) { columnText(block, cells, secondary, seal, scopeSize) }
-    // 查看来源 in this column: the cell indices it covers, and its URL.
-    val link = remember(block, cells) {
-        block.spans.filterIsInstance<StripSpan.Link>().firstNotNullOfOrNull { span ->
-            val covered = cells.indices.filter { cells[it].first >= span.start && cells[it].first < span.end }
-            if (covered.isEmpty()) null else covered to span.url
-        }
-    }
-    val density = LocalDensity.current
-    val cell = with(density) { typeStyle.fontSize.toPx() }
-    val width = with(density) { (cell * style.pitch).toDp() }
+private fun StripColumn(block: StripBlock, ref: StripColumnRef, layout: VerticalLayout, width: Dp) {
+    val column = ref.column
+    val link = block.spans.filterIsInstance<StripSpan.Link>().firstOrNull { it.start < column.end && it.end > column.start }
     val uriHandler = LocalUriHandler.current
     val linkLabel = stringResource(R.string.detail_source_link)
-    // A column holding the link is a 48 dp target (M30): a tap on one of its cells opens the source
-    // in the browser.
-    val opener = if (link == null) {
-        Modifier
-    } else {
-        val (covered, url) = link
-        Modifier
-            .pointerInput(covered, url, cell) {
-                detectTapGestures { offset -> if (floor(offset.y / cell).toInt() in covered) uriHandler.openUri(url) }
+    val opener = if (link == null) Modifier else Modifier
+        .pointerInput(column, link, uriHandler) {
+            detectTapGestures { offset ->
+                val index = column.indexAt(offset.y)
+                if (index != null && index in link.start until link.end) uriHandler.openUri(link.url)
             }
-            .semantics { onClick(label = linkLabel) { uriHandler.openUri(url); true } }
-    }
+        }
+        .semantics { onClick(label = linkLabel) { uriHandler.openUri(link.url); true } }
     val columnWidth = if (link == null) width else maxOf(width, LinkTarget)
-    Box(Modifier.padding(end = ref.gapAfter).width(columnWidth).then(opener).fillMaxHeight()) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Text(
-                text = text,
-                style = TextStyle(
-                    fontFamily = typeStyle.fontFamily,
-                    fontSize = typeStyle.fontSize,
-                    fontWeight = style.weight ?: typeStyle.fontWeight,
-                    color = if (style.secondary) secondary else primary,
-                    // One upright cell per line: each line is one em tall.
-                    lineHeight = 1.em,
-                    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-                    textAlign = TextAlign.Center,
-                    // Vertical forms of punctuation and brackets (OpenType `vert`).
-                    fontFeatureSettings = "vert",
-                ),
-                softWrap = false,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+    val spoken = remember(block, column) { AnnotatedString(block.original.substring(column.start, column.end)) }
+    VerticalInkColumn(
+        layout, column,
+        Modifier.padding(end = ref.gapAfter).width(columnWidth).then(opener).fillMaxHeight().semantics { text = spoken },
+    )
 }
-
-/** The column's cells, one per line, with the block's emphases. */
-private fun columnText(block: StripBlock, cells: List<IntRange>, secondary: Color, seal: Color, scopeSize: TextUnit): AnnotatedString =
-    buildAnnotatedString {
-        val source = block.text.text
-        cells.forEachIndexed { index, cell ->
-            if (index > 0) append('\n')
-            val style = when (block.spans.firstOrNull { cell.first >= it.start && cell.first < it.end }) {
-                is StripSpan.Strong -> SpanStyle(fontWeight = FontWeight.Bold)
-                is StripSpan.Link -> SpanStyle(color = seal)
-                is StripSpan.Scope -> SpanStyle(color = secondary, fontSize = scopeSize)
-                null -> null
-            }
-            if (style != null) pushStyle(style)
-            append(source, cell.first, cell.last + 1)
-            if (style != null) pop()
-        }
-    }

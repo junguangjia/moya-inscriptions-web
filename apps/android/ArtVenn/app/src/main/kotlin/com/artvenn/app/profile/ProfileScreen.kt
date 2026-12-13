@@ -153,6 +153,8 @@ internal const val PROFILE_HINT_TAG = "profile-scroll-hint"
 internal interface ProfileIntents {
     fun activate(tab: ProfileTab)
 
+    suspend fun pullToRefresh(tab: ProfileTab) = Unit
+
     fun loadMore(tab: ProfileTab)
 
     fun retry(tab: ProfileTab)
@@ -247,8 +249,13 @@ internal fun ProfileScreen(
     val paper = { if (photo) lerp(shade, page, progress()) else page }
     val metrics = profileFrameMetrics(photo, reading, BarHeight)
 
-    Box(
-        modifier
+    ProfileRefreshBox(
+        scroll = scroll,
+        pager = pager,
+        grid = grids.getValue(tab),
+        enabled = active && lists[tab]?.loading == false,
+        onRefresh = { intents.pullToRefresh(tab) },
+        modifier = modifier
             .testTag(PROFILE_LAYER_TAG)
             .fillMaxSize()
             .drawBehind { drawRect(paper()) },

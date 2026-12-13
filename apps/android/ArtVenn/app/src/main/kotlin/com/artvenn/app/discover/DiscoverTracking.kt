@@ -19,6 +19,7 @@ import com.artvenn.designsystem.ArtVennCardDefaults
 import com.artvenn.reading.CardBox
 import com.artvenn.reading.DiscoverCursor
 import com.artvenn.reading.DiscoverEntry
+import com.artvenn.reading.DiscoverFeedState
 import com.artvenn.reading.DiscoverPassedRule
 import com.artvenn.reading.DiscoverRow
 import com.artvenn.reading.InterestCardRules
@@ -36,6 +37,7 @@ internal class PassedFrame(
     val viewportHeight: Float,
     val boxes: List<Pair<Int, CardBox>>,
     val firstIndex: Int,
+    val keys: List<Pair<Int, Any>>,
 )
 
 internal fun LazyListState.passedFrame(): PassedFrame? {
@@ -49,6 +51,7 @@ internal fun LazyListState.passedFrame(): PassedFrame? {
         viewportHeight = (info.viewportEndOffset - info.viewportStartOffset).toFloat(),
         boxes = visible.map { it.index to CardBox(0f, (it.offset - top).toFloat(), width, (it.offset + it.size - top).toFloat()) },
         firstIndex = visible.minOf { it.index },
+        keys = visible.map { it.index to it.key },
     )
 }
 
@@ -71,6 +74,7 @@ internal fun LazyStaggeredGridState.passedFrame(): PassedFrame? {
         // A staggered grid places each card no higher than the one before it, so a card before
         // the first laid-out one lies entirely above the viewport.
         firstIndex = visible.minOf { it.index },
+        keys = visible.map { it.index to it.key },
     )
 }
 
@@ -87,18 +91,24 @@ internal fun PassedTrackingEffect(
     rows: List<DiscoverRow<DiscoverEntry>>,
     cursor: DiscoverCursor?,
     frame: () -> PassedFrame?,
-    onPassed: (List<Long>) -> Unit,
+    onPassed: (List<Long>, DiscoverCursor?) -> Unit,
 ) {
     val callback by rememberUpdatedState(onPassed)
     val measure by rememberUpdatedState(frame)
     LaunchedEffect(armed, rows, cursor) {
         if (!armed) return@LaunchedEffect
         val ordinals = HashMap<Int, Long>()
-        rows.forEachIndexed { index, row -> if (row is DiscoverRow.Card) ordinals[index] = row.item.ordinal }
+        val round = cursor?.round ?: 0L
+        rows.forEachIndexed { index, row ->
+            if (row is DiscoverRow.Card && row.item.round == round) ordinals[index] = row.item.ordinal
+        }
         val seen = HashSet<Long>()
         var passedPrefix = 0
         snapshotFlow { measure() }.collect { current ->
-            if (current == null) return@collect
+            if (current == null || current.keys.any { (index, key) ->
+                    if (index == rows.size) key != "footer"
+                    else index !in rows.indices || key != "card:${discoverRowKey(rows[index])}"
+                }) return@collect
             val passed = mutableListOf<Long>()
             for ((index, box) in current.boxes) {
                 val ordinal = ordinals[index] ?: continue
@@ -116,8 +126,29 @@ internal fun PassedTrackingEffect(
                 // Revisiting earlier rows cannot un-pass their ordinals for this queue snapshot.
                 passedPrefix = prefixEnd
             }
-            if (passed.isNotEmpty()) callback(passed)
+            if (passed.isNotEmpty()) callback(passed, cursor)
         }
+    }
+}
+
+/**
+ * Key each request to the actual cursor, not just the loading flag. A cached reply may
+ * complete before the next frame. Check row keys as well as count after dropping old pages.
+ */
+@Composable
+internal fun DiscoverLoadAhead(
+    active: Boolean,
+    rows: List<DiscoverRow<DiscoverEntry>>,
+    feed: DiscoverFeedState,
+    intents: DiscoverIntents,
+    approaching: () -> Boolean,
+) {
+    val read by rememberUpdatedState(approaching)
+    val armed = active && feed.canContinue
+    LaunchedEffect(armed, feed.cursor, rows, intents) {
+        if (!armed) return@LaunchedEffect
+        if (rows.isNotEmpty()) snapshotFlow { read() }.first { it }
+        intents.loadMore()
     }
 }
 

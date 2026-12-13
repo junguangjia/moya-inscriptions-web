@@ -110,6 +110,7 @@ internal class ProfileViewModel(
     }
 
     private fun onRevision() {
+        lists.values.forEach { it.cancelRefresh() }
         profileRead?.cancel()
         profileRead = work.launch { readProfile() }
         people.values.forEach { it.load() }
@@ -118,10 +119,14 @@ internal class ProfileViewModel(
 
     /** 重试 after a failed profile read: one new read. */
     override fun retryProfile() {
-        val current = mutableHeader.value
-        if (current.readFailure == null || profileRead?.isActive == true) return
-        mutableHeader.value = (current as? ProfileHeader.Loaded)?.copy(refreshFailure = null) ?: ProfileHeader.Loading
-        profileRead = work.launch { readProfile() }
+        if (mutableHeader.value.readFailure == null || profileRead?.isActive == true) return
+        rereadProfile()
+    }
+
+    private fun rereadProfile(): Job {
+        val current = mutableHeader.value as? ProfileHeader.Loaded
+        mutableHeader.value = current?.copy(refreshFailure = null) ?: ProfileHeader.Loading
+        return work.launch { readProfile() }.also { profileRead = it }
     }
 
     private suspend fun readProfile() {
@@ -166,6 +171,14 @@ internal class ProfileViewModel(
         list(tab).load()
     }
 
+    override suspend fun pullToRefresh(tab: ProfileTab) {
+        if (profileRead?.isActive == true) return
+        val first = list(tab).refresh() ?: return
+        val read = rereadProfile()
+        first.join()
+        read.join()
+    }
+
     override fun loadMore(tab: ProfileTab) {
         list(tab).loadMore()
     }
@@ -207,6 +220,7 @@ internal class ProfileViewModel(
     private fun contentSource(tab: ProfileTab): ProfilePageSource<ContentCard> = when (tab) {
         ProfileTab.WORKS -> ProfilePageSource { page, _ ->
             val result = sources.works(authorId, page)
+            currentCoroutineContext().ensureActive()
             sources.recordWorks(result.items)
             ProfilePage(result.items.filter { it.available }.map(WorkCards::card), result.total.toLong())
         }

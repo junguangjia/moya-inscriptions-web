@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlin.coroutines.cancellation.CancellationException
 
 // The unfiltered 发现 feed (M11, M13, M14, M15, M17), ported from the
@@ -25,9 +26,11 @@ public data class DiscoverEntry(
     public val card: ContentCard,
     public val ordinal: Long,
     public val rankingVersion: RankingVersion,
+    @Transient public val round: Long = 0,
+    @Transient internal val anchorKey: String? = null,
 ) {
-    /** The stable list key. */
-    public val key: String get() = card.target.identityKey
+    /** A card can legitimately reappear once the server's unseen set is exhausted. */
+    public val key: String get() = anchorKey ?: if (round == 0L) card.target.identityKey else "$round:${card.target.identityKey}"
 }
 
 /** The 发现 cards a device stores (M28): the delivered cards of [queue]. */
@@ -42,6 +45,7 @@ public data class DiscoverCursor(
     public val queue: String,
     public val nextAfter: Long,
     public val hasMore: Boolean,
+    public val round: Long = 0,
 )
 
 /**
@@ -61,6 +65,10 @@ public data class DiscoverFeedState(
     public val failure: DiscoverFailure? = null,
     public val ended: Boolean = false,
     public val allPassed: Boolean = false,
+    public val refreshing: Boolean = false,
+    public val refreshFailed: Boolean = false,
+    /** Only an accepted replacement starts a new scroll position, never ordinary continuation. */
+    public val resetCount: Long = 0,
 ) {
     /** 没有符合条件的内容: a loaded list without cards. */
     public val empty: Boolean get() = !loading && failure == null && cursor != null && entries.isEmpty()
@@ -68,11 +76,29 @@ public data class DiscoverFeedState(
     /** Whether reaching the end of the list should load the next page. */
     public val canLoadMore: Boolean get() = cursor?.hasMore == true && !loading && failure == null
 
+    /** No cycling through an empty response or endlessly repeating a single card. */
+    public val canContinue: Boolean
+        get() {
+            val active = cursor ?: return false
+            if (loading || failure != null) return false
+            if (active.hasMore) return true
+            if (entries.lastOrNull()?.round != active.round) return false
+            // A resumed queue can have one card left even when the collection is large.
+            val resumed = start?.let { it.after > 0 || it.passed.isNotEmpty() } == true
+            return resumed || (entries.size > 1 && (!ended || entries.count { it.round == active.round } > 1))
+        }
+
     /** Whether the first load is due once 发现 is active. */
     public val firstLoadDue: Boolean get() = cursor == null && !loading && failure == null
 
     /** What the device may store for the next cold start, or null before a list exists. */
-    public fun snapshot(): DiscoverSnapshot? = start?.let { DiscoverSnapshot(it.queue, entries) }
+    public fun snapshot(): DiscoverSnapshot? = start?.let {
+        val round = cursor?.round ?: 0L
+        // Older rounds stay scrollable but cannot resume under a new queue's token.
+        val current = if (round == 0L) entries else entries.takeLastWhile { row -> row.round == round }
+            .map { row -> row.copy(round = 0, anchorKey = null) }
+        DiscoverSnapshot(it.queue, current)
+    }
 }
 
 /**
@@ -94,8 +120,10 @@ public class DiscoverFeed(
     private var loadRunning = false
     private var revalidation: Job? = null
     private var epoch = 0
-    private var failedLoad: Pair<Boolean, Boolean>? = null
+    private enum class Request { PAGE, CONFIRM, REPLACE, REFRESH, NEXT_ROUND }
+    private var failedLoad: Request? = null
     private var confirmedBoundary: String? = null
+    private var pagesWithoutGrowth = 0
 
     /** Pass reports apply one at a time, in the order they arrive. */
     private val passes = Mutex()
@@ -126,20 +154,32 @@ public class DiscoverFeed(
     /** The error's button: 重试 repeats the failed load, 重新加载内容（顺序将更新） starts a new queue. */
     public fun retry(): Job? {
         val failure = mutableState.value.failure ?: return null
-        val (reset, confirmation) = failedLoad ?: (false to false)
-        return load(reset = failure.restart || reset, confirmation = !failure.restart && confirmation)
+        return request(if (failure.restart) Request.REPLACE else failedLoad ?: Request.PAGE)
     }
 
-    /** 再看一轮: a new queue replaces the list. */
-    public fun restartRound(): Job? = load(reset = true)
+    /** Replace the list on an account reset. */
+    public fun restartRound(): Job? = request(Request.REPLACE)
+
+    /** A deliberate pull restarts the ranking without first clearing the visible cards. */
+    public fun refresh(): Job? = request(Request.REFRESH)
+
+    /** On approach, continue paging or append the next ranked batch to this list. */
+    public fun continueReading(): Job? {
+        val current = state.value
+        if (!current.canContinue) return null
+        return request(if (current.canLoadMore) Request.PAGE else Request.NEXT_ROUND)
+    }
 
     /**
      * Report cards that count as passed (from [DiscoverPassedRule]) while 发现 is
      * active and visible. Once every shown card is passed and the Backend has no
      * more, exactly one confirming request is sent per boundary.
      */
-    public fun reportPassed(ordinals: Collection<Long>): Job? =
-        if (ordinals.isEmpty()) null else scope.launch { applyPasses(ordinals) }
+    public fun reportPassed(ordinals: Collection<Long>): Job? {
+        val current = state.value
+        if (ordinals.isEmpty()) return null
+        return scope.launch { applyPasses(ordinals, current) }
+    }
 
     /**
      * Re-read the shown cards (M17) when 发现 becomes active again. A card that no
@@ -152,25 +192,28 @@ public class DiscoverFeed(
         revalidation?.cancel()
         val run = epoch
         return scope.launch {
-            val result = CardRevalidation.read(current.entries.map { it.card }, cards) { epoch == run }
+            val result = CardRevalidation.read(current.entries.map { it.card }.distinctBy { it.target }, cards) { epoch == run }
                 ?: return@launch
             if (epoch != run) return@launch
             mutableState.update { state ->
-                state.copy(entries = CardRevalidation.apply(state.entries, result, { it.key }) { entry, card -> entry.copy(card = card) })
+                state.copy(entries = CardRevalidation.apply(state.entries, result, { it.card.target.identityKey }) { entry, card -> entry.copy(card = card) })
             }
         }.also { revalidation = it }
     }
 
     /** `load(reset, confirmation)`: single flight; ignored while a load runs. */
-    public fun load(reset: Boolean = false, confirmation: Boolean = false): Job? {
+    public fun load(reset: Boolean = false, confirmation: Boolean = false): Job? =
+        request(if (reset) Request.REPLACE else if (confirmation) Request.CONFIRM else Request.PAGE)
+
+    private fun request(kind: Request): Job? {
         if (loadRunning) return null
         loadRunning = true
         epoch++
         revalidation?.cancel()
-        mutableState.update { it.copy(loading = true, failure = null) }
+        mutableState.update { it.copy(loading = true, failure = null, refreshing = kind == Request.REFRESH, refreshFailed = false) }
         return scope.launch {
             val unknown = try {
-                runLoad(reset, confirmation)
+                runLoad(kind)
             } finally {
                 loadRunning = false
             }
@@ -180,8 +223,10 @@ public class DiscoverFeed(
     }
 
     /** One load; returns the ordinals of omitted cards with an unfamiliar target type. */
-    private suspend fun runLoad(reset: Boolean, confirmation: Boolean): List<Long> {
+    private suspend fun runLoad(kind: Request): List<Long> {
         val current = mutableState.value
+        val reset = kind == Request.REFRESH || kind == Request.REPLACE || kind == Request.NEXT_ROUND
+        val confirmation = kind == Request.CONFIRM
         val result = try {
             session.load(
                 cursor = current.cursor?.let { DiscoverCursorRef(it.queue, it.nextAfter) },
@@ -190,17 +235,37 @@ public class DiscoverFeed(
                 preferences = preferences(),
             )
         } catch (cancelled: CancellationException) {
-            mutableState.update { it.copy(loading = false) }
+            mutableState.update { it.copy(loading = false, refreshing = false) }
             throw cancelled
         } catch (error: Exception) {
-            failedLoad = reset to confirmation
-            mutableState.update { it.copy(loading = false, failure = DiscoverFailure(error.readingFailure())) }
+            fail(kind, error.readingFailure())
             return emptyList()
         }
         val page = result.page
-        val fresh = entriesOf(page)
+        val prior = current.cursor
+        val round = when {
+            kind == Request.NEXT_ROUND -> (prior?.round ?: 0L) + 1
+            result.replace -> 0L
+            else -> prior?.round ?: 0L
+        }
+        val fresh = entriesOf(page, round)
         val entries = when {
-            !result.replace -> ListReconciliation.append(current.entries, fresh, { it.key }, refreshExisting = true)
+            kind == Request.NEXT_ROUND -> {
+                val batch = fresh.distinctBy { it.key }
+                val last = current.entries.lastOrNull()
+                if (last != null && batch.firstOrNull()?.card?.target == last.card.target) {
+                    // Coalesce the seam without changing either the visible row's key or server order.
+                    current.entries.dropLast(1) + batch.first().copy(anchorKey = last.key) + batch.drop(1)
+                } else current.entries + batch
+            }
+            !result.replace -> {
+                val active = current.entries.takeLastWhile { it.round == round }
+                val updated = ListReconciliation.append(active, fresh, { it.card.target.identityKey }, refreshExisting = true)
+                val anchor = active.firstOrNull()?.anchorKey
+                val batch = if (anchor == null || updated.isEmpty()) updated
+                    else listOf(updated.first().copy(anchorKey = anchor)) + updated.drop(1)
+                current.entries.dropLast(active.size) + batch
+            }
             reset || current.entries.isEmpty() || untouchedAtTop() -> fresh.distinctBy { it.key }
             else -> {
                 // Cards of the same queue beyond this page are not judged yet: the
@@ -214,14 +279,34 @@ public class DiscoverFeed(
         }
         val nextAfter = page.ordinals.lastOrNull()
             ?: if (result.replace) result.start.after else current.cursor?.nextAfter ?: result.start.after
+        if (page.hasMore && nextAfter <= (if (result.replace) result.start.after else prior?.nextAfter ?: 0L)) {
+            fail(kind, ReadingFailure.INVALID_RESPONSE)
+            return emptyList()
+        }
+        val grew = if (result.replace && kind != Request.NEXT_ROUND) entries.isNotEmpty() else entries.size > current.entries.size
+        // A server returning only hidden/duplicate types may advance ordinals without showing
+        // anything. Allow one look-through page, then wait for an explicit retry.
+        val confirmedCached = !grew && !result.replace && fresh.any { card ->
+            current.entries.any { shown ->
+                shown.round == round && shown.ordinal == card.ordinal && shown.card.target == card.card.target
+            }
+        }
+        pagesWithoutGrowth = if (grew || confirmedCached || !page.hasMore) 0 else pagesWithoutGrowth + 1
+        if (pagesWithoutGrowth > 1) {
+            pagesWithoutGrowth = 0
+            fail(kind, ReadingFailure.INVALID_RESPONSE)
+            return emptyList()
+        }
         failedLoad = null
         mutableState.value = DiscoverFeedState(
-            entries = entries,
-            cursor = DiscoverCursor(page.queue, nextAfter, page.hasMore),
+            resetCount = if (kind == Request.REFRESH || kind == Request.REPLACE) current.resetCount + 1 else current.resetCount,
+            entries = entries.takeLast(WINDOW),
+            cursor = DiscoverCursor(page.queue, nextAfter, page.hasMore, round),
             start = result.start,
             loading = false,
             failure = null,
-            ended = confirmation && !result.replace && !page.hasMore && page.items.isEmpty(),
+            ended = (confirmation && !result.replace && !page.hasMore && page.items.isEmpty()) ||
+                (kind == Request.NEXT_ROUND && !grew && !page.hasMore),
             allPassed = false,
         )
         return page.items.indices
@@ -236,14 +321,18 @@ public class DiscoverFeed(
      * report that overlaps another still leads to the confirmation once every card is passed.
      * Reports are serialized so each judgment sees the progress of every earlier report.
      */
-    private suspend fun applyPasses(ordinals: Collection<Long>) = passes.withLock {
-        val queue = mutableState.value.start?.queue ?: return@withLock
+    private suspend fun applyPasses(ordinals: Collection<Long>, previous: DiscoverFeedState = state.value) = passes.withLock {
+        val active = state.value
+        if (active.start != previous.start || active.cursor?.round != previous.cursor?.round) return@withLock
+        val queue = previous.start?.queue ?: return@withLock
         val stored = session.savePassed(queue, ordinals) ?: return@withLock
         if (stored.queue != queue) return@withLock
         // No suspension from here on: the read and the write below are one step on the scope's dispatcher.
         val latest = mutableState.value
-        if (latest.start?.queue != queue) return@withLock
-        val allPassed = latest.entries.isNotEmpty() && latest.entries.all { stored.covers(it.ordinal) }
+        if (latest.start?.queue != queue || previous.cursor?.round != latest.cursor?.round) return@withLock
+        val round = latest.cursor?.round ?: 0L
+        val allPassed = latest.entries.lastOrNull()?.round == round &&
+            latest.entries.all { it.round != round || stored.covers(it.ordinal) }
         if (latest.allPassed != allPassed) mutableState.value = latest.copy(allPassed = allPassed)
         confirmIfDue()
     }
@@ -258,11 +347,24 @@ public class DiscoverFeed(
         load(reset = false, confirmation = true)
     }
 
-    private fun entriesOf(page: DiscoverQueuePage): List<DiscoverEntry> =
+    private fun fail(kind: Request, failure: ReadingFailure) {
+        failedLoad = kind
+        mutableState.update {
+            it.copy(loading = false, refreshing = false, refreshFailed = kind == Request.REFRESH,
+                failure = DiscoverFailure(failure))
+        }
+    }
+
+    private companion object {
+        // Twenty pages of scrollback, bounded to the existing on-device snapshot size.
+        const val WINDOW = 240
+    }
+
+    private fun entriesOf(page: DiscoverQueuePage, round: Long): List<DiscoverEntry> =
         page.items.indices.mapNotNull { index ->
             val card = page.items[index]
             val ordinal = page.ordinals.getOrNull(index) ?: return@mapNotNull null
             if (card.target.type == ContentTargetType.UNKNOWN) null
-            else DiscoverEntry(card, ordinal, page.rankingVersion)
+            else DiscoverEntry(card, ordinal, page.rankingVersion, round)
         }
 }

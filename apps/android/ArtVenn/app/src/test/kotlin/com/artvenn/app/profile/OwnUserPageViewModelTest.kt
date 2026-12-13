@@ -160,6 +160,26 @@ class OwnUserPageViewModelTest {
     }
 
     @Test
+    fun pullRechecksTheCurrentOwnerAndSelectedListWithoutBumpingOtherTabs() = runTest {
+        val identity = IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, revision = 2, sequence = 1)
+        val sources = FakeSources(identity)
+        val model = model(sources)
+        model.activate(UserTab.WORKS)
+        advanceUntilIdle()
+        sources.calls.clear()
+        sources.worksAnswer = listOf(profileWork(5, available = false))
+        model.pullToRefresh(UserTab.WORKS)
+        assertEquals(listOf("author:$OWNER", "works:$OWNER:1"), sources.calls.sorted())
+        assertEquals(listOf("5"), ids(model.list(UserTab.WORKS)!!.state.value.items))
+        assertEquals(0L, model.refresh.value)
+
+        // A pull arriving after an account change but before the revision cannot use the old owner.
+        sources.identityFlow.value = identity.copy(accountId = FRIEND, revision = 3)
+        model.pullToRefresh(UserTab.FAVORITES)
+        assertEquals(2, sources.calls.size)
+    }
+
+    @Test
     fun aRevisionReadsTheProfileAgainAndAsksForTheActiveList() = runTest {
         val sources = FakeSources(IdentityChecks.initial(OWNER, stored))
         val model = model(sources)

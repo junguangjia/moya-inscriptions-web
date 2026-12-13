@@ -1,7 +1,6 @@
 package com.artvenn.app.discussion
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,9 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.InlineTextContent
-import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -46,8 +42,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
@@ -55,6 +49,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -66,25 +61,19 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.Placeholder
-import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.artvenn.app.R
+import com.artvenn.app.reading.VerticalInkColumn
+import com.artvenn.app.reading.VerticalLayout
 import com.artvenn.app.detail.rememberDetailDiscussionVisit
 import com.artvenn.app.messages.CommunityPersonAvatar
 import com.artvenn.app.settings.SettingsConfirmDialog
@@ -97,6 +86,7 @@ import com.artvenn.model.DiscussionReply
 import com.artvenn.model.DiscussionTarget
 import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.reading.VerticalBlock
+import com.artvenn.reading.VerticalColumn
 import com.artvenn.reading.VerticalText
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -539,10 +529,9 @@ internal fun ColophonRail(
                 val preview = if (guest) label else draft.lineSequence().firstOrNull().orEmpty()
                 val shown = preview.ifEmpty { stringResource(R.string.colophon_write_hint) }
                 ColophonCells(
-                    colophonColumns(AnnotatedString(shown), maxHeight.coerceAtLeast(1.dp), "input").take(1),
+                    colophonColumns(AnnotatedString(shown), maxHeight.coerceAtLeast(1.dp), "input", secondary = preview.isEmpty() || guest).take(1),
                     "input",
                     modifier = Modifier.clearAndSetSemantics { },
-                    secondary = preview.isEmpty() || guest,
                     accessibilityText = shown,
                 )
             }
@@ -655,7 +644,7 @@ private fun ColophonEntry(
             append(VerticalText.quotes(visibleBody))
         }
     }
-    val columns = colophonColumns(bodyColumns, bodyHeight, typeRole)
+    val columns = colophonColumns(bodyColumns, bodyHeight, typeRole, secondary = deleted)
     val canExpand = columns.size > limit
     Row(
         Modifier.fillMaxHeight()
@@ -672,7 +661,7 @@ private fun ColophonEntry(
     ) {
         Box {
             ColophonCells(
-                if (expanded) columns else columns.take(limit), typeRole, secondary = deleted,
+                if (expanded) columns else columns.take(limit), typeRole,
                 modifier = if (deleted) Modifier else Modifier.focusRequester(bodyFocus)
                     .clickable(enabled = active, role = Role.Button, onClick = onReply),
                 accessibilityText = visibleBody.ifBlank { stringResource(R.string.discussion_reply) },
@@ -778,107 +767,49 @@ private fun VerticalColophonText(
     accessibilityText: String = text,
 ) {
     val normalized = remember(text) { AnnotatedString(VerticalText.quotes(text)) }
-    ColophonCells(colophonColumns(normalized, height, typeRole), typeRole, modifier, secondary, seal, weight, accessibilityText)
+    ColophonCells(
+        colophonColumns(normalized, height, typeRole, secondary, seal, weight),
+        typeRole, modifier, accessibilityText,
+    )
 }
 
+private class ColophonColumn(val layout: VerticalLayout, val column: VerticalColumn)
+
 @Composable
-private fun colophonColumns(text: AnnotatedString, height: Dp, typeRole: String): List<AnnotatedString> {
-    val font = ArtVennDesign.type(typeRole, editorial = true).fontSize
-    val capacity = with(LocalDensity.current) { floor(height.toPx() / font.toPx()).toInt().coerceAtLeast(1) }
-    return remember(text, capacity) {
+private fun colophonColumns(
+    text: AnnotatedString,
+    height: Dp,
+    typeRole: String,
+    secondary: Boolean = false,
+    seal: Boolean = false,
+    weight: FontWeight? = null,
+): List<ColophonColumn> {
+    val density = LocalDensity.current
+    val resolver = LocalFontFamilyResolver.current
+    val type = ArtVennDesign.type(typeRole, editorial = true)
+    val color = ArtVennDesign.colors.getValue(if (seal) "seal-red" else if (secondary) "text-secondary" else "text-primary")
+    val style = type.copy(color = color, fontWeight = weight ?: type.fontWeight)
+    return remember(text, height, style, density, resolver) {
         if (text.isEmpty()) emptyList() else {
-            val block = VerticalBlock(text.text, VerticalText.uprightRuns(text.text))
-            block.columns(capacity).map { column ->
-                buildAnnotatedString {
-                    block.cells(column).forEachIndexed { index, cell ->
-                        if (index > 0) append('\n')
-                        val glyph = text.subSequence(cell.first, cell.last + 1)
-                        if (glyph.length in 1..2 && glyph.text.all { it in '0'..'9' }) {
-                            withStyle(ColophonUprightDigits) { append(glyph) }
-                        } else {
-                            append(glyph)
-                        }
-                    }
-                }
-            }
+            val layout = VerticalLayout(VerticalBlock(text.text), style, density, resolver, text.spanStyles)
+            layout.columns(with(density) { height.toPx() }).map { ColophonColumn(layout, it) }
         }
     }
 }
 
 @Composable
 private fun ColophonCells(
-    columns: List<AnnotatedString>,
+    columns: List<ColophonColumn>,
     typeRole: String,
     modifier: Modifier = Modifier,
-    secondary: Boolean = false,
-    seal: Boolean = false,
-    weight: FontWeight? = null,
     accessibilityText: String,
 ) {
     if (columns.isEmpty()) return
-    val colors = ArtVennDesign.colors
     val type = ArtVennDesign.type(typeRole, editorial = true)
     val width = with(LocalDensity.current) { (type.fontSize.toPx() * 1.8f).toDp() }
     Row(modifier.semantics { contentDescription = accessibilityText }) {
-        columns.forEach { text ->
-            MixedColophonColumn(
-                text, modifier = Modifier.width(width).clearAndSetSemantics { },
-                style = type.copy(
-                    lineHeight = 1.em,
-                    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-                    textAlign = TextAlign.Center, fontFeatureSettings = "vert", fontWeight = weight ?: type.fontWeight,
-                    color = colors.getValue(if (seal) "seal-red" else if (secondary) "text-secondary" else "text-primary"),
-                ),
-            )
+        columns.forEach {
+            VerticalInkColumn(it.layout, it.column, Modifier.width(width).clearAndSetSemantics { })
         }
     }
-}
-
-
-private val ColophonUprightDigits = SpanStyle(fontFeatureSettings = "'vert' 0, 'vrt2' 0")
-private val sidewaysLatin = Regex("[A-Za-z](?:\\n[A-Za-z0-9])+(?:\\n[!?])?")
-
-/** Web vertical-rl keeps words sideways and ideographs upright within one column. */
-@Composable
-private fun MixedColophonColumn(text: AnnotatedString, modifier: Modifier, style: TextStyle) {
-    val runs = remember(text) { sidewaysLatin.findAll(text.text).toList() }
-    if (runs.isEmpty()) {
-        Text(text, modifier = modifier, style = style, softWrap = false)
-        return
-    }
-    val edited = remember(text, runs) {
-        buildAnnotatedString {
-            var next = 0
-            runs.forEachIndexed { index, run ->
-                append(text.subSequence(next, run.range.first))
-                appendInlineContent(index.toString(), run.value.replace("\n", ""))
-                next = run.range.last + 1
-            }
-            append(text.subSequence(next, text.length))
-        }
-    }
-    val measurer = rememberTextMeasurer()
-    val inline = remember(runs, style, measurer) {
-        runs.mapIndexed { index, run ->
-            val word = run.value.replace("\n", "")
-            index.toString() to InlineTextContent(
-                Placeholder(width = 1.em, height = (word.length * 0.69f).em, placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter),
-            ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    // Shape the run horizontally before rotating the whole word. Vertical
-                    // substitutions here would rotate individual Latin glyphs a second time.
-                    val label = measurer.measure(
-                        word, style.copy(fontFeatureSettings = null), maxLines = 1, softWrap = false,
-                    )
-                    val pivot = center
-                    val at = pivot - Offset(label.size.width / 2f, label.size.height / 2f)
-                    val fitted = minOf(1f, size.height / label.size.width.coerceAtLeast(1))
-                    rotate(90f, pivot) {
-                        scale(fitted, fitted, pivot) { drawText(label, color = style.color, topLeft = at) }
-                    }
-                }
-            }
-        }.toMap()
-    }
-    BasicText(edited, modifier = modifier, style = style, softWrap = false, inlineContent = inline)
 }

@@ -6,9 +6,12 @@ import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -389,6 +392,69 @@ class ProfilePagingTest {
         assertEquals(2L, list.state.value.page)
         assertEquals(31L, list.state.value.total)
         assertEquals(listOf(1L to 12, 2L to 12, 1L to 12, 2L to 12), source.requests)
+    }
+
+    @Test
+    fun aRevisionSupersedesEvenTheRetryOfAnEarlierPull() = runTest {
+        val late = CompletableDeferred<Unit>()
+        val list = paging(Source(
+            { ProfilePage(listOf("liked"), 1) },
+            { throw ReadingRequestException(503) },
+            { withContext(NonCancellable) { late.await() }; ProfilePage(listOf("liked"), 1) },
+            { ProfilePage(emptyList(), 0) },
+        ))
+        list.load()
+        runCurrent()
+        list.refresh()
+        runCurrent()
+        assertEquals(listOf("liked"), list.state.value.items)
+        list.retry()
+        runCurrent()
+        list.cancelRefresh()
+        list.load()
+        runCurrent()
+        late.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(list.state.value.items.isEmpty())
+        assertFalse(list.state.value.loading)
+        assertNull(list.state.value.failure)
+    }
+
+    @Test
+    fun aCancelledPullCannotClearNewerRowsOrUnlockAnotherRead() = runTest {
+        val old = CompletableDeferred<Unit>()
+        val next = CompletableDeferred<Unit>()
+        val source = Source(
+            { ProfilePage(listOf("shown"), 1) },
+            {
+                withContext(NonCancellable) {
+                    old.await()
+                    throw ReadingRequestException(403)
+                }
+            },
+            {
+                next.await()
+                ProfilePage(listOf("newer"), 1)
+            },
+        )
+        val list = paging(source)
+        list.load()
+        runCurrent()
+        list.refresh()
+        runCurrent()
+        assertNull(list.refresh())
+        list.cancelRefresh()
+        list.load()
+        runCurrent()
+        old.complete(Unit)
+        runCurrent()
+        assertTrue(list.state.value.loading)
+        assertNull(list.load())
+        assertEquals(listOf("shown"), list.state.value.items)
+        next.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("newer"), list.state.value.items)
+        assertNull(list.state.value.failure)
     }
 
     // people-list.test: clears loaded identities when a fresh read denies privacy.

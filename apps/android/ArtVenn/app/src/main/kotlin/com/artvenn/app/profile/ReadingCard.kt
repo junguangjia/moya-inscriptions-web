@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -43,7 +44,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.artvenn.app.R
+import com.artvenn.app.reading.VerticalInkColumn
+import com.artvenn.app.reading.VerticalLayout
 import com.artvenn.app.actions.ComposeContentState
 import com.artvenn.app.actions.cardOpener
 import com.artvenn.app.actions.quickActionHolding
@@ -72,8 +74,6 @@ import com.artvenn.reading.ReadingCardText
 import com.artvenn.reading.VerticalBlock
 import com.artvenn.reading.VerticalText
 import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.math.max
 
 // The 书法模式 profile card (N03): apps/web/features/authors/profile-reading-card.tsx with
 // profile-reading.module.css (1 px = 1 dp). A bounded leaf: the whole cover (contain, never
@@ -139,7 +139,7 @@ internal fun ReadingCard(
                 !hasCaption -> ReadingMedia(card, label, slotWidthPx, Modifier.fillMaxSize())
                 vertical -> Row(Modifier.fillMaxSize()) {
                     val body = ArtVennDesign.type("body-small", editorial = true)
-                    val captionExtent = captionWidth(body.fontSize.value)
+                    val captionExtent = with(LocalDensity.current) { captionWidth(body.fontSize.toDp().value) }
                     val imageWidthPx = with(LocalDensity.current) {
                         (slotWidthPx - captionExtent.roundToPx()).coerceAtLeast(0f)
                     }
@@ -288,9 +288,8 @@ private fun VerticalCaption(card: ContentCard, excerpt: String, cardHeight: Dp, 
 }
 
 /**
- * Text set in vertical columns (`writing-mode: vertical-rl`): one upright cell per line, short digit
- * runs upright side by side, corner-bracket quotes, at most two columns of [available] height,
- * right to left; what does not fit is clipped, as the Web's block limit does.
+ * Two mixed-orientation columns at most, starting on the right. The card exposes the full
+ * original title or excerpt to accessibility even when it exceeds the two-column preview.
  */
 @Composable
 private fun VerticalLines(
@@ -304,55 +303,27 @@ private fun VerticalLines(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val size = style.fontSize.value
-    val shownPrimary = remember(primary) { VerticalText.quotes(primary) }
-    val text = remember(shownPrimary, suffix) { shownPrimary + VerticalText.quotes(suffix) }
-    val block = remember(text) { VerticalBlock(text, VerticalText.uprightRuns(text)) }
-    val capacity = max(1, floor(available.value / (size * CELL_HEIGHT)).toInt())
-    val columns = remember(block, capacity) { block.columns(capacity).take(MAX_COLUMNS) }
-    val pitch = with(density) { (style.fontSize * TITLE_PITCH).toDp() }
+    val resolver = LocalFontFamilyResolver.current
+    val pitch = with(density) { (style.fontSize.toPx() * TITLE_PITCH).toDp() }
+    val layout = remember(primary, suffix, color, suffixColor, suffixSize, style, resolver, density) {
+        val shown = VerticalText.quotes(primary)
+        val source = shown + VerticalText.quotes(suffix)
+        val spans = if (suffix.isEmpty()) emptyList() else listOf(
+            AnnotatedString.Range(SpanStyle(color = suffixColor, fontSize = suffixSize.sp), shown.length, source.length),
+        )
+        VerticalLayout(VerticalBlock(source), style.copy(color = color), density, resolver, spans)
+    }
+    val columns = remember(layout, available) {
+        layout.columns(with(density) { available.toPx() }, spacing = CELL_HEIGHT, maxColumns = MAX_COLUMNS)
+    }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Row(modifier) {
-            for (column in columns) {
-                val cells = remember(block, column) { block.cells(column) }
-                val annotated = remember(cells, color, suffixColor, suffixSize) {
-                    columnText(text, cells, shownPrimary.length, suffixColor, suffixSize)
-                }
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        text = annotated,
-                        color = color,
-                        style = style.copy(
-                            lineHeight = CELL_HEIGHT.em,
-                            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-                            textAlign = TextAlign.Center,
-                            fontFeatureSettings = "vert",
-                            letterSpacing = 0.em,
-                        ),
-                        softWrap = false,
-                        modifier = Modifier.width(pitch),
-                    )
-                }
-            }
+            for (column in columns) VerticalInkColumn(layout, column, Modifier.width(pitch))
         }
     }
 }
 
 private const val MAX_COLUMNS = 2
-
-private fun columnText(text: String, cells: List<IntRange>, suffixStart: Int, suffixColor: Color, suffixSize: Float): AnnotatedString =
-    buildAnnotatedString {
-        cells.forEachIndexed { index, cell ->
-            if (index > 0) append('\n')
-            if (cell.first >= suffixStart) {
-                withStyle(SpanStyle(color = suffixColor, fontSize = suffixSize.sp)) {
-                    append(text, cell.first, cell.last + 1)
-                }
-            } else {
-                append(text, cell.first, cell.last + 1)
-            }
-        }
-    }
 
 /** A Latin title (or opening) under the image: two lines at 1.4. */
 @Composable

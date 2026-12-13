@@ -1,6 +1,6 @@
 package com.artvenn.reading
 
-import kotlin.math.max
+import java.text.BreakIterator
 
 // The vertical reading strip of the Calligraphy Detail (M23): apps/web/features/authors/
 // vertical-text.tsx (verticalQuotes, the upright short digit runs of VerticalText) and the
@@ -16,7 +16,11 @@ public object VerticalText {
 
     // SHORT_DIGITS: a run of one or two digits standing alone (not inside a number, a time or a
     // Latin word). JavaScript's `\d` is ASCII only; \p{IsLatin} is `\p{Script=Latin}`.
-    private val shortDigits = Regex("(?<![\\p{IsLatin}\\p{N}_.,:/])([0-9]{1,2})(?![\\p{IsLatin}\\p{N}_.,:/])")
+    // Hyphenated dates and codes (2026-12-09, A-12) are a single sideways run.
+    private val shortDigits = Regex(
+        "(?<![\\p{IsLatin}\\p{N}_.,:/])(?<![\\p{IsLatin}\\p{N}]-)" +
+            "([0-9]{1,2})(?![\\p{IsLatin}\\p{N}_.,:/\\p{M}])(?!-[\\p{IsLatin}\\p{N}])",
+    )
 
     /** `verticalQuotes`: curly quotes become corner brackets. */
     public fun quotes(text: String): String = quotes.replace(text) { match -> quoteMap[match.value[0]]?.toString() ?: match.value }
@@ -25,77 +29,183 @@ public object VerticalText {
     public fun uprightRuns(text: String): List<IntRange> = shortDigits.findAll(text).map { it.range }.toList()
 }
 
-/** One column of a block: the text range `[start, end)`, without the line break that ended it. */
-public data class VerticalColumn(public val start: Int, public val end: Int)
+/** A shaped run. Offsets are UTF-16, advances are in the same units as the column height. */
+public data class VerticalCell(
+    public val start: Int,
+    public val end: Int,
+    public val advance: Float,
+    public val sideways: Boolean,
+)
+
+/** A blank line has no cells. Neither the display nor accessibility text needs artificial newlines. */
+public class VerticalColumn(
+    public val start: Int,
+    public val end: Int,
+    public val cells: List<VerticalCell>,
+) {
+    public val height: Float = cells.fold(0f) { y, cell -> y + cell.advance }
+
+    /** Hit test the actual ink slot, including any variable-width words before the target. */
+    public fun indexAt(y: Float): Int? {
+        if (y < 0f) return null
+        var bottom = 0f
+        for (cell in cells) {
+            bottom += cell.advance
+            if (y < bottom) return cell.start
+        }
+        return null
+    }
+}
 
 /**
- * One block of the strip (a heading, a paragraph, a 基本资料 value...). Each cell is one code
- * point standing upright, except an upright digit run ([uprightRuns]), which is one cell. A line
- * break starts a new column (`white-space: pre-wrap`), so an empty line is an empty column.
+ * The same mixed writing mode for the reading strip, profile captions and colophons.
+ * Standalone one- and two-digit groups are upright. Latin, longer numbers and their punctuation
+ * are shaped left to right and turned clockwise as a unit. No layout change edits the source.
  */
-public class VerticalBlock(public val text: String, uprightRuns: List<IntRange> = emptyList()) {
-    private val combined: Map<Int, Int> = uprightRuns.associate { it.first to it.last + 1 }
+public class VerticalBlock(public val text: String, uprightRuns: List<IntRange> = VerticalText.uprightRuns(text)) {
+    private val combined = uprightRuns.associate { it.first to it.last + 1 }
 
-    /** Whether the cell starting at [start] is an upright digit run. */
     public fun isCombined(start: Int): Boolean = start in combined
 
-    private fun cellEnd(index: Int): Int = combined[index] ?: (index + Character.charCount(text.codePointAt(index)))
-
     /**
-     * The columns for [capacity] cells per column, breaking anywhere (`overflow-wrap: anywhere`)
-     * under the strict line-break rules: a column never starts with closing punctuation, a small
-     * kana or an iteration mark, and never ends with opening punctuation; the cell before such a
-     * break moves to the next column instead.
+     * [measure] measures exactly the horizontal substring to draw, in its own style. Keep words
+     * together when possible. For oversized runs, probe successively larger prefixes then bisect
+     * at grapheme boundaries. Never shape the entire remaining tail of a huge unbroken word.
      */
-    public fun columns(capacity: Int): List<VerticalColumn> {
-        val limit = max(1, capacity)
-        val out = ArrayList<VerticalColumn>()
+    public fun columns(
+        height: Float,
+        cellHeight: Float,
+        styleBreaks: Set<Int> = emptySet(),
+        maxColumns: Int = Int.MAX_VALUE,
+        keepTogether: Map<Int, Int> = emptyMap(),
+        measure: (start: Int, end: Int) -> Float,
+    ): List<VerticalColumn> {
+        require(cellHeight > 0 && maxColumns > 0)
+        val limit = maxOf(cellHeight, height)
+        val boundaries = graphemes()
+        val columns = ArrayList<VerticalColumn>()
+        var line = ArrayList<VerticalCell>()
+        var top = 0f
         var start = 0
-        var count = 0
-        var last = -1
-        var index = 0
-        while (index < text.length) {
-            if (text[index] == '\n') {
-                out += VerticalColumn(start, index)
-                index += 1
-                start = index
-                count = 0
-                last = -1
+
+        fun finish(end: Int) {
+            columns += VerticalColumn(start, end, line)
+            start = end
+            line = ArrayList()
+            top = 0f
+        }
+
+        var i = 0
+        var wordEnd = 0
+        while (i < boundaries.lastIndex && columns.size < maxColumns) {
+            val offset = boundaries[i]
+            if (text[offset] == '\n' || text[offset] == '\r') {
+                finish(offset)
+                start = boundaries[++i]
                 continue
             }
-            val end = cellEnd(index)
-            if (count == limit) {
-                val moveLast = count > 1 && (text[index] in NO_START || text[last] in NO_END)
-                val cut = if (moveLast) last else index
-                out += VerticalColumn(start, cut)
-                start = cut
-                count = if (moveLast) 1 else 0
+            // Source links are short upright labels. Wrap the entire tap target when it fits.
+            val end = keepTogether[offset]
+            if (end != null && line.isNotEmpty()) {
+                val size = (boundaries.binarySearch(end) - i) * cellHeight
+                if (size in 0f..limit && top + size > limit) finish(offset)
             }
-            count += 1
-            last = index
-            index = end
+            val group = combined[offset]
+            var next = i + 1
+            var advance = cellHeight
+            val turned = group == null && sideways(offset)
+            if (group != null) {
+                while (boundaries[next] < group) next++
+            } else if (turned) {
+                if (i >= wordEnd) {
+                    wordEnd = next
+                    if (!text[offset].isWhitespace()) {
+                        while (wordEnd < boundaries.lastIndex) {
+                            val at = boundaries[wordEnd]
+                            if (text[at].isWhitespace() || at in styleBreaks || isCombined(at) || !sideways(at)) break
+                            wordEnd++
+                        }
+                    }
+                }
+                next = minOf(i + 16, wordEnd)
+                advance = measure(offset, boundaries[next])
+                while (next < wordEnd && advance <= limit) {
+                    next = minOf(wordEnd, next + (next - i))
+                    advance = measure(offset, boundaries[next])
+                }
+                if (advance > limit) {
+                    var low = i + 1
+                    var high = next
+                    while (low < high) {
+                        val middle = (low + high + 1) / 2
+                        if (measure(offset, boundaries[middle]) <= limit) low = middle else high = middle - 1
+                    }
+                    next = low
+                    advance = measure(offset, boundaries[next])
+                }
+            }
+            if (line.isNotEmpty() && top + advance > limit) {
+                // Keep a closing mark with its previous cell, or move an opening bracket along
+                // with its word. An entire word may be much taller than a single ideograph.
+                val last = line.last()
+                val move = line.size > 1 && last.advance + advance <= limit &&
+                    (text[offset] in NO_START || text[last.start] in NO_END)
+                if (move) line.removeAt(line.lastIndex)
+                finish(if (move) last.start else offset)
+                if (move) {
+                    line.add(last)
+                    top = last.advance
+                }
+            }
+            line += VerticalCell(offset, boundaries[next], advance, turned)
+            top += advance
+            i = next
         }
-        if (start < text.length || out.isEmpty()) out += VerticalColumn(start, text.length)
-        return out
+        if (columns.size < maxColumns && (start < text.length || columns.isEmpty())) finish(text.length)
+        return columns
     }
 
-    /** The cells of [column], each a range of [text]. */
-    public fun cells(column: VerticalColumn): List<IntRange> {
-        val out = ArrayList<IntRange>()
-        var index = column.start
-        while (index < column.end) {
-            val end = minOf(cellEnd(index), column.end)
-            out += index until end
-            index = end
+    private fun sideways(offset: Int): Boolean {
+        val code = text.codePointAt(offset)
+        // Fullwidth forms and emoji (including digit keycaps) stay upright.
+        if (code in 0xff01..0xff60 || text.getOrNull(offset + 1) == '\ufe0f' || text.getOrNull(offset + 1) == '\u20e3') return false
+        if (code in 0x20..0x7e || code in 0x2010..0x2015 || code == 0x2019) return true
+        return code < 0x2e80 && (Character.isDigit(code) || Character.UnicodeScript.of(code) == Character.UnicodeScript.LATIN)
+    }
+
+    // Android's character iterator is backed by ICU. Older desktop JDKs may report extra
+    // boundaries around emoji modifiers or a zero-width joiner.
+    private fun graphemes(): IntArray {
+        val iterator = BreakIterator.getCharacterInstance().also { it.setText(text) }
+        val offsets = IntArray(text.length + 1)
+        var size = 1
+        var end = iterator.next()
+        while (end != BreakIterator.DONE) {
+            if (end == text.length || !joinedEmoji(end)) offsets[size++] = end
+            end = iterator.next()
         }
-        return out
+        return offsets.copyOf(size)
+    }
+
+    private fun joinedEmoji(end: Int): Boolean {
+        fun emoji(code: Int) = code in 0x1f000..0x1faff || code in 0x2600..0x27ff
+        val next = text.codePointAt(end)
+        if (next in 0x1f3fb..0x1f3ff) return emoji(text.codePointBefore(end))
+        val join = when {
+            next == 0x200d -> end
+            text[end - 1] == '\u200d' -> end - 1
+            else -> return false
+        }
+        var left = join
+        while (left > 0 && text[left - 1] == '\ufe0f') left--
+        return left > 0 && join + 1 < text.length && emoji(text.codePointBefore(left)) && emoji(text.codePointAt(join + 1))
     }
 
     private companion object {
         // `line-break: strict` (CSS Text 3): no break before closing punctuation, small kana,
         // iteration marks, the prolonged sound mark or the middle dot; none after opening punctuation.
-        const val NO_START: String = "、。，．,.：；:;？！?!）」』】〕〉》〗〙〛｝]}…‥ーぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ々〻ゝゞヽヾ・"
-        const val NO_END: String = "（「『【〔〈《〖〘〚｛[{"
+        const val NO_START: String = ")、。，．,.：；:;？！?!）」』】〕〉》〗〙〛｝]}…‥ーぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ々〻ゝゞヽヾ・"
+        const val NO_END: String = "(（「『【〔〈《〖〘〚｛[{"
     }
 }
 

@@ -409,7 +409,7 @@ internal fun WorkAuthorRow(
 
 /**
  * The strip blocks of a work (DetailIdentity and DetailReadingFlow, vertical): the title, the body,
- * the publication line (not through VerticalText, as on the Web), then 作品性质 with its kind and
+ * the publication line (the same short month/day groups as in the body), then 作品性质 with its kind and
  * references (values through VerticalText). Gaps follow the strip's rules: headings
  * --yoyi-space-3, paragraphs and sections --yoyi-space-6, reference rows --yoyi-space-3.
  */
@@ -434,7 +434,7 @@ private fun workStripBlocks(detail: WorkDetailPresentation): List<StripBlock> {
             if (day != null) {
                 block("publication", StripStyle.KIND, paragraphGap) {
                     if (edited != null) run(edited, vertical = false)
-                    run(day, vertical = false)
+                    run(day, vertical = true)
                 }
             }
             if (authorshipKind != null) {

@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -36,11 +39,16 @@ import com.artvenn.app.detail.DetailHeader
 import com.artvenn.app.discussion.DiscussionReader
 import com.artvenn.app.discussion.discussionReader
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.designsystem.ArtVennErrorLine
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.TimelineEntry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+private enum class TimelineRefresh { IDLE, LOADING, FAILED }
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: Int?, onOpen: (String) -> Unit) {
     val sources = LocalEditorialSources.current?.takeIf { active || it.isInitialized() }?.value ?: return
@@ -48,26 +56,58 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
     val reader = identity.discussionReader()
     val revision by sources.contentRevision.collectAsStateWithLifecycle()
     val timeline = rememberEditorialRequest(sources, reader, Unit, active) { sources.timeline(reader) }
+    var refresh by remember(sources, reader, revision, active) { mutableStateOf(TimelineRefresh.IDLE) }
+    val refreshing = refresh == TimelineRefresh.LOADING
     // A card can open before the viewer-specific counts arrive.
-    val postCounts = rememberEditorialRequest(sources, reader, revision, active && timeline.state is EditorialRead.Ready) {
-        sources.timelinePostCounts(reader, revision)
-    }
+    val postCounts = rememberEditorialRequest(
+        sources, reader, revision, active && !refreshing && timeline.state is EditorialRead.Ready,
+    ) { sources.timelinePostCounts(reader, revision) }
     LaunchedEffect(postCounts, active) {
         if (active && postCounts.state is EditorialRead.Ready && !sources.countsAreCurrent(reader, revision)) {
             postCounts.retry()
         }
     }
-    when (val state = timeline.state) {
-        EditorialRead.Loading -> Column(Modifier.fillMaxSize()) {
-            TimelinePositionBar(stringResource(R.string.web_timeline_loading), null)
+    // The API returns the whole chronology. Keep the mounted list and linked year during a pull.
+    LaunchedEffect(sources, reader, revision, active, refreshing) {
+        if (!active || !refreshing) return@LaunchedEffect
+        try {
+            val next = sources.timeline(reader, refreshRevision = revision)
+            currentCoroutineContext().ensureActive()
+            timeline.state = EditorialRead.Ready(next)
+            postCounts.retry()
+            refresh = TimelineRefresh.IDLE
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            refresh = TimelineRefresh.FAILED
         }
-        is EditorialRead.Failed -> TimelineUnavailable(padding, onRetry = timeline::retry)
-        is EditorialRead.Ready -> {
-            if (state.value.entries.isEmpty()) TimelineUnavailable(padding)
-            else TimelineRows(
-                sources, reader, revision, state.value.entries, (postCounts.state as? EditorialRead.Ready)?.value,
-                active, linkedYear, padding, onOpen,
-            )
+    }
+    val requestRefresh: () -> Unit = {
+        if (active && timeline.state !is EditorialRead.Loading) refresh = TimelineRefresh.LOADING
+    }
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = requestRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            val state = timeline.state
+            val entries = (state as? EditorialRead.Ready)?.value?.entries.orEmpty()
+            when {
+                state is EditorialRead.Loading -> TimelinePositionBar(stringResource(R.string.web_timeline_loading), null)
+                entries.isEmpty() -> TimelineUnavailable(padding, onRetry = requestRefresh.takeUnless { refreshing })
+                else -> {
+                    if (refresh == TimelineRefresh.FAILED) ArtVennErrorLine(
+                        message = stringResource(R.string.web_timeline_unavailable),
+                        retryLabel = stringResource(R.string.retry),
+                        onRetry = requestRefresh,
+                    )
+                    TimelineRows(
+                        sources, reader, revision, entries, (postCounts.state as? EditorialRead.Ready)?.value,
+                        active, linkedYear, padding, onOpen,
+                    )
+                }
+            }
         }
     }
 }
@@ -125,7 +165,7 @@ private fun TimelineRows(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val open by rememberUpdatedState(onOpen)
     val visible by rememberUpdatedState(active)
-    val selection = remember(sources, reader, revision, lifecycle) {
+    val selection = remember(sources, reader, revision, lifecycle, entries) {
         TimelineRowOpen(
             current = {
                 visible && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
@@ -184,7 +224,8 @@ private fun TimelineUnavailable(padding: PaddingValues, onRetry: (() -> Unit)? =
         ) {
             val stateY = ((maxHeight + 36.dp) * .40f - 36.dp).coerceAtLeast(0.dp)
             Column(
-                Modifier.fillMaxWidth().offset(y = stateY).padding(horizontal = space.getValue(5)),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(top = stateY).padding(horizontal = space.getValue(5)),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(space.getValue(3)),
             ) {

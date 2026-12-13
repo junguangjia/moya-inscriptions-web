@@ -70,6 +70,10 @@ class OwnPageScreenTest {
             calls += "activate:$tab"
         }
 
+        override suspend fun pullToRefresh(tab: UserTab) {
+            calls += "pull:$tab"
+        }
+
         override fun loadMore(tab: UserTab) = Unit
 
         override fun retry(tab: UserTab) = Unit
@@ -187,6 +191,11 @@ class OwnPageScreenTest {
         page.performTouchInput { swipeDown(startY = height * .36f, endY = height * .49f, durationMillis = 90) }
         rule.onNodeWithText("设置（照片上）").assertIsDisplayed()
         assertEquals(top, rule.onNodeWithText("作品").getUnclippedBoundsInRoot().top)
+        assertTrue(calls.none { it.startsWith("pull:") })
+
+        page.performTouchInput { swipeDown(startY = height * .18f, endY = height * .80f) }
+        rule.waitForIdle()
+        assertEquals(listOf("pull:WORKS"), calls.filter { it.startsWith("pull:") })
     }
 
     @Test

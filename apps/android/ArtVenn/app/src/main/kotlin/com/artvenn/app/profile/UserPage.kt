@@ -215,7 +215,7 @@ internal fun OwnPage(
         onOpenContent,
         modifier,
         refresh,
-        favoritesNote = false,
+        guest = false,
         topBar = topBar,
         own = profile,
         media = media,
@@ -264,7 +264,7 @@ internal fun GuestPage(
     onSignIn: () -> Unit = {},
     topBar: UserPageHeader? = null,
 ) {
-    UserPageFrame(layout, lists, active, intents, contentPadding, onOpenContent, modifier, refresh, favoritesNote = true, topBar = topBar) { _, headerModifier, _, _ ->
+    UserPageFrame(layout, lists, active, intents, contentPadding, onOpenContent, modifier, refresh, guest = true, topBar = topBar) { _, headerModifier, _, _ ->
         GuestPanel(onSignIn, headerModifier)
     }
 }
@@ -300,7 +300,7 @@ private fun UserPageFrame(
     onOpenContent: (ContentTarget) -> Unit,
     modifier: Modifier,
     refresh: Long,
-    favoritesNote: Boolean,
+    guest: Boolean,
     topBar: UserPageHeader? = null,
     own: AuthorProfile? = null,
     media: OwnMediaEntries? = null,
@@ -341,8 +341,14 @@ private fun UserPageFrame(
 
     val label = userTabLabel(tab)
     val labels = tabs.map { userTabLabel(it) }
-    Box(
-        modifier
+    ProfileRefreshBox(
+        scroll = scroll,
+        pager = pager,
+        grid = grids.getValue(tab),
+        enabled = active && lists[tab]?.loading == false &&
+            (!guest || tab == UserTab.FAVORITES || tab == UserTab.HISTORY),
+        onRefresh = { intents.pullToRefresh(tab) },
+        modifier = modifier
             .testTag(USER_PAGE_TAG)
             .fillMaxSize()
             .drawBehind { drawRect(paper()) },
@@ -378,7 +384,7 @@ private fun UserPageFrame(
                         onRetry = { intents.retry(pageTab) },
                         onOpen = onOpenContent,
                         header = when {
-                            favoritesNote && pageTab == UserTab.FAVORITES -> ({ FavoritesNote() })
+                            guest && pageTab == UserTab.FAVORITES -> ({ FavoritesNote() })
                             onOpenArticleDrafts != null && layout == FeedLayout.SINGLE && pageTab == UserTab.WORKS -> ({
                                 TextButton(onClick = onOpenArticleDrafts, modifier = Modifier.testTag("article-drafts-entry")) {
                                     Text(stringResource(R.string.article_editor_drafts))

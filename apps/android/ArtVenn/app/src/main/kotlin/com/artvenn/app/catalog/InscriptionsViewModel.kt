@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.artvenn.app.data.ListSources
 import com.artvenn.reading.InscriptionList
 import com.artvenn.reading.InscriptionListState
+import com.artvenn.reading.ReadingFailure
+import com.artvenn.reading.ReadingRequestException
 import com.artvenn.reading.ScopedDiscoverApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -32,6 +34,8 @@ class InscriptionsViewModel(
     // A first page (no sequence, from the start) that arrives is stored, off the main thread.
     private val storing = ScopedDiscoverApi { query ->
         sources.discover.discover(query).also { page ->
+            // An unchanged cursor must not keep requesting the same page near the bottom.
+            if (page.hasMore && page.nextAfter <= query.after) throw ReadingRequestException(ReadingFailure.INVALID_RESPONSE)
             if (query.sequence == null && query.after == 0L) work.launch { sources.storeInscriptions(page) }
         }
     }
@@ -59,8 +63,11 @@ class InscriptionsViewModel(
         return if (list.state.value.firstLoadDue) list.loadInitial() else list.revalidate()
     }
 
-    /** The near-end trigger and the 加载更多 button (M20); ignored unless more can load. */
-    fun loadMore(): Job? = list.loadMore()
+    /** Only start a new sequence after startup has settled. An append or refresh owns its turn. */
+    fun refresh(): Job? = if (active && !state.value.firstLoadDue) list.load(reset = true) else null
+
+    /** The near-end trigger (M20). */
+    fun loadMore(): Job? = if (active) list.loadMore() else null
 
     /** 重试 (or 重新加载内容（顺序将更新） after a refusal): the failed load again, never automatic. */
     fun retry(): Job? = list.retry()

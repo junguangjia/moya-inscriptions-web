@@ -37,6 +37,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -54,6 +55,7 @@ import com.artvenn.app.media.ImagePipeline
 import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.media.POST_GALLERY_TAG
 import com.artvenn.app.media.postStripImageKey
+import com.artvenn.app.shell.Destination
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.shell.ShellReducer
 import com.artvenn.app.shell.ShellScreen
@@ -385,6 +387,52 @@ class DiscoverPanelTest {
     }
 
     @Test
+    fun atTheLastPageOfDiscoverANewQueueAppendsBelowTheReader() {
+        val sources = FakeDiscoverSources(total = 12)
+        shellWith(sources)
+        val list = rule.onNodeWithTag(DISCOVER_POSTS_TAG)
+        list.performScrollToKey("card:work:w10")
+        rule.waitForIdle()
+        assertEquals(2, sources.generation)
+        rule.onNodeWithText("作品 10").assertIsDisplayed()
+        list.performScrollToKey("card:1:work:w1")
+        rule.onNodeWithText("作品 1").assertIsDisplayed()
+        assertEquals(2, sources.generation)
+        rule.onNodeWithText("再看一轮").assertDoesNotExist()
+        rule.onNodeWithText("加载更多").assertDoesNotExist()
+    }
+
+    @Test
+    fun theDoubleColumnGridAlsoContinuesWithoutAFooterButton() {
+        val sources = FakeDiscoverSources(total = 12, initial = DevicePreferences(feedLayout = FeedLayout.DOUBLE))
+        shellWith(sources)
+        val grid = rule.onNodeWithTag(CATALOG_GRID_TAG)
+        grid.performScrollToKey("card:work:w10")
+        rule.waitForIdle()
+        assertEquals(2, sources.generation)
+        grid.performScrollToKey("card:1:work:w2")
+        rule.onNodeWithText("加载更多").assertDoesNotExist()
+        rule.onNodeWithText("已看完全部内容").assertDoesNotExist()
+        assertEquals(2, sources.generation)
+    }
+
+    @Test
+    fun aPullAtTheTopReplacesTheListAndDoesNotReuseThePreviousQueue() {
+        val sources = FakeDiscoverSources(total = 24)
+        shellWith(sources)
+        sources.card = { workItem("fresh$it", "更新 $it") }
+        rule.onNodeWithTag(DISCOVER_POSTS_TAG).performTouchInput {
+            swipeDown(startY = height * .10f, endY = height * .91f)
+        }
+        rule.waitForIdle()
+        assertEquals(2, sources.requests.size)
+        assertEquals(null, sources.requests.last().queue)
+        assertEquals(0L, sources.requests.last().after)
+        rule.onNodeWithText("更新 1").assertIsDisplayed()
+        rule.onNodeWithText("作品 1").assertDoesNotExist()
+    }
+
+    @Test
     fun aRefusalDuringTheSessionShowsItsLineAndRestartsOnTap() {
         val sources = FakeDiscoverSources()
         shellWith(sources)
@@ -397,8 +445,9 @@ class DiscoverPanelTest {
         rule.waitForIdle()
         assertEquals(2, sources.requests.size)
         rule.onNodeWithText("状态已变化，请检查后重试").assertExists()
-        rule.onNodeWithText("重新加载内容（顺序将更新）").performClick()
+        rule.onNodeWithText("重新加载内容（顺序将更新）").assertIsDisplayed().performClick()
         rule.waitForIdle()
+        assertEquals(Destination.HOME, shell.destination)
         // A new queue: no queue and no resume value in the request.
         assertEquals(null, sources.requests[2].queue)
         assertEquals(null, sources.requests[2].token)
@@ -455,8 +504,8 @@ class DiscoverPanelTest {
             calls += "retry"
         }
 
-        override fun restartRound() {
-            calls += "restartRound"
+        override fun refresh() {
+            calls += "refresh"
         }
 
         override fun toggleInterest(dimension: InterestDimension, value: String) {
@@ -531,7 +580,7 @@ class DiscoverPanelTest {
         content = DiscoverUiState(feed = feed(workItem("a")).copy(loading = true), restored = true)
         rule.waitForIdle()
         toFooter()
-        rule.onNodeWithText("正在加载…").assertExists()
+        rule.onNodeWithText("正在加载…").assertDoesNotExist()
 
         content = DiscoverUiState(feed = feed(workItem("a"), failure = ReadingFailure.NETWORK), restored = true)
         rule.waitForIdle()
@@ -549,15 +598,15 @@ class DiscoverPanelTest {
         content = DiscoverUiState(feed = feed(workItem("a"), ended = true), restored = true)
         rule.waitForIdle()
         toFooter()
-        rule.onNodeWithText("已看完全部内容").assertExists()
-        rule.onNodeWithText("再看一轮").performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals(listOf("retry", "restartRound"), calls)
+        rule.onNodeWithText("已看完全部内容").assertDoesNotExist()
+        rule.onNodeWithText("再看一轮").assertDoesNotExist()
+        assertEquals(listOf("retry"), calls)
 
         content = DiscoverUiState(feed = feed(workItem("a"), hasMore = true), restored = true)
         rule.waitForIdle()
         toFooter()
-        rule.onNodeWithText("加载更多").performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals("loadMore", calls.last())
+        rule.onNodeWithText("加载更多").assertDoesNotExist()
+        assertEquals(listOf("retry"), calls)
     }
 
     @Test

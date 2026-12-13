@@ -115,7 +115,7 @@ class WorkDetailScreenTest {
         rule.waitForIdle()
     }
 
-    /** Text of the vertical strip, whose columns hold one cell per line. */
+    /** The strip exposes each column as consecutive source text. */
     private fun stripText(value: String, exact: Boolean = false) = SemanticsMatcher("strip text \"$value\"") { node ->
         node.config.getOrNull(SemanticsProperties.Text)?.any {
             val shown = it.text.replace("\n", "")
@@ -176,7 +176,7 @@ class WorkDetailScreenTest {
         rule.onNodeWithTag(CALLIGRAPHY_WORK_DETAIL_TAG).performScrollToKey("strip")
         inStrip("春日临帖").assertExists()
         inStrip("临帖一通").assertExists()
-        // 编辑于 followed by the long zh-CN form with the year; the date is not passed through VerticalText.
+        // 编辑于 followed by the long zh-CN form with the year; the date remains readable as a single string.
         inStrip("2026年9月").assertExists()
         inStrip("编辑于").assertExists()
         scrollStripTo("authorship:0")

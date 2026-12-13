@@ -13,9 +13,12 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -25,6 +28,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.designsystem.ArtVennErrorLine
 import com.artvenn.designsystem.ArtVennLoadingLine
 import com.artvenn.model.CatalogSummary
 import com.artvenn.reading.CardCover
@@ -34,6 +38,7 @@ import com.artvenn.reading.PagingRequestState
 /** The public 书帖 feed under Home is the Web's AllCalligraphyFeed. */
 internal const val CALLIGRAPHY_ALL_GRID_TAG = "calligraphy-all-grid"
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalligraphyPanel(
     active: Boolean,
@@ -52,7 +57,11 @@ fun CalligraphyPanel(
     }
     val content = viewModel?.state?.collectAsStateWithLifecycle()?.value ?: CalligraphyContent.Loading
     val grid = rememberLazyStaggeredGridState()
-    Box(modifier.fillMaxSize()) {
+    PullToRefreshBox(
+        isRefreshing = (content as? CalligraphyContent.Records)?.refreshing == true,
+        onRefresh = { if (active) viewModel?.retryFirstPage() },
+        modifier = modifier.fillMaxSize(),
+    ) {
         AllCalligraphy(
             content = content,
             active = active,
@@ -66,7 +75,7 @@ fun CalligraphyPanel(
     }
 }
 
-/** 书帖 全部: the first-page states, or the masonry of the records with the paging control. */
+/** 书帖 全部: the first-page states, or the automatically paged masonry. */
 @Composable
 private fun AllCalligraphy(
     content: CalligraphyContent,
@@ -123,29 +132,43 @@ internal fun CalligraphyRecords(
         content.refreshFailure == null &&
         !content.refreshing
     KeepTopOnNewRows(content.items, gridState::restsAtTop) { gridState.requestScrollToItem(0) }
-    NearEndEffect(gridState, armed = armed, onNearEnd = onLoadNextPage, itemCount = content.items.size + 1)
-    CatalogMasonry(
-        items = content.items,
-        key = CatalogSummary::id,
-        contentType = { "calligraphy-card" },
-        wantsSpan = { item -> item.representativeMedia?.let { CardCover.isUltraWide(it.width, it.height) } == true },
-        state = gridState,
-        contentPadding = contentPadding,
-        label = null,
-        modifier = modifier.fillMaxSize(),
-        footer = {
-            Column(Modifier.fillMaxWidth()) {
-                // Page 1 held records of another kind only: 暂无公开书帖 with the paging control.
-                if (content.items.isEmpty()) CalligraphyEmptyMessage()
-                val failure = content.refreshFailure
-                when {
-                    failure != null -> CalligraphyFailureMessage(unavailable = failure == CatalogFirstPage.Unavailable, onRetry = onRetry)
-                    content.refreshing -> ArtVennLoadingLine(stringResource(R.string.loading))
-                    else -> PagingControl(content.requestState, onLoadNextPage)
+    key(content.page) {
+        NearEndEffect(gridState, armed = armed, onNearEnd = onLoadNextPage, itemCount = content.items.size + 1)
+    }
+    Column(modifier.fillMaxSize()) {
+        val failure = content.refreshFailure
+        if (failure != null) {
+            ArtVennErrorLine(
+                message = stringResource(
+                    if (failure == CatalogFirstPage.Unavailable) R.string.catalog_unavailable_title else R.string.catalog_error_title,
+                ),
+                retryLabel = stringResource(R.string.retry),
+                onRetry = onRetry,
+            )
+        }
+        CatalogMasonry(
+            items = content.items,
+            key = CatalogSummary::id,
+            contentType = { "calligraphy-card" },
+            wantsSpan = { item -> item.representativeMedia?.let { CardCover.isUltraWide(it.width, it.height) } == true },
+            state = gridState,
+            contentPadding = contentPadding,
+            label = null,
+            modifier = Modifier.fillMaxSize(),
+            footer = {
+                Column(Modifier.fillMaxWidth()) {
+                    if (content.items.isEmpty()) CalligraphyEmptyMessage()
+                    if (failure == null && !content.refreshing) {
+                        when (content.requestState) {
+                            PagingRequestState.LOADING -> ArtVennLoadingLine(stringResource(R.string.loading))
+                            PagingRequestState.NEXT_PAGE_ERROR -> PagingControl(content.requestState, onLoadNextPage)
+                            PagingRequestState.IDLE, PagingRequestState.COMPLETE -> Unit
+                        }
+                    }
                 }
-            }
-        },
-    ) { item, slotWidthPx, span ->
-        CalligraphyCard(item, slotWidthPx, span, onOpen = { onOpenDetail(item.id) })
+            },
+        ) { item, slotWidthPx, span ->
+            CalligraphyCard(item, slotWidthPx, span, onOpen = { onOpenDetail(item.id) })
+        }
     }
 }

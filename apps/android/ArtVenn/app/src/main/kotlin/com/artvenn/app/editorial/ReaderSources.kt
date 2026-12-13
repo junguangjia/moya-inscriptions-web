@@ -25,6 +25,8 @@ import com.artvenn.network.PublicApiFailure
 import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -62,12 +64,22 @@ internal class EditorialSources(
     fun knownPostCount(reader: DiscussionReader, revision: Long, entryId: String): Long? =
         counts?.count(reader, revision, entryId, SystemClock.elapsedRealtime())
 
-    suspend fun timeline(reader: DiscussionReader): Timeline = timelineLock.withLock {
+    /** Only a pull or its retry bypasses the one-minute list cache. Failed reads leave it usable. */
+    suspend fun timeline(reader: DiscussionReader, refreshRevision: Long? = null): Timeline = timelineLock.withLock {
         check(identity.value.discussionReader() == reader)
-        val now = SystemClock.elapsedRealtime()
-        timeline?.takeIf { it.reader == reader && now - it.readAt < 60_000 }?.value ?: read(reader) { client, credential ->
-            client.readTimeline(credential)
-        }.also { timeline = TimelineCache(reader, SystemClock.elapsedRealtime(), it) }
+        if (refreshRevision == null) {
+            val now = SystemClock.elapsedRealtime()
+            timeline?.takeIf { it.reader == reader && now - it.readAt < 60_000 }?.let { return@withLock it.value }
+        }
+        val fresh = read(reader) { client, credential -> client.readTimeline(credential) }
+        currentCoroutineContext().ensureActive()
+        if (refreshRevision != null) {
+            check(contentRevision.value == refreshRevision)
+            // Until fresh counts arrive, tapping a row without a catalog still probes its posts.
+            counts = null
+        }
+        timeline = TimelineCache(reader, SystemClock.elapsedRealtime(), fresh)
+        fresh
     }
 
     suspend fun <T> read(

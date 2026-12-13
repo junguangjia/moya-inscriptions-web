@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -184,6 +185,86 @@ class ProfileViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf("favorites:1", "favorites:2", "favorites:1", "favorites:2"), sources.requests.filter { it.startsWith("favorites") })
         assertEquals(14, model.list(ProfileTab.FAVORITES).state.value.items.size)
+    }
+
+    @Test
+    fun pullingReloadsOnlyTheSelectedFirstPageAndHeaderOnceAndHonorsPrivacy() = runTest {
+        val old = (1..12).map { workCardOf(it) }
+        val sources = FakeProfileSources().apply {
+            authors += Scripted.Value(authorProfile())
+            authors += Scripted.Failure(503)
+            authors += Scripted.Value(authorProfile(name = "改名"))
+            favorites += Scripted.Value(collection(old, total = 13))
+            favorites += Scripted.Value(collection(listOf(workCardOf(13)), total = 13, page = 2))
+            favorites += Scripted.Failure(503)
+            favorites += Scripted.Value(collection(listOf(workCardOf(21))))
+            favorites += Scripted.Failure(403)
+        }
+        val model = model(sources)
+        val tab = ProfileTab.FAVORITES
+        val state = model.list(tab).state
+        model.activate(tab)
+        advanceUntilIdle()
+        model.loadMore(tab)
+        advanceUntilIdle()
+        val before = state.value.items
+        assertEquals(13, before.size)
+        sources.gate = CompletableDeferred()
+        val pending = launch { model.pullToRefresh(tab) }
+        runCurrent()
+        model.pullToRefresh(tab)
+        model.loadMore(tab)
+        assertTrue(pending.isActive)
+        assertTrue(state.value.loading)
+        assertEquals(before, state.value.items)
+        assertEquals(2, sources.authorReads())
+        sources.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(before, state.value.items)
+        assertEquals(2L, state.value.page)
+        assertEquals(503, state.value.failure?.status)
+        assertFalse(state.value.canLoadMore)
+        assertEquals(ProfileHeader.Loaded(authorProfile(), ReadingFailure.UNAVAILABLE), model.header.value)
+
+        model.pullToRefresh(tab)
+        assertEquals(ProfileHeader.Loaded(authorProfile(name = "改名")), model.header.value)
+        assertEquals(listOf(workCardOf(21)), state.value.items)
+        assertEquals(1L, state.value.page)
+        model.pullToRefresh(tab)
+        assertTrue(state.value.items.isEmpty())
+        assertEquals(403, state.value.failure?.status)
+        assertEquals(
+            listOf("favorites:1", "favorites:2", "favorites:1", "favorites:1", "favorites:1"),
+            sources.requests.filterNot { it.startsWith("author:") },
+        )
+    }
+
+    @Test
+    fun revisionDuringAPullLetsTheNewActivationReadWithoutWaiting() = runTest {
+        val sources = FakeProfileSources().apply {
+            authors += Scripted.Value(authorProfile())
+            likes += Scripted.Value(collection(listOf(workCardOf(1))))
+        }
+        val revision = MutableStateFlow(0L)
+        val model = model(sources, revisions = revision)
+        val tab = ProfileTab.LIKES
+        model.activate(tab)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        sources.gate = gate
+        launch { model.pullToRefresh(tab) }
+        runCurrent()
+        sources.gate = null
+        sources.likes.clear()
+        sources.likes += Scripted.Value(collection(emptyList()))
+        revision.value++
+        runCurrent()
+        model.activate(tab)
+        advanceUntilIdle()
+        assertTrue(model.list(tab).state.value.empty)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(3, sources.requests.count { it == "likes:1" })
     }
 
     @Test

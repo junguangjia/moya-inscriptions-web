@@ -172,6 +172,24 @@ class UserPageViewModelTest {
     }
 
     @Test
+    fun guestPullReadsOnlyTheSelectedDeviceListAndKeepsTheLastCardsWhenOffline() = runTest {
+        val sources = FakeUserPageSources().apply { historyTargets = listOf(target(1)) }
+        val model = model(sources)
+        model.activate(UserTab.HISTORY)
+        advanceUntilIdle()
+        sources.historyTargets = listOf(target(2))
+        sources.failing = 503
+        model.pullToRefresh(UserTab.HISTORY)
+        assertEquals(listOf(target(1).id), ids(model.history.state.value.items))
+        sources.failing = null
+        model.pullToRefresh(UserTab.HISTORY)
+        assertEquals(listOf(target(2).id), ids(model.history.state.value.items))
+        model.pullToRefresh(UserTab.WORKS)
+        model.pullToRefresh(UserTab.LIKES)
+        assertEquals(listOf("history", "history", "history"), sources.storeReads)
+    }
+
+    @Test
     fun eachActivationReadsTheStoredListAsItIsNow() = runTest {
         val sources = FakeUserPageSources().apply { favoriteTargets = listOf(target(1), target(2)) }
         val model = model(sources)

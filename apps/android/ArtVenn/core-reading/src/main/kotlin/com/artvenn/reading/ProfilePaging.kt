@@ -5,6 +5,7 @@ import com.artvenn.model.ContentKind
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -87,11 +88,12 @@ public class ProfileListPaging<T>(
     private val source: ProfilePageSource<T>,
     private val key: (T) -> String,
 ) {
-    private data class Request(val from: Long, val through: Long, val replace: Boolean)
+    private data class Request(val from: Long, val through: Long, val replace: Boolean, val fromPull: Boolean = false)
 
     private val mutableState = MutableStateFlow(ProfileListState<T>(pageSize))
     public val state: StateFlow<ProfileListState<T>> = mutableState.asStateFlow()
-    private var running = false
+    private var running: Job? = null
+    private var pull: Job? = null
     private var failed: Request? = null
 
     /**
@@ -99,6 +101,19 @@ public class ProfileListPaging<T>(
      * replacing the records, so privacy and availability are checked again on return.
      */
     public fun load(): Job? = run(Request(1, maxOf(1, mutableState.value.page), replace = true))
+
+    /** A pull starts over at page one. Re-entering a tab still revalidates its whole range. */
+    public fun refresh(): Job? = run(Request(1, 1, replace = true, fromPull = true))
+
+    /** A newer revision must be free to revalidate immediately, even if a pull has not answered. */
+    public fun cancelRefresh() {
+        val job = pull ?: return
+        pull = null
+        if (running !== job) return
+        running = null
+        job.cancel()
+        mutableState.update { it.copy(loading = false) }
+    }
 
     /** The next page, when [ProfileListState.canLoadMore]. */
     public fun loadMore(): Job? {
@@ -108,13 +123,11 @@ public class ProfileListPaging<T>(
     }
 
     /** 重试: the failed request again, starting from page one after an access refusal. */
-    public fun retry(): Job? = failed?.let(::run)
+    public fun retry(): Job? = failed?.let { run(it) }
 
     private fun run(request: Request): Job? {
-        if (running) return null
-        running = true
-        mutableState.update { it.copy(loading = true, failure = null) }
-        return scope.launch {
+        if (running != null) return null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val items = ArrayList<T>()
                 var total = 0L
@@ -135,19 +148,28 @@ public class ProfileListPaging<T>(
                     )
                 }
             } catch (cancelled: CancellationException) {
-                mutableState.update { it.copy(loading = false) }
+                if (running === coroutineContext[Job]) mutableState.update { it.copy(loading = false) }
                 throw cancelled
             } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
                 val failure = ProfileListFailure(error.readingFailure(), (error as? ReadingRequestException)?.status)
-                failed = if (failure.clearsRecords) Request(1, 1, replace = true) else request
+                failed = if (failure.clearsRecords) request.copy(from = 1, through = 1, replace = true) else request
                 mutableState.update { old ->
                     if (failure.clearsRecords) old.copy(items = emptyList(), page = 0, total = 0, loading = false, failure = failure)
                     else old.copy(loading = false, failure = failure)
                 }
             } finally {
-                running = false
+                if (running === coroutineContext[Job]) {
+                    running = null
+                    pull = null
+                }
             }
         }
+        running = job
+        if (request.fromPull) pull = job
+        mutableState.update { it.copy(loading = true, failure = null) }
+        job.start()
+        return job
     }
 }
 
@@ -278,11 +300,14 @@ public class DeviceCardPages(
 
     override suspend fun page(page: Long, pageSize: Int): ProfilePage<ContentCard> {
         if (page <= 1L) {
-            snapshot = targets()
+            val fresh = targets()
+            currentCoroutineContext().ensureActive()
+            snapshot = fresh
             starts = mapOf(1L to Start(0, 0))
         }
         val start = starts[page] ?: return ProfilePage(emptyList(), starts.values.maxOfOrNull { it.cardsBefore } ?: 0)
         val result = DeviceContentList.resolvePage(snapshot, start.entry, pageSize, reader)
+        currentCoroutineContext().ensureActive()
         val collected = start.cardsBefore + result.items.size
         starts = starts + (page + 1 to Start(result.next, collected))
         return ProfilePage(result.items, if (result.ended) collected else collected + 1)

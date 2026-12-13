@@ -1,0 +1,70 @@
+package com.artvenn.app.editorial
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import com.artvenn.app.data.ScriptedBackend
+import com.artvenn.app.data.sessionGraph
+import com.artvenn.designsystem.ArtVennAppearance
+import com.artvenn.designsystem.ArtVennTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w393dp-h852dp-mdpi")
+class TimelineRefreshTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun awaitText(text: String) {
+        rule.waitUntil(5_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun pullBypassesCacheAndFailedReadKeepsPreviousRowsAndCountsUntilRetry() {
+        val backend = ScriptedBackend()
+        val sources = sessionGraph(backend).editorialSourcesHandle
+        val path = "/v1/community/timeline"
+        val counts = "$path/post-counts"
+        val rows = """{"entries":[{"id":"entry","title":"旧条目","fullTitle":"合成条目","chapter":"商","precision":"year",
+            "startYear":-1200,"endYear":-1200,"dateLabel":null,"disputed":false,"onAxis":true,"catalogId":null,
+            "groupId":null,"groupTitle":null,"holder":null,"polity":null,"province":null,"media":null}]}"""
+        backend.answer(path, 200, rows)
+        backend.answer(path, 503)
+        backend.answer(path, 200, rows.replace("旧条目", "新条目"))
+        backend.answer(counts, 200, """{"counts":{"entry":2}}""")
+        backend.answer(counts, 200, """{"counts":{"entry":3}}""")
+        rule.setContent {
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                CompositionLocalProvider(LocalEditorialSources provides sources) {
+                    TimelinePanel(true, PaddingValues(), null) {}
+                }
+            }
+        }
+        awaitText("2 篇帖子")
+        rule.onNodeWithTag("timeline-feed").performTouchInput {
+            swipeDown(startY = height * .2f, endY = height * .9f)
+        }
+        awaitText("时间轴暂时不可用")
+        rule.onNodeWithText("旧条目").assertExists()
+        rule.onNodeWithText("2 篇帖子").assertExists()
+        assertEquals(2, backend.calls(path).size)
+        assertEquals(1, backend.calls(counts).size)
+        rule.onNodeWithText("重试").performClick()
+        awaitText("3 篇帖子")
+        rule.onNodeWithText("新条目").assertExists()
+        rule.onNodeWithText("旧条目").assertDoesNotExist()
+        assertEquals(3, backend.calls(path).size)
+        assertEquals(2, backend.calls(counts).size)
+    }
+}

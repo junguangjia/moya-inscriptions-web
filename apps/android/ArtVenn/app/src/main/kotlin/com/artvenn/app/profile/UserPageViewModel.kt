@@ -40,6 +40,8 @@ enum class UserTab { WORKS, FAVORITES, LIKES, HISTORY }
 internal interface UserPageIntents {
     fun activate(tab: UserTab)
 
+    suspend fun pullToRefresh(tab: UserTab) = Unit
+
     fun loadMore(tab: UserTab)
 
     fun retry(tab: UserTab)
@@ -141,6 +143,18 @@ internal class UserPageViewModel(
         list(tab)?.load()
     }
 
+    override suspend fun pullToRefresh(tab: UserTab) {
+        val owner = mutableOwner.value
+        val identity = sources.identity.value
+        if (owner?.accountId != identity.accountId || (owner != null && !owner.isCurrent(identity))) return
+        if (profileRead?.isActive == true) return
+        val first = list(tab)?.refresh() ?: return
+        readProfile()
+        val read = profileRead
+        first.join()
+        read?.join()
+    }
+
     override fun loadMore(tab: UserTab) {
         list(tab)?.loadMore()
     }
@@ -155,6 +169,9 @@ internal class UserPageViewModel(
     }
 
     private fun onRevision() {
+        own.values.forEach { it.cancelRefresh() }
+        favorites.cancelRefresh()
+        history.cancelRefresh()
         val next = ownerNow()
         val previous = mutableOwner.value
         if (next?.accountId != previous?.accountId || next?.revision != previous?.revision) {
@@ -175,8 +192,8 @@ internal class UserPageViewModel(
     }
 
     private fun readProfile() {
-        val owner = mutableOwner.value ?: return
         profileRead?.cancel()
+        val owner = mutableOwner.value ?: return
         val current = mutableHeader.value
         if (current.readFailure != null) {
             mutableHeader.value = (current as? ProfileHeader.Loaded)?.copy(refreshFailure = null) ?: ProfileHeader.Loading
@@ -211,6 +228,7 @@ internal class UserPageViewModel(
         val works = ProfilePageSource { page, _ ->
             if (!owner.isCurrent(sources.identity.value)) throw CancellationException()
             val result = sources.works(accountId, page)
+            currentCoroutineContext().ensureActive()
             if (!owner.isCurrent(sources.identity.value)) throw CancellationException()
             sources.recordWorks(result.items)
             val cards = result.items.map { work ->
