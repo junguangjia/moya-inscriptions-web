@@ -123,6 +123,7 @@ fun DiscoverPanel(
     onOpenComments: (ContentTarget) -> Unit = {},
     onSignInForColophon: () -> Unit = {},
     onReportColophon: ((String) -> Unit)? = null,
+    onReportLiveWork: ((String) -> Unit)? = null,
 ) {
     val sources = LocalDiscoverSources.current
     if (sources == null) {
@@ -159,6 +160,7 @@ fun DiscoverPanel(
             onOpenComments = onOpenComments,
             onSignInForColophon = onSignInForColophon,
             onReportColophon = onReportColophon,
+            onReportLiveWork = onReportLiveWork,
         )
     }
 }
@@ -220,6 +222,7 @@ internal fun DiscoverContent(
     onOpenComments: (ContentTarget) -> Unit = {},
     onSignInForColophon: () -> Unit = {},
     onReportColophon: ((String) -> Unit)? = null,
+    onReportLiveWork: ((String) -> Unit)? = null,
 ) {
     // The stored cards are restored within milliseconds of the first frame (their file and the
     // queue record were read while the splash showed); until then the panel stays blank rather
@@ -288,6 +291,7 @@ internal fun DiscoverContent(
                                 onOpenComments = { onOpenComments(row.item.card.target) },
                                 onSignInForColophon = onSignInForColophon,
                                 onReportColophon = onReportColophon,
+                                onReportLiveWork = onReportLiveWork,
                             )
                         }
                         DiscoverRow.InterestCard -> state.interestCard?.let { InterestCard(it, policyUrl, intents) }

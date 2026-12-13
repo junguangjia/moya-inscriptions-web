@@ -11,6 +11,7 @@ import com.artvenn.model.CommunityReportEvidence
 import com.artvenn.model.CommunityReportEvidenceUploadRequest
 import com.artvenn.network.PrivateReportEvidenceContent
 import com.artvenn.model.CommunityReportMaterialRequest
+import com.artvenn.model.ContentTarget
 import com.artvenn.model.CreateCommunityReportRequest
 import com.artvenn.model.DirectConversation
 import com.artvenn.model.DirectConversationPage
@@ -46,6 +47,7 @@ internal interface MessageSources {
     val identity: StateFlow<IdentityState>
 
     suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?): NotificationPage
+    suspend fun confirmContent(actor: MessageActor, target: ContentTarget): Boolean
     suspend fun notificationUnread(actor: MessageActor): NotificationUnread =
         notifications(actor, NotificationFilter.ALL, null).unread
     suspend fun followers(actor: MessageActor, page: Long): AuthorPeoplePage
@@ -73,6 +75,9 @@ internal class PublicMessageSources(private val transport: () -> SessionTranspor
 
     override suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?): NotificationPage =
         authorized(actor) { api, credential -> api.readNotifications(credential, actor.accountId, filter = filter, cursor = cursor) }
+
+    override suspend fun confirmContent(actor: MessageActor, target: ContentTarget): Boolean =
+        authorized(actor) { api, credential -> api.contentCard(target.type, target.id, credential).target == target }
 
     override suspend fun notificationUnread(actor: MessageActor): NotificationUnread =
         authorized(actor) { api, credential -> api.readNotifications(credential, actor.accountId, limit = 1).unread }

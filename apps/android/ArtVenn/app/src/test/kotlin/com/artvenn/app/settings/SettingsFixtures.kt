@@ -31,6 +31,7 @@ internal class FakeSettingsSources(
     var options: List<DiscoverInterestOption>? = emptyList()
     var optionRequests = 0
     var gate: CompletableDeferred<Unit>? = null
+    var saveGate: CompletableDeferred<Unit>? = null
     val themeWrites = CopyOnWriteArrayList<ThemePreference>()
     val layoutWrites = CopyOnWriteArrayList<FeedLayout>()
     val discoverWrites = CopyOnWriteArrayList<DiscoverPreferences>()
@@ -56,6 +57,7 @@ internal class FakeSettingsSources(
     }
 
     override suspend fun setDiscoverPreferences(preferences: DiscoverPreferences) {
+        saveGate?.await()
         discoverWrites += preferences
         preferenceFlow.update { it.copy(discover = preferences) }
     }

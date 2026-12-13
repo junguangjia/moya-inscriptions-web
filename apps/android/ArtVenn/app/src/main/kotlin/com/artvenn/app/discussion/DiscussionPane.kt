@@ -50,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -74,6 +76,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.authors.StudioPlaque
 import com.artvenn.app.catalog.FooterButton
 import com.artvenn.app.feedback.FeedbackPhotoPanel
 import com.artvenn.app.feedback.FeedbackPhotoState
@@ -82,6 +85,7 @@ import com.artvenn.app.feedback.StandardAttachmentUse
 import com.artvenn.app.messages.CommunityComposerButton
 import com.artvenn.app.messages.CommunityComposerField
 import com.artvenn.app.messages.CommunityPersonAvatar
+import com.artvenn.app.messages.communityProfile
 import com.artvenn.app.messages.messageTime
 import com.artvenn.app.publishing.LocalPublishingSources
 import com.artvenn.app.publishing.PublishingActor
@@ -90,7 +94,9 @@ import com.artvenn.app.settings.SettingsAction
 import com.artvenn.app.settings.SettingsConfirmDialog
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
+import com.artvenn.model.CommentAuthor
 import com.artvenn.model.CommentImage
+import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.model.DiscussionComment
 import com.artvenn.model.DiscussionReply
 import kotlinx.coroutines.CancellationException
@@ -112,13 +118,14 @@ internal class DiscussionPresentation(
 internal fun DiscussionPane(
     model: DiscussionPaneModel,
     onSignIn: () -> Unit,
+    onOpenProfile: (String) -> Unit,
     modifier: Modifier = Modifier,
     onReport: ((String) -> Unit)? = null,
     onLocated: (suspend () -> Unit)? = null,
     active: Boolean = true,
 ) {
     val list = rememberLazyListState()
-    val presentation = discussionPresentation(model, onSignIn, onReport, active, list, onLocated)
+    val presentation = discussionPresentation(model, onSignIn, onOpenProfile, onReport, active, list, onLocated)
     val colors = ArtVennDesign.colors
     val spacing = ArtVennDesign.spacing
     Column(
@@ -143,6 +150,7 @@ internal fun DiscussionPane(
 internal fun discussionPresentation(
     model: DiscussionPaneModel,
     onSignIn: () -> Unit,
+    onOpenProfile: (String) -> Unit,
     onReport: ((String) -> Unit)?,
     active: Boolean,
     list: LazyListState? = null,
@@ -166,6 +174,9 @@ internal fun discussionPresentation(
             comment = comment,
             replies = replies,
             onReplies = { model.loadReplies(reader, comment.id) },
+            onOpenProfile = { id ->
+                if (active && reader == model.identity.value.discussionReader()) onOpenProfile(id)
+            },
             onReply = replyAction(state, { model.replyTo(reader, comment) }, onSignIn),
             onReplyToChild = { child -> replyAction(state, { model.replyTo(reader, comment.id, child) }, onSignIn) },
             onReport = onReport,
@@ -306,6 +317,7 @@ private fun DiscussionRoot(
     comment: DiscussionComment,
     replies: DiscussionReplies?,
     onReplies: () -> Unit,
+    onOpenProfile: (String) -> Unit,
     onReply: (() -> Unit)?,
     onReplyToChild: (DiscussionReply) -> (() -> Unit)?,
     onReport: ((String) -> Unit)?,
@@ -326,11 +338,13 @@ private fun DiscussionRoot(
             Modifier.fillMaxWidth().then(if (highlight == comment.id) Modifier.background(colors.getValue("background-muted")) else Modifier),
             horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4)),
         ) {
-            CommunityPersonAvatar(comment.author.displayName, comment.author.id.takeUnless { comment.deleted }, size = 40.dp)
+            val profile = comment.author.profileId(comment.deleted)
+            CommunityPersonAvatar(comment.author.displayName, profile, size = 40.dp,
+                modifier = Modifier.communityProfile(comment.author.displayName, profile, onOpenProfile))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.getValue(2))) {
                 DiscussionLine(
-                    comment.author.displayName, comment.text, comment.id, comment.images.takeUnless { comment.deleted }.orEmpty(),
-                    reader, photosActive,
+                    comment.author, comment.replyTo, comment.text, comment.id, comment.images.takeUnless { comment.deleted }.orEmpty(),
+                    reader, photosActive, profile, onOpenProfile, onReply.takeIf { !comment.deleted && actionsEnabled },
                 )
                 CommentTime(comment.createdAt)
                 if (!comment.deleted) {
@@ -362,12 +376,15 @@ private fun DiscussionRoot(
                                 .then(if (highlighted) Modifier.background(colors.getValue("background-muted")) else Modifier),
                             horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4)),
                         ) {
-                            CommunityPersonAvatar(reply.author.displayName, reply.author.id.takeUnless { reply.deleted }, compact = true)
+                            val childProfile = reply.author.profileId(reply.deleted)
+                            CommunityPersonAvatar(reply.author.displayName, childProfile, compact = true,
+                                modifier = Modifier.communityProfile(reply.author.displayName, childProfile, onOpenProfile))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.getValue(2))) {
-                                val respondent = reply.replyTo?.displayName
-                                val author = if (respondent == null) reply.author.displayName
-                                else stringResource(R.string.discussion_reply_author_to_author, reply.author.displayName, respondent)
-                                DiscussionLine(author, reply.text, reply.id, reply.images.takeUnless { reply.deleted }.orEmpty(), reader, photosActive)
+                                val childReply = onReplyToChild(reply)
+                                DiscussionLine(
+                                    reply.author, reply.replyTo, reply.text, reply.id, reply.images.takeUnless { reply.deleted }.orEmpty(),
+                                    reader, photosActive, childProfile, onOpenProfile, childReply.takeIf { !reply.deleted && actionsEnabled },
+                                )
                                 CommentTime(reply.createdAt)
                                 if (!reply.deleted) {
                                     CommentActions(
@@ -377,7 +394,7 @@ private fun DiscussionRoot(
                                         onLike = if (allowLike) ({ onLike(reply.id) }) else null,
                                         onDelete = if (viewer == reply.author.id) ({ onDelete(reply.id) }) else null,
                                         onReport = onReport?.let { report -> { report(reply.id) } },
-                                        onReply = onReplyToChild(reply),
+                                        onReply = childReply,
                                     )
                                 }
                             }
@@ -454,13 +471,39 @@ private fun CommentChangeStatus(state: DiscussionPaneState, retry: Boolean, onRe
     }
 }
 
+internal fun CommentAuthor.profileId(bodyDeleted: Boolean): String? =
+    id.takeIf { !bodyDeleted && deleted != true && CommunityIdentifiers.isAuthorId(it) }
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DiscussionLine(author: String, body: String, id: String, images: List<CommentImage>, reader: DiscussionReader, active: Boolean) {
+private fun DiscussionLine(
+    author: CommentAuthor, respondent: CommentAuthor?, body: String, id: String, images: List<CommentImage>,
+    reader: DiscussionReader, active: Boolean, profile: String?, open: (String) -> Unit, reply: (() -> Unit)?,
+) {
     val colors = ArtVennDesign.colors
-    Text(author, style = ArtVennDesign.type("body-small").copy(fontWeight = FontWeight(650)),
-        color = colors.getValue("text-primary"))
-    DiscussionBodyWithPhotos(id, body, images, reader, active) { segment ->
-        if (segment.isNotEmpty()) Text(segment, style = ArtVennDesign.type("body"), color = colors.getValue("text-primary"))
+    val gap = ArtVennDesign.spacing.getValue(2)
+    FlowRow(
+        modifier = Modifier.communityProfile(author.displayName, profile, open),
+        horizontalArrangement = Arrangement.spacedBy(gap),
+    ) {
+        Text(author.displayName, style = ArtVennDesign.type("body-small").copy(fontWeight = FontWeight(650)),
+            color = colors.getValue("text-primary"))
+        if (profile != null) StudioPlaque(author.studioName)
+    }
+    val replyTap = if (!active || reply == null) Modifier else Modifier.clickable(
+        role = Role.Button, onClickLabel = stringResource(R.string.discussion_replying_to, author.displayName), onClick = reply,
+    )
+    if (respondent != null) {
+        FlowRow(modifier = replyTap, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Text(stringResource(R.string.discussion_replying_to, respondent.displayName),
+                style = ArtVennDesign.type("body-small"), color = colors.getValue("text-secondary"))
+            if (respondent.deleted != true) StudioPlaque(respondent.studioName)
+        }
+    }
+    // The image viewer and its retry button are siblings, never descendants of a reply gesture.
+    DiscussionBodyWithPhotos(id, body, images, reader, active, tapThumbnail = true) { segment ->
+        if (segment.isNotEmpty()) Text(segment, modifier = replyTap, style = ArtVennDesign.type("body"),
+            color = colors.getValue("text-primary"))
     }
 }
 
@@ -626,6 +669,10 @@ internal fun DiscussionComposer(
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     val label = stringResource(R.string.discussion_title)
+                    val replyFocus = remember { FocusRequester() }
+                    LaunchedEffect(state.replyingTo) {
+                        if (state.replyingTo != null && editable) replyFocus.requestFocus()
+                    }
                     BasicTextField(
                         state = field,
                         inputTransformation = tracking,
@@ -634,7 +681,7 @@ internal fun DiscussionComposer(
                         textStyle = ArtVennDesign.type("input").copy(color = colors.getValue("text-primary")),
                         cursorBrush = SolidColor(colors.getValue("seal-red")),
                         modifier = Modifier.weight(1f)
-                            .testTag("discussion-draft").semantics { contentDescription = label },
+                            .focusRequester(replyFocus).testTag("discussion-draft").semantics { contentDescription = label },
                         decorator = { inner ->
                             CommunityComposerField {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

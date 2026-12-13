@@ -129,6 +129,7 @@ internal fun DiscoverPost(
     onOpenComments: () -> Unit = {},
     onSignInForColophon: () -> Unit = {},
     onReportColophon: ((String) -> Unit)? = null,
+    onReportLiveWork: ((String) -> Unit)? = null,
 ) {
     val label = CardText.label(card) ?: stringResource(R.string.card_untitled_work)
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -235,7 +236,13 @@ internal fun DiscoverPost(
             }
             PostTrailing.NONE -> null
         }
-        PostActionRow(card.target, label, trailing, onComment = commentAction)
+        val report = if (active && work && card.live == true && CommunityIdentifiers.isWorkId(card.target.id)) {
+            onReportLiveWork?.let { open -> { open(card.target.id) } }
+        } else null
+        PostActionRow(
+            card.target, label, trailing, onComment = commentAction,
+            onReport = report, onSignIn = onSignInForColophon,
+        )
         PostDay(card.firstPublishedAt)
     }
 }

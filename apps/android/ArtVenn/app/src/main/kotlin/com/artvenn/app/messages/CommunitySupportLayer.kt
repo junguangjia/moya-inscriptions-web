@@ -419,14 +419,20 @@ private fun CasesPane(state: SupportState, actor: MessageActor, model: Community
             for (item in state.reports.orEmpty()) key(item.id) {
                 val expanded = state.report?.takeIf { it.id == item.id }
                 val report = expanded ?: item
-                CommunityCaseCard(stringResource(R.string.support_report_case_title, stringResource(report.status.label))) {
+                CommunityCaseCard(stringResource(R.string.case_report_title,
+                    stringResource(report.target.type.label), stringResource(report.status.label))) {
                     CaseFacts(report.id, report.createdAt)
                     val reason = report.reason
                     SupportDetailText(if (reason == null) stringResource(R.string.support_case_no_reason)
                         else stringResource(R.string.support_case_reason, stringResource(reason.label)))
                     SupportDetailText(report.description)
-                    report.decision?.let { SupportDetailText(it.reason) }
-                    report.appeal?.let { SupportDetailText(it.text) }
+                    report.decision?.let { result ->
+                        SupportDetailText(stringResource(R.string.case_result, stringResource(result.action.label), result.reason))
+                        if (result.reversedAt != null) {
+                            val review = result.reviewReason?.takeIf(String::isNotBlank) ?: stringResource(R.string.case_revoked)
+                            SupportDetailText(stringResource(R.string.case_corrected, review))
+                        }
+                    }
                     CommunityFormButton(
                         stringResource(if (expanded != null) R.string.support_collapse_case else R.string.support_expand_case),
                         enabled, {
@@ -437,7 +443,7 @@ private fun CasesPane(state: SupportState, actor: MessageActor, model: Community
                     )
                     if (expanded != null) {
                         report.messages.forEach { message ->
-                            SupportDetailText(message.text)
+                            SupportDetailText(caseMessageText(message.kind, message.text))
                             messageTime(message.createdAt)?.let { CommunityFormNote(it) }
                         }
                         if (state.form == CaseForm.SUPPLEMENT) CaseMaterialForm(state, actor, model)
@@ -466,10 +472,7 @@ private fun CasesPane(state: SupportState, actor: MessageActor, model: Community
             for (item in state.decisions.orEmpty()) key(item.decision.id) {
                 val expanded = state.decision?.takeIf { it.decision.id == item.decision.id }
                 val decision = expanded ?: item
-                CommunityCaseCard(stringResource(R.string.support_decisions)) {
-                    CaseFacts(decision.caseId, decision.decision.createdAt)
-                    SupportDetailText(decision.decision.reason)
-                    decision.appeal?.let { SupportDetailText(it.text) }
+                DecisionCard(decision) {
                     CommunityFormButton(
                         stringResource(if (expanded != null) R.string.support_collapse_case else R.string.support_expand_decision),
                         enabled, {
@@ -480,7 +483,7 @@ private fun CasesPane(state: SupportState, actor: MessageActor, model: Community
                     )
                     if (expanded != null) {
                         decision.messages.forEach { message ->
-                            SupportDetailText(message.text)
+                            SupportDetailText(caseMessageText(message.kind, message.text))
                             messageTime(message.createdAt)?.let { CommunityFormNote(it) }
                         }
                         if (state.form == CaseForm.APPEAL || state.form == CaseForm.STATEMENT) CaseMaterialForm(state, actor, model)
@@ -509,7 +512,7 @@ private fun CasesPane(state: SupportState, actor: MessageActor, model: Community
             if (state.notices?.isEmpty() == true) CommunityFormNote(stringResource(R.string.messages_empty))
             for (notice in state.notices.orEmpty()) key(notice.id) {
                 CommunityCaseCard {
-                    SupportDetailText(notice.text)
+                    SupportDetailText(caseMessageText(notice.kind, notice.text))
                     CaseFacts(notice.caseId, notice.createdAt)
                     if (notice.readAt == null) {
                         CommunityFormButton(stringResource(R.string.messages_mark_read), enabled,
@@ -648,7 +651,7 @@ private fun SupportStatus(state: SupportState) {
 }
 
 @Composable
-private fun SupportDetailText(text: String) {
+internal fun SupportDetailText(text: String) {
     if (text.isNotBlank()) Text(text, style = ArtVennDesign.type("body"), color = ArtVennDesign.colors.getValue("text-primary"))
 }
 
@@ -669,9 +672,9 @@ private val CommunityReportReason.label: Int get() = when (this) {
 }
 
 private val CommunityReportStatus.label: Int get() = when (this) {
-    CommunityReportStatus.OPEN -> R.string.support_status_open
-    CommunityReportStatus.REVIEWING -> R.string.support_status_reviewing
-    CommunityReportStatus.RESOLVED -> R.string.support_status_resolved
+    CommunityReportStatus.OPEN -> R.string.case_open
+    CommunityReportStatus.REVIEWING -> R.string.case_reviewing
+    CommunityReportStatus.RESOLVED -> R.string.case_resolved
     CommunityReportStatus.APPEALED -> R.string.support_status_appealed
     CommunityReportStatus.UNKNOWN -> R.string.support_status_unknown
 }

@@ -211,6 +211,7 @@ private fun ArticleDetail(
         val presentation = visit?.let {
             discussionPresentation(
                 it.model,
+                onOpenProfile = { id -> onAction(ShellAction.OpenProfile(id, fromComment = true)) },
                 onSignIn = { onAction(ShellAction.OpenSignIn()) },
                 onReport = support?.let {
                     { commentId -> onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.COMMENT, commentId))) }

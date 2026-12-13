@@ -62,6 +62,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -78,7 +80,7 @@ import com.artvenn.app.discussion.LocalDiscussionSources
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennSettingsIcons
-import com.artvenn.model.PublishingCrop
+import com.artvenn.model.PublishingQuality
 import com.artvenn.model.PublishingVisibility
 import com.artvenn.model.WorkAuthorship
 import com.artvenn.model.WorkAuthorshipKind
@@ -119,7 +121,7 @@ internal fun PublishingStartScreen(
         modifier = Modifier.testTag("publishing-start"),
         caption = count?.let { stringResource(R.string.publishing_web_select_caption, it) },
         action = {
-            if (state.limits != null && !state.reselecting) {
+            if (state.limits != null && !state.reselecting && !state.temporary) {
                 PublishingPhoneAction(
                     stringResource(R.string.publishing_drafts), { model.drafts() }, enabled = !state.busy,
                     style = PublishingActionStyle.OUTLINE,
@@ -127,6 +129,7 @@ internal fun PublishingStartScreen(
             }
         },
         footer = {
+            if (state.pendingRemoval != null && state.actor != null) PublishingRemovalBar(state.pendingRemoval, state.actor, model)
             PublishingQualityBar(originalQuality, canChoose, onOriginalQualityChange)
         },
     ) {
@@ -298,43 +301,44 @@ internal fun PublishingMediaScreen(
     val colors = ArtVennDesign.colors
     val space = ArtVennDesign.spacing
     val album = journal.album
-    val index = album.indexOfFirst { it.key == selected }.coerceAtLeast(0)
+    val index = album.indexOfFirst { it.key == selected }.takeIf { it >= 0 }
+        ?: state.pendingRemoval?.let { (it.position - 1).coerceAtMost(album.lastIndex) } ?: 0
     val entry = album.getOrNull(index)
-    if (entry is PublishingAlbumPhoto.Retained) {
-        PublishingRetainedMediaScreen(state, model, camera, entry, onBack, onPick, onPastePhotos,
-            onSelected, originalQuality, onOriginalQualityChange)
-        return
-    }
-    val photo = (entry as? PublishingAlbumPhoto.Local)?.photo
-    var menu by rememberSaveable(actor.id) { mutableStateOf(false) }
-    var add by rememberSaveable(actor.id) { mutableStateOf(false) }
-    var cropId by rememberSaveable(actor.id) { mutableStateOf<String?>(null) }
-    var coverOpen by rememberSaveable(actor.id) { mutableStateOf(false) }
-    var feedId by rememberSaveable(actor.id) { mutableStateOf<String?>(null) }
-    val limit = (state.limits?.maxItems ?: 0).coerceAtMost(if (journal.threadId == null) 50 else 3)
-    val covers = journal.coverPhoto
-    if (photo == null) {
+    if (entry == null) {
         LaunchedEffect(album.size, state.busy) { if (!state.busy) model.showMedia() }
         return
     }
-    val stageRatio = rememberPublishingAlbumStageRatio(journal, actor, model)
-    val crop = photo.edit.crop
-    val fixedPreset = remember(photo.key, photo.edit) {
-        if (crop == null) null else PublishingCropPreset.entries.firstOrNull { preset ->
-            val centered = preset.centeredCrop(photo.sourceSize, photo.edit.rotation)
-            centered != null && abs(centered.width / centered.height - crop.width / crop.height) < .0001
-        }
+    val local = (entry as? PublishingAlbumPhoto.Local)?.photo
+    val retained = (entry as? PublishingAlbumPhoto.Retained)?.item
+    val still = if (retained == null) null else key(actor, retained.itemId) {
+        rememberPublishingRetainedStill(retained, actor, model)
     }
-    var freeMode by rememberSaveable(photo.key, photo.edit.rotation) { mutableStateOf(false) }
-    var cropWindow by remember(photo.key, photo.edit.rotation, crop) { mutableStateOf(crop ?: fullPublishingCrop) }
-    val cover = covers?.takeIf { coverOpen }
-    if (cover != null) {
-        PublishingPhoneCoverScreen(
-            file = model.photoFile(actor, cover.key), photo = cover, current = journal.coverPhotoCrop,
+    val ready = still as? RetainedStill.Ready
+    val frame = if (local == null) ready?.image else key(actor, local.key) {
+        rememberPublishingCropBitmap(model.photoFile(actor, local.key), local.key, maxEdge = 1600)
+    }
+    val source = local?.sourceSize ?: ready?.sourceSize
+    val pixels = entry.canEditPixels && frame != null && source != null
+    val allowAll = album.count { it.canEditPixels } > 1
+    var menu by rememberSaveable(actor.id) { mutableStateOf(false) }
+    var add by rememberSaveable(actor.id) { mutableStateOf(false) }
+    var cropId by rememberSaveable(actor.id) { mutableStateOf<String?>(null) }
+    var coverOpen by rememberSaveable(actor.id, entry.key) { mutableStateOf(false) }
+    var feedId by rememberSaveable(actor.id) { mutableStateOf<String?>(null) }
+    val limit = (state.limits?.maxItems ?: 0).coerceAtMost(if (journal.threadId == null) 50 else 3)
+    val stageRatio = rememberPublishingAlbumStageRatio(journal, actor, model)
+    val crop = entry.edit.crop
+    val fixedPreset = source?.let { entry.edit.fixedPreset(it) }
+    var freeMode by rememberSaveable(entry.key, entry.edit.rotation) { mutableStateOf(false) }
+    var cropWindow by remember(entry.key, entry.edit.rotation, crop) { mutableStateOf(crop ?: fullPublishingCrop) }
+    if (coverOpen && journal.albumCoverKey == entry.key) {
+        PublishingCoverFramingScreen(
+            key = entry.key, edit = entry.edit, source = source, preview = frame, current = journal.albumCoverCrop,
             onBack = { coverOpen = false }, onApply = {
                 coverOpen = false
-                model.frameCover(actor, cover.key, it)
+                model.frameCover(actor, entry.key, it)
             },
+            unavailable = still == RetainedStill.Unavailable,
         )
         return
     }
@@ -343,7 +347,7 @@ internal fun PublishingMediaScreen(
         backLabel = stringResource(R.string.publishing_back),
         onBack = onBack,
         modifier = Modifier.testTag("publishing-media"),
-        caption = stringResource(photo.phase.message),
+        caption = local?.let { stringResource(it.phase.message) },
         action = {
             PublishingPhoneAction(
                 stringResource(R.string.publishing_web_next), model::showDescription,
@@ -351,33 +355,36 @@ internal fun PublishingMediaScreen(
             )
         },
     ) {
-        val frame = rememberPublishingCropBitmap(model.photoFile(actor, photo.key), photo.key, maxEdge = 1600)
         BoxWithConstraints(
             Modifier.fillMaxWidth().weight(1f).background(colors.getValue("paper-dark"))
                 .publishingAlbumSwipe(album.map(PublishingAlbumPhoto::key), index, onSelected),
             contentAlignment = Alignment.Center,
         ) {
-            if (frame != null) {
-                if (freeMode || crop != null) {
+            if (frame != null && source != null) {
+                if (pixels && (freeMode || crop != null)) {
                     PublishingCropHandles(
-                        frame, photo.sourceSize, photo.edit.rotation, cropWindow,
+                        frame, source, entry.edit.rotation, cropWindow,
                         fixedRatio = !freeMode && fixedPreset != null, stageHeight = maxHeight,
                         onCropFinished = { next ->
-                            model.cropPhotos(actor, photo.key, fixedPreset.takeUnless { freeMode }, false, next)
+                            model.cropPhotos(actor, entry.key, fixedPreset.takeUnless { freeMode }, false, next, source)
                         },
                         reframeOnRelease = true, committedCrop = crop, gesturesEnabled = editable,
                     ) { cropWindow = it }
                 } else {
-                    PublishingCropPreview(frame, photo.sourceSize, photo.edit.rotation, crop, height = maxHeight)
+                    PublishingCropPreview(frame, source, entry.edit.rotation, crop, height = maxHeight)
                 }
             } else {
-                Text(stringResource(R.string.publishing_web_photo_loading), color = colors.getValue("paper-light"))
+                Text(
+                    stringResource(if (still == RetainedStill.Unavailable) R.string.publishing_retained_image_unavailable
+                        else R.string.publishing_web_photo_loading),
+                    color = colors.getValue("paper-light"),
+                )
             }
             Row(
                 Modifier.align(Alignment.TopEnd).background(colors.getValue("background-page")),
             ) {
-                PublishingPhoneAction(stringResource(R.string.publishing_photo_rotate), {
-                    model.rotatePhoto(actor, photo.key)
+                if (pixels) PublishingPhoneAction(stringResource(R.string.publishing_photo_rotate), {
+                    model.rotatePhoto(actor, entry.key, source, freeMode)
                 }, enabled = editable)
                 PublishingPhoneIcon(ArtVennIcons.ProfileMore, stringResource(R.string.publishing_web_more), {
                     menu = true
@@ -387,15 +394,18 @@ internal fun PublishingMediaScreen(
         PublishingRule()
         Column(Modifier.fillMaxWidth().padding(vertical = space.getValue(2))) {
             PublishingStatus(state)
-            if (photo.prepared.originalType != null) PublishingCaption(
+            if (retained?.qualityMode == PublishingQuality.LEGACY) PublishingCaption(
+                stringResource(R.string.publishing_legacy_read_only), Modifier.padding(horizontal = space.getValue(3)),
+            )
+            if (local?.prepared?.originalType != null || retained?.qualityMode == PublishingQuality.ORIGINAL) PublishingCaption(
                 stringResource(R.string.publishing_web_original_quality),
                 Modifier.padding(horizontal = space.getValue(3)),
             )
-            if (photo.fromClipboard) PublishingCaption(
+            if (local?.fromClipboard == true) PublishingCaption(
                 stringResource(R.string.publishing_clipboard_origin),
                 Modifier.padding(horizontal = space.getValue(3)),
             )
-            Row(
+            if (pixels) Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = space.getValue(3)),
                 horizontalArrangement = Arrangement.spacedBy(space.getValue(1)),
             ) {
@@ -409,24 +419,25 @@ internal fun PublishingMediaScreen(
                         stringResource(preset?.label ?: R.string.publishing_crop_free),
                         {
                             freeMode = preset == null
-                            if (preset != null) model.cropPhotos(actor, photo.key, preset, false)
+                            if (preset != null) model.cropPhotos(actor, entry.key, preset, false, displayed = source)
                         },
-                        enabled = editable && preset?.supports(photo.sourceSize, photo.edit.rotation) != false,
+                        enabled = editable && preset?.supports(source, entry.edit.rotation) != false,
                         style = if (chosen) PublishingActionStyle.OUTLINE else PublishingActionStyle.TEXT,
                     )
                 }
             }
-            PublishingAlbumStrip(journal, actor, model, photo.key, editable, onSelected,
+            PublishingAlbumStrip(journal, actor, model, entry.key, editable, onSelected,
                 onAdd = if (album.size < limit && model.photoPickerAvailable) ({ add = true }) else null)
-            Row(Modifier.fillMaxWidth().padding(horizontal = space.getValue(3)), verticalAlignment = Alignment.CenterVertically) {
+            if (state.pendingRemoval != null) PublishingRemovalBar(state.pendingRemoval, actor, model)
+            else Row(Modifier.fillMaxWidth().padding(horizontal = space.getValue(3)), verticalAlignment = Alignment.CenterVertically) {
                 if (state.uploading) {
                     PublishingUploadProgress(state, model, Modifier.weight(1f))
                 } else {
-                    if (!freeMode && fixedPreset != null && journal.photos.size > 1) {
+                    if (pixels && !freeMode && fixedPreset != null && allowAll) {
                         PublishingPhoneAction(
                             stringResource(R.string.publishing_crop_apply_all),
-                            { model.cropPhotos(actor, photo.key, fixedPreset, true, crop) },
-                            enabled = editable && journal.photos.all { fixedPreset.supports(it.sourceSize, it.edit.rotation) },
+                            { model.cropPhotos(actor, entry.key, fixedPreset, true, crop, source) },
+                            enabled = editable,
                         )
                     }
                     if (journal.photos.any { it.phase != PublishingPhotoPhase.READY }) {
@@ -436,7 +447,8 @@ internal fun PublishingMediaScreen(
                     }
                     Spacer(Modifier.weight(1f))
                     if (state.cropUndo != null) {
-                        PublishingPhoneAction(stringResource(R.string.publishing_crop_undo), {
+                        val label = if (state.cropUndo.rotation) R.string.publishing_rotate_undo else R.string.publishing_crop_undo
+                        PublishingPhoneAction(stringResource(label), {
                             model.undoCrop(actor)
                         }, enabled = editable)
                     }
@@ -447,32 +459,37 @@ internal fun PublishingMediaScreen(
     if (add) PublishingAlbumAddSheet(camera, originalQuality, editable, { add = false }, onPick, onPastePhotos,
         onOriginalQualityChange)
     if (menu) PublishingSheet(stringResource(R.string.publishing_web_more), { menu = false }) {
-        PublishingPhoneAction(stringResource(R.string.publishing_crop_photo), { menu = false; cropId = photo.key }, Modifier.fillMaxWidth())
-        if (covers?.key == photo.key) PublishingPhoneAction(stringResource(R.string.publishing_cover_framing), {
+        if (pixels) PublishingPhoneAction(stringResource(R.string.publishing_crop_photo), { menu = false; cropId = entry.key }, Modifier.fillMaxWidth())
+        if (journal.albumCoverKey == entry.key) PublishingPhoneAction(stringResource(R.string.publishing_cover_framing), {
             menu = false
             coverOpen = true
-        }, Modifier.fillMaxWidth())
-        if (photo.isTallerThanFeed(stageRatio)) PublishingPhoneAction(stringResource(R.string.publishing_feed_framing), {
-            menu = false
-            feedId = photo.key
-        }, Modifier.fillMaxWidth())
-        if (photo.phase == PublishingPhotoPhase.FAILED && photo.itemId != null && photo.cancelId == null) {
-            PublishingPhoneAction(stringResource(R.string.publishing_photo_retry_processing), {
+        }, Modifier.fillMaxWidth().testTag("publishing-cover-framing"))
+        if (pixels && publishingEditedHeightRatio(source, entry.edit) > stageRatio + 0.001) {
+            PublishingPhoneAction(stringResource(R.string.publishing_feed_framing), {
                 menu = false
-                model.retryProcessing(actor, photo.key)
+                feedId = entry.key
             }, Modifier.fillMaxWidth())
         }
-        PublishingAlbumActions(journal, actor, model, photo.key) { menu = false }
+        if (local?.phase == PublishingPhotoPhase.FAILED && local.itemId != null && local.cancelId == null) {
+            PublishingPhoneAction(stringResource(R.string.publishing_photo_retry_processing), {
+                menu = false
+                model.retryProcessing(actor, entry.key)
+            }, Modifier.fillMaxWidth())
+        }
+        PublishingAlbumActions(journal, actor, model, entry.key) { menu = false }
     }
-    val cropPhoto = journal.photos.firstOrNull { it.key == cropId }
-    if (cropPhoto != null) PublishingCropPicker(model.photoFile(actor, cropPhoto.key), cropPhoto, journal.photos,
-        { cropId = null },
-        { preset, all, crop -> cropId = null; model.cropPhotos(actor, cropPhoto.key, preset, all, crop) },
+    if (pixels && cropId == entry.key) PublishingCropPicker(
+        frame, entry, source, allowAll, { cropId = null },
+        { preset, all, next ->
+            cropId = null
+            freeMode = preset == null
+            model.cropPhotos(actor, entry.key, preset, all, next, source)
+        },
     )
-    val feed = journal.photos.firstOrNull { it.key == feedId }
-    if (feed != null) PublishingFeedPicker(model.photoFile(actor, feed.key), feed, stageRatio,
+    if (pixels && feedId == entry.key) PublishingFeedPicker(
+        frame, entry, source, stageRatio,
         onDismiss = { feedId = null },
-        onApply = { feedId = null; model.frameFeed(actor, feed.key, it, stageRatio) },
+        onApply = { feedId = null; model.frameFeed(actor, entry.key, it, stageRatio, source) },
     )
 }
 
@@ -540,85 +557,15 @@ private fun PublishingAlbumActions(
 }
 
 @Composable
-private fun PublishingRetainedMediaScreen(
-    state: PublishingViewState,
-    model: PublishingModel,
-    camera: PublishingCamera,
-    entry: PublishingAlbumPhoto.Retained,
-    onBack: () -> Unit,
-    onPick: () -> Unit,
-    onPastePhotos: () -> Unit,
-    onSelected: (String) -> Unit,
-    originalQuality: Boolean,
-    onOriginalQualityChange: (Boolean) -> Unit,
-) {
-    val journal = state.journal ?: return
-    val actor = state.actor ?: return
-    val album = journal.album
-    val index = album.indexOfFirst { it.key == entry.key }
-    val colors = ArtVennDesign.colors
-    val space = ArtVennDesign.spacing
-    val editable = model.canEditPhotos(state, journal)
-    val limit = (state.limits?.maxItems ?: 0).coerceAtMost(if (journal.threadId == null) 50 else 3)
-    var menu by rememberSaveable(actor.id) { mutableStateOf(false) }
-    var add by rememberSaveable(actor.id) { mutableStateOf(false) }
-    var coverOpen by rememberSaveable(actor.id, entry.key) { mutableStateOf(false) }
-    if (coverOpen) {
-        val still = rememberPublishingRetainedStill(entry.item, actor, model)
-        val bitmap = (still as? RetainedStill.Ready)?.image
-        PublishingCoverFramingScreen(
-            key = entry.key, edit = entry.item.edit,
-            source = bitmap?.let { StandardPhotoSize(it.width, it.height) }, preview = bitmap,
-            current = journal.albumCoverCrop,
-            onBack = { coverOpen = false },
-            onApply = { crop -> coverOpen = false; model.frameCover(actor, entry.key, crop) },
-            unavailable = still == RetainedStill.Unavailable,
-        )
-        return
-    }
-    PublishingPhoneFrame(
-        title = stringResource(R.string.publishing_web_media_count, index + 1, album.size),
-        backLabel = stringResource(R.string.publishing_back), onBack = onBack,
-        modifier = Modifier.testTag("publishing-media"),
-        action = {
-            PublishingPhoneAction(stringResource(R.string.publishing_web_next), model::showDescription,
-                enabled = !state.busy, style = PublishingActionStyle.OUTLINE)
-        },
+private fun PublishingRemovalBar(removal: PublishingRemoval, actor: PublishingActor, model: PublishingModel) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = ArtVennDesign.spacing.getValue(3))
+            .semantics { liveRegion = LiveRegionMode.Polite }.testTag("publishing-removal"),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().weight(1f).background(colors.getValue("paper-dark"))
-                .publishingAlbumSwipe(album.map(PublishingAlbumPhoto::key), index, onSelected),
-            contentAlignment = Alignment.Center,
-        ) {
-            PublishingRetainedStill(entry.item, actor, model, maxHeight, darkStage = true)
-            Row(Modifier.align(Alignment.TopEnd).background(colors.getValue("background-page"))) {
-                PublishingPhoneIcon(ArtVennIcons.ProfileMore, stringResource(R.string.publishing_web_more), {
-                    menu = true
-                }, enabled = editable)
-            }
-        }
-        PublishingRule()
-        Column(Modifier.fillMaxWidth().padding(vertical = space.getValue(2))) {
-            PublishingStatus(state)
-            PublishingAlbumStrip(journal, actor, model, entry.key, editable, onSelected,
-                onAdd = if (album.size < limit && model.photoPickerAvailable) ({ add = true }) else null)
-            Row(Modifier.fillMaxWidth().padding(horizontal = space.getValue(3)), verticalAlignment = Alignment.CenterVertically) {
-                if (state.uploading) {
-                    PublishingUploadProgress(state, model, Modifier.weight(1f))
-                } else if (journal.photos.any { it.phase != PublishingPhotoPhase.READY && it.cancelId == null }) {
-                    PublishingPhoneAction(stringResource(R.string.publishing_upload_photos), { model.uploadPhotos(actor) }, enabled = editable)
-                }
-            }
-        }
-    }
-    if (add) PublishingAlbumAddSheet(camera, originalQuality, editable, { add = false }, onPick, onPastePhotos,
-        onOriginalQualityChange)
-    if (menu) PublishingSheet(stringResource(R.string.publishing_web_more), { menu = false }) {
-        if (journal.albumCoverKey == entry.key) PublishingPhoneAction(stringResource(R.string.publishing_cover_framing), {
-            menu = false
-            coverOpen = true
-        }, Modifier.fillMaxWidth().testTag("publishing-cover-framing"))
-        PublishingAlbumActions(journal, actor, model, entry.key) { menu = false }
+        PublishingCaption(stringResource(R.string.publishing_item_removed, removal.position), Modifier.weight(1f))
+        PublishingPhoneAction(stringResource(R.string.publishing_removal_undo), { model.undoRemoval(actor, removal) })
+        PublishingPhoneAction(stringResource(R.string.publishing_web_done), { model.commitRemoval(actor, removal) })
     }
 }
 
@@ -698,6 +645,7 @@ internal fun PublishingDescriptionScreen(
     state: PublishingViewState,
     model: PublishingModel,
     onBack: () -> Unit,
+    onQueued: () -> Unit,
     onSelected: (String) -> Unit,
 ) {
     val journal = state.journal ?: return
@@ -729,6 +677,7 @@ internal fun PublishingDescriptionScreen(
     val available = state.limits
     val pending = journal.pendingSubmit != null
     val photoReady = journal.photos.all { it.phase == PublishingPhotoPhase.READY && it.cancelId == null }
+    val background = model.canQueue(state)
     val canSave = !state.busy && !state.uploading && photoReady
     val hasContent = content.title.isNotBlank() || content.body.isNotBlank() || journal.photos.isNotEmpty() || content.items.isNotEmpty()
     val reason = when {
@@ -737,7 +686,7 @@ internal fun PublishingDescriptionScreen(
         content.title.isBlank() -> R.string.publishing_web_need_title
         journal.photos.isEmpty() && content.items.isEmpty() -> R.string.publishing_web_need_photo
         available != null && !content.normalizedText().withinTextLimits(available) -> R.string.publishing_invalid
-        !photoReady || state.uploading -> R.string.publishing_web_media_wait
+        !background && (!photoReady || state.uploading) -> R.string.publishing_web_media_wait
         else -> null
     }
     PublishingPhoneFrame(
@@ -882,8 +831,12 @@ internal fun PublishingDescriptionScreen(
     when (sheet) {
         DescriptionSheet.CONFIRM -> PublishingSheet(stringResource(R.string.publishing_submit), { sheet = null }) {
             PublishingCaption(stringResource(R.string.publishing_web_confirm, stringResource(content.visibility.title)))
-            PublishingPhoneAction(stringResource(R.string.publishing_submit), { sheet = null; commitBody(); model.publish() },
-                Modifier.fillMaxWidth(), style = PublishingActionStyle.SEAL)
+            if (background) PublishingCaption(stringResource(R.string.publishing_queue_confirmation))
+            PublishingPhoneAction(stringResource(R.string.publishing_submit), {
+                sheet = null
+                commitBody()
+                model.confirmPublication(actor, onQueued)
+            }, Modifier.fillMaxWidth(), enabled = editable && reason == null, style = PublishingActionStyle.SEAL)
             PublishingPhoneAction(stringResource(R.string.dialog_cancel), { sheet = null }, Modifier.fillMaxWidth())
         }
         DescriptionSheet.REFERENCES -> content.authorship?.let { authorship ->
@@ -984,35 +937,6 @@ private fun PublishingBodyEditor(
                     stringResource(R.string.discussion_mention),
                     style = style.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.getValue(if (available) "seal-red" else "text-tertiary"),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun PublishingPreviewScreen(state: PublishingViewState, model: PublishingModel, onBack: () -> Unit) {
-    val journal = state.journal ?: return
-    val actor = state.actor ?: return
-    val space = ArtVennDesign.spacing
-    PublishingPhoneFrame(
-        title = stringResource(R.string.publishing_web_preview),
-        backLabel = stringResource(R.string.publishing_back), onBack = onBack,
-        modifier = Modifier.testTag("publishing-preview"),
-    ) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            PublishingPreviewStrip(journal, actor, model)
-            Column(
-                Modifier.fillMaxWidth().padding(space.getValue(5)),
-                verticalArrangement = Arrangement.spacedBy(space.getValue(3)),
-            ) {
-                if (journal.content.title.isNotBlank()) Text(
-                    journal.content.title, style = ArtVennDesign.type("card-title"),
-                    color = ArtVennDesign.colors.getValue("text-primary"),
-                )
-                if (journal.content.body.isNotBlank()) Text(
-                    journal.content.body, style = ArtVennDesign.type("body"),
-                    color = ArtVennDesign.colors.getValue("text-primary"),
                 )
             }
         }
@@ -1188,6 +1112,6 @@ private fun PublishingReferences(authorship: WorkAuthorship, onDismiss: () -> Un
 @Composable
 internal fun PublishingStatus(state: PublishingViewState) {
     val message = state.notice
-    if (state.busy) PublishingCaption(stringResource(R.string.publishing_working))
+    if (state.busy && state.pendingRemoval == null) PublishingCaption(stringResource(R.string.publishing_working))
     if (message != null && message != PublishingNotice.SAVED) PublishingCaption(stringResource(message.message))
 }

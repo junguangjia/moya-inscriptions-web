@@ -21,7 +21,6 @@
     <string name="report_reason_copyright">著作权</string>
     <string name="support_case_notices_tab">系统通知</string>
     <string name="support_refresh_cases">刷新记录</string>
-    <string name="support_report_case_title">举报 · %1$s</string>
     <string name="support_case_number">案件编号：%1$s</string>
     <string name="support_case_no_reason">未提供原因（评论快捷举报）</string>
     <string name="support_case_reason">原因：%1$s</string>

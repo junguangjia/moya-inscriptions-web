@@ -19,6 +19,7 @@ import com.artvenn.app.discussion.discussionReader
 import com.artvenn.model.PublishedArticleDetail
 import com.artvenn.model.SessionCredential
 import com.artvenn.model.Timeline
+import com.artvenn.model.TimelineEntry
 import com.artvenn.network.PublicApiClient
 import com.artvenn.network.PublicApiFailure
 import com.artvenn.reading.account.IdentityState
@@ -43,6 +44,23 @@ internal class EditorialSources(
     val identity: StateFlow<IdentityState> get() = transport().identity
     private val timelineLock = Mutex()
     private var timeline: TimelineCache? = null
+    private var counts: TimelineCountsSnapshot? = null
+    // One handoff between the list tap and the matching layer. Never goes into saved shell state.
+    val timelineOpening = TimelineOpening()
+
+    suspend fun timelinePostCounts(reader: DiscussionReader, revision: Long): Map<String, Long> {
+        val result = read(reader) { client, credential -> client.readTimelinePostCounts(credential).counts }
+        if (reader == identity.value.discussionReader() && revision == contentRevision.value) {
+            counts = TimelineCountsSnapshot(reader, revision, result, SystemClock.elapsedRealtime())
+        }
+        return result
+    }
+
+    fun countsAreCurrent(reader: DiscussionReader, revision: Long): Boolean =
+        counts?.isCurrent(reader, revision, SystemClock.elapsedRealtime()) == true
+
+    fun knownPostCount(reader: DiscussionReader, revision: Long, entryId: String): Long? =
+        counts?.count(reader, revision, entryId, SystemClock.elapsedRealtime())
 
     suspend fun timeline(reader: DiscussionReader): Timeline = timelineLock.withLock {
         check(identity.value.discussionReader() == reader)
@@ -78,6 +96,45 @@ internal class EditorialSources(
         }
         check(identity.value.discussionReader() == reader)
         result
+    }
+}
+
+/** Transfer the exact row seen by this reader, even if the full timeline cache has just expired. */
+internal class TimelineOpening {
+    class Selection(
+        val reader: DiscussionReader,
+        val revision: Long,
+        val entry: TimelineEntry,
+        val deck: Boolean,
+    )
+
+    private var next: Selection? = null
+
+    fun stage(reader: DiscussionReader, revision: Long, entry: TimelineEntry, deck: Boolean) {
+        next = Selection(reader, revision, entry, deck)
+    }
+
+    fun forLayer(reader: DiscussionReader, revision: Long, id: String): Selection? =
+        next?.takeIf { it.reader == reader && it.revision == revision && it.entry.id == id }
+
+    fun consumed(selection: Selection) {
+        if (selection === next) next = null
+    }
+}
+
+/** A successful response contains only positive counts. Missing keys mean zero for that reader and revision. */
+internal class TimelineCountsSnapshot(
+    private val reader: DiscussionReader,
+    private val revision: Long,
+    private val counts: Map<String, Long>,
+    private val readAt: Long,
+) {
+    fun isCurrent(current: DiscussionReader, contentRevision: Long, now: Long): Boolean =
+        current == reader && contentRevision == revision && now - readAt in 0L until 60_000L
+
+    fun count(current: DiscussionReader, contentRevision: Long, entryId: String, now: Long): Long? {
+        if (!isCurrent(current, contentRevision, now)) return null
+        return counts[entryId] ?: 0L
     }
 }
 

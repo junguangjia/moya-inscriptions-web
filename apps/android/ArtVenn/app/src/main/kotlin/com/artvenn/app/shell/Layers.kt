@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -45,6 +48,8 @@ import com.artvenn.app.detail.detailViewerResolution
 import com.artvenn.app.detail.workDetailViewerResolution
 import com.artvenn.app.discover.feedViewerResolution
 import com.artvenn.app.publishing.PublishingLayer
+import com.artvenn.app.publishing.QueuedPublication
+import com.artvenn.app.publishing.QueuedPublicationStatus
 import com.artvenn.app.discussion.ThreadProposalLayer
 import com.artvenn.app.discussion.ThreadDetailLayer
 import com.artvenn.app.messages.CommunitySupportLayer
@@ -76,7 +81,15 @@ internal fun LayerHost(
     val stores: LayerViewModelStores = viewModel()
     // The shell's own store, where the 发现 feed keeps its ViewModel (the feed Viewer reads it).
     val shellOwner = LocalViewModelStoreOwner.current
+    val queued = stores.queued
     ForgetClosedLayers(holder, stores, layers)
+    if (queued != null) {
+        QueuedPublicationStatus(
+            queued, visible = layers.isEmpty(), editorOpen = layers.any { it is ShellLayer.Publishing },
+            onOpen = { onAction(ShellAction.OpenPublishing()) },
+            onFinished = { if (stores.queued === queued) stores.queued = null },
+        )
+    }
     // The Detail like and double tap of a guest open the sign-in layer over the Detail (A2b B01).
     val signIn = remember(onAction) { { onAction(ShellAction.OpenSignIn()) } }
     layers.forEachIndexed { index, layer ->
@@ -107,7 +120,7 @@ internal fun LayerHost(
                             is ShellLayer.Detail -> DetailLayer(layer, viewerMediaId(layers, index, layer), onAction, top = top)
                             is ShellLayer.WorkDetail -> WorkDetailLayer(layer, workViewerMediaId(layers, index, layer), onAction, top = top)
                             is ShellLayer.Profile -> ProfileLayer(layer, top, onAction)
-                            is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer.owner, shellOwner, stores), onAction, top = top)
+                            is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer, shellOwner, stores), onAction, top = top)
                             is ShellLayer.SignIn -> SignInLayer(layer, onAction)
                             is ShellLayer.TimelineEntry -> TimelineLayer(
                                 layer.entryId, top, { onAction(ShellAction.CloseLayer(layer.identity)) },
@@ -120,7 +133,9 @@ internal fun LayerHost(
                                 EditorialDetailLayer(layer, top, onAction, viewerOpen = viewer?.identity == layer.identity)
                             }
                             is ShellLayer.AvatarEditor -> AvatarEditorLayer(layer, onAction)
-                            is ShellLayer.Publishing -> PublishingLayer(layer, top, onAction, fromTimeline = fromHomeTimeline && index == 0)
+                            is ShellLayer.Publishing -> PublishingLayer(
+                                layer, top, onAction, fromTimeline = fromHomeTimeline && index == 0,
+                            ) { model, actor -> stores.queued = QueuedPublication(model, actor) }
                             ShellLayer.ThreadProposal -> ThreadProposalLayer(top, onAction)
                             is ShellLayer.ThreadDetail -> ThreadDetailLayer(layer, top, onAction)
                             ShellLayer.BackgroundEditor -> BackgroundEditorLayer(onAction)
@@ -134,10 +149,10 @@ internal fun LayerHost(
 
 /** The owner's images: a Detail's from its Detail layer's store, a post's from the shell's. */
 @Composable
-private fun viewerResolution(owner: ViewerOwner, shellOwner: ViewModelStoreOwner?, stores: LayerViewModelStores): ViewerResolution =
-    when (owner) {
+private fun viewerResolution(layer: ShellLayer.Viewer, shellOwner: ViewModelStoreOwner?, stores: LayerViewModelStores): ViewerResolution =
+    when (val owner = layer.owner) {
         is ViewerOwner.Detail -> detailViewerResolution(owner.catalogId, stores.ownerFor(owner.identity))
-        is ViewerOwner.WorkDetail -> workDetailViewerResolution(owner.workId, stores.ownerFor(owner.identity))
+        is ViewerOwner.WorkDetail -> workDetailViewerResolution(owner.workId, stores.ownerFor(owner.identity), layer.mediaId)
         is ViewerOwner.EditorialArticle -> articleViewerResolution(owner, stores.ownerFor(owner.identity))
         is ViewerOwner.FeedPost -> feedViewerResolution(owner.target, shellOwner)
     }
@@ -158,7 +173,7 @@ private fun workViewerMediaId(layers: List<ShellLayer>, index: Int, detail: Shel
 private fun ForgetClosedLayers(holder: SaveableStateHolder, stores: LayerViewModelStores, layers: List<ShellLayer>) {
     val open = layers.map(ShellLayer::identity)
     val seen = remember { mutableSetOf<String>() }
-    LaunchedEffect(open) {
+    LaunchedEffect(open, stores.queued) {
         // Runs after the closed layers left composition and saved their state.
         val closed = seen - open.toSet()
         closed.forEach(holder::removeState)
@@ -172,6 +187,9 @@ private fun ForgetClosedLayers(holder: SaveableStateHolder, stores: LayerViewMod
 internal class LayerViewModelStores : ViewModel() {
     private val owners = HashMap<String, ViewModelStoreOwner>()
 
+    // Reopening the composer attaches to the same model while a confirmed upload runs.
+    var queued by mutableStateOf<QueuedPublication?>(null)
+
     /** The identities of the layers that have a store (the P5 startup test reads it: none at launch). */
     internal val storeIdentities: Set<String> get() = owners.keys.toSet()
 
@@ -184,7 +202,8 @@ internal class LayerViewModelStores : ViewModel() {
 
     /** Clears the stores of layers that are no longer open. */
     fun retain(open: Set<String>) {
-        val closed = owners.keys - open
+        val retained = if (queued != null) open + ShellLayer.Publishing().identity else open
+        val closed = owners.keys - retained
         closed.forEach { owners.remove(it)?.viewModelStore?.clear() }
     }
 

@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -472,7 +474,7 @@ class DiscoverPanelTest {
 
     private val openedUris = mutableListOf<String>()
 
-    private fun showContent() {
+    private fun showContent(onReport: ((String) -> Unit)? = null) {
         themed {
             CompositionLocalProvider(
                 LocalUriHandler provides object : UriHandler {
@@ -483,7 +485,8 @@ class DiscoverPanelTest {
             ) {
                 DiscoverContent(
                     state = content,
-                    active = false,
+                    active = onReport != null,
+                    onReportLiveWork = onReport,
                     contentPadding = padding,
                     policyUrl = policy,
                     intents = intents,
@@ -573,6 +576,24 @@ class DiscoverPanelTest {
     }
 
     @Test
+    fun onlySingleColumnLiveWorksOfferTheContextualReportMenu() {
+        val work = "work-" + "a".repeat(32)
+        val item = workItem(work, "合成实况", live = true)
+        content = DiscoverUiState(feed = feed(item), restored = true)
+        showContent { opened.add(it) }
+        toFooter()
+        rule.onNodeWithContentDescription("更多操作").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithText("举报").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf(work), opened)
+        content = content.copy(feed = feed(item.copy(live = false)))
+        rule.onNodeWithContentDescription("更多操作").assertDoesNotExist()
+        content = content.copy(feed = feed(catalogItem("test").copy(live = true)))
+        rule.onNodeWithContentDescription("更多操作").assertDoesNotExist()
+        content = content.copy(feed = feed(item), layout = FeedLayout.DOUBLE)
+        rule.onNodeWithContentDescription("更多操作").assertDoesNotExist()
+    }
+
+    @Test
     fun aLivePostShowsTheBadgeOnItsFirstImageAndATextOnlyWorkHasNoStage() {
         content = DiscoverUiState(
             feed = feed(workItem("a", "合成实况", live = true), workItem("b", "合成文字", excerpt = "只有文字", images = 0)),
@@ -600,6 +621,10 @@ class DiscoverPanelTest {
         rule.onNodeWithText("类别").assertExists()
         rule.onNodeWithText("书体").assertExists()
         rule.onNodeWithText("时代").assertExists()
+        val group = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
+        val cardAncestor = hasAnyAncestor(androidx.compose.ui.test.hasContentDescription("兴趣方向"))
+        rule.onAllNodes(group and cardAncestor).assertCountEquals(3)
+        rule.onNodeWithText("最多可选 12 项").assertExists()
         rule.onNodeWithText("完成").assertIsNotEnabled()
         rule.onNodeWithText("唐").assertIsOff()
         rule.onNodeWithText("唐").performClick()
@@ -607,6 +632,7 @@ class DiscoverPanelTest {
 
         content = content.copy(interestCard = card.copy(draft = InterestDraft(InterestChoices(era = listOf("唐")))))
         rule.waitForIdle()
+        rule.onNodeWithText("已选 1 项").assertExists()
         rule.onNodeWithText("唐").assertIsOn()
         rule.onNodeWithText("完成").assertIsEnabled().performClick()
         rule.onNodeWithText("跳过").performClick()
