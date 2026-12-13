@@ -38,6 +38,7 @@ export interface CatalogDetailReadingStripHandle {
   readonly checkpoint: () => void;
   readonly scrollToComments: () => boolean;
   readonly scrollToComment: (id: string) => boolean;
+  readonly scrollToSection: (sectionKey: string) => boolean;
   readonly scrollToStart: () => void;
   readonly scrollToMedia: () => boolean;
   readonly scrollToInformation: () => void;
@@ -58,6 +59,8 @@ export interface CatalogDetailReadingStripProps {
   readonly media?: ReactNode;
   readonly colophon?: ReactNode;
   readonly label?: string;
+  readonly onActiveSectionChange?:
+    ((sectionKey: string | null) => void) | undefined;
   readonly onRegionChange?:
     ((region: "information" | "comments") => void) | undefined;
   /** Caller-owned reader/account, content and mode scope; never inferred. */
@@ -101,6 +104,7 @@ export const CatalogDetailReadingStrip = forwardRef<
     label = "正文与题跋",
     positionKey,
     id,
+    onActiveSectionChange,
     onRegionChange,
     onRevealReading,
   },
@@ -119,6 +123,8 @@ export const CatalogDetailReadingStrip = forwardRef<
   }, [onRegionChange, region]);
   const legacy = useRef(false);
   const regionRef = useRef(region);
+  const activeSectionRef = useRef<string | null>(null);
+  const pinnedSectionRef = useRef<string | null>(null);
   const textAnchor = useRef<DetailReadingAnchor | null>(null);
   const savedCommentAnchor = useRef<CommentReadingAnchor | null>(null);
   const savedOffset = useRef(0);
@@ -193,6 +199,67 @@ export const CatalogDetailReadingStrip = forwardRef<
     );
   }, [readOffset, commentHead, commentsOnly]);
 
+  const emitActiveSection = useCallback(
+    (nextSection: string | null) => {
+      if (activeSectionRef.current === nextSection) return;
+      activeSectionRef.current = nextSection;
+      onActiveSectionChange?.(nextSection);
+    },
+    [onActiveSectionChange],
+  );
+
+  const measureActiveSection = useCallback(
+    (currentRegion: "media" | "comments") => {
+      if (onActiveSectionChange === undefined) return;
+      if (currentRegion === "comments") {
+        emitActiveSection(null);
+        return;
+      }
+      const node = stripRef.current;
+      const content = informationRef.current;
+      if (node === null || content === null) return;
+      const targets = [
+        ...content.querySelectorAll<HTMLElement>("[data-detail-jump-target]"),
+      ];
+      if (targets.length === 0) {
+        emitActiveSection(null);
+        return;
+      }
+      const viewport = node.getBoundingClientRect();
+      const boxes = targets.map((element) => ({
+        key: element.dataset.detailJumpTarget ?? "",
+        box: element.getBoundingClientRect(),
+      }));
+      const hasGeometry =
+        viewport.width > 0 &&
+        boxes.some(({ box }) => box.width > 0 || box.height > 0);
+      if (!hasGeometry) {
+        if (activeSectionRef.current === null)
+          emitActiveSection(boxes[0]!.key || null);
+        return;
+      }
+      const readingEdge = viewport.right - 48;
+      const pinned = pinnedSectionRef.current;
+      if (pinned !== null) {
+        const pinnedBox = boxes.find((item) => item.key === pinned)?.box;
+        if (
+          pinnedBox !== undefined &&
+          pinnedBox.right > viewport.left &&
+          pinnedBox.left < viewport.right
+        ) {
+          emitActiveSection(pinned);
+          return;
+        }
+      }
+      let matched = boxes[0]!.key;
+      for (const item of boxes) {
+        if (item.box.right >= readingEdge) matched = item.key;
+      }
+      emitActiveSection(matched || null);
+    },
+    [emitActiveSection, onActiveSectionChange],
+  );
+
   const updateRegion = useCallback(() => {
     const node = stripRef.current;
     const head = commentHead();
@@ -210,7 +277,8 @@ export const CatalogDetailReadingStrip = forwardRef<
         : "media";
     regionRef.current = next;
     setRegion(next);
-  }, [commentHead, commentsOnly]);
+    measureActiveSection(next);
+  }, [commentHead, commentsOnly, measureActiveSection]);
 
   const record = useCallback(() => {
     const node = stripRef.current;
@@ -345,7 +413,26 @@ export const CatalogDetailReadingStrip = forwardRef<
         scrollToElement(anchor, undefined, { reveal: true });
         return true;
       },
-      scrollToStart: () => scrollToOffset(0),
+      scrollToSection: (sectionKey) => {
+        const content = informationRef.current;
+        if (content === null) return false;
+        const targets = [
+          ...content.querySelectorAll<HTMLElement>("[data-detail-jump-target]"),
+        ];
+        const target = targets.find(
+          (node) => node.dataset.detailJumpTarget === sectionKey,
+        );
+        if (target === undefined) return false;
+        pinnedSectionRef.current = sectionKey;
+        emitActiveSection(sectionKey);
+        if (targets[0] === target) scrollToOffset(0);
+        else scrollToElement(target);
+        return true;
+      },
+      scrollToStart: () => {
+        pinnedSectionRef.current = null;
+        scrollToOffset(0);
+      },
       checkpoint: record,
       pagingState: () => {
         const node = stripRef.current;
@@ -375,7 +462,14 @@ export const CatalogDetailReadingStrip = forwardRef<
         if (informationNode !== null) scrollToElement(informationNode);
       },
     }),
-    [scrollToComments, scrollToElement, scrollToOffset, readOffset, record],
+    [
+      emitActiveSection,
+      scrollToComments,
+      scrollToElement,
+      scrollToOffset,
+      readOffset,
+      record,
+    ],
   );
 
   const restore = useCallback(() => {
@@ -551,6 +645,7 @@ export const CatalogDetailReadingStrip = forwardRef<
   );
 
   const noteIntent = () => {
+    pinnedSectionRef.current = null;
     navigationOffset.current = null;
     navigatingToComments.current = false;
     intentUntil.current = performance.now() + 500;
