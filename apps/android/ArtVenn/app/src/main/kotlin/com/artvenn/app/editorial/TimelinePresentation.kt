@@ -61,6 +61,7 @@ internal sealed interface TimelineRow {
         val years: List<String>,
         val mark: TimelineAxisMark,
         val inGroup: Boolean = false,
+        val projectedPortrait: Boolean? = null,
     ) : TimelineRow {
         override val key: String get() = "entry:${entry.id}"
     }
@@ -114,8 +115,9 @@ private fun elapsedTimelineYears(previous: Int, next: Int): Int =
     next - previous - if (previous < 0 && next > 0) 1 else 0
 
 /** Keep the expensive chapter and date grouping once per loaded directory. */
-internal class TimelineIndex(val timeline: Timeline) {
-    val folded = timelinePhoneRows(timeline.entries, emptySet())
+internal class TimelineIndex(val timeline: Timeline, projectedMedia: Map<String, Boolean>? = null) {
+    val projected = projectedMedia != null
+    val folded = timelinePhoneRows(timeline.entries, emptySet(), projectedMedia = projectedMedia.orEmpty())
     val rail = timelineRailCells(folded)
     val entryCounts = timeline.entries.groupingBy(TimelineEntry::chapter).eachCount()
 }
@@ -138,6 +140,7 @@ internal fun timelinePhoneRows(
     entries: List<TimelineEntry>,
     expanded: Set<String>,
     currentYear: Int = Year.now().value,
+    projectedMedia: Map<String, Boolean> = emptyMap(),
 ): List<TimelineRow> {
     val byChapter = entries.sortedBy(TimelineEntry::startYear).groupBy(TimelineEntry::chapter)
     val extra = byChapter.filterKeys { it !in timelineChapterById }.map { (id, items) ->
@@ -148,10 +151,10 @@ internal fun timelinePhoneRows(
             val members = byChapter[chapter.id].orEmpty()
             add(TimelineRow.Chapter(chapter, members.size))
             val (axis, undated) = members.partition(TimelineEntry::onAxis)
-            appendTimelineEntries(chapter, axis, "axis", dated = true)
+            appendTimelineEntries(chapter, axis, "axis", true, projectedMedia)
             if (undated.isNotEmpty()) {
                 add(TimelineRow.Undated(chapter))
-                appendTimelineEntries(chapter, undated, "undated", dated = false)
+                appendTimelineEntries(chapter, undated, "undated", false, projectedMedia)
             }
             if (chapter.id == "当代") add(TimelineRow.Today(chapter, currentYear))
         }
@@ -161,7 +164,8 @@ internal fun timelinePhoneRows(
 
 private data class TimelineClusterItem(val group: String?, val entries: List<TimelineEntry>) {
     val year: Int get() = entries.first().startYear
-    val rank: Int get() = if (group != null) 1 else if (entries.first().media != null) 0 else 2
+    fun rank(projectedMedia: Map<String, Boolean>): Int =
+        if (group != null) 1 else if (entries.first().media != null || entries.first().id in projectedMedia) 0 else 2
 }
 
 private fun MutableList<TimelineRow>.appendTimelineEntries(
@@ -169,6 +173,7 @@ private fun MutableList<TimelineRow>.appendTimelineEntries(
     entries: List<TimelineEntry>,
     scope: String,
     dated: Boolean,
+    projectedMedia: Map<String, Boolean>,
 ) {
     val groups = entries.filter { it.groupId != null }.groupBy(TimelineEntry::groupId).filterValues { it.size >= 3 }
     val emitted = HashSet<String>()
@@ -189,13 +194,13 @@ private fun MutableList<TimelineRow>.appendTimelineEntries(
             previous = year
         }
         val printed = HashSet<List<String>>()
-        for (item in if (dated) cluster.sortedBy(TimelineClusterItem::rank) else cluster) {
+        for (item in if (dated) cluster.sortedBy { it.rank(projectedMedia) } else cluster) {
             val first = item.entries.first()
             val lastYear = item.entries.maxOf(TimelineEntry::endYear)
             val lines = if (dated) yearLines(first.startYear, lastYear).takeIf { printed.add(it) }.orEmpty() else emptyList()
             if (item.group == null) {
                 val mark = if (!dated || (lines.isEmpty() && !first.disputed)) TimelineAxisMark.NONE else first.mark()
-                add(TimelineRow.Entry(chapter, first, lines, mark))
+                add(TimelineRow.Entry(chapter, first, lines, mark, projectedPortrait = projectedMedia[first.id]))
                 continue
             }
             val mark = when {

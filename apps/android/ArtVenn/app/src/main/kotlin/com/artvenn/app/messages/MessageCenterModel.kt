@@ -3,6 +3,7 @@ package com.artvenn.app.messages
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.artvenn.app.R
+import com.artvenn.app.data.SessionRequired
 import com.artvenn.app.discussion.DiscussionSources
 import com.artvenn.app.discussion.UnavailableDiscussionTarget
 import com.artvenn.app.discussion.discussionReader
@@ -78,6 +79,7 @@ internal data class MessageCenterState(
     val pendingSend: Boolean = false,
     val draftRevision: Long = 0,
     val hiddenUndo: String? = null,
+    val visibilityRevision: Long = 0L,
 ) {
     val actor: MessageActor? get() = identity.messageActor()
     val filter: NotificationFilter? get() = when (section) {
@@ -120,7 +122,17 @@ internal class MessageCenterModel(
     private val requestId: () -> String = RequestIdentity::next,
 ) : ViewModel() {
     private val work = scope ?: viewModelScope
-    private val mutable = MutableStateFlow(MessageCenterState(source.identity.value))
+    private fun initialState(identity: IdentityState): MessageCenterState {
+        val previews = source.previews
+        val revision = previews?.revalidations?.value ?: 0L
+        val page = identity.messageActor()?.let { previews?.peek(it) }
+        return MessageCenterState(
+            identity, visibilityRevision = revision,
+            conversations = page?.items, conversationCursor = page?.nextCursor,
+        )
+    }
+
+    private val mutable = MutableStateFlow(initialState(source.identity.value))
     val state = mutable.asStateFlow()
     val identity: StateFlow<IdentityState> get() = source.identity
 
@@ -143,13 +155,9 @@ internal class MessageCenterModel(
 
     init {
         source.previews?.let { previews ->
-            var revision = previews.revalidations.value
             work.launch {
                 previews.revalidations.collect { next ->
-                    if (next != revision) {
-                        revision = next
-                        invalidateDirectReads()
-                    }
+                    if (next != mutable.value.visibilityRevision) invalidateDirectReads()
                 }
             }
         }
@@ -162,14 +170,16 @@ internal class MessageCenterModel(
                     undoJob?.cancel()
                     pending = null
                     visitObservation = null
-                    mutable.value = MessageCenterState(next)
+                    initialRecipient = null
+                    mutable.value = initialState(next)
                     resume()
                 } else {
                     mutable.value = mutable.value.copy(identity = next)
-                    if (old.messageActor() != next.messageActor()) {
-                        if (next.messageActor() == null) invalidateDirectReads()
-                        else resume()
-                    }
+                    // A fast check can be conflated to CONFIRMED -> CONFIRMED.
+                    if (old.sequence != next.sequence || (old.messageActor() != null && next.messageActor() == null)) {
+                        invalidateDirectReads()
+                        if (next.messageActor() != null && mutable.value.section != MessageSection.DIRECT) resume()
+                    } else if (old.messageActor() != next.messageActor()) resume()
                 }
             }
         }
@@ -182,6 +192,7 @@ internal class MessageCenterModel(
         mutable.value = old.copy(
             conversations = null, conversationCursor = null, conversation = null, history = null,
             nextBefore = null, historyGap = old.historyGap ?: old.history?.firstOrNull()?.sequence,
+            visibilityRevision = source.previews?.revalidations?.value ?: 0L,
         )
         if (mutable.value.section == MessageSection.DIRECT) resume()
     }
@@ -190,14 +201,28 @@ internal class MessageCenterModel(
     fun startWithRecipient(id: String, name: String) {
         check(!active && !initialEntryHandled)
         initialRecipient = ConversationTarget(name, recipientId = id)
+        mutable.value = mutable.value.copy(conversations = null, conversationCursor = null)
     }
 
     fun setActive(value: Boolean) {
         if (active == value) return
         active = value
         if (value) resume()
-        else cancelViewReads()
+        else {
+            cancelViewReads()
+            mutable.value = mutable.value.copy(conversations = null, conversationCursor = null)
+        }
     }
+
+    fun onBackground() {
+        setActive(false)
+        invalidateDirectReads()
+    }
+
+    /** Also check the live source while lifecycle-aware UI collectors catch up. */
+    fun mayDisplay(shown: MessageCenterState): Boolean =
+        source.previews?.inForeground() != false && shown.identity == source.identity.value &&
+            shown.visibilityRevision == (source.previews?.revalidations?.value ?: 0L)
 
     fun changeSection(actor: MessageActor, section: MessageSection) {
         val current = mutable.value
@@ -205,6 +230,7 @@ internal class MessageCenterModel(
         cancelViewReads()
         visitObservation = null
         mutable.value = current.copy(section = section, issue = null, loading = false, hiddenUndo = null,
+            conversations = null, conversationCursor = null,
             notifications = null, notificationCursor = null, observation = null, categoryReadFailed = false,
             followers = current.followers.takeUnless { section == MessageSection.FOLLOWERS })
         resume()
@@ -241,6 +267,7 @@ internal class MessageCenterModel(
         mutable.value = current.copy(
             section = MessageSection.DIRECT,
             target = target,
+            conversations = null, conversationCursor = null,
             conversation = null,
             history = null,
             nextBefore = null,
@@ -477,7 +504,7 @@ internal class MessageCenterModel(
 
     private fun resume(passive: Boolean = false) {
         val actor = mutable.value.actor ?: return
-        if (!active) return
+        if (!active || !mayDisplay(mutable.value)) return
         initialRecipient?.let {
             initialRecipient = null
             initialEntryHandled = true
@@ -485,12 +512,18 @@ internal class MessageCenterModel(
         }
         val current = mutable.value
         if (current.section == MessageSection.COMMENTS && current.commentTab == MessageCommentTab.SENT) return
-        if (current.section == MessageSection.DIRECT && current.target == null && current.conversations == null) {
-            source.previews?.peek(actor)?.let {
-                mutable.value = current.copy(conversations = it.items, conversationCursor = it.nextCursor)
-            }
+        val inbox = current.section == MessageSection.DIRECT && current.target == null
+        val previews = source.previews.takeIf { inbox }
+        val cached = previews?.peek(actor)
+        if (current.conversations == null && cached != null) {
+            mutable.value = current.copy(conversations = cached.items, conversationCursor = cached.nextCursor)
         }
-        load(actor, more = false, passive = passive)
+        // Show the memory page immediately. A recent foreground fetch needs no second GET;
+        // older previews refresh silently. Explicit pulls always reach the server.
+        val fresh = cached != null && previews.peek(actor, freshOnly = true) === cached
+        if (!fresh || current.issue != null) {
+            load(actor, more = false, passive = passive || cached != null)
+        }
         if (current.section == MessageSection.FOLLOWERS) return
         if (current.section == MessageSection.DIRECT && current.target == null) refreshUnread(actor)
         updates?.cancel()
@@ -590,10 +623,10 @@ internal class MessageCenterModel(
                         mutable.value.copy(followers = next)
                     }
                     current.target == null -> {
-                        val preview = if (more) null else source.previews?.begin(actor)
-                        val next = source.conversations(actor, current.conversationCursor.takeIf { more })
+                        val preview = if (more) null else source.previews
+                        val next = preview?.first(actor) { source.conversations(actor, null) }
+                            ?: source.conversations(actor, current.conversationCursor.takeIf { more })
                         if (!valid(actor, ticket)) return@launch
-                        if (preview != null) source.previews?.put(preview, next)
                         val preceding = current.conversations.orEmpty().takeIf { more }.orEmpty()
                         mutable.value.copy(
                             conversations = (preceding + next.items).distinctBy(DirectConversation::id),
@@ -616,10 +649,13 @@ internal class MessageCenterModel(
                     }
                 }
             } catch (cancelled: CancellationException) {
+                if (valid(actor, ticket)) mutable.value = mutable.value.copy(loading = false)
                 throw cancelled
             } catch (error: Exception) {
                 if (valid(actor, ticket)) {
-                    if (current.section == MessageSection.DIRECT && (error as? PublicApiFailure)?.status in setOf(401, 403, 404)) {
+                    if (current.section == MessageSection.DIRECT &&
+                        (error is SessionRequired || (error as? PublicApiFailure)?.status in setOf(401, 403, 404, 410))
+                    ) {
                         source.previews?.clear()
                         failedMore = false
                         passiveFailure = true
@@ -764,7 +800,7 @@ internal class MessageCenterModel(
         source.identity.value.let { it.accountId == actor.accountId && it.revision == actor.revision }
 
     private fun owns(actor: MessageActor): Boolean =
-        active && mutable.value.actor == actor && source.identity.value.messageActor() == actor
+        active && mutable.value.actor == actor && mayDisplay(mutable.value)
 
     private fun valid(actor: MessageActor, ticket: Long): Boolean = ticket == epoch && owns(actor)
 

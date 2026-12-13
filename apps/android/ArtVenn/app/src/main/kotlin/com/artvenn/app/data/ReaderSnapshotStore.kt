@@ -76,6 +76,32 @@ class ReaderSnapshotStore(
         writeAtomically(target, bytes)
     }
 
+    /** The file lock only covers bounded file I/O, not indexing or serialization of the directory. */
+    internal suspend fun readTimelineDirectory(): TimelineDirectory? = withContext(io) {
+        val text = locked {
+            val file = File(root(), TIMELINE_FILE)
+            if (file.length() > MAX_LIST_BYTES) file.delete()
+            readSmallText(file, MAX_LIST_BYTES.toLong())
+        } ?: return@withContext null
+        try {
+            if ("://" in text) null else writer.decodeFromString(TimelineDirectory.serializer(), text)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    internal suspend fun saveTimelineDirectory(value: TimelineDirectory?, current: () -> Boolean) = withContext(io) {
+        val bytes = value?.let {
+            val text = writer.encodeToString(TimelineDirectory.serializer(), it)
+            if ("://" in text) null else text.toByteArray(Charsets.UTF_8).takeIf { data -> data.size <= MAX_LIST_BYTES }
+        }
+        locked {
+            if (!current()) return@locked
+            val target = File(root(), TIMELINE_FILE)
+            if (bytes == null || !writeAtomically(target, bytes)) target.delete()
+        }
+    }
+
     suspend fun readInscriptionsFirstPage(): DiscoveryPage? = read(INSCRIPTIONS_FILE, DiscoveryPage.serializer(), MAX_LIST_BYTES)
 
     suspend fun writeInscriptionsFirstPage(page: DiscoveryPage): Boolean = write(INSCRIPTIONS_FILE, DiscoveryPage.serializer(), page, MAX_LIST_BYTES)
@@ -382,6 +408,7 @@ class ReaderSnapshotStore(
     }
 
     companion object {
+        private const val TIMELINE_FILE = "timeline-text.v1.json"
         const val DISCOVER_FILE: String = "discover.v1.json"
         const val INSCRIPTIONS_FILE: String = "inscriptions-first-page.v1.json"
         const val CALLIGRAPHY_FILE: String = "calligraphy-first-page.v1.json"

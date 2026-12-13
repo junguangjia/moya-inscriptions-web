@@ -31,7 +31,9 @@ import com.artvenn.network.PublicApiFailure
 import com.artvenn.network.PublicApiUnreachable
 import com.artvenn.reading.account.IdentityState
 import com.artvenn.reading.account.IdentityStatus
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.runCurrent
@@ -438,11 +440,14 @@ class MessageCenterModelTest {
         second.setActive(true)
         assertEquals(listOf(source.conversation), second.state.value.conversations)
         runCurrent()
-        assertEquals(2, source.inboxReads)
+        assertEquals(1, source.inboxReads)
+        assertFalse(second.state.value.loading)
         assertTrue(source.readReceipts.isEmpty())
         assertNull(previews.peek(MessageActor(other, actor.revision)))
         assertNull(previews.peek(MessageActor(owner, actor.revision + 1)))
-        now = 10_000L
+        now = 30_000L
+        assertEquals(listOf(source.conversation), previews.peek(actor)?.items)
+        now = 60_000L
         assertNull(previews.peek(actor))
         second.refresh(actor)
         runCurrent()
@@ -454,6 +459,153 @@ class MessageCenterModelTest {
         assertEquals(MessageIssue.ACCESS, second.state.value.issue)
         assertNull(second.state.value.conversations)
         assertNull(previews.peek(actor))
+    }
+
+    @Test
+    fun openingInboxAdoptsWarmupEvenWhenTheShellJustCancelledItsWaiter() = runTest {
+        val source = FakeMessages()
+        val actor = checkNotNull(source.identity.value.messageActor())
+        source.previews = ConversationPreviews(backgroundScope, source.identity, MutableStateFlow(0L)) { 0L }
+        val gate = CompletableDeferred<Unit>()
+        source.inboxGate = gate
+        val warmup = launch { source.prepareInbox(actor) }
+        runCurrent()
+        assertEquals(1, source.inboxReads)
+        assertTrue(source.filters.isEmpty())
+        warmup.cancel()
+        runCurrent()
+        val model = MessageCenterModel(source, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        assertEquals(1, source.inboxReads)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(source.conversation), model.state.value.conversations)
+        assertFalse(model.state.value.loading)
+        assertTrue(source.readReceipts.isEmpty())
+        assertEquals(0, source.historyReads)
+        assertTrue(source.writes.isEmpty())
+        model.refresh(actor)
+        runCurrent()
+        assertEquals(2, source.inboxReads)
+    }
+
+    @Test
+    fun returningFromCommentsOrHistoryCannotResurrectAnExpiredPrivatePage() = runTest {
+        for (fromHistory in listOf(false, true)) {
+            val source = FakeMessages()
+            var now = 0L
+            source.previews = ConversationPreviews(backgroundScope, source.identity, MutableStateFlow(0L)) { now }
+            val actor = checkNotNull(source.identity.value.messageActor())
+            val model = MessageCenterModel(source, backgroundScope)
+            model.setActive(true)
+            runCurrent()
+            assertEquals(listOf(source.conversation), model.state.value.conversations)
+            if (fromHistory) model.openConversation(actor, source.conversation)
+            else model.changeSection(actor, MessageSection.COMMENTS)
+            runCurrent()
+            assertNull(model.state.value.conversations)
+            now = 60_001
+            source.offline = true
+            if (fromHistory) model.closeConversation(actor, checkNotNull(model.state.value.target))
+            else model.changeSection(actor, MessageSection.DIRECT)
+            assertNull(model.state.value.conversations)
+            runCurrent()
+            assertNull(model.state.value.conversations)
+            assertEquals(MessageIssue.LOAD, model.state.value.issue)
+        }
+    }
+
+    @Test
+    fun firstFrameHasAnOlderPageWithoutShowingLoadingAndARefusalClearsIt() = runTest {
+        val source = FakeMessages()
+        var now = 0L
+        val actor = checkNotNull(source.identity.value.messageActor())
+        val cache = ConversationPreviews(backgroundScope, source.identity, MutableStateFlow(0L)) { now }
+        source.previews = cache
+        source.prepareInbox(actor)
+        now = 45_000L
+        val gate = CompletableDeferred<Unit>()
+        source.inboxGate = gate
+        val model = MessageCenterModel(source, backgroundScope)
+        assertEquals(listOf(source.conversation), model.state.value.conversations)
+        model.setActive(true)
+        runCurrent()
+        assertFalse(model.state.value.loading)
+        assertEquals(2, source.inboxReads)
+        source.inboxRefused = true
+        gate.complete(Unit)
+        runCurrent()
+        assertNull(model.state.value.conversations)
+        assertNull(cache.peek(actor))
+        assertEquals(MessageIssue.ACCESS, model.state.value.issue)
+    }
+
+    @Test
+    fun preparationCannotCrossBackgroundOrSameAccountReconfirmation() = runTest {
+        val source = FakeMessages()
+        var visible = false
+        val cache = ConversationPreviews(
+            backgroundScope, source.identity, MutableStateFlow(0L), foreground = { visible },
+        ) { 0L }
+        source.previews = cache
+        val actor = checkNotNull(source.identity.value.messageActor())
+        source.prepareInbox(actor)
+        assertEquals(0, source.inboxReads)
+        visible = true
+        val gate = CompletableDeferred<Unit>()
+        source.inboxGate = gate
+        launch { source.prepareInbox(actor) }
+        runCurrent()
+        assertEquals(1, source.inboxReads)
+        visible = false
+        cache.clear()
+        gate.complete(Unit)
+        runCurrent()
+        visible = true
+        assertNull(cache.peek(actor))
+        source.prepareInbox(actor)
+        val model = MessageCenterModel(source, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        val oldPage = model.state.value
+        assertEquals(2, source.inboxReads)
+        source.identity.value = confirmed(owner, 1L).copy(sequence = 2L)
+        assertFalse(model.mayDisplay(oldPage))
+        assertNull(cache.peek(actor))
+        runCurrent()
+        assertEquals(3, source.inboxReads)
+        model.onBackground()
+        visible = false
+        cache.clear()
+        assertFalse(model.mayDisplay(model.state.value))
+        assertNull(model.state.value.conversations)
+        assertNull(cache.peek(actor))
+    }
+
+    @Test
+    fun lateWarmupCannotWriteAfterBlockAndNonConfirmedIdentitiesCannotStart() = runTest {
+        val source = FakeMessages()
+        val actor = checkNotNull(source.identity.value.messageActor())
+        val revisions = MutableStateFlow(0L)
+        val cache = ConversationPreviews(backgroundScope, source.identity, revisions) { 0L }
+        source.previews = cache
+        val gate = CompletableDeferred<Unit>()
+        source.inboxGate = gate
+        launch { source.prepareInbox(actor) }
+        runCurrent()
+        revisions.value++
+        gate.complete(Unit)
+        runCurrent()
+        assertNull(cache.peek(actor))
+        source.identity.value = confirmed(owner, 1).copy(status = IdentityStatus.CHECKING, sequence = 2L)
+        source.prepareInbox(actor)
+        source.identity.value = confirmed(other, 2L)
+        source.prepareInbox(actor)
+        assertEquals(1, source.inboxReads)
+        assertTrue(source.filters.isEmpty())
+        assertEquals(0, source.historyReads)
+        assertTrue(source.readReceipts.isEmpty())
     }
 
     @Test
@@ -507,7 +659,10 @@ private class FakeMessages : MessageSources {
     var failedBefore: Long? = null
     val readReceipts = mutableListOf<Long>()
     var inboxReads = 0
+    var inboxGate: CompletableDeferred<Unit>? = null
+    var historyReads = 0
     var inboxRefused = false
+    var offline = false
     var historyRefused = false
     override val identity = MutableStateFlow(confirmed(owner, 1))
     val writes = mutableListOf<SendDirectMessageCommand>()
@@ -546,6 +701,8 @@ private class FakeMessages : MessageSources {
 
     override suspend fun conversations(actor: MessageActor, cursor: String?): DirectConversationPage {
         inboxReads++
+        inboxGate?.await()
+        if (offline) throw PublicApiUnreachable()
         if (inboxRefused) throw PublicApiFailure(403, null)
         return DirectConversationPage(listOf(conversation), null)
     }
@@ -553,6 +710,7 @@ private class FakeMessages : MessageSources {
     override suspend fun lookup(actor: MessageActor, recipient: String) = conversation
 
     override suspend fun history(actor: MessageActor, conversation: String, before: Long?): DirectMessagePage {
+        historyReads++
         if (historyRefused) throw PublicApiFailure(403, null)
         newest?.let { last ->
             if (failedBefore != null && before == failedBefore) throw PublicApiUnreachable()

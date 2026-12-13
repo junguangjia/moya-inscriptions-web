@@ -98,7 +98,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 internal data class ThreadFeed(
@@ -134,6 +134,7 @@ internal enum class ThreadDetailIssue { MISSING, RETRY }
 
 internal data class ThreadPaneState(
     val reader: DiscussionReader,
+    val visibility: Long,
     val feed: ThreadFeed? = null,
     val feedLoading: Boolean = false,
     val failedFeedPage: Long? = null,
@@ -153,7 +154,7 @@ internal data class ThreadPaneState(
 
 /** The Activity-owned model retains the current rank anchor when Detail covers the tab. */
 internal class ThreadTopicModel(private val sources: ThreadSources, private val readsFeed: Boolean = true) : ViewModel() {
-    private val mutable = MutableStateFlow(ThreadPaneState(sources.identity.value.discussionReader()))
+    private val mutable = MutableStateFlow(ThreadPaneState(sources.identity.value.discussionReader(), sources.visibility.value))
     val state: StateFlow<ThreadPaneState> = mutable.asStateFlow()
 
     private var active = false
@@ -168,9 +169,11 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
 
     init {
         viewModelScope.launch {
-            sources.identity.map { it.discussionReader() }.distinctUntilChanged().collect { reader ->
+            combine(sources.identity, sources.visibility) { identity, visibility ->
+                identity.discussionReader() to visibility
+            }.distinctUntilChanged().collect { (reader, visibility) ->
                 val old = mutable.value
-                if (reader == old.reader) return@collect
+                if (reader == old.reader && visibility == old.visibility) return@collect
                 stopRequests()
                 val sameOwner = old.reader.sameOwner(reader)
                 if (!sameOwner) {
@@ -180,6 +183,7 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
                 // Unread flags and the rank anchor belong to the reader used on the first page.
                 mutable.value = ThreadPaneState(
                     reader = reader,
+                    visibility = visibility,
                     selectedId = old.selectedId.takeIf { sameOwner },
                     guestRead = if (sameOwner) old.guestRead else emptySet(),
                     proposalOpen = sameOwner && old.proposalOpen,
@@ -324,6 +328,12 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
         val run = generation
         if (current.feedLoading || !owns(current.reader, run)) return
         val previous = if (page == 1L) null else current.feed ?: return
+        if (previous == null) {
+            sources.firstPage.peek(current.reader)?.let {
+                mutable.value = current.copy(feed = ThreadFeed.from(it, null), failedFeedPage = null)
+                return
+            }
+        }
         mutable.value = current.copy(feedLoading = true, failedFeedPage = null)
         listJob = viewModelScope.launch {
             try {
@@ -335,6 +345,9 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
                     )
                 }
             } catch (cancelled: CancellationException) {
+                if (owns(current.reader, run)) {
+                    mutable.value = mutable.value.copy(feedLoading = false, failedFeedPage = page)
+                }
                 throw cancelled
             } catch (failure: Exception) {
                 if (!owns(current.reader, run)) return@launch
@@ -441,7 +454,8 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
     }
 
     private fun owns(reader: DiscussionReader, run: Long): Boolean =
-        active && run == generation && reader == mutable.value.reader && sources.identity.value.discussionReader() == reader
+        active && run == generation && reader == mutable.value.reader && sources.identity.value.discussionReader() == reader &&
+            sources.visibility.value == mutable.value.visibility
 
     private fun ownsDetail(reader: DiscussionReader, run: Long, detailRun: Long, threadId: String): Boolean =
         owns(reader, run) && detailRun == detailGeneration && mutable.value.selectedId == threadId
@@ -458,6 +472,7 @@ internal fun ThreadTopicPane(
     val model: ThreadTopicModel = viewModel(key = "live-thread-topic-pane", factory = factory)
     val state by model.state.collectAsStateWithLifecycle()
     val reader by sources.value.identity.collectAsStateWithLifecycle()
+    val visibility by sources.value.visibility.collectAsStateWithLifecycle()
     val feedScroll = rememberLazyListState()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val exposed = active && lifecycle.isAtLeast(Lifecycle.State.STARTED)
@@ -466,10 +481,15 @@ internal fun ThreadTopicPane(
         model.setActive(exposed)
         onDispose { if (exposed) model.setActive(false) }
     }
-    if (state.reader != reader.discussionReader()) {
+    if (state.reader != reader.discussionReader() || state.visibility != visibility) {
         ThreadStatusText(stringResource(R.string.loading), Modifier.padding(padding))
     } else {
-        ThreadFeedPane(state, padding, feedScroll, { id ->
+        // The activation effect runs after composition. Bind a ready first page on this frame.
+        val first = if (exposed && state.feed == null && state.failedFeedPage == null) {
+            sources.value.firstPage.peek(state.reader)
+        } else null
+        val shown = if (first == null) state else state.copy(feed = ThreadFeed.from(first, null))
+        ThreadFeedPane(shown, padding, feedScroll, { id ->
             if (reader.accountId == null) guestRead.value = (guestRead.value + id).distinct()
             onOpenThread(id)
         }, model::nextFeedPage, model::retryFeed, guestRead.value)

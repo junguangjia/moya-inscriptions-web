@@ -208,6 +208,7 @@ class AppGraph(
         val was = foreground.getAndSet(visible)
         if (!visible) {
             if (was && avatarSavesHandle.isInitialized()) avatarSavesHandle.value.pause()
+            if (was && communityInboxHandle.isInitialized()) communityInboxHandle.value.previews.clear()
             return
         }
         if (was) return
@@ -227,6 +228,7 @@ class AppGraph(
         if (postReadsHandle.isInitialized()) postReadsHandle.value.clear()
         if (profileSourcesHandle.isInitialized()) profileSourcesHandle.value.forgetAllAuthors()
         if (editorialSourcesHandle.isInitialized()) editorialSourcesHandle.value.clearReader()
+        if (threadSourcesHandle.isInitialized()) threadSourcesHandle.value.clearThreadMemory()
         if (communityInboxHandle.isInitialized()) communityInboxHandle.value.previews.clear()
     }
 
@@ -386,12 +388,12 @@ class AppGraph(
     }
 
     internal val threadSourcesHandle: Lazy<ThreadSources> = lazy {
-        PublicThreadSources(publicApi, { sessionTransportHandle.value }, io)
+        PublicThreadSources(publicApi, { sessionTransportHandle.value }, io, scope, revisions.revalidations)
     }
 
     /** The published reader and timeline must stay lazy at startup. */
     internal val editorialSourcesHandle: Lazy<EditorialSources> = lazy {
-        EditorialSources(publicApi, { sessionTransportHandle.value }, io, revisions.contentRevision)
+        EditorialSources(publicApi, { sessionTransportHandle.value }, io, revisions.contentRevision, scope, ::snapshotsFor)
     }
 
     val detailSourcesHandle: Lazy<DetailSources> = lazy {
@@ -638,7 +640,7 @@ class AppGraph(
     val accountSessions: AccountSessions by lazy { AccountSessions(credentialStore, sessionGateway) }
 
     private val communityInboxHandle: Lazy<PublicMessageSources> = lazy {
-        PublicMessageSources(scope, revisions.revalidations) { sessionTransportHandle.value }
+        PublicMessageSources(scope, revisions.revalidations, foreground::get) { sessionTransportHandle.value }
     }
 
     internal val messageSourcesHandle: Lazy<MessageSources> get() = communityInboxHandle

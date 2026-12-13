@@ -40,7 +40,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -80,6 +79,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -126,13 +126,15 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
     })
     val state by model.state.collectAsStateWithLifecycle()
     val liveIdentity by model.identity.collectAsStateWithLifecycle()
-    val actor = state.actor?.takeIf { it == liveIdentity.messageActor() }
+    val actor = state.actor?.takeIf { it == liveIdentity.messageActor() && model.mayDisplay(state) }
     val target = state.target
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val active = top && lifecycleState.isAtLeast(Lifecycle.State.STARTED)
-    DisposableEffect(model, active) {
-        model.setActive(active)
-        onDispose { model.setActive(false) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LifecycleStartEffect(model, top) {
+        model.setActive(top)
+        onStopOrDispose {
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) model.onBackground()
+            else if (top) model.setActive(false)
+        }
     }
     val back: () -> Unit = {
         when {

@@ -63,6 +63,9 @@ import com.artvenn.app.profile.UserPage
 import com.artvenn.app.profile.UserPageHeader
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.designsystem.ArtVennMotion
+import com.artvenn.designsystem.MotionDuration
+import com.artvenn.designsystem.MotionEasing
 import com.artvenn.designsystem.ArtVennHeaderIconButton
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennInterimState
@@ -461,9 +464,11 @@ private fun FollowSelection(pager: PagerState, selected: Int, onCommit: (Int) ->
     val commit by rememberUpdatedState(onCommit)
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     val current by rememberUpdatedState(selected)
-    LaunchedEffect(pager, selected) {
+    LaunchedEffect(pager, selected, reducedMotion) {
         if (pager.targetPage == selected) return@LaunchedEffect
-        if (reducedMotion) pager.scrollToPage(selected) else pager.animateScrollToPage(selected)
+        if (reducedMotion) pager.scrollToPage(selected) else pager.animateScrollToPage(
+            selected, animationSpec = ArtVennMotion.spec(MotionDuration.FAST, MotionEasing.STANDARD, reducedMotion),
+        )
     }
     LaunchedEffect(pager) {
         snapshotFlow { if (dragged) null else pager.targetPage }

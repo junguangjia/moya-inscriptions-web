@@ -12,10 +12,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import com.artvenn.app.data.ScriptedBackend
+import com.artvenn.app.data.TimelineDirectory
 import com.artvenn.app.data.sessionGraph
 import com.artvenn.app.discussion.discussionReader
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
+import com.artvenn.model.PublicApiDtoCodec
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -83,6 +86,44 @@ class TimelineRefreshTest {
         source.clearReader()
         assertNull(source.cachedTimeline(reader, revision))
         assertNull(source.knownPostCount(reader, revision, "entry"))
+    }
+
+    @Test
+    fun firstVisitAfterProcessRestartShowsTheDirectoryWhileTheNetworkIsStillHeld() {
+        val backend = ScriptedBackend()
+        val graph = sessionGraph(backend)
+        val sources = graph.editorialSourcesHandle
+        val reader = sources.value.identity.value.discussionReader()
+        val revision = sources.value.contentRevision.value
+        runBlocking {
+            val preview = TimelineDirectory.from(PublicApiDtoCodec.decodeTimeline(rows), System.currentTimeMillis())
+            graph.snapshots.saveTimelineDirectory(preview) { true }
+            sources.value.prepareTimeline(reader, revision, allowNetwork = false)
+        }
+        assertTrue(backend.calls(path).isEmpty())
+        assertTrue(backend.calls(counts).isEmpty())
+        assertNull(sources.value.knownPostCount(reader, revision, "entry"))
+        backend.answer(path, 200, rows.replace("旧条目", "新条目"))
+        backend.answer(counts, 200, """{"counts":{"entry":3}}""")
+        val gate = backend.holdNextResponse(path)
+        try {
+            rule.setContent {
+                ArtVennTheme(ArtVennAppearance.LIGHT) {
+                    CompositionLocalProvider(LocalEditorialSources provides sources) {
+                        TimelinePanel(true, PaddingValues(), null) {}
+                    }
+                }
+            }
+            awaitText("旧条目")
+            rule.waitUntil(5_000) { backend.calls(path).isNotEmpty() }
+            assertTrue(backend.calls(counts).isEmpty())
+        } finally {
+            gate.countDown()
+        }
+        awaitText("3 篇帖子")
+        rule.onNodeWithText("新条目").assertExists()
+        rule.onNodeWithText("旧条目").assertDoesNotExist()
+        assertEquals(1, backend.calls(path).size)
     }
 
     @Test

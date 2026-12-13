@@ -12,6 +12,7 @@ import com.artvenn.model.WorkPage
 import com.artvenn.network.PublicApiClient
 import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 
@@ -19,6 +20,11 @@ internal val LocalThreadSources = staticCompositionLocalOf<Lazy<ThreadSources>?>
 
 internal interface ThreadSources {
     val identity: StateFlow<IdentityState>
+    val visibility: StateFlow<Long>
+    val firstPage: ThreadFirstPage
+
+    suspend fun prepareThreads(reader: DiscussionReader) = firstPage.prepare(reader)
+    fun clearThreadMemory() = firstPage.clear()
 
     suspend fun list(reader: DiscussionReader, page: Long, anchor: String?): ThreadPage
 
@@ -35,10 +41,19 @@ internal class PublicThreadSources(
     private val api: PublicApiAccess,
     private val transport: () -> SessionTransport,
     private val io: CoroutineDispatcher,
+    scope: CoroutineScope,
+    override val visibility: StateFlow<Long>,
 ) : ThreadSources {
     override val identity: StateFlow<IdentityState> get() = transport().identity
 
+    override val firstPage by lazy {
+        ThreadFirstPage(scope, identity, visibility, { reader -> requestList(reader, 1L, null) })
+    }
+
     override suspend fun list(reader: DiscussionReader, page: Long, anchor: String?): ThreadPage =
+        if (page == 1L && anchor == null) firstPage.load(reader) else requestList(reader, page, anchor)
+
+    private suspend fun requestList(reader: DiscussionReader, page: Long, anchor: String?): ThreadPage =
         publicRead(reader) { client, credential ->
             client.listThreads(page, THREADS_PAGE_SIZE, anchor, credential).also { result ->
                 check(result.page == page && (anchor == null || result.anchor == anchor))
@@ -60,14 +75,20 @@ internal class PublicThreadSources(
             checkReader(reader)
             check(account == reader.confirmedAccountId)
             client.markThreadRead(threadId, credential, account)
-        }.also { checkReader(reader) }
+        }.also {
+            checkReader(reader)
+            clearThreadMemory()
+        }
 
     override suspend fun propose(reader: DiscussionReader, request: ProposeThreadCommand): ThreadSummary =
         transport().write { client, credential, account ->
             checkReader(reader)
             check(account == reader.confirmedAccountId)
             client.proposeThread(request, credential, account)
-        }.also { checkReader(reader) }
+        }.also {
+            checkReader(reader)
+            clearThreadMemory()
+        }
 
     private suspend fun <T> publicRead(
         reader: DiscussionReader,

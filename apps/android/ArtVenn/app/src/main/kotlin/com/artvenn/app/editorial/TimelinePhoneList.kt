@@ -370,7 +370,7 @@ private fun TimelineListRow(
                         Modifier.background(colors.getValue("background-muted")).semantics { stateDescription = label }
                     } else Modifier
                     if (grouped) TimelineGroupMember(row.entry, modifier) { onOpen(row.entry) }
-                    else TimelineEntryRow(row.entry, counts.getOrDefault(row.entry.id, 0L), allowImages, modifier) { onOpen(row.entry) }
+                    else TimelineEntryRow(row.entry, row.projectedPortrait, counts.getOrDefault(row.entry.id, 0L), allowImages, modifier) { onOpen(row.entry) }
                 }
             }
         }
@@ -450,7 +450,14 @@ private fun TimelineGroupMember(entry: TimelineEntry, modifier: Modifier, onClic
 }
 
 @Composable
-private fun TimelineEntryRow(entry: TimelineEntry, posts: Long, newMedia: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun TimelineEntryRow(
+    entry: TimelineEntry,
+    projectedPortrait: Boolean?,
+    posts: Long,
+    newMedia: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
     val colors = ArtVennDesign.colors
     val spacing = ArtVennDesign.spacing
     val postLabel = if (posts > 0) stringResource(R.string.a5_timeline_post_count, posts) else entry.holder
@@ -476,13 +483,14 @@ private fun TimelineEntryRow(entry: TimelineEntry, posts: Long, newMedia: Boolea
             }
         }
         val media = entry.media
-        if (media != null) {
+        val portrait = media?.let { it.height > it.width } ?: projectedPortrait
+        if (portrait != null) {
             val imageShape = RoundedCornerShape(ArtVennDesign.radii.getValue("lg"))
             var armed by remember(entry.id) { mutableStateOf(newMedia) }
             LaunchedEffect(newMedia) { if (newMedia) armed = true }
-            BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(if (media.height > media.width) 268f / 357 else 268f / 179)
+            BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(if (portrait) 268f / 357 else 268f / 179)
                 .clip(imageShape).background(colors.getValue("background-surface"))) {
-                if (armed) {
+                if (armed && media != null) {
                     val demand = with(LocalDensity.current) { maxWidth.toPx().toDouble() }
                     ArtVennImage(ImageMedia.of(media), demand, ImageFraming.Cover(), media.alt, Modifier.fillMaxSize())
                 }

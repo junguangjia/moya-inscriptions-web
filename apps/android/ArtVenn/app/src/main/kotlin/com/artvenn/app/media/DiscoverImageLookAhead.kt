@@ -205,7 +205,8 @@ internal class DiscoverImagePrefetchQueue(
     }
 
     @Synchronized
-    fun idle(): Boolean = visible.isEmpty() && active.isEmpty() && System.nanoTime() >= slowUntil
+    fun idle(large: Boolean = true): Boolean = visible.isEmpty() && leadBarrier == null &&
+        active.values.none { it.lead } && (!large || (active.isEmpty() && System.nanoTime() >= slowUntil))
 
     @Synchronized
     fun clear() {

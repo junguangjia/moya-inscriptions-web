@@ -74,7 +74,7 @@ fun ShellScreen(state: ShellState, onAction: (ShellAction) -> Unit, modifier: Mo
     val messagesFocus = remember { FocusRequester() }
     val covered = state.layers.isNotEmpty()
     val identity = LocalSessionIdentity.current?.collectAsStateWithLifecycle()?.value
-    val discoveryReady = rememberDiscussionWarmup(state, identity?.accountId)
+    val discoveryReady = rememberReadingWarmup(state, identity, minimizer)
     val canAuthorArticles = LocalArticleEditorAccess.current != null
     val showCreate = !covered && LocalPublishingSources.current != null
     val unread = rememberInboxBadge(identity, !covered && state.destination != Destination.USER)

@@ -71,6 +71,12 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
     LaunchedEffect(session, reader, revision, active, attempt) {
         if (!active) return@LaunchedEffect
         try {
+            if (page == null && attempt == 0) {
+                sources.restoreTimeline(reader, revision)?.let {
+                    page = it
+                    refresh = TimelineRefresh.IDLE
+                }
+            }
             val next = sources.timelinePage(reader, revision, force = attempt > 0)
             currentCoroutineContext().ensureActive()
             page = next
@@ -222,7 +228,10 @@ private fun TimelineRows(
         opening = attempt, onCancel = selection::cancel,
         onOpen = { entry ->
             // A successful map omits zeroes. A failed or pending map never implies zero.
-            selection.select(entry, sources.knownPostCount(reader, revision, entry.id))
+            // A local outline supplies text and layout only. Resolve a tapped entry against
+            // the current server directory before trusting routing, media or interaction state.
+            if (index.projected) open(entry.id)
+            else selection.select(entry, sources.knownPostCount(reader, revision, entry.id))
         },
     )
 }
