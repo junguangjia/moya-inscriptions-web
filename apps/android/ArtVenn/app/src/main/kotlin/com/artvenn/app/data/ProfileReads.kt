@@ -63,6 +63,7 @@ class PublicProfileSources(
     private val known: KnownWorks,
     private val preferences: () -> DevicePreferenceStore,
     override val displays: DisplayProfiles? = null,
+    private val recent: RecentLists? = null,
 ) : ProfileSources {
     private val profiles = LinkedHashMap<String, AuthorProfile>()
 
@@ -78,9 +79,15 @@ class PublicProfileSources(
 
     override suspend fun likes(authorId: String, page: Long): ContentCollectionPage = transport().reading { api, credential -> api.authorLikes(authorId, page, credential) }
 
-    override suspend fun followers(authorId: String, page: Long): AuthorPeoplePage = transport().reading { api, credential -> api.followers(authorId, page, credential) }
+    override suspend fun followers(authorId: String, page: Long): AuthorPeoplePage =
+        recent.rememberFirstPage(ListSlot.FOLLOWERS, authorId, page, { ListPreview.people(it.items) }) {
+            transport().reading { api, credential -> api.followers(authorId, page, credential) }
+        }
 
-    override suspend fun following(authorId: String, page: Long): AuthorPeoplePage = transport().reading { api, credential -> api.following(authorId, page, credential) }
+    override suspend fun following(authorId: String, page: Long): AuthorPeoplePage =
+        recent.rememberFirstPage(ListSlot.FOLLOWING, authorId, page, { ListPreview.people(it.items) }) {
+            transport().reading { api, credential -> api.following(authorId, page, credential) }
+        }
 
     @Synchronized
     override fun cachedAuthor(authorId: String): AuthorProfile? = profiles[authorId]?.takeIf {

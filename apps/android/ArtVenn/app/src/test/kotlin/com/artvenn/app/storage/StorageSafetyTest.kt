@@ -230,4 +230,190 @@ class StorageSafetyTest {
         assertEquals(192 * MIB, CACHE_BYTES)
         assertTrue(logical > 10 * CACHE_BYTES)
     }
+
+    private fun sparse(root: File, name: String, size: Long): File = write(root, name, 0).also {
+        java.io.RandomAccessFile(it, "rw").use { file -> file.setLength(size) }
+    }
+
+    private suspend fun putImage(cache: coil3.disk.DiskCache, key: String, size: Long) {
+        response(size) {
+            val editor = requireNotNull(cache.openEditor(key))
+            editor.metadata.toFile().writeText("m")
+            java.io.RandomAccessFile(editor.data.toFile(), "rw").use { file -> file.setLength(size) }
+            editor.commit()
+        }
+    }
+
+    private fun disposable(): Long {
+        val meter = Meter()
+        val result = meter.bytes(roots.images) + roots.reading(meter) +
+            meter.bytes(roots.inbox) + meter.bytes(roots.directory)
+        assertTrue(meter.complete)
+        return result
+    }
+
+    @Test
+    fun aggregatePressureTrimsThroughCoilAndKeepsTheMostRecentlyUsedAfterRestart() = runTest {
+        val home = File(roots.images, "guest")
+        val old = ImageDisks.attach(home) { "guest" }
+        try {
+            repeat(6) { putImage(old, "entry-$it", 20 * MIB) }
+            requireNotNull(old.openSnapshot("entry-0")).close()
+        } finally {
+            old.shutdown()
+        }
+        for (id in listOf("guest", "other")) {
+            repeat(16) { index ->
+                sparse(roots.readers, "$id/details.v1/" + index.toString().padStart(64, '0') + ".json", MIB / 2)
+            }
+        }
+        sparse(roots.readers, "guest/discover.v1.json", 2 * MIB)
+        sparse(roots.readers, "guest/inscriptions-first-page.v1.json", MIB)
+        sparse(roots.readers, "guest/calligraphy-first-page.v1.json", MIB)
+        sparse(roots.directory, "timeline-text.v1.json", MIB)
+        sparse(roots.inbox, "reading.db", 14 * MIB)
+        sparse(roots.inbox, "reading.db-journal", 14 * MIB)
+        sparse(roots.inbox, "summaries/page", 2 * MIB)
+        assertTrue(disposable() in 171 * MIB until RECLAIM_AT)
+        var checks = 0
+        val budget = CachePressure(this, { checks++; roots }, { "guest" }, { error("Image trim is enough") },
+            { error("Keep the inbox") })
+        val cache = ImageDisks.attach(home, budget) { "guest" }
+        try {
+            assertEquals(0, checks)
+            budget.start()
+            assertFalse(budget.reserve(MIB))
+            assertFalse(budget.canStorePrivate())
+            testScheduler.advanceUntilIdle()
+            assertTrue(budget.canStorePrivate())
+            assertEquals(1, checks)
+            putImage(cache, "latest", 6 * MIB)
+            assertTrue(disposable() >= RECLAIM_AT)
+            testScheduler.advanceUntilIdle()
+            assertTrue(disposable() <= RECLAIM_TO)
+            assertTrue(cache.size > 80 * MIB)
+            assertEquals(IMAGE_BYTES, cache.maxSize)
+            assertNull(cache.openSnapshot("entry-1"))
+            requireNotNull(cache.openSnapshot("entry-0")).close()
+            requireNotNull(cache.openSnapshot("latest")).close()
+            putImage(cache, "continued", MIB)
+            testScheduler.advanceUntilIdle()
+            assertEquals(2, checks)
+        } finally {
+            cache.shutdown()
+        }
+    }
+
+    @Test
+    fun idleTrimNeverReopensALiveSnapshotOrEditorAndUnderstandsColdJournals() = runTest {
+        val home = File(roots.images, "guest")
+        val cache = ImageDisks.attach(home) { "guest" }
+        try {
+            repeat(4) { putImage(cache, "row-$it", 8 * MIB) }
+            requireNotNull(cache.openSnapshot("row-0")).use { lease ->
+                assertEquals(0L, ImageDisks.trim(home, MIB))
+                assertEquals(8 * MIB, lease.data.toFile().length())
+            }
+            val edit = response(MIB) { requireNotNull(cache.openEditor("next")) }
+            assertEquals(0L, ImageDisks.trim(home, MIB))
+            edit.abort()
+        } finally {
+            cache.shutdown()
+        }
+        assertTrue(ImageDisks.trim(home, MIB) >= MIB)
+        val reopened = ImageDisks.attach(home) { "guest" }
+        try {
+            assertNull(reopened.openSnapshot("row-1"))
+            requireNotNull(reopened.openSnapshot("row-0")).close()
+        } finally {
+            reopened.shutdown()
+        }
+    }
+
+    @Test
+    fun exactThresholdAccountsForSummariesAndReclaimsPublicFilesThenOnlyViaDatabaseOwner() = runTest {
+        val keep = listOf(
+            sparse(roots.images, "guest/unrecognized", 127 * MIB),
+            sparse(roots.inbox, "summaries/preview", 2 * MIB),
+            write(roots.directory, "timeline-text.v1.json", 0),
+            write(roots.inbox, "revoked", 0),
+            write(roots.readers, "guest/history.v1.json"), write(roots.readers, "other/favorites.v1.json"),
+            write(roots.privateFiles, "local-drafts/unsent"), write(roots.privateFiles, "standard-publishing/recovery"),
+            write(roots.files, "avatar-save/pending"), write(roots.readers, "other/profile-display.v1.json1.tmp", 0),
+            sparse(roots.readers, "guest/discover.v1.json", 2 * MIB),
+            sparse(roots.readers, "guest/inscriptions-first-page.v1.json", MIB),
+        )
+        val database = sparse(roots.inbox, "reading.db", 24 * MIB)
+        for (id in listOf("guest", "other")) {
+            repeat(16) { index ->
+                sparse(roots.readers, "$id/details.v1/" + index.toString().padStart(64, '0') + ".json", MIB / 2)
+            }
+        }
+        val cold = listOf(
+            sparse(roots.readers, "other/discover.v1.json", 2 * MIB),
+            sparse(roots.readers, "other/inscriptions-first-page.v1.json", MIB),
+            sparse(roots.readers, "other/calligraphy-first-page.v1.json", MIB),
+        )
+        val stores = mutableMapOf<String, ReaderSnapshotStore>()
+        var calls = 0
+        val budget = CachePressure(this, { roots }, { "guest" }, { id ->
+            stores.getOrPut(id) { ReaderSnapshotStore({ File(roots.readers, id) }, Dispatchers.Unconfined) }
+        }, {
+            calls++
+            java.io.RandomAccessFile(database, "rw").use { it.setLength(18 * MIB) }
+            true
+        })
+        assertEquals(RECLAIM_AT, disposable())
+        budget.start()
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, calls)
+        assertTrue(cold.none { it.exists() })
+        assertTrue(keep.all { it.exists() })
+        assertEquals(1, File(roots.readers, "guest/details.v1").listFiles()!!.size)
+        assertTrue(disposable() <= RECLAIM_TO)
+    }
+
+    @Test
+    fun noGrowthOnFailureNoSpinAndConcurrentReservationsUseOneCeiling() = runTest {
+        val file = sparse(roots.inbox, "reading.db", CACHE_BYTES)
+        var now = 0L
+        var attempts = 0
+        val budget = CachePressure(this, { roots }, { "guest" }, { error("No snapshots") },
+            { attempts++; false }, { now })
+        budget.start()
+        testScheduler.advanceUntilIdle()
+        repeat(40) {
+            assertFalse(budget.reserve(MIB))
+            budget.privateWrite()
+        }
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, attempts)
+        assertTrue(file.delete())
+        now += 16_000_000_000L
+        assertFalse(budget.reserve(MIB))
+        testScheduler.advanceUntilIdle()
+        assertTrue(budget.reserve(100 * MIB))
+        assertFalse(budget.reserve(100 * MIB))
+        budget.finish(100 * MIB, 0)
+        assertTrue(budget.reserve(100 * MIB))
+        budget.finish(100 * MIB, 0)
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, attempts)
+    }
+
+    @Test
+    fun incompleteTraversalRefusesNewReservationsWithoutFollowingLinks() = runTest {
+        val held = sparse(roots.privateFiles, "local-drafts/journal", 8)
+        roots.images.mkdirs()
+        Files.createSymbolicLink(File(roots.images, "guest").toPath(), held.parentFile!!.toPath())
+        var calls = 0
+        val budget = CachePressure(this, { calls++; roots }, { "guest" },
+            { error("Must not scan reader stores") }, { error("Must not touch database") })
+        budget.start()
+        testScheduler.advanceUntilIdle()
+        repeat(10) { assertFalse(budget.reserve(1)) }
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, calls)
+        assertEquals(8L, held.length())
+    }
 }

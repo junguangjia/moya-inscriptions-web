@@ -100,7 +100,7 @@ internal fun ProfileTabContent(
     contentPadding: PaddingValues,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
-    onOpen: (ContentTarget) -> Unit,
+    onOpen: ((ContentTarget) -> Unit)?,
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
     ownerWorkImages: OwnWorkGridImages? = null,
@@ -109,7 +109,7 @@ internal fun ProfileTabContent(
     val extra = if (header != null) 2 else 1
     val opener = { card: ContentCard ->
         when (card.target.type) {
-            ContentTargetType.CATALOG, ContentTargetType.WORK -> ({ onOpen(card.target) })
+            ContentTargetType.CATALOG, ContentTargetType.WORK -> onOpen?.let { action -> ({ action(card.target) }) }
             ContentTargetType.UNKNOWN -> null
         }
     }

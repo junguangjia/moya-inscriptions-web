@@ -19,6 +19,7 @@ import com.artvenn.reading.DeviceFavorites
 import com.artvenn.reading.DeviceFavoritesCodec
 import com.artvenn.reading.DeviceHistory
 import com.artvenn.reading.DiscoverSnapshot
+import com.artvenn.app.storage.CachePressure
 import com.artvenn.app.storage.MIN_FREE
 import com.artvenn.app.storage.MIB
 import com.artvenn.app.storage.Meter
@@ -65,6 +66,7 @@ class ReaderSnapshotStore(
     private val io: CoroutineDispatcher,
     private val activeReader: (() -> String)? = null,
 ) {
+    internal var pressure: CachePressure? = null
     private var admitted: Boolean? = null
     private val lock = Mutex()
     private var discoverDenied = false
@@ -420,6 +422,44 @@ class ReaderSnapshotStore(
         ok
     }
 
+    /** Evict a short batch of public entries, without touching reader-owned lists,
+     * unfinished replacements, profile invalidations or timeline withdrawals. */
+    internal fun reclaim(requested: Long, active: Boolean): Long {
+        if (requested <= 0 || !lock.tryLock()) return 0
+        try {
+            val reader = root()
+            if (Files.isSymbolicLink(reader.parentFile!!.toPath()) || Files.isSymbolicLink(reader.toPath())) return 0
+            val candidates = mutableListOf<File>()
+            if (!children(File(reader, DETAILS_DIRECTORY), 256) {
+                    if (DETAIL_NAME.matches(it.name) && it.isFile) candidates += it
+                }) return 0
+            candidates.sortBy { it.lastModified() }
+            if (active) {
+                // Keep the most recent Detail and all first screens for the current reader.
+                if (candidates.isNotEmpty()) candidates.removeAt(candidates.lastIndex)
+            } else {
+                for (name in listOf(INSCRIPTIONS_FILE, CALLIGRAPHY_FILE, DISCOVER_FILE)) {
+                    val file = File(reader, name)
+                    if (!Files.isSymbolicLink(file.toPath()) && file.isFile) candidates += file
+                }
+            }
+            admitted = null
+            var bytes = 0L
+            for (file in candidates.take(8)) {
+                if (activeReader?.invoke() == reader.name && !active) break
+                val size = file.length()
+                if (file.delete()) {
+                    details?.remove(file.name)
+                    bytes += size
+                    if (bytes >= requested) break
+                }
+            }
+            return bytes
+        } finally {
+            lock.unlock()
+        }
+    }
+
     private fun loadFavorites(): DeviceFavorites {
         favoritesState.value?.let { return it }
         val favorites = DeviceFavoritesCodec.decode(readSmallText(File(root(), FAVORITES_FILE), MAX_FAVORITES_BYTES.toLong()))
@@ -570,6 +610,11 @@ class ReaderSnapshotStore(
         val content = target.name != HISTORY_FILE && target.name != FAVORITES_FILE && target.name != TIMELINE_FILE
         if (content && !canCache(root(), bytes.size)) return false
         val parent = target.parentFile ?: return false
+        // A zero length timeline file is a withdrawal barrier and is always admitted.
+        val pool = pressure.takeIf { content || (target.name == TIMELINE_FILE && bytes.isNotEmpty()) }
+        val peak = bytes.size + 16_384L
+        if (pool?.reserve(peak) == false) return false
+        var written = 0L
         var temp: File? = null
         return try {
             if (!parent.isDirectory && !parent.mkdirs()) return false
@@ -581,11 +626,13 @@ class ReaderSnapshotStore(
             if (content && activeReader != null && activeReader.invoke() != root().name) return false
             Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             temp = null
+            written = peak
             true
         } catch (_: IOException) {
             false
         } finally {
-            temp?.delete()
+            if (temp?.delete() == false) written = peak
+            pool?.finish(peak, written)
         }
     }
 

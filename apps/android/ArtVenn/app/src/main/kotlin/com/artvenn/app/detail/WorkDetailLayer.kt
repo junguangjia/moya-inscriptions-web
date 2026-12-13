@@ -8,6 +8,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.artvenn.app.discussion.DiscussionPaneModel
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -19,6 +22,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
 import com.artvenn.app.discussion.CalligraphyColophonPresentation
+import com.artvenn.app.discussion.DiscussionExitBackHandler
+import com.artvenn.app.discussion.rememberDiscussionExit
 import com.artvenn.app.discussion.LocalDiscussionSources
 import com.artvenn.app.editorial.TimelineRelation
 import com.artvenn.app.publishing.WorkManagementMenu
@@ -64,7 +69,9 @@ internal fun WorkDetailLayer(
     top: Boolean = true,
 ) {
     val sources = LocalWorkDetailSources.current
-    val close = remember(layer.identity) { { onAction(ShellAction.CloseLayer(layer.identity)) } }
+    var writer by remember(layer.identity) { mutableStateOf<DiscussionPaneModel?>(null) }
+    val close = rememberDiscussionExit(writer, top) { onAction(ShellAction.CloseLayer(layer.identity)) }
+    DiscussionExitBackHandler(writer, top && viewerMediaId == null, close)
     val openViewer = remember(layer.workId) { { mediaId: String -> onAction(ShellAction.OpenWorkDetailViewer(layer.workId, mediaId)) } }
     val openProfile = remember(onAction) { { authorId: String -> onAction(ShellAction.OpenProfile(authorId)) } }
     val traced = Modifier.testTag(WORK_DETAIL_LAYER_TAG).endTraceOnFirstFrame(layer.identity)
@@ -101,7 +108,7 @@ internal fun WorkDetailLayer(
             )
         }
     if (layout == FeedLayout.SINGLE && LocalDiscussionSources.current != null) {
-        render(null, { approached -> DetailColophon(target, top, approached, onAction, layer.jump) })
+        render(null, { approached -> DetailColophon(target, top, approached, onAction, layer.jump) { writer = it } })
     } else {
         DetailDiscussion(target, top, traced, onAction, jump = layer.jump, initiallyOpen = layer.openComments) {
             render(it, null)

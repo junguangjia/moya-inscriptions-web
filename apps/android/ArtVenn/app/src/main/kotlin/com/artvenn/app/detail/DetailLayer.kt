@@ -69,6 +69,8 @@ import com.artvenn.app.discussion.CalligraphyColophonPresentation
 import com.artvenn.app.discussion.calligraphyColophonPresentation
 import com.artvenn.app.discussion.DiscussionPane
 import com.artvenn.app.discussion.DiscussionPaneModel
+import com.artvenn.app.discussion.DiscussionExitBackHandler
+import com.artvenn.app.discussion.rememberDiscussionExit
 import com.artvenn.app.discussion.LocalDiscussionSources
 import com.artvenn.app.editorial.TimelineRelation
 import com.artvenn.app.messages.LocalSupportSources
@@ -142,7 +144,9 @@ internal fun DetailLayer(
     top: Boolean = true,
 ) {
     val sources = LocalDetailSources.current
-    val close = remember(layer.identity) { { onAction(ShellAction.CloseLayer(layer.identity)) } }
+    var writer by remember(layer.identity) { mutableStateOf<DiscussionPaneModel?>(null) }
+    val close = rememberDiscussionExit(writer, top) { onAction(ShellAction.CloseLayer(layer.identity)) }
+    DiscussionExitBackHandler(writer, top && viewerMediaId == null, close)
     val openViewer = remember(layer.catalogId) { { mediaId: String -> onAction(ShellAction.OpenDetailViewer(layer.catalogId, mediaId)) } }
     val traced = Modifier.testTag(DETAIL_LAYER_TAG).endTraceOnFirstFrame(layer.identity)
     if (sources == null) {
@@ -174,7 +178,7 @@ internal fun DetailLayer(
             }
         }
     if (layout == FeedLayout.SINGLE && LocalDiscussionSources.current != null) {
-        render(null, { approached -> DetailColophon(target, top, approached, onAction, layer.jump) })
+        render(null, { approached -> DetailColophon(target, top, approached, onAction, layer.jump) { writer = it } })
     } else {
         DetailDiscussion(target, top, traced, onAction, jump = layer.jump, initiallyOpen = layer.openComments) {
             render(it, null)
@@ -226,6 +230,7 @@ internal fun DetailColophon(
     approached: Boolean,
     onAction: (ShellAction) -> Unit,
     jump: DiscussionJump?,
+    onWrite: (DiscussionPaneModel) -> Unit = {},
 ): CalligraphyColophonPresentation {
     val visit = if (approached || jump != null) rememberDetailDiscussionVisit(target, jump) else null
     val support = LocalSupportSources.current
@@ -237,6 +242,7 @@ internal fun DetailColophon(
         )) } },
         onOpenProfile = { onAction(ShellAction.OpenProfile(it)) },
         onAbandonAttachments = visit?.releaseAttachments,
+        onBeginWrite = { if (visit != null) onWrite(visit.model) },
     )
     val observation = jump?.observation
     val acknowledge: (suspend () -> Unit)? = if (top && visit != null && observation != null && signals != null) ({
@@ -288,7 +294,7 @@ internal fun DetailDiscussion(
             visit.releaseAttachments()
             if (jump == null) open = false else onAction(ShellAction.Back)
         }
-        val close: () -> Unit = {
+        val close = rememberDiscussionExit(discussion, top) {
             val status = discussion.state.value
             if (!status.sending) {
                 if (status.attachmentSendPending) confirmLeave = true else leave()

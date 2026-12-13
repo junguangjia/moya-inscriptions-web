@@ -39,6 +39,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -299,6 +300,7 @@ internal fun discussionPresentation(
             DiscussionComposer(
                 state, model::edit, model::send, model::cancelReply, onSignIn,
                 canSubmit = state.attachmentSendPending || commentActionsReady, lookup = model::lookupMentions,
+                retryDraft = model::retryDraft,
             )
         }
     } else null
@@ -306,7 +308,7 @@ internal fun discussionPresentation(
 }
 
 private fun replyAction(state: DiscussionPaneState, reply: () -> Unit, onSignIn: () -> Unit): (() -> Unit)? = when {
-    state.sending || state.attachmentSendPending -> null
+    state.sending || state.attachmentSendPending || state.inputStatus.blocked -> null
     state.reader.accountId == null -> onSignIn
     state.reader.confirmedAccountId != null -> reply
     else -> null
@@ -534,6 +536,7 @@ internal fun DiscussionComposer(
     onSignIn: () -> Unit,
     canSubmit: Boolean,
     lookup: suspend (DiscussionReader, Long, String) -> List<PublicUserProfile>,
+    retryDraft: () -> Unit,
     inlineColophon: InlineColophonComposer? = null,
     onPublishConfirmed: ((Long) -> Unit)? = null,
 ) {
@@ -543,6 +546,25 @@ internal fun DiscussionComposer(
     val revision = state.composerRevision
     val sources = LocalPublishingSources.current?.value?.takeIf { it.temporaryPhotos != null }
     val account = reader.confirmedAccountId
+    if (account == null && reader.accountId != null) {
+        DiscussionStatus(stringResource(R.string.command_unconfirmed))
+        return
+    }
+    if (state.inputStatus.blocked) {
+        val unreadable = state.inputStatus == InputStatus.Unreadable
+        if (inlineColophon != null) {
+            val label = stringResource(if (unreadable) R.string.colophon_draft_unreadable else R.string.discussion_loading)
+            ColophonRail(
+                label = label, enabled = unreadable, guest = false,
+                draft = if (unreadable) label + stringResource(R.string.retry) else label,
+                onTap = retryDraft, onPhotos = null,
+            )
+        } else {
+            DiscussionStatus(stringResource(if (unreadable) R.string.discussion_draft_unreadable else R.string.discussion_loading))
+            if (unreadable) FooterButton(stringResource(R.string.retry), true, retryDraft)
+        }
+        return
+    }
     val attachments = if (account == null || sources == null) null else {
         viewModel<FeedbackPhotos>(
             key = "comment-photos:$account:${reader.revision}",
@@ -578,7 +600,14 @@ internal fun DiscussionComposer(
             }
         }
     }
+    val draftNotice = when (state.inputStatus) {
+        InputStatus.Warning -> if (inlineColophon != null) R.string.colophon_draft_warning else R.string.discussion_draft_warning
+        InputStatus.Full -> if (inlineColophon != null) R.string.colophon_draft_full else R.string.discussion_draft_full
+        InputStatus.Failed -> if (inlineColophon != null) R.string.colophon_draft_failed else R.string.discussion_draft_failed
+        else -> null
+    }
     val notice = when (state.publishNotice) {
+        DiscussionPublishNotice.UNCONFIRMED -> R.string.discussion_draft_uncertain
         DiscussionPublishNotice.SENT -> R.string.discussion_sent
         DiscussionPublishNotice.PENDING_REVIEW -> R.string.discussion_pending_review
         DiscussionPublishNotice.RETRY -> if (state.attachmentSendPending) R.string.discussion_image_submit_unknown else R.string.discussion_send_failed
@@ -587,7 +616,8 @@ internal fun DiscussionComposer(
     val draft = if (account == null) null else rememberDiscussionDraft(state, onEdit)
     if (inlineColophon != null && draft != null) {
         val send: @Composable () -> Unit = {
-            DiscussionSend(state, draft, canSubmit, attachments, photoState, onSend, vertical = true)
+            val inspect = state.restoredReply || state.publishNotice == DiscussionPublishNotice.UNCONFIRMED
+            DiscussionSend(state, draft, canSubmit && (!inspect || inlineColophon.expanded), attachments, photoState, onSend, vertical = true)
         }
         if (!inlineColophon.expanded) {
             ColophonRail(
@@ -598,7 +628,7 @@ internal fun DiscussionComposer(
                 onTap = { if (editable || state.attachmentSendPending) inlineColophon.open(false) },
                 onPhotos = photoState?.takeIf { editable }?.let { { inlineColophon.open(true) } },
                 send = send,
-                notice = notice?.let { stringResource(it) },
+                notice = (draftNotice ?: notice)?.let { stringResource(it) },
             )
         } else {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -607,8 +637,8 @@ internal fun DiscussionComposer(
                     state,
                     draft,
                     editable,
-                    notice,
-                    showAttachments || state.attachmentSendPending || state.sending,
+                    draftNotice ?: notice,
+                    showAttachments || state.attachmentSendPending || state.sending || state.inputStatus.unsaved,
                     showAttachments,
                     photoState?.let { { showAttachments = !showAttachments } },
                     onDismissReply = {
@@ -621,7 +651,11 @@ internal fun DiscussionComposer(
                         onEdit(reader, revision, text, draft.tracking.referencesAt(text))
                         inlineColophon.dismiss()
                     },
-                    send = send,
+                    send = {
+                        if (state.inputStatus == InputStatus.Full || state.inputStatus == InputStatus.Failed) {
+                            FooterButton(stringResource(R.string.retry), !state.sending, retryDraft)
+                        } else send()
+                    },
                 )
                 if (attachments != null && photoState != null && showAttachments) {
                     Column(
@@ -645,9 +679,17 @@ internal fun DiscussionComposer(
         verticalArrangement = Arrangement.spacedBy(spacing.getValue(2)),
     ) {
         if (notice != null) DiscussionStatus(stringResource(notice))
+        if (draftNotice != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DiscussionStatus(stringResource(draftNotice), Modifier.weight(1f))
+                if (state.inputStatus.unsaved) FooterButton(stringResource(R.string.retry), !state.sending, retryDraft)
+            }
+        }
         state.replyingTo?.let { reply ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.getValue(2))) {
-                DiscussionStatus(stringResource(R.string.discussion_replying_to, reply.authorName), Modifier.weight(1f))
+                val label = if (state.unavailableReply) stringResource(R.string.discussion_draft_parent)
+                    else stringResource(R.string.discussion_replying_to, reply.authorName)
+                DiscussionStatus(label, Modifier.weight(1f))
                 FooterButton(stringResource(R.string.dialog_cancel), enabled = editable, onClick = { onCancelReply(reader, revision) })
             }
         }
@@ -671,7 +713,7 @@ internal fun DiscussionComposer(
                     val label = stringResource(R.string.discussion_title)
                     val replyFocus = remember { FocusRequester() }
                     LaunchedEffect(state.replyingTo) {
-                        if (state.replyingTo != null && editable) replyFocus.requestFocus()
+                        if (state.replyingTo != null && editable && !state.restoredReply) replyFocus.requestFocus()
                     }
                     BasicTextField(
                         state = field,
@@ -728,6 +770,13 @@ private fun rememberDiscussionDraft(
             DiscussionMentionEditor(state.draft, state.draftMentions),
         )
     }
+    DisposableEffect(draft) {
+        onDispose {
+            // Navigation may remove the field before snapshotFlow consumes its final edit.
+            val text = draft.field.text.toString()
+            onEdit(reader, revision, text, draft.tracking.referencesAt(text))
+        }
+    }
     LaunchedEffect(draft) {
         combine(snapshotFlow { draft.field.text.toString() }, draft.tracking.draft) { text, tracked ->
             tracked.takeIf { it.text == text }
@@ -754,7 +803,7 @@ private fun DiscussionSend(
         state.attachmentSendPending -> R.string.retry
         else -> R.string.discussion_send
     })
-    val enabled = canSubmit && !state.sending &&
+    val enabled = canSubmit && !state.sending && !state.unavailableReply &&
         (state.attachmentSendPending || (hasContent && (attachments == null || ready != null)))
     val action: () -> Unit = {
         val ids = if (state.attachmentSendPending || attachments == null) emptyList()
@@ -850,7 +899,8 @@ private fun ColophonComposerContent(
     BackHandler(enabled = !keyboardUp && !state.sending, onBack = dismiss)
     val write = stringResource(R.string.colophon_write)
     val hint = stringResource(R.string.colophon_write_hint)
-    val fieldLabel = reply?.let { stringResource(R.string.discussion_replying_to, it.authorName) } ?: write
+    val fieldLabel = if (state.unavailableReply) stringResource(R.string.discussion_draft_parent)
+        else reply?.let { stringResource(R.string.discussion_replying_to, it.authorName) } ?: write
     Column(
         frame.modifier.width(width.coerceIn(minimum, frame.maxWidth)).height(frame.height)
             .colophonLane(colors.getValue("background-page"), colors.getValue("seal-red").copy(alpha = 0.48f))
@@ -868,7 +918,8 @@ private fun ColophonComposerContent(
                 val cancel = stringResource(R.string.colophon_cancel_reply)
                 val points = remember(reply.authorName) { reply.authorName.trim().codePoints().toArray() }
                 val name = if (points.size <= 6) String(points, 0, points.size) else String(points, 0, 5) + "…"
-                val lead = stringResource(R.string.colophon_reply_to, name)
+                val lead = if (state.unavailableReply) stringResource(R.string.discussion_draft_parent_short)
+                    else stringResource(R.string.colophon_reply_to, name)
                 Box(
                     Modifier.width(leadWidth).fillMaxHeight()
                         .clickable(enabled = editable, role = Role.Button, onClick = onDismissReply)

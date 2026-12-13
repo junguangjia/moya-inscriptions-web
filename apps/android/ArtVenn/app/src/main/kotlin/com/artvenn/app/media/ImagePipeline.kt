@@ -30,6 +30,7 @@ import java.io.FileDescriptor
 import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
+import com.artvenn.app.storage.CachePressure
 import com.artvenn.app.storage.ImageDisks
 import com.artvenn.app.storage.SizedImageClient
 
@@ -56,6 +57,7 @@ class ImagePipeline(
     private val activeReader: () -> String = { readerIdentity },
 ) {
     private val appContext = context.applicationContext
+    internal var pressure: CachePressure? = null
 
     /** `cacheDir/images/<identity>/`, resolved on Coil's disk thread at first use. */
     val diskDirectory: File get() = imageCacheDirectory(appContext, readerIdentity)
@@ -79,7 +81,7 @@ class ImagePipeline(
         }
         .memoryCache { MemoryCache.Builder().maxSizePercent(appContext, MEMORY_CACHE_PERCENT).build() }
         .diskCache {
-            ImageDisks.attach(diskDirectory, activeReader)
+            ImageDisks.attach(diskDirectory, pressure, activeReader)
         }
         .build()
 

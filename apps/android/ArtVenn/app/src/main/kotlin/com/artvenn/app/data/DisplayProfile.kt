@@ -32,7 +32,7 @@ internal const val DISPLAY_LIFETIME = 24L * 60 * 60 * 1_000
 // The parent src is an original, so use the widest allowed candidate as the display anchor.
 private val renditionPath = Regex("/api/community/media/(user-media-[0-9a-f]{32})/(avatar-128|avatar-512|background-960|background-1600)")
 
-private fun ProfileMedia?.preview(avatar: Boolean): ProfileMedia? {
+internal fun ProfileMedia?.preview(avatar: Boolean): ProfileMedia? {
     val value = this ?: return null
     val safe = value.renditions.orEmpty().take(8).filter { item ->
         val match = renditionPath.matchEntire(item.src) ?: return@filter false

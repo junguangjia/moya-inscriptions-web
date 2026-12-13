@@ -1,6 +1,7 @@
 package com.artvenn.app.editorial
 
 import androidx.activity.compose.BackHandler
+import com.artvenn.app.discussion.rememberDiscussionExit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -253,9 +254,10 @@ private fun ArticleDetail(
             )
         }
         val status = visit?.model?.state?.collectAsStateWithLifecycle()?.value
-        val blocksRetreat by rememberUpdatedState(status?.sending == true || status?.attachmentSendPending == true)
+        val blocking = status?.sending == true || status?.attachmentSendPending == true || status?.inputStatus?.unsaved == true
+        val blocksRetreat by rememberUpdatedState(blocking)
         var confirmLeave by remember { mutableStateOf(false) }
-        val leave: () -> Unit = {
+        val leave = rememberDiscussionExit(visit?.model, top) {
             val current = visit?.model?.state?.value
             if (current?.attachmentSendPending == true && !current.sending) {
                 confirmLeave = true
@@ -263,7 +265,7 @@ private fun ArticleDetail(
                 close()
             }
         }
-        BackHandler(enabled = top && (status?.sending == true || status?.attachmentSendPending == true), onBack = leave)
+        BackHandler(enabled = top && blocking, onBack = leave)
         if (top && confirmLeave) SettingsConfirmDialog(
             text = stringResource(R.string.discussion_confirm_leave_uncertain),
             onDismiss = { confirmLeave = false },

@@ -196,7 +196,7 @@ internal fun calligraphyColophonPresentation(
         }
     }
     fun reply(root: DiscussionComment, child: DiscussionReply? = null) {
-        if (model == null || reader == null || !canAct) return
+        if (model == null || reader == null || !canAct || model.state.value.inputStatus.blocked) return
         if (reader.accountId == null) {
             onSignIn()
         } else if (reader.confirmedAccountId != null) {
@@ -351,7 +351,7 @@ internal fun calligraphyColophonPresentation(
                     )
                 }
             } else {
-                val dismiss = {
+                val dismiss = rememberDiscussionExit(model, active) {
                     val current = model.state.value
                     if (!current.sending) {
                         if (current.attachmentSendPending) {
@@ -376,6 +376,7 @@ internal fun calligraphyColophonPresentation(
                             onSignIn,
                             canSubmit = state.attachmentSendPending || canAct,
                             lookup = model::lookupMentions,
+                            retryDraft = model::retryDraft,
                             inlineColophon = frame,
                             onPublishConfirmed = { revision ->
                                 if (submittedRevision == revision - 1) {

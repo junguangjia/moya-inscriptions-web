@@ -87,6 +87,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.artvenn.app.R
+import com.artvenn.app.data.ListSlot
+import com.artvenn.app.data.recentList
 import com.artvenn.app.authors.StudioPlaque
 import com.artvenn.app.discussion.LocalDiscussionSources
 import com.artvenn.app.discussion.OwnCommentsContent
@@ -183,7 +185,9 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
                 actor == null && local -> SavedMessages(state, model)
                 actor == null -> MessageStatus(stringResource(R.string.command_unconfirmed))
                 else -> key(actor) {
-                    if (local && state.issue == MessageIssue.LOAD) MessageStatus(stringResource(R.string.local_messages_offline))
+                    if (local && (state.issue == MessageIssue.LOAD || state.history != null)) {
+                        MessageStatus(stringResource(R.string.local_messages_offline))
+                    }
                     val conversationList = rememberLazyListState()
                     val reactions = rememberLazyListState()
                     val comments = rememberLazyListState()
@@ -343,6 +347,8 @@ private fun ActivityInbox(
     open: (ShellAction.OpenNotificationTarget) -> Unit,
 ) {
     val discussions = LocalDiscussionSources.current
+    val preview = recentList(ListSlot.activity(state.filter),
+        state.notifications == null && state.loading && state.issue == null && state.actor == actor)
     val gap = ArtVennDesign.spacing
     PullToRefreshBox(
         isRefreshing = state.loading && state.notifications != null && state.notificationCursor == null,
@@ -351,6 +357,15 @@ private fun ActivityInbox(
     ) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = gap.getValue(5))) {
             val rows = state.notifications
+            // Presentation only. Do not synthesize a read observation or a clickable target.
+            items(preview?.activity.orEmpty()) { line ->
+                Column(Modifier.fillMaxWidth().padding(vertical = gap.getValue(4))) {
+                    Text(line.name, style = ArtVennDesign.type("body"))
+                    Text(line.text.ifBlank { reasonLabel(line.reason) },
+                        style = ArtVennDesign.type("body-small"), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                MessageRule()
+            }
             items(rows.orEmpty(), key = NotificationItem::id) { item ->
                 if (item.canOpenActivity()) {
                     ActivityRow(
@@ -435,8 +450,10 @@ private fun FollowersPane(
 ) {
     val gap = ArtVennDesign.spacing
     val page = state.followers
+    val preview = recentList(ListSlot.FOLLOWERS,
+        page == null && state.loading && state.issue == null && state.actor == actor)
     LazyColumn(Modifier.fillMaxSize().testTag("messages-followers"), contentPadding = PaddingValues(horizontal = gap.getValue(5))) {
-        items(page?.items.orEmpty(), key = { it.id }) { person ->
+        items(page?.items ?: preview?.people.orEmpty(), key = { it.id }) { person ->
             MessageIdentityRow(
                 name = person.displayName,
                 studio = person.studioName,
@@ -444,7 +461,7 @@ private fun FollowersPane(
                 timestamp = null,
                 leading = { CommunityPersonAvatar(person.displayName, avatar = person.avatar?.let(ProfileImages::avatarThumb)) },
                 trailing = { Icon(ArtVennSettingsIcons.ChevronRight, null, tint = ArtVennDesign.colors.getValue("text-tertiary")) },
-                onClick = { openProfile(person.id) },
+                onClick = if (page == null) null else ({ openProfile(person.id) }),
             )
             MessageRule()
         }
@@ -724,6 +741,7 @@ private fun SavedMessages(state: MessageCenterState, model: MessageCenterModel) 
             items(opening.recent, key = { it.id }) { row ->
                 MessageBubble(row.senderId == state.identity.accountId, row.removed, row.text, row.createdAt)
             }
+            item("saved-controls") { SavedHistoryControl(opening, model) }
         }
     } else {
         LazyColumn(Modifier.fillMaxSize().testTag("direct-list-saved"), contentPadding = PaddingValues(gap.getValue(5))) {
@@ -743,12 +761,23 @@ private fun SavedMessages(state: MessageCenterState, model: MessageCenterModel) 
 }
 
 @Composable
+private fun SavedHistoryControl(opening: OpeningChat, model: MessageCenterModel) {
+    if (opening.moreSaved) {
+        MessageAction(stringResource(R.string.local_history_older), true) { model.moreSaved(opening) }
+    } else if ((opening.recent.lastOrNull()?.sequence ?: 0) > 1) {
+        MessageStatus(stringResource(R.string.local_history_end))
+    }
+}
+
+@Composable
 private fun ConversationPane(state: MessageCenterState, target: ConversationTarget, model: MessageCenterModel, actor: MessageActor) {
     val gap = ArtVennDesign.spacing
     val peer = state.conversation
     val history = state.history
-    val opening = state.opening.takeIf { history == null }
-    val rows = history ?: opening?.recent.orEmpty()
+    val opening = state.opening.takeIf { history == null || model.mayDisplaySaved(state) }
+    val rows = remember(history, opening) {
+        if (opening == null) history.orEmpty() else history.orEmpty() + opening.recent
+    }
     val stream = rememberLazyListState()
     val newest = history?.firstOrNull()?.sequence
     val observed by streamObservedSequence(stream, history.orEmpty())
@@ -787,7 +816,10 @@ private fun ConversationPane(state: MessageCenterState, target: ConversationTarg
             items(rows, key = { it.id }) { message ->
                 MessageBubble(message.senderId == actor.accountId, message.removed, message.text, message.createdAt)
             }
-            if (opening?.hasText != true) {
+            if (opening != null && opening.until != null) {
+                item("saved-controls") { SavedHistoryControl(opening, model) }
+            }
+            if (opening?.hasText != true || state.issue == MessageIssue.LOAD) {
                 item("controls") { MessagePageControl(state, actor, model, state.nextBefore != null) }
             }
             if (history?.isEmpty() == true && !state.loading && state.issue == null) item("empty") {
@@ -798,6 +830,7 @@ private fun ConversationPane(state: MessageCenterState, target: ConversationTarg
             MessageAction(stringResource(R.string.messages_fill_gap), !state.loading && !state.changing) { model.loadMore(actor) }
         }
         if (state.inputProblem) MessageStatus(stringResource(R.string.local_message_save_problem))
+        else if (state.inputWarning) MessageStatus(stringResource(R.string.local_input_space_warning))
         if (state.canCompose() || opening?.row?.canSend == true) MessageComposer(state, actor, target, model)
         else if (peer != null) {
             MessageRule()
@@ -880,6 +913,7 @@ private fun MessageComposer(state: MessageCenterState, actor: MessageActor, targ
         CommunityComposerButton(
             stringResource(if (state.pendingSend && !state.changing) R.string.retry else R.string.messages_send),
             enabled = model.canUseInput(state) && state.canCompose() && !state.changing && state.history != null &&
+                state.savedGeneration == null &&
                 (state.pendingSend || (state.historyGap == null && field.text.isNotBlank())),
             onClick = {
                 model.edit(actor, target, revision, field.text.toString())

@@ -301,4 +301,283 @@ class LocalInboxTest {
         assertEquals(100, history.size)
         assertNull(history.single { it.sequence == 20L }.text)
     }
+    private fun head(sequence: Long) {
+        source.newest = sequence
+        source.conversation = row.copy(
+            lastMessage = checkNotNull(row.lastMessage).copy(sequence = sequence, text = "合成内容$sequence"),
+        )
+    }
+
+    private suspend fun cacheWindow(db: LocalInbox, newest: Long = 100, pages: Int = 4) {
+        head(newest)
+        db.save(account, now, inbox = DirectConversationPage(listOf(source.conversation), null)) { true }
+        var before: Long? = null
+        repeat(pages) {
+            val page = source.history(actor, row.id, before)
+            db.save(account, now, history = page, before = before) { true }
+            before = page.nextBefore
+        }
+    }
+
+    @Test fun restartPresentsOlderPagesOnlyOnDemandWithoutAnActorOrServerCursor() = runTest {
+        cacheWindow(archive())
+        val reads = source.historyReads
+        source.identity.value = source.identity.value.copy(status = IdentityStatus.UNAVAILABLE)
+        val db = archive()
+        val model = MessageCenterModel(object : MessageSources by source { override val archive = db }, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        model.openSaved(source.conversation)
+        runCurrent()
+        assertEquals(30, model.state.value.opening?.recent?.size)
+        for (size in listOf(60, 90, 100)) {
+            val shown = checkNotNull(model.state.value.opening)
+            assertTrue(shown.moreSaved)
+            model.moreSaved(shown)
+            model.moreSaved(shown)
+            runCurrent()
+            model.moreSaved(shown)
+            runCurrent()
+            val state = model.state.value
+            assertEquals(size, state.opening?.recent?.size)
+            assertEquals((100L downTo 101L - size).toList(), state.opening?.recent?.map { it.sequence })
+            assertNull(state.history)
+            assertNull(state.nextBefore)
+            assertNull(state.conversation)
+            assertNull(state.actor)
+        }
+        assertFalse(checkNotNull(model.state.value.opening).moreSaved)
+        assertTrue(source.readReceipts.isEmpty() && source.writes.isEmpty())
+        assertEquals(reads, source.historyReads)
+        assertFalse(folder.root.walk().filter(File::isFile).any {
+            it.readBytes().decodeToString().contains("合成内容20")
+        })
+        db.deny()
+        runCurrent()
+        assertNull(model.state.value.opening)
+        assertNull(archive().restore(account, row.id, 41))
+    }
+
+    @Test fun aLateWithdrawalWinsAcrossMovingPageBoundariesAndRestart() = runTest {
+        val db = archive()
+        cacheWindow(db)
+        val delayed = db.startRead()
+        val unremoved = source.history(actor, row.id, 41)
+        source.removed = 20
+        val withdrawal = source.history(actor, row.id, 41)
+        head(101)
+        db.save(account, now, history = source.history(actor, row.id, null)) { true }
+        db.save(account, now, history = withdrawal, started = delayed, before = 41) { true }
+        db.save(account, now, history = unremoved, started = delayed, before = 41) { true }
+        source.removed = null
+        db.save(account, now, history = source.history(actor, row.id, 42), before = 42) { true }
+        val restarted = archive()
+        val saved = restarted.restore(account, row.id, 42)?.value as DirectMessagePage
+        assertEquals((41L downTo 12L).toList(), saved.items.map { it.sequence })
+        assertNull(saved.nextBefore)
+        val changed = saved.items.single { it.sequence == 20L }
+        assertTrue(changed.removed)
+        assertNull(changed.text)
+        login = "another-login"
+        assertNull(restarted.restore(account, row.id, 42))
+        login = "first"
+        unlocked = false
+        assertNull(restarted.restore(account, row.id, 42))
+        unlocked = true
+        now = now.copy(boot = now.boot + 1)
+        assertNull(restarted.restore(account, row.id, 42))
+    }
+
+    @Test fun refreshingOnlyTheHeadDoesNotRenewOlderRowsOrPermitSkippingAnExpiredPage() = runTest {
+        val db = archive()
+        cacheWindow(db)
+        now = start.copy(elapsed = start.elapsed + 600_000, wall = start.wall + 600_000)
+        db.save(account, now, history = source.history(actor, row.id, null)) { true }
+        db.save(account, now, history = source.history(actor, row.id, 41), before = 41) { true }
+        now = start.copy(elapsed = start.elapsed + ReadingStamp.DAY, wall = start.wall + ReadingStamp.DAY)
+        val refreshed = archive()
+        val page = checkNotNull(refreshed.restore(account, row.id))
+        assertFalse(page.moreSaved)
+        assertNull(refreshed.restore(account, row.id, 71))
+        assertNull(refreshed.restore(account, row.id, 41))
+    }
+
+    @Test fun aMissingPageAnInternalGapAndAJumpPastTheWindowNeverJoinDisjointRuns() = runTest {
+        val db = archive()
+        cacheWindow(db, pages = 1)
+        val skipped = source.history(actor, row.id, 41)
+        db.save(account, now, history = skipped, before = 41) { true }
+        assertFalse(checkNotNull(db.restore(account, row.id)).moreSaved)
+        assertNull(db.restore(account, row.id, 41))
+        val next = source.history(actor, row.id, 71)
+        db.save(account, now, history = next.copy(items = next.items.filterNot { it.sequence == 55L }), before = 71) { true }
+        assertNull(archive().restore(account, row.id, 71))
+        cacheWindow(db)
+        head(235)
+        db.save(account, now, history = source.history(actor, row.id, null)) { true }
+        assertFalse(checkNotNull(db.restore(account, row.id)).moreSaved)
+        assertNull(db.restore(account, row.id, 206))
+        assertNull(db.restore(account, row.id, 41))
+    }
+
+    @Test fun windowBoundAndPressureReclaimPreserveTheActiveChatAndUnsentText() = runTest {
+        val db = archive()
+        var signals = 0
+        db.onCacheWrite = { signals++ }
+        val coldId = row.id.dropLast(1) + if (row.id.last() == 'f') "a" else "f"
+        val cold = source.history(actor, row.id, null)
+        db.save(account, now, history = cold.copy(
+            conversation = row.copy(id = coldId), items = cold.items.map { it.copy(conversationId = coldId) },
+        )) { true }
+        assertTrue(db.restore(account, coldId) != null)
+        cacheWindow(db, newest = 160, pages = 6)
+        assertTrue(signals > 0)
+        assertTrue(db.putDraft(account, row.participant.id, UnsentText("合成文字")) { true })
+        val limit = checkNotNull(db.restore(account, row.id, 71))
+        assertEquals(41L, (limit.value as DirectMessagePage).items.last().sequence)
+        assertFalse(limit.moreSaved)
+        assertNull(db.restore(account, row.id, 41))
+        val before = signals
+        assertTrue(db.reclaim())
+        assertEquals(before, signals)
+        val restarted = archive()
+        assertNull(restarted.restore(account, coldId))
+        assertTrue(restarted.restore(account, row.id, 71) != null)
+        assertTrue(restarted.restore(account, null) != null)
+        assertEquals("合成文字", restarted.readDraft(account, row.participant.id)?.value?.text)
+    }
+
+    @Test fun delayedOlderReadKeepsTheProjectionSeparateAndReconcilesRemovalWithoutTouchingDraft() = runTest {
+        val db = archive()
+        cacheWindow(db)
+        val model = MessageCenterModel(object : MessageSources by source { override val archive = db }, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        model.openConversation(actor, source.conversation)
+        runCurrent()
+        val target = checkNotNull(model.state.value.target)
+        val revision = model.state.value.draftRevision
+        model.edit(actor, target, revision, "合成未发")
+        val wait = kotlinx.coroutines.CompletableDeferred<Unit>()
+        source.historyGate = wait
+        val reads = source.historyReads
+        model.loadMore(actor)
+        runCurrent()
+        val loading = model.state.value
+        assertEquals(30, loading.history?.size)
+        assertEquals(71L, loading.nextBefore)
+        assertEquals((70L downTo 41L).toList(), loading.opening?.recent?.map { it.sequence })
+        model.send(actor, target, revision)
+        model.markConversation(actor, target, 50L)
+        model.visibleOlderPage(actor, target, 71L)
+        runCurrent()
+        assertTrue(source.writes.isEmpty() && source.readReceipts.isEmpty())
+        assertEquals(reads + 1, source.historyReads)
+        source.removed = 50
+        wait.complete(Unit)
+        runCurrent()
+        val reconciled = model.state.value
+        assertNull(reconciled.opening)
+        assertEquals(60, reconciled.history?.size)
+        assertTrue(reconciled.history!!.single { it.sequence == 50L }.removed)
+        assertEquals("合成未发", reconciled.draft)
+        assertEquals(41L, reconciled.nextBefore)
+    }
+
+    @Test fun aDamagedUniqueCopyCannotBeOverwrittenOrClearedAsAnEmptyDraft() = runTest {
+        val db = archive()
+        val peer = row.participant.id
+        assertTrue(db.putDraft(account, peer, UnsentText("合成草稿")) { true })
+        val file = folder.root.walk().single(File::isFile)
+        file.writeBytes(byteArrayOf(1, 2))
+        assertFalse(db.putDraft(account, peer, UnsentText("合成更新")) { true })
+        assertFalse(db.putDraft(account, peer, UnsentText("")) { true })
+        assertTrue(file.readBytes().contentEquals(byteArrayOf(1, 2)))
+    }
+
+    @Test fun foregroundReuseHonorsAccountSequenceDeadlineAndRevocation() = runTest {
+        val db = archive()
+        cache(db)
+        val saved = checkNotNull(db.restore(account, row.id))
+        val page = saved.value as DirectMessagePage
+        db.keepOpened(actor, 1, start.elapsed, page, saved)
+        assertEquals(page, db.alreadyOpened(actor, 1, row.id, start.elapsed + 100)?.value)
+        assertNull(db.alreadyOpened(actor, 2, row.id, start.elapsed + 100))
+        assertNull(db.alreadyOpened(actor, 1, row.id, start.elapsed + 20_000))
+        db.leaveForeground()
+        assertNull(db.alreadyOpened(actor, 1, row.id, start.elapsed + 100))
+        db.keepOpened(actor, 1, start.elapsed, page, saved)
+        db.invalidate()
+        assertNull(db.alreadyOpened(actor, 1, row.id, start.elapsed + 200))
+    }
+
+    @Test fun pressureRefusalDoesNotCreateANewDatabaseOrRejectAnUnsentDraft() = runTest {
+        val db = archive()
+        db.mayWriteCache = { false }
+        cache(db)
+        assertNull(db.restore(account, row.id))
+        assertTrue(db.putDraft(account, row.participant.id, UnsentText("合成文字")) { true })
+        assertEquals("合成文字", db.readDraft(account, row.participant.id)?.value?.text)
+    }
+
+    @Test fun aServerEmptyPageAndDelayedWithdrawalsAlsoInvalidateUnderPressure() = runTest {
+        val db = archive()
+        cache(db)
+        db.mayWriteCache = { false }
+        db.save(account, now, inbox = DirectConversationPage(emptyList(), null)) { true }
+        assertNull(archive().restore(account, null))
+        assertNull(archive().restore(account, row.id))
+        db.mayWriteCache = { true }
+        val earlier = db.startRead()
+        cache(db)
+        val removed = row.copy(lastMessage = checkNotNull(row.lastMessage).copy(text = null, removed = true))
+        db.save(account, now, inbox = DirectConversationPage(listOf(removed), null), started = earlier) { true }
+        assertNull(archive().restore(account, row.id))
+    }
+
+    @Test fun aDelayedOlderPageCannotResurrectAConfirmedLocalWithdrawal() = runTest {
+        val db = archive()
+        source.removed = 55
+        cacheWindow(db)
+        source.removed = null
+        val model = MessageCenterModel(object : MessageSources by source { override val archive = db }, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        model.openConversation(actor, source.conversation)
+        runCurrent()
+        val wait = kotlinx.coroutines.CompletableDeferred<Unit>()
+        source.historyGate = wait
+        model.loadMore(actor)
+        runCurrent()
+        assertTrue(model.state.value.opening!!.recent.single { it.sequence == 55L }.removed)
+        wait.complete(Unit)
+        runCurrent()
+        val late = model.state.value.history!!.single { it.sequence == 55L }
+        assertTrue(late.removed)
+        assertNull(late.text)
+    }
+
+    @Test fun aNewerReadForAnotherPeerCannotMaskAnImplicitRemoval() = runTest {
+        val db = archive()
+        val another = row.copy(
+            id = row.id.dropLast(1) + "e",
+            participant = row.participant.copy(id = "user-" + "9".repeat(32)),
+        )
+        for (allowWrites in listOf(true, false)) {
+            db.mayWriteCache = { true }
+            db.save(account, now, inbox = DirectConversationPage(listOf(row, another), null)) { true }
+            val first = source.history(actor, row.id, null)
+            db.save(account, now, history = first) { true }
+            val slow = db.startRead()
+            val second = DirectMessagePage(another, first.items.map { it.copy(conversationId = another.id) }, null)
+            db.save(account, now, history = second) { true }
+            assertTrue(db.restore(account, row.id) != null)
+            db.mayWriteCache = { allowWrites }
+            db.save(account, now, inbox = DirectConversationPage(listOf(another), null), started = slow) { true }
+            val reopened = archive()
+            assertNull(reopened.restore(account, row.id))
+            val list = reopened.restore(account, null)?.value as? DirectConversationPage
+            assertFalse(list?.items?.any { it.id == row.id } == true)
+        }
+    }
 }

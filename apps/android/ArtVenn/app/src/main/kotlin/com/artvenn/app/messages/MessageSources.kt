@@ -26,6 +26,10 @@ import com.artvenn.model.NotificationUnread
 import com.artvenn.model.SendDirectMessageCommand
 import com.artvenn.model.SubmitFeedbackRequest
 import com.artvenn.model.SessionCredential
+import com.artvenn.app.data.ListPreview
+import com.artvenn.app.data.ListSlot
+import com.artvenn.app.data.RecentLists
+import com.artvenn.app.data.rememberFirstPage
 import com.artvenn.network.PublicApiClient
 import com.artvenn.network.PublicApiFailure
 import kotlinx.coroutines.NonCancellable
@@ -49,6 +53,7 @@ internal fun IdentityState.messageActor(): MessageActor? =
 internal enum class ConversationAction { HIDE, RESTORE, MUTE, UNMUTE }
 
 internal interface MessageSources {
+    val recent: RecentLists? get() = null
     val archive: LocalInbox? get() = null
     val previews: ConversationPreviews? get() = null
     val identity: StateFlow<IdentityState>
@@ -83,13 +88,17 @@ internal class PublicMessageSources(
     foreground: () -> Boolean,
     avatars: InboxAvatarWarmup,
     override val archive: LocalInbox? = null,
+    override val recent: RecentLists? = null,
     private val transport: () -> SessionTransport,
 ) : MessageSources, SupportSources {
     override val previews by lazy { ConversationPreviews(scope, identity, revalidations, foreground, avatars) }
     override val identity: StateFlow<IdentityState> get() = transport().identity
 
     override suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?): NotificationPage =
-        authorized(actor) { api, credential -> api.readNotifications(credential, actor.accountId, filter = filter, cursor = cursor) }
+        recent.rememberFirstPage(ListSlot.activity(filter), actor.accountId, if (cursor == null) 1L else 2L,
+            { ListPreview.activity(it.items) }) {
+            authorized(actor) { api, credential -> api.readNotifications(credential, actor.accountId, filter = filter, cursor = cursor) }
+        }
 
     override suspend fun confirmContent(actor: MessageActor, target: ContentTarget): Boolean =
         authorized(actor) { api, credential -> api.contentCard(target.type, target.id, credential).target == target }
@@ -98,7 +107,9 @@ internal class PublicMessageSources(
         authorized(actor) { api, credential -> api.readNotifications(credential, actor.accountId, limit = 1).unread }
 
     override suspend fun followers(actor: MessageActor, page: Long): AuthorPeoplePage =
-        authorized(actor) { api, credential -> api.followers(actor.accountId, page, credential) }
+        recent.rememberFirstPage(ListSlot.FOLLOWERS, actor.accountId, page, { ListPreview.people(it.items) }) {
+            authorized(actor) { api, credential -> api.followers(actor.accountId, page, credential) }
+        }
 
     override suspend fun markNotifications(actor: MessageActor, observation: NotificationObservation) =
         write(actor) { api, credential -> api.markObservedNotificationsRead(observation, credential, actor.accountId) }
@@ -117,8 +128,9 @@ internal class PublicMessageSources(
         val result = inboxRead(actor) { api, credential -> api.listDirectConversations(credential, actor.accountId, cursor) }
         if (cursor == null) archive?.let { db ->
             val check = db.confirmedAt(actor.accountId) ?: return@let
+            val stamp = db.receivedAt()
             scope.launch {
-                db.save(actor.accountId, check, inbox = result, started = checkNotNull(started)) {
+                db.save(actor.accountId, check, inbox = result, started = checkNotNull(started), received = stamp) {
                     identity.value == owner && db.changes.value == revision
                 }
             }
@@ -139,10 +151,15 @@ internal class PublicMessageSources(
         val result = inboxRead(actor) { api, credential ->
             api.readDirectConversation(conversation, credential, actor.accountId, before = before)
         }
-        if (before == null) archive?.let { db ->
+        if (result.conversation.id == conversation) archive?.let { db ->
             val check = db.confirmedAt(actor.accountId) ?: return@let
-            scope.launch {
-                db.save(actor.accountId, check, history = result, started = checkNotNull(started)) {
+            val stamp = db.receivedAt()
+            // These are explicit reads only. Serialize persistence before the caller
+            // can request the next page. A navigation cancellation must not undo a
+            // known withdrawal. The archive checks the reader again at commit.
+            withContext(NonCancellable) {
+                db.save(actor.accountId, check, history = result, started = checkNotNull(started),
+                    before = before, received = stamp) {
                     identity.value == owner && db.changes.value == revision
                 }
             }

@@ -224,6 +224,7 @@ class MainActivity : ComponentActivity() {
                     LocalReadingRefreshRate provides refreshRate,
                     LocalImagePipeline provides graph.imagePipelineHandleFor(reader),
                     LocalSessionIdentity provides identity,
+                    com.artvenn.app.data.LocalRecentLists provides graph.recentListsHandle,
                     LocalArticleEditorAccess provides articleEditor,
                     LocalMessageSources provides graph.messageSourcesHandle,
                     LocalSupportSources provides graph.supportSourcesHandle,

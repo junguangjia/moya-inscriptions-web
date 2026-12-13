@@ -2,6 +2,8 @@ package com.artvenn.app.profile
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import com.artvenn.app.data.ListSlot
+import com.artvenn.app.data.recentList
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -389,9 +391,17 @@ private fun UserPageFrame(
                         .drawBehind { drawRect(paper()) },
                 ) { index ->
                     val pageTab = tabs[index]
+                    val current = lists[pageTab] ?: ProfileListState<ContentCard>(ProfilePageSizes.CONTENT)
+                    val slot = when (pageTab) {
+                        UserTab.FAVORITES -> ListSlot.FAVORITES
+                        UserTab.LIKES -> ListSlot.LIKES
+                        else -> null
+                    }
+                    val saved = recentList(slot, !guest && active && pageTab == tab && current.page == 0L &&
+                        current.items.isEmpty() && current.failure?.clearsRecords != true)
                     ProfileTabContent(
                         label = userGridLabel(pageTab),
-                        state = lists[pageTab] ?: ProfileListState(ProfilePageSizes.CONTENT),
+                        state = if (saved == null) current else current.copy(items = saved.cards),
                         layout = layout,
                         gridState = grids.getValue(pageTab),
                         active = active && pageTab == tab,
@@ -399,7 +409,7 @@ private fun UserPageFrame(
                         contentPadding = contentPadding,
                         onLoadMore = { intents.loadMore(pageTab) },
                         onRetry = { intents.retry(pageTab) },
-                        onOpen = onOpenContent,
+                        onOpen = onOpenContent.takeIf { saved == null },
                         header = when {
                             guest && pageTab == UserTab.FAVORITES -> ({ FavoritesNote() })
                             onOpenArticleDrafts != null && layout == FeedLayout.SINGLE && pageTab == UserTab.WORKS -> ({

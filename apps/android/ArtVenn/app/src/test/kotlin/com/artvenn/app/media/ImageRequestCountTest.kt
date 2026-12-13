@@ -264,6 +264,8 @@ class ImageRequestCountTest {
             rule.runOnIdle {
                 inlineFrame = InlineImageFrame(1080, 1320, ImageFraming.Contain, discoverPost = true)
             }
+            // The request starts from onGloballyPositioned. Commit the new frame before polling IO.
+            rule.waitForIdle()
             rule.waitWithMainLooper(WAIT_MS) { network.seen.any { it.path == prefix + display } }
             shadowOf(Looper.getMainLooper()).idleFor(1_500, TimeUnit.MILLISECONDS)
             rule.onNode(SemanticsMatcher.expectValue(ImageSlotStateKey, ImageSlotState.PLACEHOLDER)).assertExists()
@@ -319,6 +321,8 @@ class ImageRequestCountTest {
                 inlineFrame = frame
                 slots = listOf(images.first() to 1080.0)
             }
+            // The request starts from onGloballyPositioned. Commit the new frame before polling IO.
+            rule.waitForIdle()
             rule.waitWithMainLooper(WAIT_MS) { network.seen.any { it.path == paths.first() } }
             shadowOf(Looper.getMainLooper()).idleFor(1_500, TimeUnit.MILLISECONDS)
             first.countDown()
@@ -398,6 +402,8 @@ class ImageRequestCountTest {
                 slots = listOf(photos.first().second.media to 128.0)
                 inlineFrame = frame
             }
+            // The request starts from onGloballyPositioned. Commit the new frame before polling IO.
+            rule.waitForIdle()
             rule.waitWithMainLooper(WAIT_MS) { network.seen.any { it.path == paths.first() } }
             val targets = photos.drop(1).map { it.second }
             pipeline.setLookAhead(gallery, registration, targets.take(2))

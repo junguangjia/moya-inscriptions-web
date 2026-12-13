@@ -10,6 +10,7 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import com.artvenn.app.data.KeystoreCredentialCipher
 import com.artvenn.model.DirectConversationPage
+import com.artvenn.model.DirectMessage
 import com.artvenn.model.DirectMessagePage
 import com.artvenn.model.SendDirectMessageCommand
 import com.artvenn.reading.account.CredentialCipher
@@ -32,7 +33,7 @@ import kotlinx.serialization.json.Json
 /** A local read never grants permission to send, advance a cursor or acknowledge delivery. */
 internal class DraftRead(val value: UnsentText?)
 
-internal class LocalRead<T>(val value: T, val until: Long, val generation: Long)
+internal class LocalRead<T>(val value: T, val until: Long, val generation: Long, val moreSaved: Boolean = false)
 
 @Serializable
 internal class UnsentText(val text: String, val command: SendDirectMessageCommand? = null)
@@ -52,6 +53,15 @@ internal data class ReadingStamp(val elapsed: Long, val wall: Long, val boot: In
     }
 }
 
+private fun List<DirectMessage>.continuous(id: String): Boolean =
+    all { it.conversationId == id } && distinctBy { it.id }.size == size &&
+        zipWithNext().all { (newer, older) -> newer.sequence == older.sequence + 1 }
+
+internal fun DirectMessagePage.contiguous(before: Long?): Boolean =
+    items.continuous(conversation.id) &&
+        (before == null || items.firstOrNull()?.sequence == before - 1) &&
+        (nextBefore == null || nextBefore == items.lastOrNull()?.sequence)
+
 /** One bounded database of disposable, encrypted pages. Drafts have an independent key and lifetime. */
 internal class LocalInbox(
     private val home: File,
@@ -64,13 +74,53 @@ internal class LocalInbox(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val destroyReadKey: () -> Unit = {},
 ) {
+    // One canonical copy per sequence. A moving head can split an old page, so keep
+    // its verification stamps with its rows instead of renewing the whole window.
     @Serializable
-    private class Snapshot(
+    private data class SavedRow(val item: DirectMessage, val stamp: ReadingStamp, val accountCheck: ReadingStamp) {
+        fun remaining(now: ReadingStamp) = minOf(stamp.remaining(now), accountCheck.remaining(now))
+    }
+
+    @Serializable
+    private data class Snapshot(
         val stamp: ReadingStamp,
         val accountCheck: ReadingStamp,
         val inbox: DirectConversationPage? = null,
         val history: DirectMessagePage? = null,
-    )
+        val older: List<SavedRow> = emptyList(),
+    ) {
+        fun rows() = history?.items.orEmpty().map { SavedRow(it, stamp, accountCheck) } + older
+    }
+
+    @Volatile var onCacheWrite: () -> Unit = {}
+    @Volatile var mayWriteCache: () -> Boolean = { true }
+    private var activeList = ""
+    private var activeChat = ""
+
+    // Re-entering the same explicitly opened conversation should not pay for a second
+    // database open and page decryption before its first draw. No prefetch or timer.
+    private class Front(val owner: MessageActor, val sequence: Long, val at: Long, val page: LocalRead<DirectMessagePage>)
+    @Volatile private var front: Front? = null
+
+    fun leaveForeground() { front = null }
+
+    internal fun alreadyOpened(
+        actor: MessageActor, sequence: Long, conversation: String, now: Long,
+    ): LocalRead<DirectMessagePage>? {
+        val cached = front ?: return null
+        return cached.page.takeIf {
+            !suspended && it.generation == changes.value && cached.owner == actor && cached.sequence == sequence &&
+                now - cached.at in 0L until 20_000L && now < it.until && it.value.conversation.id == conversation
+        }
+    }
+
+    internal fun keepOpened(actor: MessageActor, sequence: Long, at: Long, page: DirectMessagePage, saved: LocalRead<*>) {
+        if (!suspended && saved.generation == changes.value && at < saved.until) {
+            front = Front(actor, sequence, at, LocalRead(page, saved.until, saved.generation, saved.moreSaved))
+        }
+    }
+
+    fun receivedAt(): ReadingStamp? = runCatching { clock() }.getOrNull()
 
     @Volatile private var confirmed: Pair<String, ReadingStamp>? = null
 
@@ -120,9 +170,14 @@ internal class LocalInbox(
     private fun <T> open(block: (SQLiteDatabase) -> T): T {
         val file = database
         check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
+        val fresh = !file.exists()
         return SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
             db.disableWriteAheadLogging()
-            check(db.setMaximumSize(MAX_DATABASE) <= MAX_DATABASE)
+            // Enable page reclamation before the first table. Existing v1 files
+            // keep their own mode, without a full database rewrite on upgrade.
+            if (fresh) db.execSQL("PRAGMA auto_vacuum=FULL")
+            // Existing larger v1 files remain readable. Never grow them during upgrade.
+            db.setMaximumSize(MAX_DATABASE)
             db.execSQL("CREATE TABLE IF NOT EXISTS pages (slot TEXT UNIQUE NOT NULL, payload BLOB NOT NULL)")
             block(db)
         }
@@ -140,7 +195,13 @@ internal class LocalInbox(
         }
 
     private fun write(db: SQLiteDatabase, slot: String, data: Snapshot) {
-        val blob = cipher.encrypt(Json.encodeToString(Snapshot.serializer(), data).encodeToByteArray(), slot.encodeToByteArray())
+        var bounded = data
+        var bytes = Json.encodeToString(Snapshot.serializer(), bounded).encodeToByteArray()
+        while (bytes.size > MAX_PAGE - 64 && bounded.older.isNotEmpty()) {
+            bounded = bounded.copy(older = bounded.older.dropLast(PAGE_SIZE))
+            bytes = Json.encodeToString(Snapshot.serializer(), bounded).encodeToByteArray()
+        }
+        val blob = cipher.encrypt(bytes, slot.encodeToByteArray())
         check(blob.size <= MAX_PAGE)
         // A bounded page count and a payload budget leave space for the b-tree, rollback journal
         // and atomic replacement. Only slot hashes and insertion order are visible to SQLite.
@@ -150,7 +211,10 @@ internal class LocalInbox(
             it.getLong(0) to it.getInt(1)
         }
         while (used.first + blob.size > MAX_PAYLOAD || used.second >= MAX_PAGES) {
-            val oldest = db.rawQuery("SELECT rowid,length(payload) FROM pages ORDER BY rowid LIMIT 1", null).use {
+            val oldest = db.rawQuery(
+                "SELECT rowid,length(payload) FROM pages ORDER BY (slot IN (?,?)), rowid LIMIT 1",
+                arrayOf(activeList, activeChat),
+            ).use {
                 check(it.moveToFirst())
                 it.getLong(0) to it.getLong(1)
             }
@@ -160,17 +224,102 @@ internal class LocalInbox(
         db.execSQL("INSERT INTO pages(slot,payload) VALUES(?,?)", arrayOf(slot, blob))
     }
 
-    suspend fun restore(account: String, conversation: String?): LocalRead<*>? = access(null) {
+    /** Drop cold disposable envelopes, never individual removals, revocations or drafts. */
+    suspend fun reclaim(): Boolean = access(false) {
+        if (suspended || invalidMarker.exists() || !database.isFile ||
+            database.length() > MAX_DATABASE || home.usableSpace < MAX_DATABASE) return@access false
+        open { db ->
+            db.execSQL(
+                "DELETE FROM pages WHERE rowid IN (SELECT rowid FROM pages WHERE slot NOT IN (?,?) ORDER BY rowid LIMIT 8)",
+                arrayOf(activeList, activeChat),
+            )
+            // Measure the actual files after the handle closes. A legacy database
+            // may only reuse its freed pages, so row counts are never a byte claim.
+        }
+        true
+    }
+
+    suspend fun restore(account: String, conversation: String?, before: Long? = null): LocalRead<*>? = access(null) {
+        val version = changes.value
         val login = session(account) ?: return@access null
         if (suspended || !unlocked() || !database.isFile || invalidMarker.exists()) return@access null
-        val snapshot = open { read(it, slot(account, login, conversation)) } ?: return@access null
+        val target = slot(account, login, conversation)
+        val snapshot = open { read(it, target) } ?: return@access null
+        if (session(account) != login || !unlocked() || suspended || version != changes.value) return@access null
         val now = clock()
-        val remaining = minOf(snapshot.stamp.remaining(now), snapshot.accountCheck.remaining(now))
-        if (remaining <= 0 || suspended || session(account) != login || !unlocked()) return@access null
-        val value = if (conversation == null) snapshot.inbox else snapshot.history?.takeIf {
-            it.conversation.id == conversation && it.conversation.previewable() && it.matchesSummary()
+        var remaining = minOf(snapshot.stamp.remaining(now), snapshot.accountCheck.remaining(now))
+        if (remaining <= 0) return@access null
+        if (conversation == null) {
+            if (before != null) return@access null
+            activeList = target
+            return@access snapshot.inbox?.let { LocalRead(it, now.elapsed + remaining, version) }
         }
-        value?.let { LocalRead(it, now.elapsed + remaining, changes.value) }
+        val head = snapshot.history?.takeIf {
+            it.conversation.id == conversation && it.conversation.previewable() && it.matchesSummary() &&
+                it.contiguous(null)
+        } ?: return@access null
+        activeChat = target
+        val rows = snapshot.rows()
+        val start = if (before == null) 0 else rows.indexOfFirst { it.item.sequence == before } + 1
+        if (before != null && (start == 0 || start >= rows.size)) return@access null
+        val end = if (before == null) head.items.size else minOf(start + PAGE_SIZE, rows.size)
+        // A gap, invalid clock, or expired intermediate row closes the entire older suffix.
+        val visible = rows.take(end)
+        remaining = minOf(remaining, visible.minOfOrNull { it.remaining(now) } ?: remaining)
+        if (remaining <= 0 || !visible.map { it.item }.continuous(conversation)) return@access null
+        val page = head.copy(items = visible.drop(start).map { it.item }, nextBefore = null)
+        val more = rows.getOrNull(end)?.let {
+            it.remaining(now) > 0 && it.item.sequence + 1 == visible.lastOrNull()?.item?.sequence
+        } == true
+        LocalRead(page, now.elapsed + remaining, version, more)
+    }
+
+    /** Keep only the contiguous, already opened suffix. Rechecks may straddle page
+     * boundaries after an insertion. Position and ID must agree before reusing a row. */
+    private fun window(
+        previous: Snapshot?, page: DirectMessagePage, before: Long?, stamp: ReadingStamp, checked: ReadingStamp,
+    ): Snapshot? {
+        val head = previous?.history
+        val samePeer = head?.conversation?.participant?.id == page.conversation.participant.id
+        if (!page.contiguous(before) || !page.conversation.previewable()) return null
+        if (before == null && !page.matchesSummary()) return null
+        if (before != null && (!samePeer || head == null || head.conversation.lastMessage != page.conversation.lastMessage ||
+            head.conversation.canSend != page.conversation.canSend)) return null
+        val old = previous?.takeIf { samePeer }?.rows().orEmpty()
+        val prior = old.associateBy { it.item.sequence }
+        val fresh = page.items.map { item ->
+            val known = prior[item.sequence]
+            if (known != null && known.item.id != item.id) return null
+            // Polling an unchanged visible page need not rewrite the envelope every ten seconds.
+            if (known != null && (known.item.removed || known.item == item) &&
+                known.stamp.remaining(stamp) > ReadingStamp.DAY - 300_000 &&
+                known.accountCheck.remaining(stamp) > 300_000) known
+            else SavedRow(known?.item?.takeIf { it.removed } ?: item, stamp, checked)
+        }
+        if (before == null) {
+            val first = fresh.firstOrNull()?.item
+            val summary = page.conversation.lastMessage
+            val row = if (first?.removed == true && summary != null && !summary.removed) {
+                page.conversation.copy(lastMessage = summary.copy(removed = true, text = null))
+            } else page.conversation
+            val verified = page.copy(conversation = row, items = fresh.map { it.item }, nextBefore = null)
+            if (!verified.matchesSummary()) return null
+            val tail = page.nextBefore?.let { boundary ->
+                old.dropWhile { it.item.sequence >= boundary }.takeIf { it.firstOrNull()?.item?.sequence == boundary - 1 }
+            }.orEmpty()
+            return Snapshot(stamp, checked, history = verified, older = tail.take(MAX_OLDER))
+        }
+        val anchor = old.indexOfFirst { it.item.sequence == before }
+        if (anchor == -1) return previous // An unopened gap, or a page beyond the retained window.
+        val existing = checkNotNull(previous)
+        val first = checkNotNull(head)
+        val tail = if (page.nextBefore == null) emptyList() else old.drop(anchor + 1 + fresh.size)
+        val rows = (old.take(anchor + 1) + fresh + tail).take(first.items.size + MAX_OLDER)
+        if (rows.size < first.items.size || !rows.map { it.item }.continuous(page.conversation.id)) return null
+        val updated = first.copy(items = rows.take(first.items.size).map { it.item })
+        if (!updated.matchesSummary()) return null
+        // A later recheck can remove an item from the head, never extend its deadline.
+        return existing.copy(history = updated, older = rows.drop(first.items.size))
     }
 
     /** Never give an old page a new lifetime just because the list was opened again. */
@@ -180,63 +329,114 @@ internal class LocalInbox(
         inbox: DirectConversationPage? = null,
         history: DirectMessagePage? = null,
         started: Long = startRead(),
+        before: Long? = null,
+        received: ReadingStamp? = receivedAt(),
         current: () -> Boolean,
-    ) = access(Unit) {
-        val login = session(account) ?: return@access
-        val now = clock()
-        if (started < acceptedOrder || suspended || !unlocked() || checked.remaining(now) <= 0 || !current()) return@access
-        if (invalidMarker.exists() && !deletePages()) return@access
-        val list = slot(account, login, null)
-        open { db ->
-            db.beginTransaction()
-            try {
-                if (inbox != null) {
-                    val rows = inbox.items.filter { it.previewable() }
-                    val priorList = read(db, list)
-                    val old = priorList?.inbox
-                    old?.items?.forEach { prior ->
-                        val row = rows.find { it.id == prior.id }
-                        if (row == null || row.participant.id != prior.participant.id ||
-                            row.lastMessage != prior.lastMessage || row.canSend != prior.canSend) {
-                            db.execSQL("DELETE FROM pages WHERE slot=?", arrayOf(slot(account, login, prior.id)))
-                        }
-                    }
-                    if (priorList == null || old?.items != rows || priorList.stamp.remaining(now) <= ReadingStamp.DAY - 300_000 ||
-                        priorList.accountCheck.remaining(now) <= 300_000) {
-                        write(db, list, Snapshot(now, checked, inbox = DirectConversationPage(rows, null)))
-                    }
-                } else if (history != null) {
-                    val row = history.conversation
-                    val target = slot(account, login, row.id)
-                    val savedList = read(db, list)
-                    val old = savedList?.inbox?.items?.find { it.id == row.id }
-                    val eligible = row.previewable() && history.matchesSummary()
-                    if (savedList?.inbox != null && old != null && (old != row || !eligible)) {
-                        // Update only this summary. Other rows keep their original verification time.
-                        val rows = savedList.inbox.items.mapNotNull {
-                            if (it.id != row.id) it else row.takeIf { eligible && old.participant.id == row.participant.id }
-                        }
-                        write(db, list, Snapshot(savedList.stamp, savedList.accountCheck, inbox = DirectConversationPage(rows, null)))
-                    }
-                    if (eligible) {
-                        val last = read(db, target)
-                        val page = history.copy(nextBefore = null)
-                        if (last == null || last.history != page || last.stamp.remaining(now) <= ReadingStamp.DAY - 300_000 ||
-                            last.accountCheck.remaining(now) <= 300_000) {
-                            write(db, target, Snapshot(now, checked, history = page))
-                        }
-                    } else {
-                        db.execSQL("DELETE FROM pages WHERE slot=?", arrayOf(target))
-                    }
+    ) {
+        val safe = access(false) {
+            val login = session(account) ?: return@access true
+            if (suspended || !current()) return@access true
+            val now = clock()
+            val stamp = received ?: return@access false
+            if (!unlocked() || checked.remaining(now) <= 0 || stamp.remaining(now) <= 0) return@access false
+            front = null
+            val stale = started < acceptedOrder
+            // An unrelated history read can finish ahead of an inbox request. A late
+            // removal is still authoritative. Never let a refused growth reservation
+            // preserve a superseded, empty, or no-longer-visible inbox across restart.
+            val withdrawn = inbox != null && (inbox.items.isEmpty() ||
+                inbox.items.any { !it.previewable() || it.lastMessage?.removed == true })
+            val admitted = mayWriteCache()
+            if (inbox != null && (stale || !admitted)) {
+                if (withdrawn) return@access false
+                if (!database.exists()) return@access true
+                // A first page without an explicit tombstone may still omit a private
+                // conversation. Only an unchanged, still-visible projection can survive
+                // an out-of-order response or a refused replacement. Never refresh its age.
+                val prior = open { read(it, slot(account, login, null)) }?.inbox
+                return@access prior != null && prior.items.all { old ->
+                    val row = inbox.items.firstOrNull { it.id == old.id }
+                    row != null && row.participant == old.participant &&
+                        row.lastMessage == old.lastMessage && row.canSend == old.canSend
                 }
-                if (current() && !suspended) {
-                    db.setTransactionSuccessful()
-                    acceptedOrder = started
-                }
-            } finally {
-                db.endTransaction()
             }
+            if (stale && history?.conversation?.previewable() == false) return@access false
+            if (stale && history?.items?.any { it.removed } != true) return@access true
+            if (!admitted) return@access history?.items?.any { it.removed } != true &&
+                history?.conversation?.previewable() != false
+            if (invalidMarker.exists() && !deletePages()) return@access false
+            val list = slot(account, login, null)
+            if (database.length() > MAX_DATABASE || home.usableSpace < MAX_DATABASE * 2) return@access false
+            var committed = false
+            open { db ->
+                db.beginTransaction()
+                try {
+                    if (inbox != null) {
+                        activeList = list
+                        val rows = inbox.items.filter { it.previewable() }
+                        val priorList = read(db, list)
+                        val old = priorList?.inbox
+                        old?.items?.forEach { prior ->
+                            val row = rows.find { it.id == prior.id }
+                            if (row == null || row.participant.id != prior.participant.id ||
+                                row.lastMessage != prior.lastMessage || row.canSend != prior.canSend) {
+                                db.execSQL("DELETE FROM pages WHERE slot=?", arrayOf(slot(account, login, prior.id)))
+                            }
+                        }
+                        if (priorList == null || old?.items != rows || priorList.stamp.remaining(now) <= ReadingStamp.DAY - 300_000 ||
+                            priorList.accountCheck.remaining(now) <= 300_000) {
+                            write(db, list, Snapshot(stamp, checked, inbox = DirectConversationPage(rows, null)))
+                        }
+                    } else if (history != null) {
+                        val row = history.conversation
+                        val target = slot(account, login, row.id)
+                        activeChat = target
+                        val last = read(db, target)
+                        val next = if (stale) {
+                            val removed = history.items.filter { it.removed }.associateBy { it.id }
+                            last?.copy(
+                                history = last.history?.let { page ->
+                                    page.copy(items = page.items.map { removed[it.id] ?: it })
+                                },
+                                older = last.older.map { saved ->
+                                    removed[saved.item.id]?.let { saved.copy(item = it) } ?: saved
+                                },
+                            )?.takeIf { it.history?.matchesSummary() == true }
+                        } else window(last, history, before, stamp, checked)
+                        val savedList = read(db, list)
+                        val old = savedList?.inbox?.items?.find { it.id == row.id }
+                        val verified = if (before == null) next?.history?.conversation else row.takeIf { next != null }
+                        if (savedList?.inbox != null && old != null && old != verified &&
+                            (!stale || history.items.any { it.removed && it.sequence == old.lastMessage?.sequence })) {
+                            val rows = savedList.inbox.items.mapNotNull {
+                                if (it.id != row.id) it else verified?.takeIf {
+                                    !stale && old.participant.id == row.participant.id
+                                }
+                            }
+                            write(db, list, Snapshot(savedList.stamp, savedList.accountCheck, inbox = DirectConversationPage(rows, null)))
+                        }
+                        if (next == null) {
+                            db.execSQL("DELETE FROM pages WHERE slot=?", arrayOf(target))
+                        } else if (last == null || last.history != next.history || last.older != next.older ||
+                            last.stamp.remaining(now) <= ReadingStamp.DAY - 300_000 || last.accountCheck.remaining(now) <= 300_000) {
+                            write(db, target, next)
+                        }
+                    }
+                    if (current() && !suspended) {
+                        db.setTransactionSuccessful()
+                        acceptedOrder = maxOf(started, acceptedOrder)
+                        committed = true
+                    }
+                } finally {
+                    db.endTransaction()
+                }
+            }
+            if (committed) onCacheWrite()
+            true
         }
+        // A failed replacement must not leave a known withdrawal readable on restart.
+        // Revoke only the disposable database, using the existing durable failure path.
+        if (!safe && current() && !suspended) clear()
     }
 
     private val invalidMarker get() = File(home, "local-inbox/revoked")
@@ -249,6 +449,7 @@ internal class LocalInbox(
     }
 
     fun invalidate(): Long = synchronized(this) {
+        front = null
         suspended = true
         (revision.value + 1).also { revision.value = it }
     }
@@ -272,39 +473,57 @@ internal class LocalInbox(
 
     private fun draftPath(account: String, peer: String) = File(draftDirectory(account), key(environment, account, peer))
 
-    suspend fun readDraft(account: String, peer: String): DraftRead? = access(null) {
-        if (session(account) == null || !unlocked()) return@access null
-        val file = draftPath(account, peer)
-        if (!file.exists()) return@access DraftRead(null)
-        if (file.length() !in 1..MAX_PAGE) return@access null
-        val bytes = drafts.decrypt(AtomicFile(file).readFully(), file.name.encodeToByteArray())
-        DraftRead(Json.decodeFromString(UnsentText.serializer(), bytes.decodeToString()))
+    private fun decodeDraft(file: File): UnsentText? {
+        val atomic = AtomicFile(file)
+        if (!file.exists() && !File(file.path + ".bak").exists()) return null
+        val bytes = atomic.openRead().use { stream ->
+            check(stream.channel.size() in 1..MAX_PAGE)
+            drafts.decrypt(stream.readBytes(), file.name.encodeToByteArray())
+        }
+        return Json.decodeFromString(UnsentText.serializer(), bytes.decodeToString())
     }
 
-    suspend fun putDraft(account: String, peer: String, value: UnsentText, current: () -> Boolean): Boolean = access(false) {
-        if (!current() || session(account) == null || !current()) return@access false
-        val path = draftPath(account, peer)
-        val file = AtomicFile(path)
-        if (value.text.isEmpty() && value.command == null) {
-            file.delete()
-            return@access !path.exists()
-        }
-        val blob = drafts.encrypt(Json.encodeToString(UnsentText.serializer(), value).encodeToByteArray(), path.name.encodeToByteArray())
-        check(blob.size <= MAX_PAGE)
-        if (!path.exists() && draftRoot.walkTopDown().filter(File::isFile).sumOf(File::length) + blob.size > MAX_DRAFTS) {
-            return@access false
-        }
-        val stream = file.startWrite()
-        try {
-            stream.write(blob)
-            check(current())
-            file.finishWrite(stream)
-        } catch (failure: Exception) {
-            file.failWrite(stream)
-            throw failure
-        }
-        file.readFully().contentEquals(blob)
+    suspend fun readDraft(account: String, peer: String): DraftRead? = access(null) {
+        val login = session(account) ?: return@access null
+        if (!unlocked()) return@access null
+        val value = decodeDraft(draftPath(account, peer))
+        if (session(account) == login && unlocked()) DraftRead(value) else null
     }
+
+    suspend fun putDraft(account: String, peer: String, value: UnsentText, current: () -> Boolean): Boolean =
+        writeDraft(account, peer, value, current).saved
+
+    suspend fun writeDraft(account: String, peer: String, value: UnsentText, current: () -> Boolean): DraftWrite =
+        access(DraftWrite.Failed) {
+            val login = session(account) ?: return@access DraftWrite.Failed
+            if (!current() || !unlocked()) return@access DraftWrite.Failed
+            val path = draftPath(account, peer)
+            decodeDraft(path) // Never replace a corrupt or unreadable unique copy.
+            val file = AtomicFile(path)
+            val blob = if (value.text.isEmpty() && value.command == null) null else {
+                val bytes = Json.encodeToString(UnsentText.serializer(), value).encodeToByteArray()
+                drafts.encrypt(bytes, path.name.encodeToByteArray()).also { check(it.size <= MAX_PAGE) }
+            }
+            if (!current() || session(account) != login || !unlocked()) return@access DraftWrite.Failed
+            DraftBudget.write(home, path, blob?.size ?: 0, value.command != null) {
+                check(current())
+                if (blob == null) {
+                    file.delete()
+                    !path.exists() && !File(path.path + ".bak").exists()
+                } else {
+                    val stream = file.startWrite()
+                    try {
+                        stream.write(blob)
+                        check(current())
+                        file.finishWrite(stream)
+                    } catch (failure: Exception) {
+                        file.failWrite(stream)
+                        throw failure
+                    }
+                    file.readFully().contentEquals(blob)
+                }
+            }
+        }
 
     suspend fun eraseDeleted(account: String): Boolean {
         val cleared = clear()
@@ -312,11 +531,12 @@ internal class LocalInbox(
     }
 
     companion object {
-        private const val MAX_DATABASE = 28L * 1024 * 1024
-        private const val MAX_PAYLOAD = 23L * 1024 * 1024
+        private const val MAX_DATABASE = 14L * 1024 * 1024
+        private const val MAX_PAYLOAD = 11L * 1024 * 1024
         private const val MAX_PAGE = 768L * 1024
         private const val MAX_PAGES = 256
-        private const val MAX_DRAFTS = 16L * 1024 * 1024
+        private const val PAGE_SIZE = 30
+        private const val MAX_OLDER = 3 * PAGE_SIZE
 
         fun time(context: Context) = ReadingStamp(
             SystemClock.elapsedRealtime(), System.currentTimeMillis(),
@@ -337,7 +557,7 @@ internal class LocalInbox(
             )
         }
 
-        private fun secret(alias: String): SecretKey {
+        internal fun secret(alias: String): SecretKey {
             val provider = "AndroidKeyStore"
             val existing = KeyStore.getInstance(provider).apply { load(null) }.getKey(alias, null)
             if (existing is SecretKey) return existing

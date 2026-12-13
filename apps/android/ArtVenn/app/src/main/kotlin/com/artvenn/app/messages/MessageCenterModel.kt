@@ -59,7 +59,12 @@ internal data class ConversationTarget(
 }
 
 /** Presentation only. These rows never participate in cursor, permission or receipt decisions. */
-internal class OpeningChat(val row: DirectConversation, val recent: List<DirectMessage>) {
+internal class OpeningChat(
+    val row: DirectConversation,
+    val recent: List<DirectMessage>,
+    val moreSaved: Boolean = false,
+    val until: Long? = null,
+) {
     val hasText get() = recent.isNotEmpty() || row.lastMessage != null
 }
 
@@ -105,6 +110,7 @@ internal data class MessageCenterState(
     val savedGeneration: Long? = null,
     val inputChecked: Boolean = false,
     val inputProblem: Boolean = false,
+    val inputWarning: Boolean = false,
     val visibilityRevision: Long = 0L,
 ) {
     val actor: MessageActor? get() = identity.messageActor()
@@ -183,7 +189,7 @@ internal class MessageCenterModel(
         pending = null
         allowLocalChat = true
         mutable.value = state.copy(
-            draft = "", draftRevision = state.draftRevision + 1, inputChecked = false, inputProblem = false,
+            draft = "", draftRevision = state.draftRevision + 1, inputChecked = false, inputProblem = false, inputWarning = false,
             pendingSend = false, historyGap = null, nextBefore = null, issue = null, conversation = null,
             target = entry?.let { ConversationTarget(it.participant.displayName, it.id, it.participant.id) },
             opening = entry?.let { OpeningChat(it, emptyList()) },
@@ -218,7 +224,11 @@ internal class MessageCenterModel(
         val ticket = epoch
         snapshotJob?.cancel()
         snapshotJob = work.launch {
-            val saved = db.restore(account, target?.conversationId) ?: return@launch
+            val actor = initial.actor
+            val hot = if (actor != null && target?.conversationId != null) {
+                db.alreadyOpened(actor, owner.sequence, target.conversationId, android.os.SystemClock.elapsedRealtime())
+            } else null
+            val saved = hot ?: db.restore(account, target?.conversationId) ?: return@launch
             val state = mutable.value
             if (!active || epoch != ticket || state.identity != owner || !mayDisplay(state) ||
                 saved.generation != db.changes.value || state.target != target || state.conversation != null ||
@@ -234,15 +244,69 @@ internal class MessageCenterModel(
                     val row = page.conversation
                     if (row.participant.id != target?.recipientId || row.id != target.conversationId ||
                         state.opening?.row?.let { it.lastMessage != row.lastMessage || it.canSend != row.canSend } == true) return@launch
-                    mutable.value = state.copy(opening = OpeningChat(row, page.items), savedGeneration = saved.generation)
+                    if (hot == null && actor != null) {
+                        db.keepOpened(actor, owner.sequence, android.os.SystemClock.elapsedRealtime(), page, saved)
+                    }
+                    mutable.value = state.copy(
+                        opening = OpeningChat(row, page.items, saved.moreSaved, saved.until),
+                        savedGeneration = saved.generation,
+                    )
                 }
                 else -> return@launch
             }
-            snapshotExpiry?.cancel()
-            snapshotExpiry = work.launch {
-                delay(left)
-                if (mutable.value.savedGeneration == saved.generation) forgetSaved()
+            expireSaved(saved.generation, left)
+        }
+    }
+
+    private fun expireSaved(generation: Long, left: Long) {
+        snapshotExpiry?.cancel()
+        snapshotExpiry = work.launch {
+            delay(left)
+            if (mutable.value.savedGeneration == generation) forgetSaved()
+        }
+    }
+
+    /** A local boundary belongs to this projection only. It is never sent to the
+     * API or promoted to history, unread state, or a server cursor. */
+    fun moreSaved(shown: OpeningChat) {
+        val state = mutable.value
+        if (!active || !mayDisplaySaved(state) || state.opening !== shown || !shown.moreSaved ||
+            snapshotJob?.isActive == true) return
+        val anchor = shown.recent.lastOrNull()?.sequence ?: return
+        restoreOlder(state, anchor)
+    }
+
+    private fun restoreOlder(initial: MessageCenterState, before: Long) {
+        val db = source.archive ?: return
+        val account = initial.identity.accountId ?: return
+        val target = initial.target ?: return
+        val row = initial.conversation ?: initial.opening?.row ?: return
+        val prior = initial.opening
+        val ticket = epoch
+        if (initial.historyGap != null || !row.previewable() || row.participant.id != target.recipientId ||
+            (prior?.recent?.lastOrNull() ?: initial.history?.lastOrNull())?.sequence != before) return
+        snapshotJob?.cancel()
+        snapshotJob = work.launch {
+            val saved = db.restore(account, row.id, before)
+            val state = mutable.value
+            if (!active || epoch != ticket || state.identity != initial.identity || !mayDisplay(state) ||
+                state.target != target || state.opening !== prior || state.history !== initial.history ||
+                state.conversation != initial.conversation || state.issue == MessageIssue.ACCESS) return@launch
+            val page = saved?.value as? DirectMessagePage
+            if (saved == null || page == null || saved.generation != db.changes.value ||
+                page.conversation.participant.id != row.participant.id || page.conversation.lastMessage != row.lastMessage ||
+                page.conversation.canSend != row.canSend || page.items.firstOrNull()?.sequence != before - 1) {
+                if (prior != null) forgetSaved()
+                return@launch
             }
+            val deadline = minOf(prior?.until ?: saved.until, saved.until)
+            val left = deadline - android.os.SystemClock.elapsedRealtime()
+            if (left <= 0) return@launch
+            mutable.value = state.copy(
+                opening = OpeningChat(row, prior?.recent.orEmpty() + page.items, saved.moreSaved, deadline),
+                savedGeneration = saved.generation,
+            )
+            expireSaved(saved.generation, left)
         }
     }
 
@@ -284,7 +348,12 @@ internal class MessageCenterModel(
     ): Boolean {
         val db = source.archive ?: return true
         val peer = target.recipientId ?: return true
-        return db.putDraft(actor.accountId, peer, UnsentText(text, command)) { sameOwner(actor) }
+        val result = db.writeDraft(actor.accountId, peer, UnsentText(text, command)) { sameOwner(actor) }
+        val state = mutable.value
+        if (sameOwner(actor) && state.target == target && result.saved) {
+            mutable.value = state.copy(inputWarning = result == DraftWrite.Warning)
+        }
+        return result.saved
     }
 
     private fun scheduleInput(actor: MessageActor, target: ConversationTarget, text: String) {
@@ -493,6 +562,7 @@ internal class MessageCenterModel(
     }
 
     fun onBackground() {
+        source.archive?.leaveForeground()
         setActive(false)
         invalidateDirectReads()
     }
@@ -552,7 +622,7 @@ internal class MessageCenterModel(
             section = MessageSection.DIRECT,
             target = target,
             opening = opening(row ?: knownRecipient(actor, target)),
-            savedGeneration = current.savedGeneration, inputChecked = false, inputProblem = false,
+            savedGeneration = current.savedGeneration, inputChecked = false, inputProblem = false, inputWarning = false,
             conversations = null, conversationCursor = null,
             conversation = null,
             history = null,
@@ -578,7 +648,7 @@ internal class MessageCenterModel(
         pending = null
         mutable.value = mutable.value.copy(
             target = null,
-            savedGeneration = null, inputChecked = false, inputProblem = false,
+            savedGeneration = null, inputChecked = false, inputProblem = false, inputWarning = false,
             opening = null,
             conversation = null,
             history = null,
@@ -606,7 +676,7 @@ internal class MessageCenterModel(
         val current = mutable.value
         if (!owns(actor) || current.target != target || current.draftRevision != revision || current.changing) return
         // Only the same explicitly retried command may reconcile an unknown send after access changed.
-        if (source.archive != null && (!current.inputChecked || current.history == null)) return
+        if (source.archive != null && (!current.inputChecked || current.history == null || current.savedGeneration != null)) return
         if (!current.canCompose() || (pending == null && (current.history == null || current.historyGap != null))) return
         val replay = pending
         val command = replay ?: runCatching {
@@ -706,9 +776,11 @@ internal class MessageCenterModel(
             } catch (error: Exception) {
                 if (!stillVisible()) return@launch
                 if (error is UnavailableDiscussionTarget || (error as? PublicApiFailure)?.status in setOf(403, 404, 410)) {
+                    val slot = com.artvenn.app.data.ListSlot.activity(mutable.value.filter)
                     mutable.value = mutable.value.copy(notifications = mutable.value.notifications?.map {
                         if (it.id == item.id) it.copy(available = false, actors = emptyList(), text = "", unread = false) else it
                     })
+                    if (slot != null) source.recent?.deny(slot)
                 } else {
                     mutable.value = mutable.value.copy(issue = MessageIssue.LOAD)
                 }
@@ -740,7 +812,8 @@ internal class MessageCenterModel(
         val current = mutable.value
         val conversation = current.conversation ?: return
         if (!owns(actor) || current.target != target || current.historyGap != null || seenJob?.isActive == true) return
-        if (observed <= conversation.readSequence || current.history.orEmpty().none { it.sequence == observed }) return
+        if (current.savedGeneration != null || observed <= conversation.readSequence ||
+            current.history.orEmpty().none { it.sequence == observed }) return
         val ticket = epoch
         seenJob = work.launch {
             try {
@@ -797,7 +870,9 @@ internal class MessageCenterModel(
 
     /** Only the older page the user actually stopped on needs an extra read. */
     fun visibleOlderPage(actor: MessageActor, target: ConversationTarget, before: Long?) {
-        if (source.archive == null || !owns(actor) || mutable.value.target != target || visibleBefore == before) return
+        val state = mutable.value
+        if (source.archive == null || !owns(actor) || state.target != target || visibleBefore == before ||
+            state.savedGeneration != null || (before != null && state.history.orEmpty().none { it.sequence == before })) return
         visibleBefore = before
         reviewedWindow?.cancel()
         if (before != null) recheckOlder(actor, target, before)
@@ -813,9 +888,15 @@ internal class MessageCenterModel(
                 val view = mutable.value
                 if (!valid(actor, ticket) || view.target != target || visibleBefore != before ||
                     page.conversation.id != id || page.conversation.participant.id != view.conversation?.participant?.id) return@launch
+                source.previews?.reconcile(actor, page, latest = false)
+                if (!page.conversation.previewable()) {
+                    forgetRecent()
+                    forgetSaved()
+                    mutable.value = mutable.value.copy(conversation = page.conversation)
+                }
                 val removed = page.items.filter { it.removed }.associateBy { it.id }
                 if (removed.isNotEmpty()) {
-                    mutable.value = view.copy(history = view.history?.map { removed[it.id] ?: it })
+                    mutable.value = mutable.value.copy(history = view.history?.map { removed[it.id] ?: it })
                     forgetRecent()
                 }
             } catch (cancelled: CancellationException) {
@@ -938,6 +1019,9 @@ internal class MessageCenterModel(
             return null
         }
         if (more && !hasMore(current)) return null
+        if (more && current.target != null && current.opening == null) {
+            current.nextBefore?.let { restoreOlder(current, it) }
+        }
         if (!passive) mutable.value = current.copy(loading = true, issue = null)
         val job = work.launch {
             try {
@@ -990,6 +1074,8 @@ internal class MessageCenterModel(
                 failedMore = false
                 if (valid(actor, ticket)) {
                     // A passive refresh never discards a pending send/command error.
+                    snapshotJob?.cancel()
+                    snapshotExpiry?.cancel()
                     mutable.value = changed.copy(opening = null, savedGeneration = null, loading = false,
                         issue = if (changed.pendingSend && !changed.changing) MessageIssue.UNKNOWN_SEND
                             else if (passive) changed.issue else null)
@@ -1022,7 +1108,7 @@ internal class MessageCenterModel(
                         failedMore = false
                         passiveFailure = true
                         mutable.value = mutable.value.copy(
-                            conversations = null, conversationCursor = null, history = null, nextBefore = null,
+                            conversations = null, conversationCursor = null, history = null, nextBefore = null, opening = null,
                             historyGap = current.historyGap ?: current.history?.firstOrNull()?.sequence,
                             conversation = null, loading = false,
                             issue = if (pending == null) MessageIssue.ACCESS else MessageIssue.UNKNOWN_SEND,
@@ -1031,12 +1117,14 @@ internal class MessageCenterModel(
                         passiveFailure = true
                     } else {
                         failedMore = more && (error as? PublicApiFailure)?.status != 422
-                        val issue = if ((error as? PublicApiFailure)?.status in setOf(401, 403, 404)) {
+                        val issue = if (error.deniesMessages()) {
                             MessageIssue.ACCESS
                         } else {
                             MessageIssue.LOAD
                         }
-                        mutable.value = if (current.filter != null && (!more || issue == MessageIssue.ACCESS)) {
+                        mutable.value = if (current.section == MessageSection.FOLLOWERS && issue == MessageIssue.ACCESS) {
+                            mutable.value.copy(loading = false, issue = issue, followers = null)
+                        } else if (current.filter != null && (!more || issue == MessageIssue.ACCESS)) {
                             mutable.value.copy(loading = false, issue = issue, notifications = null,
                                 notificationCursor = null, observation = null)
                         } else mutable.value.copy(loading = false, issue = issue)
@@ -1078,14 +1166,18 @@ internal class MessageCenterModel(
             val page = source.history(actor, id, before)
             if (!valid(actor, ticket) || mutable.value.target != target) return null
             check(page.conversation.id == id && (target.recipientId == null || page.conversation.participant.id == target.recipientId))
-            check(before == null || page.nextBefore == null || checkNotNull(page.nextBefore) < before)
+            check(page.contiguous(before))
             source.previews?.reconcile(actor, page, latest = before == null)
             return page
         }
         var page = read(current.nextBefore.takeIf { more }) ?: return null
         val latest = page
         if (more) {
-            val history = mergeMessages(mutable.value.history.orEmpty(), page.items)
+            val displayed = mutable.value
+            check(displayed.history?.lastOrNull()?.sequence == current.nextBefore)
+            val withdrawn = displayed.opening?.recent.orEmpty().filter { it.removed }.associateBy { it.id }
+            val history = mergeMessages(displayed.history.orEmpty(), page.items.map { withdrawn[it.id] ?: it })
+            check(history.size == displayed.history.orEmpty().size + page.items.size)
             return mutable.value.copy(
                 conversation = page.conversation, history = history, nextBefore = page.nextBefore,
                 historyGap = current.historyGap?.takeIf { page.nextBefore != null && checkNotNull(page.nextBefore) > it + 1 },
@@ -1109,7 +1201,8 @@ internal class MessageCenterModel(
                 val keepTail = gap == null && older.isNotEmpty()
                 val cursor = if (keepTail) current.nextBefore else page.nextBefore
                 val boundary = current.historyGap ?: gap
-                val removals = old.asSequence().filter { it.removed }.associateBy { it.id }
+                val removals = (old.asSequence() + mutable.value.opening?.recent.orEmpty().asSequence())
+                    .filter { it.removed }.associateBy { it.id }
                 val safe = fresh.map { removals[it.id] ?: it }
                 if (boundary == null && latest.conversation == page.conversation && safe == fresh) rememberChat(latest)
                 else forgetRecent()

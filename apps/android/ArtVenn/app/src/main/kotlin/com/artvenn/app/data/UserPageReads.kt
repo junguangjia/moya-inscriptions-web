@@ -86,6 +86,7 @@ class PublicUserPageSources(
     private val known: KnownWorks,
     private val profiles: (() -> ProfileSources)? = null,
     private val snapshots: (() -> ReaderSnapshotStore)? = null,
+    private val recent: RecentLists? = null,
     private val readerIdentity: () -> String = { transport().identity.value.accountId ?: ReaderIdentity.GUEST },
 ) : UserPageSources {
     override val cards = ContentCardReader { target: ContentTarget ->
@@ -149,10 +150,14 @@ class PublicUserPageSources(
         transport().reading { api, credential -> api.authorWorks(authorId, page, credential) }
 
     override suspend fun ownFavorites(authorId: String, page: Long): ContentCollectionPage =
-        transport().reading { api, credential -> api.authorFavorites(authorId, page, credential) }
+        recent.rememberFirstPage(ListSlot.FAVORITES, authorId, page, { ListPreview.cards(it.items) }) {
+            transport().reading { api, credential -> api.authorFavorites(authorId, page, credential) }
+        }
 
     override suspend fun ownLikes(authorId: String, page: Long): ContentCollectionPage =
-        transport().reading { api, credential -> api.authorLikes(authorId, page, credential) }
+        recent.rememberFirstPage(ListSlot.LIKES, authorId, page, { ListPreview.cards(it.items) }) {
+            transport().reading { api, credential -> api.authorLikes(authorId, page, credential) }
+        }
 
     override fun recordWorks(works: List<UserWork>) {
         works.forEach(known::record)

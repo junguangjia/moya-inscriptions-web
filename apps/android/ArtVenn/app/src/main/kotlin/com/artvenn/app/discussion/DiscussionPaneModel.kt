@@ -2,6 +2,7 @@ package com.artvenn.app.discussion
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.artvenn.app.messages.DraftWrite
 import com.artvenn.app.shell.DiscussionJump
 import com.artvenn.model.CommentLikeUpdate
 import com.artvenn.model.CommentImageInput
@@ -18,6 +19,7 @@ import com.artvenn.model.RequestIdentity
 import com.artvenn.network.PublicApiFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,7 +33,7 @@ import kotlinx.coroutines.launch
 internal const val DISCUSSION_BODY_LIMIT = 1_000
 
 internal enum class DiscussionLoadIssue { UNAVAILABLE, RETRY }
-internal enum class DiscussionPublishNotice { SENT, PENDING_REVIEW, RETRY }
+internal enum class DiscussionPublishNotice { SENT, PENDING_REVIEW, RETRY, UNCONFIRMED }
 
 internal data class DiscussionPaneState(
     val reader: DiscussionReader,
@@ -42,6 +44,8 @@ internal data class DiscussionPaneState(
     val draft: String = "",
     val draftMentions: List<MentionReference> = emptyList(),
     val composerRevision: Long = 0,
+    val inputStatus: InputStatus = InputStatus.Ready,
+    val restoredReply: Boolean = false,
     val sending: Boolean = false,
     val replyingTo: DiscussionReplyTarget? = null,
     val replies: Map<String, DiscussionReplies> = emptyMap(),
@@ -54,7 +58,18 @@ internal data class DiscussionPaneState(
     val attachmentSendPending: Boolean = false,
     val attachmentReceipt: Long = 0L,
 ) {
+    val unavailableReply: Boolean get() = replyingTo?.authorName?.isEmpty() == true
+
     override fun toString(): String = "DiscussionPaneState"
+}
+
+/** While a same-account recheck runs, keep unsaved edits out of the published state. */
+private class PausedInput(state: DiscussionPaneState) {
+    val draft = state.draft
+    val mentions = state.draftMentions
+    val reply = state.replyingTo
+    val restoredReply = state.restoredReply
+    val unconfirmed = state.publishNotice == DiscussionPublishNotice.UNCONFIRMED
 }
 
 private class PendingImageComment(
@@ -191,6 +206,10 @@ internal class DiscussionPaneModel(
     private var requestId: String? = null
     private var pendingImages: PendingImageComment? = null
     private var observationMarked = false
+    private var editor: DiscussionDraftStore.Editor? = null
+    private var restoring: Job? = null
+    private var pendingSave: Deferred<DraftWrite>? = null
+    private var pausedInput: PausedInput? = null
 
     init {
         work.launch { watchReader() }
@@ -201,6 +220,8 @@ internal class DiscussionPaneModel(
             val old = mutable.value
             generation += 1
             readerJob?.cancel()
+            restoring?.cancel()
+            restoring = null
             sendJob?.cancel()
             editJob?.cancel()
             clearReplyJobs()
@@ -209,13 +230,25 @@ internal class DiscussionPaneModel(
                 requestId = null
                 pendingImages = null
                 pendingEdit = null
+                editor = null
+                pendingSave = null
             }
+            val previous = if (sameOwner) pausedInput ?: PausedInput(old) else null
+            val shown = previous.takeIf { reader.confirmedAccountId != null }
+            pausedInput = previous.takeIf { reader.accountId != null && reader.confirmedAccountId == null }
             mutable.value = DiscussionPaneState(
                 reader,
-                draft = old.draft.takeIf { sameOwner }.orEmpty(),
-                draftMentions = old.draftMentions.takeIf { sameOwner }.orEmpty(),
+                draft = shown?.draft.orEmpty(),
+                draftMentions = shown?.mentions.orEmpty(),
                 composerRevision = old.composerRevision + 1,
-                replyingTo = old.replyingTo.takeIf { sameOwner },
+                inputStatus = when {
+                    editor != null -> old.inputStatus
+                    sources.drafts != null && reader.confirmedAccountId != null -> InputStatus.Loading
+                    else -> InputStatus.Ready
+                },
+                restoredReply = shown?.restoredReply == true,
+                replyingTo = shown?.reply,
+                publishNotice = if (shown?.unconfirmed == true) DiscussionPublishNotice.UNCONFIRMED else null,
                 changeFailed = sameOwner && pendingEdit != null,
                 attachmentSendPending = sameOwner && pendingImages != null,
                 attachmentReceipt = old.attachmentReceipt,
@@ -231,6 +264,92 @@ internal class DiscussionPaneModel(
             } else if (reader.confirmedAccountId != null) {
                 loadJump(reader, requested)
             }
+        }
+    }
+
+    // Never persist a server-supplied display name. A missing parent may be on a later page
+    // or no longer visible. Keep the binding, and require the reader to load or cancel it.
+    private fun DiscussionPaneState.resolveReply(): DiscussionPaneState {
+        val reply = replyingTo ?: return this
+        val root = content?.let { (it.hot + it.latest).firstOrNull { row ->
+            row.id == reply.rootId && row.target == target && !row.deleted
+        } }
+        val author = if (reply.replyId == null) root?.author else root?.let {
+            val shown = replies[it.id]?.takeIf { page -> page.loaded }?.items ?: it.replies
+            shown.firstOrNull { row -> row.id == reply.replyId && !row.deleted }?.author
+        }
+        return copy(replyingTo = reply.copy(authorName = author?.displayName.orEmpty()))
+    }
+
+    private fun restoreInput() {
+        val store = sources.drafts ?: return
+        val state = mutable.value
+        val account = state.reader.confirmedAccountId ?: return
+        if (state.content == null || restoring?.isActive == true) return
+        if (editor != null) {
+            mutable.value = state.resolveReply()
+            return
+        }
+        val run = generation
+        mutable.value = state.copy(inputStatus = InputStatus.Loading)
+        restoring = work.launch {
+            val handle = store.Editor(account, target)
+            val record = handle.open()
+            val latest = mutable.value
+            if (!owns(state.reader, run) || latest.content == null) return@launch
+            if (record == null) {
+                mutable.value = latest.copy(inputStatus = InputStatus.Unreadable)
+                return@launch
+            }
+            editor = handle
+            requestId = record.requestId
+            mutable.value = latest.copy(
+                draft = record.text,
+                draftMentions = record.mentions,
+                replyingTo = record.rootId?.let { DiscussionReplyTarget(it, "", record.replyId) },
+                restoredReply = record.rootId != null,
+                publishNotice = if (record.requestId == null) null else DiscussionPublishNotice.UNCONFIRMED,
+                composerRevision = latest.composerRevision + 1,
+                inputStatus = InputStatus.Ready,
+            ).resolveReply()
+        }
+    }
+
+    private fun saveInput(): Deferred<DraftWrite>? {
+        val handle = editor ?: return null
+        val state = mutable.value
+        val owner = state.reader
+        if (owner.confirmedAccountId == null || !owns(owner, generation)) return null
+        val input = DiscussionInput(
+            state.draft, remapDiscussionMentions(state.draftMentions, emptyList(), state.draft).take(DISCUSSION_MENTION_LIMIT),
+            state.replyingTo?.rootId, state.replyingTo?.replyId,
+            requestId?.takeIf { pendingImages == null && RequestIdentity.isValid(it) },
+        )
+        val saved = handle.save(input) { owner.sameOwner(sources.identity.value.discussionReader()) }
+        pendingSave = saved
+        mutable.value = state.copy(inputStatus = InputStatus.Saving)
+        work.launch {
+            val status = when (saved.await()) {
+                DraftWrite.Saved -> InputStatus.Ready
+                DraftWrite.Warning -> InputStatus.Warning
+                DraftWrite.Full -> InputStatus.Full
+                DraftWrite.Failed -> InputStatus.Failed
+            }
+            if (editor === handle && pendingSave === saved) {
+                pendingSave = null
+                mutable.value = mutable.value.copy(inputStatus = status)
+            }
+        }
+        return saved
+    }
+
+    fun retryDraft() {
+        val state = mutable.value
+        if (state.reader.confirmedAccountId == null || !owns(state.reader, generation) || state.sending) return
+        when (state.inputStatus) {
+            InputStatus.Unreadable -> restoreInput()
+            InputStatus.Failed, InputStatus.Full -> saveInput()
+            else -> Unit
         }
     }
 
@@ -267,18 +386,20 @@ internal class DiscussionPaneModel(
                 mutable.value = mutable.value.copy(
                     content = location.roots, loadingPage = null, replies = location.replies, highlight = location.highlight,
                 )
+                restoreInput()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 if (!owns(origin, run)) return@launch
                 // A failed locate can still show the already read first page. A failed first read
                 // must wait for an explicit retry. Never replay a denied account's cached page.
-                val denied = (failure as? PublicApiFailure)?.status in setOf(401, 403)
+                val denied = (failure as? PublicApiFailure)?.status in setOf(401, 403, 410)
                 val fallback = first?.takeUnless { denied }?.let { DiscussionRoots.first(it) }
                 mutable.value = mutable.value.copy(
                     content = fallback, loadingPage = null, jumpFailed = true, highlight = null, replies = emptyMap(),
                     loadIssue = if (fallback == null) DiscussionLoadIssue.UNAVAILABLE else null,
                 )
+                if (fallback != null) restoreInput()
             }
         }
     }
@@ -362,9 +483,13 @@ internal class DiscussionPaneModel(
                             visibleTotal = page?.visibleTotal ?: available.visibleTotal,
                         ),
                         replies = replies,
-                        replyingTo = if (clearReplyTarget) null else now.replyingTo,
+                        // A deleted parent cannot silently turn unsent text into a root post.
+                        replyingTo = if (!clearReplyTarget) now.replyingTo else
+                            now.replyingTo?.copy(authorName = "")?.takeIf { now.draft.isNotBlank() },
+                        restoredReply = if (clearReplyTarget) now.draft.isNotBlank() else now.restoredReply,
                         composerRevision = if (clearReplyTarget) now.composerRevision + 1 else now.composerRevision,
                     )
+                    if (clearReplyTarget) saveInput()
                 }
                 pendingEdit = null
                 mutable.value = mutable.value.copy(changingComment = false)
@@ -410,11 +535,13 @@ internal class DiscussionPaneModel(
     fun edit(origin: DiscussionReader, revision: Long, text: String, mentions: List<MentionReference> = emptyList()) {
         val current = mutable.value
         if (!ownsComposer(origin, revision) || current.sending || current.attachmentSendPending || text.length > DISCUSSION_BODY_LIMIT) return
+        if (origin.confirmedAccountId == null || current.inputStatus.blocked) return
         if (text == current.draft && mentions == current.draftMentions) return
         if (text.normalizedDiscussionBody() != current.draft.normalizedDiscussionBody() ||
             normalizeDiscussionMentions(text, mentions) != normalizeDiscussionMentions(current.draft, current.draftMentions)
         ) requestId = null
         mutable.value = current.copy(draft = text, draftMentions = mentions, publishNotice = null)
+        saveInput()
     }
 
     fun replyTo(origin: DiscussionReader, comment: DiscussionComment) {
@@ -430,20 +557,25 @@ internal class DiscussionPaneModel(
         if (!owns(origin, generation) || current.sending || current.changingComment ||
             current.attachmentSendPending || origin.confirmedAccountId == null
         ) return
-        if (current.replyingTo == target) return
+        if (current.inputStatus.blocked || current.replyingTo == target) return
         requestId = null
         mutable.value = current.copy(
-            replyingTo = target,
+            replyingTo = target, restoredReply = false,
             composerRevision = current.composerRevision + 1,
             publishNotice = null,
         )
+        if (current.draft.isNotEmpty()) saveInput()
     }
 
     fun cancelReply(origin: DiscussionReader, revision: Long) {
         val current = mutable.value
         if (!ownsComposer(origin, revision) || current.sending || current.attachmentSendPending || current.replyingTo == null) return
         requestId = null
-        mutable.value = current.copy(replyingTo = null, composerRevision = current.composerRevision + 1)
+        mutable.value = current.copy(
+            replyingTo = null, composerRevision = current.composerRevision + 1,
+            restoredReply = false, publishNotice = null,
+        )
+        if (current.draft.isNotEmpty()) saveInput()
     }
 
     fun loadReplies(origin: DiscussionReader, rootId: String) = loadReplies(origin, rootId, refresh = false)
@@ -495,18 +627,18 @@ internal class DiscussionPaneModel(
                 mutable.value = latest.copy(
                     replies = latest.replies + (rootId to replies),
                     publishedReveal = if (shouldReveal) reveal else latest.publishedReveal,
-                )
+                ).resolveReply()
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
                 if (isActive && owns(origin, run)) {
                     val status = (error as? PublicApiFailure)?.status
-                    val state = if (status == 401 || status == 403 || status == 404) {
+                    val state = if (status in setOf(401, 403, 404, 410)) {
                         DiscussionReplies(nextPage = null, loaded = true)
                     } else {
                         starting.copy(failed = true)
                     }
-                    mutable.value = mutable.value.copy(replies = mutable.value.replies + (rootId to state))
+                    mutable.value = mutable.value.copy(replies = mutable.value.replies + (rootId to state)).resolveReply()
                 }
             }
         }
@@ -526,6 +658,7 @@ internal class DiscussionPaneModel(
             current.content == null || current.loadingPage != null || current.sending || current.changingComment
         ) return
 
+        if (current.inputStatus.blocked || current.unavailableReply) return
         val prepared = pendingImages
         val text = prepared?.text ?: draft.normalizedDiscussionBody()
         val images = prepared?.images ?: commentEndImages(text, imageIds) ?: return
@@ -535,6 +668,7 @@ internal class DiscussionPaneModel(
         if (prepared == null && (images.isNotEmpty() || text != current.draft.normalizedDiscussionBody() ||
                 references != normalizeDiscussionMentions(current.draft, current.draftMentions))
         ) requestId = null
+        val priorId = requestId
         val id = prepared?.id ?: requestId ?: newRequestId().also { requestId = it }
         val reply = if (prepared != null) prepared.reply else current.replyingTo
         if (images.isNotEmpty() && prepared == null) {
@@ -545,8 +679,20 @@ internal class DiscussionPaneModel(
             draftMentions = if (prepared == null) mentions else current.draftMentions,
             sending = true, publishNotice = null, attachmentSendPending = pendingImages != null, publishedReveal = null,
         )
+        val checkpoint = saveInput()
         sendJob = work.launch {
             try {
+                if (checkpoint != null && !checkpoint.await().saved) {
+                    if (owns(origin, run)) {
+                        if (prepared == null) {
+                            pendingImages = null
+                            requestId = priorId
+                        }
+                        mutable.value = mutable.value.copy(sending = false, attachmentSendPending = pendingImages != null)
+                    }
+                    return@launch
+                }
+                if (!owns(origin, run)) return@launch
                 val result = if (reply == null) {
                     sources.submit(
                         target, current.reader, DiscussionCreateRequest(
@@ -572,10 +718,11 @@ internal class DiscussionPaneModel(
                     composerRevision = revision + 1,
                     sending = false,
                     publishNotice = notice,
-                    replyingTo = null,
+                    replyingTo = null, restoredReply = false,
                     attachmentSendPending = false,
                     attachmentReceipt = mutable.value.attachmentReceipt + if (images.isEmpty()) 0 else 1,
                 )
+                saveInput()
                 if (!result.awaitingApproval) {
                     val reveal = if (prepared?.revealPublished ?: revealPublished) {
                         DiscussionHighlight(result.rootId, result.id)
@@ -606,6 +753,7 @@ internal class DiscussionPaneModel(
             attachmentSendPending = false, draft = "", draftMentions = emptyList(),
             replyingTo = null, publishNotice = null, composerRevision = current.composerRevision + 1,
         )
+        saveInput()
     }
 
     fun publishedColophonRevealed(origin: DiscussionReader, reveal: DiscussionHighlight) {
@@ -658,13 +806,14 @@ internal class DiscussionPaneModel(
                     content = roots, loadingPage = null,
                     publishedReveal = if (shouldReveal) reveal else latest.publishedReveal,
                 )
+                restoreInput()
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
                 if (!owns(current.reader, run)) return@launch
                 val status = (error as? PublicApiFailure)?.status
                 val next = mutable.value
-                mutable.value = if (status == 404) {
+                mutable.value = if (status == 404 || status == 410) {
                     clearReplyJobs()
                     next.copy(content = null, loadingPage = null, loadIssue = DiscussionLoadIssue.UNAVAILABLE, replies = emptyMap())
                 } else if (status == 401 || status == 403) {

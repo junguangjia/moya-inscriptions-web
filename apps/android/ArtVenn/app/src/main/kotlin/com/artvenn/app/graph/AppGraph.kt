@@ -4,6 +4,9 @@ import android.content.Context
 import com.artvenn.app.messages.MessageSources
 import com.artvenn.app.messages.InboxAvatarWarmup
 import com.artvenn.app.messages.LocalInbox
+import com.artvenn.app.data.RecentLists
+import com.artvenn.app.storage.CachePressure
+import com.artvenn.app.storage.StorageFiles
 import com.artvenn.app.messages.PublicMessageSources
 import com.artvenn.app.messages.SupportSources
 import com.artvenn.app.discussion.DiscussionSources
@@ -200,6 +203,7 @@ class AppGraph(
             isForeground = foreground::get,
             onReload = {
                 forgetProductMemory()
+                recentListsHandle.value.invalidate()
                 val ticket = localInbox.invalidate()
                 scope.launch { localInbox.clear(ticket) }
             },
@@ -215,7 +219,10 @@ class AppGraph(
         val was = foreground.getAndSet(visible)
         if (!visible) {
             if (was && avatarSavesHandle.isInitialized()) avatarSavesHandle.value.pause()
-            if (was && communityInboxHandle.isInitialized()) communityInboxHandle.value.previews.clear()
+            if (was && communityInboxHandle.isInitialized()) {
+                communityInboxHandle.value.previews.clear()
+                localInbox.leaveForeground()
+            }
             return
         }
         if (was) return
@@ -268,7 +275,7 @@ class AppGraph(
                         expectedAccountId = identity.takeUnless { it == ReaderIdentity.GUEST },
                         readerIsCurrent = { identity == readerIdentity },
                     ),
-                )
+                ).also { it.pressure = cachePressure }
             }
         }
     }
@@ -282,7 +289,7 @@ class AppGraph(
     /** The content snapshots of [identity] (`filesDir/reader/<identity>/`), opened on first use. */
     fun snapshotsFor(identity: String): ReaderSnapshotStore = synchronized(snapshotStores) {
         snapshotStores.getOrPut(identity) {
-            ReaderSnapshotStore({ ReaderSnapshotStore.directory(appContext.filesDir, identity) }, io, activeReader = { readerIdentity })
+            ReaderSnapshotStore({ ReaderSnapshotStore.directory(appContext.filesDir, identity) }, io, activeReader = { readerIdentity }).also { it.pressure = cachePressure }
         }
     }
 
@@ -353,6 +360,7 @@ class AppGraph(
      * no longer seed Detail or post bodies, and their kept profile is dropped.
      */
     private suspend fun forgetBlockedAuthor(authorId: String) {
+        recentListsHandle.value.clear()
         localInbox.clear()
         if (postReadsHandle.isInitialized()) postReadsHandle.value.forgetAuthor(authorId)
         else profileSourcesHandle.value.forgetAuthor(authorId)
@@ -373,13 +381,16 @@ class AppGraph(
             revisions = revisions,
             known = knownWorks,
             profiles = { profileSourcesHandle.value }, readerIdentity = { readerIdentity }, snapshots = { snapshots },
+            recent = recentListsHandle.value,
         )
     }
 
     /** The Detail read, the opened Details and the feed layout, created when a Detail first opens. */
     /** The discussion source first binds only when the reader opens an actual Detail discussion. */
     internal val discussionSourcesHandle: Lazy<DiscussionSources> = lazy {
-        PublicDiscussionSources(publicApi, { sessionTransportHandle.value }, io)
+        PublicDiscussionSources(
+            publicApi, { sessionTransportHandle.value }, io, com.artvenn.app.discussion.DiscussionDraftStore(localInbox, scope),
+        )
     }
 
     private val workDetailChanges by lazy { MutableSharedFlow<WorkDetailChange>() }
@@ -405,7 +416,7 @@ class AppGraph(
 
     /** Public text updates are independent of reader caches. Never put live media or counts here. */
     internal val publicDirectoryStore by lazy {
-        ReaderSnapshotStore({ java.io.File(appContext.noBackupFilesDir, "public-timeline") }, io)
+        ReaderSnapshotStore({ java.io.File(appContext.noBackupFilesDir, "public-timeline") }, io).also { it.pressure = cachePressure }
     }
 
     /** The published reader and timeline must stay lazy at startup. */
@@ -510,6 +521,7 @@ class AppGraph(
     val profileSourcesHandle: Lazy<ProfileSources> = lazy {
         PublicProfileSources(
             { sessionTransportHandle.value }, knownWorks, { preferenceStore },
+            recent = recentListsHandle.value,
             displays = com.artvenn.app.data.DisplayProfiles(
                 { appContext.filesDir }, { readerIdentity }, { sessionTransportHandle.value.identity.value },
                 network.origin.orEmpty(), io, revision = { revisions.revision.value }, scope = scope,
@@ -607,6 +619,7 @@ class AppGraph(
                     synchronized(pipelines) { pipelines.remove(account) }
                     erased
                 },
+                { _ -> recentListsHandle.value.clear() },
                 { account -> localInbox.eraseDeleted(account) },
                 { account -> avatarSaveStore.eraseDeleted(account) },
                 { account -> publishingSourcesHandle.value.eraseDeleted(account); true },
@@ -615,6 +628,7 @@ class AppGraph(
     }
 
     fun afterFirstFrame() {
+        cachePressure.start()
         scope.launch { pendingDeletion.resume() }
         val signedIn = sessionTransportHandle.isInitialized() && sessionTransportHandle.value.identity.value.accountId != null
         if (avatarSavesHandle.isInitialized() || signedIn) {
@@ -682,17 +696,48 @@ class AppGraph(
     /** The encrypted, account-scoped credential store with its one serialized writer (B09). */
     val credentialStore: CredentialStore by lazy {
         CredentialStore(credentialPersistence, credentialCipher(), { UUID.randomUUID().toString() }, Dispatchers.Default) {
+            recentListsHandle.value.clear()
             localInbox.forgetLogin()
         }
     }
 
+    private val cachePressure: CachePressure by lazy {
+        CachePressure(
+            scope, { StorageFiles(appContext.filesDir, appContext.cacheDir, appContext.noBackupFilesDir) },
+            { readerIdentity }, ::snapshotsFor, { localInbox.reclaim() },
+        )
+    }
+
+    internal val recentListsHandle: Lazy<RecentLists> = lazy {
+        val key by lazy { LocalInbox.secret("artvenn.recent-lists.v1") }
+        RecentLists(
+            java.io.File(appContext.noBackupFilesDir, "local-inbox/summaries"),
+            network.origin.orEmpty(), { sessionTransportHandle.value.identity.value },
+            { credentialStore.snapshots.value?.current?.takeIf { it.accountId == readerIdentity }?.entryId },
+            { foreground.get() && appContext.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == false },
+            { LocalInbox.time(appContext) }, KeystoreCredentialCipher { key }, scope, io,
+            onWrite = { cachePressure.privateWrite() },
+            canStore = { cachePressure.canStorePrivate() },
+            eraseKey = {
+                java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                    .deleteEntry("artvenn.recent-lists.v1")
+            },
+        )
+    }
+
     internal val storageHandle = lazy {
-        com.artvenn.app.storage.DeviceStorage(appContext, readerCaches, { readerIdentity }, io) { localInbox.clear() }
+        com.artvenn.app.storage.DeviceStorage(appContext, readerCaches, { readerIdentity }, io) {
+            val lists = recentListsHandle.value.clear()
+            localInbox.clear() && lists
+        }
     }
 
     internal val localInbox: LocalInbox by lazy {
         LocalInbox.create(appContext, network.origin.orEmpty()) { account ->
             credentialStore.snapshots.value?.current?.takeIf { it.accountId == account }?.entryId
+        }.also {
+            it.onCacheWrite = cachePressure::privateWrite
+            it.mayWriteCache = cachePressure::canStorePrivate
         }
     }
 
@@ -703,7 +748,7 @@ class AppGraph(
     private val communityInboxHandle: Lazy<PublicMessageSources> = lazy {
         PublicMessageSources(
             scope, revisions.revalidations, foreground::get,
-            InboxAvatarWarmup(postReadsHandle, ::imagePipelineHandleFor), localInbox,
+            InboxAvatarWarmup(postReadsHandle, ::imagePipelineHandleFor), localInbox, recent = recentListsHandle.value,
         ) { sessionTransportHandle.value }
     }
 
@@ -721,7 +766,7 @@ class AppGraph(
             io = io,
             firstFrame = ::awaitFirstFrame,
             identityConfirmed = { localInbox.confirm(it) },
-            invalidatePrivate = { localInbox.forgetLogin() },
+            invalidatePrivate = { recentListsHandle.value.clear(); localInbox.forgetLogin() },
             deletionConfirmed = { pendingDeletion.record(it) },
         ).also { transport ->
             // A transport first built after the first frame (a guest's first sign-in) watches for
@@ -777,7 +822,7 @@ class AppGraph(
     }
 
     /** The revision bus (ruling 15). */
-    val revisions: RevisionBus = RevisionBus()
+    val revisions: RevisionBus = RevisionBus { recentListsHandle.value.invalidate() }
 
     /** The device favorites merge (ruling 11), created by the first confirmed identity check. */
     private val favoriteMerge: FavoriteMergeRunner by lazy {

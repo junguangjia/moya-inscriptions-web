@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
  * The revision bus (ruling 15): successful writes, merge rounds and identity changes bump it; a
  * same-account re-check does not. Lists and composed items read again on a bump.
  */
-class RevisionBus {
+class RevisionBus(private val listsChanged: () -> Unit = {}) {
     private val mutable = MutableStateFlow(0L)
     val revision: StateFlow<Long> = mutable.asStateFlow()
 
@@ -43,11 +43,13 @@ class RevisionBus {
     val revalidations: StateFlow<Long> = revalidation.asStateFlow()
 
     fun bump(rereadContent: Boolean = true) {
+        listsChanged()
         mutable.update { it + 1 }
         if (rereadContent) content.update { it + 1 }
     }
 
     fun requestRevalidation() {
+        listsChanged()
         revalidation.update { it + 1 }
     }
 }
