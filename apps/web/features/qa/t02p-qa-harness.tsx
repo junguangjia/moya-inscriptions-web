@@ -16,6 +16,7 @@ import {
   QaDetailColophon,
   createQaCommentReportRenderer,
 } from "./qa-detail-colophon";
+import { QaDetailActions } from "./qa-detail-actions";
 import { homeScenarioNames } from "./home-scenario-contract";
 import { loadCatalogDetailPresentation } from "../detail/load-catalog-detail";
 import {
@@ -398,6 +399,24 @@ export const T02pQaHarness = ({
                     scenario={commentScenario}
                   />
                 )}
+                renderDetailActions={(detail) => {
+                  const items = commentStore.getItems(detail.id);
+                  const visibleCommentTotal = items.reduce(
+                    (total, item) => total + 1 + item.replies.length,
+                    0,
+                  );
+                  return (
+                    <QaDetailActions
+                      commentCount={
+                        commentScenario === "comment-loading"
+                          ? null
+                          : visibleCommentTotal
+                      }
+                      detail={detail}
+                      quickActions={quickActions}
+                    />
+                  );
+                }}
                 showDevelopmentPagerControls={qaChrome !== "hidden"}
                 states={states}
               />
