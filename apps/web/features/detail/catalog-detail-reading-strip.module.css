@@ -9,9 +9,16 @@
   container-type: size;
   overscroll-behavior-x: contain;
   overflow-anchor: none;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   touch-action: pan-x pan-y pinch-zoom;
   background: var(--yoyi-color-background-page);
+}
+
+.strip::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .strip:focus-visible {
@@ -26,9 +33,12 @@
   min-width: 100%;
   height: 100%;
   height: 100cqh;
-  padding: var(--yoyi-space-6);
+  padding: var(--yoyi-space-5) var(--yoyi-space-6);
   color: var(--yoyi-color-text-primary);
   font-family: var(--yoyi-font-editorial);
+  font-size: var(--yoyi-type-body-size);
+  line-height: 1.95;
+  letter-spacing: 0.04em;
   direction: ltr;
   writing-mode: vertical-rl;
   text-orientation: mixed;
@@ -37,11 +47,15 @@
 }
 
 /* The same semantic Detail content leaves its ordinary card/grid geometry
-   behind inside this reading surface. All overrides stay local to it. */
+   behind inside this vertical reading surface. Base reset stays low-specificity
+   so the vertical typographic grammar below styles each semantic role cleanly. */
 .strip
   .information[data-detail-reading-information]
-  :where(section, div, dl, ul, li, p, h1, h2, h3):not([data-detail-untitled]) {
+  :where(section, div, dl, ul, li, p, h1, h2, h3, dt, dd):where(
+    :not([data-detail-untitled])
+  ) {
   position: static;
+  box-sizing: border-box;
   display: block;
   width: auto;
   max-width: none;
@@ -54,12 +68,13 @@
   box-shadow: none;
   writing-mode: inherit;
   direction: ltr;
+  font: inherit;
 }
 
 .strip
   .information[data-detail-reading-information]
   :where(section, p, dl, ul) {
-  margin-block-end: var(--yoyi-space-6);
+  margin-block-end: var(--yoyi-space-5);
 }
 
 .strip .information[data-detail-reading-information] :where(h1, h2, h3) {
@@ -68,29 +83,404 @@
 
 .information :where(p, dd, li) {
   white-space: pre-wrap;
-  line-height: 1.9;
-}
-
-.information :where(dl > div) {
-  margin-block-end: var(--yoyi-space-3);
-}
-
-.information :where(dt, dd) {
-  display: block;
-  margin: 0;
-}
-
-.information :where(dt) {
-  color: var(--yoyi-color-text-secondary);
-  margin-inline-end: var(--yoyi-space-2);
+  line-height: 1.95;
 }
 
 .information :where(a) {
   overflow-wrap: anywhere;
 }
 
-.information :where([data-detail-reading-anchor]) {
-  scroll-margin-right: var(--yoyi-space-6);
+.information :where([data-detail-reading-anchor], [data-detail-jump-target]) {
+  scroll-margin-right: var(--yoyi-space-4);
+}
+
+/* 1. Opening Title Plaque (卷首题名牌) */
+.strip .information[data-detail-reading-information] [data-detail-title] {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.1em;
+  color: var(--yoyi-color-text-primary);
+  margin-block-end: var(--yoyi-space-3);
+}
+
+.strip .information[data-detail-reading-information] [data-detail-kind-period] {
+  margin-block-end: var(--yoyi-space-4);
+  color: var(--yoyi-color-text-secondary);
+  font-size: var(--yoyi-type-metadata-size);
+  line-height: 1.6;
+}
+
+.strip .information[data-detail-reading-information] [data-detail-kind-stamp] {
+  display: inline-block;
+  padding: 5px 2px;
+  border: 1px solid var(--yoyi-color-seal-red);
+  border-radius: 2px;
+  color: var(--yoyi-color-seal-red);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: 0.14em;
+}
+
+.strip .information[data-detail-reading-information] [data-detail-period] {
+  display: inline;
+  margin-inline-start: 8px;
+  color: var(--yoyi-color-text-secondary);
+  font-size: var(--yoyi-type-metadata-size);
+  letter-spacing: 0.06em;
+}
+
+.strip .information[data-detail-reading-information] [data-detail-publication] {
+  padding-inline-start: 18px;
+  margin-block-end: var(--yoyi-space-5);
+  color: var(--yoyi-color-text-tertiary);
+  font-size: var(--yoyi-type-metadata-size);
+  line-height: 1.6;
+}
+
+.strip .information[data-detail-reading-information] [data-detail-aliases] {
+  padding-inline-start: 18px;
+  margin-block-end: var(--yoyi-space-5);
+  color: var(--yoyi-color-text-secondary);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-aliases]
+  > span {
+  display: inline-block;
+  padding: 3px 2px;
+  margin-inline-end: 8px;
+  border: 1px solid var(--yoyi-color-border-subtle);
+  border-radius: 2px;
+  color: var(--yoyi-color-text-tertiary);
+  font-family: var(--yoyi-font-interface);
+  font-size: 10.5px;
+  line-height: 1.15;
+}
+
+.strip .information[data-detail-reading-information] [data-detail-aliases] > p {
+  display: inline;
+  margin: 0;
+  color: var(--yoyi-color-text-secondary);
+}
+
+.strip .information[data-detail-reading-information] [data-detail-summary] {
+  padding-inline-start: 12px;
+  padding-block-start: 10px;
+  margin-block-end: var(--yoyi-space-6);
+  border-block-start: 1.5px solid var(--yoyi-color-border-subtle);
+  color: var(--yoyi-color-text-secondary);
+  font-size: 14.5px;
+  line-height: 1.85;
+}
+
+/* 2. Fixed-Header Vertical Fact Columns (定格著录栏) */
+.strip .information[data-detail-reading-information] [data-detail-facts] {
+  inline-size: 100%;
+  padding-block: 12px;
+  padding-inline: 10px;
+  margin-block: var(--yoyi-space-5) var(--yoyi-space-7);
+  background: var(--yoyi-color-background-surface);
+  border-inline: 1.5px solid var(--yoyi-color-border-default);
+  border-block: 1px solid var(--yoyi-color-border-subtle);
+}
+
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-facts]:first-child {
+  margin-block-start: 0;
+}
+
+.strip .information[data-detail-reading-information] [data-detail-facts] > h2 {
+  padding-block-end: 10px;
+  margin-block-end: 10px;
+  border-block-end: 1px solid var(--yoyi-color-border-subtle);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0.2em;
+  color: var(--yoyi-color-text-primary);
+}
+
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-facts]
+  > h2::before,
+.strip
+  .information[data-detail-reading-information]
+  section[data-detail-section]
+  > h2::before {
+  content: "";
+  display: inline-block;
+  inline-size: 11px;
+  block-size: 2.5px;
+  border-radius: 2px;
+  background: var(--yoyi-color-seal-red);
+  margin-inline-end: 7px;
+  vertical-align: middle;
+}
+
+.strip .information[data-detail-reading-information] [data-detail-facts] dl {
+  margin: 0;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-authorship-references] {
+  padding-block: 10px;
+  padding-inline: 10px;
+  margin: 0;
+  background: var(--yoyi-color-background-surface);
+  border-inline: 1.5px solid var(--yoyi-color-border-default);
+  border-block: 1px solid var(--yoyi-color-border-subtle);
+}
+
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-facts]
+  dl
+  > div,
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-authorship-references]
+  > div {
+  display: grid;
+  grid-template-columns: 5.2em minmax(0, 1fr);
+  align-items: stretch;
+  inline-size: 100%;
+  padding-block: 0;
+  margin-block-end: 0;
+  border-block-end: 1px dashed var(--yoyi-color-border-subtle);
+}
+
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-facts]
+  dl
+  > div:last-child,
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-authorship-references]
+  > div:last-child {
+  border-block-end: 0;
+}
+
+.strip .information[data-detail-reading-information] [data-detail-facts] dt,
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-authorship-references]
+  dt {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding-block: 6px;
+  padding-inline-end: 8px;
+  margin: 0;
+  border-inline-end: 1px solid var(--yoyi-color-border-subtle);
+  color: var(--yoyi-color-text-tertiary);
+  font-family: var(--yoyi-font-interface);
+  font-size: 11.5px;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.strip .information[data-detail-reading-information] [data-detail-facts] dd,
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-authorship-references]
+  dd {
+  display: block;
+  padding-block: 6px;
+  padding-inline-start: 10px;
+  margin: 0;
+  color: var(--yoyi-color-text-primary);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.65;
+}
+
+/* 3. Section Pillar Gateways (章节标柱) */
+.strip
+  .information[data-detail-reading-information]
+  section[data-detail-section] {
+  padding-block-start: 14px;
+  margin-block-start: var(--yoyi-space-7);
+  margin-block-end: var(--yoyi-space-7);
+  border-block-start: 1px solid var(--yoyi-color-border-default);
+}
+
+.strip[data-detail-reading-variant="desktop-information"]
+  .information[data-detail-reading-information]
+  section[data-detail-section]:first-child {
+  padding-block-start: 0;
+  margin-block-start: 0;
+  border-block-start: 0;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  section[data-detail-section]
+  > h2 {
+  margin-block-end: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.2em;
+  color: var(--yoyi-color-text-primary);
+}
+
+/* 4. Content-Type Differentiation (散文 / 释文典籍双边 / 来源书目卡) */
+.strip
+  .information[data-detail-reading-information]
+  section:is(
+    [data-detail-section="description"],
+    [data-detail-section="historicalContext"],
+    [data-detail-section="scholarlyResearch"]
+  )
+  > p {
+  font-size: var(--yoyi-type-body-size);
+  line-height: 1.95;
+  letter-spacing: 0.04em;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  section[data-detail-section="transcription"]
+  > p {
+  --transcription-rule: rgba(159, 149, 134, 0.28);
+  --transcription-rule: color-mix(
+    in srgb,
+    var(--yoyi-color-border-default) 52%,
+    transparent
+  );
+
+  inline-size: 100%;
+  padding-block: 0;
+  padding-inline: 14px;
+  background-color: var(--yoyi-color-background-surface);
+  background-image: repeating-linear-gradient(
+    to left,
+    transparent 0,
+    transparent 35px,
+    var(--transcription-rule) 35px,
+    var(--transcription-rule) 36px
+  );
+  background-origin: padding-box;
+  background-position: right top;
+  border-inline: 3px double var(--yoyi-color-border-strong);
+  border-block: 1px solid var(--yoyi-color-border-default);
+  font-size: 17px;
+  line-height: 36px;
+  letter-spacing: 0.08em;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  section[data-detail-section="transcription"]
+  > p
+  span {
+  line-height: 36px;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-authorship-label] {
+  display: inline-block;
+  padding: 6px 3px;
+  margin-block-end: 14px;
+  border: 1px solid var(--yoyi-color-seal-red);
+  border-radius: 2px;
+  color: var(--yoyi-color-seal-red);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  section[data-detail-section="sources"]
+  ul {
+  margin: 0;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  section[data-detail-section="sources"]
+  li {
+  inline-size: 100%;
+  padding-block: 12px;
+  padding-inline: 12px;
+  margin-block-end: 12px;
+  background: var(--yoyi-color-background-surface);
+  border: 1px solid var(--yoyi-color-border-subtle);
+  border-inline-start: 2px solid var(--yoyi-color-border-default);
+}
+
+.strip
+  .information[data-detail-reading-information]
+  section[data-detail-section="sources"]
+  li:last-child {
+  margin-block-end: 0;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  section[data-detail-section="sources"]
+  strong {
+  display: block;
+  font-weight: 600;
+  color: var(--yoyi-color-text-primary);
+  margin-block-end: 6px;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-citation-text] {
+  display: block;
+  color: var(--yoyi-color-text-secondary);
+  font-size: 14px;
+  line-height: 1.8;
+  margin-block-end: 8px;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  section[data-detail-section="sources"]
+  a {
+  display: inline-block;
+  color: var(--yoyi-color-seal-red);
+  font-family: var(--yoyi-font-interface);
+  font-size: 12.5px;
+  text-decoration: none;
+  margin-block-end: 8px;
+  margin-inline-end: 10px;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  section[data-detail-section="sources"]
+  a:hover {
+  text-decoration: underline;
+}
+
+.strip
+  .information[data-detail-reading-information]
+  [data-detail-citation-scope] {
+  display: inline-block;
+  padding: 5px 3px;
+  border-radius: 2px;
+  background: var(--yoyi-color-seal-red-muted);
+  color: var(--yoyi-color-seal-red);
+  font-family: var(--yoyi-font-interface);
+  font-size: 11px;
+  line-height: 1.3;
+  letter-spacing: 0.06em;
 }
 
 /* Desktop has two reading rows, both using the existing native RTL state owner. */
