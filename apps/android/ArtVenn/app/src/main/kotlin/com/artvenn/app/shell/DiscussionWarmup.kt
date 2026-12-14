@@ -134,8 +134,8 @@ internal fun rememberReadingWarmup(
                     preferred, identity.confirmedAccountId != null, { visible }, { large -> !navigation.minimized && images.canPrepareReading(large) },
                     // A page counts as attempted only when its read would still go out now.
                     allowed = {
-                        editorial.identity.value == identity && editorial.contentRevision.value == revision &&
-                            withContext(Dispatchers.IO) { canWarmDiscussion(context) }
+                        withContext(Dispatchers.IO) { canWarmDiscussion(context) } &&
+                            editorial.identity.value == identity && editorial.contentRevision.value == revision
                     },
                 ) { page ->
                     if (editorial.identity.value != identity || editorial.contentRevision.value != revision) return@run

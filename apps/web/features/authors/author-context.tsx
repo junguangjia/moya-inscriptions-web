@@ -294,12 +294,14 @@ export const AuthorProvider = ({
   useEffect(() => {
     if (!viewer || checking || sessionError) return;
     // A passive same-reader check keeps listRevision and the last read; a
-    // follow, avatar save, merge or real check bumps it and reads again.
+    // follow, avatar save, merge or real check bumps it and reads again. The
+    // read itself passes `revision`, like 我's own read, so the two share one
+    // request.
     const key = `${viewer.id}:${listRevision}`;
     if (profileRead.current === key) return;
     let active = true;
     void authorClient
-      .profile(viewer.id, undefined, listRevision)
+      .profile(viewer.id, undefined, revision)
       .then((profile) => {
         if (!active) return;
         profileRead.current = key;
@@ -312,7 +314,7 @@ export const AuthorProvider = ({
     return () => {
       active = false;
     };
-  }, [viewer?.id, checking, sessionError, listRevision]);
+  }, [viewer?.id, checking, sessionError, revision, listRevision]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 6000);
