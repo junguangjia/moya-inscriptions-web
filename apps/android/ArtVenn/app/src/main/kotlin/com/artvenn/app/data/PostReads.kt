@@ -51,6 +51,8 @@ class PostReads(
     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val profiles: (() -> ProfileSources)? = null,
 ) {
+    // With a display store (always in the app) this keeps only the read state: Unreadable, or
+    // Pending once answered. The store alone holds the name, studio and avatar.
     private val authors = Reads<PostAuthor>(128, PostAuthor.Pending)
     private val bodies = Reads<PostBodyRead>(KnownWorks.CAPACITY, PostBodyRead.Loading)
 
@@ -74,7 +76,7 @@ class PostReads(
         val shared = profiles?.invoke()
         val request = authors.claim(authorId) { value, answeredAt ->
             value == null || (value == PostAuthor.Unreadable && elapsedMs() - answeredAt >= AUTHOR_RETRY_MS) ||
-                (value is PostAuthor.Known && shared?.displays != null &&
+                (value == PostAuthor.Pending && shared?.displays != null &&
                     (shared.displays?.now(authorId) == null || elapsedMs() - answeredAt !in 0L until AUTHOR_REFRESH_MS))
         } ?: return
         if (!CommunityIdentifiers.isAuthorId(authorId)) {
@@ -85,7 +87,8 @@ class PostReads(
             val answer = try {
                 val profile = shared?.badge(authorId) ?: sources.author(authorId).badge()
                 check(profile.id == authorId)
-                PostAuthor.Known(profile.displayName, profile.studioName, profile.avatar?.let(ProfileImages::avatarThumb))
+                if (shared?.displays != null) PostAuthor.Pending
+                else PostAuthor.Known(profile.displayName, profile.studioName, profile.avatar?.let(ProfileImages::avatarThumb))
             } catch (cancelled: CancellationException) {
                 authors.finish(authorId, request, null)
                 throw cancelled

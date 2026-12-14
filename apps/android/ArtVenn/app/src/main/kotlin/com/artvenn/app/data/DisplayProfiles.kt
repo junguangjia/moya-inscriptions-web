@@ -60,7 +60,8 @@ class DisplayProfiles(
     private class Flight(val full: Boolean, val call: Deferred<Result<Response>>, var consumers: Int = 0) {
         var upgraded: Flight? = null
     }
-    private class Loaded(val owner: Owner, val rows: Map<String, DisplayProfile>)
+    /** [savedAt] is when [rows] last matched the file, or null when they never came from it. */
+    private class Loaded(val owner: Owner, val rows: Map<String, DisplayProfile>, val savedAt: Long? = null)
 
     @Serializable
     private class Page(val scope: String, val rows: List<DisplayProfile>)
@@ -116,7 +117,7 @@ class DisplayProfiles(
                 if (state.value?.owner == user) return@withLock
                 val rows = load(user)
                 synchronized(this@DisplayProfiles) {
-                    if (user == owner() && generation == epoch) state.value = Loaded(user, rows)
+                    if (user == owner() && generation == epoch) state.value = Loaded(user, rows, clock())
                 }
             }
         }
@@ -224,10 +225,19 @@ class DisplayProfiles(
         })?.takeIf(DisplayProfile::safe)
         disk.withLock {
             val user = key.owner
-            val rows = load(user).toMutableMap()
-            rows.remove(key.id)
+            val now = clock()
+            // This is the file's only writer. Read it again only if it was never loaded or was
+            // removed underneath (clearing or reclaim), so that cleared rows do not come back.
+            val kept = state.value?.takeIf { it.owner == user && it.savedAt != null && path(user).isFile }
+            val rows = (kept?.rows?.filterValues { it.usable(now) } ?: load(user)).toMutableMap()
+            val old = rows.remove(key.id)
             if (value != null) rows[value.id] = value
             while (rows.size > CAPACITY) rows.remove(rows.keys.first())
+            // Same name, studio and pictures: renew the fetch time in memory and keep the file
+            // until it is REWRITE_MS old, so a cold start loses at most that much lifetime.
+            val savedAt = kept?.savedAt?.takeIf {
+                value != null && old?.copy(fetched = value.fetched) == value && now - it in 0L until REWRITE_MS
+            }
             currentCoroutineContext().ensureActive()
             val generation = synchronized(this@DisplayProfiles) {
                 if (!current(key, flight)) throw CancellationException()
@@ -238,10 +248,10 @@ class DisplayProfiles(
                     if (verified.size > CAPACITY) verified.remove(verified.keys.first())
                 } else ban(user, key.id)
                 rows.keys.removeAll { (user to it) in withdrawn }
-                state.value = Loaded(user, rows)
+                state.value = Loaded(user, rows, savedAt ?: now)
                 ++epoch
             }
-            store(user, rows.values) { generation == epoch && current(key, flight) }
+            if (savedAt == null) store(user, rows.values) { generation == epoch && current(key, flight) }
         }
     }
 
@@ -258,7 +268,7 @@ class DisplayProfiles(
             verified.remove(id)
             ban(user, id)
             val old = state.value?.takeIf { it.owner == user }
-            state.value = Loaded(user, old?.rows.orEmpty() - id)
+            state.value = Loaded(user, old?.rows.orEmpty() - id, old?.savedAt)
             epoch++
         }
         scope.launch(io) {
@@ -349,5 +359,6 @@ class DisplayProfiles(
         const val CAPACITY = 96
         // One committed projection plus a simultaneous atomic rewrite fit within 256 KiB.
         const val MAX_BYTES = 128L * 1024
+        const val REWRITE_MS = 30L * 60 * 1000
     }
 }

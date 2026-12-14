@@ -41,6 +41,8 @@ internal class ConversationPreviews(
     private var storedAt = 0L
     private var expiry: Job? = null
     private var avatarJob: Job? = null
+    private var avatarRead: Read? = null
+    private var avatarIds: List<String> = emptyList()
     private var flight: Flight? = null
 
     @Synchronized
@@ -132,12 +134,7 @@ internal class ConversationPreviews(
         owner = read
         page = value
         storedAt = now()
-        avatarJob?.cancel()
-        avatarJob = avatars?.start(scope, read.actor, value) {
-            synchronized(this@ConversationPreviews) {
-                owner === read && matches(read, identity.value, revalidations.value)
-            }
-        }
+        startAvatars(read, value)
         expiry = scope.launch {
             withTimeoutOrNull(TTL_MS) {
                 combine(identity, revalidations) { state, revision -> matches(read, state, revision) }.first { !it }
@@ -147,6 +144,25 @@ internal class ConversationPreviews(
             }
         }
     }
+
+    /** A poll that shows the same leading participants to the same reader keeps the earlier warm-up. */
+    private fun startAvatars(read: Read, value: DirectConversationPage) {
+        val warmup = avatars ?: return
+        val ids = warmup.participants(value)
+        val started = avatarRead
+        if (avatarJob != null && ids == avatarIds && started != null && started.sameReader(read)) return
+        avatarJob?.cancel()
+        avatarRead = read
+        avatarIds = ids
+        avatarJob = warmup.start(scope, read.actor, value) {
+            synchronized(this@ConversationPreviews) {
+                owner?.sameReader(read) == true && matches(read, identity.value, revalidations.value)
+            }
+        }
+    }
+
+    private fun Read.sameReader(other: Read) =
+        actor == other.actor && sequence == other.sequence && revision == other.revision
 
     /** A confirmed withdrawal or permission change supersedes even a five-second-old inbox. */
     @Synchronized
@@ -158,6 +174,8 @@ internal class ConversationPreviews(
     private fun discardPage() {
         avatarJob?.cancel()
         avatarJob = null
+        avatarRead = null
+        avatarIds = emptyList()
         expiry?.cancel()
         expiry = null
         owner = null

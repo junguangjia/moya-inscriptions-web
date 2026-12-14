@@ -115,7 +115,7 @@ private fun elapsedTimelineYears(previous: Int, next: Int): Int =
     next - previous - if (previous < 0 && next > 0) 1 else 0
 
 /** Keep the expensive chapter and date grouping once per loaded directory. */
-internal class TimelineIndex(val timeline: Timeline, projectedMedia: Map<String, Boolean>? = null) {
+internal class TimelineIndex(val timeline: Timeline, val projectedMedia: Map<String, Boolean>? = null) {
     val projected = projectedMedia != null
     val folded = timelinePhoneRows(timeline.entries, emptySet(), projectedMedia = projectedMedia.orEmpty())
     val rail = timelineRailCells(folded)

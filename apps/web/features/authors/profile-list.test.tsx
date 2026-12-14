@@ -795,11 +795,14 @@ describe("Profile grid reads", () => {
     expect(works).not.toHaveBeenCalled();
   });
 
-  it("seeds a provisional Detail from the author's own card, stills without motion", async () => {
+  it("seeds a provisional Detail from the author's own card, its cover without motion", async () => {
     author.viewer = { id: OWNER, displayName: "作者" };
+    // A works card carries only its cover: the contract refuses a gallery.
     const card = workCard(
-      work(1, { text: "卡片的开头", media: [still(1), live(2)] }),
+      work(1, { text: "卡片的开头", media: [live(1), still(2)] }),
     );
+    delete card.gallery;
+    delete card.mediaCount;
     workCards.mockResolvedValue({
       ...batch(1, 1),
       items: [
@@ -830,9 +833,8 @@ describe("Profile grid reads", () => {
     });
     expect(seed.media.map(({ id, kind }) => [id, kind])).toEqual([
       [itemId(1), "static"],
-      [itemId(2), "static"],
     ]);
-    expect(seed.media[1]).not.toHaveProperty("live");
+    expect(seed.media[0]).not.toHaveProperty("live");
   });
 
   it("never trusts owner-only fields under another reader, even with an owner prop", async () => {
@@ -882,8 +884,12 @@ describe("Profile grid reads", () => {
     author.collectionRevisions.likes++;
     await update(true);
     expect(workCards).toHaveBeenCalledTimes(4);
-    total = 3;
+    // A passive session check (a new revision only) reads nothing either.
     author.revision++;
+    await update(true);
+    expect(workCards).toHaveBeenCalledTimes(4);
+    total = 3;
+    author.listRevision++;
     await update(true);
     expect(workCards).toHaveBeenCalledTimes(5);
     expect(cards(node)).toHaveLength(3);
@@ -973,7 +979,7 @@ describe("Profile grid reads", () => {
     expect(node.querySelector('[role="alert"]')).not.toBeNull();
   });
 
-  it("reads nothing on a session check, rechecks page one for a new session revision and rebuilds through the visible page on invalidation", async () => {
+  it("reads nothing on a session check, even with a new session revision, and rebuilds through the visible page on invalidation", async () => {
     workCards.mockImplementation(async (_, page: number) => batch(page, 14));
     const node = await render({ authorId: OWNER, owner: true });
     await act(async () =>
@@ -987,9 +993,10 @@ describe("Profile grid reads", () => {
     };
     await focus();
     expect(workCards.mock.calls.map((args) => args[1])).toEqual([1, 2]);
+    // WC-1: a passive same-reader check bumps revision only.
     author.revision++;
     await focus();
-    expect(workCards.mock.calls.map((args) => args[1])).toEqual([1, 2, 1]);
+    expect(workCards.mock.calls.map((args) => args[1])).toEqual([1, 2]);
     expect(cards(node)).toHaveLength(14);
     vi.spyOn(
       node.querySelector<HTMLElement>(`[data-content-id="${work(13).id}"]`)!,
@@ -998,9 +1005,7 @@ describe("Profile grid reads", () => {
     author.listRevision++;
     author.revision++;
     await update(true);
-    expect(workCards.mock.calls.map((args) => args[1])).toEqual([
-      1, 2, 1, 1, 2,
-    ]);
+    expect(workCards.mock.calls.map((args) => args[1])).toEqual([1, 2, 1, 2]);
   });
 
   const deepGrid = async () => {
@@ -1047,19 +1052,21 @@ describe("Profile grid reads", () => {
       original,
     );
     expect(readingGrid.mock.lastCall![0].items[23].title).toBe("更新后的作品");
+    // A passive session check inside page one's window reads nothing.
     now.mockReturnValue(135_000);
     author.revision++;
     await update(true);
-    expect(requestedPages()).toEqual([1, 3, 1]);
+    expect(requestedPages()).toEqual([1, 3]);
     anchor.mockRestore();
     rect(14);
-    author.revision++;
+    now.mockReturnValue(161_000);
+    await update(false);
     await update(true);
-    expect(requestedPages()).toEqual([1, 3, 1, 1, 2]);
+    expect(requestedPages()).toEqual([1, 3, 1, 2]);
     now.mockReturnValue(100_000 + 30 * 60_000);
-    author.revision++;
+    await update(false);
     await update(true);
-    expect(requestedPages()).toEqual([1, 3, 1, 1, 2, 1]);
+    expect(requestedPages()).toEqual([1, 3, 1, 2, 1]);
     expect(cards(node)).toHaveLength(12);
   });
 
@@ -1070,7 +1077,7 @@ describe("Profile grid reads", () => {
     workCards
       .mockResolvedValueOnce(batch(1, 42))
       .mockResolvedValueOnce(reordered);
-    author.revision++;
+    await update(false);
     await update(true);
     // Through the visible page only; page four loads again on scroll.
     expect(requestedPages()).toEqual([1, 3, 2]);
@@ -1084,7 +1091,7 @@ describe("Profile grid reads", () => {
     workCards
       .mockResolvedValueOnce(batch(1, 42))
       .mockRejectedValueOnce(new AuthorRequestError(403, "该列表仅自己可见"));
-    author.revision++;
+    await update(false);
     await update(true);
     expect(requestedPages()).toEqual([1, 3]);
     expect(cards(node)).toEqual([]);
@@ -1108,7 +1115,7 @@ describe("Profile grid reads", () => {
         release = resolve;
       }),
     );
-    author.revision++;
+    await update(false);
     await update(true);
     expect(requestedPages()).toEqual([1, 3]);
     workCards.mockResolvedValueOnce(batch(1, 2));

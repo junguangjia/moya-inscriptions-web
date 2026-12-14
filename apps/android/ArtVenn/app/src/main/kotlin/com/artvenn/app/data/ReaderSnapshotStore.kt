@@ -119,22 +119,23 @@ class ReaderSnapshotStore(
         }
     }
 
-    internal suspend fun saveTimelineDirectory(value: TimelineDirectory?, current: () -> Boolean) = withContext(io) {
+    /** True only when [value], or the withdrawal for null, is now the installed file. */
+    internal suspend fun saveTimelineDirectory(value: TimelineDirectory?, current: () -> Boolean): Boolean = withContext(io) {
         val bytes = value?.let {
             val text = writer.encodeToString(TimelineDirectory.serializer(), it)
             if ("://" in text) null else text.toByteArray(Charsets.UTF_8).takeIf { data -> data.size <= TimelineDirectory.MAX_BYTES }
         } ?: byteArrayOf()
         locked {
-            if (!current()) return@locked
+            if (!current()) return@locked false
             val target = File(root(), TIMELINE_FILE)
-            if (!writeAtomically(target, bytes)) {
-                // A full disk cannot leave a previously allowed version visible.
-                try {
-                    FileOutputStream(target).use { it.fd.sync() }
-                } catch (_: IOException) {
-                    // The in-memory state stays authoritative even when storage is unavailable.
-                }
+            if (writeAtomically(target, bytes)) return@locked true
+            // A full disk cannot leave a previously allowed version visible.
+            try {
+                FileOutputStream(target).use { it.fd.sync() }
+            } catch (_: IOException) {
+                // The in-memory state stays authoritative even when storage is unavailable.
             }
+            false
         }
     }
 
@@ -409,8 +410,7 @@ class ReaderSnapshotStore(
         if (Files.isSymbolicLink(root.parentFile!!.toPath())) return@locked false
         var ok = true
         fun remove(file: File, details: Boolean) {
-            val owned = snapshotName(file.name, details) ||
-                (leaving && (details || (file.name == TIMELINE_FILE && root.name != "public-timeline")))
+            val owned = snapshotName(file.name, details) || (leaving && details)
             if (file.isFile && owned && !file.delete() && file.exists()) ok = false
         }
         if (!children(root, 128) { file ->

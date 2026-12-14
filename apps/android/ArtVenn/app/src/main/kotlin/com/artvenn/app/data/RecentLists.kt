@@ -131,6 +131,8 @@ class RecentLists internal constructor(
     internal val changes: kotlinx.coroutines.flow.StateFlow<Long> get() = generation
     private val requests = ListSlot.entries.associateWith { AtomicLong() }
     private val denied = java.util.concurrent.ConcurrentHashMap.newKeySet<ListSlot>()
+    private class Written(val account: String, val entry: String, val digest: ByteArray, val time: ReadingStamp)
+    private val written = java.util.concurrent.ConcurrentHashMap<ListSlot, Written>()
     private fun path(slot: ListSlot) = File(root, slot.name.lowercase())
     private fun binding(slot: ListSlot, account: String, entry: String) =
         "r8-list-1\u0000$origin\u0000$account\u0000$entry\u0000${slot.name}".encodeToByteArray()
@@ -182,10 +184,24 @@ class RecentLists internal constructor(
             throw failure
         }
         if (!first || !current()) return result
-        // Retire the obsolete version before exposing a newer, possibly empty answer.
-        // A failed low-space replacement must not bring back older content on restart.
-        denied.add(slot)
-        withContext(NonCancellable + io) { lock.withLock { if (current()) discard(slot) } }
+        val replacement = withContext(NonCancellable + io) {
+            val rows = try {
+                project(result)
+            } catch (_: Exception) {
+                null
+            }
+            val digest = rows?.let(::digest)
+            lock.withLock {
+                // A recently stamped, identical page keeps its file: no delete, rewrite or charge.
+                if (!current() || (digest != null && kept(slot, account, entry, digest))) return@withLock null
+                // Retire the obsolete version before exposing a newer, possibly empty answer.
+                // A failed low-space replacement must not bring back older content on restart.
+                denied.add(slot)
+                discard(slot)
+                if (rows == null || digest == null) null else rows to digest
+            }
+        }
+        val (rows, digest) = replacement ?: return result
         scope.launch(io) {
             lock.withLock {
                 if (!current()) return@withLock
@@ -196,7 +212,8 @@ class RecentLists internal constructor(
                         discard(slot)
                         return@withLock
                     }
-                    val bytes = Json.encodeToString(Stored.serializer(), Stored(clock(), project(result))).encodeToByteArray()
+                    val time = clock()
+                    val bytes = Json.encodeToString(Stored.serializer(), Stored(time, rows)).encodeToByteArray()
                     val blob = cipher.encrypt(bytes, binding(slot, account, entry))
                     if (blob.size > MAX_BYTES) {
                         discard(slot)
@@ -214,7 +231,10 @@ class RecentLists internal constructor(
                     val published = synchronized(this@RecentLists) {
                         verified && current() && denied.remove(slot)
                     }
-                    if (published) onWrite() else discard(slot)
+                    if (published) {
+                        written[slot] = Written(account, entry, digest, time)
+                        onWrite()
+                    } else discard(slot)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -249,13 +269,25 @@ class RecentLists internal constructor(
         scope.launch { remove(slots) }
     }
 
+    // Called under [lock]. Only the in-memory digest of this process's last write counts.
+    private fun kept(slot: ListSlot, account: String, entry: String, digest: ByteArray): Boolean {
+        val last = written[slot] ?: return false
+        return slot !in denied && last.account == account && last.entry == entry && last.digest.contentEquals(digest) &&
+            last.time.remaining(clock()) > ReadingStamp.DAY - RENEW && path(slot).isFile
+    }
+
+    private fun digest(rows: ListPreview): ByteArray = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(Json.encodeToString(ListPreview.serializer(), rows).encodeToByteArray())
+
     private fun discard(slot: ListSlot): Boolean = runCatching {
+        written.remove(slot)
         val file = path(slot)
         AtomicFile(file).delete()
         if (file.exists()) file.outputStream().use { it.fd.sync() }
         !file.exists() || file.length() == 0L
     }.getOrDefault(false).also { removed ->
         if (!removed) {
+            written.clear()
             denied.addAll(ListSlot.entries)
             runCatching { eraseKey() }
         }
@@ -284,6 +316,8 @@ class RecentLists internal constructor(
     private companion object {
         const val LIFE = 30L * 60 * 1000
         const val MAX_BYTES = 224L * 1024
+        // Same renewal rule as LocalInbox: an unchanged page is rewritten only after five minutes.
+        const val RENEW = 300_000L
     }
 }
 

@@ -91,9 +91,7 @@ class VerticalTextTest {
         val columns = block.columns(50f, 10f) { _, _ -> 32.5f }
         assertEquals(listOf("甲乙", "ArtVenn查", "看来源"), columns.map { block.text.substring(it.start, it.end) })
         val word = columns[1]
-        assertEquals(2, word.indexAt(32f))
-        assertEquals(9, word.indexAt(32.5f))
-        assertEquals(null, word.indexAt(42.5f))
+        assertEquals(listOf(2 to 32.5f, 9 to 10f), word.cells.map { it.start to it.advance })
         assertEquals(42.5f, word.height)
     }
 

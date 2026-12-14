@@ -42,6 +42,12 @@ interface Context {
   revision: number;
   /** Unlike revision, a same-account focus check does not invalidate every page. */
   listRevision: number;
+  /**
+   * When the viewer's own profile (its totals) must be read again: every
+   * listRevision, and a follow (refreshOwnProfile). The provider and 我
+   * read it with this as the shared key, so both make one request.
+   */
+  profileRevision: number;
   collectionRevisions: { favorites: number; likes: number };
   notice: string;
   signInHref: string;
@@ -59,6 +65,8 @@ interface Context {
   holdSession: () => () => void;
   notify: (text: string) => void;
   mutate: () => void;
+  /** A follow changes only the viewer's own totals, not any list. */
+  refreshOwnProfile: () => void;
   favorite: (target: ContentIdentity, enabled: boolean) => Promise<boolean>;
   like: (target: ContentIdentity, enabled: boolean) => Promise<boolean>;
   guestFavorites: readonly ContentIdentity[];
@@ -85,6 +93,7 @@ export const AuthorProvider = ({
     [sessionError, setSessionError] = useState(false),
     [revision, setRevision] = useState(0),
     [listRevision, setListRevision] = useState(0),
+    [profileRevision, setProfileRevision] = useState(0),
     [collectionRevisions, setCollectionRevisions] = useState({
       favorites: 0,
       likes: 0,
@@ -110,7 +119,9 @@ export const AuthorProvider = ({
     if (holds.current > 0) revisionDeferred.current = true;
     else {
       setRevision((v) => v + 1);
-      if (!keepLists) setListRevision((v) => v + 1);
+      if (keepLists) return;
+      setListRevision((v) => v + 1);
+      setProfileRevision((v) => v + 1);
     }
   }, []);
   const [undo, setUndo] = useState<{
@@ -293,15 +304,14 @@ export const AuthorProvider = ({
   }, [refresh]);
   useEffect(() => {
     if (!viewer || checking || sessionError) return;
-    // A passive same-reader check keeps listRevision and the last read; a
-    // follow, avatar save, merge or real check bumps it and reads again. The
-    // read itself passes `revision`, like 我's own read, so the two share one
-    // request.
-    const key = `${viewer.id}:${listRevision}`;
+    // A passive same-reader check keeps profileRevision and the last read; a
+    // follow, avatar save, merge or real check bumps it and reads again. 我
+    // passes the same key, so the two share one request.
+    const key = `${viewer.id}:${profileRevision}`;
     if (profileRead.current === key) return;
     let active = true;
     void authorClient
-      .profile(viewer.id, undefined, revision)
+      .profile(viewer.id, undefined, profileRevision)
       .then((profile) => {
         if (!active) return;
         profileRead.current = key;
@@ -314,7 +324,7 @@ export const AuthorProvider = ({
     return () => {
       active = false;
     };
-  }, [viewer?.id, checking, sessionError, revision, listRevision]);
+  }, [viewer?.id, checking, sessionError, profileRevision]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 6000);
@@ -329,6 +339,10 @@ export const AuthorProvider = ({
     return () => window.clearTimeout(timer);
   }, [undo]);
   const mutate = useCallback(() => bumpRevision(), [bumpRevision]);
+  const refreshOwnProfile = useCallback(() => {
+    if (holds.current > 0) revisionDeferred.current = true;
+    else setProfileRevision((v) => v + 1);
+  }, []);
   const favorite = async (target: ContentIdentity, enabled: boolean) => {
     if (!confirmed.current || checking || sessionError) {
       notify("正在确认账户，请稍后重试");
@@ -391,6 +405,7 @@ export const AuthorProvider = ({
         sessionError,
         revision,
         listRevision,
+        profileRevision,
         collectionRevisions,
         notice,
         signInHref,
@@ -398,6 +413,7 @@ export const AuthorProvider = ({
         holdSession,
         notify,
         mutate,
+        refreshOwnProfile,
         favorite,
         like,
         guestFavorites,

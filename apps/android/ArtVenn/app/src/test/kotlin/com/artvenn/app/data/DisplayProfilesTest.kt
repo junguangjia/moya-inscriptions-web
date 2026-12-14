@@ -135,6 +135,49 @@ class DisplayProfilesTest {
     }
 
     @Test
+    fun anUnchangedAnswerRenewsMemoryAndRewritesTheFileOnlyWhenDueOrChanged() = runTest {
+        val display = store()
+        display.author(other) { profile(other) }
+        val first = owned.readText()
+        now += 60_000
+        display.author(other) { profile(other) }
+        assertEquals(first, owned.readText())
+        assertEquals(now, display.now(other)?.fetched)
+        now += 30L * 60 * 1000
+        display.author(other) { profile(other) }
+        assertFalse(first == owned.readText())
+        val renewed = owned.readText()
+        now += 60_000
+        display.author(other) { profile(other, "改名") }
+        assertFalse(renewed == owned.readText())
+        val reopened = store()
+        reopened.prime()
+        assertEquals("改名", reopened.now(other)?.name)
+    }
+
+    @Test
+    fun appliedAnswersExtendTheLoadedRowsWithoutRereadingTheFileButNeverReviveAClearedOne() = runTest {
+        val display = store()
+        display.prime()
+        display.author(other) { profile(other) }
+        // Only a writer outside this cache could change the file. The loaded rows stay the base.
+        owned.writeText("{}")
+        display.author(account) { owner() }
+        val reopened = store()
+        reopened.prime()
+        assertNotNull(reopened.now(other))
+        assertNotNull(reopened.now(account))
+        assertTrue(ReaderSnapshotStore({ owned.parentFile!! }, StandardTestDispatcher(testScheduler)).clearContent(false))
+        assertFalse(owned.exists())
+        now += 60_000
+        display.author(account) { owner() }
+        val cleared = store()
+        cleared.prime()
+        assertNull(cleared.now(other))
+        assertNotNull(cleared.now(account))
+    }
+
+    @Test
     fun anInterruptedReplacementOrTamperedRenditionCannotRestoreAnOlderPicture() = runTest {
         val cache = store()
         cache.author(account) { owner() }

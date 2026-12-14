@@ -32,6 +32,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -50,6 +51,10 @@ private fun DiscussionTab.page() = when (this) {
  */
 internal class ReadingWarmup {
     private val attempted = mutableSetOf<ReadingPage>()
+
+    /** Every page this reader could warm has been attempted; a settle has nothing left to do. */
+    fun done(signedIn: Boolean): Boolean =
+        ReadingPage.entries.all { it in attempted || it == ReadingPage.INBOX && !signedIn }
 
     suspend fun run(
         preferred: ReadingPage,
@@ -116,11 +121,14 @@ internal fun rememberReadingWarmup(
             editorial.prepareTimeline(reader, editorial.contentRevision.value, allowNetwork = false)
             if (identity.checking || identity.accountId != identity.confirmedAccountId) return@repeatOnLifecycle
             val images = ready.await()
+            val signedIn = identity.confirmedAccountId != null
+            if (warmup.done(signedIn)) return@repeatOnLifecycle
             var lastVisit: ReadingPage? = null
             var lastStart: Long? = null
             // Wait for the dock to settle so a scroll keeps the network. Pages already attempted for
-            // this account stay done; a later settle only picks up pages that were skipped.
-            snapshotFlow { visible to navigation.minimized }.collect { (page, moving) ->
+            // this account stay done; a later settle only picks up pages that were skipped. Once every
+            // page has been attempted the collector ends, so no settle checks the network again.
+            snapshotFlow { visible to navigation.minimized }.takeWhile { !warmup.done(signedIn) }.collect { (page, moving) ->
                 if (moving) return@collect
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (page == lastVisit && lastStart?.let { now - it < 60_000L } == true) return@collect
@@ -131,7 +139,7 @@ internal fun rememberReadingWarmup(
                 val revision = editorial.contentRevision.value
                 if (!withContext(Dispatchers.IO) { canWarmDiscussion(context) }) return@collect
                 warmup.run(
-                    preferred, identity.confirmedAccountId != null, { visible }, { large -> !navigation.minimized && images.canPrepareReading(large) },
+                    preferred, signedIn, { visible }, { large -> !navigation.minimized && images.canPrepareReading(large) },
                     // A page counts as attempted only when its read would still go out now.
                     allowed = {
                         withContext(Dispatchers.IO) { canWarmDiscussion(context) } &&

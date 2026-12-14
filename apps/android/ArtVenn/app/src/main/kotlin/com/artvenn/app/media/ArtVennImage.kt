@@ -108,7 +108,7 @@ internal fun ArtVennImage(
         )
     }
     val discovery = LocalDiscoveryReady.current
-    val coordinated = LocalCoordinatedInlineImages.current && LocalDiscoverPrefetchEnabled.current && knownFrame != null
+    val coordinated = LocalCoordinatedInlineImages.current && knownFrame != null
     // The feed must never stretch a cached grid thumbnail across a full-width slide, even for
     // a single frame or on failure. Other surfaces can still reuse a smaller decoded rendition.
     val cachedPreview = remember(reusePreview, pipeline, source, media, knownFrame) {

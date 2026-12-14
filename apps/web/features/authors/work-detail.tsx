@@ -37,7 +37,7 @@ import { ContentActions } from "./content-actions";
 import { UNTITLED_WORK_LABEL } from "./content-card";
 import { useProductShell } from "../product-shell/product-shell";
 import { useBrowseOnly } from "../shell/browse-only-context";
-import { avatarThumbSrc } from "../media/profile-image";
+import { useAuthorBadge } from "./author-badges";
 import { recordLocalHistory } from "./local-library";
 import {
   ownWorkAudienceNote,
@@ -535,44 +535,13 @@ const WorkAuthor = ({
 }) => {
   const author = useAuthors();
   const shell = useProductShell();
-  const scope = `${author.viewer?.id ?? "guest"}:${author.revision}:${detail.authorId}`;
-  const [avatar, setAvatar] = useState<{
-    scope: string;
-    src: string | null;
-  } | null>(null);
-  useEffect(() => {
-    if (
-      author.checking ||
-      author.sessionError ||
-      author.viewer?.id === detail.authorId
-    )
-      return;
-    const controller = new AbortController();
-    void authorClient
-      .badge(detail.authorId, controller.signal)
-      .then((profile) => {
-        if (!controller.signal.aborted)
-          setAvatar({ scope, src: avatarThumbSrc(profile.avatar) });
-      })
-      .catch(() => {
-        /* An unavailable profile uses the initial fallback. */
-      });
-    return () => controller.abort();
-  }, [
-    scope,
-    author.checking,
-    author.sessionError,
-    author.viewer?.id,
-    detail.authorId,
-  ]);
-  const src =
-    author.checking || author.sessionError
-      ? null
-      : author.viewer?.id === detail.authorId
-        ? author.avatarSrc
-        : avatar?.scope === scope
-          ? avatar.src
-          : null;
+  const self = author.viewer?.id === detail.authorId;
+  const badge = useAuthorBadge(self ? null : detail.authorId);
+  const src = author.sessionError
+    ? null
+    : self
+      ? author.avatarSrc
+      : (badge?.avatarSrc ?? null);
   const identity = (
     <>
       {/* The plain line reads as the name alone, without the initial. */}

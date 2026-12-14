@@ -22,12 +22,15 @@ internal class InboxAvatarWarmup(
 ) {
     private val slots = Semaphore(2)
 
+    /** The leading eligible participant ids: the only part of a page a warm-up keeps. */
+    fun participants(page: DirectConversationPage): List<String> = page.items.asSequence()
+        .filter { !it.hidden && it.participant.available && it.sendRefusal != DirectMessageSendRefusal.BLOCKED }
+        .map { it.participant.id }
+        .distinct().take(4).toList()
+
     fun start(scope: CoroutineScope, actor: MessageActor, page: DirectConversationPage, current: () -> Boolean): Job? {
         // Never retain a conversation, participant name or private preview in a background job.
-        val ids = page.items.asSequence()
-            .filter { !it.hidden && it.participant.available && it.sendRefusal != DirectMessageSendRefusal.BLOCKED }
-            .map { it.participant.id }
-            .distinct().take(4).toList()
+        val ids = participants(page)
         if (ids.isEmpty() || !current()) return null
         return scope.launch {
             for (id in ids) launch {

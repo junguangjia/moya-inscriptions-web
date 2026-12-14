@@ -378,6 +378,7 @@ internal fun calligraphyColophonPresentation(
                             lookup = model::lookupMentions,
                             retryDraft = model::retryDraft,
                             inlineColophon = frame,
+                            flushDraft = model::flushInput,
                             onPublishConfirmed = { revision ->
                                 if (submittedRevision == revision - 1) {
                                     submittedRevision = null

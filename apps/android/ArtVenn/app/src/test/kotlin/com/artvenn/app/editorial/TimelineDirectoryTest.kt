@@ -62,9 +62,6 @@ class TimelineDirectoryTest {
         assertNull(one.readTimelineDirectory())
         one.saveTimelineDirectory(first) { true }
         assertNull(two.readTimelineDirectory())
-        assertTrue(one.clearContent())
-        assertNull(one.readTimelineDirectory())
-        one.saveTimelineDirectory(first) { true }
         val file = File(directory.root, "one").listFiles().orEmpty().single()
         file.writeText("broken")
         assertNull(one.readTimelineDirectory())

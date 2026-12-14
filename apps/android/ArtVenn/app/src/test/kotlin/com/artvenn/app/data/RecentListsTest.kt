@@ -49,9 +49,9 @@ class RecentListsTest {
     private var now = ReadingStamp(1_000L, 1_700_000_000_000L, 4)
     private val cipher = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         .let { key -> KeystoreCredentialCipher { key } }
-    private fun TestScope.store() = RecentLists(
+    private fun TestScope.store(onWrite: () -> Unit = {}) = RecentLists(
         File(files.root, "inbox/summaries"), "test", { identity }, { entry }, { true }, { now },
-        cipher, backgroundScope, StandardTestDispatcher(testScheduler),
+        cipher, backgroundScope, StandardTestDispatcher(testScheduler), onWrite = onWrite,
     )
     private val sample = ContentCard(ContentTarget(ContentTargetType.CATALOG, "record"), "示例文字",
         emptyList(), null, null, null, CardMedia("image", "https://example.invalid/image?size=2", 256, 256))
@@ -76,6 +76,37 @@ class RecentListsTest {
         entry = "first-login"
         now = now.copy(elapsed = now.elapsed + 1_800_000, wall = now.wall + 1_800_000)
         assertNull(next.cards())
+    }
+
+    @Test fun anUnchangedRecentPageKeepsItsFileAndIsNotChargedAgain() = runTest {
+        var writes = 0
+        val active = store { writes++ }
+        val file = File(files.root, "inbox/summaries/favorites")
+        suspend fun refresh(rows: List<ContentCard>) {
+            active.fetch(ListSlot.FAVORITES, account, { ListPreview.cards(it) }) { rows }
+            runCurrent()
+        }
+        refresh(listOf(sample))
+        val stored = file.readBytes()
+        assertEquals(1, writes)
+        now = now.copy(elapsed = now.elapsed + 60_000, wall = now.wall + 60_000)
+        refresh(listOf(sample))
+        assertEquals(1, writes)
+        assertTrue(stored.contentEquals(file.readBytes()))
+        assertEquals(1, active.cards()?.size)
+        // Renew an unchanged page after five minutes, and always store a different one.
+        now = now.copy(elapsed = now.elapsed + 300_000, wall = now.wall + 300_000)
+        refresh(listOf(sample))
+        assertEquals(2, writes)
+        refresh(listOf(sample, sample.copy(target = ContentTarget(ContentTargetType.CATALOG, "second"))))
+        assertEquals(3, writes)
+        assertEquals(2, store().cards()?.size)
+        // A retired slot is written again even when the answer matches the last write.
+        active.invalidateCollection(favorites = true)
+        runCurrent()
+        refresh(listOf(sample, sample.copy(target = ContentTarget(ContentTargetType.CATALOG, "second"))))
+        assertEquals(4, writes)
+        assertEquals(2, store().cards()?.size)
     }
 
     @Test fun aLateAnswerCannotOverwriteWithdrawalOrClearing() = runTest {

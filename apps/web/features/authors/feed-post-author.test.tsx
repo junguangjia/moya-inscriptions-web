@@ -12,6 +12,7 @@ const { authors, client, shell } = vi.hoisted(() => ({
     listRevision: 0,
     avatarSrc: null as string | null,
     mutate: vi.fn(),
+    refreshOwnProfile: vi.fn(),
     notify: vi.fn(),
   },
   client: { badge: vi.fn(), command: vi.fn() },
@@ -27,6 +28,7 @@ vi.mock("../shell/request-identity", () => ({
 }));
 
 import { FeedPostAuthor } from "./feed-post-author";
+import { resetAuthorBadges } from "./author-badges";
 
 import type { Root } from "react-dom/client";
 
@@ -69,6 +71,7 @@ afterEach(() => {
   document.body.replaceChildren();
   authors.checking = false;
   authors.sessionError = false;
+  resetAuthorBadges();
   vi.clearAllMocks();
 });
 
@@ -114,7 +117,10 @@ describe("FeedPostAuthor", () => {
       targetId: user(6),
       enabled: true,
     });
-    expect(authors.mutate).toHaveBeenCalledTimes(1);
+    // WC-3: a follow refreshes the viewer's own counts, not every list.
+    expect(authors.refreshOwnProfile).toHaveBeenCalledTimes(1);
+    expect(authors.mutate).not.toHaveBeenCalled();
+    expect(client.badge).toHaveBeenCalledTimes(1);
     expect(
       [...container.querySelectorAll("[data-feed-post-follow]")].map((b) => [
         b.textContent,
@@ -217,7 +223,7 @@ describe("FeedPostAuthor", () => {
       await Promise.resolve();
     });
     expect(authors.notify).toHaveBeenCalledWith("关注未完成");
-    expect(authors.mutate).not.toHaveBeenCalled();
+    expect(authors.refreshOwnProfile).not.toHaveBeenCalled();
     expect(follow.textContent).toBe("关注");
   });
 

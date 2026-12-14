@@ -54,6 +54,7 @@ internal fun rememberDiscussionExit(
         }
     }
     return {
+        model?.flushInput()
         val current = model?.state?.value
         if (current != null && current.inputStatus.unsaved) {
             confirm = false

@@ -48,8 +48,15 @@ export const useContentActions = (
     inFlight = useRef(false),
     awaitingIntent = useRef(false),
     readEpoch = useRef(0),
-    confirmationAt = useRef<number | null>(null);
+    confirmationAt = useRef<number | null>(null),
+    // The state last read; a session check alone never reads again.
+    answered = useRef<string | null>(null);
   scope.current = key;
+  // A feed row reads again only for a list change (an account, a merge, a
+  // mutation); a passive focus check would fan out one read per loaded post.
+  const stateRevision =
+    surface === "row" ? author.listRevision : author.revision;
+  const answerKey = `${key}:${stateRevision}`;
   const viewerId = author.viewer?.id ?? null;
   // The newest comment total this reader received, from a state read or a
   // discussion read of the same content.
@@ -82,10 +89,12 @@ export const useContentActions = (
       setSnapshot(unknownState(key));
     }
     const countRevision = commentCountRevision(viewerId, target);
+    const answer = answerKey;
     void authorClient
       .state(target)
       .then((value) => {
         if (scope.current !== key || read !== readEpoch.current) return;
+        if (!onDemand) answered.current = answer;
         awaitingIntent.current = false;
         setSnapshot((old) => ({
           key,
@@ -113,8 +122,9 @@ export const useContentActions = (
   };
   useEffect(() => {
     awaitingIntent.current = false;
-    if (!onDemand) readState();
-    else if (viewerId !== null)
+    if (!onDemand) {
+      if (answered.current !== answerKey) readState();
+    } else if (viewerId !== null)
       setSnapshot((old) =>
         old.key === key && !old.known ? old : unknownState(key),
       );
@@ -123,6 +133,7 @@ export const useContentActions = (
         ? undefined
         : subscribeReactions(viewerId, target, (event) => {
             if (event.kind === "denied") {
+              answered.current = null;
               readEpoch.current++;
               confirmationAt.current = null;
               setSnapshot(unknownState(key));
@@ -151,7 +162,7 @@ export const useContentActions = (
       unsubscribe?.();
       readEpoch.current++;
     };
-  }, [key, suspended, author.revision, includeGuestCounts, onDemand]);
+  }, [answerKey, suspended, includeGuestCounts, onDemand]);
   // `explicit` sets a value instead of toggling (a double tap only likes).
   const apply = async (
     action: QuickActionName,

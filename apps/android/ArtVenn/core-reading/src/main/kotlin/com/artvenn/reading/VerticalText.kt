@@ -44,17 +44,6 @@ public class VerticalColumn(
     public val cells: List<VerticalCell>,
 ) {
     public val height: Float = cells.fold(0f) { y, cell -> y + cell.advance }
-
-    /** Hit test the actual ink slot, including any variable-width words before the target. */
-    public fun indexAt(y: Float): Int? {
-        if (y < 0f) return null
-        var bottom = 0f
-        for (cell in cells) {
-            bottom += cell.advance
-            if (y < bottom) return cell.start
-        }
-        return null
-    }
 }
 
 /**

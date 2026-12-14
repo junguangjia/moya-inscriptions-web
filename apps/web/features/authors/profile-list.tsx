@@ -132,8 +132,6 @@ interface ListState {
   total: number;
   /** What the list answers; a change rebuilds it from page one. */
   listKey: string;
-  /** A newer session revision rechecks page one even inside the window. */
-  sessionRevision: number;
   startedAt?: number;
   token?: WorkSnapshotToken;
 }
@@ -251,7 +249,6 @@ export const ProfileList = ({
             page: 0,
             total: 0,
             listKey,
-            sessionRevision: context.revision,
           };
     }),
     [busy, setBusy] = useState(false),
@@ -347,10 +344,11 @@ export const ProfileList = ({
             publiclyVisible,
           });
         if (self && context.viewer) {
-          // The card's stills (else its cover), without motion until the
-          // Detail's read.
-          const stills: NonNullable<Card["gallery"]> =
-            card.gallery ?? (card.media ? [card.media] : []);
+          // A works card carries only its cover (no gallery): the seed's one
+          // still, without motion until the Detail's read.
+          const stills: NonNullable<Card["gallery"]> = card.media
+            ? [card.media]
+            : [];
           seeds.push({
             id: card.target.id,
             authorId,
@@ -409,7 +407,6 @@ export const ProfileList = ({
     if (
       request.resume &&
       canKeep &&
-      old.sessionRevision === context.revision &&
       before[0] !== undefined &&
       !stale(before[0].checkedAt, Date.now())
     )
@@ -438,11 +435,7 @@ export const ProfileList = ({
         const result =
           local && slice
             ? {
-                items: await resolveLocalContent(
-                  slice,
-                  authorClient.card,
-                  current,
-                ),
+                items: await resolveLocalContent(slice, authorClient.card),
                 total: local.length,
                 received: slice.length,
               }
@@ -545,7 +538,6 @@ export const ProfileList = ({
         page: pages.length,
         total,
         listKey,
-        sessionRevision: context.revision,
         startedAt: startedAt ?? first.checkedAt,
         token,
       });
@@ -592,7 +584,7 @@ export const ProfileList = ({
       return;
     }
     // A session check alone (focus, another tab) changes nothing listed.
-    const triggers = `${context.revision}:${listKey}`;
+    const triggers = `${viewer}:${listKey}`;
     if (suspended || answered.current === triggers) return;
     answered.current = triggers;
     const old = listRef.current;
@@ -622,7 +614,7 @@ export const ProfileList = ({
       epoch.current++;
       loading.current = false;
     };
-  }, [active, suspended, context.revision, listKey]);
+  }, [active, suspended, viewer, listKey]);
   // Drafts are private: only the signed-in account viewing its own Works tab
   // gets the card; visitors and guests never do.
   const draftsOwner =

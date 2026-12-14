@@ -63,6 +63,26 @@ class ReadingWarmupTest {
     }
 
     @Test
+    fun theWarmupIsDoneOnlyOnceEveryPageThisReaderCouldWarmWasAttempted() = runTest {
+        val guest = ReadingWarmup()
+        assertFalse(guest.done(signedIn = false))
+        // The visible page is skipped, so it is still left for a later settle.
+        guest.run(ReadingPage.NEWS, false, { ReadingPage.NEWS }, { true }) {}
+        assertFalse(guest.done(signedIn = false))
+        guest.run(ReadingPage.NEWS, false, { null }, { true }) {}
+        // A guest never warms the inbox; a signed-in reader still has it to do.
+        assertTrue(guest.done(signedIn = false))
+        assertFalse(guest.done(signedIn = true))
+
+        val reader = ReadingWarmup()
+        // A run refused before its reads uses nothing up.
+        reader.run(ReadingPage.NEWS, true, { null }, { true }, { false }) {}
+        assertFalse(reader.done(signedIn = true))
+        reader.run(ReadingPage.NEWS, true, { null }, { true }) { if (it == ReadingPage.THREADS) error("offline") }
+        assertTrue(reader.done(signedIn = true))
+    }
+
+    @Test
     fun theWarmupIsKeptPerAccountForTheProcessAndResetsOnAccountChange() {
         val first = processWarmup("synthetic-reader-a")
         assertSame(first, processWarmup("synthetic-reader-a"))

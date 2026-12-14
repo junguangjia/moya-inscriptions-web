@@ -92,6 +92,16 @@ internal class LocalInbox(
         fun rows() = history?.items.orEmpty().map { SavedRow(it, stamp, accountCheck) } + older
     }
 
+    // The digest of the last page each active slot already holds, with the stored stamps. An
+    // unchanged poll before the five-minute refresh point then skips the open and the decrypts.
+    // Only a hash stays in memory; any change to the pages or a new generation retires it.
+    private class Saved(val digest: String, val generation: Long, val stamp: ReadingStamp, val accountCheck: ReadingStamp) {
+        fun unchanged(digest: String, generation: Long, now: ReadingStamp) =
+            digest == this.digest && generation == this.generation &&
+                stamp.remaining(now) > ReadingStamp.DAY - 300_000 && accountCheck.remaining(now) > 300_000
+    }
+    private val saved = HashMap<String, Saved>()
+
     @Volatile var onCacheWrite: () -> Unit = {}
     @Volatile var mayWriteCache: () -> Boolean = { true }
     private var activeList = ""
@@ -228,6 +238,7 @@ internal class LocalInbox(
     suspend fun reclaim(): Boolean = access(false) {
         if (suspended || invalidMarker.exists() || !database.isFile ||
             database.length() > MAX_DATABASE || home.usableSpace < MAX_DATABASE) return@access false
+        saved.clear()
         open { db ->
             db.execSQL(
                 "DELETE FROM pages WHERE rowid IN (SELECT rowid FROM pages WHERE slot NOT IN (?,?) ORDER BY rowid LIMIT 8)",
@@ -367,8 +378,25 @@ internal class LocalInbox(
             if (invalidMarker.exists() && !deletePages()) return@access false
             val list = slot(account, login, null)
             if (database.length() > MAX_DATABASE || home.usableSpace < MAX_DATABASE * 2) return@access false
+            // Only a current head page or list can repeat. Older pages and late withdrawals always reconcile.
+            val memo = when {
+                stale -> null
+                inbox != null -> list to key("saved-v1", "list", Json.encodeToString(DirectConversationPage.serializer(), inbox))
+                history != null && before == null -> slot(account, login, history.conversation.id) to
+                    key("saved-v1", "history", Json.encodeToString(DirectMessagePage.serializer(), history))
+                else -> null
+            }
+            val generation = changes.value
+            if (memo != null && saved[memo.first]?.unchanged(memo.second, generation, now) == true) {
+                if (inbox != null) activeList = memo.first else activeChat = memo.first
+                if (current() && !suspended) acceptedOrder = maxOf(started, acceptedOrder)
+                return@access true
+            }
             var committed = false
             var wrote = false // An unchanged page or list is not growth: no pressure signal.
+            var deleted = false
+            var listChanged = false
+            var kept: Snapshot? = null
             open { db ->
                 db.beginTransaction()
                 try {
@@ -382,12 +410,16 @@ internal class LocalInbox(
                             if (row == null || row.participant.id != prior.participant.id ||
                                 row.lastMessage != prior.lastMessage || row.canSend != prior.canSend) {
                                 db.execSQL("DELETE FROM pages WHERE slot=?", arrayOf(slot(account, login, prior.id)))
+                                deleted = true
                             }
                         }
+                        kept = priorList
                         if (priorList == null || old?.items != rows || priorList.stamp.remaining(now) <= ReadingStamp.DAY - 300_000 ||
                             priorList.accountCheck.remaining(now) <= 300_000) {
-                            write(db, list, Snapshot(stamp, checked, inbox = DirectConversationPage(rows, null)))
+                            val replaced = Snapshot(stamp, checked, inbox = DirectConversationPage(rows, null))
+                            write(db, list, replaced)
                             wrote = true
+                            kept = replaced
                         }
                     } else if (history != null) {
                         val row = history.conversation
@@ -417,13 +449,18 @@ internal class LocalInbox(
                             }
                             write(db, list, Snapshot(savedList.stamp, savedList.accountCheck, inbox = DirectConversationPage(rows, null)))
                             wrote = true
+                            listChanged = true // Its budget may have moved this page out.
                         }
+                        kept = last
                         if (next == null) {
                             db.execSQL("DELETE FROM pages WHERE slot=?", arrayOf(target))
+                            deleted = true
+                            kept = null
                         } else if (last == null || last.history != next.history || last.older != next.older ||
                             last.stamp.remaining(now) <= ReadingStamp.DAY - 300_000 || last.accountCheck.remaining(now) <= 300_000) {
                             write(db, target, next)
                             wrote = true
+                            kept = next
                         }
                     }
                     if (current() && !suspended) {
@@ -433,6 +470,14 @@ internal class LocalInbox(
                     }
                 } finally {
                     db.endTransaction()
+                }
+            }
+            if (committed) {
+                if (wrote || deleted) saved.clear()
+                val held = kept
+                if (memo != null && held != null && !listChanged) {
+                    saved[memo.first] = Saved(memo.second, generation, held.stamp, held.accountCheck)
+                    saved.keys.retainAll(setOf(activeList, activeChat))
                 }
             }
             if (committed && wrote) onCacheWrite()
@@ -446,6 +491,7 @@ internal class LocalInbox(
     private val invalidMarker get() = File(home, "local-inbox/revoked")
 
     private fun deletePages(): Boolean {
+        saved.clear()
         val file = database
         if (file.exists()) SQLiteDatabase.deleteDatabase(file)
         if (file.exists()) return false
@@ -494,12 +540,20 @@ internal class LocalInbox(
         if (session(account) == login && unlocked()) DraftRead(value) else null
     }
 
-    suspend fun writeDraft(account: String, peer: String, value: UnsentText, current: () -> Boolean): DraftWrite =
+    /** [replaces] sees the stored copy in the same locked step, so a check and its write cannot interleave. */
+    suspend fun writeDraft(
+        account: String,
+        peer: String,
+        value: UnsentText,
+        replaces: (UnsentText?) -> Boolean = { true },
+        current: () -> Boolean,
+    ): DraftWrite =
         access(DraftWrite.Failed) {
             val login = session(account) ?: return@access DraftWrite.Failed
             if (!current() || !unlocked()) return@access DraftWrite.Failed
             val path = draftPath(account, peer)
-            decodeDraft(path) // Never replace a corrupt or unreadable unique copy.
+            // Never replace a corrupt or unreadable unique copy.
+            if (!replaces(decodeDraft(path))) return@access DraftWrite.Failed
             val file = AtomicFile(path)
             val blob = if (value.text.isEmpty() && value.command == null) null else {
                 val bytes = Json.encodeToString(UnsentText.serializer(), value).encodeToByteArray()

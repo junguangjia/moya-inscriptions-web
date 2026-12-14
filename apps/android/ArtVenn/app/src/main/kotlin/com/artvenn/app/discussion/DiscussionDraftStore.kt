@@ -12,8 +12,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -52,6 +56,11 @@ internal class DiscussionDraftStore(
 ) {
     private val queue = Mutex()
 
+    // Any later save, visit or exit ends a settling keystroke save at once.
+    private val activity = MutableStateFlow(0L)
+
+    private fun nudge(): Long = activity.updateAndGet { it + 1 }
+
     // Order before dispatching so a visit opened immediately after Back sees the queued edit.
     private fun <T> ordered(fallback: T, action: suspend () -> T): Deferred<T> =
         scope.async(start = CoroutineStart.UNDISPATCHED) {
@@ -73,35 +82,54 @@ internal class DiscussionDraftStore(
         private var previous: String? = null
         private val latest = AtomicLong()
 
-        suspend fun open(): DiscussionInput? = ordered<DiscussionInput?>(null) {
-            val read = inbox.readDraft(account, key) ?: return@ordered null
-            check(read.value?.command == null)
-            val encoded = read.value?.text
-            val input = encoded?.let { Json.decodeFromString(DiscussionInput.serializer(), it) } ?: DiscussionInput("")
-            previous = encoded
-            opened = true
-            input
-        }.await()
+        suspend fun open(): DiscussionInput? {
+            nudge() // A settling save of any visit lands before this read.
+            return ordered<DiscussionInput?>(null) {
+                val read = inbox.readDraft(account, key) ?: return@ordered null
+                check(read.value?.command == null)
+                val encoded = read.value?.text
+                val input = encoded?.let { Json.decodeFromString(DiscussionInput.serializer(), it) } ?: DiscussionInput("")
+                previous = encoded
+                opened = true
+                input
+            }.await()
+        }
 
-        fun save(input: DiscussionInput, current: () -> Boolean): Deferred<DraftWrite> {
+        /** Write a settling keystroke save now, for example when the reader leaves. */
+        fun flush() {
+            nudge()
+        }
+
+        /**
+         * A [settle] save waits up to [SETTLE_MS] in order, so continuous typing writes once per
+         * pause. A newer save supersedes it; a visit, exit or any explicit save writes it at once.
+         */
+        fun save(input: DiscussionInput, settle: Boolean = false, current: () -> Boolean): Deferred<DraftWrite> {
             val ticket = latest.incrementAndGet()
+            val seen = nudge()
             return ordered(DraftWrite.Failed) {
+                if (settle) withTimeoutOrNull(SETTLE_MS) { activity.first { it != seen } }
                 // A clear is an explicit erase or a confirmed submission. Complete it even
                 // when the user immediately types the first character of a new note.
                 if (!opened || (input.text.isNotEmpty() && ticket != latest.get()) || !current()) {
                     return@ordered DraftWrite.Failed
                 }
-                // Feed and detail can both retain a writer. Never overwrite a newer visit's
-                // input or erase it when a late send from the older visit completes.
-                val read = inbox.readDraft(account, key) ?: return@ordered DraftWrite.Failed
-                if (read.value?.command != null || read.value?.text != previous) return@ordered DraftWrite.Failed
+                val expected = previous
                 val encoded = input.takeIf { it.text.isNotEmpty() }?.let {
                     Json.encodeToString(DiscussionInput.serializer(), it)
                 }
-                val result = inbox.writeDraft(account, key, UnsentText(encoded.orEmpty()), current)
+                // Feed and detail can both retain a writer. Never overwrite a newer visit's
+                // input or erase it when a late send from the older visit completes.
+                val result = inbox.writeDraft(
+                    account, key, UnsentText(encoded.orEmpty()), { it?.command == null && it?.text == expected }, current,
+                )
                 if (result.saved) previous = encoded
                 result
             }
         }
+    }
+
+    private companion object {
+        const val SETTLE_MS = 250L
     }
 }

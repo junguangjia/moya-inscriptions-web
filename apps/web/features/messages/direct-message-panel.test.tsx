@@ -23,6 +23,7 @@ vi.mock("../shell/request-identity", () => ({
   requestIdentity: () => "11111111-1111-4111-8111-111111111111",
 }));
 import { DirectMessagePanel } from "./direct-message-panel";
+import { resetAuthorBadges } from "../authors/author-badges";
 import type { DirectMessageTitle } from "./direct-message-panel";
 import { authorClient } from "./message-data";
 import previewStyles from "../authors/message-preview.module.css";
@@ -168,6 +169,7 @@ beforeEach(() => {
   offline = false;
   refuseSendWith = null;
   delayed.clear();
+  resetAuthorBadges();
   author.viewer = null;
   author.checking = false;
   author.sessionError = false;

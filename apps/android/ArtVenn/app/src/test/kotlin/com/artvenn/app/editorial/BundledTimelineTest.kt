@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -131,6 +132,30 @@ class BundledTimelineTest {
             assertEquals(status == 200, runCatching { source.timelinePage(identity, revision) }.isSuccess)
             assertNull(reader(graph).restoreTimeline(identity, revision))
         }
+    }
+
+    @Test
+    fun anUnchangedDirectoryIsNotRewrittenAfterARestoreOrAfterTheMediaExpires() = runBlocking {
+        val backend = ScriptedBackend()
+        val graph = sessionGraph(backend)
+        val store = graph.publicDirectoryStore
+        assertTrue(store.saveTimelineDirectory(TimelineDirectory.from(PublicApiDtoCodec.decodeTimeline(data), 1L)) { true })
+        val source = reader(graph)
+        val identity = source.identity.value.discussionReader()
+        val revision = graph.revisions.contentRevision.value
+        assertTrue(checkNotNull(source.restoreTimeline(identity, revision)).index.projected)
+        backend.answer(path, 200, data)
+        backend.answer(path, 200, data)
+        backend.answer(path, 200, replacement)
+        assertFalse(source.timelinePage(identity, revision).index.projected)
+        assertEquals(1L, store.readTimelineDirectory()?.savedAt)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(5))
+        assertNull(source.cachedTimeline(identity, revision))
+        source.timelinePage(identity, revision)
+        assertEquals(1L, store.readTimelineDirectory()?.savedAt)
+        source.timelinePage(identity, revision, force = true)
+        assertEquals("second", store.readTimelineDirectory()?.timeline?.entries?.single()?.id)
+        assertEquals(3, backend.calls(path).size)
     }
 
     @Test

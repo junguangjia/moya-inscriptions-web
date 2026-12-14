@@ -10,8 +10,11 @@ import com.artvenn.model.DirectConversationParticipant
 import com.artvenn.model.DirectConversationState
 import com.artvenn.model.DirectMessageSendRefusal
 import com.artvenn.model.ProfileMedia
+import com.artvenn.reading.account.IdentityState
+import com.artvenn.reading.account.IdentityStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -70,5 +73,40 @@ class InboxAvatarWarmupTest {
         task.join()
         assertEquals(2, source.authorRequests.size)
         assertNull(warmer.start(backgroundScope, actor, page) { current })
+    }
+
+    @Test
+    fun aPollShowingTheSameLeadingParticipantsDoesNotRestartTheWarmup() = runTest {
+        val reads = PostReads(FakeCommunitySources(), backgroundScope)
+        var lookups = 0
+        val posts = object : Lazy<PostReads> {
+            override val value: PostReads get() = reads.also { lookups++ }
+            override fun isInitialized() = true
+        }
+        val identity = MutableStateFlow(IdentityState(actor.accountId, null, IdentityStatus.CONFIRMED, 1, 1))
+        val previews = ConversationPreviews(
+            backgroundScope, identity, MutableStateFlow(0L),
+            avatars = InboxAvatarWarmup(posts) { error("No avatars to fetch") },
+        ) { 0L }
+        val reader = checkNotNull(identity.value.messageActor())
+        val page = DirectConversationPage(listOf(row('1'), row('2')), null)
+        previews.put(previews.begin(reader), page)
+        runCurrent()
+        assertEquals(2, lookups)
+        // Ten-second polls of an unchanged inbox.
+        repeat(3) {
+            previews.put(previews.begin(reader), page.copy(items = page.items.map { it.copy(unreadCount = 1L) }))
+            runCurrent()
+        }
+        assertEquals(2, lookups)
+        // A new leading participant prepares the new set.
+        previews.put(previews.begin(reader), DirectConversationPage(listOf(row('3'), row('1'), row('2')), null))
+        runCurrent()
+        assertEquals(5, lookups)
+        // A cleared page starts again for the next visit.
+        previews.clear()
+        previews.put(previews.begin(reader), page)
+        runCurrent()
+        assertEquals(7, lookups)
     }
 }

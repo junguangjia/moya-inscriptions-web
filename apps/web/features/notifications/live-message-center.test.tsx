@@ -86,6 +86,7 @@ vi.mock("../product-shell/product-shell", () => ({
   useProductShell: () => shell,
 }));
 import { LiveMessageTrigger } from "./live-message-center";
+import { resetAuthorBadges } from "../authors/author-badges";
 import type { DirectMessagePanelAdapter } from "./live-message-center";
 import local from "./notifications.module.css";
 (
@@ -102,6 +103,7 @@ const button = (name: string) =>
 const click = async (element: HTMLElement) => act(async () => element.click());
 beforeEach(async () => {
   vi.clearAllMocks();
+  resetAuthorBadges();
   shell.activeContent = null;
   shell.activeProfile = null;
   shell.activeTopicId = null;
@@ -162,10 +164,7 @@ describe("Owner notification reading interactions", () => {
       await click(button(category));
       if (reason === "mention") await click(button("提到我"));
 
-      expect(client.badge).toHaveBeenCalledExactlyOnceWith(
-        actor.id,
-        expect.any(AbortSignal),
-      );
+      expect(client.badge).toHaveBeenCalledExactlyOnceWith(actor.id);
       expect(node.querySelectorAll(`img[src="${thumbnail}"]`)).toHaveLength(2);
 
       const avatar = button(`打开${actor.displayName}的主页`);

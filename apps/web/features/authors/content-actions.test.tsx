@@ -12,6 +12,7 @@ const { author, state, enterAuth, analytics } = vi.hoisted(() => ({
     viewer: { id: "viewer" } as { id: string } | null,
     checking: false,
     revision: 0,
+    listRevision: 0,
     guestFavorites: [] as ContentIdentity[],
     notify: vi.fn(),
     favorite: vi.fn(),
@@ -309,6 +310,63 @@ describe("useContentActions like helpers", () => {
     expect(hook.environment.likeCount).toBe(3);
     expect(hook.environment.favoriteCount).toBe(2);
     expect(hook.environment.ready).toBe(true);
+  });
+});
+
+// WC-1: a passive same-reader focus check bumps revision (with a checking
+// toggle) but not listRevision; a feed row must not read its state again.
+describe("Content state reads across session checks", () => {
+  const rowTarget = { type: "work", id: "work-row-revision" } as const;
+  const Probe = ({ surface }: { surface: "row" | "detail" }) => {
+    useContentActions(rowTarget, "合成作品", surface);
+    return null;
+  };
+  const render = (surface: "row" | "detail") =>
+    act(async () => root.render(<Probe surface={surface} />));
+  const passiveCheck = async (surface: "row" | "detail") => {
+    author.checking = true;
+    await render(surface);
+    author.checking = false;
+    author.revision++;
+    await render(surface);
+  };
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+  afterEach(() => {
+    author.checking = false;
+  });
+
+  it("keeps a feed row's state through a passive check and reads it again for a list change", async () => {
+    await render("row");
+    expect(state).toHaveBeenCalledOnce();
+    await passiveCheck("row");
+    expect(state).toHaveBeenCalledOnce();
+    author.listRevision++;
+    await render("row");
+    expect(state).toHaveBeenCalledTimes(2);
+  });
+
+  it("still refreshes a Detail's state on a new revision", async () => {
+    await render("detail");
+    expect(state).toHaveBeenCalledOnce();
+    author.checking = true;
+    await render("detail");
+    author.checking = false;
+    await render("detail");
+    // A checking toggle alone is no new answer to wait for.
+    expect(state).toHaveBeenCalledOnce();
+    await passiveCheck("detail");
+    expect(state).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a row again after an interrupted read", async () => {
+    state.mockReturnValueOnce(new Promise(() => undefined));
+    await render("row");
+    await passiveCheck("row");
+    expect(state).toHaveBeenCalledTimes(2);
   });
 });
 

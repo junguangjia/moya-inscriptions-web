@@ -14,6 +14,7 @@ import javax.crypto.KeyGenerator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -57,6 +58,12 @@ class DiscussionDraftStoreTest {
         return model
     }
 
+    /** Typing settles for a short pause before its write. */
+    private fun TestScope.settle() {
+        advanceTimeBy(300)
+        runCurrent()
+    }
+
     private fun DiscussionPaneModel.input(text: String, mentions: List<MentionReference> = emptyList()) {
         state.value.let { edit(it.reader, it.composerRevision, text, mentions) }
     }
@@ -76,7 +83,7 @@ class DiscussionDraftStoreTest {
         val position = text.indexOf('@')
         val mentions = listOf(MentionReference(other, "alice", position, position + 6))
         model.input(text, mentions)
-        runCurrent()
+        settle()
         assertEquals(InputStatus.Ready, model.state.value.inputStatus)
         assertTrue(archive().clear())
         assertFalse(folder.root.walk().filter(File::isFile).any { it.readBytes().decodeToString().contains("竖排") })
@@ -134,7 +141,7 @@ class DiscussionDraftStoreTest {
         val root = checkNotNull(state.content).latest.single()
         model.replyTo(state.reader, root)
         model.input("保留正文")
-        runCurrent()
+        settle()
         source.deletedIds += root.id
         val restored = restart()
         val draft = restored.state.value
@@ -170,13 +177,54 @@ class DiscussionDraftStoreTest {
         assertTrue(folder.root.walk().none(File::isFile))
     }
 
+    @Test fun typingSettlesIntoOneWriteAndLeavingOrReentryWritesAtOnce() = runTest {
+        var keyUses = 0
+        val counted = KeystoreCredentialCipher { keyUses++; key }
+        val store = DiscussionDraftStore(
+            LocalInbox(folder.root, environment, { "entry" }, { unlocked }, { time }, counted, counted, StandardTestDispatcher(testScheduler)),
+            backgroundScope,
+        )
+        val model = restart(store = store)
+        val opened = keyUses
+        repeat(20) {
+            model.input("合成输入$it")
+            runCurrent()
+            advanceTimeBy(100)
+        }
+        // Continuous typing neither decrypts nor writes.
+        assertEquals(opened, keyUses)
+        assertEquals(InputStatus.Saving, model.state.value.inputStatus)
+        settle()
+        assertEquals(InputStatus.Ready, model.state.value.inputStatus)
+        assertEquals(opened + 1, keyUses)
+        // Replacing a saved copy decrypts it once to check it, then encrypts once.
+        model.input("合成停顿")
+        settle()
+        assertEquals(opened + 3, keyUses)
+        // Leaving writes the last keystrokes without waiting for the pause.
+        model.input("合成离开")
+        runCurrent()
+        model.flushInput()
+        runCurrent()
+        assertEquals(InputStatus.Ready, model.state.value.inputStatus)
+        // An immediate visit also sees the last edit.
+        model.input("合成再访")
+        runCurrent()
+        assertEquals("合成再访", restart(store = store).state.value.draft)
+        // Clearing the field is written at once.
+        model.input("")
+        runCurrent()
+        assertEquals("", restart(store = store).state.value.draft)
+        assertTrue(folder.root.walk().none(File::isFile))
+    }
+
     @Test fun fullAndLockedWritesKeepTheEditorAndCanBeRetriedBeforeLeaving() = runTest {
         val model = restart()
         val full = folder.root.resolve("local-drafts/other-account/existing")
         check(full.parentFile!!.mkdirs())
         RandomAccessFile(full, "rw").use { it.setLength(16L * 1024 * 1024) }
         model.input("尚未保存")
-        runCurrent()
+        settle()
         assertEquals(InputStatus.Full, model.state.value.inputStatus)
         assertEquals("尚未保存", model.state.value.draft)
         model.publish()
@@ -188,7 +236,7 @@ class DiscussionDraftStoreTest {
         assertEquals(InputStatus.Warning, model.state.value.inputStatus)
         unlocked = false
         model.input("仍可修改")
-        runCurrent()
+        settle()
         assertEquals(InputStatus.Failed, model.state.value.inputStatus)
         val locked = restart()
         assertEquals(InputStatus.Unreadable, locked.state.value.inputStatus)
@@ -225,7 +273,7 @@ class DiscussionDraftStoreTest {
         val model = restart()
         unlocked = false
         model.input("尚未写入")
-        runCurrent()
+        settle()
         assertEquals(InputStatus.Failed, model.state.value.inputStatus)
         source.identity.value = reader.copy(status = IdentityStatus.CHECKING)
         runCurrent()
@@ -245,7 +293,7 @@ class DiscussionDraftStoreTest {
     @Test fun corruptRecordIsNeverReplacedByAnEmptyEditor() = runTest {
         val model = restart()
         model.input("原始草稿")
-        runCurrent()
+        settle()
         val path = folder.root.walk().single(File::isFile)
         path.writeBytes(byteArrayOf(1, 2, 3))
         val failed = restart()

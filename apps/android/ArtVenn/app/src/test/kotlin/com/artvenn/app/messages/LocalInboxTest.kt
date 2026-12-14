@@ -303,6 +303,43 @@ class LocalInboxTest {
         assertEquals(written + 1, signals)
     }
 
+    @Test fun anUnchangedPollBeforeTheRefreshPointSkipsTheDatabaseAndItsDecrypts() = runTest {
+        val generated = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        var pageKeyUses = 0
+        val counted = KeystoreCredentialCipher { pageKeyUses++; generated }
+        val db = LocalInbox(
+            folder.root, "synthetic", { login }, { unlocked }, { now }, counted, input, StandardTestDispatcher(testScheduler),
+        )
+        cache(db)
+        cache(db)
+        val settled = pageKeyUses
+        // Ten-second polls of the same list and conversation.
+        repeat(3) {
+            now = now.copy(elapsed = now.elapsed + 10_000, wall = now.wall + 10_000)
+            cache(db)
+        }
+        assertEquals(settled, pageKeyUses)
+        assertEquals(2, (db.restore(account, row.id)?.value as DirectMessagePage).items.size)
+        // A changed page still reconciles and is saved.
+        val restored = pageKeyUses
+        source.removed = 1
+        db.save(account, start, history = source.history(actor, row.id, null)) { true }
+        assertTrue(pageKeyUses > restored)
+        assertNull((db.restore(account, row.id)?.value as DirectMessagePage).items.last().text)
+        // The five-minute refresh point opens the database again.
+        db.save(account, start, history = source.history(actor, row.id, null)) { true }
+        val refreshed = pageKeyUses
+        now = now.copy(elapsed = now.elapsed + 300_000, wall = now.wall + 300_000)
+        db.save(account, start, history = source.history(actor, row.id, null)) { true }
+        assertTrue(pageKeyUses > refreshed)
+        // A cleared archive never trusts an earlier digest.
+        assertTrue(db.clear())
+        val cleared = pageKeyUses
+        cache(db)
+        assertTrue(pageKeyUses > cleared)
+        assertEquals(2, (db.restore(account, row.id)?.value as DirectMessagePage).items.size)
+    }
+
     @Test fun anOnlinePageCannotStayVisibleIndefinitelyAfterLosingConnectivity() = runTest {
         val db = archive()
         val model = MessageCenterModel(object : MessageSources by source { override val archive = db }, backgroundScope)

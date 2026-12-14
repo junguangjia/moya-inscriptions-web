@@ -13,10 +13,8 @@ import coil3.network.ktor3.asNetworkClient
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.serviceLoaderEnabled
-import coil3.size.Dimension
 import coil3.size.Precision
 import coil3.size.Scale
-import coil3.size.Size
 import com.artvenn.app.graph.RenditionTag
 import com.artvenn.app.graph.RequestObservation
 import com.artvenn.model.MediaSources
@@ -112,11 +110,8 @@ class ImagePipeline(
         }
     }
 
-    /** The request a slot issues for [source]; [sizePx] bounds the decode for prefetches. */
-    fun request(source: ImageSource, sizePx: Int? = null, preview: Image? = null): ImageRequest =
-        requestBuilder(source, preview)
-            .apply { if (sizePx != null) size(Size(Dimension(sizePx), Dimension.Undefined)) }
-            .build()
+    /** The request a slot issues for [source]. */
+    fun request(source: ImageSource, preview: Image? = null): ImageRequest = requestBuilder(source, preview).build()
 
     internal fun inlineRequest(source: ImageSource, frame: InlineImageFrame, preview: Image? = null): ImageRequest =
         requestBuilder(source, preview)
@@ -211,18 +206,6 @@ class ImagePipeline(
     }
 
     /**
-     * Prefetch the card renditions of a next page: each entry is a card's cover media and its
-     * slot demand in physical pixels. Only inline renditions are requested (never `full`), at
-     * most [MAX_PREFETCH] of them; the decoded images land in the same caches the slots read.
-     */
-    fun prefetchCards(cards: List<Pair<ImageMedia, Double>>) {
-        for ((media, demandPx) in cards.take(MAX_PREFETCH)) {
-            val source = inlineSource(media, demandPx) ?: continue
-            imageLoader.enqueue(request(source, sizePx = demandPx.toInt().coerceAtLeast(1)))
-        }
-    }
-
-    /**
      * The Viewer's request for any listed candidate, zoom levels included. This is the only way
      * to request a rendition wider than the anchor (`full`), and only the Viewer calls it.
      */
@@ -247,9 +230,6 @@ class ImagePipeline(
     companion object {
         /** The memory cache: 20 % of the app's memory class (Coil's own default is 20 to 25 %). */
         const val MEMORY_CACHE_PERCENT: Double = 0.20
-
-        /** Prefetch covers at most one next page of cards (the Catalog list's 24). */
-        const val MAX_PREFETCH: Int = 24
 
         fun imageCacheDirectory(context: Context, readerIdentity: String): File =
             File(context.cacheDir, "images/$readerIdentity")

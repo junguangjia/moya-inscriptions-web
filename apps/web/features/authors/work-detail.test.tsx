@@ -177,6 +177,7 @@ import {
 } from "../detail/catalog-detail-presentation";
 import { CatalogDetailWithdrawalContext } from "../detail/catalog-detail-withdrawal";
 import { recordLocalHistory } from "./local-library";
+import { resetAuthorBadges } from "./author-badges";
 import {
   readOwnWorkAudience,
   resetOwnWorkAudiences,
@@ -274,6 +275,7 @@ beforeEach(() => {
   mocks.identity.epoch = 1;
   resetWorkSnapshots();
   resetOwnWorkAudiences();
+  resetAuthorBadges();
   // Focus restoration waits a frame; run it at once.
   vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
     callback(0);
@@ -338,7 +340,7 @@ describe("Work detail actions for the author", () => {
     } as never);
     const view = render(detail({ canEdit: false }));
     await act(async () => undefined);
-    expect(mocks.profile).toHaveBeenCalledWith(AUTHOR, expect.anything());
+    expect(mocks.profile).toHaveBeenCalledWith(AUTHOR);
     expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
       `${src}/avatar-128`,
     );

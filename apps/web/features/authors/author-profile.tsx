@@ -220,8 +220,14 @@ const ScopedAuthorProfile = ({
     viewerId = isPreview ? null : author.viewer?.id,
     checking = isPreview ? false : author.checking,
     sessionError = isPreview ? false : author.sessionError,
-    authorRevision = isPreview ? 0 : author.revision,
     id = preview?.profile.id ?? state.authorId ?? viewerId ?? null,
+    // 我 reads again with the provider's own read (one shared request), never
+    // on a passive same-reader check; another author's page on every revision.
+    authorRevision = isPreview
+      ? 0
+      : id === viewerId
+        ? author.profileRevision
+        : author.revision,
     owner = !isPreview && (id === viewerId || id === null),
     cacheKey = `profile:${id}`;
   const authReturn = useAuthReturn();
@@ -262,6 +268,8 @@ const ScopedAuthorProfile = ({
 
   const profile = preview?.profile ?? loadedProfile;
   const lastSave = useRef(revision);
+  // The read last answered; a session check alone never reads again.
+  const answeredRead = useRef<string | null>(null);
   const root = useRef<HTMLElement>(null),
     topBar = useRef<HTMLElement>(null),
     authorSummary = useRef<HTMLButtonElement>(null),
@@ -327,6 +335,8 @@ const ScopedAuthorProfile = ({
     // Keep the loaded profile (and its editor) while the session is rechecked.
     // Cleanup retires any earlier read before a failed check invalidates it.
     if (checking || sessionError) return;
+    const readKey = `${viewerId}:${id}:${authorRevision}:${revision}`;
+    if (answeredRead.current === readKey) return;
     // Coalesce the provider's concurrent read for this reader. A local save
     // requires its own fresh read even if an older one is still pending.
     const share = id === viewerId && lastSave.current === revision;
@@ -335,6 +345,7 @@ const ScopedAuthorProfile = ({
       .profile(id, undefined, share ? authorRevision : undefined)
       .then((result) => {
         if (current) {
+          answeredRead.current = readKey;
           setDenied(false);
           setProfile(result);
           author.cache.set(cacheKey, result);

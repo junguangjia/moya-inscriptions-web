@@ -26,7 +26,6 @@ import com.artvenn.app.media.DiscoverImageLookAheadEffect
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.media.InlineImageFrame
 import com.artvenn.app.media.InlinePrefetchTarget
-import com.artvenn.app.media.LocalDiscoverPrefetchEnabled
 import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.media.LocalOwnerWorkImageReader
 import com.artvenn.designsystem.ArtVennCardDefaults
@@ -72,7 +71,6 @@ internal fun DiscoverLeadImage(
     width: State<Int>,
     padding: PaddingValues,
 ) {
-    if (!LocalDiscoverPrefetchEnabled.current) return
     val handle = LocalImagePipeline.current ?: return
     val offset = postWidthOffset(padding)
     val ownerIds = LocalOwnerWorkImageReader.current?.mediaIds.orEmpty()

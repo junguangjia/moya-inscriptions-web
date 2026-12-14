@@ -225,8 +225,46 @@ it("keeps listRevision and the own profile read on a passive same-reader check",
   expect(context.listRevision).toBe(listRevision);
   expect(context.viewer).toBe(viewer);
   expect(profile).toHaveBeenCalledTimes(1);
-  // A follow (mutate) bumps listRevision and reads the own profile again.
+  // A list mutation bumps listRevision and reads the own profile again.
   await act(async () => context.mutate());
   expect(context.listRevision).toBeGreaterThan(listRevision);
   expect(profile).toHaveBeenCalledTimes(2);
+  expect(profile).toHaveBeenLastCalledWith(
+    first.id,
+    undefined,
+    context.profileRevision,
+  );
+});
+
+it("reads only the own profile again after a follow, without invalidating lists", async () => {
+  me.mockResolvedValue(first);
+  profile.mockResolvedValue({ id: first.id, avatar: null });
+  let context!: ReturnType<typeof useAuthors>;
+  const Probe = () => {
+    context = useAuthors();
+    return null;
+  };
+  node = document.createElement("div");
+  document.body.append(node);
+  root = createRoot(node);
+  await act(async () =>
+    root!.render(
+      <AuthorProvider signInHref="/login">
+        <Probe />
+      </AuthorProvider>,
+    ),
+  );
+  expect(profile).toHaveBeenCalledTimes(1);
+  const { revision, listRevision, profileRevision } = context;
+  await act(async () => context.refreshOwnProfile());
+  expect(context.revision).toBe(revision);
+  expect(context.listRevision).toBe(listRevision);
+  expect(context.profileRevision).toBeGreaterThan(profileRevision);
+  expect(profile).toHaveBeenCalledTimes(2);
+  // The same key 我 passes, so both share one request.
+  expect(profile).toHaveBeenLastCalledWith(
+    first.id,
+    undefined,
+    context.profileRevision,
+  );
 });

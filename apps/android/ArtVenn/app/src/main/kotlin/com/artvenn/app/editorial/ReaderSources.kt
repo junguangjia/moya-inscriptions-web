@@ -58,6 +58,8 @@ internal class EditorialSources(
         val lock = Mutex()
         val opening = TimelineOpening()
         @Volatile var snapshot: TimelineSnapshot? = null
+        /** The index whose directory text this session read from or wrote to the store. */
+        @Volatile var installed: TimelineIndex? = null
     }
 
     private var timelineSession by mutableStateOf(TimelineSession())
@@ -100,6 +102,7 @@ internal class EditorialSources(
             currentCoroutineContext().ensureActive()
             if (session === timelineSession && current(reader, revision) && !session.withdrawn && session.snapshot === previous) {
                 session.snapshot = TimelineSnapshot(reader, revision, index, SystemClock.elapsedRealtime())
+                session.installed = index
             }
             cachedTimeline(reader, revision)
         }
@@ -114,7 +117,7 @@ internal class EditorialSources(
 
     private suspend fun saveDirectory(
         session: TimelineSession, reader: DiscussionReader, revision: Long, index: TimelineIndex?,
-    ) = withContext(io) {
+    ): Boolean = withContext(io) {
         // The timeline endpoint has one public list. Viewer-specific values come from
         // separate calls and can never enter this format. An empty selection retires the APK.
         val text = index?.timeline?.takeIf { it.entries.isNotEmpty() }?.let {
@@ -156,7 +159,9 @@ internal class EditorialSources(
             if (cached != null && (!force || cached !== prior) && cached.isFresh(SystemClock.elapsedRealtime())) {
                 return@withLock cached
             }
-            val next = read(reader) { client, credential ->
+            val shown = session.snapshot?.index
+            val installed = session.installed
+            val (next, unchanged) = read(reader) { client, credential ->
                 val fresh = try {
                     client.readTimeline(credential)
                 } catch (failure: PublicApiFailure) {
@@ -167,16 +172,19 @@ internal class EditorialSources(
                     ) {
                         session.withdrawn = true
                         session.snapshot = null
+                        session.installed = null
                         withContext(NonCancellable) { saveDirectory(session, reader, revision, null) }
                     }
                     throw failure
                 }
-                // Compare and group the full directory on the reader's I/O dispatcher.
-                cached?.index?.takeIf { !it.projected && it.timeline == fresh } ?: TimelineIndex(fresh)
+                // Compare and group the full directory on the reader's I/O dispatcher. An expired
+                // or restored directory with the same text keeps the file; only readAt moves.
+                val next = shown?.takeIf { !it.projected && it.timeline == fresh } ?: TimelineIndex(fresh)
+                next to (installed != null && (next === installed || installed.storesAs(fresh)))
             }
             currentCoroutineContext().ensureActive()
             check(session === timelineSession && current(reader, revision))
-            if (next !== cached?.index) saveDirectory(session, reader, revision, next)
+            session.installed = next.takeIf { unchanged || saveDirectory(session, reader, revision, next) }
             currentCoroutineContext().ensureActive()
             check(session === timelineSession && current(reader, revision))
             session.withdrawn = next.timeline.entries.isEmpty()
@@ -263,6 +271,17 @@ internal class EditorialSources(
         check(identity.value.discussionReader() == reader)
         result
     }
+}
+
+/** Whether [timeline] stores the same directory text as this index, which may be a disk projection. */
+private fun TimelineIndex.storesAs(timeline: Timeline): Boolean {
+    val portraits = projectedMedia ?: return this.timeline == timeline
+    val text = try {
+        TimelineDirectory.from(timeline, 1)
+    } catch (_: IllegalArgumentException) {
+        return false
+    }
+    return text.timeline == this.timeline && text.portraits == portraits
 }
 
 /** Transfer the exact row seen by this reader, even if the full timeline cache has just expired. */

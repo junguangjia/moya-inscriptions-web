@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -301,6 +302,7 @@ internal fun discussionPresentation(
                 state, model::edit, model::send, model::cancelReply, onSignIn,
                 canSubmit = state.attachmentSendPending || commentActionsReady, lookup = model::lookupMentions,
                 retryDraft = model::retryDraft,
+                flushDraft = model::flushInput,
             )
         }
     } else null
@@ -538,10 +540,15 @@ internal fun DiscussionComposer(
     lookup: suspend (DiscussionReader, Long, String) -> List<PublicUserProfile>,
     retryDraft: () -> Unit,
     inlineColophon: InlineColophonComposer? = null,
+    flushDraft: () -> Unit = {},
     onPublishConfirmed: ((Long) -> Unit)? = null,
 ) {
     val spacing = ArtVennDesign.spacing
     val colors = ArtVennDesign.colors
+    // A keystroke save waits for a short pause: write it at once when the app stops or the
+    // composer leaves, so Home or a recents swipe cannot lose the last characters.
+    val flush by rememberUpdatedState(flushDraft)
+    LifecycleStartEffect(Unit) { onStopOrDispose { flush() } }
     val reader = state.reader
     val revision = state.composerRevision
     val sources = LocalPublishingSources.current?.value?.takeIf { it.temporaryPhotos != null }

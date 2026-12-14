@@ -49,7 +49,6 @@ private const val CAPACITY_TTL_NS = 8_000_000_000L
 internal val LocalDiscoverPost = staticCompositionLocalOf { false }
 internal val LocalDiscoverGalleryLookAhead = staticCompositionLocalOf { false }
 internal val LocalCoordinatedInlineImages = staticCompositionLocalOf { false }
-internal val LocalDiscoverPrefetchEnabled = staticCompositionLocalOf { true }
 
 internal data class GalleryPosition(val page: Int, val direction: Int = 1) {
     fun settledAt(next: Int): GalleryPosition =
@@ -73,7 +72,6 @@ internal fun PagerImageLookAhead(pager: PagerState, count: Int, targetAt: (Int) 
 
 @Composable
 internal fun DiscoverImageLookAheadEffect(lane: DiscoverImageLookAhead, targets: List<InlinePrefetchTarget>) {
-    if (!LocalDiscoverPrefetchEnabled.current) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by lifecycle.currentStateFlow.collectAsState()
     if (!state.isAtLeast(Lifecycle.State.RESUMED)) return

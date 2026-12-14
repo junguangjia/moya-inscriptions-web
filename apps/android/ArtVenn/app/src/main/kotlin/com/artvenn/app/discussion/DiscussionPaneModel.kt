@@ -315,7 +315,8 @@ internal class DiscussionPaneModel(
         }
     }
 
-    private fun saveInput(): Deferred<DraftWrite>? {
+    /** Keystrokes settle in the store; every other save, including a cleared field, is written at once. */
+    private fun saveInput(settle: Boolean = false): Deferred<DraftWrite>? {
         val handle = editor ?: return null
         val state = mutable.value
         val owner = state.reader
@@ -325,7 +326,7 @@ internal class DiscussionPaneModel(
             state.replyingTo?.rootId, state.replyingTo?.replyId,
             requestId?.takeIf { pendingImages == null && RequestIdentity.isValid(it) },
         )
-        val saved = handle.save(input) { owner.sameOwner(sources.identity.value.discussionReader()) }
+        val saved = handle.save(input, settle) { owner.sameOwner(sources.identity.value.discussionReader()) }
         pendingSave = saved
         mutable.value = state.copy(inputStatus = InputStatus.Saving)
         work.launch {
@@ -541,7 +542,12 @@ internal class DiscussionPaneModel(
             normalizeDiscussionMentions(text, mentions) != normalizeDiscussionMentions(current.draft, current.draftMentions)
         ) requestId = null
         mutable.value = current.copy(draft = text, draftMentions = mentions, publishNotice = null)
-        saveInput()
+        saveInput(settle = text.isNotEmpty())
+    }
+
+    /** Leaving writes a settling keystroke save now instead of after the pause. */
+    fun flushInput() {
+        editor?.flush()
     }
 
     fun replyTo(origin: DiscussionReader, comment: DiscussionComment) {
