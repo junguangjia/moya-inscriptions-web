@@ -31,19 +31,26 @@ import kotlinx.coroutines.flow.first
 /**
  * Only a started, visible panel owns revalidation. Capture stable card keys on settling,
  * outside composition. Neither an interest row nor the footer can become a request.
+ * [onActive] gets `resumed = true` for a start that only follows a stop of the app (the panel
+ * itself stayed in place), so that return re-reads nothing unless something came due.
  */
 @Composable
 internal fun VisibleCardTracking(
     active: Boolean,
     owner: Any,
-    onActive: (Boolean) -> Unit,
+    onActive: (active: Boolean, resumed: Boolean) -> Unit,
     onVisible: (Set<String>) -> Unit,
     settledKeys: () -> List<Any>?,
 ) {
     if (!active) return
+    // Leaving composition forgets it: a real return (a layer closed, a feed switch) starts fresh.
+    val stopped = remember(owner) { booleanArrayOf(false) }
     LifecycleStartEffect(owner) {
-        onActive(true)
-        onStopOrDispose { onActive(false) }
+        onActive(true, stopped[0])
+        onStopOrDispose {
+            stopped[0] = true
+            onActive(false, false)
+        }
     }
     val keys by rememberUpdatedState(settledKeys)
     LaunchedEffect(owner) {

@@ -182,6 +182,152 @@ class LocalInboxTest {
         assertEquals(2L, file.length())
     }
 
+    @Test fun aConversationBelowASecondLayerOfTheSamePeerTakesOverItsUnknownSendOnReturn() = runTest {
+        val db = archive()
+        val sources = object : MessageSources by source { override val archive = db }
+        fun open(): MessageCenterModel {
+            val model = MessageCenterModel(sources, backgroundScope)
+            model.setActive(true)
+            runCurrent()
+            model.openConversation(actor, row)
+            runCurrent()
+            return model
+        }
+        val below = open()
+        val target = checkNotNull(below.state.value.target)
+        below.edit(actor, target, below.state.value.draftRevision, "合成明天见")
+        advanceTimeBy(300)
+        runCurrent()
+        // 私信 from the peer's profile opens a second conversation layer of the same peer above it.
+        below.setActive(false)
+        val above = open()
+        assertEquals("合成明天见", above.state.value.draft)
+        above.send(actor, checkNotNull(above.state.value.target), above.state.value.draftRevision)
+        runCurrent()
+        val original = source.writes.single()
+        assertTrue(above.state.value.pendingSend)
+        above.setActive(false)
+
+        // Back to the lower layer: it reads the device copy again and retries the same command.
+        below.setActive(true)
+        runCurrent()
+        val back = below.state.value
+        assertTrue(back.pendingSend)
+        assertEquals(MessageIssue.UNKNOWN_SEND, back.issue)
+        below.send(actor, target, back.draftRevision)
+        runCurrent()
+        assertEquals(listOf(original, original), source.writes)
+        assertEquals("", below.state.value.draft)
+        assertNull(db.readDraft(account, row.participant.id)?.value)
+    }
+
+    @Test fun aReturnAfterTheOtherLayerSentTheDraftClearsTheComposerInsteadOfResurrectingIt() = runTest {
+        val db = archive()
+        val peer = row.participant.id
+        val sources = object : MessageSources by source { override val archive = db }
+        val below = MessageCenterModel(sources, backgroundScope)
+        below.setActive(true)
+        runCurrent()
+        below.openConversation(actor, row)
+        runCurrent()
+        val target = checkNotNull(below.state.value.target)
+        below.edit(actor, target, below.state.value.draftRevision, "合成已发送")
+        advanceTimeBy(300)
+        runCurrent()
+        below.setActive(false)
+        // The layer above sent it and removed the device copy.
+        assertEquals(DraftWrite.Saved, db.writeDraft(account, peer, UnsentText("")) { true })
+        below.setActive(true)
+        runCurrent()
+        assertEquals("", below.state.value.draft)
+        assertTrue(below.state.value.inputChecked)
+        below.edit(actor, target, below.state.value.draftRevision, "合成新的")
+        advanceTimeBy(300)
+        runCurrent()
+        assertEquals("合成新的", db.readDraft(account, peer)?.value?.text)
+        assertTrue(source.writes.isEmpty())
+    }
+
+    @Test fun aBackThatCannotSaveTheDraftAsksBeforeLeavingWithoutIt() = runTest {
+        val db = archive()
+        val model = MessageCenterModel(object : MessageSources by source { override val archive = db }, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        model.openConversation(actor, row)
+        runCurrent()
+        val target = checkNotNull(model.state.value.target)
+        unlocked = false
+        model.edit(actor, target, model.state.value.draftRevision, "合成未保存")
+        advanceTimeBy(300)
+        runCurrent()
+        assertTrue(model.state.value.inputProblem)
+        model.closeConversation(actor, target)
+        runCurrent()
+        assertEquals(target, model.state.value.target)
+        assertTrue(model.state.value.unsavedExit)
+        // 取消 keeps the conversation and the typed text.
+        model.leaveUnsaved(confirmed = false)
+        assertFalse(model.state.value.unsavedExit)
+        assertEquals("合成未保存", model.state.value.draft)
+        model.closeConversation(actor, target)
+        runCurrent()
+        model.leaveUnsaved(confirmed = true)
+        runCurrent()
+        assertNull(model.state.value.target)
+        assertFalse(model.state.value.unsavedExit)
+    }
+
+    @Test fun onlyAnUnreadableDraftCanBeDiscardedAndThenTheComposerStartsEmpty() = runTest {
+        val db = archive()
+        val peer = row.participant.id
+        val pending = SendDirectMessageCommand(com.artvenn.model.RequestIdentity.next(), "合成未确认", conversationId = row.id)
+        assertEquals(DraftWrite.Saved, db.writeDraft(account, peer, UnsentText(pending.text, pending)) { true })
+        // A readable copy, a pending send included, is never discarded this way.
+        assertFalse(db.discardUnreadableDraft(account, peer))
+        assertEquals(pending, db.readDraft(account, peer)?.value?.command)
+        val file = folder.root.resolve("local-drafts").walk().single(File::isFile)
+        file.writeBytes(byteArrayOf(1, 2))
+        val model = MessageCenterModel(object : MessageSources by source { override val archive = db }, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        model.openConversation(actor, row)
+        runCurrent()
+        val target = checkNotNull(model.state.value.target)
+        assertTrue(model.state.value.draftUnreadable)
+        assertFalse(model.canUseInput(model.state.value))
+        model.discardUnreadableDraft(actor, target)
+        runCurrent()
+        val state = model.state.value
+        assertFalse(state.draftUnreadable)
+        assertFalse(state.inputProblem)
+        assertTrue(state.inputChecked)
+        assertEquals("", state.draft)
+        assertFalse(file.exists())
+        assertNull(checkNotNull(db.readDraft(account, peer)).value)
+        assertTrue(source.writes.isEmpty())
+    }
+
+    @Test fun aLockedDeviceIsNotReportedAsAnUnreadableDraft() = runTest {
+        val db = archive()
+        val peer = row.participant.id
+        assertEquals(DraftWrite.Saved, db.writeDraft(account, peer, UnsentText("合成草稿", null)) { true })
+        val model = MessageCenterModel(object : MessageSources by source { override val archive = db }, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        unlocked = false
+        model.openConversation(actor, row)
+        runCurrent()
+        // The read failed, but the stored copy is fine: no 舍弃 offer for a readable draft.
+        assertTrue(model.state.value.inputProblem)
+        assertFalse(model.state.value.draftUnreadable)
+        assertFalse(db.draftUnreadable(account, peer))
+        unlocked = true
+        assertFalse(db.draftUnreadable(account, peer))
+        assertEquals("合成草稿", db.readDraft(account, peer)?.value?.text)
+        folder.root.resolve("local-drafts").walk().single(File::isFile).writeBytes(byteArrayOf(1, 2))
+        assertTrue(db.draftUnreadable(account, peer))
+    }
+
     @Test fun offlineNavigationDropsThePreviousRecipientDraftAndPendingSend() = runTest {
         val db = archive()
         val other = row.copy(

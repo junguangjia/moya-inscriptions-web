@@ -59,12 +59,27 @@ internal fun PublishingLayer(
     top: Boolean,
     onAction: (ShellAction) -> Unit,
     fromTimeline: Boolean = false,
+    queueActive: Boolean = false,
     onQueued: (PublishingModel, PublishingActor) -> Unit,
 ) {
     val sources = LocalPublishingSources.current
     val onClose = { onAction(ShellAction.CloseLayer(layer.identity)) }
     if (sources == null) {
         PublishingPhoneFrame(stringResource(R.string.publishing_title), stringResource(R.string.publishing_back), onClose) {}
+        return
+    }
+    // The queued new work owns this layer's store and the account's recovery journal until it is
+    // published: an edit waits, and never attaches to that model.
+    if (layer.editDraftId != null && queueActive) {
+        BackHandler(enabled = top, onBack = onClose)
+        PublishingPhoneFrame(stringResource(R.string.publishing_title), stringResource(R.string.publishing_back), onClose) {
+            Text(
+                stringResource(R.string.publishing_edit_after_queue),
+                Modifier.padding(ArtVennDesign.spacing.getValue(4)),
+                color = ArtVennDesign.colors.getValue("text-secondary"),
+                style = ArtVennDesign.type("body"),
+            )
+        }
         return
     }
     val factory = remember(sources, layer.timelineEntryId, layer.editDraftId, layer.threadId) {
@@ -76,7 +91,8 @@ internal fun PublishingLayer(
             }
         }
     }
-    val model: PublishingModel = viewModel(factory = factory)
+    // An edit has its own model even in a store the finished queue left behind.
+    val model: PublishingModel = viewModel(key = layer.editDraftId?.let { "edit:$it" }, factory = factory)
     SideEffect { model.bindCreationEntry(layer.timelineEntryId, layer.threadId) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val identity by model.identity.collectAsStateWithLifecycle()

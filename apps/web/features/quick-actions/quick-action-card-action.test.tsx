@@ -475,6 +475,36 @@ it("opens from the keyboard, moves the choice, and commits once without opening 
   expect(menu()).toBeNull();
 });
 
+it("speaks the keyboard choice and why Enter did nothing on an unconfirmed state", () => {
+  const announcement = () =>
+    document.querySelector("[data-quick-action-announcement]");
+  const v = render([item.id], false);
+  send(v.button, "keydown", { key: "ContextMenu" });
+  expect(announcement()?.getAttribute("role")).toBe("status");
+  expect(announcement()?.getAttribute("aria-live")).toBe("polite");
+  // The region mounts empty and is filled on the next frame, so it is read.
+  expect(announcement()?.textContent).toBe("");
+  act(() => {
+    vi.advanceTimersByTime(20);
+  });
+  expect(announcement()?.textContent).toBe("取消喜欢，暂不可用");
+  send(v.button, "keydown", { key: "ArrowRight" });
+  expect(announcement()?.textContent).toBe("收藏，暂不可用");
+  send(v.button, "keydown", { key: "Enter" });
+  expect(v.onAction).not.toHaveBeenCalled();
+  expect(menu()).not.toBeNull();
+  expect(announcement()?.textContent).toBe("内容状态尚未确认，请稍后重试");
+  send(v.button, "keydown", { key: "ArrowRight" });
+  expect(announcement()?.textContent).toBe("分享，暂不可用");
+  send(v.button, "keydown", { key: "Escape" });
+  expect(menu()).toBeNull();
+  // A pointer menu has no keyboard choice to speak.
+  send(v.button, "pointerdown");
+  wait();
+  expect(menu()).not.toBeNull();
+  expect(announcement()).toBeNull();
+});
+
 it("cancels a refused opening for both pointer and keyboard", () => {
   const v = render();
   v.onIntent.mockReturnValue(false);

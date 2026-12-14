@@ -856,8 +856,49 @@ describe("Profile grid reads", () => {
     const node = await render({ authorId: OWNER, owner: true });
     expect(cards(node)).toEqual([work(1).id]);
     expect(readOwnWorkAudience(OWNER, work(3).id)).toBeNull();
+    // No byline known for the author: nothing to seed a Detail with.
     expect(readWorkSeed(work(1).id)).toBeNull();
   });
+
+  it.each([VISITOR, null])(
+    "seeds a read-only provisional Detail from another author's public card for %s",
+    async (reader) => {
+      author.viewer = reader === null ? null : { id: reader };
+      identity.account = reader;
+      // The open profile of the author supplies the byline.
+      author.cache.set(`profile:${OWNER}`, {
+        id: OWNER,
+        displayName: "访客所见作者",
+        studioName: "某某斋",
+      });
+      workCards.mockResolvedValue({
+        ...batch(1, 3),
+        items: [
+          entry(1),
+          { ...entry(2), available: false },
+          { ...entry(3), ownerVersion: true },
+        ],
+      });
+      await render({ authorId: OWNER, owner: false });
+      expect(readWorkSnapshot(work(1).id)).toBeNull();
+      expect(readWorkSeed(work(1).id)).toMatchObject({
+        id: work(1).id,
+        authorId: OWNER,
+        authorName: "访客所见作者",
+        authorStudioName: "某某斋",
+        title: "作品1",
+        canEdit: false,
+        available: true,
+      });
+      expect(readWorkSeed(work(1).id)).not.toHaveProperty("visibility");
+      expect(readWorkSeed(work(1).id)).not.toHaveProperty("publiclyVisible");
+      expect(readWorkSeed(work(2).id)).toBeNull();
+      expect(readWorkSeed(work(3).id)).toBeNull();
+      // A seed is shown only to the account it was read for.
+      identity.account = `user-${"3".repeat(32)}`;
+      expect(readWorkSeed(work(1).id)).toBeNull();
+    },
+  );
 
   it("keeps three pages on a short return, ignores unrelated activity and stops when the total shrinks", async () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(100_000);

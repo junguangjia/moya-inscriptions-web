@@ -218,9 +218,10 @@ class DiscoverViewModel(
 
     /**
      * The panel's activity: selected feed of the visible 首页 with no layer above. Returns the
-     * started work, if any.
+     * started work, if any. A [resumed] start only follows the app's stop: it re-reads the cards
+     * only if a revalidation came due meanwhile (the Web never revalidates on focus alone).
      */
-    fun setActive(value: Boolean): Job? {
+    fun setActive(value: Boolean, resumed: Boolean = false): Job? {
         if (value == active) return null
         active = value
         if (!value) {
@@ -242,8 +243,10 @@ class DiscoverViewModel(
                 if (active && revalidationDue) validateVisibleCards()
             }
         }
+        val due = revalidationDue
         revalidationDue = false
-        return if (feed.state.value.firstLoadDue) feed.loadInitial() else validateVisibleCards()
+        if (feed.state.value.firstLoadDue) return feed.loadInitial()
+        return if (resumed && !due) null else validateVisibleCards()
     }
 
     override fun loadMore() {

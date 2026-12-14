@@ -50,7 +50,10 @@ export const useContentActions = (
     readEpoch = useRef(0),
     confirmationAt = useRef<number | null>(null),
     // The state last read; a session check alone never reads again.
-    answered = useRef<string | null>(null);
+    answered = useRef<string | null>(null),
+    // A confirmation this copy waited for was dropped by a session check.
+    missed = useRef(false),
+    [retry, setRetry] = useState(0);
   scope.current = key;
   // A feed row reads again only for a list change (an account, a merge, a
   // mutation); a passive focus check would fan out one read per loaded post.
@@ -123,7 +126,8 @@ export const useContentActions = (
   useEffect(() => {
     awaitingIntent.current = false;
     if (!onDemand) {
-      if (answered.current !== answerKey) readState();
+      if (answered.current !== answerKey && readState() !== false)
+        missed.current = false;
     } else if (viewerId !== null)
       setSnapshot((old) =>
         old.key === key && !old.known ? old : unknownState(key),
@@ -161,8 +165,15 @@ export const useContentActions = (
     return () => {
       unsubscribe?.();
       readEpoch.current++;
+      // The pending confirmation can no longer reach this copy: read once
+      // more when a later run can (a row never reads for a passive check).
+      if (!onDemand && confirmationAt.current !== null) {
+        confirmationAt.current = null;
+        answered.current = null;
+        missed.current = true;
+      }
     };
-  }, [answerKey, suspended, includeGuestCounts, onDemand]);
+  }, [answerKey, suspended, includeGuestCounts, onDemand, retry]);
   // `explicit` sets a value instead of toggling (a double tap only likes).
   const apply = async (
     action: QuickActionName,
@@ -212,6 +223,8 @@ export const useContentActions = (
       inFlight.current = false;
       setBusy(false);
       setPendingAction(null);
+      // A read the dropped confirmation needs waited for this action.
+      if (missed.current) setRetry((n) => n + 1);
     }
   };
   const execute: ContentQuickActionEnvironment["onAction"] = (action) =>

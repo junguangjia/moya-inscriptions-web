@@ -80,9 +80,29 @@ export const QuickActionCardAction = ({
     layout: QuickActionLayout;
     keyboard?: boolean;
     candidate: QuickActionName | null;
+    /** Enter reached a choice whose state is not confirmed yet. */
+    notReady?: boolean;
   } | null>(null);
   const [holding, setHolding] = useState(false);
   const [shareFeedback, setShareFeedback] = useState(false);
+
+  const choice = (action: QuickActionName) => {
+    const active =
+      action === "like"
+        ? environment.likedIds.includes(contentKey)
+        : action === "favorite"
+          ? environment.favoriteIds.includes(contentKey)
+          : false;
+    const name =
+      action === "like" ? "喜欢" : action === "favorite" ? "收藏" : "分享";
+    return {
+      active,
+      disabled:
+        (action !== "share" || !!environment.onIntent) &&
+        environment.ready === false,
+      label: `${active ? "取消" : ""}${name}`,
+    };
+  };
 
   const execute = (action: QuickActionName) => {
     const { environment, content } = latest.current;
@@ -122,6 +142,22 @@ export const QuickActionCardAction = ({
     const timer = window.setTimeout(() => setShareFeedback(false), 1800);
     return () => window.clearTimeout(timer);
   }, [shareFeedback]);
+
+  // Focus stays on the card: the keyboard choice is spoken by a live region.
+  const spoken =
+    view?.keyboard && view.candidate ? choice(view.candidate) : null;
+  // A live region inserted already filled is often not read: mount it empty,
+  // then let the next frame fill it.
+  const keyboardOpen = view?.keyboard === true;
+  const [regionReady, setRegionReady] = useState(false);
+  useEffect(() => {
+    if (!keyboardOpen) return;
+    const frame = requestAnimationFrame(() => setRegionReady(true));
+    return () => {
+      cancelAnimationFrame(frame);
+      setRegionReady(false);
+    };
+  }, [keyboardOpen]);
 
   return (
     <>
@@ -191,7 +227,8 @@ export const QuickActionCardAction = ({
               event.stopPropagation();
               const index = quickActionNames.indexOf(view.candidate);
               setView({
-                ...view,
+                layout: view.layout,
+                keyboard: true,
                 candidate:
                   quickActionNames[
                     (index + step + quickActionNames.length) %
@@ -205,8 +242,11 @@ export const QuickActionCardAction = ({
               if (
                 (view.candidate !== "share" || environment.onIntent) &&
                 environment.ready === false
-              )
+              ) {
+                // The menu stays open; its status says why nothing happened.
+                setView({ ...view, notReady: true });
                 return;
+              }
               execute(view.candidate);
             }
             if (event.key === "Escape") {
@@ -402,22 +442,8 @@ export const QuickActionCardAction = ({
               style={{ left: view.layout.anchor.x, top: view.layout.anchor.y }}
             />
             {view.layout.positions.map((p) => {
-              const disabled =
-                (p.action !== "share" || !!environment.onIntent) &&
-                environment.ready === false;
+              const { disabled, active, label } = choice(p.action);
               const selected = p.action === view.candidate;
-              const active =
-                p.action === "like"
-                  ? environment.likedIds.includes(contentKey)
-                  : p.action === "favorite"
-                    ? environment.favoriteIds.includes(contentKey)
-                    : false;
-              const label =
-                p.action === "like"
-                  ? "喜欢"
-                  : p.action === "favorite"
-                    ? "收藏"
-                    : "分享";
               return (
                 <span
                   key={p.action}
@@ -427,7 +453,7 @@ export const QuickActionCardAction = ({
                   data-candidate={selected && !disabled}
                   aria-disabled={disabled || undefined}
                   data-state-active={active}
-                  aria-label={`${active ? "取消" : ""}${label}`}
+                  aria-label={label}
                 >
                   <span className={`${styles.bubble} yoyi-functional-glass`}>
                     <QuickActionIcon
@@ -442,6 +468,20 @@ export const QuickActionCardAction = ({
                 </span>
               );
             })}
+            {keyboardOpen ? (
+              <span
+                className={styles.announcement}
+                role="status"
+                aria-live="polite"
+                data-quick-action-announcement=""
+              >
+                {regionReady && spoken
+                  ? view.notReady
+                    ? "内容状态尚未确认，请稍后重试"
+                    : `${spoken.label}${spoken.disabled ? "，暂不可用" : ""}`
+                  : ""}
+              </span>
+            ) : null}
           </div>,
           document.body,
         )}

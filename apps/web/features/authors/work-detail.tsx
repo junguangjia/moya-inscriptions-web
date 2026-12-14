@@ -120,7 +120,7 @@ export const loadWorkDetail: CatalogDetailPresentationLoader = async (
 };
 
 /**
- * The work as this account last received it (or only its own Works card),
+ * The work as this account last received it (or only its Works card),
  * marked provisional until the Detail's own read confirms or completes it;
  * null when nothing is known. Never reads or records.
  */

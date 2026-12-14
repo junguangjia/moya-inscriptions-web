@@ -58,6 +58,12 @@ internal fun snapshotName(name: String, insideDetails: Boolean): Boolean {
 internal class Meter(private var remaining: Int = 16_384) {
     var complete = true
         private set
+
+    // A link, a special file or a failed read: trimming cannot make such a walk complete.
+    private var blocked = false
+
+    /** The walk stopped only at its node budget, never at a link or a failed read. */
+    val exhausted: Boolean get() = !complete && !blocked
     private val seen = HashSet<Any>()
 
     fun bytes(root: File, depth: Int = 3, include: (File) -> Boolean = { true }): Long {
@@ -71,16 +77,24 @@ internal class Meter(private var remaining: Int = 16_384) {
             return 0
         } catch (_: IOException) {
             complete = false
+            blocked = true
             return 0
         }
         remaining--
         if (attrs.isDirectory && depth > 0) {
             var sum = 0L
-            if (!children(root, remaining) { sum += bytes(it, depth - 1, include) }) complete = false
+            val limit = remaining
+            var visited = 0
+            if (!children(root, limit) { visited++; sum += bytes(it, depth - 1, include) }) {
+                complete = false
+                // children() stops after exactly [limit] entries only when there are more of them.
+                if (visited < limit) blocked = true
+            }
             return sum
         }
         if (!attrs.isRegularFile) {
             complete = false
+            blocked = true
             return 0
         }
         if (!include(root) || attrs.fileKey()?.let { !seen.add(it) } == true) return 0

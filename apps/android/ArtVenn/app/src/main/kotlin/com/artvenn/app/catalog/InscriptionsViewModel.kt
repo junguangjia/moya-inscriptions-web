@@ -32,6 +32,9 @@ class InscriptionsViewModel(
     private var started = false
     private var active = false
     private var validation: Job? = null
+
+    /** A re-read was cut short by the app's stop: the next start resumes it. */
+    private var revalidationDue = false
     private var visibleKeys: Set<String> = emptySet()
 
     internal fun reportVisibleKeys(keys: Set<String>) {
@@ -54,12 +57,14 @@ class InscriptionsViewModel(
     /**
      * The panel's activity: selected feed of the visible 首页 with no layer above. The first
      * activation starts the list; a later one loads the first page if it is still due, or
-     * re-reads the cards on screen. Returns the started work, if any.
+     * re-reads the cards on screen. A [resumed] start only follows the app's stop: it re-reads only
+     * what that stop cut short. Returns the started work, if any.
      */
-    fun setActive(value: Boolean): Job? {
+    fun setActive(value: Boolean, resumed: Boolean = false): Job? {
         if (value == active) return null
         active = value
         if (!value) {
+            if (validation?.isActive == true) revalidationDue = true
             validation?.cancel()
             validation = null
             list.cancelRevalidation()
@@ -72,7 +77,10 @@ class InscriptionsViewModel(
                 list.loadInitial()?.join()
             }
         }
+        val due = revalidationDue
+        revalidationDue = false
         if (list.state.value.firstLoadDue) return list.loadInitial()
+        if (resumed && !due) return null
         return work.launch {
             // An overlapping page wins. Re-check retained rows once it has landed.
             while (active) {

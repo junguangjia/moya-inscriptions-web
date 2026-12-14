@@ -135,6 +135,43 @@ class DiscoverRevalidationTest {
     }
 
     @Test
+    fun anAppStopAndStartWithNothingPendingReadsNoCards() = runTest {
+        val model = loaded(total = 24)
+        model.loadMore()
+        advanceUntilIdle()
+        assertEquals(24, model.ids().size)
+        for (id in model.ids()) sources.cardAnswers[id] = workItem(id)
+        model.setActive(false)
+        model.setActive(true, resumed = true)
+        advanceUntilIdle()
+        assertTrue(sources.cardRequests.isEmpty())
+
+        // A revision that arrives while the app is stopped is read on its return.
+        model.setActive(false)
+        sources.revalidationFlow.value = 1
+        advanceUntilIdle()
+        assertTrue(sources.cardRequests.isEmpty())
+        model.setActive(true, resumed = true)
+        advanceUntilIdle()
+        assertEquals(model.ids().sorted(), sources.cardRequests.sorted())
+
+        // A run cut short by the stop resumes on the start.
+        sources.cardRequests.clear()
+        val gate = CompletableDeferred<Unit>()
+        sources.cardGate = { gate.await() }
+        sources.revalidationFlow.value = 2
+        advanceUntilIdle()
+        assertEquals(12, sources.cardRequests.size)
+        model.setActive(false)
+        sources.cardGate = null
+        sources.cardRequests.clear()
+        model.setActive(true, resumed = true)
+        advanceUntilIdle()
+        assertEquals(24, sources.cardRequests.size)
+        assertFalse(model.revalidationPending)
+    }
+
+    @Test
     fun theRevalidationWaitsWhileADetailOrAProfileIsOpen() = runTest {
         val model = loaded(total = 2)
         sources.cardAnswers["w1"] = null

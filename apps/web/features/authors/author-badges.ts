@@ -69,7 +69,14 @@ export const resetAuthorBadges = () => {
 };
 const read = (viewer: string, authorId: string) =>
   store.viewer === viewer ? store.badges.get(authorId) : undefined;
+/** The badge this viewer already holds for an author, if any; never reads. */
+export const peekAuthorBadge = (
+  viewer: string,
+  authorId: string,
+): AuthorBadgeEntry | null => read(viewer, authorId)?.value ?? null;
 
+/** Badges kept for authors nobody watches; older ones are read again. */
+const BADGE_LIMIT = 300;
 /** At most this many badge reads in flight; an avatar list of many authors queues the rest. */
 const MAX_READS = 4;
 let reading = 0;
@@ -100,8 +107,13 @@ const load = (viewer: string, scope: string, authorId: string) => {
   store.latest.set(authorId, sequence);
   store.pending.add(key);
   limited(() => {
-    // A queued read whose viewer changed or that a newer read overtook is skipped.
-    if (store.viewer !== viewer || store.latest.get(authorId) !== sequence) {
+    // A queued read whose viewer changed, that a newer read overtook or that
+    // nobody watches any more is skipped.
+    if (
+      store.viewer !== viewer ||
+      store.latest.get(authorId) !== sequence ||
+      !store.listeners.has(authorId)
+    ) {
       store.pending.delete(key);
       return null;
     }
@@ -151,7 +163,17 @@ const settle = (
   store.pending.delete(key);
   // A read overtaken by a newer read or a local follow never overwrites it.
   if (store.latest.get(authorId) !== sequence) return;
+  // The most recently read last; the oldest unwatched authors leave first.
+  store.badges.delete(authorId);
   store.badges.set(authorId, next);
+  for (const id of store.badges.keys()) {
+    if (store.badges.size <= BADGE_LIMIT) break;
+    if (store.listeners.has(id)) continue;
+    // An author with a read in flight keeps its sequence, so the read can land.
+    if ([...store.pending].some((key) => key.endsWith(`:${id}`))) continue;
+    store.badges.delete(id);
+    store.latest.delete(id);
+  }
   changed(authorId);
 };
 

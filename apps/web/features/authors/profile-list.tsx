@@ -1,12 +1,17 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ContentCard as Card, UserWork } from "@moya/contracts";
+import type {
+  AuthorProfile,
+  ContentCard as Card,
+  UserWork,
+} from "@moya/contracts";
 import {
   authorClient,
   AuthorRequestError,
   CARD_GALLERY_MAXIMUM,
 } from "./author-data";
 import { useAuthors } from "./author-context";
+import { peekAuthorBadge } from "./author-badges";
 import { contentKey, readLocalHistory } from "./local-library";
 import { resolveLocalContent } from "./local-content-list";
 import { CatalogMasonry } from "../home/catalog-masonry";
@@ -315,8 +320,15 @@ export const ProfileList = ({
         });
         return { items, total: full.total, received: full.items.length };
       }
-      // A cover is not a complete work: the author's own cards only seed a
-      // provisional Detail, with the same account and withdrawal fence.
+      // A cover is not a complete work: a card only seeds a provisional
+      // Detail, with the same account and withdrawal fence. Its byline is the
+      // confirmed viewer on 我, else the open profile or the author's badge;
+      // without one the card seeds nothing.
+      const byline = self
+        ? context.viewer
+        : ((context.cache.get(`profile:${authorId}`) as
+            AuthorProfile | undefined) ??
+          peekAuthorBadge(viewer ?? "guest", authorId));
       if (
         self &&
         result.items.some(
@@ -343,7 +355,7 @@ export const ProfileList = ({
             visibility,
             publiclyVisible,
           });
-        if (self && context.viewer) {
+        if (byline) {
           // A works card carries only its cover (no gallery): the seed's one
           // still, without motion until the Detail's read.
           const stills: NonNullable<Card["gallery"]> = card.media
@@ -352,10 +364,10 @@ export const ProfileList = ({
           seeds.push({
             id: card.target.id,
             authorId,
-            authorName: context.viewer.displayName,
-            ...(context.viewer.studioName === undefined
+            authorName: byline.displayName,
+            ...(byline.studioName === undefined
               ? {}
-              : { authorStudioName: context.viewer.studioName }),
+              : { authorStudioName: byline.studioName }),
             title: card.title,
             text: card.excerpt ?? "",
             media: stills.map((still) => {
@@ -365,9 +377,9 @@ export const ProfileList = ({
             }),
             firstPublishedAt: card.firstPublishedAt,
             version: 0,
-            canEdit: true,
+            canEdit: self,
             available: item.available,
-            visibility,
+            ...(visibility === undefined ? {} : { visibility }),
             ...(publiclyVisible === undefined ? {} : { publiclyVisible }),
           });
         }

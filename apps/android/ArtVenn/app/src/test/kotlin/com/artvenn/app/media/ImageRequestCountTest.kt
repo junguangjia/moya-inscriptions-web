@@ -59,7 +59,14 @@ class ImageRequestCountTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val records = CopyOnWriteArrayList<RequestRecord>()
-    private val network = FakeNetwork()
+    /** Paths whose next request waits for its latch and then fails like a dropped connection. */
+    private val resets = java.util.concurrent.ConcurrentHashMap<String, CountDownLatch>()
+    private val network = FakeNetwork(onRequest = { path ->
+        resets.remove(path)?.let {
+            it.await(WAIT_MS, TimeUnit.MILLISECONDS)
+            throw java.io.IOException("Synthetic connection reset")
+        }
+    })
     private lateinit var graph: AppGraph
 
     private var visible by mutableStateOf(true)
@@ -356,6 +363,35 @@ class ImageRequestCountTest {
             assertEquals(1, network.seen.count { it.path == path })
         } finally {
             response.countDown()
+            graph.imagePipeline.setLookAhead(DiscoverImageLookAhead.GALLERY, registration, emptyList())
+        }
+    }
+
+    @Test
+    fun aVisibleFrameThatAdoptedATransientPrefetchFailureLoadsWithItsOwnRequest() {
+        waitUntilShown()
+        val path = "/v1/${"a".repeat(32)}/${"d".repeat(32)}/base/display.r1.webp"
+        val media = ImageMedia.of(CardMedia(id = "transient-image", src = "$MEDIA$path", width = 200, height = 200))
+        val frame = InlineImageFrame(128, 128, ImageFraming.Cover())
+        val reset = CountDownLatch(1)
+        resets[path] = reset
+        rule.runOnIdle {
+            slots = listOf(media to 128.0)
+            inlineFrame = frame
+            visible = false
+        }
+        val registration = Any()
+        graph.imagePipeline.setLookAhead(DiscoverImageLookAhead.GALLERY, registration, listOf(InlinePrefetchTarget(media, frame)))
+        try {
+            rule.waitWithMainLooper(WAIT_MS) { network.seen.count { it.path == path } == 1 }
+            rule.runOnIdle { visible = true }
+            rule.waitForIdle()
+            assertEquals(1, network.seen.count { it.path == path })
+            reset.countDown()
+            waitUntilShown()
+            assertEquals(2, network.seen.count { it.path == path })
+        } finally {
+            reset.countDown()
             graph.imagePipeline.setLookAhead(DiscoverImageLookAhead.GALLERY, registration, emptyList())
         }
     }

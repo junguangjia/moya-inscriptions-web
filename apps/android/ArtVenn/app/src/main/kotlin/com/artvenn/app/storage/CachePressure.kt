@@ -108,8 +108,7 @@ internal class CachePressure(
         }
     }
 
-    private fun measure(roots: StorageFiles): Usage? {
-        val meter = Meter()
+    private fun measure(roots: StorageFiles, meter: Meter = Meter()): Usage? {
         // Include all image directories, SQLite sidecars, summaries, atomic files and
         // the timeline. The timeline and withdrawal markers are never eviction candidates.
         val inbox = meter.bytes(roots.inbox)
@@ -117,18 +116,34 @@ internal class CachePressure(
         return Usage(total, inbox).takeIf { meter.complete }
     }
 
+    private fun readers(root: File): List<String>? {
+        val current = active()
+        val ids = mutableListOf<String>()
+        if (!children(root, 64) { if (readerName.matches(it.name) && it.isDirectory) ids += it.name }) return null
+        return ids.sortedBy { it == current }
+    }
+
+    /**
+     * Coil bounds bytes, not entries, so small renditions can hold more files than one walk may
+     * visit. Release up to half the image budget from each idle cache through Coil's LRU, then walk again.
+     * Writes stay refused until a walk completes; a later writer retries.
+     */
+    private suspend fun shrink(roots: StorageFiles): Usage? {
+        for (identity in readers(roots.images) ?: return null) {
+            yield()
+            ImageDisks.trim(File(roots.images, identity), IMAGE_BYTES / 2)
+        }
+        yield()
+        return measure(roots)
+    }
+
     private suspend fun checkUsage(roots: StorageFiles, denied: Long): Usage? {
-        val before = measure(roots) ?: return null
+        val meter = Meter()
+        val before = measure(roots, meter) ?: (if (meter.exhausted) shrink(roots) else null) ?: return null
         val peak = synchronized(this) { reserved } + denied
         val headroom = (INBOX_BYTES - before.inbox).coerceAtLeast(0L)
         if (before.total <= RECLAIM_TO) return before
         if (before.total + peak < RECLAIM_AT && before.total + peak + headroom <= CACHE_BYTES) return before
-        val current = active()
-        fun readers(root: File): List<String>? {
-            val ids = mutableListOf<String>()
-            if (!children(root, 64) { if (readerName.matches(it.name) && it.isDirectory) ids += it.name }) return null
-            return ids.sortedBy { it == current }
-        }
         val images = readers(roots.images) ?: return null
         val public = readers(roots.readers) ?: return null
         var need = before.total - RECLAIM_TO

@@ -3,7 +3,8 @@ package com.artvenn.app.messages
 import java.io.File
 
 internal enum class DraftWrite {
-    Saved, Warning, Full, Failed;
+    /** [Conflict]: the stored copy is not the one the writer last saw; nothing was written. */
+    Saved, Warning, Full, Failed, Conflict;
 
     val saved: Boolean get() = this == Saved || this == Warning
 }

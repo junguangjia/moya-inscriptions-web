@@ -169,12 +169,65 @@ class DiscussionDraftStoreTest {
         assertEquals("新稿19", latest.state.value.draft)
         old.input("")
         runCurrent()
-        assertEquals(InputStatus.Failed, old.state.value.inputStatus)
+        // The stale visit's clear is a conflict: it reopens the newer copy instead of erasing it.
+        assertEquals(InputStatus.Ready, old.state.value.inputStatus)
+        assertEquals("新稿19", old.state.value.draft)
         assertEquals("新稿19", restart().state.value.draft)
         latest.input("")
         runCurrent()
         assertEquals("", restart().state.value.draft)
         assertTrue(folder.root.walk().none(File::isFile))
+    }
+
+    @Test fun aFeedVisitWhoseDraftTheDetailSentReopensTheStoredCopyAndCanPostAgain() = runTest {
+        val store = DiscussionDraftStore(archive(), backgroundScope)
+        val feed = restart(store = store)
+        feed.input("好字")
+        settle()
+        assertEquals(InputStatus.Ready, feed.state.value.inputStatus)
+        val detail = restart(store = store)
+        assertEquals("好字", detail.state.value.draft)
+        detail.input("好字！")
+        detail.publish()
+        runCurrent()
+        assertEquals("好字！", source.writes.single().text)
+        assertEquals("", restart(store = store).state.value.draft)
+
+        // The feed still holds 好字: its save is refused as a conflict, never written over the newer copy,
+        // and the feed reopens the stored (now empty) draft instead of failing forever.
+        feed.input("好字再")
+        settle()
+        assertEquals(InputStatus.Ready, feed.state.value.inputStatus)
+        assertEquals("", feed.state.value.draft)
+        assertEquals("", restart(store = store).state.value.draft)
+        feed.input("另一条")
+        settle()
+        assertEquals("另一条", restart(store = store).state.value.draft)
+        feed.publish()
+        runCurrent()
+        assertEquals(listOf("好字！", "另一条"), source.writes.map { it.text })
+    }
+
+    @Test fun anUnreadableNoteIsDiscardedOnlyOnRequestAndTheInputThenStartsEmpty() = runTest {
+        val model = restart()
+        model.input("合成草稿")
+        settle()
+        val file = folder.root.resolve("local-drafts").walk().single(File::isFile)
+        file.writeBytes(byteArrayOf(1, 2))
+        val broken = restart()
+        assertEquals(InputStatus.Unreadable, broken.state.value.inputStatus)
+        broken.retryDraft()
+        runCurrent()
+        assertEquals(InputStatus.Unreadable, broken.state.value.inputStatus)
+        assertTrue(file.exists())
+        broken.discardUnreadableDraft()
+        runCurrent()
+        assertEquals(InputStatus.Ready, broken.state.value.inputStatus)
+        assertEquals("", broken.state.value.draft)
+        assertFalse(file.exists())
+        broken.input("合成新稿")
+        settle()
+        assertEquals("合成新稿", restart().state.value.draft)
     }
 
     @Test fun typingSettlesIntoOneWriteAndLeavingOrReentryWritesAtOnce() = runTest {

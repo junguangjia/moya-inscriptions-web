@@ -63,10 +63,9 @@ internal class VerticalLayout(
         heightPx: Float,
         spacing: Float = 1f,
         maxColumns: Int = Int.MAX_VALUE,
-        keepTogether: Map<Int, Int> = emptyMap(),
     ): List<VerticalColumn> {
         val breaks = styled.flatMap { (range, _) -> listOf(range.start, range.end) }.toSet()
-        return block.columns(heightPx, em * spacing, breaks, maxColumns, keepTogether) { start, end ->
+        return block.columns(heightPx, em * spacing, breaks, maxColumns) { start, end ->
             val paint = ink(start).horizontal
             // Breathing room for the first/last glyph's side bearings at the two ends of a word.
             paint.measureText(block.text, start, end) + paint.textSize * 0.12f

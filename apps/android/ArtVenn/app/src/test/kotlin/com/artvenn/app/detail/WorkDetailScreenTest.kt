@@ -2,6 +2,18 @@ package com.artvenn.app.detail
 
 import com.artvenn.app.waitWithMainLooper
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -22,6 +34,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,6 +44,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.unit.dp
 import com.artvenn.app.data.LocalWorkDetailSources
+import com.artvenn.app.data.OwnerWorkDetail
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.shell.ShellReducer
@@ -47,8 +61,12 @@ import com.artvenn.reading.LinkRouter
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.WorkDetailFailure
 import com.artvenn.reading.WorkDetailPresenter
+import com.artvenn.reading.account.IdentityState
+import com.artvenn.reading.account.IdentityStatus
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -447,6 +465,71 @@ class WorkDetailScreenTest {
         // The Detail kept its ViewModel under the profile: one read.
         assertEquals(1, sources.reads.size)
         assertEquals(listOf(WORK_ID), sources.recorded)
+    }
+
+    @Test
+    fun aSameAccountIdentityCheckHidesTheOwnersWorkButKeepsItsReadingPosition() {
+        val reader = IdentityState(WORK_AUTHOR, null, IdentityStatus.CONFIRMED, revision = 4, sequence = 1)
+        val identity = MutableStateFlow(reader)
+        val sources = FakeWorkDetailSources(layout = FeedLayout.DOUBLE, identity = identity).apply {
+            ownerWork = OwnerWorkDetail(fullWork.copy(text = "长正文。".repeat(600), canEdit = true), reader.revision)
+        }
+        shellWith(sources)
+        dispatch(ShellAction.OpenWorkDetail(WORK_ID, preferOwner = true))
+        rule.waitUntil(WAIT_MS) { rule.onAllNodesWithTag(HERO_WORK_DETAIL_TAG).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag(HERO_WORK_DETAIL_TAG).performScrollToKey("authorship")
+        rule.onNodeWithText("作品性质").assertIsDisplayed()
+
+        // The foreground re-check of the same account: the owner's work leaves the tree, the skeleton shows.
+        rule.runOnIdle { identity.value = reader.copy(status = IdentityStatus.CHECKING, sequence = 2) }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("作品性质").assertCountEquals(0)
+        rule.onAllNodesWithTag(HERO_WORK_DETAIL_TAG).assertCountEquals(0)
+        rule.onNodeWithContentDescription("正在加载资料").assertExists()
+
+        // Confirmed again: the work returns where the reader left it, without another read.
+        rule.runOnIdle { identity.value = reader.copy(sequence = 2) }
+        rule.waitForIdle()
+        rule.onNodeWithText("作品性质").assertIsDisplayed()
+        assertEquals(listOf(WORK_ID), sources.ownerReads)
+    }
+
+    @Test
+    fun concealedContentGivesUpTheKeyboardAndCannotBeReachedByFocusTraversal() {
+        var concealed by mutableStateOf(false)
+        var fieldFocused = false
+        val field = FocusRequester()
+        val outside = FocusRequester()
+        lateinit var focus: FocusManager
+        rule.setContent {
+            focus = LocalFocusManager.current
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                Column {
+                    Box(Modifier.size(10.dp).focusRequester(outside).focusable())
+                    Box(Modifier.weight(1f)) {
+                        ConcealableContent(concealed) {
+                            BasicTextField(
+                                "合成", {},
+                                Modifier.focusRequester(field).onFocusChanged { fieldFocused = it.isFocused },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        rule.runOnIdle { field.requestFocus() }
+        rule.runOnIdle { assertTrue(fieldFocused) }
+        // A same-account identity check conceals the subtree: the field loses its focus at once.
+        rule.runOnIdle { concealed = true }
+        rule.runOnIdle { assertFalse(fieldFocused) }
+        // Key or D-pad traversal from the visible chrome cannot enter the concealed subtree.
+        rule.runOnIdle { outside.requestFocus() }
+        rule.runOnIdle { focus.moveFocus(FocusDirection.Next) }
+        rule.runOnIdle { assertFalse(fieldFocused) }
+        rule.runOnIdle { concealed = false }
+        rule.runOnIdle { outside.requestFocus() }
+        rule.runOnIdle { focus.moveFocus(FocusDirection.Next) }
+        rule.runOnIdle { assertTrue(fieldFocused) }
     }
 
     @Test

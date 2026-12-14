@@ -41,6 +41,16 @@
   transform: translate(-50%, -50%) scale(var(--quick-action-inverse-scale, 1));
 }
 
+.announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .feedback {
   position: absolute;
   inset-inline: 0;

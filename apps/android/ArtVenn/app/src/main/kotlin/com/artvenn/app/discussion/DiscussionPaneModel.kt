@@ -335,20 +335,47 @@ internal class DiscussionPaneModel(
                 DraftWrite.Warning -> InputStatus.Warning
                 DraftWrite.Full -> InputStatus.Full
                 DraftWrite.Failed -> InputStatus.Failed
+                DraftWrite.Conflict -> InputStatus.Conflict
             }
-            if (editor === handle && pendingSave === saved) {
+            if (editor === handle && (pendingSave === saved || status == InputStatus.Conflict)) {
                 pendingSave = null
                 mutable.value = mutable.value.copy(inputStatus = status)
+                // Never write over the newer copy: drop this stale editor and open the stored draft.
+                if (status == InputStatus.Conflict) {
+                    editor = null
+                    restoreInput()
+                }
             }
         }
         return saved
+    }
+
+    /**
+     * 舍弃无法读取的草稿, after the reader confirmed: deletes only an unreadable stored draft of this
+     * target, then opens the input again (empty once the file is gone).
+     */
+    fun discardUnreadableDraft() {
+        val store = sources.drafts ?: return
+        val state = mutable.value
+        val account = state.reader.confirmedAccountId ?: return
+        if (!owns(state.reader, generation) || state.inputStatus != InputStatus.Unreadable || state.sending ||
+            editor != null || restoring?.isActive == true
+        ) return
+        val run = generation
+        mutable.value = state.copy(inputStatus = InputStatus.Loading)
+        restoring = work.launch {
+            store.discardUnreadable(account, target)
+            if (!owns(state.reader, run)) return@launch
+            restoring = null
+            restoreInput()
+        }
     }
 
     fun retryDraft() {
         val state = mutable.value
         if (state.reader.confirmedAccountId == null || !owns(state.reader, generation) || state.sending) return
         when (state.inputStatus) {
-            InputStatus.Unreadable -> restoreInput()
+            InputStatus.Unreadable, InputStatus.Conflict -> restoreInput()
             InputStatus.Failed, InputStatus.Full -> saveInput()
             else -> Unit
         }

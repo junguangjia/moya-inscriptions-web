@@ -1,18 +1,26 @@
 package com.artvenn.app.detail
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.artvenn.app.discussion.DiscussionPaneModel
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,6 +55,7 @@ import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.viewer.ViewerContent
 import com.artvenn.app.viewer.ViewerImage
 import com.artvenn.app.viewer.ViewerResolution
+import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.reading.DetailFailure
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.WorkDetailFailure
@@ -80,7 +89,7 @@ internal fun WorkDetailLayer(
         return
     }
     val model = workDetailViewModel(layer.workId, sources, LocalViewModelStoreOwner.current, layer.preferOwner)
-    val state = model.visibleState()
+    val (state, concealed) = model.readerState()
     val layout by model.layout.collectAsStateWithLifecycle()
     val support = LocalSupportSources.current
     val target = DiscussionTarget(DiscussionTargetType.WORK, layer.workId)
@@ -88,6 +97,7 @@ internal fun WorkDetailLayer(
         { openDiscussion, colophon ->
             WorkDetailScreen(
                 state, layout, viewerMediaId, close, openViewer, openProfile, model::retry, traced, top = top,
+                concealed = concealed,
                 onOpenDiscussion = openDiscussion,
                 more = {
                     val active = top && viewerMediaId == null
@@ -136,14 +146,20 @@ internal fun workDetailViewModel(
     return if (owner == null) viewModel(factory = factory) else viewModel(viewModelStoreOwner = owner, factory = factory)
 }
 
+/**
+ * The state the current reader may see, and whether the owner's own revision is concealed: another
+ * account or revision already fails in [forReader], so a concealed Detail is the same account
+ * while its identity is re-checked or unanswered. It stays composed (its places and open state
+ * survive the check) but is hidden until the account is confirmed again.
+ */
 @Composable
-private fun WorkDetailViewModel.visibleState(): WorkDetailUiState {
+private fun WorkDetailViewModel.readerState(): Pair<WorkDetailUiState, Boolean> {
     val current by state.collectAsStateWithLifecycle()
     val reader = identity?.collectAsStateWithLifecycle()?.value
     val safe = current.forReader(reader)
-    return if (safe is WorkDetailUiState.Loaded && safe.ownerRevision != null &&
+    val concealed = safe is WorkDetailUiState.Loaded && safe.ownerRevision != null &&
         reader?.confirmedAccountId != safe.detail.authorId
-    ) WorkDetailUiState.Loading else safe
+    return safe to concealed
 }
 
 private fun WorkDetailUiState.Loaded.imageReader(): OwnerWorkImageReader? = ownerRevision?.let { revision ->
@@ -166,7 +182,8 @@ internal fun workDetailViewerResolution(
 ): ViewerResolution {
     val sources = LocalWorkDetailSources.current ?: return ViewerResolution.Pending
     val model = workDetailViewModel(workId, sources, owner)
-    val state = model.visibleState()
+    val (safe, concealed) = model.readerState()
+    val state = if (concealed) WorkDetailUiState.Loading else safe
     val layout by model.layout.collectAsStateWithLifecycle()
     val untitled = stringResource(R.string.card_untitled_work)
     return remember(state, layout, untitled, mediaId) {
@@ -211,16 +228,18 @@ internal fun WorkDetailScreen(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     top: Boolean = true,
+    concealed: Boolean = false,
     onOpenDiscussion: (() -> Unit)? = null,
     more: (@Composable () -> Unit)? = null,
     colophon: (@Composable (Boolean) -> CalligraphyColophonPresentation)? = null,
     openColophon: Boolean = false,
 ) {
     Column(modifier.fillMaxSize()) {
+        val shown = state is WorkDetailUiState.Loaded && !concealed
         DetailHeader(
             onBack,
-            onOpenDiscussion = onOpenDiscussion.takeIf { state is WorkDetailUiState.Loaded },
-            more = more.takeIf { state is WorkDetailUiState.Loaded },
+            onOpenDiscussion = onOpenDiscussion.takeIf { shown },
+            more = more.takeIf { shown },
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (state) {
@@ -237,15 +256,50 @@ internal fun WorkDetailScreen(
                     LocalOwnerWorkImageReader provides state.imageReader(),
                     LocalCoordinatedInlineImages provides (top && viewerMediaId == null),
                 ) {
-                    when (layout) {
-                        FeedLayout.SINGLE -> CalligraphyWorkDetail(
-                            state.detail, viewerMediaId, onOpenViewer, onOpenProfile,
-                            liveActive = top, colophon = colophon, openColophon = openColophon,
-                        )
-                        FeedLayout.DOUBLE -> HeroWorkDetail(state.detail, viewerMediaId, onOpenViewer, onOpenProfile, liveActive = top)
+                    ConcealableContent(concealed) {
+                        when (layout) {
+                            FeedLayout.SINGLE -> CalligraphyWorkDetail(
+                                state.detail, viewerMediaId, onOpenViewer, onOpenProfile,
+                                liveActive = top && !concealed, colophon = colophon, openColophon = openColophon,
+                            )
+                            FeedLayout.DOUBLE -> HeroWorkDetail(
+                                state.detail, viewerMediaId, onOpenViewer, onOpenProfile, liveActive = top && !concealed,
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Concealed: the same nodes stay composed, so the reading position survives the identity check,
+ * but they are inert under the skeleton: out of the semantics tree, unreachable by pointer or by
+ * focus traversal, and a field inside gives up its focus (and so the keyboard).
+ */
+@Composable
+internal fun ConcealableContent(concealed: Boolean, content: @Composable () -> Unit) {
+    val focus = LocalFocusManager.current
+    var holdsFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(concealed) { if (concealed && holdsFocus) focus.clearFocus(force = true) }
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize()
+                .then(if (concealed) Modifier.clearAndSetSemantics { } else Modifier)
+                .focusProperties { if (concealed) onEnter = { cancelFocusChange() } }
+                .onFocusChanged { holdsFocus = it.hasFocus }
+                .focusGroup(),
+        ) { content() }
+        if (concealed) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(ArtVennDesign.colors.getValue("background-page"))
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                    },
+            ) { DetailSkeleton() }
         }
     }
 }

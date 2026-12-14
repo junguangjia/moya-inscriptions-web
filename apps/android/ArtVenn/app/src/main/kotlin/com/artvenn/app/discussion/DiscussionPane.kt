@@ -303,6 +303,7 @@ internal fun discussionPresentation(
                 canSubmit = state.attachmentSendPending || commentActionsReady, lookup = model::lookupMentions,
                 retryDraft = model::retryDraft,
                 flushDraft = model::flushInput,
+                discardDraft = model::discardUnreadableDraft,
             )
         }
     } else null
@@ -542,6 +543,7 @@ internal fun DiscussionComposer(
     inlineColophon: InlineColophonComposer? = null,
     flushDraft: () -> Unit = {},
     onPublishConfirmed: ((Long) -> Unit)? = null,
+    discardDraft: (() -> Unit)? = null,
 ) {
     val spacing = ArtVennDesign.spacing
     val colors = ArtVennDesign.colors
@@ -559,16 +561,30 @@ internal fun DiscussionComposer(
     }
     if (state.inputStatus.blocked) {
         val unreadable = state.inputStatus == InputStatus.Unreadable
+        var confirmDiscard by remember(reader) { mutableStateOf(false) }
+        val discard = discardDraft?.takeIf { unreadable }
         if (inlineColophon != null) {
             val label = stringResource(if (unreadable) R.string.colophon_draft_unreadable else R.string.discussion_loading)
             ColophonRail(
                 label = label, enabled = unreadable, guest = false,
                 draft = if (unreadable) label + stringResource(R.string.retry) else label,
                 onTap = retryDraft, onPhotos = null,
+                send = discard?.let { { ColophonSendSeal(stringResource(R.string.local_draft_discard), true) { confirmDiscard = true } } },
             )
         } else {
             DiscussionStatus(stringResource(if (unreadable) R.string.discussion_draft_unreadable else R.string.discussion_loading))
             if (unreadable) FooterButton(stringResource(R.string.retry), true, retryDraft)
+            if (discard != null) FooterButton(stringResource(R.string.local_draft_discard), true, onClick = { confirmDiscard = true })
+        }
+        if (confirmDiscard && discard != null) {
+            SettingsConfirmDialog(
+                text = stringResource(R.string.local_draft_discard_confirm),
+                onDismiss = { confirmDiscard = false },
+                onConfirm = {
+                    confirmDiscard = false
+                    discard()
+                },
+            )
         }
         return
     }

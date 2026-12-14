@@ -3,11 +3,14 @@ package com.artvenn.app.editorial
 import com.artvenn.app.data.ReaderSnapshotStore
 import com.artvenn.app.data.TimelineDirectory
 import com.artvenn.app.discussion.DiscussionReader
+import com.artvenn.app.storage.CachePressure
+import com.artvenn.app.storage.StorageFiles
 import com.artvenn.model.CatalogMedia
 import com.artvenn.model.MediaKind
 import com.artvenn.model.Timeline
 import com.artvenn.model.TimelineEntry
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -72,5 +75,23 @@ class TimelineDirectoryTest {
         one.saveTimelineDirectory(first) { true }
         one.saveTimelineDirectory(null) { true }
         assertNull(one.readTimelineDirectory())
+    }
+
+    @Test
+    fun aDeclinedReplacementKeepsTheInstalledDirectoryUntilALaterSave() = runTest {
+        val store = ReaderSnapshotStore({ File(directory.root, "one") }, Dispatchers.Unconfined)
+        val first = TimelineDirectory.from(Timeline(listOf(entry("first"))), 1_000)
+        val second = TimelineDirectory.from(Timeline(listOf(entry("first"), entry("second"))), 2_000)
+        assertTrue(store.saveTimelineDirectory(first) { true })
+        val roots = StorageFiles(directory.newFolder("files"), directory.newFolder("cache"), directory.newFolder("private"))
+        val pool = CachePressure(backgroundScope, { roots }, { "guest" }, { error("No reader stores") }, { error("No inbox") })
+        store.pressure = pool
+        // Until the first scan completes, the shared budget declines every write.
+        pool.start()
+        assertFalse(store.saveTimelineDirectory(second) { true })
+        assertEquals(listOf("first"), checkNotNull(store.readTimelineDirectory()).timeline.entries.map { it.id })
+        testScheduler.runCurrent()
+        assertTrue(store.saveTimelineDirectory(second) { true })
+        assertEquals(listOf("first", "second"), checkNotNull(store.readTimelineDirectory()).timeline.entries.map { it.id })
     }
 }

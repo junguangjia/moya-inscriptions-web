@@ -140,14 +140,6 @@ class VerticalTextTest {
     }
 
     @Test
-    fun aSourceLinkMovesIntactToTheNextColumnInsteadOfSplittingTheTapTarget() {
-        val text = "甲".repeat(15) + "查看来源"
-        val columns = VerticalBlock(text).columns(17f, 1f, keepTogether = mapOf(15 to 19)) { _, _ -> 1f }
-        assertEquals(listOf(0, 15), columns.map { it.start })
-        assertEquals(4, columns.last().cells.size)
-    }
-
-    @Test
     fun longParagraphsSplitIntoChunksAtSentenceEnds() {
         assertEquals(listOf("第一段", "", "第二段"), ReadingChunks.split("第一段\n\n第二段"))
         val sentence = "一二三四五六七八九。"

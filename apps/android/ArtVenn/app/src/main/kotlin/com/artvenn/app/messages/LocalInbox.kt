@@ -552,8 +552,8 @@ internal class LocalInbox(
             val login = session(account) ?: return@access DraftWrite.Failed
             if (!current() || !unlocked()) return@access DraftWrite.Failed
             val path = draftPath(account, peer)
-            // Never replace a corrupt or unreadable unique copy.
-            if (!replaces(decodeDraft(path))) return@access DraftWrite.Failed
+            // Never replace a corrupt or unreadable unique copy (decoding throws: Failed).
+            if (!replaces(decodeDraft(path))) return@access DraftWrite.Conflict
             val file = AtomicFile(path)
             val blob = if (value.text.isEmpty() && value.command == null) null else {
                 val bytes = Json.encodeToString(UnsentText.serializer(), value).encodeToByteArray()
@@ -579,6 +579,30 @@ internal class LocalInbox(
                 }
             }
         }
+
+    /** Under [lock]: the stored copy itself cannot be decrypted or decoded (not a locked device or a missing session). */
+    private suspend fun unreadable(account: String, path: File): Boolean {
+        val login = session(account) ?: return false
+        if (!unlocked() || runCatching { decodeDraft(path) }.isSuccess) return false
+        return session(account) == login && unlocked()
+    }
+
+    /** Whether [peer]'s stored draft is what made [readDraft] fail, so only then is discarding it offered. */
+    suspend fun draftUnreadable(account: String, peer: String): Boolean =
+        access(false) { unreadable(account, draftPath(account, peer)) }
+
+    /**
+     * Deletes [peer]'s stored draft only while it cannot be decrypted or decoded, after the reader
+     * confirmed. A readable copy, a pending send's command included, is never discarded this way.
+     */
+    suspend fun discardUnreadableDraft(account: String, peer: String): Boolean = access(false) {
+        val path = draftPath(account, peer)
+        if (!unreadable(account, path)) return@access false
+        DraftBudget.write(home, path, 0, false) {
+            AtomicFile(path).delete()
+            !path.exists() && !File(path.path + ".bak").exists()
+        }.saved
+    }
 
     suspend fun eraseDeleted(account: String): Boolean {
         val cleared = clear()

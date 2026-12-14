@@ -269,4 +269,22 @@ class DisplayProfilesTest {
         assertEquals("最新", opened.await().displayName)
         assertEquals(PostAuthor.Known("最新", null, null), posts.authorNow(other))
     }
+
+    @Test
+    fun aBadgeAnsweredWhileTheIdentityIsCheckingStillShowsOnThePost() = runTest {
+        identity = identity.copy(status = IdentityStatus.CHECKING)
+        val cache = store()
+        val sources = object : ProfileSources by FakeProfileSources() {
+            override val displays = cache
+            override suspend fun badge(authorId: String) = cache.badge(authorId) { profile(authorId, "检查中").badge() }
+        }
+        val posts = PostReads(FakeCommunitySources(), backgroundScope, profiles = { sources })
+        posts.readAuthor(other)
+        runCurrent()
+        // The unconfirmed reader reads around the display store, so only this reader's memory holds it.
+        assertNull(cache.now(other))
+        assertEquals(PostAuthor.Known("检查中", null, null), posts.authorNow(other))
+        posts.clear()
+        assertEquals(PostAuthor.Pending, posts.authorNow(other))
+    }
 }

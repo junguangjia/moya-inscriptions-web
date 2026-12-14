@@ -2,6 +2,7 @@ package com.artvenn.app.publishing
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -1992,5 +1993,89 @@ class PublishingQueueScreenTest {
         rule.onNodeWithTag("publishing-description").assertExists()
         assertTrue(sources.submissions.isEmpty())
         assertEquals(textContent.title, sources.saved[actor.id]?.content?.title)
+    }
+
+    private class EditWhileQueued(
+        val sources: FakePublishingSources, val pending: CompletableDeferred<Unit>,
+        val draftReads: List<String>, val shell: MutableState<ShellState>,
+    )
+
+    // Confirms a new work into the background queue, then opens 编辑 on a published work.
+    private fun editWhileQueued(failQueue: Boolean): EditWhileQueued {
+        val pending = CompletableDeferred<Unit>()
+        val draftReads = mutableListOf<String>()
+        val item = PublishingContentItem(
+            "first", "media-item-" + "d".repeat(32), PublishingItemKind.STATIC,
+            PublishingQuality.STANDARD, PublishingEdit(90, null),
+        )
+        val sources = object : FakePublishingSources() {
+            override suspend fun readiness(actor: PublishingActor, command: PublishingSubmissionCommand): PublishingReadiness {
+                pending.await()
+                if (failQueue) throw IllegalStateException("synthetic readiness failure")
+                return super.readiness(actor, command)
+            }
+            override suspend fun draft(actor: PublishingActor, id: String): PublishingDraft {
+                draftReads += id
+                return super.draft(actor, id)
+            }
+        }.apply {
+            saved[actor.id] = PublishingJournal(textContent.copy(items = listOf(item)))
+            submitSucceeds = true
+            cloudDraft = existingWorkDraft()
+        }
+        val shell = mutableStateOf(ShellState(layers = listOf(ShellLayer.Publishing())))
+        val handle = lazy { sources }
+        rule.setContent {
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                CompositionLocalProvider(LocalPublishingSources provides handle) {
+                    LayerHost(shell.value.layers, { shell.value = ShellReducer.reduce(shell.value, it) })
+                }
+            }
+        }
+        rule.onNodeWithText("继续编辑").performClick()
+        rule.onNodeWithText("发布").performClick()
+        rule.onNode(hasText("确认发布") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        assertTrue(shell.value.layers.isEmpty())
+        // 编辑 on a published work while the new work uploads: a notice, never the queued composer.
+        rule.runOnIdle { shell.value = ShellState(layers = listOf(ShellLayer.Publishing(editDraftId = draftId))) }
+        rule.onNodeWithText(EDIT_AFTER_QUEUE).assertExists()
+        rule.onNodeWithTag("publishing-queued").assertDoesNotExist()
+        rule.onNodeWithTag("publishing-description").assertDoesNotExist()
+        assertTrue(sources.submissions.isEmpty())
+        assertTrue(draftReads.isEmpty())
+        return EditWhileQueued(sources, pending, draftReads, shell)
+    }
+
+    @Test
+    fun editingAPublishedWorkWhileANewWorkIsQueuedWaitsThenLoadsTheEditOnceTheQueueIsPublished() {
+        val queued = editWhileQueued(failQueue = false)
+        queued.pending.complete(Unit)
+        rule.waitForIdle()
+        assertEquals(1, queued.sources.submissions.size)
+        assertNull(queued.sources.saved[actor.id])
+        rule.onNodeWithText(EDIT_AFTER_QUEUE).assertDoesNotExist()
+        assertEquals(listOf(draftId), queued.draftReads)
+    }
+
+    @Test
+    fun aQueuedWorkThatFailsWhileTheEditNoticeIsOpenStaysHeldAndShowsItsFailure() {
+        val queued = editWhileQueued(failQueue = true)
+        queued.pending.complete(Unit)
+        rule.waitForIdle()
+        // The notice never attaches to, nor drops, the failed session.
+        rule.onNodeWithText(EDIT_AFTER_QUEUE).assertExists()
+        assertTrue(queued.draftReads.isEmpty())
+        assertTrue(queued.sources.submissions.isEmpty())
+        assertEquals(textContent.title, queued.sources.saved[actor.id]?.content?.title)
+        rule.runOnIdle { queued.shell.value = ShellState() }
+        rule.onNodeWithText("暂时无法完成发布，请重试。").assertExists()
+        rule.onNodeWithText("发布作品").performClick()
+        rule.onNodeWithTag("publishing-description").assertExists()
+        assertEquals(textContent.title, queued.sources.saved[actor.id]?.content?.title)
+    }
+
+    private companion object {
+        const val EDIT_AFTER_QUEUE = "上一件作品正在后台发布，完成后再编辑此作品。"
     }
 }

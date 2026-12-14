@@ -150,5 +150,35 @@ describe("shared author badges", () => {
     });
     expect(badge).toHaveBeenCalledTimes(5);
     expect(new Set(badge.mock.calls.map(([id]) => id)).size).toBe(5);
+    // The list leaves: its queued authors are never read.
+    await show(<span />);
+    await act(async () => {
+      for (const resolve of waits.values()) resolve(answer("author-x"));
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    expect(badge).toHaveBeenCalledTimes(5);
+  });
+
+  it("drops the oldest badges nobody watches beyond a few hundred authors", async () => {
+    const ids = Array.from({ length: 302 }, (_, n) => `author-${n}`);
+    const settle = () =>
+      act(async () => {
+        await new Promise((done) => setTimeout(done, 0));
+      });
+    await show(<Avatars ids={ids} />);
+    await settle();
+    expect(badge).toHaveBeenCalledTimes(302);
+    // Watched authors are never dropped, however many there are.
+    await show(<Header id={first} />);
+    await settle();
+    expect(badge).toHaveBeenCalledTimes(303);
+    await show(<Header id={ids[3]!} />);
+    await settle();
+    // Still held: no read for an author among the newest 300.
+    expect(badge).toHaveBeenCalledTimes(303);
+    await show(<Header id={ids[0]!} />);
+    await settle();
+    expect(badge).toHaveBeenCalledTimes(304);
+    expect(badge).toHaveBeenLastCalledWith(ids[0]);
   });
 });

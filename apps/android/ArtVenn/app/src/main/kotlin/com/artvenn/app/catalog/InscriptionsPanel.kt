@@ -69,7 +69,7 @@ fun InscriptionsPanel(
     val viewModel: InscriptionsViewModel = viewModel(factory = factory)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val grid = rememberLazyStaggeredGridState()
-    VisibleCardTracking(active, viewModel, { viewModel.setActive(it) }, viewModel::reportVisibleKeys) {
+    VisibleCardTracking(active, viewModel, { on, resumed -> viewModel.setActive(on, resumed) }, viewModel::reportVisibleKeys) {
         if (grid.isScrollInProgress) null else grid.layoutInfo.visibleItemsInfo.map { it.key }
     }
     val refresh: () -> Unit = { if (active) viewModel.refresh() }

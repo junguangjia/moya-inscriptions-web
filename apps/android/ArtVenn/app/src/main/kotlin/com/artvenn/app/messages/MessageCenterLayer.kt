@@ -87,6 +87,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.artvenn.app.R
+import com.artvenn.app.settings.SettingsConfirmDialog
 import com.artvenn.app.data.ListSlot
 import com.artvenn.app.data.recentList
 import com.artvenn.app.authors.StudioPlaque
@@ -151,6 +152,13 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
         }
     }
     BackHandler(enabled = top && (actor != null || local) && (target != null || state.section != MessageSection.DIRECT), onBack = back)
+    if (top && state.unsavedExit && target != null) {
+        SettingsConfirmDialog(
+            text = stringResource(R.string.discussion_draft_leave),
+            onDismiss = { model.leaveUnsaved(false) },
+            onConfirm = { model.leaveUnsaved(true) },
+        )
+    }
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
             val participant = (state.conversation ?: state.opening?.row)?.participant
@@ -829,7 +837,8 @@ private fun ConversationPane(state: MessageCenterState, target: ConversationTarg
         if (state.historyGap != null && state.nextBefore != null && !state.pendingSend) {
             MessageAction(stringResource(R.string.messages_fill_gap), !state.loading && !state.changing) { model.loadMore(actor) }
         }
-        if (state.inputProblem) MessageStatus(stringResource(R.string.local_message_save_problem))
+        if (state.draftUnreadable) UnreadableDraft { model.discardUnreadableDraft(actor, target) }
+        else if (state.inputProblem) MessageStatus(stringResource(R.string.local_message_save_problem))
         else if (state.inputWarning) MessageStatus(stringResource(R.string.local_input_space_warning))
         if (state.canCompose() || opening?.row?.canSend == true) MessageComposer(state, actor, target, model)
         else if (peer != null) {
@@ -943,6 +952,24 @@ private fun MessagePageControl(state: MessageCenterState, actor: MessageActor, m
                 MessageAction(stringResource(R.string.messages_more), !state.changing, { model.loadMore(actor) })
             }
         }
+    }
+}
+
+/** The unreadable stored draft's status, and 舍弃无法读取的草稿 behind a confirmation. */
+@Composable
+private fun UnreadableDraft(onDiscard: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    MessageStatus(stringResource(R.string.discussion_draft_unreadable))
+    MessageAction(stringResource(R.string.local_draft_discard), true) { confirm = true }
+    if (confirm) {
+        SettingsConfirmDialog(
+            text = stringResource(R.string.local_draft_discard_confirm),
+            onDismiss = { confirm = false },
+            onConfirm = {
+                confirm = false
+                onDiscard()
+            },
+        )
     }
 }
 

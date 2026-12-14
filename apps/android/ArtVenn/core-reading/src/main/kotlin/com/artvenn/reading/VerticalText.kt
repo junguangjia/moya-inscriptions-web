@@ -66,7 +66,6 @@ public class VerticalBlock(public val text: String, uprightRuns: List<IntRange> 
         cellHeight: Float,
         styleBreaks: Set<Int> = emptySet(),
         maxColumns: Int = Int.MAX_VALUE,
-        keepTogether: Map<Int, Int> = emptyMap(),
         measure: (start: Int, end: Int) -> Float,
     ): List<VerticalColumn> {
         require(cellHeight > 0 && maxColumns > 0)
@@ -92,12 +91,6 @@ public class VerticalBlock(public val text: String, uprightRuns: List<IntRange> 
                 finish(offset)
                 start = boundaries[++i]
                 continue
-            }
-            // Source links are short upright labels. Wrap the entire tap target when it fits.
-            val end = keepTogether[offset]
-            if (end != null && line.isNotEmpty()) {
-                val size = (boundaries.binarySearch(end) - i) * cellHeight
-                if (size in 0f..limit && top + size > limit) finish(offset)
             }
             val group = combined[offset]
             var next = i + 1

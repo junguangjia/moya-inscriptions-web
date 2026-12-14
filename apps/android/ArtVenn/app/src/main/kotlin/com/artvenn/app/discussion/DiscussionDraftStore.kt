@@ -40,9 +40,10 @@ internal class DiscussionInput(
 }
 
 internal enum class InputStatus {
-    Loading, Unreadable, Ready, Saving, Warning, Full, Failed;
+    /** [Conflict]: another visit of the target changed the stored draft; it is opened again. */
+    Loading, Unreadable, Ready, Saving, Warning, Full, Failed, Conflict;
 
-    val blocked: Boolean get() = this == Loading || this == Unreadable
+    val blocked: Boolean get() = this == Loading || this == Unreadable || this == Conflict
     val unsaved: Boolean get() = this == Saving || this == Full || this == Failed
 }
 
@@ -76,8 +77,19 @@ internal class DiscussionDraftStore(
             }
         }
 
+    private fun key(target: DiscussionTarget) = "note-v1:" + requireNotNull(target.type.wire) + ":" + target.id
+
+    /**
+     * Deletes [target]'s stored draft only while it cannot be read, after the reader confirmed;
+     * a readable copy is never discarded this way.
+     */
+    suspend fun discardUnreadable(account: String, target: DiscussionTarget): Boolean {
+        nudge()
+        return ordered(false) { inbox.discardUnreadableDraft(account, key(target)) }.await()
+    }
+
     inner class Editor(private val account: String, target: DiscussionTarget) {
-        private val key = "note-v1:" + requireNotNull(target.type.wire) + ":" + target.id
+        private val key = key(target)
         private var opened = false
         private var previous: String? = null
         private val latest = AtomicLong()

@@ -136,7 +136,7 @@ fun DiscoverPanel(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = key(state.feed.resetCount) { rememberLazyListState() }
     val gridState = key(state.feed.resetCount) { rememberLazyStaggeredGridState() }
-    VisibleCardTracking(active, viewModel, { viewModel.setActive(it) }, viewModel::reportVisibleKeys) {
+    VisibleCardTracking(active, viewModel, { on, resumed -> viewModel.setActive(on, resumed) }, viewModel::reportVisibleKeys) {
         when (state.layout) {
             FeedLayout.SINGLE -> if (listState.isScrollInProgress) null else listState.layoutInfo.visibleItemsInfo.map { it.key }
             FeedLayout.DOUBLE -> if (gridState.isScrollInProgress) null else gridState.layoutInfo.visibleItemsInfo.map { it.key }

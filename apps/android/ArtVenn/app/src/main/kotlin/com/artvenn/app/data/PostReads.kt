@@ -51,15 +51,15 @@ class PostReads(
     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val profiles: (() -> ProfileSources)? = null,
 ) {
-    // With a display store (always in the app) this keeps only the read state: Unreadable, or
-    // Pending once answered. The store alone holds the name, studio and avatar.
+    // With a display store (always in the app) an answer the store applied leaves only a Pending
+    // marker here: the store holds the name, studio and avatar. An answer the store did not keep
+    // (an unconfirmed identity reads around it) stays Known here. clear() runs on reader changes.
     private val authors = Reads<PostAuthor>(128, PostAuthor.Pending)
     private val bodies = Reads<PostBodyRead>(KnownWorks.CAPACITY, PostBodyRead.Loading)
 
     fun authorNow(authorId: String): PostAuthor {
         val saved = authors.get(authorId)
-        val display = profiles?.invoke()?.displays ?: return saved ?: PostAuthor.Pending
-        return display.header(authorId) ?: if (saved == PostAuthor.Unreadable) saved else PostAuthor.Pending
+        return profiles?.invoke()?.displays?.header(authorId) ?: saved ?: PostAuthor.Pending
     }
 
     fun author(authorId: String): Flow<PostAuthor> {
@@ -76,8 +76,9 @@ class PostReads(
         val shared = profiles?.invoke()
         val request = authors.claim(authorId) { value, answeredAt ->
             value == null || (value == PostAuthor.Unreadable && elapsedMs() - answeredAt >= AUTHOR_RETRY_MS) ||
-                (value == PostAuthor.Pending && shared?.displays != null &&
-                    (shared.displays?.now(authorId) == null || elapsedMs() - answeredAt !in 0L until AUTHOR_REFRESH_MS))
+                (value != PostAuthor.Unreadable && shared?.displays != null &&
+                    ((value == PostAuthor.Pending && shared.displays?.now(authorId) == null) ||
+                        elapsedMs() - answeredAt !in 0L until AUTHOR_REFRESH_MS))
         } ?: return
         if (!CommunityIdentifiers.isAuthorId(authorId)) {
             authors.finish(authorId, request, PostAuthor.Unreadable, elapsedMs())
@@ -87,7 +88,7 @@ class PostReads(
             val answer = try {
                 val profile = shared?.badge(authorId) ?: sources.author(authorId).badge()
                 check(profile.id == authorId)
-                if (shared?.displays != null) PostAuthor.Pending
+                if (shared?.displays?.now(authorId) != null) PostAuthor.Pending
                 else PostAuthor.Known(profile.displayName, profile.studioName, profile.avatar?.let(ProfileImages::avatarThumb))
             } catch (cancelled: CancellationException) {
                 authors.finish(authorId, request, null)

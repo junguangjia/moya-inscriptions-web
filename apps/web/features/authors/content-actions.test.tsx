@@ -362,6 +362,43 @@ describe("Content state reads across session checks", () => {
     expect(state).toHaveBeenCalledTimes(2);
   });
 
+  it("reads a row once more when a passive check drops its like confirmation", async () => {
+    let actions!: ReturnType<typeof useContentActions>;
+    const Row = () => {
+      actions = useContentActions(rowTarget, "合成作品", "row");
+      return null;
+    };
+    const draw = () => act(async () => root.render(<Row />));
+    state.mockResolvedValue(snapshot({ likeCount: 3 }));
+    await draw();
+    expect(actions.state.likeCount).toBe(3);
+    // The read-back after the like is held while a passive check runs.
+    let answer!: (value: ContentState) => void;
+    state.mockReturnValueOnce(
+      new Promise<ContentState>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    let liking!: Promise<boolean>;
+    await act(async () => {
+      liking = actions.ensureLiked();
+    });
+    expect(state).toHaveBeenCalledTimes(2);
+    author.checking = true;
+    await draw();
+    author.checking = false;
+    await draw();
+    state.mockResolvedValue(snapshot({ liked: true, likeCount: 4 }));
+    await act(async () => {
+      answer(snapshot({ liked: true, likeCount: 4 }));
+      await liking;
+    });
+    // The dropped confirmation is made up by one read after the action.
+    expect(state).toHaveBeenCalledTimes(3);
+    expect(actions.state.liked).toBe(true);
+    expect(actions.state.likeCount).toBe(4);
+  });
+
   it("reads a row again after an interrupted read", async () => {
     state.mockReturnValueOnce(new Promise(() => undefined));
     await render("row");

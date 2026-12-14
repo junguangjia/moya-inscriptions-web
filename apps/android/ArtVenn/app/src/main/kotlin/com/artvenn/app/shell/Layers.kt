@@ -85,7 +85,8 @@ internal fun LayerHost(
     ForgetClosedLayers(holder, stores, layers)
     if (queued != null) {
         QueuedPublicationStatus(
-            queued, visible = layers.isEmpty(), editorOpen = layers.any { it is ShellLayer.Publishing },
+            // An edit layer only shows a wait notice while a queue is held, never the queued model.
+            queued, visible = layers.isEmpty(), editorOpen = layers.any { it is ShellLayer.Publishing && it.editDraftId == null },
             onOpen = { onAction(ShellAction.OpenPublishing()) },
             onFinished = { if (stores.queued === queued) stores.queued = null },
         )
@@ -134,7 +135,7 @@ internal fun LayerHost(
                             }
                             is ShellLayer.AvatarEditor -> AvatarEditorLayer(layer, onAction)
                             is ShellLayer.Publishing -> PublishingLayer(
-                                layer, top, onAction, fromTimeline = fromHomeTimeline && index == 0,
+                                layer, top, onAction, fromTimeline = fromHomeTimeline && index == 0, queueActive = queued != null,
                             ) { model, actor -> stores.queued = QueuedPublication(model, actor) }
                             ShellLayer.ThreadProposal -> ThreadProposalLayer(top, onAction)
                             is ShellLayer.ThreadDetail -> ThreadDetailLayer(layer, top, onAction)

@@ -8,6 +8,7 @@ import coil3.decode.Decoder
 import coil3.fetch.Fetcher
 import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
+import coil3.network.HttpException
 import coil3.network.NetworkFetcher
 import coil3.network.ktor3.asNetworkClient
 import coil3.request.CachePolicy
@@ -25,6 +26,7 @@ import com.artvenn.reading.RenditionSelection
 import io.ktor.client.HttpClient
 import java.io.File
 import java.io.FileDescriptor
+import java.io.IOException
 import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
@@ -86,7 +88,12 @@ class ImagePipeline(
     private val discoverPrefetch = DiscoverImagePrefetchQueue { work, complete ->
         val failed = AtomicBoolean()
         val model = inlineRequest(work.source, work.frame).newBuilder()
-            .listener(onError = { _, _ -> failed.set(true) })
+            // Only a missing image or one that cannot be decoded is final for the visible slot.
+            // After a transient failure it issues its own single request.
+            .listener(onError = { _, result ->
+                val error = result.throwable
+                failed.set(if (error is HttpException) error.response.code.let { it == 404 || it == 410 } else error !is IOException)
+            })
             .build()
         val request = imageLoader.enqueue(model)
         request.job.invokeOnCompletion { cause -> complete(cause == null && failed.get()) }

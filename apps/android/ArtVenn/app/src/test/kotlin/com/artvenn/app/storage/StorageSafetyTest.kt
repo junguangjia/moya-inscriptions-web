@@ -12,6 +12,7 @@ import okio.Buffer
 import okio.BufferedSink
 import okio.FileSystem
 import okio.Path
+import okio.Path.Companion.toOkioPath
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -70,6 +71,14 @@ class StorageSafetyTest {
         val meter = Meter(1)
         meter.bytes(roots.privateFiles)
         assertFalse(meter.complete)
+        assertTrue(meter.exhausted)
+        // A link stops the walk before its budget runs out: trimming cannot complete it, so no shrink.
+        repeat(3) { write(roots.images, "other/$it") }
+        val linked = Meter(3)
+        linked.bytes(File(roots.images, "guest"))
+        linked.bytes(File(roots.images, "other"))
+        assertFalse(linked.complete)
+        assertFalse(linked.exhausted)
     }
 
     private suspend fun <T> response(
@@ -399,6 +408,36 @@ class StorageSafetyTest {
         budget.finish(100 * MIB, 0)
         testScheduler.advanceUntilIdle()
         assertEquals(1, attempts)
+    }
+
+    @Test
+    fun moreSmallImagesThanOneWalkMayVisitAreTrimmedThroughCoilAndWritesResume() = runTest {
+        val home = File(roots.images, "guest")
+        val plain = coil3.disk.DiskCache.Builder().directory(home.toOkioPath()).maxSizeBytes(IMAGE_BYTES).build()
+        try {
+            repeat(8_400) { index ->
+                val editor = requireNotNull(plain.openEditor("small-$index"))
+                editor.metadata.toFile().writeText("m")
+                editor.data.toFile().writeText("x")
+                editor.commit()
+            }
+        } finally {
+            plain.shutdown()
+        }
+        val walk = Meter()
+        walk.bytes(roots.images)
+        assertTrue(walk.exhausted)
+        var checks = 0
+        val budget = CachePressure(this, { checks++; roots }, { "guest" },
+            { error("Image trim is enough") }, { error("Keep the inbox") })
+        budget.start()
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, checks)
+        assertTrue(budget.reserve(MIB))
+        assertTrue(budget.canStorePrivate())
+        val after = Meter()
+        after.bytes(roots.images)
+        assertTrue(after.complete)
     }
 
     @Test

@@ -101,7 +101,16 @@ const HOME: Seed = {
   owner: author,
   image: false,
 };
+/** Another author's work that only their profile's Works tab lists. */
+const VISITED: Seed = {
+  id: workId("5"),
+  title: "访客作品卡测试",
+  text: `${passage.repeat(10)}访客全文至此。`,
+  owner: author,
+  image: true,
+};
 const OWN_WORKS = [LONG, SHORT, UNTITLED] as const;
+const ALL_WORKS = [...OWN_WORKS, HOME, VISITED] as const;
 
 const SKELETON = '[aria-label="正在加载资料"]';
 
@@ -161,10 +170,10 @@ async function serveCommunity(page: Page, legacy: boolean): Promise<Community> {
         : {}),
     });
   const current = new Map(
-    [...OWN_WORKS, HOME].map((seed) => [seed.id, record(seed)] as const),
+    ALL_WORKS.map((seed) => [seed.id, record(seed)] as const),
   );
   const ownerOf = new Map(
-    [...OWN_WORKS, HOME].map((seed) => [seed.id, seed.owner.id] as const),
+    ALL_WORKS.map((seed) => [seed.id, seed.owner.id] as const),
   );
   const profile = (person: Person) =>
     contracts.authorProfileSchema.parse({
@@ -181,7 +190,7 @@ async function serveCommunity(page: Page, legacy: boolean): Promise<Community> {
         likes: "public",
       },
       totals: {
-        works: person.id === viewer.id ? OWN_WORKS.length : 1,
+        works: person.id === viewer.id ? OWN_WORKS.length : 2,
         following: 0,
         followers: 0,
         favorites: 0,
@@ -382,7 +391,7 @@ async function serveCommunity(page: Page, legacy: boolean): Promise<Community> {
       };
     },
     revise(id, text) {
-      const seed = [...OWN_WORKS, HOME].find((entry) => entry.id === id);
+      const seed = ALL_WORKS.find((entry) => entry.id === id);
       if (seed === undefined) throw new Error(`Unknown work ${id}`);
       current.set(id, record(seed, text));
     },
@@ -964,6 +973,65 @@ test("a Home post reads its work once when visible, then opens a seeded Detail",
     release();
     await expect(detail).not.toHaveAttribute("data-detail-provisional");
     await expectDetail(phone, HOME);
+    expect(await skeletonSeen(phone.page)).toBe(false);
+    expect(phone.community.reads.length).toBe(sent);
+
+    await leaveDetail(phone);
+    await expect(opener).toBeFocused();
+  } finally {
+    await phone.close();
+  }
+});
+
+test("another author's Works reading card opens a read-only provisional Detail that its held read completes", async ({
+  browser,
+  page,
+}, testInfo) => {
+  skipUnlessPhone(testInfo);
+  const phone = await openPhone(browser, page, testInfo);
+  try {
+    // Home's post header opens the author's profile.
+    const header = homePost(phone.page).getByRole("button", {
+      name: `查看 ${author.displayName} 的主页`,
+      exact: true,
+    });
+    await bringIntoView(phone.page, header);
+    await tap(phone, header);
+    await expect(
+      phone.page.getByRole("heading", {
+        name: author.displayName,
+        exact: true,
+      }),
+    ).toBeVisible();
+    const card = phone.page.locator(
+      `[data-author-panel="works"] [data-profile-reading-card][data-content-id="${VISITED.id}"]`,
+    );
+    await expect(card).toHaveCount(1);
+    await frames(phone.page);
+    // The card view only, and no read of the work before the tap.
+    expect(phone.community.lists).not.toContain(null);
+    expect(phone.community.reads).not.toContain(VISITED.id);
+    const opener = card.getByRole("button", {
+      name: `打开${VISITED.title}`,
+      exact: true,
+    });
+    await bringIntoView(phone.page, opener);
+
+    await watchSkeleton(phone.page);
+    const release = phone.community.hold(VISITED.id);
+    await tap(phone, opener);
+    // The card's opening, marked provisional.
+    const opening = [...VISITED.text].slice(0, 160).join("").trim();
+    expect(opening).not.toBe(VISITED.text);
+    const detail = await expectDetail(phone, VISITED, opening);
+    await expect(detail).toHaveAttribute("data-detail-provisional", "");
+    await expect.poll(() => phone.community.kept(VISITED.id)).toBe(1);
+    // Another author's work: no management, even on the seeded frame.
+    await expect(detail.locator("[data-work-management]")).toHaveCount(0);
+    const sent = phone.community.reads.length;
+    release();
+    await expect(detail).not.toHaveAttribute("data-detail-provisional");
+    await expectDetail(phone, VISITED);
     expect(await skeletonSeen(phone.page)).toBe(false);
     expect(phone.community.reads.length).toBe(sent);
 

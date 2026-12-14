@@ -114,7 +114,9 @@ internal object ImageDisks {
     fun trim(directory: File, requested: Long): Long {
         if (requested <= 0 || Files.isSymbolicLink(directory.parentFile!!.toPath())) return 0
         var owned = true
-        if (!children(directory, 16_384) {
+        // Coil bounds bytes, not entries. Recovering from a walk that ran out of nodes needs
+        // this check to cover every file of a cache of small renditions.
+        if (!children(directory, Int.MAX_VALUE) {
                 if (!files.matches(it.name) || !it.isFile) owned = false
             } || !owned || !File(directory, "journal").isFile) return 0
         val gate = gate(directory)

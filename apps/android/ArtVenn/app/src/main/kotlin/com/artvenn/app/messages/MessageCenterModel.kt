@@ -111,6 +111,10 @@ internal data class MessageCenterState(
     val inputChecked: Boolean = false,
     val inputProblem: Boolean = false,
     val inputWarning: Boolean = false,
+    /** A Back could not save the draft: ask whether to leave without it. */
+    val unsavedExit: Boolean = false,
+    /** The stored draft of this conversation cannot be read: it can be discarded after a confirmation. */
+    val draftUnreadable: Boolean = false,
     val visibilityRevision: Long = 0L,
 ) {
     val actor: MessageActor? get() = identity.messageActor()
@@ -177,6 +181,9 @@ internal class MessageCenterModel(
     private var visibleBefore: Long? = null
     private var draftLoad: Job? = null
     private var saveInput: Job? = null
+
+    /** The text this model last read from or wrote to the device for the open conversation. */
+    private var knownDraft: String? = null
 
     /** An unconfirmed account gets a completely separate read-only surface. */
     fun canUseInput(state: MessageCenterState) = source.archive == null || state.inputChecked || state.target?.recipientId == null
@@ -320,10 +327,12 @@ internal class MessageCenterModel(
         draftLoad = work.launch {
             val saved = db.readDraft(actor.accountId, peer)
             val value = saved?.value
+            // A locked device or a changed session also reads as null: only a bad stored copy is unreadable.
+            val unreadable = saved == null && db.draftUnreadable(actor.accountId, peer)
             val state = mutable.value
             if (!owns(actor) || state.target != target || state.pendingSend || state.inputChecked) return@launch
             if (saved == null) {
-                mutable.value = state.copy(inputProblem = true)
+                mutable.value = state.copy(inputProblem = true, draftUnreadable = unreadable)
                 return@launch
             }
             val retry = value?.command?.takeIf {
@@ -336,11 +345,41 @@ internal class MessageCenterModel(
                 return@launch
             }
             pending = retry
+            knownDraft = value?.text.orEmpty()
             mutable.value = state.copy(
-                draft = value?.text.orEmpty(), pendingSend = retry != null, inputChecked = true,
+                draft = value?.text.orEmpty(), pendingSend = retry != null, inputChecked = true, draftUnreadable = false,
                 draftRevision = state.draftRevision + if (value == null) 0 else 1,
                 issue = if (retry != null) MessageIssue.UNKNOWN_SEND else state.issue,
             )
+        }
+    }
+
+    /**
+     * 舍弃无法读取的草稿, after the reader confirmed: deletes only this conversation's unreadable
+     * draft file (never a readable one, so never a pending send's command), then the composer
+     * starts empty. A copy that reads again is restored instead.
+     */
+    fun discardUnreadableDraft(actor: MessageActor, target: ConversationTarget) {
+        val db = source.archive ?: return
+        val peer = target.recipientId ?: return
+        val state = mutable.value
+        if (!owns(actor) || state.target != target || !state.draftUnreadable || state.inputChecked || state.pendingSend) return
+        draftLoad?.cancel()
+        draftLoad = work.launch {
+            val removed = db.discardUnreadableDraft(actor.accountId, peer)
+            val now = mutable.value
+            if (!owns(actor) || now.target != target || now.inputChecked || now.pendingSend) return@launch
+            if (removed) {
+                pending = null
+                knownDraft = ""
+                mutable.value = now.copy(
+                    draft = "", inputChecked = true, inputProblem = false, draftUnreadable = false,
+                    draftRevision = now.draftRevision + 1,
+                )
+            } else {
+                mutable.value = now.copy(draftUnreadable = false)
+                restoreDraft(actor, target)
+            }
         }
     }
 
@@ -352,9 +391,40 @@ internal class MessageCenterModel(
         val result = db.writeDraft(actor.accountId, peer, UnsentText(text, command)) { sameOwner(actor) }
         val state = mutable.value
         if (sameOwner(actor) && state.target == target && result.saved) {
+            knownDraft = text
             mutable.value = state.copy(inputWarning = result == DraftWrite.Warning)
         }
         return result.saved
+    }
+
+    /**
+     * Another conversation layer of the same peer may have sent, changed or cleared the stored
+     * draft while this one was below it. On return, a composer without unsaved typing or a send in
+     * flight reads the device copy again (an unknown send there becomes this composer's retry)
+     * instead of writing its stale copy back or sending it a second time.
+     */
+    private fun rereadDraft() {
+        val db = source.archive ?: return
+        val state = mutable.value
+        val actor = state.actor ?: return
+        val target = state.target ?: return
+        val peer = target.recipientId ?: return
+        if (!state.inputChecked || state.pendingSend || pending != null) return
+        val flush = saveInput
+        draftLoad?.cancel()
+        draftLoad = work.launch {
+            flush?.join()
+            val known = knownDraft ?: return@launch
+            val stored = db.readDraft(actor.accountId, peer) ?: return@launch
+            val now = mutable.value
+            if (!owns(actor) || now.target != target || !now.inputChecked || now.pendingSend || pending != null ||
+                now.draft != state.draft || now.draft != known || saveInput?.isActive == true
+            ) return@launch
+            if (stored.value?.command == null && stored.value?.text.orEmpty() == known) return@launch
+            knownDraft = null
+            mutable.value = now.copy(draft = "", inputChecked = false, draftRevision = now.draftRevision + 1)
+            restoreDraft(actor, target)
+        }
     }
 
     private fun scheduleInput(actor: MessageActor, target: ConversationTarget, text: String) {
@@ -381,10 +451,21 @@ internal class MessageCenterModel(
             val saved = storeInput(actor, target, state.draft)
             val now = mutable.value
             if (owns(actor) && now.target == target && now.draft == state.draft && !now.pendingSend) {
-                mutable.value = now.copy(inputProblem = !saved)
+                mutable.value = now.copy(inputProblem = !saved, unsavedExit = !saved)
+                unsavedClose = close.takeIf { !saved }
                 if (saved) close()
             }
         }
+    }
+
+    private var unsavedClose: (() -> Unit)? = null
+
+    /** The answer to [MessageCenterState.unsavedExit]: leave without the unsaved text, or keep editing. */
+    fun leaveUnsaved(confirmed: Boolean) {
+        val exit = unsavedClose.takeIf { mutable.value.unsavedExit }
+        unsavedClose = null
+        mutable.value = mutable.value.copy(unsavedExit = false)
+        if (confirmed) exit?.invoke()
     }
 
 
@@ -543,8 +624,10 @@ internal class MessageCenterModel(
     fun setActive(value: Boolean) {
         if (active == value) return
         active = value
-        if (value) resume()
-        else {
+        if (value) {
+            rereadDraft()
+            resume()
+        } else {
             flushInput()
             cancelViewReads()
             forgetSaved()
@@ -619,11 +702,13 @@ internal class MessageCenterModel(
         if (!owns(actor) || current.target != null || current.changing) return
         cancelViewReads()
         allowLocalChat = row == null || row.previewable()
+        knownDraft = null
         mutable.value = current.copy(
             section = MessageSection.DIRECT,
             target = target,
             opening = opening(row ?: knownRecipient(actor, target)),
             savedGeneration = current.savedGeneration, inputChecked = false, inputProblem = false, inputWarning = false,
+            unsavedExit = false, draftUnreadable = false,
             conversations = null, conversationCursor = null,
             conversation = null,
             history = null,
@@ -647,9 +732,11 @@ internal class MessageCenterModel(
         allowLocalChat = true
         cancelViewReads()
         pending = null
+        knownDraft = null
         mutable.value = mutable.value.copy(
             target = null,
             savedGeneration = null, inputChecked = false, inputProblem = false, inputWarning = false,
+            unsavedExit = false, draftUnreadable = false,
             opening = null,
             conversation = null,
             history = null,

@@ -189,6 +189,44 @@ class InscriptionsViewModelTest {
     }
 
     @Test
+    fun anAppStopAndStartReadsNoCardsUnlessTheStopCutARunShort() = runTest {
+        sources.discoverAnswers += Answer.Value(discoveryPage(inscription("a"), inscription("b")))
+        val model = model()
+        model.setActive(true)
+        advanceUntilIdle()
+        sources.cardAnswers["a"] = Answer.Value(inscription("a"))
+        sources.cardAnswers["b"] = Answer.Value(inscription("b"))
+        model.setActive(false)
+        model.setActive(true, resumed = true)
+        advanceUntilIdle()
+        assertTrue(sources.cardRequests.isEmpty())
+
+        // A real return (a layer closed) re-reads; a stop during that run resumes it on the start.
+        val gate = CompletableDeferred<Unit>()
+        val held = object : ListSources by sources {
+            override val cards = ContentCardReader { target ->
+                sources.cardRequests += target.id
+                gate.await()
+                inscription(target.id)
+            }
+        }
+        sources.discoverAnswers += Answer.Value(discoveryPage(inscription("a"), inscription("b")))
+        val stopped = InscriptionsViewModel(held, modelScope())
+        stopped.setActive(true)
+        advanceUntilIdle()
+        stopped.setActive(false)
+        stopped.setActive(true)
+        advanceUntilIdle()
+        assertEquals(listOf("a", "b"), sources.cardRequests.toList())
+        stopped.setActive(false)
+        sources.cardRequests.clear()
+        gate.complete(Unit)
+        stopped.setActive(true, resumed = true)
+        advanceUntilIdle()
+        assertEquals(listOf("a", "b"), sources.cardRequests.toList())
+    }
+
+    @Test
     fun revalidationOnReturnRemovesAWithdrawnCardAndKeepsCardsOnANetworkFailure() = runTest {
         sources.discoverAnswers += Answer.Value(discoveryPage(inscription("a"), inscription("b"), inscription("c")))
         val model = model()
