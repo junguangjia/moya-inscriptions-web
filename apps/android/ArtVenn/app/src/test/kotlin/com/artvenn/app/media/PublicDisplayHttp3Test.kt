@@ -13,6 +13,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import okio.Buffer
 import okio.ByteString
@@ -85,6 +87,34 @@ class PublicDisplayHttp3Test {
         assertEquals("decoded", client.executeRequest(tagged()) { "decoded" })
         assertEquals(1, starts)
         assertEquals(0, shared.calls)
+    }
+
+    @Test
+    fun aStalledFirstByteSendsLaterPhotosToTheSharedClientWithoutReplay() = runTest {
+        val shared = FakeClient()
+        var starts = 0
+        val platform = object : NetworkClient {
+            override suspend fun <T> executeRequest(request: NetworkRequest, block: suspend (NetworkResponse) -> T): T {
+                lateinit var response: DisplayStream
+                response = DisplayStream({
+                    starts++
+                    launch {
+                        delay(20_000)
+                        response.receiveHeaders(200, "image/webp")
+                    }
+                }, { response.finish() }, {})
+                return response.execute(block)
+            }
+        }
+        val client = PublicDisplayClient(shared, { platform }, { testScheduler.currentTime })
+        val first = async { client.executeRequest(tagged()) { "decoded" } }
+        advanceTimeBy(PublicDisplayClient.STALLED_START_MS + 1)
+        // The next photo goes to the shared client meanwhile; the stalled one is not replayed.
+        client.executeRequest(tagged()) {}
+        assertEquals(1, shared.calls)
+        assertEquals("decoded", first.await())
+        assertEquals(1, starts)
+        assertEquals(1, shared.calls)
     }
 
     @Test

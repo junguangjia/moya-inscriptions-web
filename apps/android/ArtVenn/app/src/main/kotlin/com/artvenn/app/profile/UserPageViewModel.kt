@@ -162,6 +162,11 @@ internal class UserPageViewModel(
                 // until the check confirms, and a read started before it is dropped.
                 if (prior.accountId != now.accountId || prior.revision != now.revision) {
                     if (mutableOwner.value != ownerNow()) onRevision()
+                } else if (prior.confirmedAccountId == null && now.confirmedAccountId != null &&
+                    mutableHeader.value.readFailure != null
+                ) {
+                    // A header that failed (offline at start, say) tries again once the check confirms.
+                    requestHeader()
                 }
             }
         }

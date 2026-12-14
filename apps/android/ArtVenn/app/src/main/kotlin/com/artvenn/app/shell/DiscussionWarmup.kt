@@ -132,7 +132,11 @@ internal fun rememberReadingWarmup(
                 if (!withContext(Dispatchers.IO) { canWarmDiscussion(context) }) return@collect
                 warmup.run(
                     preferred, identity.confirmedAccountId != null, { visible }, { large -> !navigation.minimized && images.canPrepareReading(large) },
-                    allowed = { withContext(Dispatchers.IO) { canWarmDiscussion(context) } },
+                    // A page counts as attempted only when its read would still go out now.
+                    allowed = {
+                        editorial.identity.value == identity && editorial.contentRevision.value == revision &&
+                            withContext(Dispatchers.IO) { canWarmDiscussion(context) }
+                    },
                 ) { page ->
                     if (editorial.identity.value != identity || editorial.contentRevision.value != revision) return@run
                     when (page) {

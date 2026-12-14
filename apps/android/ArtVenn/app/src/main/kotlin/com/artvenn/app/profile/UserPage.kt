@@ -259,7 +259,6 @@ internal fun OwnPage(
         refresh,
         guest = false,
         topBar = topBar,
-        place = owner.accountId to owner.revision,
         own = profile,
         preview = preview,
         media = media,
@@ -349,7 +348,6 @@ private fun UserPageFrame(
     refresh: Long,
     guest: Boolean,
     topBar: UserPageHeader? = null,
-    place: Any? = null,
     own: AuthorProfile? = null,
     preview: DisplayProfile? = null,
     media: OwnMediaEntries? = null,
@@ -377,8 +375,9 @@ private fun UserPageFrame(
     val bar = if (overlayBack != null) ProfileBarHeight else topBar?.height ?: 0.dp
 
     // An identity re-check of the same account hides the lists for a moment, and the emptied grid
-    // falls back to its top: each tab's last place while active (for this reader) brings it back.
-    val places = remember(place) { HashMap<UserTab, Int>() }
+    // falls back to its top: each tab's last place while active brings it back. The caller's
+    // key(account, revision) gives every reader its own places.
+    val places = remember { HashMap<UserTab, Int>() }
     LaunchedEffect(tab, active, refresh) {
         if (active) {
             val grid = grids.getValue(tab)
@@ -390,10 +389,9 @@ private fun UserPageFrame(
             intents.activate(tab, if (drafts) (index - 1).coerceAtLeast(0) else index)
             var settled = !back
             snapshotFlow { grid.firstVisibleItemIndex }.collect {
-                if (settled || it > 0) {
-                    settled = true
-                    places[tab] = it
-                }
+                // Settle once the grid has items again, so a place it cannot reach is dropped.
+                if (!settled) settled = it > 0 || grid.layoutInfo.totalItemsCount > 0
+                if (settled) places[tab] = it
             }
         }
     }

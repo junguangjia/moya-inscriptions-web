@@ -184,6 +184,25 @@ class OwnUserPageViewModelTest {
         assertTrue(model.header.value != header)
     }
 
+    @Test
+    fun aFailedHeaderIsReadAgainWhenARecheckConfirms() = runTest {
+        val identity = IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, 2L, 4L)
+        val sources = FakeSources(identity)
+        sources.authorFailure = 503
+        val model = model(sources)
+        advanceUntilIdle()
+        assertTrue(model.header.value.readFailure != null)
+        sources.authorFailure = null
+        sources.calls.clear()
+
+        sources.identityFlow.value = identity.copy(sequence = 5L, status = IdentityStatus.CHECKING)
+        advanceUntilIdle()
+        sources.identityFlow.value = identity.copy(sequence = 5L)
+        advanceUntilIdle()
+        assertEquals(listOf("author:$OWNER"), sources.calls.toList())
+        assertTrue(model.header.value is ProfileHeader.Loaded)
+    }
+
     // A follow elsewhere bumps the revision: 作品 keeps its range and the return checks two pages.
     @Test
     fun aRevisionLeavesTheRangeAndTheReturnRechecksOnlyTheHeadAndTheVisiblePage() = runTest {

@@ -20,8 +20,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okio.BufferedSink
 import okio.FileSystem
@@ -49,7 +52,21 @@ internal class PublicDisplayClient(
             val client = platform(host)
             if (client != null) {
                 try {
-                    return client.executeRequest(request, block)
+                    // A first byte this late suggests a stalled route: later photos use the shared
+                    // client for a while, but this request keeps waiting and is never replayed.
+                    // (A child of this call, not a new scope, so failures pass through unchanged.)
+                    val stalled = CoroutineScope(currentCoroutineContext()).launch {
+                        delay(STALLED_START_MS)
+                        retryAfter = clock() + 30_000L
+                    }
+                    try {
+                        return client.executeRequest(request) { response ->
+                            stalled.cancel()
+                            block(response)
+                        }
+                    } finally {
+                        stalled.cancel()
+                    }
                 } catch (_: DisplayConnectionUnavailable) {
                     currentCoroutineContext().ensureActive()
                     retryAfter = clock() + 30_000L
@@ -57,6 +74,10 @@ internal class PublicDisplayClient(
             }
         }
         return shared.executeRequest(request, block)
+    }
+
+    internal companion object {
+        const val STALLED_START_MS = 12_000L
     }
 }
 

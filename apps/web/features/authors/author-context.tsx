@@ -299,7 +299,7 @@ export const AuthorProvider = ({
     if (profileRead.current === key) return;
     let active = true;
     void authorClient
-      .profile(viewer.id, undefined, revision)
+      .profile(viewer.id, undefined, listRevision)
       .then((profile) => {
         if (!active) return;
         profileRead.current = key;
@@ -312,7 +312,7 @@ export const AuthorProvider = ({
     return () => {
       active = false;
     };
-  }, [viewer?.id, checking, sessionError, revision, listRevision]);
+  }, [viewer?.id, checking, sessionError, listRevision]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 6000);

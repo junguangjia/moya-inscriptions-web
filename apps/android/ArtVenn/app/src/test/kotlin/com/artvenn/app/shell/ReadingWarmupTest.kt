@@ -85,6 +85,17 @@ class ReadingWarmupTest {
     }
 
     @Test
+    fun aRunRefusedBeforeItsReadLeavesThePagesForTheNextSettle() = runTest {
+        val seen = mutableListOf<ReadingPage>()
+        val warmup = ReadingWarmup()
+        // A follow moved the content revision while waiting: nothing reads and nothing is used up.
+        warmup.run(ReadingPage.NEWS, true, { null }, { true }, { false }) { seen.add(it) }
+        assertTrue(seen.isEmpty())
+        warmup.run(ReadingPage.NEWS, true, { null }, { true }, { true }) { seen.add(it) }
+        assertEquals(5, seen.size)
+    }
+
+    @Test
     fun pageSelectionHasPriorityAndCancellationStopsRemainingReads() = runTest {
         val seen = mutableListOf<ReadingPage>()
         val warmup = ReadingWarmup()
