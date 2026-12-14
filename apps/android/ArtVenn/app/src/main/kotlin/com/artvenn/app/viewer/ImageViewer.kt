@@ -54,11 +54,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-// The phone Viewer (catalog-detail.module.css .viewer and its parts, 1 px = 1 dp): the stage inset
-// 12 px (below 768 px) on the page background; the counter 12 px from the stage's top right,
-// padding 4 px 9 px, paper-light on overlay, radius full, metadata size, tabular figures; hidden it
-// is transparent and 4 px higher. No arrows, dots or close button: they are desktop-only.
-private val StageInset = 12.dp
+// The shell already protects the cutout and system bars. Only the counter is inset;
+// the image, zoom tiles and tap target share the whole remaining viewport.
 private val CounterInset = 12.dp
 private val CounterPaddingInline = 9.dp
 private val CounterPaddingBlock = 4.dp
@@ -113,7 +110,7 @@ internal fun ImageViewer(
             .collect { (scrolling, _, _) -> counter.reveal(scrolling) }
     }
 
-    BoxWithConstraints(modifier.fillMaxSize().padding(StageInset).clipToBounds()) {
+    BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val stageWidth = constraints.maxWidth
         val stageHeight = constraints.maxHeight
         val stageWidthDp = with(LocalDensity.current) { stageWidth.toDp().value.toDouble() }

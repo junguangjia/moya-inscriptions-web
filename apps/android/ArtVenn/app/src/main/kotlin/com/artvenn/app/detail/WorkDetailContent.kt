@@ -81,7 +81,6 @@ import kotlinx.coroutines.launch
 // row, then the 作品性质 card. A text-only Hero is one centred column of at most 820 px. The actions
 // slot ends with the guest's content actions while the work is available (N13). Absent here: 评论,
 // 收录于 (A5), 作品管理, 喜欢 and 更多操作, Live playback (A4).
-private val ReadingWidth = 760.dp
 private val TextOnlyWidth = 820.dp
 private val ContentInline = 16.dp
 private val ContentBottom = 52.dp
@@ -136,11 +135,11 @@ internal fun CalligraphyWorkDetail(
     val sections = remember(detail) { detail.readingSections() }
     val navigation = rememberCalligraphyReadingNavigation(list, strip, navigationItem, folio, openColophon, sections) { approached = true }
     val sectionGap = ArtVennDesign.spacing.getValue(4)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    DetailViewport(pager, list) { bounds ->
         LazyColumn(
             state = list,
             contentPadding = PaddingValues(bottom = ContentBottom),
-            modifier = Modifier.widthIn(max = ReadingWidth).fillMaxSize().testTag(CALLIGRAPHY_WORK_DETAIL_TAG),
+            modifier = Modifier.fillMaxSize().testTag(CALLIGRAPHY_WORK_DETAIL_TAG),
         ) {
             if (hasMedia) {
                 item(key = "media", contentType = "media") {
@@ -149,6 +148,7 @@ internal fun CalligraphyWorkDetail(
                         PostImageStage(
                             images = images,
                             pager = pager,
+                            detailBounds = bounds,
                             // imageFit="contain": a Detail image is always shown whole.
                             framingOf = { _, _ -> ImageFraming.Contain },
                             labelOf = { label },
@@ -200,9 +200,10 @@ internal fun HeroWorkDetail(
     val pager = stagePager(ids, viewerMediaId)
     val label = workLabel(detail)
     val textOnly = detail.media.isEmpty()
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val list = rememberLazyListState()
+    DetailViewport(pager, list) { bounds ->
         LazyColumn(
-            state = rememberLazyListState(),
+            state = list,
             contentPadding = PaddingValues(bottom = ContentBottom),
             modifier = Modifier
                 .then(if (textOnly) Modifier.widthIn(max = TextOnlyWidth) else Modifier)
@@ -212,7 +213,7 @@ internal fun HeroWorkDetail(
             if (!textOnly) {
                 item(key = "media", contentType = "media") {
                     val images = remember(detail.media, label) { detail.media.map { DetailImage(it.id, it.responsive, it.placeholderColor, label, it.livePhoto) } }
-                    DetailCarousel(images, pager, onOpenViewer, liveActive = liveActive)
+                    DetailCarousel(images, pager, bounds, onOpenViewer, liveActive = liveActive)
                 }
             }
             item(key = "identity", contentType = "identity") {

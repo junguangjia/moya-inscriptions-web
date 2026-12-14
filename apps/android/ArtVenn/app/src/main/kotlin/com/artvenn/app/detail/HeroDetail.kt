@@ -90,34 +90,37 @@ internal fun HeroDetail(detail: CatalogDetailPresentation, viewerMediaId: String
     val sourcesTitle = stringResource(R.string.detail_sources)
     val target = remember(detail.id) { ContentTarget(ContentTargetType.CATALOG, detail.id) }
     val actions = hasDetailActions(target)
-    LazyColumn(
-        state = rememberLazyListState(),
-        contentPadding = PaddingValues(bottom = ContentBottom),
-        modifier = Modifier.fillMaxSize().testTag(HERO_DETAIL_TAG),
-    ) {
-        item(key = "media", contentType = "media") {
-            DetailCarousel(detail, pager, onOpenViewer)
-        }
-        item(key = "identity", contentType = "identity") {
-            IdentityCard(detail, Modifier.padding(start = ContentInline, top = HeroGap, end = ContentInline))
-        }
-        // The actions slot after the identity (N13): 收藏 and 分享 with the favorite total.
-        if (actions) {
-            item(key = "actions", contentType = "actions") {
-                DetailContentActions(target, detail.title, FeedLayout.DOUBLE, Modifier.padding(start = ContentInline, top = HeroGap, end = ContentInline))
+    val list = rememberLazyListState()
+    DetailViewport(pager, list) { bounds ->
+        LazyColumn(
+            state = list,
+            contentPadding = PaddingValues(bottom = ContentBottom),
+            modifier = Modifier.fillMaxSize().testTag(HERO_DETAIL_TAG),
+        ) {
+            item(key = "media", contentType = "media") {
+                DetailCarousel(detail, pager, bounds, onOpenViewer)
             }
-        }
-        if (detail.hasReadingFlow) {
-            chunks.forEachIndexed { index, (key, parts) ->
-                section(key, titles.getValue(key), parts, top = if (index == 0) ReadingTop else ReadingGap)
+            item(key = "identity", contentType = "identity") {
+                IdentityCard(detail, Modifier.padding(start = ContentInline, top = HeroGap, end = ContentInline))
             }
-            if (detail.sourceCitations.isNotEmpty()) {
-                item(key = "sources", contentType = "sources") {
-                    SourcesCard(
-                        title = sourcesTitle,
-                        citations = detail.sourceCitations,
-                        modifier = Modifier.padding(start = ContentInline, top = if (chunks.isEmpty()) ReadingTop else ReadingGap, end = ContentInline),
-                    )
+            // The actions slot after the identity (N13): 收藏 and 分享 with the favorite total.
+            if (actions) {
+                item(key = "actions", contentType = "actions") {
+                    DetailContentActions(target, detail.title, FeedLayout.DOUBLE, Modifier.padding(start = ContentInline, top = HeroGap, end = ContentInline))
+                }
+            }
+            if (detail.hasReadingFlow) {
+                chunks.forEachIndexed { index, (key, parts) ->
+                    section(key, titles.getValue(key), parts, top = if (index == 0) ReadingTop else ReadingGap)
+                }
+                if (detail.sourceCitations.isNotEmpty()) {
+                    item(key = "sources", contentType = "sources") {
+                        SourcesCard(
+                            title = sourcesTitle,
+                            citations = detail.sourceCitations,
+                            modifier = Modifier.padding(start = ContentInline, top = if (chunks.isEmpty()) ReadingTop else ReadingGap, end = ContentInline),
+                        )
+                    }
                 }
             }
         }

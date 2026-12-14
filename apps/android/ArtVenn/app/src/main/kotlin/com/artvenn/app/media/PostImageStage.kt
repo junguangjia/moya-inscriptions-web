@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -293,28 +294,37 @@ internal fun PostImageStage(
     viewerOpen: Boolean = false,
     livePhotos: (Int) -> PublishedLivePhoto? = { null },
     liveActive: Boolean = false,
+    detailBounds: DetailImageBounds? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     var burst by remember { mutableIntStateOf(0) }
     val tap = rememberStageTap(doubleTap, viewerOpen, onOpenViewer) { burst += 1 }
     val first = images.first().responsive
-    val ratio = FeedSlides.stageAspect(first.width.toDouble(), first.height.toDouble())
+    // A Discover post keeps the author's framing. A detail follows the settled
+    // page, without changing layout or requesting new sizes during the drag.
+    val selected = detailBounds?.sizeFor(images[(pager?.settledPage ?: 0).coerceIn(images.indices)].responsive)
+    val ratio = if (selected == null) FeedSlides.stageAspect(first.width.toDouble(), first.height.toDouble())
+        else selected.height.toDouble() / selected.width.coerceAtLeast(1)
+    val sizing = if (selected == null) Modifier.aspectRatio((1.0 / ratio).toFloat())
+        else Modifier.height(with(LocalDensity.current) { selected.height.toDp() })
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .aspectRatio((1.0 / ratio).toFloat())
+            .then(sizing)
             .background(ArtVennDesign.colors.getValue("background-page"))
             .clipToBounds(),
     ) {
         val stageSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+        fun imageSize(image: PostImage) = detailBounds?.sizeFor(image.responsive) ?: stageSize
         if (pager == null) {
             StageSlide(images[0], 0, 1, framingOf(images[0], ratio), stageSize, labelOf(0), live, tap, livePhotos(0), liveActive)
         } else {
             if (!viewerOpen) PagerImageLookAhead(pager, images.size) { index ->
                 val image = images[index]
+                val target = imageSize(image)
                 InlinePrefetchTarget(
                     ImageMedia(image.id, image.responsive, image.placeholderColor),
-                    InlineImageFrame(stageSize.width, stageSize.height, framingOf(image, ratio)),
+                    InlineImageFrame(target.width, target.height, framingOf(image, ratio)),
                 )
             }
             val mediaLabel = stringResource(R.string.post_media_label)
@@ -336,7 +346,7 @@ internal fun PostImageStage(
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         val image = images[page]
                         StageSlide(
-                            image, page, images.size, framingOf(image, ratio), stageSize, labelOf(page), live, tap,
+                            image, page, images.size, framingOf(image, ratio), imageSize(image), labelOf(page), live, tap,
                             livePhotos(page), liveActive && page == pager.currentPage && page == pager.settledPage,
                         )
                     }

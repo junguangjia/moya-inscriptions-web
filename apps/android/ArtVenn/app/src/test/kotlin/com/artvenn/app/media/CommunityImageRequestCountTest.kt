@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.unit.dp
@@ -522,11 +523,49 @@ class CommunityImageRequestCountTest {
     @Test
     fun theWorkCarouselRequestsOnlyTheCurrentImageAtItsCoveringRenditionAndNothingOnAWarmRevisit() {
         workDetail(FeedLayout.DOUBLE)
-        awaitRequests(1)
-        // The 3:4 Carousel, contain: a 4:3 image's demand is the stage width. The Hero's author row
-        // sits below the Carousel, off this screen.
-        assertCurrentImageAndAvatarOnly(SlotDemand.detailCarousel(width(currentImageButton()).toDouble(), 1600, 1200), authorShown = false)
+        // The landscape page no longer reserves a portrait frame, so the author is visible.
+        awaitRequests(2)
+        val stage = currentImageButton().size
+        assertEquals(stage.width * .75f, stage.height.toFloat(), 1f)
+        assertCurrentImageAndAvatarOnly(stage.width.toDouble(), authorShown = true)
         assertNothingOnWarmRevisits()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-xxhdpi")
+    fun normalGalleryReusesTheNextPortraitAtItsOwnSize() = verifyMixedGallery(FeedLayout.DOUBLE)
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-xxhdpi")
+    fun calligraphyGalleryReusesTheNextPortraitAtItsOwnSize() = verifyMixedGallery(FeedLayout.SINGLE)
+
+    private fun verifyMixedGallery(layout: FeedLayout) {
+        val path = "/v1/${"a".repeat(32)}/${"b".repeat(32)}/base/"
+        val base = "$MEDIA$path"
+        val portrait = landscapeWork("work-2", 2).copy(
+            src = "${base}display.r1.webp", width = 1365, height = 2048,
+            renditions = listOf(
+                CardRendition("${base}cover.r1.webp", 720, 1080, CatalogRenditionType.WEBP),
+                CardRendition("${base}display.r1.webp", 1365, 2048, CatalogRenditionType.WEBP),
+            ),
+        )
+        val work = detailWork(media = listOf(landscapeWork("work-1", 1), portrait))
+        val state = WorkDetailUiState.Loaded(WorkDetailPresenter.present(work))
+        show {
+            WorkDetailScreen(state, layout, null, onBack = {}, onOpenViewer = {}, onOpenProfile = {}, onRetry = {})
+        }
+        fun requests() = network.seen.map { it.path }.filter { it.startsWith(path) }
+        rule.waitForIdle()
+        waitWithMainLooper { requests().isNotEmpty() }
+        // The second page needs the display rendition. Fitting it to the landscape
+        // first page would pick cover, then require a second transfer on arrival.
+        assertEquals(listOf("${path}display.r1.webp"), requests())
+        rule.onNodeWithContentDescription("第 2 张图像：春日临帖").performClick()
+        rule.waitForIdle()
+        val size = currentImageButton().size
+        assertEquals(size.width * 1.5f, size.height.toFloat(), 2f)
+        settle()
+        assertEquals(listOf("${path}display.r1.webp"), requests())
     }
 
     // The work Viewer.
@@ -565,14 +604,12 @@ class CommunityImageRequestCountTest {
         awaitRequests(2)
         assertEquals(1, requestedWidths("work-1").size)
         assertEquals(1, requestedWidths("work-2").size)
-        // Fit: the stage is the 304 x 404 dp box inside the Viewer's 12 dp inset (280 x 380 dp,
-        // 840 x 1140 px), measured on the current page; a 4:3 image contained in it is 840 px wide,
-        // and the smallest listed rendition covering that is requested (1080, not the 1600 anchor
-        // or the under-covering 480).
+        // The fit image uses the complete 304 x 404 dp safe area at 3x.
         val stage = currentViewerPage().fetchSemanticsNode().size
-        assertEquals("the stage inside the inset", (VIEWER_WIDTH - 24) * 3, stage.width)
+        assertEquals(VIEWER_WIDTH * 3, stage.width)
+        assertEquals(VIEWER_HEIGHT * 3, stage.height)
         val fitDemandPx = ceil(min(stage.width.toDouble(), stage.height * 4.0 / 3.0) - 1e-9)
-        assertEquals(840.0, fitDemandPx, 0.0)
+        assertEquals(912.0, fitDemandPx, 0.0)
         assertSmallestCovering(requestedWidths("work-1").single(), LANDSCAPE_INLINE, fitDemandPx)
         assertSmallestCovering(requestedWidths("work-2").single(), LANDSCAPE_INLINE, fitDemandPx)
         assertEquals(2, network.seen.size)

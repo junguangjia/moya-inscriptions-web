@@ -251,7 +251,9 @@ class DetailScreenTest {
     @Test
     fun theCalligraphyNavigationShowsADisabledCommentsTabWhenNoDiscussionIsAvailable() {
         screen(loaded(completeDetail()))
-        rule.onNodeWithContentDescription("详情与评论").assertExists()
+        // A portrait may use the whole first screen on a short device.
+        rule.onNodeWithTag(CALLIGRAPHY_DETAIL_TAG).performScrollToKey("navigation")
+        rule.onNodeWithContentDescription("详情与评论").assertIsDisplayed()
         rule.onNodeWithText("详情")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
             .performClick()

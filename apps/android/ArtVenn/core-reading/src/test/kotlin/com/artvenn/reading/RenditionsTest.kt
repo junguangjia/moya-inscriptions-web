@@ -177,10 +177,11 @@ class RenditionsTest {
 
     // sizes: bounds the contain-fit Detail carousel by stage width and height (phone).
     @Test
-    fun boundsThePhoneDetailCarousel() {
-        assertEquals(1170.0, SlotDemand.detailCarousel(1170.0, 1600, 900))
-        // 600 × 1800 at 3:4: 44.45% of the stage, as the Web's 44.45vw.
-        assertEquals(520.0, SlotDemand.detailCarousel(1170.0, 600, 1800))
+    fun fitsTheCompleteImageToTheMeasuredWidthAndHeight() {
+        assertEquals(1170.0, SlotDemand.contain(1170.0, 659.0, 1600, 900))
+        assertEquals(520.0, SlotDemand.contain(1170.0, 1560.0, 600, 1800))
+        assertEquals(680.0, SlotDemand.contain(1170.0, 2040.0, 600, 1800))
+        assertEquals(681.0, SlotDemand.contain(1170.0, 2041.0, 600, 1800))
     }
 
     // sizes: draws inscription thumbnails by their covered fixed boxes (phone, 88 × 104).
