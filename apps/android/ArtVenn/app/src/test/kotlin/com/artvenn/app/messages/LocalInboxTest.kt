@@ -248,6 +248,31 @@ class LocalInboxTest {
         assertTrue(source.writes.isEmpty())
     }
 
+    @Test fun aReturningConversationCannotSendItsStaleDraftBeforeTheDeviceCopyIsReadAgain() = runTest {
+        val db = archive()
+        val peer = row.participant.id
+        val sources = object : MessageSources by source { override val archive = db }
+        val below = MessageCenterModel(sources, backgroundScope)
+        below.setActive(true)
+        runCurrent()
+        below.openConversation(actor, row)
+        runCurrent()
+        val target = checkNotNull(below.state.value.target)
+        below.edit(actor, target, below.state.value.draftRevision, "合成已发送")
+        advanceTimeBy(300)
+        runCurrent()
+        below.setActive(false)
+        // The layer above sent it and removed the device copy.
+        assertEquals(DraftWrite.Saved, db.writeDraft(account, peer, UnsentText("")) { true })
+        below.setActive(true)
+        // A tap in the same frame, before the device copy is read again, must not send it twice.
+        below.send(actor, target, below.state.value.draftRevision)
+        runCurrent()
+        assertTrue(source.writes.isEmpty())
+        assertEquals("", below.state.value.draft)
+        assertTrue(below.state.value.inputChecked)
+    }
+
     @Test fun aBackThatCannotSaveTheDraftAsksBeforeLeavingWithoutIt() = runTest {
         val db = archive()
         val model = MessageCenterModel(object : MessageSources by source { override val archive = db }, backgroundScope)
@@ -274,6 +299,31 @@ class LocalInboxTest {
         model.leaveUnsaved(confirmed = true)
         runCurrent()
         assertNull(model.state.value.target)
+        assertFalse(model.state.value.unsavedExit)
+    }
+
+    @Test fun leavingADirectLayerWithoutItsDraftUsesTheLayersCurrentClose() = runTest {
+        val db = archive()
+        val model = MessageCenterModel(object : MessageSources by source { override val archive = db }, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        model.openConversation(actor, row)
+        runCurrent()
+        val target = checkNotNull(model.state.value.target)
+        unlocked = false
+        model.edit(actor, target, model.state.value.draftRevision, "合成未保存")
+        advanceTimeBy(300)
+        runCurrent()
+        var earlier = 0
+        var current = 0
+        model.closeAfterSaving { earlier++ }
+        runCurrent()
+        assertTrue(model.state.value.unsavedExit)
+        // The model keeps no close of an earlier composition: the layer hands in the one it has now.
+        model.leaveUnsaved(true) { current++ }
+        assertEquals(0, earlier)
+        assertEquals(1, current)
+        assertEquals(target, model.state.value.target)
         assertFalse(model.state.value.unsavedExit)
     }
 

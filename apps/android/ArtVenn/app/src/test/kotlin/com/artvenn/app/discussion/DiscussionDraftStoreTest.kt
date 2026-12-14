@@ -1,8 +1,10 @@
 package com.artvenn.app.discussion
 
 import com.artvenn.app.data.KeystoreCredentialCipher
+import com.artvenn.app.messages.DraftWrite
 import com.artvenn.app.messages.LocalInbox
 import com.artvenn.app.messages.ReadingStamp
+import com.artvenn.app.messages.UnsentText
 import com.artvenn.model.DiscussionTarget
 import com.artvenn.model.DiscussionTargetType
 import com.artvenn.model.MentionReference
@@ -228,6 +230,21 @@ class DiscussionDraftStoreTest {
         broken.input("合成新稿")
         settle()
         assertEquals("合成新稿", restart().state.value.draft)
+    }
+
+    @Test fun aStoredNoteThatDecryptsButCannotBeDecodedIsAlsoDiscardedOnRequest() = runTest {
+        val inbox = archive()
+        val store = DiscussionDraftStore(inbox, backgroundScope)
+        val key = "note-v1:" + requireNotNull(target.type.wire) + ":" + target.id
+        // The file itself reads back; only the note inside it does not.
+        assertEquals(DraftWrite.Saved, inbox.writeDraft(account, key, UnsentText("合成损坏内容")) { true })
+        val broken = restart(store = store)
+        assertEquals(InputStatus.Unreadable, broken.state.value.inputStatus)
+        broken.discardUnreadableDraft()
+        runCurrent()
+        assertEquals(InputStatus.Ready, broken.state.value.inputStatus)
+        assertEquals("", broken.state.value.draft)
+        assertNull(inbox.readDraft(account, key)?.value)
     }
 
     @Test fun typingSettlesIntoOneWriteAndLeavingOrReentryWritesAtOnce() = runTest {

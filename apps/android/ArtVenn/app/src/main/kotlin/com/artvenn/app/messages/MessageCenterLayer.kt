@@ -156,7 +156,8 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
         SettingsConfirmDialog(
             text = stringResource(R.string.discussion_draft_leave),
             onDismiss = { model.leaveUnsaved(false) },
-            onConfirm = { model.leaveUnsaved(true) },
+            // The same close Back would have used: the layer for a direct entry, else the conversation.
+            onConfirm = { model.leaveUnsaved(true, close.takeIf { layer.recipientId != null }) },
         )
     }
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
@@ -922,7 +923,7 @@ private fun MessageComposer(state: MessageCenterState, actor: MessageActor, targ
         CommunityComposerButton(
             stringResource(if (state.pendingSend && !state.changing) R.string.retry else R.string.messages_send),
             enabled = model.canUseInput(state) && state.canCompose() && !state.changing && state.history != null &&
-                state.savedGeneration == null &&
+                state.savedGeneration == null && !state.draftRechecking &&
                 (state.pendingSend || (state.historyGap == null && field.text.isNotBlank())),
             onClick = {
                 model.edit(actor, target, revision, field.text.toString())

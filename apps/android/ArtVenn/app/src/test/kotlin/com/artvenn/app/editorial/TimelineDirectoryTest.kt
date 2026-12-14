@@ -78,20 +78,20 @@ class TimelineDirectoryTest {
     }
 
     @Test
-    fun aDeclinedReplacementKeepsTheInstalledDirectoryUntilALaterSave() = runTest {
+    fun aRowWithdrawnWhileTheSharedBudgetRefusesIsGoneFromDisk() = runTest {
         val store = ReaderSnapshotStore({ File(directory.root, "one") }, Dispatchers.Unconfined)
-        val first = TimelineDirectory.from(Timeline(listOf(entry("first"))), 1_000)
-        val second = TimelineDirectory.from(Timeline(listOf(entry("first"), entry("second"))), 2_000)
+        val first = TimelineDirectory.from(Timeline(listOf(entry("first"), entry("withdrawn"))), 1_000)
+        val second = TimelineDirectory.from(Timeline(listOf(entry("first"))), 2_000)
         assertTrue(store.saveTimelineDirectory(first) { true })
         val roots = StorageFiles(directory.newFolder("files"), directory.newFolder("cache"), directory.newFolder("private"))
         val pool = CachePressure(backgroundScope, { roots }, { "guest" }, { error("No reader stores") }, { error("No inbox") })
         store.pressure = pool
-        // Until the first scan completes, the shared budget declines every write.
+        // Until the first scan completes, the shared budget refuses every reservation.
         pool.start()
-        assertFalse(store.saveTimelineDirectory(second) { true })
-        assertEquals(listOf("first"), checkNotNull(store.readTimelineDirectory()).timeline.entries.map { it.id })
-        testScheduler.runCurrent()
+        assertFalse(pool.reserve(1))
         assertTrue(store.saveTimelineDirectory(second) { true })
-        assertEquals(listOf("first", "second"), checkNotNull(store.readTimelineDirectory()).timeline.entries.map { it.id })
+        // A cold start reads only the disk: the withdrawn row must not come back.
+        val cold = ReaderSnapshotStore({ File(directory.root, "one") }, Dispatchers.Unconfined)
+        assertEquals(listOf("first"), checkNotNull(cold.readTimelineDirectory()).timeline.entries.map { it.id })
     }
 }

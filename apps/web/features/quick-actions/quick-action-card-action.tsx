@@ -476,7 +476,8 @@ export const QuickActionCardAction = ({
                 data-quick-action-announcement=""
               >
                 {regionReady && spoken
-                  ? view.notReady
+                  ? // Only while the state is still unconfirmed.
+                    view.notReady && environment.ready === false
                     ? "内容状态尚未确认，请稍后重试"
                     : `${spoken.label}${spoken.disabled ? "，暂不可用" : ""}`
                   : ""}

@@ -128,11 +128,7 @@ class ReaderSnapshotStore(
         locked {
             if (!current()) return@locked false
             val target = File(root(), TIMELINE_FILE)
-            var declined = false
-            if (writeAtomically(target, bytes) { declined = true }) return@locked true
-            // The shared budget declined before anything was written. Keep the installed file;
-            // the caller leaves its directory unsaved, so a later read tries again.
-            if (declined) return@locked false
+            if (writeAtomically(target, bytes)) return@locked true
             // A full disk cannot leave a previously allowed version visible.
             try {
                 FileOutputStream(target).use { it.fd.sync() }
@@ -610,17 +606,15 @@ class ReaderSnapshotStore(
         return (complete && meter.complete && held <= READING_BYTES - 16 * MIB).also { admitted = it }
     }
 
-    private fun writeAtomically(target: File, bytes: ByteArray, declined: () -> Unit = {}): Boolean {
+    private fun writeAtomically(target: File, bytes: ByteArray): Boolean {
         val content = target.name != HISTORY_FILE && target.name != FAVORITES_FILE && target.name != TIMELINE_FILE
         if (content && !canCache(root(), bytes.size)) return false
         val parent = target.parentFile ?: return false
-        // A zero length timeline file is a withdrawal barrier and is always admitted.
-        val pool = pressure.takeIf { content || (target.name == TIMELINE_FILE && bytes.isNotEmpty()) }
+        // The timeline directory (at most 1 MiB, measured, never evicted) is outside the pool, so
+        // a refused reservation can never keep a withdrawn row on disk; only the disk can refuse it.
+        val pool = pressure.takeIf { content }
         val peak = bytes.size + 16_384L
-        if (pool?.reserve(peak) == false) {
-            declined()
-            return false
-        }
+        if (pool?.reserve(peak) == false) return false
         var written = 0L
         var temp: File? = null
         return try {

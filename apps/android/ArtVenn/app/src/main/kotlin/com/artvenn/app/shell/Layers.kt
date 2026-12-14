@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -91,6 +92,11 @@ internal fun LayerHost(
             onFinished = { if (stores.queued === queued) stores.queued = null },
         )
     }
+    // A held queue that stopped without a receipt failed and waits for its editor.
+    val queueFailed = queued?.let { held ->
+        val queue by held.model.state.collectAsStateWithLifecycle()
+        !queue.queued && queue.receipt == null
+    } == true
     // The Detail like and double tap of a guest open the sign-in layer over the Detail (A2b B01).
     val signIn = remember(onAction) { { onAction(ShellAction.OpenSignIn()) } }
     layers.forEachIndexed { index, layer ->
@@ -136,6 +142,7 @@ internal fun LayerHost(
                             is ShellLayer.AvatarEditor -> AvatarEditorLayer(layer, onAction)
                             is ShellLayer.Publishing -> PublishingLayer(
                                 layer, top, onAction, fromTimeline = fromHomeTimeline && index == 0, queueActive = queued != null,
+                                queueFailed = queueFailed,
                             ) { model, actor -> stores.queued = QueuedPublication(model, actor) }
                             ShellLayer.ThreadProposal -> ThreadProposalLayer(top, onAction)
                             is ShellLayer.ThreadDetail -> ThreadDetailLayer(layer, top, onAction)

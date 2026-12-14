@@ -60,6 +60,7 @@ internal fun PublishingLayer(
     onAction: (ShellAction) -> Unit,
     fromTimeline: Boolean = false,
     queueActive: Boolean = false,
+    queueFailed: Boolean = false,
     onQueued: (PublishingModel, PublishingActor) -> Unit,
 ) {
     val sources = LocalPublishingSources.current
@@ -74,11 +75,18 @@ internal fun PublishingLayer(
         BackHandler(enabled = top, onBack = onClose)
         PublishingPhoneFrame(stringResource(R.string.publishing_title), stringResource(R.string.publishing_back), onClose) {
             Text(
-                stringResource(R.string.publishing_edit_after_queue),
+                stringResource(if (queueFailed) R.string.publishing_edit_after_failed_queue else R.string.publishing_edit_after_queue),
                 Modifier.padding(ArtVennDesign.spacing.getValue(4)),
                 color = ArtVennDesign.colors.getValue("text-secondary"),
                 style = ArtVennDesign.type("body"),
             )
+            // A failed queue no longer runs in the background: open it in place of this wait.
+            if (queueFailed) {
+                PublishingPhoneAction(
+                    stringResource(R.string.publishing_open_draft), { onAction(ShellAction.OpenPublishing()) },
+                    Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(4)),
+                )
+            }
         }
         return
     }

@@ -580,10 +580,15 @@ internal class LocalInbox(
             }
         }
 
-    /** Under [lock]: the stored copy itself cannot be decrypted or decoded (not a locked device or a missing session). */
-    private suspend fun unreadable(account: String, path: File): Boolean {
+    /**
+     * Under [lock]: the stored copy itself cannot be decrypted or decoded, or its decoded content is
+     * [invalid] for its owner (not a locked device or a missing session).
+     */
+    private suspend fun unreadable(account: String, path: File, invalid: (UnsentText) -> Boolean = { false }): Boolean {
         val login = session(account) ?: return false
-        if (!unlocked() || runCatching { decodeDraft(path) }.isSuccess) return false
+        if (!unlocked()) return false
+        val read = runCatching { decodeDraft(path) }
+        if (read.isSuccess && read.getOrNull()?.let(invalid) != true) return false
         return session(account) == login && unlocked()
     }
 
@@ -592,12 +597,15 @@ internal class LocalInbox(
         access(false) { unreadable(account, draftPath(account, peer)) }
 
     /**
-     * Deletes [peer]'s stored draft only while it cannot be decrypted or decoded, after the reader
-     * confirmed. A readable copy, a pending send's command included, is never discarded this way.
+     * Deletes [peer]'s stored draft only while it cannot be decrypted or decoded, or its owner finds
+     * the decoded content [invalid], after the reader confirmed. [invalid] must never accept a
+     * pending send's command: a readable command is never discarded this way.
      */
-    suspend fun discardUnreadableDraft(account: String, peer: String): Boolean = access(false) {
+    suspend fun discardUnreadableDraft(
+        account: String, peer: String, invalid: (UnsentText) -> Boolean = { false },
+    ): Boolean = access(false) {
         val path = draftPath(account, peer)
-        if (!unreadable(account, path)) return@access false
+        if (!unreadable(account, path, invalid)) return@access false
         DraftBudget.write(home, path, 0, false) {
             AtomicFile(path).delete()
             !path.exists() && !File(path.path + ".bak").exists()

@@ -394,6 +394,9 @@ object ShellReducer {
             is ShellLayer.Settings -> opener.child == SettingsChild.STORAGE && entryId == null && draftId == null && threadId == null
             is ShellLayer.WorkDetail -> entryId == null && draftId != null && threadId == null && isPublishingDraftId(draftId)
             is ShellLayer.ThreadDetail -> entryId == null && draftId == null && threadId == opener.id
+            // An edit waiting for a failed queue opens that queue in its own place.
+            is ShellLayer.Publishing -> return if (opener.editDraftId != null && entryId == null && draftId == null &&
+                threadId == null) state.pop().push(ShellLayer.Publishing()) else state
             else -> false
         }
         return if (allowed) state.push(ShellLayer.Publishing(entryId, draftId, threadId)) else state

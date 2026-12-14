@@ -109,6 +109,8 @@ internal data class MessageCenterState(
     val hiddenUndo: String? = null,
     val savedGeneration: Long? = null,
     val inputChecked: Boolean = false,
+    /** The device copy is being read again on return: typing may continue, sending waits. */
+    val draftRechecking: Boolean = false,
     val inputProblem: Boolean = false,
     val inputWarning: Boolean = false,
     /** A Back could not save the draft: ask whether to leave without it. */
@@ -412,20 +414,32 @@ internal class MessageCenterModel(
         if (!state.inputChecked || state.pendingSend || pending != null) return
         val flush = saveInput
         draftLoad?.cancel()
-        draftLoad = work.launch {
-            flush?.join()
-            val known = knownDraft ?: return@launch
-            val stored = db.readDraft(actor.accountId, peer) ?: return@launch
-            val now = mutable.value
-            if (!owns(actor) || now.target != target || !now.inputChecked || now.pendingSend || pending != null ||
-                now.draft != state.draft || now.draft != known || saveInput?.isActive == true
-            ) return@launch
-            if (stored.value?.command == null && stored.value?.text.orEmpty() == known) return@launch
-            knownDraft = null
-            mutable.value = now.copy(draft = "", inputChecked = false, draftRevision = now.draftRevision + 1)
-            restoreDraft(actor, target)
+        recheck?.cancel()
+        val ticket = ++rechecks
+        // Set before returning, so a send in the same frame cannot use the stale copy. View
+        // changes do not cancel this check; only the next one replaces it.
+        mutable.value = state.copy(draftRechecking = true)
+        recheck = work.launch {
+            try {
+                flush?.join()
+                val known = knownDraft ?: return@launch
+                val stored = db.readDraft(actor.accountId, peer) ?: return@launch
+                val now = mutable.value
+                if (!owns(actor) || now.target != target || !now.inputChecked || now.pendingSend || pending != null ||
+                    now.draft != state.draft || now.draft != known || saveInput?.isActive == true
+                ) return@launch
+                if (stored.value?.command == null && stored.value?.text.orEmpty() == known) return@launch
+                knownDraft = null
+                mutable.value = now.copy(draft = "", inputChecked = false, draftRevision = now.draftRevision + 1)
+                restoreDraft(actor, target)
+            } finally {
+                if (rechecks == ticket) mutable.value = mutable.value.copy(draftRechecking = false)
+            }
         }
     }
+
+    private var recheck: Job? = null
+    private var rechecks = 0L
 
     private fun scheduleInput(actor: MessageActor, target: ConversationTarget, text: String) {
         if (source.archive == null || target.recipientId == null) return
@@ -452,20 +466,21 @@ internal class MessageCenterModel(
             val now = mutable.value
             if (owns(actor) && now.target == target && now.draft == state.draft && !now.pendingSend) {
                 mutable.value = now.copy(inputProblem = !saved, unsavedExit = !saved)
-                unsavedClose = close.takeIf { !saved }
                 if (saved) close()
             }
         }
     }
 
-    private var unsavedClose: (() -> Unit)? = null
-
-    /** The answer to [MessageCenterState.unsavedExit]: leave without the unsaved text, or keep editing. */
-    fun leaveUnsaved(confirmed: Boolean) {
-        val exit = unsavedClose.takeIf { mutable.value.unsavedExit }
-        unsavedClose = null
+    /**
+     * The answer to [MessageCenterState.unsavedExit]: leave without the unsaved text, or keep
+     * editing. [close] is the layer's current close when Back closes the layer; without it the
+     * conversation is left inside the inbox.
+     */
+    fun leaveUnsaved(confirmed: Boolean, close: (() -> Unit)? = null) {
+        val asked = mutable.value.unsavedExit
         mutable.value = mutable.value.copy(unsavedExit = false)
-        if (confirmed) exit?.invoke()
+        if (!confirmed || !asked) return
+        if (close != null) close() else leaveConversation()
     }
 
 
@@ -764,7 +779,9 @@ internal class MessageCenterModel(
         val current = mutable.value
         if (!owns(actor) || current.target != target || current.draftRevision != revision || current.changing) return
         // Only the same explicitly retried command may reconcile an unknown send after access changed.
-        if (source.archive != null && (!current.inputChecked || current.history == null || current.savedGeneration != null)) return
+        if (source.archive != null &&
+            (!current.inputChecked || current.draftRechecking || current.history == null || current.savedGeneration != null)
+        ) return
         if (!current.canCompose() || (pending == null && (current.history == null || current.historyGap != null))) return
         val replay = pending
         val command = replay ?: runCatching {

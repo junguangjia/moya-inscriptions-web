@@ -287,4 +287,28 @@ class DisplayProfilesTest {
         posts.clear()
         assertEquals(PostAuthor.Pending, posts.authorNow(other))
     }
+
+    @Test
+    fun aBadgeWhoseRequestKeyChangesInFlightIsReadOnceMoreForThePost() = runTest {
+        val cache = store()
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val sources = object : ProfileSources by FakeProfileSources() {
+            override val displays = cache
+            override suspend fun badge(authorId: String) = cache.badge(authorId) {
+                calls++
+                if (calls == 1) gate.await()
+                profile(authorId, "前台复查后").badge()
+            }
+        }
+        val posts = PostReads(FakeCommunitySources(), backgroundScope, profiles = { sources })
+        posts.readAuthor(other)
+        runCurrent()
+        // Returning to the foreground re-checks the identity while the badge is in flight.
+        identity = identity.copy(sequence = identity.sequence + 1)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(2, calls)
+        assertEquals(PostAuthor.Known("前台复查后", null, null), posts.authorNow(other))
+    }
 }

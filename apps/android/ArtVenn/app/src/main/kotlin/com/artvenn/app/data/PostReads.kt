@@ -9,6 +9,8 @@ import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.reading.WorkDetailReading
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,7 +88,14 @@ class PostReads(
         }
         scope.launch {
             val answer = try {
-                val profile = shared?.badge(authorId) ?: sources.author(authorId).badge()
+                val profile = if (shared == null) sources.author(authorId).badge() else try {
+                    shared.badge(authorId)
+                } catch (changed: CancellationException) {
+                    // The display store drops an answer whose request key changed in flight (an
+                    // identity check, a follow or block). While this read is still wanted, read once more.
+                    if (!currentCoroutineContext().isActive) throw changed
+                    shared.badge(authorId)
+                }
                 check(profile.id == authorId)
                 if (shared?.displays?.now(authorId) != null) PostAuthor.Pending
                 else PostAuthor.Known(profile.displayName, profile.studioName, profile.avatar?.let(ProfileImages::avatarThumb))

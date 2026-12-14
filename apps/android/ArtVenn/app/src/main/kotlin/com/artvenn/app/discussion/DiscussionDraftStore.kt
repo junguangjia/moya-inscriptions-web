@@ -80,12 +80,17 @@ internal class DiscussionDraftStore(
     private fun key(target: DiscussionTarget) = "note-v1:" + requireNotNull(target.type.wire) + ":" + target.id
 
     /**
-     * Deletes [target]'s stored draft only while it cannot be read, after the reader confirmed;
-     * a readable copy is never discarded this way.
+     * Deletes [target]'s stored draft only while it cannot be read, its note included (what
+     * [Editor.open] reports as unreadable), after the reader confirmed; a readable note or any
+     * pending command is never discarded this way.
      */
     suspend fun discardUnreadable(account: String, target: DiscussionTarget): Boolean {
         nudge()
-        return ordered(false) { inbox.discardUnreadableDraft(account, key(target)) }.await()
+        return ordered(false) {
+            inbox.discardUnreadableDraft(account, key(target)) { stored ->
+                stored.command == null && runCatching { Json.decodeFromString(DiscussionInput.serializer(), stored.text) }.isFailure
+            }
+        }.await()
     }
 
     inner class Editor(private val account: String, target: DiscussionTarget) {

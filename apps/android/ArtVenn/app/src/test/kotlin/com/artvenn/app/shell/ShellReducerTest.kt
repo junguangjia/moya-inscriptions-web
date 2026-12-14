@@ -116,6 +116,17 @@ class ShellReducerTest {
     }
 
     @Test
+    fun anEditWaitingForAFailedQueueOpensThatQueueInItsPlace() {
+        val detail = bare.then(ShellAction.OpenWorkDetail(work.id))
+        val waiting = detail.then(ShellAction.OpenPublishing(editDraftId = "work-draft-" + "e".repeat(32)))
+        val queue = waiting.then(ShellAction.OpenPublishing())
+        assertEquals(detail.layers + ShellLayer.Publishing(), queue.layers)
+        // Only a bare open from an edit: a new work layer is not opened again over itself.
+        assertRefused(queue, ShellAction.OpenPublishing())
+        assertRefused(waiting, ShellAction.OpenPublishing(timelineEntryId = "east-han"))
+    }
+
+    @Test
     fun timelineComposerAcceptsOnlyItsOpenEntryAndKeepsThatEntryAfterTheReceipt() {
         val timeline = bare.then(ShellAction.OpenTimelineEntry("east-han"))
         assertRefused(timeline, ShellAction.OpenPublishing(timelineEntryId = "west-han"))
