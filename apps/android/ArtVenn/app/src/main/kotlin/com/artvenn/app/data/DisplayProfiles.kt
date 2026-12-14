@@ -3,6 +3,8 @@ package com.artvenn.app.data
 import com.artvenn.app.storage.MIN_FREE
 import com.artvenn.app.storage.PORTRAIT_FILE
 import com.artvenn.model.AuthorProfile
+import com.artvenn.model.AuthorBadge
+import com.artvenn.model.badge
 import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.ReadingRequestException
@@ -54,7 +56,10 @@ class DisplayProfiles(
 ) {
     private data class Owner(val id: String, val revision: Long)
     private data class Request(val owner: Owner, val check: Long, val revision: Long, val id: String)
-    private class Flight(val call: Deferred<Result<AuthorProfile>>, var consumers: Int = 0)
+    private class Response(val badge: AuthorBadge, val profile: AuthorProfile? = null)
+    private class Flight(val full: Boolean, val call: Deferred<Result<Response>>, var consumers: Int = 0) {
+        var upgraded: Flight? = null
+    }
     private class Loaded(val owner: Owner, val rows: Map<String, DisplayProfile>)
 
     @Serializable
@@ -127,15 +132,21 @@ class DisplayProfiles(
             }
         }
 
-    /** Only exact current session reads share work. The last departing screen cancels the request. */
-    internal suspend fun author(id: String, remote: suspend () -> AuthorProfile): AuthorProfile {
+    internal suspend fun author(id: String, remote: suspend () -> AuthorProfile): AuthorProfile =
+        checkNotNull(shared(id, full = true) { remote().let { Response(it.badge(), it) } }.profile)
+
+    internal suspend fun badge(id: String, remote: suspend () -> AuthorBadge): AuthorBadge =
+        shared(id, full = false) { Response(remote()) }.badge
+
+    /** A badge can share a profile in flight, but cannot authorize the full profile.
+     * The last departing screen cancels its request. */
+    private suspend fun shared(id: String, full: Boolean, remote: suspend () -> Response): Response {
         val key = request(id) ?: return remote()
         val flight = synchronized(this) {
             val prior = pending[id]
-            val found = if (prior?.first == key) prior.second else {
-                prior?.second?.call?.cancel()
+            val found = if (prior?.first == key && (!full || prior.second.full)) prior.second else {
                 lateinit var next: Flight
-                next = Flight(scope.async(start = CoroutineStart.LAZY) {
+                next = Flight(full, scope.async(start = CoroutineStart.LAZY) {
                     try {
                         Result.success(resolve(key, next, remote))
                     } catch (cancelled: CancellationException) {
@@ -146,14 +157,27 @@ class DisplayProfiles(
                     }
                 })
                 pending[id] = key to next
+                if (prior?.first == key) prior.second.upgraded = next
+                prior?.second?.call?.cancel()
                 next
             }
             found.consumers++
             found
         }
         return try {
-            val result = flight.call.await().getOrThrow()
-            if (synchronized(this) { !current(key, flight) }) throw CancellationException()
+            val result = try {
+                flight.call.await().getOrThrow()
+            } catch (cancelled: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                val upgrade = synchronized(this) { flight.upgraded } ?: throw cancelled
+                upgrade.call.await().getOrThrow()
+            }
+            synchronized(this) {
+                val completed = flight.upgraded ?: flight
+                if (!current(key, completed) &&
+                    !(completed !== flight && result.profile?.let(::matches) == true)
+                ) throw CancellationException()
+            }
             result
         } finally {
             synchronized(this) {
@@ -168,9 +192,9 @@ class DisplayProfiles(
     private fun current(key: Request, flight: Flight): Boolean =
         pending[key.id]?.second === flight && key == request(key.id)
 
-    private suspend fun resolve(key: Request, flight: Flight, remote: suspend () -> AuthorProfile): AuthorProfile {
+    private suspend fun resolve(key: Request, flight: Flight, remote: suspend () -> Response): Response {
         if (synchronized(this) { !current(key, flight) }) throw CancellationException()
-        val profile = try {
+        val answer = try {
             remote()
         } catch (failure: ReadingRequestException) {
             if (failure.status in setOf(401, 403, 404, 410) || failure.failure == ReadingFailure.NOT_FOUND) {
@@ -178,16 +202,20 @@ class DisplayProfiles(
             }
             throw failure
         }
-        if (profile.id != key.id || profile.isOwner != (key.owner.id == key.id)) {
+        val profile = answer.profile
+        if (answer.badge.id != key.id || (profile != null && profile.isOwner != (key.owner.id == key.id))) {
             apply(key, flight, null)
             throw ReadingRequestException(ReadingFailure.INVALID_RESPONSE)
         }
-        apply(key, flight, profile)
-        return profile
+        apply(key, flight, answer)
+        return answer
     }
 
-    private suspend fun apply(key: Request, flight: Flight, profile: AuthorProfile?) = withContext(io) {
-        val value = profile?.displayOnly(clock())?.takeIf(DisplayProfile::safe)
+    private suspend fun apply(key: Request, flight: Flight, answer: Response?) = withContext(io) {
+        val profile = answer?.profile
+        val value = (profile?.displayOnly(clock()) ?: answer?.badge?.let {
+            DisplayProfile(it.id, it.displayName, it.studioName, it.avatar.preview(avatar = true), null, clock())
+        })?.takeIf(DisplayProfile::safe)
         disk.withLock {
             val user = key.owner
             val rows = load(user).toMutableMap()
@@ -198,9 +226,9 @@ class DisplayProfiles(
             val generation = synchronized(this@DisplayProfiles) {
                 if (!current(key, flight)) throw CancellationException()
                 verified.remove(key.id)
-                if (profile != null && value != null) {
+                if (value != null) {
                     withdrawn.remove(user to key.id)
-                    verified[key.id] = key to WeakReference(profile)
+                    if (profile != null) verified[key.id] = key to WeakReference(profile)
                     if (verified.size > CAPACITY) verified.remove(verified.keys.first())
                 } else ban(user, key.id)
                 rows.keys.removeAll { (user to it) in withdrawn }

@@ -97,12 +97,13 @@ class DetailScreenTest {
     @Test
     fun aLateTimelineLinkDoesNotMoveTheReadingStripOrAddASecondHeaderRow() {
         var entry by mutableStateOf<TimelineEntryLink?>(null)
+        var queried = false
         val detail = loaded(sparseDetail())
         rule.setContent {
             Themed(null) {
                 DetailScreen(
                     detail, FeedLayout.SINGLE, null, onBack = {}, onOpenViewer = {}, onRetry = {},
-                    more = { DetailMoreMenu(entry, onOpenTimeline = { opened += it }, onReport = { opened += "report" }) },
+                    more = { DetailMoreMenu({ requested -> if (requested) queried = true; entry }, onOpenTimeline = { opened += it }, onReport = { opened += "report" }) },
                 )
             }
         }
@@ -112,11 +113,16 @@ class DetailScreenTest {
         rule.onNodeWithText("举报").assertDoesNotExist()
         val strip = rule.onNodeWithTag(READING_STRIP_TAG)
         val before = strip.fetchSemanticsNode().boundsInRoot
-        rule.runOnIdle { entry = TimelineEntryLink("linked-entry", "永平碑", "北魏永平碑") }
+        rule.runOnIdle { assertTrue(!queried) }
         rule.onAllNodesWithText("收录于", substring = true).assertCountEquals(0)
         rule.onNodeWithText("时间轴 · 北魏永平碑").assertDoesNotExist()
         assertEquals(before, strip.fetchSemanticsNode().boundsInRoot)
         more.performClick()
+        rule.runOnIdle {
+            assertTrue(queried)
+            entry = TimelineEntryLink("linked-entry", "永平碑", "北魏永平碑")
+        }
+        assertEquals(before, strip.fetchSemanticsNode().boundsInRoot)
         rule.onNodeWithText("管理作品").assertDoesNotExist()
         rule.onNodeWithText("时间轴 · 北魏永平碑").performClick()
         rule.onNodeWithText("举报").assertDoesNotExist()

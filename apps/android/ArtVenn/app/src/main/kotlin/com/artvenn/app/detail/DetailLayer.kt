@@ -172,9 +172,10 @@ internal fun DetailLayer(
                     onOpenDiscussion = openDiscussion,
                     more = {
                         val active = top && viewerMediaId == null
-                        val entry = rememberTimelineRelation(ContentTarget(ContentTargetType.CATALOG, layer.catalogId), active)
                         if (active) DetailMoreMenu(
-                            entry = entry,
+                            entry = { requested ->
+                                rememberTimelineRelation(ContentTarget(ContentTargetType.CATALOG, layer.catalogId), requested)
+                            },
                             onOpenTimeline = { onAction(ShellAction.OpenTimelineEntry(it)) },
                             onReport = support?.let {
                                 { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.CATALOG, layer.catalogId))) }
@@ -507,13 +508,14 @@ private fun HeaderButton(
 
 @Composable
 internal fun DetailMoreMenu(
-    entry: TimelineEntryLink?,
+    entry: @Composable (Boolean) -> TimelineEntryLink?,
     onOpenTimeline: (String) -> Unit,
     onReport: (() -> Unit)?,
     onManage: (() -> Unit)? = null,
 ) {
-    if (entry == null && onManage == null && onReport == null) return
     var expanded by remember { mutableStateOf(false) }
+    val link = entry(expanded || (onManage == null && onReport == null))
+    if (link == null && onManage == null && onReport == null) return
     Box {
         HeaderButton(ArtVennIcons.ProfileMore, stringResource(R.string.profile_more_actions), { expanded = true })
         DropdownMenu(
@@ -521,20 +523,6 @@ internal fun DetailMoreMenu(
             onDismissRequest = { expanded = false },
             containerColor = ArtVennDesign.colors.getValue("background-elevated"),
         ) {
-            if (entry != null) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            stringResource(R.string.detail_timeline_entry, entry.fullTitle),
-                            style = ArtVennDesign.type("body-small"), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onOpenTimeline(entry.id)
-                    },
-                )
-            }
             if (onManage != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.publishing_manage_work), style = ArtVennDesign.type("body-small")) },
@@ -550,6 +538,21 @@ internal fun DetailMoreMenu(
                     onClick = {
                         expanded = false
                         onReport()
+                    },
+                )
+            }
+            // Append a late link without moving the action under a finger.
+            if (link != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(R.string.detail_timeline_entry, link.fullTitle),
+                            style = ArtVennDesign.type("body-small"), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onOpenTimeline(link.id)
                     },
                 )
             }

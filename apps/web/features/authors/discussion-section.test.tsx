@@ -29,7 +29,7 @@ const { profile, discussion, replies, send, command, context, openProfile } =
 vi.mock("./author-data", () => ({
   // The client's confirmed account follows the view's (account-switching-v1).
   authorClient: {
-    profile,
+    badge: profile,
     discussion,
     replies,
     send,

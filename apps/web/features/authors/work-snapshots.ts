@@ -5,7 +5,7 @@ import { authorClient } from "./author-data";
 import { recordOwnWorkAudience } from "./own-work-audience";
 
 /**
- * Full work records this page already received (a Works tab list, a body
+ * Full work records this page already received (a legacy Works list, a body
  * read, a Detail read), so a work's Detail can show at once while its own
  * read confirms it; the server stays the authority. Each record keeps the
  * account and account epoch it was read under and is shown only while both
@@ -52,6 +52,17 @@ export const workSnapshotToken = (): WorkSnapshotToken => ({
   generation,
 });
 
+/** A menu action, block or account change also retires a pending grid read. */
+export const workReadCurrent = (
+  token: WorkSnapshotToken,
+  authorId: string,
+  workId: string,
+): boolean =>
+  token.account === authorClient.account() &&
+  token.epoch === authorClient.accountEpoch() &&
+  (forgottenWorks.get(workId) ?? 0) <= token.generation &&
+  (forgottenAuthors.get(authorId) ?? 0) <= token.generation;
+
 /**
  * Records works a read returned, unless the account changed since the read
  * started or a work or its author was forgotten meanwhile; the author's own
@@ -76,11 +87,7 @@ export const recordWorkSnapshots = (
     changed = true;
   }
   for (const work of works) {
-    if (
-      (forgottenWorks.get(work.id) ?? 0) > token.generation ||
-      (forgottenAuthors.get(work.authorId) ?? 0) > token.generation
-    )
-      continue;
+    if (!workReadCurrent(token, work.authorId, work.id)) continue;
     remember(entries, work.id, {
       work,
       account: token.account,

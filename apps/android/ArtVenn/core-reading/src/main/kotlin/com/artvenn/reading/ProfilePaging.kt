@@ -36,7 +36,12 @@ public object ProfilePageSizes {
 }
 
 /** One page of a profile list: its records in server order and the list's total. */
-public data class ProfilePage<T>(public val items: List<T>, public val total: Long)
+public data class ProfilePage<T>(
+    public val items: List<T>,
+    public val total: Long,
+    /** Author-only works may be opened, but must not expose public interaction actions. */
+    public val ownerOnly: Set<T> = emptySet(),
+)
 
 /**
  * A profile list's reads. Failures are thrown, as a [ReadingRequestException] (with its status)
@@ -74,6 +79,8 @@ public data class ProfileListState<T>(
     public val total: Long = 0,
     public val loading: Boolean = false,
     public val failure: ProfileListFailure? = null,
+    /** Author-only works may be opened, but must not expose public interaction actions. */
+    public val ownerOnly: Set<T> = emptySet(),
 ) {
     /** A confirmed empty result stays visible while it is being revalidated. */
     public val empty: Boolean get() = failure == null && page > 0 && items.isEmpty()
@@ -94,41 +101,58 @@ public class ProfileListPaging<T>(
     private val scope: CoroutineScope,
     private val pageSize: Int,
     private val source: ProfilePageSource<T>,
+    private val elapsed: () -> Long = { System.nanoTime() / 1_000_000L },
     private val key: (T) -> String,
 ) {
-    private data class Request(val from: Long, val through: Long, val replace: Boolean, val fromPull: Boolean = false)
+    private data class Request(
+        val from: Long,
+        val through: Long,
+        val replace: Boolean,
+        val anchor: Int? = null,
+    )
+
+    // Keep page boundaries even when the server repeats a key or an unknown row is omitted.
+    private var pages = emptyList<ProfilePage<T>>()
+    private var checkedAt: Long? = null
+    private var startedAt: Long? = null
 
     private val mutableState = MutableStateFlow(ProfileListState<T>(pageSize))
     public val state: StateFlow<ProfileListState<T>> = mutableState.asStateFlow()
     private var running: Job? = null
-    private var pull: Job? = null
     private var failed: Request? = null
 
-    /**
-     * Load the list when it becomes active: pages 1 through the last page loaded (at least 1),
-     * replacing the records, so privacy and availability are checked again on return.
-     */
+    /** Explicitly reconcile the loaded range, including device lists with local cursors. */
     public fun load(): Job? = run(Request(1, maxOf(1, mutableState.value.page), replace = true))
 
-    /** A pull starts over at page one. Re-entering a tab still revalidates its whole range. */
-    public fun refresh(): Job? = run(Request(1, 1, replace = true, fromPull = true))
-
-    /** A newer revision must be free to revalidate immediately, even if a pull has not answered. */
-    public fun cancelRefresh() {
-        val job = pull ?: return
-        pull = null
-        if (running !== job) return
-        running = null
-        job.cancel()
-        mutableState.update { it.copy(loading = false) }
+    /**
+     * An ordinary return to a server grid reuses a recent answer. Later, check the head and
+     * the page under the reader. Only a changed sequence requires rebuilding intervening pages.
+     * Independently expire the original window so an untouched tail cannot live indefinitely.
+     */
+    public fun resume(firstVisibleIndex: Int = 0): Job? {
+        if (running != null) return null
+        val now = elapsed()
+        if (startedAt?.let { now - it !in 0L until 30L * 60 * 1000 } == true) invalidate()
+        val state = mutableState.value
+        val checked = checkedAt
+        if (state.failure != null || checked == null) return load()
+        if (now - checked in 0L until 30_000L) return null
+        return run(Request(1, maxOf(1, state.page), replace = true, anchor = firstVisibleIndex.coerceAtLeast(0)))
     }
+
+    /** A pull always starts over at page one. */
+    public fun refresh(): Job? = run(Request(1, 1, replace = true))
 
     /** An invalidated reader must also cancel an ordinary activation or a later page. */
     public fun invalidate(clear: Boolean = true) {
         val job = running
         running = null
-        pull = null
         failed = null
+        checkedAt = null
+        if (clear) {
+            pages = emptyList()
+            startedAt = null
+        }
         job?.cancel()
         mutableState.update { if (clear) ProfileListState(pageSize) else it.copy(loading = false) }
     }
@@ -147,54 +171,88 @@ public class ProfileListPaging<T>(
         if (running != null) return null
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val before = mutableState.value.items
-                val items = ArrayList<T>()
-                var total = 0L
-                for (page in request.from..request.through) {
+                val before = mutableState.value
+                val next = if (request.replace) mutableListOf<ProfilePage<T>>() else pages.toMutableList()
+                var anchor = request.anchor?.let { (it / pageSize).coerceAtMost(pages.lastIndex) } ?: 0
+                // When de-duplication made the list sparse, locate the anchor by identity.
+                if (request.anchor != null && anchor > 0) {
+                    before.items.getOrNull(request.anchor)?.let { item ->
+                        val id = key(item)
+                        anchor = pages.indexOfFirst { page -> page.items.any { key(it) == id } }.coerceAtLeast(0)
+                    }
+                }
+                suspend fun fetch(page: Long): ProfilePage<T> {
                     val result = source.pageWithPreview(page, pageSize) { preview ->
                         if (running === coroutineContext[Job]) {
-                            // Keep later pages in place while rechecking an earlier page. An append
-                            // retry replaces the previous partial tail, never commits it twice.
-                            val base = if (request.replace) items else before.take(((page - 1) * pageSize).toInt())
-                            val tail = if (request.replace) before.drop((page * pageSize).toInt()) else emptyList()
+                            val base = next.flatMap { it.items }
+                            val tail = if (request.replace) before.items.drop((page * pageSize).toInt()) else emptyList()
                             mutableState.update { it.copy(items = (base + preview + tail).distinctBy(key)) }
                         }
                     }
                     currentCoroutineContext().ensureActive()
-                    items += result.items
-                    total = result.total
+                    return result
+                }
+                fun unchanged(index: Int, fresh: ProfilePage<T>): Boolean =
+                    fresh.total == before.total && fresh.items.map(key) == pages[index].items.map(key)
+
+                val first = fetch(request.from)
+                val stableHead = request.anchor != null && pages.isNotEmpty() && unchanged(0, first)
+                val visible = if (stableHead && anchor > 0) fetch(anchor + 1L) else null
+                val reuse = stableHead && (visible == null || unchanged(anchor, visible))
+                if (reuse) {
+                    next += pages
+                    next[0] = first
+                    if (visible != null) next[anchor] = visible
+                } else {
+                    next += first
+                    var page = request.from
+                    while (page < request.through && page * pageSize < next.last().total) {
+                        page++
+                        next += if (visible != null && page == anchor + 1L) visible else fetch(page)
+                    }
+                }
+                val total = next.last().total
+                // A shrinking total can also arrive while appending a now missing last page.
+                val last = if (total <= 0L) 1L else (total - 1L) / pageSize + 1L
+                pages = next.take(minOf(last, next.size.toLong()).toInt())
+                val seen = HashSet<String>()
+                val items = ArrayList<T>()
+                val ownerOnly = mutableSetOf<T>()
+                for (page in pages) for (item in page.items) {
+                    if (items.size.toLong() < total && seen.add(key(item))) {
+                        items += item
+                        if (item in page.ownerOnly) ownerOnly += item
+                    }
+                }
+                if (request.replace) {
+                    checkedAt = elapsed()
+                    if (!reuse) startedAt = checkedAt
                 }
                 failed = null
-                mutableState.update { old ->
-                    old.copy(
-                        items = if (request.replace) items.distinctBy(key)
-                            else ListReconciliation.append(before.take(((request.from - 1) * pageSize).toInt()), items, key),
-                        page = request.through,
-                        total = total,
-                        loading = false,
-                        failure = null,
-                    )
-                }
+                mutableState.value = ProfileListState(pageSize, items, pages.size.toLong(), total, ownerOnly = ownerOnly)
             } catch (cancelled: CancellationException) {
                 if (running === coroutineContext[Job]) mutableState.update { it.copy(loading = false) }
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 val failure = ProfileListFailure(error.readingFailure(), (error as? ReadingRequestException)?.status)
+                if (failure.clearsRecords) {
+                    pages = emptyList()
+                    startedAt = null
+                    checkedAt = null
+                }
                 failed = if (failure.clearsRecords) request.copy(from = 1, through = 1, replace = true) else request
                 mutableState.update { old ->
-                    if (failure.clearsRecords) old.copy(items = emptyList(), page = 0, total = 0, loading = false, failure = failure)
+                    if (failure.clearsRecords) ProfileListState(pageSize, failure = failure)
                     else old.copy(loading = false, failure = failure)
                 }
             } finally {
                 if (running === coroutineContext[Job]) {
                     running = null
-                    pull = null
                 }
             }
         }
         running = job
-        if (request.fromPull) pull = job
         mutableState.update { it.copy(loading = true, failure = null) }
         job.start()
         return job

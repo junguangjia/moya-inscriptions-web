@@ -69,7 +69,7 @@ vi.mock("../publishing/publishing-data", () => ({
 vi.mock("./author-data", () => ({
   authorClient: {
     work: mocks.work,
-    profile: mocks.profile,
+    badge: mocks.profile,
     account: () => mocks.identity.account,
     accountEpoch: () => mocks.identity.epoch,
   },
@@ -491,7 +491,7 @@ describe("Work detail actions for the author", () => {
 
     const published = render(detail({}));
     expect(actions(published)?.getAttribute("data-content-actions")).toBe(
-      "春日临帖",
+      "作品",
     );
 
     mocks.author.viewer = { id: OTHER };
@@ -676,9 +676,8 @@ describe("Work detail follows whether others can see the author's work", () => {
   it("offers the public interactions and records history once others can see it", async () => {
     const view = render(await loaded(authorWork()));
     expect(note(view)).toBeNull();
-    expect(actions(view)?.getAttribute("data-content-actions")).toBe(
-      "春日临帖",
-    );
+    // A public version does not establish that the author's current title is public.
+    expect(actions(view)?.getAttribute("data-content-actions")).toBe("作品");
     expect(recordLocalHistory).toHaveBeenCalledWith(AUTHOR, {
       type: "work",
       id: WORK,

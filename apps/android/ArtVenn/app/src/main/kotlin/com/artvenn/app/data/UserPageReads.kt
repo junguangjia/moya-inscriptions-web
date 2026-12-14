@@ -6,8 +6,7 @@ import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentCollectionPage
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
-import com.artvenn.model.UserWork
-import com.artvenn.model.WorkPage
+import com.artvenn.model.AuthorWorkCardPage
 import com.artvenn.reading.ContentCardReader
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReaderIdentity
@@ -26,8 +25,7 @@ import kotlinx.coroutines.flow.map
  * `readContentCard` to resolve them into cards (profile-list.tsx with local-content-list.ts), and
  * the feed layout of its grids; 作品 and 喜欢 are empty. Signed in (A2b B19): the account's own
  * profile (`readAuthor`), its works and its server 收藏 and 喜欢 (12 per page), and this account's
- * device history, all carrying the account's credential; the lists read again on each [revision]
- * (ruling 15).
+ * device history. Reactions invalidate only the affected collection.
  */
 interface UserPageSources {
     /** `readContentCard`; failures arrive as [com.artvenn.reading.ReadingRequestException]. */
@@ -36,6 +34,7 @@ interface UserPageSources {
     fun cachedCard(target: ContentTarget): ContentCard? = null
     suspend fun storedCard(target: ContentTarget): ContentCard? = null
     val visibility: StateFlow<Long> get() = NO_REVISION
+    val refusedWorks: Flow<String> get() = kotlinx.coroutines.flow.emptyFlow()
 
     fun cachedOwner(authorId: String): AuthorProfile? = null
 
@@ -55,17 +54,17 @@ interface UserPageSources {
     /** The revision bus (ruling 15): writes, merge rounds and identity changes bump it. */
     val revision: StateFlow<Long> get() = NO_REVISION
 
+    val favoritesRevision: StateFlow<Long> get() = NO_REVISION
+    val likesRevision: StateFlow<Long> get() = NO_REVISION
+
     /** The account's own profile. */
     suspend fun author(authorId: String): AuthorProfile = throw UnsupportedOperationException()
 
-    suspend fun works(authorId: String, page: Long): WorkPage = throw UnsupportedOperationException()
+    suspend fun works(authorId: String, page: Long): AuthorWorkCardPage = throw UnsupportedOperationException()
 
     suspend fun ownFavorites(authorId: String, page: Long): ContentCollectionPage = throw UnsupportedOperationException()
 
     suspend fun ownLikes(authorId: String, page: Long): ContentCollectionPage = throw UnsupportedOperationException()
-
-    /** Record the works a 作品 page returned, so their Details open at once. */
-    fun recordWorks(works: List<UserWork>) = Unit
 
     private companion object {
         val GUEST_IDENTITY: StateFlow<IdentityState> = MutableStateFlow(IdentityChecks.initial(null, null))
@@ -94,6 +93,9 @@ class PublicUserPageSources(
     }
 
     override val visibility: StateFlow<Long> get() = revisions.revalidations
+    override val refusedWorks: Flow<String> get() = revisions.refusedWorks
+    override val favoritesRevision: StateFlow<Long> get() = revisions.favoritesRevision
+    override val likesRevision: StateFlow<Long> get() = revisions.likesRevision
 
     override suspend fun storedCard(target: ContentTarget): ContentCard? {
         val reader = known.begin() ?: return null
@@ -137,17 +139,38 @@ class PublicUserPageSources(
         val result = try {
             shared?.author(authorId) ?: transport().reading { api, credential -> api.author(authorId, credential) }
         } catch (failure: ReadingRequestException) {
-            if (identity.value == start && failure.status in setOf(401, 403, 404, 410)) shared?.forgetAuthor(authorId)
+            if (identity.value == start && (failure.status in setOf(401, 403, 404, 410) ||
+                    failure.failure == com.artvenn.reading.ReadingFailure.NOT_FOUND ||
+                    failure.failure == com.artvenn.reading.ReadingFailure.INVALID_RESPONSE)) {
+                shared?.forgetAuthor(authorId)
+                recent?.denyProfile()
+            }
             throw failure
         }
         if (identity.value == start && start.confirmedAccountId == authorId && readerIdentity() == authorId) {
-            if (result.id == authorId && result.isOwner) shared?.rememberAuthor(result) else shared?.forgetAuthor(authorId)
+            if (result.id == authorId && result.isOwner) shared?.rememberAuthor(result) else {
+                shared?.forgetAuthor(authorId)
+                recent?.denyProfile()
+            }
         }
         return result
     }
 
-    override suspend fun works(authorId: String, page: Long): WorkPage =
-        transport().reading { api, credential -> api.authorWorks(authorId, page, credential) }
+    override suspend fun works(authorId: String, page: Long): AuthorWorkCardPage =
+        recent.rememberFirstPage(ListSlot.WORKS, authorId, page, { ListPreview.works(authorId, it.items) }) {
+            val owner = identity.value
+            transport().reading { api, credential ->
+                if (owner.confirmedAccountId != authorId || identity.value != owner ||
+                    readerIdentity() != authorId || credential == null
+                ) throw CancellationException()
+                api.authorWorkCards(authorId, page, credential)
+            }.also { rows ->
+                if (identity.value != owner || readerIdentity() != authorId) throw CancellationException()
+                if (rows.items.any { it.visibility == null || it.publiclyVisible == null }) {
+                    throw ReadingRequestException(com.artvenn.reading.ReadingFailure.INVALID_RESPONSE)
+                }
+            }
+        }
 
     override suspend fun ownFavorites(authorId: String, page: Long): ContentCollectionPage =
         recent.rememberFirstPage(ListSlot.FAVORITES, authorId, page, { ListPreview.cards(it.items) }) {
@@ -158,10 +181,6 @@ class PublicUserPageSources(
         recent.rememberFirstPage(ListSlot.LIKES, authorId, page, { ListPreview.cards(it.items) }) {
             transport().reading { api, credential -> api.authorLikes(authorId, page, credential) }
         }
-
-    override fun recordWorks(works: List<UserWork>) {
-        works.forEach(known::record)
-    }
 }
 
 /** The 用户 page reads as a lazy handle: nothing is built until the 用户 destination first opens (P5). */

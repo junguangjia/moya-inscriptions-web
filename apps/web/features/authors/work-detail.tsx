@@ -547,7 +547,7 @@ const WorkAuthor = ({
       return;
     const controller = new AbortController();
     void authorClient
-      .profile(detail.authorId, controller.signal)
+      .badge(detail.authorId, controller.signal)
       .then((profile) => {
         if (!controller.signal.aborted)
           setAvatar({ scope, src: avatarThumbSrc(profile.avatar) });
@@ -799,7 +799,14 @@ export const DetailActions = ({
       {interactive && (
         <ContentActions
           target={target}
-          title={detail.title === "" ? UNTITLED_WORK_LABEL : detail.title}
+          // An author's current title may not belong to the public revision.
+          title={
+            detail.canEdit
+              ? "作品"
+              : detail.title === ""
+                ? UNTITLED_WORK_LABEL
+                : detail.title
+          }
         />
       )}{" "}
     </div>

@@ -13122,6 +13122,108 @@
         "required": ["outcome", "session", "account"],
         "type": "object"
       },
+      "AuthorBadge": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "avatar": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "height": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 8192,
+                    "type": "integer"
+                  },
+                  "id": {
+                    "pattern": "^user-media-[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  "renditions": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "contentType": {
+                          "enum": ["image/webp", "image/jpeg"],
+                          "type": "string"
+                        },
+                        "height": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 65535,
+                          "type": "integer"
+                        },
+                        "src": {
+                          "anyOf": [
+                            {
+                              "allOf": [
+                                {
+                                  "format": "uri",
+                                  "type": "string"
+                                },
+                                {
+                                  "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/\\\\?#@]+\\/[^\\s\\\\?#]*$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "pattern": "^\\/api\\/community\\/media\\/(user-media-[0-9a-f]{32})\\/(avatar-128|avatar-512|background-960|background-1600)$",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "width": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 65535,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["src", "width", "height", "contentType"],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "src": {
+                    "pattern": "^\\/api\\/community\\/media\\/.*",
+                    "type": "string"
+                  },
+                  "width": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 8192,
+                    "type": "integer"
+                  }
+                },
+                "required": ["id", "src", "width", "height"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "following": {
+            "type": "boolean"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^user-[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "studioName": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "handle", "displayName", "avatar", "following"],
+        "type": "object"
+      },
       "AuthorMedia": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -13636,6 +13738,539 @@
           "totals",
           "nextAvatarChangeAt"
         ],
+        "type": "object"
+      },
+      "AuthorWorkCardPage": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "available": {
+                  "type": "boolean"
+                },
+                "card": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "aliases": {
+                      "items": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "authorId": {
+                      "anyOf": [
+                        {
+                          "pattern": "^user-[0-9a-f]{32}$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "contributors": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "attribution": {
+                            "enum": ["traditional"],
+                            "type": "string"
+                          },
+                          "name": {
+                            "maxLength": 500,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "role": {
+                            "enum": ["textAuthor", "calligrapher"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["name", "role"],
+                        "type": "object"
+                      },
+                      "maxItems": 50,
+                      "minItems": 1,
+                      "type": "array",
+                      "uniqueItems": true
+                    },
+                    "excerpt": {
+                      "maxLength": 320,
+                      "type": "string"
+                    },
+                    "excerptSource": {
+                      "enum": ["summary", "description", "transcription"],
+                      "type": "string"
+                    },
+                    "firstPublishedAt": {
+                      "anyOf": [
+                        {
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "gallery": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "feed": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "fit": {
+                                    "const": "contain",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["fit"],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "fit": {
+                                    "const": "cover",
+                                    "type": "string"
+                                  },
+                                  "y": {
+                                    "maximum": 1,
+                                    "minimum": 0,
+                                    "type": "number"
+                                  }
+                                },
+                                "required": ["fit", "y"],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "height": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "live": {
+                            "type": "boolean"
+                          },
+                          "placeholderColor": {
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "renditions": {
+                            "anyOf": [
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "contentType": {
+                                      "enum": ["image/webp", "image/jpeg"],
+                                      "type": "string"
+                                    },
+                                    "height": {
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 65535,
+                                      "type": "integer"
+                                    },
+                                    "src": {
+                                      "allOf": [
+                                        {
+                                          "format": "uri",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "width": {
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 65535,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "src",
+                                    "width",
+                                    "height",
+                                    "contentType"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 8,
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "contentType": {
+                                      "enum": ["image/webp", "image/jpeg"],
+                                      "type": "string"
+                                    },
+                                    "height": {
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 65535,
+                                      "type": "integer"
+                                    },
+                                    "src": {
+                                      "anyOf": [
+                                        {
+                                          "allOf": [
+                                            {
+                                              "format": "uri",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/\\\\?#@]+\\/[^\\s\\\\?#]*$",
+                                              "type": "string"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|cover|display|viewer|full)\\/(base|[0-9a-f]{32})$",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "width": {
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 65535,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "src",
+                                    "width",
+                                    "height",
+                                    "contentType"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 8,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          "src": {
+                            "type": "string"
+                          },
+                          "width": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          }
+                        },
+                        "required": ["id", "src", "width", "height"],
+                        "type": "object"
+                      },
+                      "maxItems": 10,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "kind": {
+                      "anyOf": [
+                        {
+                          "enum": ["inscription", "calligraphy"],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "live": {
+                      "type": "boolean"
+                    },
+                    "media": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "feed": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "fit": {
+                                      "const": "contain",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["fit"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "fit": {
+                                      "const": "cover",
+                                      "type": "string"
+                                    },
+                                    "y": {
+                                      "maximum": 1,
+                                      "minimum": 0,
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": ["fit", "y"],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "height": {
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "placeholderColor": {
+                              "pattern": "^#[0-9a-f]{6}$",
+                              "type": "string"
+                            },
+                            "renditions": {
+                              "anyOf": [
+                                {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "contentType": {
+                                        "enum": ["image/webp", "image/jpeg"],
+                                        "type": "string"
+                                      },
+                                      "height": {
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 65535,
+                                        "type": "integer"
+                                      },
+                                      "src": {
+                                        "allOf": [
+                                          {
+                                            "format": "uri",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
+                                      "width": {
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 65535,
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "src",
+                                      "width",
+                                      "height",
+                                      "contentType"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 8,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "contentType": {
+                                        "enum": ["image/webp", "image/jpeg"],
+                                        "type": "string"
+                                      },
+                                      "height": {
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 65535,
+                                        "type": "integer"
+                                      },
+                                      "src": {
+                                        "anyOf": [
+                                          {
+                                            "allOf": [
+                                              {
+                                                "format": "uri",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/\\\\?#@]+\\/[^\\s\\\\?#]*$",
+                                                "type": "string"
+                                              }
+                                            ]
+                                          },
+                                          {
+                                            "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|cover|display|viewer|full)\\/(base|[0-9a-f]{32})$",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
+                                      "width": {
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 65535,
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "src",
+                                      "width",
+                                      "height",
+                                      "contentType"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 8,
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              ]
+                            },
+                            "src": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["id", "src", "width", "height"],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "mediaCount": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    },
+                    "periodLabel": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "province": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "scriptStyle": {
+                      "maxLength": 2000,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "target": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "pattern": "^\\S+$",
+                              "type": "string"
+                            },
+                            "type": {
+                              "const": "catalog",
+                              "type": "string"
+                            }
+                          },
+                          "required": ["type", "id"],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "pattern": "^work-[0-9a-f]{32}$",
+                              "type": "string"
+                            },
+                            "type": {
+                              "const": "work",
+                              "type": "string"
+                            }
+                          },
+                          "required": ["type", "id"],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "maxLength": 500,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "aliases",
+                    "target",
+                    "title",
+                    "kind",
+                    "authorId",
+                    "firstPublishedAt",
+                    "media"
+                  ],
+                  "type": "object"
+                },
+                "mediaCount": {
+                  "maximum": 500,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "ownerVersion": {
+                  "type": "boolean"
+                },
+                "publiclyVisible": {
+                  "type": "boolean"
+                },
+                "visibility": {
+                  "enum": ["public", "self"],
+                  "type": "string"
+                }
+              },
+              "required": ["card", "mediaCount", "available", "ownerVersion"],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "page": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "pageSize": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": ["items", "total", "page", "pageSize"],
         "type": "object"
       },
       "AuthPasswordLoginRequest": {
@@ -42030,6 +42665,16 @@
             "schema": {
               "$ref": "#/components/schemas/PublicUserId"
             }
+          },
+          {
+            "description": "Optional lightweight representation for profile browsing. Omit for the original response.",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "enum": ["badge"],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -42037,11 +42682,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthorProfile"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthorProfile"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthorBadge"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Committed result; private responses are never cached."
+            "description": "Without view, returns AuthorProfile. With view=badge, returns AuthorBadge. Private, no-store."
           },
           "401": {
             "content": {
@@ -42618,6 +43270,16 @@
             }
           },
           {
+            "description": "Optional lightweight representation for profile browsing. Omit for the original response.",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "enum": ["cards"],
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "page",
             "schema": {
@@ -42643,11 +43305,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorkPage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorkPage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthorWorkCardPage"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Committed result; private responses are never cached."
+            "description": "Without view, returns WorkPage. With view=cards, returns AuthorWorkCardPage. Private, no-store."
           },
           "401": {
             "content": {

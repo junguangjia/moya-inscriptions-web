@@ -8,6 +8,8 @@ import com.artvenn.app.shell.ProfilePeople
 import com.artvenn.model.AuthorPerson
 import com.artvenn.model.AuthorProfile
 import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentTargetType
+import com.artvenn.model.AuthorWorkCardPage
 import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ProfileListPaging
@@ -16,7 +18,7 @@ import com.artvenn.reading.ProfilePageSizes
 import com.artvenn.reading.ProfilePageSource
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.ReadingRequestException
-import com.artvenn.reading.WorkCards
+import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -62,24 +64,50 @@ sealed interface ProfileHeader {
 internal fun ReadingRequestException?.allowsRetainingProfile(): Boolean =
     this?.failure == ReadingFailure.NETWORK || (this?.status ?: 0) in 500..599
 
-/**
- * One author's profile (N02 to N04): the profile read, the three content lists and the open people
- * list, each created on first use. Every open reads the profile once; a profile read earlier in the
- * process shows meanwhile. A tab's list loads (pages 1 through the last loaded, replacing its
- * records) each time it becomes active, as the Web rechecks privacy and availability on return;
- * the 作品 list keeps only available works and records every work it read. Nothing retries by
- * itself. [scope] replaces `viewModelScope` in tests.
- */
+internal fun ReadingRequestException?.refusesProfile(): Boolean =
+    this != null && (status in setOf(401, 403, 404, 410) || failure == ReadingFailure.NOT_FOUND ||
+        failure == ReadingFailure.INVALID_RESPONSE)
+
+/** Only a live, confirmed owner's page can carry the restricted cover transport. */
+internal fun AuthorWorkCardPage.gridPage(authorId: String, owner: Boolean): ProfilePage<ContentCard> {
+    val ownerOnly = mutableSetOf<ContentCard>()
+    val cards = items.mapNotNull { row ->
+        if (row.card.authorId != authorId || row.card.target.type != ContentTargetType.WORK) return@mapNotNull null
+        if (!owner && (!row.available || row.ownerVersion || row.visibility != null || row.publiclyVisible != null)) {
+            return@mapNotNull null
+        }
+        // A visibility label alone cannot authorize an authenticated image read.
+        if (!row.ownerVersion && (row.publiclyVisible == false ||
+                row.visibility == com.artvenn.model.PublishingVisibility.SELF)
+        ) return@mapNotNull null
+        val card = row.card.copy(mediaCount = row.mediaCount.takeIf { it > 0L })
+        if (owner && row.ownerVersion) ownerOnly += card
+        card
+    }
+    return ProfilePage(cards, total.toLong(), ownerOnly)
+}
+
+/** A rejected detail ends the authority of the matching page, even on a warm return. */
+internal fun ProfileListPaging<ContentCard>.withdraw(workId: String) {
+    if (state.value.items.any { it.target.type == ContentTargetType.WORK && it.target.id == workId }) invalidate()
+}
+
+/** A visitor's three lists plus the layer's people flow. The owner profile itself uses UserPage. */
 internal class ProfileViewModel(
     private val authorId: String,
     private val sources: ProfileSources,
     scope: CoroutineScope? = null,
-    revisions: Flow<Long>? = null,
+    private val revisions: StateFlow<Long>? = null,
+    private val visibility: StateFlow<Long>? = null,
+    private val identities: StateFlow<IdentityState>? = null,
+    private val peopleOnly: Boolean = false,
+    initiallyVisible: Boolean = true,
+    refusedWorks: Flow<String>? = null,
 ) : ViewModel(), ProfileIntents {
     private val work: CoroutineScope = scope ?: viewModelScope
 
     private val mutableHeader = MutableStateFlow<ProfileHeader>(
-        sources.cachedAuthor(authorId)?.let(ProfileHeader::Loaded) ?: ProfileHeader.Loading,
+        if (peopleOnly) ProfileHeader.Loading else sources.cachedAuthor(authorId)?.let(ProfileHeader::Loaded) ?: ProfileHeader.Loading,
     )
     val header: StateFlow<ProfileHeader> = mutableHeader.asStateFlow()
 
@@ -92,29 +120,63 @@ internal class ProfileViewModel(
     private val people = HashMap<ProfilePeople, ProfileListPaging<AuthorPerson>>()
     private val ownPeople = HashMap<ProfilePeople, OwnPeopleList>()
 
+    private var visible = initiallyVisible
+    private var pending = !visible
+    private val mutableRefresh = MutableStateFlow(0L)
+    val refresh = mutableRefresh.asStateFlow()
+    private var denied = false
+
     init {
-        profileRead = work.launch { readProfile() }
-        // A2b B24 to B26: each revision (a follow, a block, a like elsewhere) reads the profile
-        // again, its counts and `following` included, keeping the shown one meanwhile, and the
-        // open people list again (the Web's `authorRevision` dependency).
-        if (revisions != null) {
-            work.launch {
-                var seen: Long? = null
-                revisions.collect { revision ->
-                    val previous = seen
-                    seen = revision
-                    if (previous != null && previous != revision) onRevision()
-                }
+        if (visible && !peopleOnly) profileRead = work.launch { readProfile() }
+        watch(revisions, clear = false)
+        watch(visibility, clear = true)
+        watch(identities, clear = true)
+        if (!peopleOnly && refusedWorks != null) work.launch {
+            refusedWorks.collect { id ->
+                lists.values.forEach { it.withdraw(id) }
             }
         }
     }
 
-    private fun onRevision() {
-        lists.values.forEach { it.cancelRefresh() }
-        profileRead?.cancel()
-        profileRead = work.launch { readProfile() }
+    private fun <T> watch(source: StateFlow<T>?, clear: Boolean) {
+        if (source == null) return
+        var seen = source.value
+        work.launch {
+            source.collect { next ->
+                if (seen == next) return@collect
+                seen = next
+                if (source === identities) closePeople()
+                if (clear) {
+                    mutableHeader.value = ProfileHeader.Loading
+                    denied = false
+                }
+                lists.values.forEach { it.invalidate(clear) }
+                people.values.forEach { it.invalidate(clear) }
+                profileRead?.cancel()
+                pending = true
+                if (visible) reconcile()
+            }
+        }
+    }
+
+    fun present(active: Boolean) {
+        visible = active
+        if (active && pending) reconcile()
+    }
+
+    private fun reconcile() {
+        pending = false
+        if (!peopleOnly) profileRead = work.launch { readProfile() }
         people.values.forEach { it.load() }
         ownPeople.values.forEach { it.load() }
+        mutableRefresh.value++
+    }
+
+    private fun refuse() {
+        denied = true
+        sources.forgetAuthor(authorId)
+        lists.values.forEach { it.invalidate() }
+        people.values.forEach { it.invalidate() }
     }
 
     /** 重试 after a failed profile read: one new read. */
@@ -130,6 +192,7 @@ internal class ProfileViewModel(
     }
 
     private suspend fun readProfile() {
+        if (identities?.value?.accountId == authorId) return
         if (!CommunityIdentifiers.isAuthorId(authorId)) {
             mutableHeader.value = ProfileHeader.Failed(ReadingFailure.NOT_FOUND)
             return
@@ -137,19 +200,23 @@ internal class ProfileViewModel(
         try {
             val profile = sources.author(authorId)
             currentCoroutineContext().ensureActive()
-            if (profile.id != authorId) {
-                sources.forgetAuthor(authorId)
+            if (profile.id != authorId || (identities != null && profile.isOwner)) {
+                refuse()
                 mutableHeader.value = ProfileHeader.Failed(ReadingFailure.INVALID_RESPONSE)
                 return
             }
             sources.rememberAuthor(profile)
             mutableHeader.value = ProfileHeader.Loaded(profile)
+            if (denied) {
+                denied = false
+                mutableRefresh.value++
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             val request = error as? ReadingRequestException
-            if (request?.status?.let { it in REFUSALS } == true || request?.failure == ReadingFailure.NOT_FOUND) sources.forgetAuthor(authorId)
+            if (request.refusesProfile()) refuse()
             val failure = request?.failure ?: ReadingFailure.UNEXPECTED
             val current = (mutableHeader.value as? ProfileHeader.Loaded)?.takeIf {
                 // SessionLifecycle clears this memory when the reader changes.
@@ -166,13 +233,14 @@ internal class ProfileViewModel(
         ProfileListPaging(work, ProfilePageSizes.CONTENT, contentSource(tab)) { "${it.target.type.pathValue}:${it.target.id}" }
     }
 
-    /** [tab] became the active tab: load it (again). */
-    override fun activate(tab: ProfileTab) {
-        list(tab).load()
+    override fun activate(tab: ProfileTab) = activate(tab, 0)
+
+    override fun activate(tab: ProfileTab, firstVisibleIndex: Int) {
+        if (!denied && !peopleOnly) list(tab).resume(firstVisibleIndex)
     }
 
     override suspend fun pullToRefresh(tab: ProfileTab) {
-        if (profileRead?.isActive == true) return
+        if (profileRead?.isActive == true || denied || peopleOnly) return
         val first = list(tab).refresh() ?: return
         val read = rereadProfile()
         first.join()
@@ -212,6 +280,7 @@ internal class ProfileViewModel(
 
     /** The people list closed: the next opening starts afresh, as the Web mounts a new list. */
     fun closePeople() {
+        people.values.forEach { it.invalidate() }
         people.clear()
         ownPeople.values.forEach { it.close() }
         ownPeople.clear()
@@ -219,10 +288,7 @@ internal class ProfileViewModel(
 
     private fun contentSource(tab: ProfileTab): ProfilePageSource<ContentCard> = when (tab) {
         ProfileTab.WORKS -> ProfilePageSource { page, _ ->
-            val result = sources.works(authorId, page)
-            currentCoroutineContext().ensureActive()
-            sources.recordWorks(result.items)
-            ProfilePage(result.items.filter { it.available }.map(WorkCards::card), result.total.toLong())
+            sources.works(authorId, page).gridPage(authorId, owner = false)
         }
         ProfileTab.FAVORITES -> ProfilePageSource { page, _ ->
             val result = sources.favorites(authorId, page)
@@ -240,10 +306,5 @@ internal class ProfileViewModel(
             ProfilePeople.FOLLOWERS -> sources.followers(authorId, page)
         }
         ProfilePage(result.items, result.total.toLong())
-    }
-
-    private companion object {
-        /** Answers that mean the reader may not see the profile: the kept copy is dropped. */
-        val REFUSALS = setOf(401, 403, 404, 410)
     }
 }

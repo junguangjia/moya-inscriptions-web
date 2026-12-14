@@ -113,9 +113,10 @@ internal class PublicPublishingSources(
     override val temporaryPhotos: PlatformPublishingPhotoStore,
     private val originalParts: PublishingDirectPartUploader,
     private val onContentChanged: suspend (PublishingActor, String) -> Unit,
+    onWithdrawn: suspend (PublishingActor, String) -> Unit = onContentChanged,
 ) : PublishingSources {
     override val identity: StateFlow<IdentityState> get() = sessions.identity
-    override val management: PublishingManagement = PublishingManagement(sessions, onContentChanged)
+    override val management: PublishingManagement = PublishingManagement(sessions, onWithdrawn, onContentChanged)
 
     override suspend fun limits(actor: PublishingActor): PublishingLimits =
         authorized(actor) { api, credential -> api.publishingLimits(credential) }

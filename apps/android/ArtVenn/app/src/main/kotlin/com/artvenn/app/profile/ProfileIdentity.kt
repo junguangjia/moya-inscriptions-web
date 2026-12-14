@@ -113,8 +113,8 @@ private val ShadeStops = listOf(0 to 0f, 22 to 0.03f, 44 to 0.11f, 66 to 0.25f, 
 
 /**
  * The identity: avatar, name (作者主页 until read), studio plaque and `@handle`, bio, the IP line,
- * then the bar with 查看{tab} (the reading profile without a photo) and the 关注 / 粉丝 counts, only
- * when the list's count is public; a count opens its list only when that list is public. A failed
+ * then the bar with 查看{tab} (the reading profile without a photo) and the 关注 / 粉丝 counts, when
+ * supplied by the server. Only the owner can open a non-public list. A failed
  * read shows its error line with 重试. Over a photo the text wears the dark theme and the panel
  * carries the photo's shade, which hands over to the glass card as the cover collapses
  * ([progress]); in the collections stage ([contentStage]) its secondary text and counts take the
@@ -592,12 +592,12 @@ private fun Counts(profile: AuthorProfile, primaryText: Boolean, onOpenPeople: (
     Row(horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(5))) {
         if (following != null) {
             CountButton(stringResource(R.string.profile_following), following, primaryText) {
-                if (profile.privacy.following == ListPrivacy.PUBLIC) onOpenPeople(ProfilePeople.FOLLOWING)
+                if (profile.isOwner || profile.privacy.following == ListPrivacy.PUBLIC) onOpenPeople(ProfilePeople.FOLLOWING)
             }
         }
         if (followers != null) {
             CountButton(stringResource(R.string.profile_followers), followers, primaryText) {
-                if (profile.privacy.followers == ListPrivacy.PUBLIC) onOpenPeople(ProfilePeople.FOLLOWERS)
+                if (profile.isOwner || profile.privacy.followers == ListPrivacy.PUBLIC) onOpenPeople(ProfilePeople.FOLLOWERS)
             }
         }
     }

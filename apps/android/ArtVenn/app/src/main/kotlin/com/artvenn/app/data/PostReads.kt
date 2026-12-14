@@ -1,5 +1,6 @@
 package com.artvenn.app.data
 
+import com.artvenn.model.badge
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.artvenn.app.media.ImageMedia
@@ -82,7 +83,7 @@ class PostReads(
         }
         scope.launch {
             val answer = try {
-                val profile = shared?.author(authorId) ?: sources.author(authorId)
+                val profile = shared?.badge(authorId) ?: sources.author(authorId).badge()
                 check(profile.id == authorId)
                 PostAuthor.Known(profile.displayName, profile.studioName, profile.avatar?.let(ProfileImages::avatarThumb))
             } catch (cancelled: CancellationException) {

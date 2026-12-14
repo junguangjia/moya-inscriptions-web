@@ -407,6 +407,16 @@ class AppGraph(
                 revisions.bump()
                 workDetailChanges.emit(WorkDetailChange(workId, actor.id, actor.revision))
             },
+            onWithdrawn = { actor, workId ->
+                if (actor.id == readerIdentity && actor.revision == sessionTransportHandle.value.identity.value.revision) {
+                    val store = snapshotsFor(actor.id)
+                    knownWorks.forget(workId)
+                    revisions.requestRevalidation()
+                    revisions.bump()
+                    store.removeWork(workId)
+                    workDetailChanges.emit(WorkDetailChange(workId, actor.id, actor.revision))
+                }
+            },
         )
     }
 
@@ -445,6 +455,10 @@ class AppGraph(
             preferences = { preferenceStore },
             history = { deviceHistoryHandle.value },
             workChanges = workDetailChanges,
+            onRefused = { workId ->
+                if (sessionTransportHandle.value.identity.value.accountId != null) recentListsHandle.value.invalidateWorkLists()
+                revisions.refuseWork(workId)
+            },
         )
     }
 
@@ -520,7 +534,7 @@ class AppGraph(
     /** The profile reads (author, lists, people) and the feed layout, created when a profile first opens. */
     val profileSourcesHandle: Lazy<ProfileSources> = lazy {
         PublicProfileSources(
-            { sessionTransportHandle.value }, knownWorks, { preferenceStore },
+            { sessionTransportHandle.value }, { preferenceStore },
             recent = recentListsHandle.value,
             displays = com.artvenn.app.data.DisplayProfiles(
                 { appContext.filesDir }, { readerIdentity }, { sessionTransportHandle.value.identity.value },
@@ -822,7 +836,10 @@ class AppGraph(
     }
 
     /** The revision bus (ruling 15). */
-    val revisions: RevisionBus = RevisionBus { recentListsHandle.value.invalidate() }
+    val revisions: RevisionBus = RevisionBus(
+        collectionChanged = { favorite -> recentListsHandle.value.invalidateCollection(favorite) },
+        listsChanged = { recentListsHandle.value.invalidate() },
+    )
 
     /** The device favorites merge (ruling 11), created by the first confirmed identity check. */
     private val favoriteMerge: FavoriteMergeRunner by lazy {

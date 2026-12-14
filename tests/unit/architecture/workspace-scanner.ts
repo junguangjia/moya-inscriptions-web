@@ -1065,6 +1065,8 @@ const allowedClientContractTypes = new Set([
   "ContentIdentity",
   "ContentCard",
   "AuthorProfile",
+  "AuthorBadge",
+  "AuthorWorkCardPage",
   "AuthorMedia",
   "UserWork",
   "AuthorPrivacy",

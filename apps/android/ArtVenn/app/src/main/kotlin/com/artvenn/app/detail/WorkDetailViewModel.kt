@@ -75,11 +75,12 @@ class WorkDetailViewModel(
     private val sources: WorkDetailSources,
     scope: CoroutineScope? = null,
     private val onHistoryRefused: () -> Unit = {},
+    private val preferOwner: Boolean = false,
 ) : ViewModel() {
     private val work: CoroutineScope = scope ?: viewModelScope
 
     internal val identity = sources.identity
-    private val known: UserWork? = if (WorkDetailReading.isValidId(workId)) {
+    private val known: UserWork? = if (WorkDetailReading.isValidId(workId) && !preferOwner) {
         sources.known(workId)?.takeIf { !it.canEdit && WorkDetailReading.answers(workId, it) }
     } else null
 
@@ -132,6 +133,10 @@ class WorkDetailViewModel(
             mutableState.value = WorkDetailUiState.Failed(WorkDetailFailure.NOT_FOUND)
             return
         }
+        if (preferOwner) {
+            loadOwner()
+            return
+        }
         var shown = seeded
         if (!seeded && mutableState.value !is WorkDetailUiState.Loading) {
             val stored = sources.stored(workId)?.takeIf { !it.canEdit && WorkDetailReading.answers(workId, it) }
@@ -177,10 +182,12 @@ class WorkDetailViewModel(
             throw cancelled
         } catch (error: Exception) {
             val request = error as? ReadingRequestException
+            if (request?.status in setOf(401, 403, 404, 410) || request?.failure == ReadingFailure.NOT_FOUND) sources.refused(workId)
             mutableState.value = WorkDetailUiState.Failed(WorkDetailReading.failureOf(request?.failure ?: ReadingFailure.UNEXPECTED))
             return
         }
         currentCoroutineContext().ensureActive()
+        if (owner == null) sources.refused(workId)
         mutableState.value = when {
             owner == null -> WorkDetailUiState.Failed(WorkDetailFailure.NOT_FOUND)
             !owner.work.canEdit || !WorkDetailReading.answers(workId, owner.work) -> WorkDetailUiState.Failed(WorkDetailFailure.UNAVAILABLE)
@@ -189,7 +196,10 @@ class WorkDetailViewModel(
     }
 
     private suspend fun settle(shown: Boolean, failure: WorkDetailFailure, forgets: Boolean) {
-        if (forgets) sources.forget(workId)
+        if (forgets) {
+            sources.forget(workId)
+            sources.refused(workId)
+        }
         if (shown && !forgets) {
             mutableState.update { if (it is WorkDetailUiState.Loaded) it.copy(refreshing = false) else it }
             return

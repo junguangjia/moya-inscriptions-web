@@ -1,5 +1,6 @@
 package com.artvenn.app.actions
 
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
@@ -64,6 +65,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -141,7 +143,7 @@ const val QUICK_ACTIONS_TAG: String = "quick-actions"
 fun quickActionTag(action: QuickAction): String = "quick-action-${action.name.lowercase()}"
 
 /** What a fan card's targets would undo: [liked] and [favorite] are the current reader's state. */
-internal data class QuickActionActive(val liked: Boolean = false, val favorite: Boolean = false) {
+internal data class QuickActionActive(val liked: Boolean = false, val favorite: Boolean = false, val ready: Boolean = true) {
     fun isActive(action: QuickAction): Boolean = when (action) {
         QuickAction.LIKE -> liked
         QuickAction.FAVORITE -> favorite
@@ -161,6 +163,7 @@ internal class QuickActionOverlay {
     var menu: QuickActionMenu? by mutableStateOf(null)
         internal set
 
+    internal var touchExploration by mutableStateOf(false)
     internal var pressing: QuickActionCard? = null
     internal var coordinates: LayoutCoordinates? = null
     internal var insets: () -> QuickActionInsets = { QuickActionInsets.NONE }
@@ -186,6 +189,14 @@ internal val LocalQuickActionOverlay = staticCompositionLocalOf<QuickActionOverl
 @Composable
 internal fun QuickActionHost(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val overlay = remember { QuickActionOverlay() }
+    // Screen readers announce the action before a hold. Keep those labels accurate.
+    val services = LocalContext.current.getSystemService(AccessibilityManager::class.java)
+    DisposableEffect(services, overlay) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { overlay.touchExploration = it }
+        services?.addTouchExplorationStateChangeListener(listener)
+        overlay.touchExploration = services?.isTouchExplorationEnabled == true
+        onDispose { services?.removeTouchExplorationStateChangeListener(listener) }
+    }
     val density = LocalDensity.current
     val windowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     SideEffect {
@@ -264,6 +275,7 @@ internal class QuickActionCard(
 
     val active: QuickActionActive get() = activeState.value
 
+    internal var onHold: () -> Unit = {}
     internal var act: (QuickAction) -> Unit = {}
     internal var haptic: () -> Unit = {}
     internal var coordinates: LayoutCoordinates? = null
@@ -291,6 +303,7 @@ internal class QuickActionCard(
 
     /** The timing at [nowMillis]: holding, then the fan with the long-press haptic. */
     internal fun advance(nowMillis: Long, density: Float) {
+        val wasHolding = holding
         val wasOpen = menuOpen
         val viewport = viewport(density)
         if (viewport == null) {
@@ -299,6 +312,8 @@ internal class QuickActionCard(
         }
         gesture.advance(nowMillis) { anchor -> offered(QuickActionGeometry.layout(anchor, viewport)) }
         sync()
+        // Do not wait for a recomposition. A release may land in the same frame.
+        if (!wasHolding && holding) onHold()
         if (!wasOpen && menuOpen) haptic()
     }
 
@@ -364,13 +379,14 @@ private val NoFavorites: State<DeviceFavorites?> = mutableStateOf(null)
  * Signed in, the targets preview the store's state; a guest's 收藏 previews the device favorite.
  */
 @Composable
-internal fun rememberQuickActionCard(target: ContentTarget, title: String): QuickActionCard? {
+internal fun rememberQuickActionCard(target: ContentTarget, title: String, authorId: String? = null): QuickActionCard? {
     val overlay = LocalQuickActionOverlay.current ?: return null
     val social = socialState() ?: return null
     if (!stateful(target)) return null
     val actions = contentActions()
     val snapshot = social.contents.snapshot.collectAsStateWithLifecycle()
-    val signedIn by remember(snapshot) { derivedStateOf { snapshot.value.session.signedIn } }
+    val session = remember(snapshot) { derivedStateOf { snapshot.value.session } }.value
+    val signedIn = session.signedIn
     val favorites: State<DeviceFavorites?> = if (!signedIn && actions?.canFavorite(target) == true) {
         actions.favorites.collectAsStateWithLifecycle()
     } else {
@@ -381,21 +397,42 @@ internal fun rememberQuickActionCard(target: ContentTarget, title: String): Quic
             val data = snapshot.value
             if (data.session.signedIn) {
                 val view = data.state(target)
-                QuickActionActive(liked = view.liked, favorite = view.favorite)
+                QuickActionActive(
+                    liked = view.known && view.liked,
+                    favorite = view.known && view.favorite,
+                    ready = view.ready && data.session.settled,
+                )
             } else {
                 QuickActionActive(liked = false, favorite = favorites.value?.contains(target) == true)
             }
         }
     }
+    // An author may be viewing an edit awaiting publication. Share only the public link.
+    val shareTitle = if (authorId != null && social.confirmedAccountId == authorId) {
+        stringResource(R.string.profile_tab_works)
+    } else title
     val link = actions?.shareLink(target)
-    val card = remember(overlay, active, link != null) { QuickActionCard(overlay, active, share = link != null) }
+    val card = remember(overlay, active, link != null, session) { QuickActionCard(overlay, active, share = link != null) }
+    // TalkBack needs its labels before a gesture. Keep this separate from a pointer hold.
+    if (signedIn && overlay.touchExploration) {
+        DisposableEffect(social, target) {
+            val lease = social.contents.compose(target)
+            onDispose { lease.release() }
+        }
+    }
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     SideEffect {
-        card.act = { action ->
-            val reader = social.session.value.signedIn
+        card.onHold = {
+            if (signedIn && !overlay.touchExploration && social.session.value == session) {
+                social.contents.confirmForHold(target)
+            }
+        }
+        card.act = act@{ action ->
+            if (social.session.value != session) return@act
+            val reader = session.signedIn
             when (action) {
-                QuickAction.SHARE -> if (link != null) shareContent(context, link, title)
+                QuickAction.SHARE -> if (link != null) shareContent(context, link, shareTitle)
                 QuickAction.LIKE -> if (reader) social.toggle(target, ContentRelation.LIKE) else actions?.signInToLike()
                 QuickAction.FAVORITE -> if (reader) {
                     social.toggle(target, ContentRelation.FAVORITE)
@@ -576,22 +613,24 @@ private fun QuickActionMenuLayer(overlay: QuickActionOverlay) {
                 at = QuickActionPoint(target.x, target.y),
                 selected = target.action == menu.candidate,
                 active = active.isActive(target.action),
+                enabled = target.action == QuickAction.SHARE || active.ready,
             )
         }
     }
 }
 
 @Composable
-private fun QuickActionTargetView(action: QuickAction, at: QuickActionPoint, selected: Boolean, active: Boolean) {
+private fun QuickActionTargetView(action: QuickAction, at: QuickActionPoint, selected: Boolean, active: Boolean, enabled: Boolean) {
+    val highlighted = enabled && selected
     val colors = ArtVennDesign.colors
     val reducedMotion = ArtVennDesign.reducedMotion
     val scale by animateFloatAsState(
-        targetValue = if (selected) CANDIDATE_SCALE else 1f,
+        targetValue = if (highlighted) CANDIDATE_SCALE else 1f,
         animationSpec = ArtVennMotion.spec(MotionDuration.FAST, MotionEasing.STANDARD, reducedMotion),
         label = "quick-action-scale",
     )
     val tint by animateColorAsState(
-        targetValue = colors.getValue(if (selected) "seal-red" else "text-primary"),
+        targetValue = colors.getValue(if (highlighted) "seal-red" else "text-primary"),
         animationSpec = ArtVennMotion.spec(MotionDuration.FAST, MotionEasing.STANDARD, reducedMotion),
         label = "quick-action-color",
     )
@@ -601,7 +640,7 @@ private fun QuickActionTargetView(action: QuickAction, at: QuickActionPoint, sel
         QuickAction.SHARE -> stringResource(R.string.content_action_share)
     }
     // The glyph shows the result of releasing here: a candidate reverses the current state.
-    val filled = action != QuickAction.SHARE && (if (selected) !active else active)
+    val filled = action != QuickAction.SHARE && (if (highlighted) !active else active)
     val glyph = when (action) {
         QuickAction.LIKE -> if (filled) ArtVennIcons.PostLikeFilled else ArtVennIcons.PostLike
         QuickAction.FAVORITE -> if (filled) ArtVennIcons.PostFavoriteFilled else ArtVennIcons.PostFavorite
@@ -615,7 +654,8 @@ private fun QuickActionTargetView(action: QuickAction, at: QuickActionPoint, sel
             .testTag(quickActionTag(action))
             .semantics {
                 contentDescription = name
-                this.selected = selected
+                this.selected = highlighted
+                if (!enabled) disabled()
             },
         contentAlignment = Alignment.Center,
     ) {

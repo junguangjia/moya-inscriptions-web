@@ -978,15 +978,26 @@ the Web it says so, and Part 7 lists every such deviation.
 
 15. **State refresh.**
     - One in-memory per-content state store, keyed by account and content.
-    - The revision is bumped by successful writes, merge rounds and identity
-      changes. A same-account re-check does not bump it.
-    - On a bump, composed items re-read; the others re-read when they next
-      compose.
-    - Discover cards revalidate (batches of 12; a 404 removes a card; a failed
-      batch keeps every card; waiting while Detail or a profile is open) only
-      after a block, an unblock or an identity change.
-    - **Deviation from the Web, for frugality:** the Web bumps on every
-      confirmation and revalidates on every bump.
+    - Profile read revision r11 (#513) replaces the broad reaction refresh. A
+      like or favorite changes only its membership list and target. Verify the
+      target once after writing. Do not reuse a refused state.
+    - Identity, block, privacy and merge events still invalidate affected
+      scopes. A same-account check is not a new write. Preserve explicit
+      revalidation when work visibility is withdrawn.
+    - The owner's profile uses the same list and cover rules regardless of
+      entry. Its encrypted first-page preview needs an active, confirmed reader.
+      It cannot authorize a write or provide a private cover.
+    - Request the optional cards and badge projections for display. Use the full
+      reads on older servers only after an explicit unknown-view refusal. The
+      card's ownerVersion applies to the entire edit, even without a cover. Open
+      it through the author read only from the confirmed owner's Works tab.
+      Legacy editable rows cannot prove revision equality, so the same
+      conservative rule applies to them. An explicit detail refusal invalidates
+      matching grids and work-bearing previews.
+    - Ordinary returns reuse the last 30 seconds on Android. On older results,
+      check the first and visible pages, rebuilding intervening pages only when
+      the order or count changed. Expire the window after 30 minutes. Confirm
+      each signed-in pointer hold before permitting a toggle.
 16. **Long press.**
     - The Web's timings and geometry, in dp: 400 ms; 220 ms holding feedback; 10
       dp tolerance; eight fans; a 32 dp hit radius with +10 dp hysteresis for
@@ -1148,7 +1159,7 @@ release variant is not distributed.
 | B18 Device favorites merge                | After each confirmed check (ruling 11): batches, acknowledgements and the four Web notices. 重试合并 only on merge failures.                                                                                                                                                                                                                                                                                         | Same (after S1).                                                      | Replay-safe by `requestId`. Another account's reserved batch is never offered.                                                                                                                                                              |
 | B19 Signed-in 用户 page                   | Own profile: the 设置 icon, the 编辑主页背景 pencil, and tabs 作品 / 收藏 / 喜欢 / 历史 with server collections (12 per page) and this account's history. The guest bio and the 登录 pill disappear. Lists refetch on revision.                                                                                                                                                                                      | Same (after S1).                                                      | No drafts card (A4). 「浏览历史仅自己可见。」 on others' profiles is unchanged.                                                                                                                                                             |
 | B20 Discover queue binding                | The guest queue binds at sign-in. A switch or sign-out starts a new queue. A 401 restarts as a guest and re-checks identity.                                                                                                                                                                                                                                                                                         | Same (after S1).                                                      | The resume token travels only in request bodies.                                                                                                                                                                                            |
-| B21 Likes and favorites                   | Signed in, every post row, card and Detail reads `readOwnContentState`. Like and favorite stay disabled until the state is known, with no optimistic change. Success re-reads (ruling 15); a failed read-back hides that count. Counts show only when > 0, with the Web's formatting. Turning a favorite off arms 撤销取消收藏 for 6 s (copy from ruling 17). Failures show the Web toasts.                          | Same (after S1).                                                      | Counts are never computed locally. Guest device favorites never inflate counts.                                                                                                                                                             |
+| B21 Likes and favorites                   | Visible totals read `readOwnContentState`. Passive cards read on hold or for touch exploration. Like and favorite stay disabled until the state is known, with no optimistic change. Success re-reads (ruling 15); a failed read-back hides that count. Counts show only when > 0, with the Web's formatting. Turning a favorite off arms 撤销取消收藏 for 6 s (copy from ruling 17). Failures show the Web toasts.  | Same (after S1).                                                      | Counts are never computed locally. Guest device favorites never inflate counts.                                                                                                                                                             |
 | B22 Long-press quick actions              | On every 正常模式 card and 书法模式 profile card, a 400 ms hold opens the fan (喜欢, 收藏, 分享) at the press point, with the Web's geometry and cancel rules. Releasing over a target acts. A short tap opens Detail. Haptic and TalkBack actions per ruling 16.                                                                                                                                                    | Same (after S1).                                                      | No fan on 书法模式 home posts, which have the row. A release while busy does nothing; a release while the state is unknown shows the Web copy.                                                                                              |
 | B23 Double-tap like                       | On 书法模式 work and Catalog posts and the 书法模式 Detail stage, a second tap within 300 ms likes (never un-likes), with the 96 dp heart burst (720 ms; a still variant with reduced motion). More taps within 300 ms of a double tap are absorbed. A single tap opens the Viewer after 300 ms; TalkBack activation opens it at once and never likes. Taps are suppressed for 500 ms after the Viewer closes.       | Same (after S1).                                                      | A guest double tap on Detail navigates to sign-in; on a post it shows the toast (as on the Web). Catalog correction per ruling 17.                                                                                                          |
 | B24 Follow                                | Post header 关注 / 已关注: signed in, not self, in-flight guarded, and every post of that author updates. Profile 关注 / 取消关注 with the guard from ruling 17 and a re-read. Counts change only on re-read.                                                                                                                                                                                                        | Same (after S1).                                                      | No follow on one's own content. No mutual-follow indicator.                                                                                                                                                                                 |

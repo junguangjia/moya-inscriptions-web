@@ -41,12 +41,13 @@ const send = (
   });
   return event;
 };
-const render = (likedIds: readonly string[] = []) => {
+const render = (likedIds: readonly string[] = [], ready = true) => {
   const container = document.createElement("article");
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
   const onAction = vi.fn();
+  const onIntent = vi.fn();
   const onOpen = vi.fn();
   act(() =>
     root.render(
@@ -58,6 +59,8 @@ const render = (likedIds: readonly string[] = []) => {
             quickActionContentKey({ kind: "catalog", id, title: "" }),
           ),
           favoriteIds: [],
+          onIntent,
+          ready,
           onAction,
         }}
         onActivate={onOpen}
@@ -76,7 +79,7 @@ const render = (likedIds: readonly string[] = []) => {
     Object.defineProperty(event, "pointerId", { value: 1 });
     button.dispatchEvent(event);
   });
-  return { root, button, container, onAction, onOpen };
+  return { root, button, container, onAction, onOpen, onIntent };
 };
 const menu = () => document.querySelector("[data-quick-action-menu]");
 const wait = (ms = 400) => act(() => vi.advanceTimersByTime(ms));
@@ -432,4 +435,57 @@ describe("bounded QA gesture", () => {
       expect(v.onOpen).toHaveBeenCalledExactlyOnceWith(v.button);
     },
   );
+});
+
+it("prepares only after a deliberate hold and never commits an unknown reaction", () => {
+  const v = render([], false);
+  send(v.button, "pointerdown");
+  wait(250);
+  send(window, "pointerup");
+  expect(v.onIntent).not.toHaveBeenCalled();
+  send(v.button, "pointerdown");
+  wait();
+  expect(v.onIntent).toHaveBeenCalledOnce();
+  expect(
+    document
+      .querySelector('[data-quick-action="like"]')
+      ?.getAttribute("aria-disabled"),
+  ).toBe("true");
+  send(window, "pointerup", position("like"));
+  expect(v.onAction).not.toHaveBeenCalled();
+});
+
+it("opens from the keyboard, moves the choice, and commits once without opening Detail", () => {
+  const v = render();
+  send(v.button, "keydown", { key: "F10", shiftKey: true });
+  expect(v.onIntent).toHaveBeenCalledOnce();
+  expect(menu()).not.toBeNull();
+  send(v.button, "keydown", { key: "ArrowRight" });
+  send(v.button, "keydown", { key: "Enter" });
+  expect(v.onAction).toHaveBeenCalledExactlyOnceWith("favorite", {
+    kind: "catalog",
+    id: item.id,
+    title: item.title,
+  });
+  expect(v.onOpen).not.toHaveBeenCalled();
+  expect(menu()).toBeNull();
+  send(v.button, "keydown", { key: "ContextMenu" });
+  send(v.button, "keydown", { key: "Escape" });
+  expect(v.onAction).toHaveBeenCalledOnce();
+  expect(menu()).toBeNull();
+});
+
+it("cancels a refused opening for both pointer and keyboard", () => {
+  const v = render();
+  v.onIntent.mockReturnValue(false);
+  send(v.button, "pointerdown");
+  wait();
+  expect(menu()).toBeNull();
+  send(window, "pointerup");
+  click(v.button);
+  send(v.button, "keydown", { key: "ContextMenu" });
+  expect(menu()).toBeNull();
+  expect(v.onIntent).toHaveBeenCalledTimes(2);
+  expect(v.onAction).not.toHaveBeenCalled();
+  expect(v.onOpen).not.toHaveBeenCalled();
 });

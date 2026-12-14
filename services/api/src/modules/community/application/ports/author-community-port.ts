@@ -1,7 +1,9 @@
 import type {
+  AuthorBadge,
   AuthorListQuery,
   AuthorMedia,
   AuthorProfile,
+  AuthorWorkCardPage,
   AvatarUpdate,
   BackgroundUpdate,
   ContentIdentity,
@@ -42,6 +44,7 @@ export interface OwnedMediaRead {
 }
 /** Backend-owned community data. All writes and their audit/receipt are atomic. */
 export interface AuthorCommunityPort {
+  readAuthorBadge?(id: string, viewerId: string | null): Promise<AuthorBadge>;
   readProfile(id: string, viewerId: string | null): Promise<AuthorProfile>;
   updateProfile(actorId: string, input: ProfileUpdate): Promise<void>;
   updateBackground(actorId: string, input: BackgroundUpdate): Promise<void>;
@@ -63,7 +66,17 @@ export interface AuthorCommunityPort {
     list: "following" | "followers" | "blocks",
     query: AuthorListQuery,
   ): Promise<AuthorPage<AuthorListItem>>;
+  /** Same admission and flags as readWork, without the content or media. */
+  readWorkAccess?(
+    id: string,
+    viewerId: string | null,
+  ): Promise<Pick<UserWork, "available" | "canEdit">>;
   readWork(id: string, viewerId: string | null): Promise<UserWork>;
+  listWorkCards?(
+    id: string,
+    viewerId: string | null,
+    query: AuthorListQuery,
+  ): Promise<AuthorWorkCardPage>;
   listWorks(
     id: string,
     viewerId: string | null,

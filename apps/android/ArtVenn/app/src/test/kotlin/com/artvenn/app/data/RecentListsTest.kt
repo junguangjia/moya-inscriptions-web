@@ -2,6 +2,8 @@ package com.artvenn.app.data
 
 import com.artvenn.app.messages.ReadingStamp
 import com.artvenn.model.AuthorPerson
+import com.artvenn.model.AuthorWorkCard
+import com.artvenn.model.PublishingVisibility
 import com.artvenn.model.CardMedia
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentTarget
@@ -128,5 +130,73 @@ class RecentListsTest {
         for (forbidden in listOf("synthetic-observation", "隐藏", peer, row.id, "actor-one", "unread")) {
             assertFalse(saved.contains(forbidden))
         }
+    }
+
+    @Test fun worksAreBoundToTheOwnerAndNeverCarryPrivateCoversOrLiveAuthority() = runTest {
+        val active = store()
+        val privateCard = sample.copy(
+            authorId = account,
+            target = ContentTarget(ContentTargetType.WORK, "one"),
+            media = CardMedia("restricted", "/api/community/publishing/media/restricted/cover/base", 640, 640),
+            live = true,
+        )
+        val publicCard = privateCard.copy(
+            target = ContentTarget(ContentTargetType.WORK, "two"),
+            media = CardMedia("public", "https://example.invalid/cover", 640, 640),
+        )
+        val rows = listOf(
+            AuthorWorkCard(privateCard, 7L, false, true, PublishingVisibility.SELF, false),
+            AuthorWorkCard(publicCard, 3L, true, false, PublishingVisibility.PUBLIC, true),
+            AuthorWorkCard(privateCard.copy(authorId = peer), 1L, true, false),
+            AuthorWorkCard(sample.copy(authorId = account), 1L, true, false),
+        )
+        active.rememberFirstPage(ListSlot.WORKS, account, 1, { ListPreview.works(account, it) }) { rows }
+        runCurrent()
+        val next = store()
+        val preview = checkNotNull(next.read(ListSlot.WORKS, login, 0)).rows
+        assertEquals(listOf("one", "two"), preview.cards.map { it.target.id })
+        assertEquals(listOf(7L, 3L), preview.cards.map { it.mediaCount })
+        assertNull(preview.cards.first().media)
+        assertEquals(publicCard.media, preview.cards.last().media)
+        assertTrue(preview.cards.all { it.gallery == null && it.live == null })
+        val json = Json.encodeToString(ListPreview.serializer(), preview)
+        assertFalse(json.contains("restricted") || json.contains("ownerVersion") || json.contains("publiclyVisible"))
+        assertFalse(files.root.walk().filter(File::isFile).any { it.readText().contains(sample.title) })
+        identity = login.copy(accountId = peer)
+        assertNull(next.read(ListSlot.WORKS, identity, 0))
+        identity = login.copy(status = IdentityStatus.CHECKING)
+        assertNull(next.read(ListSlot.WORKS, identity, 0))
+        identity = login
+        entry = "new-login"
+        assertNull(next.read(ListSlot.WORKS, login, 0))
+        entry = "first-login"
+        now = now.copy(elapsed = now.elapsed + 1_800_000, wall = now.wall + 1_800_000)
+        assertNull(next.read(ListSlot.WORKS, login, 0))
+    }
+
+    @Test fun aLikeChangeDoesNotCancelAnUnrelatedWriteButAProfileRefusalClearsAllItsLists() = runTest {
+        val active = store()
+        val gate = CompletableDeferred<Unit>()
+        val owner = async {
+            active.fetch(ListSlot.WORKS, account, { ListPreview.cards(it) }) {
+                gate.await()
+                listOf(sample)
+            }
+        }
+        for (slot in listOf(ListSlot.LIKES, ListSlot.FAVORITES)) {
+            active.fetch(slot, account, { ListPreview.cards(it) }) { listOf(sample) }
+        }
+        runCurrent()
+        active.invalidateCollection(favorites = false)
+        gate.complete(Unit)
+        owner.await()
+        runCurrent()
+        val next = store()
+        assertNull(next.read(ListSlot.LIKES, login, 0))
+        assertEquals(1, next.cards()?.size)
+        assertEquals(1, next.read(ListSlot.WORKS, login, 0)?.rows?.cards?.size)
+        next.denyProfile()
+        assertNull(store().read(ListSlot.WORKS, login, 0))
+        assertNull(store().cards())
     }
 }

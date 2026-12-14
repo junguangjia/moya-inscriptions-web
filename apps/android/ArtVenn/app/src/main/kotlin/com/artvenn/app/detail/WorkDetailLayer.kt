@@ -79,7 +79,7 @@ internal fun WorkDetailLayer(
         WorkDetailScreen(WorkDetailUiState.Loading, FeedLayout.DEFAULT, viewerMediaId, close, openViewer, openProfile, {}, traced)
         return
     }
-    val model = workDetailViewModel(layer.workId, sources, LocalViewModelStoreOwner.current)
+    val model = workDetailViewModel(layer.workId, sources, LocalViewModelStoreOwner.current, layer.preferOwner)
     val state = model.visibleState()
     val layout by model.layout.collectAsStateWithLifecycle()
     val support = LocalSupportSources.current
@@ -91,7 +91,6 @@ internal fun WorkDetailLayer(
                 onOpenDiscussion = openDiscussion,
                 more = {
                     val active = top && viewerMediaId == null
-                    val entry = rememberTimelineRelation(ContentTarget(ContentTargetType.WORK, layer.workId), active)
                     val detail = (state as? WorkDetailUiState.Loaded)?.detail
                     if (detail != null) WorkManagementMenu(
                         layer.workId, detail.authorId, active = active,
@@ -99,7 +98,9 @@ internal fun WorkDetailLayer(
                         onDelete = close,
                     ) { manage ->
                         if (active) DetailMoreMenu(
-                            entry = entry,
+                            entry = { requested ->
+                                rememberTimelineRelation(ContentTarget(ContentTargetType.WORK, layer.workId), requested)
+                            },
                             onOpenTimeline = { onAction(ShellAction.OpenTimelineEntry(it)) },
                             onManage = manage,
                             onReport = support?.let {
@@ -123,10 +124,14 @@ internal fun WorkDetailLayer(
 
 /** The work Detail ViewModel of [workId] in [owner] (the layer's store), shared with the Viewer above. */
 @Composable
-internal fun workDetailViewModel(workId: String, sources: Lazy<WorkDetailSources>, owner: ViewModelStoreOwner?): WorkDetailViewModel {
+internal fun workDetailViewModel(
+    workId: String, sources: Lazy<WorkDetailSources>, owner: ViewModelStoreOwner?, preferOwner: Boolean = false,
+): WorkDetailViewModel {
     val notices = LocalContentActions.current
-    val factory = remember(sources, workId, notices) {
-        viewModelFactory { initializer { WorkDetailViewModel(workId, sources.value, onHistoryRefused = notices.historyRefused()) } }
+    val factory = remember(sources, workId, notices, preferOwner) {
+        viewModelFactory {
+            initializer { WorkDetailViewModel(workId, sources.value, onHistoryRefused = notices.historyRefused(), preferOwner = preferOwner) }
+        }
     }
     return if (owner == null) viewModel(factory = factory) else viewModel(viewModelStoreOwner = owner, factory = factory)
 }
@@ -134,11 +139,17 @@ internal fun workDetailViewModel(workId: String, sources: Lazy<WorkDetailSources
 @Composable
 private fun WorkDetailViewModel.visibleState(): WorkDetailUiState {
     val current by state.collectAsStateWithLifecycle()
-    return current.forReader(identity?.collectAsStateWithLifecycle()?.value)
+    val reader = identity?.collectAsStateWithLifecycle()?.value
+    val safe = current.forReader(reader)
+    return if (safe is WorkDetailUiState.Loaded && safe.ownerRevision != null &&
+        reader?.confirmedAccountId != safe.detail.authorId
+    ) WorkDetailUiState.Loading else safe
 }
 
 private fun WorkDetailUiState.Loaded.imageReader(): OwnerWorkImageReader? = ownerRevision?.let { revision ->
-    OwnerWorkImageReader(detail.authorId, revision, detail.media.mapTo(mutableSetOf()) { it.id })
+    // An owner's revision may mix public derivatives and private relay images.
+    val restricted = detail.media.filter { it.responsive.src.startsWith("/api/community/") }.mapTo(mutableSetOf()) { it.id }
+    OwnerWorkImageReader(detail.authorId, revision, restricted)
 }
 
 /**
@@ -172,7 +183,7 @@ internal fun workDetailViewerResolution(
                     val reader = current.imageReader()
                     ViewerResolution.Ready(
                         ViewerContent(
-                            images = detail.media.map { ViewerImage(ImageMedia(it.id, it.responsive, it.placeholderColor, reader), label, livePhoto = it.livePhoto) },
+                            images = detail.media.map { ViewerImage(ImageMedia(it.id, it.responsive, it.placeholderColor, reader?.takeIf { owner -> it.id in owner.mediaIds }), label, livePhoto = it.livePhoto) },
                             rightToLeft = layout == FeedLayout.SINGLE,
                         ),
                     )

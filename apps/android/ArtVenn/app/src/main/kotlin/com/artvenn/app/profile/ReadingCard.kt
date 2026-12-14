@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.sp
 import com.artvenn.app.R
 import com.artvenn.app.reading.VerticalInkColumn
 import com.artvenn.app.reading.VerticalLayout
-import com.artvenn.app.actions.ComposeContentState
 import com.artvenn.app.actions.cardOpener
 import com.artvenn.app.actions.quickActionHolding
 import com.artvenn.app.actions.rememberQuickActionCard
@@ -121,10 +120,8 @@ internal fun ReadingCard(
     val vertical = remember(copy) { ReadingCardText.vertical(copy) }
     val hasCaption = card.title.isNotEmpty() || excerpt.isNotEmpty()
     val count = remember(card) { ReadingCardText.imageCount(card) }
-    // Signed in, the card's own state is read while it is shown (A2b B21); it shows no control.
-    ComposeContentState(card.target)
     // The whole card is the long-press target of the quick actions (A2b B22, profile-reading-card.tsx).
-    val quickActions = if (onOpen != null) rememberQuickActionCard(card.target, label) else null
+    val quickActions = if (onOpen != null) rememberQuickActionCard(card.target, label, card.authorId) else null
     Box(modifier.fillMaxWidth().height(height).quickActionHolding(quickActions)) {
         if (onOpen != null) {
             Box(

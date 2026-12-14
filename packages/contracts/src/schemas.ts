@@ -1320,6 +1320,11 @@ export const authorPersonSchema = z
   .superRefine((person, context) =>
     addProfileFamilyIssues(person.avatar, "avatar", context),
   );
+export type AuthorPerson = z.infer<typeof authorPersonSchema>;
+export const authorBadgeSchema = authorPersonSchema.safeExtend({
+  following: z.boolean(),
+});
+export type AuthorBadge = z.infer<typeof authorBadgeSchema>;
 export const authorPeoplePageSchema = pageOf(authorPersonSchema);
 export const workPageSchema = pageOf(workSchema);
 export const guestFavoriteMergeResultSchema = z.strictObject({
@@ -1583,6 +1588,37 @@ export const contentCardSchema = contentCardFields.superRefine(
     );
   },
 );
+/** Opt-in profile grid. The count is independent of the omitted gallery.
+ * Only the author may receive audience fields or an authenticated cover. */
+export const authorWorkCardSchema = z
+  .strictObject({
+    card: contentCardSchema.refine(
+      (card) =>
+        card.target.type === "work" &&
+        card.authorId !== null &&
+        card.kind === null &&
+        card.gallery === undefined &&
+        card.mediaCount === undefined,
+      "Expected a work cover without a gallery",
+    ),
+    mediaCount: z.number().int().nonnegative().max(WORK_ITEMS_HARD_MAXIMUM),
+    available: z.boolean(),
+    ownerVersion: z.boolean(),
+    visibility: workVisibilitySchema.optional(),
+    publiclyVisible: z.boolean().optional(),
+  })
+  .refine(
+    (item) =>
+      (item.visibility === undefined) ===
+        (item.publiclyVisible === undefined) &&
+      (!item.ownerVersion || item.visibility !== undefined) &&
+      (item.card.media === null || item.mediaCount > 0),
+    "Inconsistent author-only fields or image count",
+  );
+export const authorWorkCardPageSchema = pageOf(authorWorkCardSchema);
+export type AuthorWorkCard = z.infer<typeof authorWorkCardSchema>;
+export type AuthorWorkCardPage = z.infer<typeof authorWorkCardPageSchema>;
+
 const filterValues = z
   .array(authorText(80).min(1))
   .max(25)

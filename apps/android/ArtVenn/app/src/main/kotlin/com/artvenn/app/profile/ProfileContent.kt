@@ -32,6 +32,7 @@ import com.artvenn.app.catalog.NearEndEffect
 import com.artvenn.app.catalog.inscriptionsFailureMessage
 import com.artvenn.app.discover.KeepTopOnNewRows
 import com.artvenn.app.discover.restsAtTop
+import com.artvenn.app.actions.LocalQuickActionOverlay
 import com.artvenn.app.media.LocalOwnerWorkImageReader
 import com.artvenn.designsystem.ArtVennCardDefaults
 import com.artvenn.designsystem.ArtVennDesign
@@ -139,7 +140,7 @@ internal fun ProfileTabContent(
                 ) {
                     if (header != null) item(key = HEADER_KEY, contentType = HEADER_KEY, span = StaggeredGridItemSpan.FullLine) { header() }
                     itemsIndexed(items, key = { _, card -> "card:${cardKey(card)}" }, contentType = { _, _ -> READING_TYPE }) { index, card ->
-                        WithOwnWorkCover(ownerWorkImages, card) {
+                        WithOwnWorkCover(ownerWorkImages, card, card in state.ownerOnly) {
                             ReadingCard(card, index + 1, cardHeight, slotWidthPx, windowHeight.value, opener(card))
                         }
                     }
@@ -159,7 +160,7 @@ internal fun ProfileTabContent(
             header = header,
             footer = footer,
         ) { card, slotWidthPx, span ->
-            WithOwnWorkCover(ownerWorkImages, card) {
+            WithOwnWorkCover(ownerWorkImages, card, card in state.ownerOnly) {
                 InscriptionCard(card, slotWidthPx, span, opener(card))
             }
         }
@@ -167,10 +168,14 @@ internal fun ProfileTabContent(
 }
 
 @Composable
-private fun WithOwnWorkCover(images: OwnWorkGridImages?, card: ContentCard, content: @Composable () -> Unit) {
+private fun WithOwnWorkCover(images: OwnWorkGridImages?, card: ContentCard, restricted: Boolean, content: @Composable () -> Unit) {
     val reader = images?.readerFor(card)
-    if (reader == null) content()
-    else CompositionLocalProvider(LocalOwnerWorkImageReader provides reader, content = content)
+    if (!restricted && reader == null) content()
+    else CompositionLocalProvider(
+        LocalOwnerWorkImageReader provides reader,
+        LocalQuickActionOverlay provides if (restricted) null else LocalQuickActionOverlay.current,
+        content = content,
+    )
 }
 
 private fun contentPaddingWidth(padding: PaddingValues): Dp =

@@ -476,6 +476,23 @@ const presentationDimensionSql = (field: "width" | "height"): string => {
     END END`;
 };
 
+/** Shared by the gallery and the author's count-only projection. The selection
+ * uses the caller's SQL aliases / parameters, never input text. */
+export const shownRevisionItemsSql = (
+  selection: string,
+) => `FROM community.work_revision_items ri
+  JOIN community.media_items i ON i.id=ri.item_id
+  CROSS JOIN LATERAL (SELECT community.media_edit_key(ri.edit,NULL) AS display_key) k
+  LEFT JOIN community.user_media um ON um.id=i.legacy_media_id AND um.owner_id=i.owner_id
+  LEFT JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key=k.display_key AND d.state='ready'
+  WHERE ${selection} AND CASE
+    WHEN i.legacy_media_id IS NOT NULL AND k.display_key='base'
+      THEN um.width>0 AND um.height>0
+    ELSE i.state='ready'
+      AND COALESCE(CASE WHEN d.width>0 THEN d.width END,${presentationDimensionSql("width")}) IS NOT NULL
+      AND COALESCE(CASE WHEN d.height>0 THEN d.height END,${presentationDimensionSql("height")}) IS NOT NULL
+    END`;
+
 /**
  * The card gallery of several revisions in one statement (a page of cards):
  * the first `maximum` shown items of each revision by position, shown exactly as
@@ -498,18 +515,7 @@ export const revisionsGallery = async (
       `WITH shown AS (
         SELECT ri.*,i.kind,i.state,i.legacy_media_id,um.width AS legacy_width,um.height AS legacy_height,
           i.presentation,k.display_key,d.width AS display_width,d.height AS display_height,i.placeholder_color
-        FROM community.work_revision_items ri
-        JOIN community.media_items i ON i.id=ri.item_id
-        CROSS JOIN LATERAL (SELECT community.media_edit_key(ri.edit,NULL) AS display_key) k
-        LEFT JOIN community.user_media um ON um.id=i.legacy_media_id AND um.owner_id=i.owner_id
-        LEFT JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key=k.display_key AND d.state='ready'
-        WHERE ri.revision_id=ANY($1::text[]) AND CASE
-          WHEN i.legacy_media_id IS NOT NULL AND k.display_key='base'
-            THEN um.width>0 AND um.height>0
-          ELSE i.state='ready'
-            AND COALESCE(CASE WHEN d.width>0 THEN d.width END,${presentationDimensionSql("width")}) IS NOT NULL
-            AND COALESCE(CASE WHEN d.height>0 THEN d.height END,${presentationDimensionSql("height")}) IS NOT NULL
-          END
+        ${shownRevisionItemsSql("ri.revision_id=ANY($1::text[])")}
       ), ranked AS (
         SELECT shown.*,
           row_number() OVER (PARTITION BY revision_id ORDER BY position) AS rn,

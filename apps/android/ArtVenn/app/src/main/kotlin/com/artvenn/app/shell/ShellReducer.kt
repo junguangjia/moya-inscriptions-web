@@ -72,7 +72,7 @@ sealed interface ShellAction {
     data class OpenDetail(val catalogId: String) : ShellAction
 
     /** A published work's Detail (`openContent` with a work target). */
-    data class OpenWorkDetail(val workId: String) : ShellAction
+    data class OpenWorkDetail(val workId: String, val preferOwner: Boolean = false) : ShellAction
     data class OpenContentComments(val target: ContentTarget) : ShellAction
     data class OpenTimelineEntry(val entryId: String) : ShellAction
     data class OpenEditorialDetail(val id: String, val collection: Boolean = false) : ShellAction
@@ -247,7 +247,7 @@ object ShellReducer {
             if (top?.child == null) state else state.copy(layers = state.layers.dropLast(1) + top.copy(child = null))
         }
         is ShellAction.OpenDetail -> openDetail(state, action.catalogId)
-        is ShellAction.OpenWorkDetail -> openWorkDetail(state, action.workId)
+        is ShellAction.OpenWorkDetail -> openWorkDetail(state, action.workId, action.preferOwner)
         is ShellAction.OpenContentComments -> openFeedComments(state, action.target)
         is ShellAction.OpenTimelineEntry -> if (TIMELINE_ENTRY_ID.matches(action.entryId)) {
             when (state.topLayer) {
@@ -351,9 +351,9 @@ object ShellReducer {
         return openContentLayer(state, ShellLayer.Detail(catalogId))
     }
 
-    private fun openWorkDetail(state: ShellState, workId: String): ShellState {
+    private fun openWorkDetail(state: ShellState, workId: String, preferOwner: Boolean = false): ShellState {
         if (!CommunityIdentifiers.isWorkId(workId)) return state
-        return openContentLayer(state, ShellLayer.WorkDetail(workId))
+        return openContentLayer(state, ShellLayer.WorkDetail(workId, preferOwner = preferOwner))
     }
 
     private fun isBareDiscover(state: ShellState): Boolean =
@@ -448,6 +448,9 @@ object ShellReducer {
     }
 
     private fun openProfilePeople(state: ShellState, authorId: String, people: ProfilePeople): ShellState {
+        if (state.topLayer == null && state.destination == Destination.USER && CommunityIdentifiers.isAuthorId(authorId)) {
+            return state.push(ShellLayer.Profile(authorId, people = people, peopleOnly = true))
+        }
         val top = state.topLayer as? ShellLayer.Profile ?: return state
         if (top.authorId != authorId || top.people != null) return state
         return state.copy(layers = state.layers.dropLast(1) + top.copy(people = people))
@@ -456,7 +459,11 @@ object ShellReducer {
     /** The profile on top without its people list (the same state when none is open). */
     private fun ShellState.withoutPeople(): ShellState {
         val top = topLayer as? ShellLayer.Profile
-        return if (top?.people == null) this else copy(layers = layers.dropLast(1) + top.copy(people = null))
+        return when {
+            top?.people == null -> this
+            top.peopleOnly -> pop()
+            else -> copy(layers = layers.dropLast(1) + top.copy(people = null))
+        }
     }
 
     private fun openDetailViewer(state: ShellState, catalogId: String, mediaId: String): ShellState {

@@ -204,6 +204,7 @@ sealed interface ShellLayer {
     data class Profile(
         val authorId: String,
         val people: ProfilePeople? = null,
+        val peopleOnly: Boolean = false,
         val fromMessages: Boolean = false,
         val discussionOrigin: String? = null,
     ) : ShellLayer {
@@ -221,6 +222,7 @@ sealed interface ShellLayer {
         val workId: String,
         @Transient val jump: DiscussionJump? = null,
         val openComments: Boolean = false,
+        @Transient val preferOwner: Boolean = false,
     ) : ShellLayer {
         override val identity: String get() = "detail:work:$workId"
     }

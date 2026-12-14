@@ -151,20 +151,6 @@ internal fun rememberContentState(social: SocialState, target: ContentTarget, in
     return view
 }
 
-/**
- * A card's state (正常模式 cards and 书法模式 profile cards, B21): composed while shown so a
- * revision re-reads it and the long press finds it known; the card shows no control.
- */
-@Composable
-internal fun ComposeContentState(target: ContentTarget) {
-    val handle = LocalSocialState.current ?: return
-    if (!stateful(target)) return
-    DisposableEffect(handle, target) {
-        val lease = handle.value.contents.compose(target)
-        onDispose { lease.release() }
-    }
-}
-
 /** Whether a Detail of [target] shows its actions row (喜欢 with the social state, 分享 with a Web origin, or 收藏). */
 @Composable
 internal fun hasDetailActions(target: ContentTarget): Boolean {

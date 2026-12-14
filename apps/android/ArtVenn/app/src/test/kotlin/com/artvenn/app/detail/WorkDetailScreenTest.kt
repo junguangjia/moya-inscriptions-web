@@ -91,7 +91,7 @@ class WorkDetailScreenTest {
                     onOpenDiscussion = { opened += "comments" },
                     more = {
                         DetailMoreMenu(
-                            entry = null, onOpenTimeline = { error("No timeline") },
+                            entry = { null }, onOpenTimeline = { error("No timeline") },
                             onReport = if (reporting) ({ opened += "report" }) else null,
                             onManage = if (owner) ({ opened += "manage" }) else null,
                         )
@@ -336,6 +336,22 @@ class WorkDetailScreenTest {
             assertEquals(listOf(WORK_AUTHOR), profiles)
             rule.onNodeWithText("临帖人").assertExists()
             rule.onNodeWithContentDescription("斋号：临池斋").assertExists()
+        }
+    }
+
+    @Test
+    fun anOwnerOnlyWorkCannotOfferPublicActionsInEitherLayout() {
+        val privateWork = detailWork().copy(
+            canEdit = true,
+            visibility = com.artvenn.model.PublishingVisibility.SELF,
+            publiclyVisible = false,
+        )
+        for (layout in FeedLayout.entries) {
+            screen(loaded(privateWork), layout)
+            rule.onNodeWithTag(if (layout == FeedLayout.SINGLE) CALLIGRAPHY_WORK_DETAIL_TAG else HERO_WORK_DETAIL_TAG)
+                .performScrollToKey("actions")
+            rule.onNodeWithText("此作品当前不可公开访问。").assertExists()
+            rule.onAllNodesWithContentDescription("分享").assertCountEquals(0)
         }
     }
 

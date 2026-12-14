@@ -9,7 +9,7 @@ import {
 import styles from "./quick-action-menu.module.css";
 
 import type { CSSProperties, ReactNode } from "react";
-import { quickActionContentKey } from "./quick-action-types";
+import { quickActionContentKey, quickActionNames } from "./quick-action-types";
 import type {
   ContentQuickActionEnvironment,
   QuickActionContent,
@@ -34,6 +34,27 @@ export const QUICK_ACTION_GESTURE_TIMING = {
   movementTolerance: 10,
 } as const;
 
+const menuLayout = (button: HTMLButtonElement, anchor: QuickActionPoint) => {
+  const viewport = window.visualViewport;
+  const style = getComputedStyle(button);
+  const inset = (side: string) =>
+    Number.parseFloat(style.getPropertyValue(`--quick-action-safe-${side}`)) ||
+    0;
+  return resolveQuickActionLayout(anchor, {
+    scale: viewport?.scale ?? 1,
+    width: viewport?.width ?? window.innerWidth,
+    height: viewport?.height ?? window.innerHeight,
+    offsetLeft: viewport?.offsetLeft ?? 0,
+    offsetTop: viewport?.offsetTop ?? 0,
+    insets: {
+      top: inset("top"),
+      right: inset("right"),
+      bottom: inset("bottom"),
+      left: inset("left"),
+    },
+  });
+};
+
 export const QuickActionCardAction = ({
   className,
   content,
@@ -57,10 +78,23 @@ export const QuickActionCardAction = ({
   const contentKey = quickActionContentKey(content);
   const [view, setView] = useState<{
     layout: QuickActionLayout;
+    keyboard?: boolean;
     candidate: QuickActionName | null;
   } | null>(null);
   const [holding, setHolding] = useState(false);
   const [shareFeedback, setShareFeedback] = useState(false);
+
+  const execute = (action: QuickActionName) => {
+    const { environment, content } = latest.current;
+    if (
+      (action !== "share" || environment.onIntent) &&
+      environment.ready === false
+    )
+      return;
+    const result = environment.onAction(action, content);
+    if (action === "share" && result === undefined) setShareFeedback(true);
+    if (result instanceof Promise) void result.catch(() => undefined);
+  };
 
   const finish = (suppress = true) => {
     const session = sessionRef.current;
@@ -81,7 +115,7 @@ export const QuickActionCardAction = ({
       session?.dispose();
       if (session) suppressPointerClick.current = true;
     };
-  }, [contentKey]);
+  }, [contentKey, environment.scope]);
 
   useEffect(() => {
     if (!shareFeedback) return;
@@ -120,7 +154,66 @@ export const QuickActionCardAction = ({
           suppressPointerClick.current = false;
           onActivate?.(event.currentTarget);
         }}
-        onKeyDown={() => {
+        aria-keyshortcuts="Shift+F10 ContextMenu"
+        onBlur={() => {
+          if (view?.keyboard) finish();
+        }}
+        onKeyDown={(event) => {
+          if (
+            event.key === "ContextMenu" ||
+            (event.key === "F10" && event.shiftKey)
+          ) {
+            event.preventDefault();
+            if (event.repeat) return;
+            finish();
+            const button = event.currentTarget;
+            const box = button.getBoundingClientRect();
+            if (environment.onIntent?.() === false) return;
+            setView({
+              keyboard: true,
+              layout: menuLayout(button, {
+                x: box.left + box.width / 2,
+                y: box.top + box.height / 2,
+              }),
+              candidate: "like",
+            });
+            return;
+          }
+          if (view?.keyboard && view.candidate) {
+            const step =
+              event.key === "ArrowRight" || event.key === "ArrowDown"
+                ? 1
+                : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                  ? -1
+                  : 0;
+            if (step) {
+              event.preventDefault();
+              event.stopPropagation();
+              const index = quickActionNames.indexOf(view.candidate);
+              setView({
+                ...view,
+                candidate:
+                  quickActionNames[
+                    (index + step + quickActionNames.length) %
+                      quickActionNames.length
+                  ]!,
+              });
+              return;
+            }
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              if (
+                (view.candidate !== "share" || environment.onIntent) &&
+                environment.ready === false
+              )
+                return;
+              execute(view.candidate);
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }
           finish();
         }}
         onContextMenu={(event) => event.preventDefault()}
@@ -159,25 +252,11 @@ export const QuickActionCardAction = ({
               cancel();
               return;
             }
-            const viewport = window.visualViewport;
-            const style = getComputedStyle(button);
-            const inset = (side: string) =>
-              Number.parseFloat(
-                style.getPropertyValue(`--quick-action-safe-${side}`),
-              ) || 0;
-            session.layout = resolveQuickActionLayout(session.anchor, {
-              scale: viewport?.scale ?? 1,
-              width: viewport?.width ?? window.innerWidth,
-              height: viewport?.height ?? window.innerHeight,
-              offsetLeft: viewport?.offsetLeft ?? 0,
-              offsetTop: viewport?.offsetTop ?? 0,
-              insets: {
-                top: inset("top"),
-                right: inset("right"),
-                bottom: inset("bottom"),
-                left: inset("left"),
-              },
-            });
+            if (latest.current.environment.onIntent?.() === false) {
+              cancel();
+              return;
+            }
+            session.layout = menuLayout(button, session.anchor);
             try {
               button.setPointerCapture(session.pointerId);
             } catch {
@@ -217,15 +296,7 @@ export const QuickActionCardAction = ({
                 )
               : null;
             finish(layout !== null);
-            if (action) {
-              const result = latest.current.environment.onAction(
-                action,
-                latest.current.content,
-              );
-              if (action === "share" && result === undefined)
-                setShareFeedback(true);
-              if (result instanceof Promise) void result.catch(() => undefined);
-            }
+            if (action) execute(action);
           };
           const pointerCancel = (e: PointerEvent) => {
             if (e.pointerId === session.pointerId) cancel();
@@ -324,13 +395,16 @@ export const QuickActionCardAction = ({
             }
             data-quick-action-menu=""
             role="group"
-            aria-label="QA 内容快捷操作"
+            aria-label="内容快捷操作"
           >
             <span
               className={styles.center}
               style={{ left: view.layout.anchor.x, top: view.layout.anchor.y }}
             />
             {view.layout.positions.map((p) => {
+              const disabled =
+                (p.action !== "share" || !!environment.onIntent) &&
+                environment.ready === false;
               const selected = p.action === view.candidate;
               const active =
                 p.action === "like"
@@ -350,7 +424,8 @@ export const QuickActionCardAction = ({
                   className={styles.target}
                   style={{ left: p.x, top: p.y }}
                   data-quick-action={p.action}
-                  data-candidate={selected}
+                  data-candidate={selected && !disabled}
+                  aria-disabled={disabled || undefined}
                   data-state-active={active}
                   aria-label={`${active ? "取消" : ""}${label}`}
                 >
@@ -358,7 +433,9 @@ export const QuickActionCardAction = ({
                     <QuickActionIcon
                       action={p.action}
                       filled={
-                        p.action !== "share" && (selected ? !active : active)
+                        !disabled &&
+                        p.action !== "share" &&
+                        (selected ? !active : active)
                       }
                     />
                   </span>

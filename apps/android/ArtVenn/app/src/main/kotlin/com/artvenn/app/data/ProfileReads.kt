@@ -3,9 +3,10 @@ package com.artvenn.app.data
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.artvenn.model.AuthorPeoplePage
 import com.artvenn.model.AuthorProfile
+import com.artvenn.model.AuthorBadge
+import com.artvenn.model.badge
 import com.artvenn.model.ContentCollectionPage
-import com.artvenn.model.UserWork
-import com.artvenn.model.WorkPage
+import com.artvenn.model.AuthorWorkCardPage
 import com.artvenn.reading.FeedLayout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -17,15 +18,16 @@ import kotlinx.coroutines.flow.map
  * on the Public API (12 or 20 per page, as the client fixes them). Failures arrive as
  * [com.artvenn.reading.ReadingRequestException]; nothing retries. The profiles read in this process
  * are kept ([cachedAuthor], the Web's `profile:{id}` cache) so a profile opened again shows at once
- * while it is read again; the works a 作品 page returns are recorded as known works, so their
- * Details open at once (the Web's work snapshots).
+ * while it is read again. The grid receives summaries only. A detail always owns its full read.
  */
 interface ProfileSources {
     val displays: DisplayProfiles? get() = null
 
     suspend fun author(authorId: String): AuthorProfile
 
-    suspend fun works(authorId: String, page: Long): WorkPage
+    suspend fun badge(authorId: String): AuthorBadge = author(authorId).badge()
+
+    suspend fun works(authorId: String, page: Long): AuthorWorkCardPage
 
     suspend fun favorites(authorId: String, page: Long): ContentCollectionPage
 
@@ -46,9 +48,6 @@ interface ProfileSources {
     /** Forgets every kept profile: a product access reload drops what this process held (N16). */
     fun forgetAllAuthors() {}
 
-    /** Record the works a 作品 page returned (all of them, as the Web holds them). */
-    fun recordWorks(works: List<UserWork>)
-
     /** The layout known now (null before the preferences were first read), then every change. */
     val currentFeedLayout: FeedLayout?
     val feedLayout: Flow<FeedLayout>
@@ -60,7 +59,6 @@ interface ProfileSources {
  */
 class PublicProfileSources(
     private val transport: () -> SessionTransport,
-    private val known: KnownWorks,
     private val preferences: () -> DevicePreferenceStore,
     override val displays: DisplayProfiles? = null,
     private val recent: RecentLists? = null,
@@ -72,7 +70,12 @@ class PublicProfileSources(
         return displays?.author(authorId) { read() } ?: read()
     }
 
-    override suspend fun works(authorId: String, page: Long): WorkPage = transport().reading { api, credential -> api.authorWorks(authorId, page, credential) }
+    override suspend fun badge(authorId: String): AuthorBadge {
+        suspend fun read() = transport().reading { api, credential -> api.authorBadge(authorId, credential) }
+        return displays?.badge(authorId) { read() } ?: read()
+    }
+
+    override suspend fun works(authorId: String, page: Long): AuthorWorkCardPage = transport().reading { api, credential -> api.authorWorkCards(authorId, page, credential) }
 
     override suspend fun favorites(authorId: String, page: Long): ContentCollectionPage =
         transport().reading { api, credential -> api.authorFavorites(authorId, page, credential) }
@@ -112,10 +115,6 @@ class PublicProfileSources(
     override fun forgetAllAuthors() {
         displays?.reset()
         profiles.clear()
-    }
-
-    override fun recordWorks(works: List<UserWork>) {
-        works.forEach(known::record)
     }
 
     override val currentFeedLayout: FeedLayout? get() = preferences().latest?.effectiveFeedLayout

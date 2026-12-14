@@ -5,6 +5,7 @@ import com.artvenn.app.storage.Meter
 import com.artvenn.app.storage.PORTRAIT_FILE
 import com.artvenn.app.storage.StorageFiles
 import com.artvenn.model.AuthorProfile
+import com.artvenn.model.badge
 import com.artvenn.model.CardRendition
 import com.artvenn.model.CatalogRenditionType
 import com.artvenn.model.ProfileMedia
@@ -20,6 +21,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -56,6 +58,20 @@ class DisplayProfilesTest {
         { files.root }, { identity.accountId ?: "guest" }, { identity }, environment,
         StandardTestDispatcher(testScheduler), clock = { now }, scope = backgroundScope,
     )
+
+    @Test
+    fun aFullProfileOvertakingABadgeAlsoCompletesTheHeader() = runTest {
+        val profiles = store()
+        val started = CompletableDeferred<Unit>()
+        val blocked = CompletableDeferred<AuthorProfile>()
+        val badge = async { profiles.badge(account) { started.complete(Unit); blocked.await().badge() } }
+        started.await()
+        val full = async { profiles.author(account) { owner() } }
+        advanceUntilIdle()
+        assertEquals(owner().badge(), badge.await())
+        assertEquals(owner(), full.await())
+        assertTrue(profiles.matches(full.await()))
+    }
 
     @Test
     fun exactMediaPathsAndFamiliesMustBelongToTheDeclaredResource() {

@@ -82,6 +82,8 @@ internal class FakeWorkDetailSources(
     val reads = CopyOnWriteArrayList<String>()
     val writes = CopyOnWriteArrayList<UserWork>()
     val forgotten = CopyOnWriteArrayList<String>()
+    val refused = CopyOnWriteArrayList<String>()
+    override suspend fun refused(workId: String) { refused += workId }
     val recorded = CopyOnWriteArrayList<String>()
     val layouts = MutableStateFlow(layout)
     override val workChanges = MutableSharedFlow<WorkDetailChange>()

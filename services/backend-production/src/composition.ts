@@ -1079,7 +1079,7 @@ export const prepareProductionBackend = async (
             new PostgresAuthorCommunityAdapter(communityPool, {
               profileRenditions,
             }),
-            ["readWork", "listWorks"],
+            ["readWork", "listWorks", "listWorkCards"],
             deliveryOptions,
           ),
           ...(workPublishingPort && publishingTransfers

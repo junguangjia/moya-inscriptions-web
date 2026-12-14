@@ -13,6 +13,8 @@ import com.artvenn.app.messages.ReadingStamp
 import com.artvenn.app.messages.canOpenActivity
 import com.artvenn.app.storage.MIN_FREE
 import com.artvenn.model.AuthorPerson
+import com.artvenn.model.AuthorWorkCard
+import com.artvenn.model.PublishingVisibility
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.NotificationFilter
@@ -46,7 +48,7 @@ internal suspend fun <T> RecentLists?.rememberFirstPage(
 internal val LocalRecentLists = staticCompositionLocalOf<Lazy<RecentLists>?> { null }
 
 internal enum class ListSlot {
-    FAVORITES, LIKES, FOLLOWING, FOLLOWERS, REACTIONS, COMMENTS, MENTIONS;
+    WORKS, FAVORITES, LIKES, FOLLOWING, FOLLOWERS, REACTIONS, COMMENTS, MENTIONS;
 
     companion object {
         fun activity(filter: NotificationFilter?) = when (filter) {
@@ -69,6 +71,16 @@ internal class ListPreview(
     val activity: List<ActivityLine> = emptyList(),
 ) {
     companion object {
+        // Never persist the owner transport, restricted media or a gallery. Even an
+        // apparently public card can contain the author's edits, so this stays encrypted.
+        fun works(account: String, rows: List<AuthorWorkCard>) = cards(rows.mapNotNull { row ->
+            val card = row.card
+            if (card.target.type != ContentTargetType.WORK || card.authorId != account) return@mapNotNull null
+            val publicCover = !row.ownerVersion && row.available && row.visibility == PublishingVisibility.PUBLIC &&
+                row.publiclyVisible == true
+            card.copy(media = card.media.takeIf { publicCover }, mediaCount = row.mediaCount.takeIf { it > 0 })
+        })
+
         fun cards(items: List<ContentCard>) = ListPreview(cards = items.asSequence()
             .filter { it.target.type != ContentTargetType.UNKNOWN }
             .distinctBy { it.target }.take(12).map { item ->
@@ -94,7 +106,7 @@ internal class ListPreview(
     }
 }
 
-/** Seven fixed first pages in total. Even one concurrent replacement fits under two MiB.
+/** Eight fixed first pages in total. Even one concurrent replacement fits under two MiB.
  * These are presentation-only snapshots of the current user's own lists. Only a live,
  * verified login can read them; a private message's offline exception does not apply. */
 class RecentLists internal constructor(
@@ -155,11 +167,9 @@ class RecentLists internal constructor(
         val owner = identity()
         if (slot == null || owner.confirmedAccountId != account) return call()
         val entry = login() ?: return call()
-        val version = generation.value
         val counter = requests.getValue(slot)
         val ticket = if (first) counter.incrementAndGet() else counter.get()
-        fun current() = ticket == counter.get() && version == generation.value &&
-            owner == identity() && entry == login()
+        fun current() = ticket == counter.get() && owner == identity() && entry == login()
         val result = try {
             call()
         } catch (failure: Exception) {
@@ -216,12 +226,27 @@ class RecentLists internal constructor(
     }
 
     internal suspend fun deny(slot: ListSlot) {
-        synchronized(this) {
-            requests.getValue(slot).incrementAndGet()
-            denied.add(slot)
-            generation.update { it + 1 }
-        }
-        withContext(NonCancellable + io) { lock.withLock { if (slot in denied) discard(slot) } }
+        invalidateNow(listOf(slot))
+        withContext(NonCancellable) { remove(listOf(slot)) }
+    }
+
+    internal suspend fun denyProfile() {
+        val slots = listOf(ListSlot.WORKS, ListSlot.FAVORITES, ListSlot.LIKES, ListSlot.FOLLOWERS, ListSlot.FOLLOWING)
+        invalidateNow(slots)
+        withContext(NonCancellable) { remove(slots) }
+    }
+
+    /** Retire the changed collection synchronously without dropping a pending write to another slot. */
+    fun invalidateCollection(favorites: Boolean) {
+        invalidateSlots(listOf(if (favorites) ListSlot.FAVORITES else ListSlot.LIKES))
+    }
+
+    // Only these previews contain work cards. People and activity are independent.
+    fun invalidateWorkLists() = invalidateSlots(listOf(ListSlot.WORKS, ListSlot.FAVORITES, ListSlot.LIKES))
+
+    private fun invalidateSlots(slots: List<ListSlot>) {
+        invalidateNow(slots)
+        scope.launch { remove(slots) }
     }
 
     private fun discard(slot: ListSlot): Boolean = runCatching {
@@ -236,16 +261,13 @@ class RecentLists internal constructor(
         }
     }
 
-    fun invalidate() {
-        invalidateNow()
-        scope.launch { remove() }
-    }
+    fun invalidate() = invalidateSlots(ListSlot.entries)
 
     @Synchronized
-    private fun invalidateNow(): Long {
-        denied.addAll(ListSlot.entries)
+    private fun invalidateNow(slots: List<ListSlot> = ListSlot.entries) {
+        slots.forEach { requests.getValue(it).incrementAndGet() }
+        denied.addAll(slots)
         generation.update { it + 1 }
-        return generation.value
     }
 
     suspend fun clear(): Boolean {
@@ -253,9 +275,9 @@ class RecentLists internal constructor(
         return remove()
     }
 
-    private suspend fun remove(): Boolean = withContext(io) {
+    private suspend fun remove(slots: List<ListSlot> = ListSlot.entries): Boolean = withContext(io) {
         lock.withLock {
-            ListSlot.entries.map { if (it in denied) discard(it) else true }.all { it }
+            slots.map { if (it in denied) discard(it) else true }.all { it }
         }
     }
 

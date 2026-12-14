@@ -111,6 +111,7 @@ class WorkDetailViewModelTest {
                 advanceUntilIdle()
                 assertEquals(answer.toString(), WorkDetailUiState.Failed(expected), model.state.value)
                 assertEquals(listOf(WORK_ID), sources.forgotten)
+                assertEquals(listOf(WORK_ID), sources.refused)
                 assertTrue(sources.recorded.isEmpty())
             }
         }
@@ -240,6 +241,28 @@ class WorkDetailViewModelTest {
         advanceUntilIdle()
         assertFalse(model.loaded().available)
         assertTrue(sources.recorded.isEmpty())
+    }
+
+    @Test
+    fun aConfirmedPrivateGridTapBypassesThePublicMissWithoutChangingOtherEntrances() = runTest {
+        val reader = IdentityState(WORK_AUTHOR, null, IdentityStatus.CONFIRMED, revision = 4, sequence = 1)
+        val sources = FakeWorkDetailSources(identity = MutableStateFlow(reader)).apply {
+            ownerWork = OwnerWorkDetail(detailWork(title = "仅本人").copy(canEdit = true), reader.revision)
+        }
+        val context = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val owner = WorkDetailViewModel(WORK_ID, sources, context, preferOwner = true)
+        advanceUntilIdle()
+        assertTrue(sources.reads.isEmpty())
+        assertEquals(listOf(WORK_ID), sources.ownerReads)
+        assertEquals("仅本人", owner.loaded().title)
+        assertTrue(sources.recorded.isEmpty())
+        assertTrue(sources.writes.isEmpty())
+
+        sources.answers += WorkAnswer.Value(detailWork(title = "公开版本"))
+        val public = model(sources)
+        advanceUntilIdle()
+        assertEquals(listOf(WORK_ID), sources.reads)
+        assertEquals("公开版本", public.loaded().title)
     }
 
     @Test

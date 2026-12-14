@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,6 +45,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -116,6 +119,9 @@ internal fun UserPage(
     topBar: UserPageHeader? = null,
     coverBottomInset: Dp = 0.dp,
     onOpenArticleDrafts: (() -> Unit)? = null,
+    overlayBack: (() -> Unit)? = null,
+    shellOwner: ViewModelStoreOwner? = null,
+    onOpenOwnWork: ((String) -> Unit)? = null,
 ) {
     val sources = LocalUserPageSources.current
     if (sources == null) {
@@ -123,12 +129,22 @@ internal fun UserPage(
         GuestPage(FeedLayout.DEFAULT, empty, active, NoUserPageIntents, contentPadding, onOpenContent, modifier, onSignIn = onSignIn, topBar = topBar)
         return
     }
-    val factory = remember(sources) { viewModelFactory { initializer { UserPageViewModel(sources.value) } } }
-    val model: UserPageViewModel = viewModel(factory = factory)
+    val factory = remember(sources) {
+        viewModelFactory { initializer { UserPageViewModel(sources.value, initiallyVisible = active) } }
+    }
+    val model: UserPageViewModel = viewModel(
+        viewModelStoreOwner = shellOwner ?: checkNotNull(LocalViewModelStoreOwner.current),
+        factory = factory,
+    )
+    // Only the top presentation owns refresh work. The covered copy keeps its scroll.
+    if (active) DisposableEffect(model) {
+        model.present(true)
+        onDispose { model.present(false) }
+    }
     val layout by model.layout.collectAsStateWithLifecycle()
     val owner by model.owner.collectAsStateWithLifecycle()
     val currentIdentity by sources.value.identity.collectAsStateWithLifecycle()
-    val workImages by model.workImages.collectAsStateWithLifecycle()
+    val denied by model.profileDenied.collectAsStateWithLifecycle()
     val refresh by model.refresh.collectAsStateWithLifecycle()
     val current = owner
     // Hide a previous account immediately, even before the revision bus rebuilds its lists.
@@ -146,9 +162,11 @@ internal fun UserPage(
             )
             GuestPage(layout, lists, active, model, contentPadding, onOpenContent, modifier, refresh, onSignIn, topBar)
         } else {
-            val identity by model.header.collectAsStateWithLifecycle()
+            val header by model.header.collectAsStateWithLifecycle()
+            val confirmed = current.canShowWorks(currentIdentity)
+            val identity = if (confirmed) header else ProfileHeader.Loading
             val display = LocalProfileSources.current?.value?.displays
-            val saved = if (display != null && active && identity !is ProfileHeader.Loaded) {
+            val saved = if (display != null && active && confirmed && !denied && identity !is ProfileHeader.Loaded) {
                 val flow = remember(display, current.accountId, current.revision) { display.observe(current.accountId) }
                 flow.collectAsStateWithLifecycle(display.now(current.accountId)).value?.takeIf {
                     it.id == current.accountId && it == display.now(current.accountId)
@@ -157,33 +175,41 @@ internal fun UserPage(
             val works by checkNotNull(model.list(UserTab.WORKS)).state.collectAsStateWithLifecycle()
             val favorites by checkNotNull(model.list(UserTab.FAVORITES)).state.collectAsStateWithLifecycle()
             val likes by checkNotNull(model.list(UserTab.LIKES)).state.collectAsStateWithLifecycle()
-            val canShowWorks = current.canShowWorks(currentIdentity)
-            val ownerWorkImages = workImages?.takeIf { canShowWorks && it.accountId == current.accountId && it.revision == current.revision }
-            val lists = mapOf(
-                UserTab.WORKS to if (canShowWorks && (works.items.isEmpty() || ownerWorkImages != null)) works
-                    else ProfileListState<ContentCard>(ProfilePageSizes.CONTENT),
-                UserTab.FAVORITES to if (canShowWorks) favorites else ProfileListState<ContentCard>(ProfilePageSizes.CONTENT),
-                UserTab.LIKES to if (canShowWorks) likes else ProfileListState<ContentCard>(ProfilePageSizes.CONTENT),
-                UserTab.HISTORY to if (canShowWorks) history else ProfileListState<ContentCard>(ProfilePageSizes.CONTENT),
+            val canShowWorks = confirmed && !denied
+            val ownerWorkImages = remember(current, currentIdentity, works.ownerOnly, works.page) {
+                current.images(currentIdentity, works)
+            }
+            val lists = if (!canShowWorks) emptyMap() else mapOf(
+                UserTab.WORKS to works,
+                UserTab.FAVORITES to favorites,
+                UserTab.LIKES to likes,
+                UserTab.HISTORY to history,
             )
             OwnPage(
                 current,
                 identity,
                 layout,
                 lists,
-                active,
+                active && canShowWorks,
                 model,
                 contentPadding,
-                onOpenContent,
+                { target ->
+                    if (canShowWorks && onOpenOwnWork != null && model.opensOwnerVersion(target)) {
+                        onOpenOwnWork(target.id)
+                    } else onOpenContent(target)
+                },
                 onOpenPeople,
                 modifier,
                 refresh,
-                media = rememberOwnMediaEntries(onOpenAvatarEditor, onEditBackground).takeIf { canShowWorks },
+                media = rememberOwnMediaEntries(onOpenAvatarEditor, onEditBackground).takeIf {
+                    canShowWorks && identity is ProfileHeader.Loaded && identity.profile.isOwner
+                },
                 preview = saved,
                 topBar = topBar,
                 coverBottomInset = coverBottomInset,
                 ownerWorkImages = ownerWorkImages,
-                onOpenArticleDrafts = onOpenArticleDrafts?.takeIf { current.canShowWorks(currentIdentity) },
+                onOpenArticleDrafts = onOpenArticleDrafts?.takeIf { canShowWorks },
+                overlayBack = overlayBack,
             )
         }
     }
@@ -218,6 +244,7 @@ internal fun OwnPage(
     ownerWorkImages: OwnWorkGridImages? = null,
     preview: DisplayProfile? = null,
     onOpenArticleDrafts: (() -> Unit)? = null,
+    overlayBack: (() -> Unit)? = null,
 ) {
     val reading = layout == FeedLayout.SINGLE
     val profile = (header as? ProfileHeader.Loaded)?.profile
@@ -238,6 +265,7 @@ internal fun OwnPage(
         coverBottomInset = coverBottomInset,
         ownerWorkImages = ownerWorkImages,
         onOpenArticleDrafts = onOpenArticleDrafts,
+        overlayBack = overlayBack,
     ) { tabLabel, headerModifier, cover, enterCollection ->
         if (header is ProfileHeader.Loaded || preview != null) {
             ProfilePanel(
@@ -248,7 +276,7 @@ internal fun OwnPage(
                 reading = reading,
                 tabLabel = tabLabel,
                 contentStage = cover.stage == ProfileStage.CONTENT,
-                hidden = false,
+                hidden = overlayBack != null && cover.condensed,
                 progress = cover.progress,
                 onEnterCollection = enterCollection,
                 onOpenPeople = { people -> onOpenPeople(owner.accountId, people) },
@@ -326,6 +354,7 @@ private fun UserPageFrame(
     coverBottomInset: Dp = 0.dp,
     ownerWorkImages: OwnWorkGridImages? = null,
     onOpenArticleDrafts: (() -> Unit)? = null,
+    overlayBack: (() -> Unit)? = null,
     panel: @Composable (tabLabel: String, headerModifier: Modifier, cover: CoverView, enterCollection: () -> Unit) -> Unit,
 ) {
     val tabs = UserTab.entries
@@ -343,10 +372,15 @@ private fun UserPageFrame(
     val page = colors.getValue("background-page")
     val shade = colors.getValue("paper-dark")
     val paper = { if (photo) lerp(shade, page, cover.progress()) else page }
-    val bar = topBar?.height ?: 0.dp
+    val bar = if (overlayBack != null) ProfileBarHeight else topBar?.height ?: 0.dp
 
-    // Each entry of a tab (and each return to the page, and each revision) loads it again.
-    LaunchedEffect(tab, active, refresh) { if (active) intents.activate(tab) }
+    LaunchedEffect(tab, active, refresh) {
+        if (active) {
+            val drafts = onOpenArticleDrafts != null && layout == FeedLayout.SINGLE && tab == UserTab.WORKS
+            val index = grids.getValue(tab).firstVisibleItemIndex
+            intents.activate(tab, if (drafts) (index - 1).coerceAtLeast(0) else index)
+        }
+    }
     // While the identity shows, the other tabs start at their tops (the Web keeps one page position).
     LaunchedEffect(scroll, pager) {
         snapshotFlow { scroll.collapsed }.distinctUntilChanged().filter { !it }.collect {
@@ -393,6 +427,7 @@ private fun UserPageFrame(
                     val pageTab = tabs[index]
                     val current = lists[pageTab] ?: ProfileListState<ContentCard>(ProfilePageSizes.CONTENT)
                     val slot = when (pageTab) {
+                        UserTab.WORKS -> ListSlot.WORKS
                         UserTab.FAVORITES -> ListSlot.FAVORITES
                         UserTab.LIKES -> ListSlot.LIKES
                         else -> null
@@ -419,7 +454,7 @@ private fun UserPageFrame(
                             })
                             else -> null
                         },
-                        ownerWorkImages = ownerWorkImages.takeIf { pageTab == UserTab.WORKS },
+                        ownerWorkImages = ownerWorkImages.takeIf { saved == null && pageTab == UserTab.WORKS },
                     )
                 }
             },
@@ -429,9 +464,13 @@ private fun UserPageFrame(
             modifier = Modifier.fillMaxSize(),
             onMeasured = ownHeaderReport(own?.takeIf { it.isOwner && photo }?.id),
         )
-        // The 编辑主页背景 pencil (author-profile.tsx), at the end below the 用户 header.
-        if (media != null && own?.isOwner == true) OwnerPencil(scroll, photo, bar, media.onEditBackground, USER_BACKGROUND_PENCIL_TAG)
-        topBar?.content?.invoke(photo, cover.passed, paper)
+        if (media != null && own?.isOwner == true) {
+            val tag = if (overlayBack == null) USER_BACKGROUND_PENCIL_TAG else PROFILE_BACKGROUND_PENCIL_TAG
+            OwnerPencil(scroll, photo, bar, media.onEditBackground, tag)
+        }
+        if (overlayBack != null) {
+            ProfileOverlayTopBar(cover, own, layout == FeedLayout.SINGLE, label, paper, scroll, overlayBack, enterCollection)
+        } else topBar?.content?.invoke(photo, cover.passed, paper)
     }
 }
 

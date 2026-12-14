@@ -87,7 +87,13 @@ class SocialState(
     val headers: AuthorHeaderStore = AuthorHeaderStore(
         scope,
         AuthorHeaderApi { authorId ->
-            profiles?.invoke()?.author(authorId) ?: transport().reading { api, credential -> api.author(authorId, credential) }
+            val badge = profiles?.invoke()?.badge(authorId) ?: transport().reading { api, credential ->
+                api.authorBadge(authorId, credential)
+            }
+            check(badge.id == authorId)
+            com.artvenn.reading.social.PostAuthorHeader(
+                badge.displayName, badge.studioName, identity.value.accountId == authorId, badge.following, badge.avatar,
+            )
         },
         FollowApi { accountId, requestId, authorId, enabled ->
             command {
@@ -236,8 +242,8 @@ class SocialState(
         val actions = feedback()
         when (result) {
             is ContentToggleResult.Saved -> {
-                // The store re-read this content and the other composed ones itself.
-                revisions.bump(rereadContent = false)
+                // The store reconciles this target. Only its membership list changed.
+                revisions.relationChanged(result.relation == ContentRelation.FAVORITE)
                 when (result.notice) {
                     ContentActionNotice.FAVORITE_REMOVED -> contents.snapshot.value.undo
                         ?.takeIf { it.accountId == session.value.accountId }

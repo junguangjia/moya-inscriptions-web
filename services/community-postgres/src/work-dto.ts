@@ -52,8 +52,21 @@ export interface WorkRevisionRow extends RevisionCoverColumns {
 export const workVisibleTo = (viewer: string) =>
   `u.status='active' AND community.accounts_can_interact(${viewer},w.author_id)
   AND (community.work_is_public(w) OR (w.author_id=${viewer} AND w.deleted_at IS NULL AND w.trashed_at IS NULL))`;
-export const workColumns =
-  "w.id,w.author_id,w.title,w.text,w.first_published_at,w.edited_at,w.version,w.visibility,w.trashed_at,w.public_revision_id,w.author_revision_id,w.operator_state,community.work_is_public(w) AS is_public,u.display_name,u.studio_name";
+export const workAccessColumns =
+  "w.author_id,w.operator_state,community.work_is_public(w) AS is_public";
+export const workColumns = `w.id,${workAccessColumns},w.title,w.text,w.first_published_at,w.edited_at,w.version,w.visibility,w.trashed_at,w.public_revision_id,w.author_revision_id,u.display_name,u.studio_name`;
+
+/** Only for rows already admitted by the Work read rule. */
+export const workAccessOf = (
+  row: Pick<WorkRow, "author_id" | "operator_state" | "is_public">,
+  viewer: string | null,
+): Pick<UserWork, "available" | "canEdit"> => {
+  const canEdit = row.author_id === viewer;
+  return {
+    canEdit,
+    available: row.is_public || (canEdit && row.operator_state === "visible"),
+  };
+};
 
 export const workDtos = async (
   db: PoolClient,
@@ -89,7 +102,8 @@ const workDtoFrom = (
   revisions: ReadonlyMap<string, WorkRevisionRow>,
   mediaViews: ReadonlyMap<string, RevisionMediaView>,
 ): UserWork => {
-  const owner = row.author_id === viewer;
+  const access = workAccessOf(row, viewer);
+  const owner = access.canEdit;
   const revisionId = owner ? row.author_revision_id : row.public_revision_id;
   const revision = revisionId === null ? undefined : revisions.get(revisionId);
   const { media, coverMediaId } = (revision === undefined
@@ -117,8 +131,7 @@ const workDtoFrom = (
     ...(cover?.feed === undefined ? {} : { coverFeed: cover.feed }),
     firstPublishedAt: row.first_published_at?.toISOString() ?? null,
     version: row.version,
-    canEdit: owner,
-    available: row.is_public || (owner && row.operator_state === "visible"),
+    ...access,
     editedAt: row.edited_at?.toISOString() ?? null,
     ...(authorship === null ? {} : { authorship }),
     ...(owner

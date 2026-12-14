@@ -6,7 +6,15 @@ import type { PresentationPlatform } from "../shell/device-platform";
 import { ProfileReadingCard } from "./profile-reading-card";
 import styles from "./profile-reading.module.css";
 
+/** Presentation only. The API card itself retains its exact wire shape. */
+export interface ProfileCardDisplay {
+  readonly imageCount: number;
+  readonly openOnly: boolean;
+  readonly shareTitle?: string;
+}
+
 export interface ProfileReadingGridProps {
+  readonly display?: ReadonlyMap<ContentCard, ProfileCardDisplay> | undefined;
   readonly items: readonly ContentCard[];
   readonly platform: PresentationPlatform;
   readonly active: boolean;
@@ -16,6 +24,7 @@ export interface ProfileReadingGridProps {
 /** Fixed reading presentation for calligraphy profiles; no layout preference. */
 export const ProfileReadingGrid = ({
   items,
+  display,
   platform,
   active,
   label,
@@ -30,6 +39,7 @@ export const ProfileReadingGrid = ({
         <ProfileReadingCard
           key={`${item.target.type}:${item.target.id}`}
           item={item}
+          {...display?.get(item)}
           position={index + 1}
           platform={platform}
           priority={active ? listMediaPriority(index) : undefined}

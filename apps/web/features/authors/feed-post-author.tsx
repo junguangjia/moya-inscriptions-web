@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { AuthorProfile } from "@moya/contracts";
+import type { AuthorBadge } from "@moya/contracts";
 import { avatarThumbSrc } from "../media/profile-image";
 import { useProductShell } from "../product-shell/product-shell";
 import { requestIdentity } from "../shell/request-identity";
@@ -10,14 +10,14 @@ import { UserIdentity } from "./user-identity";
 import styles from "../home/home-screen.module.css";
 
 type FeedAuthor = Pick<
-  AuthorProfile,
-  "displayName" | "studioName" | "isOwner" | "following"
+  AuthorBadge,
+  "displayName" | "studioName" | "following"
 > & { readonly avatarSrc: string | null };
 
 /**
- * One profile read per distinct author and author revision, shared by every
+ * One badge read per distinct author and author revision, shared by every
  * post of that author in the mounted feeds. A newer revision keeps showing the
- * previous profile until it resolves, so a like or follow never blanks headers.
+ * previous badge until it resolves, so a follow never blanks headers.
  */
 const store = {
   viewer: null as string | null,
@@ -60,17 +60,19 @@ const load = (viewer: string, scope: string, authorId: string) => {
   const sequence = ++store.sequence;
   store.latest.set(authorId, sequence);
   const read = authorClient
-    .profile(authorId)
+    .badge(authorId)
     .then(
       (profile): FeedAuthor => ({
         displayName: profile.displayName,
         studioName: profile.studioName,
-        isOwner: profile.isOwner,
         following: profile.following,
         avatarSrc: avatarThumbSrc(profile.avatar),
       }),
-      // An unavailable author keeps the last known header, else a bare one.
-      () => store.profiles.get(authorId)?.value ?? null,
+      // A refusal removes the header. A transient outage can keep it.
+      (error) =>
+        [401, 403, 404].includes(error?.status)
+          ? null
+          : (store.profiles.get(authorId)?.value ?? null),
     )
     .then((value) => {
       if (store.viewer !== viewer) return;
@@ -104,7 +106,7 @@ const useFeedAuthor = (authorId: string): FeedAuthor | null | undefined => {
   useEffect(() => {
     if (!suspended) load(viewer, scope, authorId);
   }, [authorId, scope, suspended, viewer]);
-  return store.viewer === viewer
+  return !suspended && store.viewer === viewer
     ? store.profiles.get(authorId)?.value
     : undefined;
 };
@@ -119,7 +121,7 @@ export const FeedPostAuthor = ({ authorId }: { authorId: string }) => {
   const profile = useFeedAuthor(authorId);
   const [busy, setBusy] = useState(false);
   const viewer = author.viewer?.id ?? null;
-  const self = viewer === authorId || profile?.isOwner === true;
+  const self = viewer === authorId;
   const avatarSrc = self ? author.avatarSrc : (profile?.avatarSrc ?? null);
   const name = profile?.displayName ?? "";
   const follow = async () => {

@@ -637,3 +637,174 @@ describe("Thread proposals", () => {
     ).rejects.toMatchObject({ status: 409, reason: null });
   });
 });
+
+describe("opt-in author reads", () => {
+  const id = `user-${"4".repeat(32)}`;
+  const path = `/api/community/authors/${id}`;
+  const badge = {
+    id,
+    handle: "synthetic",
+    displayName: "合成作者",
+    avatar: null,
+    following: true,
+  };
+  const cards = {
+    page: 2,
+    pageSize: 12,
+    total: 13,
+    items: [
+      {
+        card: {
+          target: { type: "work", id: `work-${"1".repeat(32)}` },
+          aliases: [],
+          title: "作品",
+          kind: null,
+          authorId: id,
+          firstPublishedAt: null,
+          media: null,
+        },
+        available: false,
+        ownerVersion: false,
+        mediaCount: 0,
+        visibility: "self",
+        publiclyVisible: false,
+      },
+    ],
+  };
+  it("requests the lean views with the existing browser relay and page size", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(cards))
+      .mockResolvedValueOnce(Response.json(badge));
+    vi.stubGlobal("fetch", fetch);
+    await expect(authorClient.workCards(id, 2)).resolves.toEqual(cards);
+    await expect(authorClient.badge(id)).resolves.toEqual(badge);
+    expect(fetch).toHaveBeenNthCalledWith(
+      1,
+      `${path}/works?page=2&pageSize=12&view=cards`,
+      expect.objectContaining({
+        cache: "no-store",
+        credentials: "same-origin",
+      }),
+    );
+    expect(fetch).toHaveBeenNthCalledWith(
+      2,
+      `${path}?view=badge`,
+      expect.objectContaining({ cache: "no-store" }),
+    );
+  });
+
+  it.each([400, 401, 403, 404, 422, 503])(
+    "does not downgrade on an unrelated %s response",
+    async (status) => {
+      const fetch = vi.fn(async () =>
+        Response.json({ error: { code: "OTHER" } }, { status }),
+      );
+      vi.stubGlobal("fetch", fetch);
+      await expect(authorClient.badge(id)).rejects.toMatchObject({ status });
+      await expect(authorClient.workCards(id)).rejects.toMatchObject({
+        status,
+      });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("does not follow an old-account 422 with another reader's request", async () => {
+    authorClient.setAccount(id);
+    const fetch = vi.fn(async () => {
+      authorClient.setAccount(null);
+      return Response.json(
+        { error: { code: "INVALID_INPUT" } },
+        { status: 422 },
+      );
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(authorClient.badge(id)).rejects.toMatchObject({ status: 422 });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("shares the provider's simultaneous profile read only within a reader epoch and revision", async () => {
+    authorClient.setAccount(id);
+    const fetch = vi.fn(async () =>
+      Response.json({
+        ...badge,
+        isOwner: true,
+        following: false,
+        bio: "",
+        privacy: {
+          following: "public",
+          followers: "public",
+          favorites: "public",
+          likes: "public",
+        },
+        totals: {
+          works: 1,
+          following: 0,
+          followers: 1,
+          favorites: 0,
+          likes: 0,
+        },
+        nextAvatarChangeAt: null,
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const read = (revision: number) =>
+      authorClient.profile(id, undefined, revision);
+    const first = read(1);
+    expect(read(1)).toBe(first);
+    const second = read(2);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    authorClient.setAccount(null);
+    authorClient.setAccount(id);
+    const current = read(2);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const answers = await Promise.allSettled([first, second, current]);
+    expect(answers.map((result) => result.status)).toEqual([
+      "rejected",
+      "rejected",
+      "fulfilled",
+    ]);
+    await read(2);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("remembers a legacy server's 422 INVALID_INPUT once per view", async () => {
+    const full = {
+      ...badge,
+      isOwner: false,
+      bio: "",
+      privacy: {
+        following: "public",
+        followers: "public",
+        favorites: "public",
+        likes: "public",
+      },
+      totals: { works: 1, following: 0, followers: 1, favorites: 0, likes: 0 },
+      nextAvatarChangeAt: null,
+    };
+    const fetch = vi.fn(async (url: string) =>
+      url.includes("view=")
+        ? Response.json(
+            {
+              error: {
+                code: "INVALID_INPUT",
+                message: "Invalid community input",
+              },
+            },
+            { status: 422 },
+          )
+        : Response.json(full),
+    );
+    vi.stubGlobal("fetch", fetch);
+    for (const page of [1, 2]) {
+      await expect(authorClient.workCards(id, page)).resolves.toBeNull();
+      await expect(authorClient.badge(id)).resolves.toEqual(badge);
+    }
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      `${path}/works?page=1&pageSize=12&view=cards`,
+      `${path}?view=badge`,
+      path,
+      path,
+    ]);
+  });
+});

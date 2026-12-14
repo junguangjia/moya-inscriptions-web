@@ -159,7 +159,7 @@ internal fun CalligraphyWorkDetail(
                             // The stage's double tap likes while the work has its actions (B23).
                             doubleTap = rememberDetailDoubleTap(
                                 remember(detail.id) { ContentTarget(ContentTargetType.WORK, detail.id) },
-                                likeable = detail.available,
+                                likeable = detail.interactive,
                             ),
                             viewerOpen = viewerMediaId != null,
                         )
@@ -354,7 +354,7 @@ private fun WorkActions(
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2))) {
         WorkAuthorRow(detail.authorId, detail.authorName, detail.authorStudioName, onOpenProfile = { onOpenProfile(detail.authorId) })
-        if (!detail.available) {
+        if (!detail.interactive) {
             Text(
                 text = stringResource(R.string.work_detail_not_public),
                 color = ArtVennDesign.colors.getValue("text-secondary"),
@@ -362,7 +362,9 @@ private fun WorkActions(
             )
         } else {
             val target = remember(detail.id) { ContentTarget(ContentTargetType.WORK, detail.id) }
-            DetailContentActions(target, label, layout, onComment = onComment)
+            // The public link may lead to an older revision. Never export the edit's title.
+            val shareTitle = if (detail.ownerPublic == null) label else stringResource(R.string.profile_tab_works)
+            DetailContentActions(target, shareTitle, layout, onComment = onComment)
         }
     }
 }

@@ -142,6 +142,7 @@ class WorkDetailPresentationTest {
                 firstPublishedAt = "2026-09-10T08:00:00.000Z",
                 editedAt = "2026-09-12T08:00:00.000Z",
                 available = true,
+                ownerPublic = false,
                 authorship = WorkDetailPresenter.authorship(copyPractice),
                 media = listOf(
                     WorkDetailMedia(item, live.src, 800, 600, live = true),
@@ -162,6 +163,21 @@ class WorkDetailPresentationTest {
         assertFalse(reader.provisional)
         assertEquals(WorkHeading.Titled("春日临帖"), reader.heading)
         assertTrue(WorkDetailPresenter.present(work(), provisional = true).provisional)
+    }
+
+    @Test
+    fun anAuthorCanReadAnEditWithoutBeingAllowedToInteractPublicly() {
+        val edit = work(canEdit = true).copy(visibility = com.artvenn.model.PublishingVisibility.PUBLIC)
+        val pending = WorkDetailPresenter.present(edit.copy(publiclyVisible = false))
+        assertTrue(pending.available)
+        assertFalse(pending.interactive)
+        assertFalse(WorkDetailPresenter.present(edit).interactive)
+        val olderPublic = WorkDetailPresenter.present(edit.copy(publiclyVisible = true))
+        assertTrue(olderPublic.interactive)
+        assertEquals(true, olderPublic.ownerPublic)
+        val reader = WorkDetailPresenter.present(work(canEdit = false))
+        assertTrue(reader.interactive)
+        assertNull(reader.ownerPublic)
     }
 
     // A Live image needs its motion source; an unfamiliar kind is a still (D24).

@@ -23,6 +23,10 @@
   color: var(--yoyi-color-text-primary);
 }
 
+.target[aria-disabled="true"] .bubble {
+  opacity: 0.55;
+}
+
 .target[data-candidate="true"] .bubble {
   color: var(--yoyi-color-seal-red);
   transform: scale(1.1);

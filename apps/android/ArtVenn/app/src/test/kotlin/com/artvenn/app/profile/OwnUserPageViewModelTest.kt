@@ -9,7 +9,7 @@ import com.artvenn.model.ContentTargetType
 import com.artvenn.model.PublishingVisibility
 import com.artvenn.model.WorkMedia
 import com.artvenn.model.UserWork
-import com.artvenn.model.WorkPage
+import com.artvenn.model.AuthorWorkCardPage
 import com.artvenn.reading.ContentCardReader
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReadingFailure
@@ -19,6 +19,7 @@ import com.artvenn.reading.account.IdentityChecks
 import com.artvenn.reading.account.IdentityState
 import com.artvenn.reading.account.IdentityStatus
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,7 +51,10 @@ class OwnUserPageViewModelTest {
         val revisionFlow = MutableStateFlow(0L)
         override val visibility = MutableStateFlow(0L)
         val calls = CopyOnWriteArrayList<String>()
-        val recorded = CopyOnWriteArrayList<String>()
+        override val likesRevision = MutableStateFlow(0L)
+        override val favoritesRevision = MutableStateFlow(0L)
+        var gate: CompletableDeferred<Unit>? = null
+        var workFailure: Int? = null
         var cached: AuthorProfile? = null
         override fun cachedOwner(authorId: String): AuthorProfile? = cached
         var authorFailure: Int? = null
@@ -75,12 +80,14 @@ class OwnUserPageViewModelTest {
         override suspend fun author(authorId: String): AuthorProfile {
             calls += "author:$authorId"
             authorFailure?.let { throw ReadingRequestException(it) }
-            return authorProfile(id = authorId)
+            return authorProfile(id = authorId).copy(isOwner = true)
         }
 
-        override suspend fun works(authorId: String, page: Long): WorkPage {
+        override suspend fun works(authorId: String, page: Long): AuthorWorkCardPage {
             calls += "works:$authorId:$page"
-            return WorkPage(worksAnswer, worksAnswer.size, page, 12)
+            gate?.await()
+            workFailure?.let { throw ReadingRequestException(it) }
+            return gridFixture(worksAnswer.drop(((page - 1) * 12).toInt()).take(12), worksAnswer.size, page)
         }
 
         override suspend fun ownFavorites(authorId: String, page: Long): ContentCollectionPage {
@@ -91,10 +98,6 @@ class OwnUserPageViewModelTest {
         override suspend fun ownLikes(authorId: String, page: Long): ContentCollectionPage {
             calls += "likes:$authorId:$page"
             return ContentCollectionPage(listOf(workCardOf(4)), 1, page, 12)
-        }
-
-        override fun recordWorks(works: List<UserWork>) {
-            recorded += works.map { it.id }
         }
     }
 
@@ -173,7 +176,7 @@ class OwnUserPageViewModelTest {
         assertEquals(UserPageOwner(OWNER, stored), model.owner.value)
         assertEquals(ProfileHeader.Loading, model.header.value)
         advanceUntilIdle()
-        assertEquals(ProfileHeader.Loaded(authorProfile(id = OWNER)), model.header.value)
+        assertEquals(ProfileHeader.Loaded(authorProfile(id = OWNER).copy(isOwner = true)), model.header.value)
         assertEquals(listOf("author:$OWNER"), sources.calls)
     }
 
@@ -210,13 +213,13 @@ class OwnUserPageViewModelTest {
 
     @Test
     fun theOwnTabsReadTheServerCollectionsAndTheAccountsHistory() = runTest {
-        val sources = FakeSources(IdentityChecks.initial(OWNER, stored))
+        val sources = FakeSources(IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, 2L, 4L))
         val model = model(sources)
         UserTab.entries.forEach(model::activate)
         advanceUntilIdle()
-        // Unavailable own works are shown to the owner; each work read is recorded.
+        // The confirmed owner sees even unavailable works without materializing a full detail.
         assertEquals(listOf("1", "2"), ids(model.list(UserTab.WORKS)!!.state.value.items))
-        assertEquals(2, sources.recorded.size)
+        assertTrue(model.list(UserTab.WORKS)!!.state.value.items.all { it.gallery == null })
         assertEquals(listOf("3"), ids(model.list(UserTab.FAVORITES)!!.state.value.items))
         assertEquals(listOf("4"), ids(model.list(UserTab.LIKES)!!.state.value.items))
         assertEquals(listOf("7"), ids(model.list(UserTab.HISTORY)!!.state.value.items))
@@ -279,7 +282,7 @@ class OwnUserPageViewModelTest {
         advanceUntilIdle()
 
         val owner = checkNotNull(model.owner.value)
-        val images = checkNotNull(model.workImages.value)
+        val images = checkNotNull(owner.images(identity, model.list(UserTab.WORKS)!!.state.value))
         assertTrue(owner.canShowWorks(identity))
         assertEquals(OWNER, images.accountId)
         assertEquals(4L, images.revision)
@@ -289,13 +292,21 @@ class OwnUserPageViewModelTest {
         assertEquals(setOf(expectedIds[1]), images.readerFor(cards[1])?.mediaIds)
         assertEquals(cards[0].media?.id, cards[2].media?.id)
         assertTrue(cards.drop(2).all { images.readerFor(it) == null })
+        assertTrue(cards.none { it.authorId == FRIEND || it.target.id == readOnly.id })
+        assertTrue(model.opensOwnerVersion(cards[0].target))
+        assertFalse(model.opensOwnerVersion(cards[2].target))
+        model.activate(UserTab.HISTORY)
+        assertFalse(model.opensOwnerVersion(cards[0].target))
+        assertTrue(cards.all { it.mediaCount == 1L && it.gallery == null })
+        assertNull(images.readerFor(cards.first().copy(authorId = FRIEND)))
+        assertNull(images.readerFor(cards.first().copy(media = cards[1].media)))
         assertFalse(owner.canShowWorks(identity.copy(status = IdentityStatus.CHECKING)))
         assertFalse(owner.canShowWorks(identity.copy(revision = 5)))
 
         sources.identityFlow.value = identity.copy(accountId = FRIEND, revision = 5)
         sources.revisionFlow.value = 1
         advanceUntilIdle()
-        assertNull(model.workImages.value)
+        assertNull(owner.images(sources.identityFlow.value, model.list(UserTab.WORKS)!!.state.value))
         assertTrue(model.list(UserTab.WORKS)!!.state.value.items.isEmpty())
     }
 
@@ -321,5 +332,95 @@ class OwnUserPageViewModelTest {
         assertNull(model.owner.value)
         assertNull("A guest's 作品 is empty again", model.list(UserTab.WORKS))
         assertTrue(model.list(UserTab.FAVORITES) === model.favorites)
+    }
+
+    @Test
+    fun hiddenReactionChangesAreAppliedOnlyToTheAffectedListOnDemand() = runTest {
+        val sources = FakeSources(IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, 2L, 4L))
+        val model = model(sources)
+        model.activate(UserTab.LIKES)
+        model.activate(UserTab.FAVORITES)
+        model.activate(UserTab.WORKS)
+        advanceUntilIdle()
+        sources.calls.clear()
+        model.present(false)
+        sources.likesRevision.value++
+        advanceUntilIdle()
+        assertTrue(sources.calls.isEmpty())
+        assertEquals(0L, model.refresh.value)
+        model.present(true)
+        model.activate(UserTab.WORKS)
+        model.activate(UserTab.FAVORITES)
+        advanceUntilIdle()
+        assertTrue(sources.calls.isEmpty())
+        model.activate(UserTab.LIKES)
+        advanceUntilIdle()
+        assertEquals(listOf("likes:$OWNER:1"), sources.calls)
+        sources.favoritesRevision.value++
+        advanceUntilIdle()
+        assertEquals(0L, model.refresh.value)
+        sources.likesRevision.value++
+        advanceUntilIdle()
+        assertEquals(1L, model.refresh.value)
+        model.activate(UserTab.LIKES)
+        advanceUntilIdle()
+        assertEquals(listOf("likes:$OWNER:1", "likes:$OWNER:1"), sources.calls)
+    }
+
+    @Test
+    fun aCheckingReaderCannotStartPrivateReadsOrRestoreAnEarlierReply() = runTest {
+        val verified = IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, 2L, 4L)
+        val sources = FakeSources(verified)
+        val model = model(sources)
+        val state = checkNotNull(model.list(UserTab.WORKS)).state
+        sources.gate = CompletableDeferred()
+        model.activate(UserTab.WORKS)
+        runCurrent()
+        assertTrue(state.value.loading)
+        sources.identityFlow.value = verified.copy(sequence = 5, status = IdentityStatus.CHECKING)
+        runCurrent()
+        model.activate(UserTab.WORKS)
+        sources.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(state.value.items.isEmpty())
+        assertFalse(state.value.loading)
+        assertEquals(1, sources.calls.count { it.startsWith("works:") })
+        sources.identityFlow.value = verified.copy(sequence = 5)
+        advanceUntilIdle()
+        model.activate(UserTab.WORKS)
+        advanceUntilIdle()
+        assertEquals(2, state.value.items.size)
+        assertEquals(2, sources.calls.count { it.startsWith("works:") })
+    }
+
+    @Test
+    fun aDeniedPageOrProfileWithdrawsOwnerContentAndAVisibilityChangeStandsAlone() = runTest {
+        val sources = FakeSources(IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, 2L, 4L))
+        val model = model(sources)
+        val state = checkNotNull(model.list(UserTab.WORKS)).state
+        model.activate(UserTab.WORKS)
+        advanceUntilIdle()
+        sources.workFailure = 403
+        model.pullToRefresh(UserTab.WORKS)
+        assertTrue(state.value.items.isEmpty())
+        assertTrue(state.value.ownerOnly.isEmpty())
+        sources.workFailure = null
+        model.retry(UserTab.WORKS)
+        advanceUntilIdle()
+        assertEquals(2, state.value.items.size)
+        sources.visibility.value++
+        advanceUntilIdle()
+        assertTrue(state.value.items.isEmpty())
+        model.activate(UserTab.WORKS)
+        advanceUntilIdle()
+        assertEquals(2, state.value.items.size)
+        sources.authorFailure = 404
+        sources.revisionFlow.value++
+        advanceUntilIdle()
+        assertTrue(model.profileDenied.value)
+        assertTrue(state.value.items.isEmpty())
+        model.activate(UserTab.WORKS)
+        advanceUntilIdle()
+        assertTrue(state.value.items.isEmpty())
     }
 }

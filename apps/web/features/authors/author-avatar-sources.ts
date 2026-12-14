@@ -33,7 +33,7 @@ export const useAuthorAvatarSources = (authorIds: readonly string[]) => {
         if (!id) return;
         let src: string | null = null;
         try {
-          const profile = await authorClient.profile(id, controller.signal);
+          const profile = await authorClient.badge(id, controller.signal);
           src = avatarThumbSrc(profile.avatar);
         } catch {
           // An unavailable profile uses the initial-letter fallback.

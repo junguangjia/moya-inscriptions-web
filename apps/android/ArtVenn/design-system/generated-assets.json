@@ -24,8 +24,8 @@
     "apps/web/features/settings/settings-icons.tsx": "5a9c42a84db3089aceb0d4765fa89daf29a143d0350d1fa79fbdec9080f41f1d",
     "apps/web/features/quick-actions/feed-post-actions.tsx": "9e863689a84bb6cf3845fe1e9b20c8d5048aa1f3aa80d26d32bca4d664d44f0f",
     "apps/web/features/quick-actions/feed-post-actions.module.css": "54eb35ad32bba0ec8182ff3637281768a42cf9bc95191c5a16145be3634d129d",
-    "apps/web/features/quick-actions/quick-action-card-action.tsx": "8cc2e95a63a596eab5f8f97991af008441f772811a69d301227a788fee3b5f05",
-    "apps/web/features/authors/author-profile.tsx": "648fc4246695d3ad4f4d10d2de431a861d96cb2e84bd9f1fd54b4c99990ea39a",
+    "apps/web/features/quick-actions/quick-action-card-action.tsx": "ce5b2df08e012d69dc118b03ddfbfa0120e5eed8fabbdce6d5644473a86eeea0",
+    "apps/web/features/authors/author-profile.tsx": "b6337d2a45727996fc99590be2aa2a1e87d4f89ea9658d807c949ae5598fe2a7",
     "apps/web/features/user/user-presentation.module.css": "339fd4d495cd55e73aa5995fde5662a5cd31b91915897fa49d47d2b0bc529918"
   },
   "tiles": {

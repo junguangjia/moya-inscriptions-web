@@ -4,10 +4,11 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { me, setAccount, profile } = vi.hoisted(() => ({
+const { me, setAccount, profile, command } = vi.hoisted(() => ({
   me: vi.fn(),
   setAccount: vi.fn(),
   profile: vi.fn(),
+  command: vi.fn(),
 }));
 vi.mock("./author-data", () => {
   class AuthorRequestError extends Error {
@@ -16,7 +17,7 @@ vi.mock("./author-data", () => {
     }
   }
   return {
-    authorClient: { me, setAccount, profile },
+    authorClient: { me, setAccount, profile, command },
     AuthorRequestError,
   };
 });
@@ -29,7 +30,7 @@ vi.mock("./local-library", () => ({
   setGuestFavorite: vi.fn(),
 }));
 
-import { AuthorProvider } from "./author-context";
+import { AuthorProvider, useAuthors } from "./author-context";
 import { AuthorRequestError } from "./author-data";
 import { carrySessionNotice } from "./session-change";
 
@@ -147,4 +148,48 @@ describe("AuthorProvider across tabs (account-switching-v1)", () => {
       getItem.mockRestore();
     }
   });
+});
+
+it("scopes likes and favorites to their own collections without starting profile revalidation", async () => {
+  me.mockResolvedValue(first);
+  command.mockResolvedValue({ saved: true });
+  let context!: ReturnType<typeof useAuthors>;
+  const Probe = () => {
+    context = useAuthors();
+    return null;
+  };
+  node = document.createElement("div");
+  document.body.append(node);
+  root = createRoot(node);
+  await act(async () =>
+    root!.render(
+      <AuthorProvider signInHref="/login">
+        <Probe />
+      </AuthorProvider>,
+    ),
+  );
+  const revision = context.revision;
+  const reads = profile.mock.calls.length;
+  const target = { type: "work", id: `work-${"1".repeat(32)}` } as const;
+  await act(async () => {
+    await context.like(target, true);
+  });
+  expect(context.collectionRevisions).toEqual({ likes: 1, favorites: 0 });
+  await act(async () => {
+    await context.favorite(target, true);
+  });
+  expect(context.collectionRevisions).toEqual({ likes: 1, favorites: 1 });
+  expect(context.revision).toBe(revision);
+  expect(profile).toHaveBeenCalledTimes(reads);
+
+  const pages = context.listRevision;
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(context.revision).toBeGreaterThan(revision);
+  expect(context.listRevision).toBe(pages);
+  await act(async () => {
+    await context.refresh();
+  });
+  expect(context.listRevision).toBeGreaterThan(pages);
 });

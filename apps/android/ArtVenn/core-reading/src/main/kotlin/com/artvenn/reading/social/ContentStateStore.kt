@@ -3,6 +3,7 @@ package com.artvenn.reading.social
 import com.artvenn.model.ContentState
 import com.artvenn.model.ContentTarget
 import com.artvenn.reading.ReaderIdentity
+import com.artvenn.reading.ReadingRequestException
 import com.artvenn.reading.RequestIdentity
 import com.artvenn.reading.identityKey
 import kotlinx.coroutines.CoroutineScope
@@ -14,10 +15,9 @@ import kotlin.coroutines.cancellation.CancellationException
 
 // The per-content social state (r7 ruling 15, B21), ported from `useContentActions` in
 // apps/web/features/authors/content-actions.tsx and the signed-in `like` / `favorite` actions
-// and their undo in apps/web/features/authors/author-context.tsx. The Web keeps one controller
-// per mounted surface and re-reads every mounted one on each revision; Android keeps one
-// in-memory store keyed by account and content, and re-reads only composed items (ruling 15,
-// criterion 6). Guest device favorites stay in the A2a device store; this store only reflects
+// and their undo in apps/web/features/authors/author-context.tsx. Ordinary reactions refresh
+// their own target. Access changes and merges still invalidate the wider set of readers.
+// Guest device favorites stay in the device store; this store only reflects
 // them ([ContentStateStore.setGuestFavorites]).
 
 /** The two relations a reader sets on content. Sharing is not a state action and holds no guard. */
@@ -168,7 +168,7 @@ public fun interface ContentStateLease {
 public class ContentStateSnapshot internal constructor(internal val data: StoreData) {
     public val session: SocialSession get() = data.session
 
-    /** Bumped by successful writes, merge rounds and identity changes, never by a same-account re-check. */
+    /** Bumped by broad invalidations, merge rounds and identity changes, not by individual reactions. */
     public val revision: Long get() = data.revision
 
     public val undo: FavoriteUndoOffer? get() = data.undo
@@ -235,7 +235,7 @@ internal data class StoreData(
  * - A read is applied only when it is the newest for that content and the account is unchanged.
  *   A failed read keeps the last known state (a new account starts unknown) and is due again.
  * - [toggle] is single-flight per content, never optimistic: the flag changes after the command
- *   succeeds, then the revision is bumped and the content reads its state back; a failed
+ *   succeeds, then only the affected content reads its state back; a failed
  *   read-back hides that count (null) and keeps the flag.
  *
  * Reads launch in [scope]; [toggle] and [undoUnfavorite] run in the caller's coroutine.
@@ -248,7 +248,16 @@ public class ContentStateStore(
     private val mutable = MutableStateFlow(ContentStateSnapshot(StoreData()))
     public val snapshot: StateFlow<ContentStateSnapshot> = mutable.asStateFlow()
 
-    private class ReadOrder(val key: String, val target: ContentTarget, val epoch: Long, val scope: String)
+    private class ReadOrder(
+        val key: String,
+        val target: ContentTarget,
+        val epoch: Long,
+        val scope: String,
+        val revision: Long? = null,
+    ) {
+        fun current(data: StoreData): Boolean = data.session.scope == scope && data.entries[key]?.readEpoch == epoch &&
+            (revision == null || data.revision == revision)
+    }
 
     private sealed interface Claim {
         data object Busy : Claim
@@ -260,6 +269,26 @@ public class ContentStateStore(
 
     /** What [target] shows now. */
     public fun state(target: ContentTarget): ContentStateView = mutable.value.state(target)
+
+    /**
+     * A hold is a new decision, even for a card already read in this revision. Revoke
+     * toggle authority synchronously, preserving displayed counts. A failed read cannot
+     * promote the old flags back to known. No passive card subscription is created.
+     */
+    public fun confirmForHold(target: ContentTarget) {
+        val key = target.identityKey
+        val order = mutate<ReadOrder?> { data ->
+            val entry = data.entries[key] ?: Entry()
+            if (!data.session.signedIn || entry.pending != null) return@mutate data to null
+            val epoch = entry.readEpoch + 1
+            val ready = data.session.settled
+            val next = data.withEntry(key) {
+                it.copy(known = false, readRevision = data.revision.takeIf { ready }, readEpoch = epoch)
+            }
+            next to if (ready) ReadOrder(key, target, epoch, data.session.scope, data.revision) else null
+        }
+        if (order != null) launchReads(listOf(order))
+    }
 
     /**
      * A surface of [target] is shown. [includeGuestCounts] is the Detail actions' guest count read.
@@ -368,23 +397,20 @@ public class ContentStateStore(
             } catch (error: Exception) {
                 return if (current(session)) ContentToggleResult.Failed(relation, error) else ContentToggleResult.Dropped
             }
-            val readBack = mutate<Pair<List<ReadOrder>, Long>?> { data ->
+            val epoch = mutate<Long?> { data ->
                 if (data.session.scope != session.scope) return@mutate data to null
-                val revision = data.revision + 1
-                var next = data.copy(revision = revision).withEntry(key) { entry ->
+                var next = data.withEntry(key) { entry ->
                     when (relation) {
                         ContentRelation.LIKE -> entry.copy(liked = value)
                         ContentRelation.FAVORITE -> entry.copy(favorite = value)
-                    }.copy(readRevision = revision, readEpoch = entry.readEpoch + 1)
+                    }.copy(readRevision = data.revision, readEpoch = entry.readEpoch + 1)
                 }
                 if (relation == ContentRelation.FAVORITE && !value) {
                     next = next.copy(undo = FavoriteUndoOffer(target, account, nowMillis + UNDO_MILLIS))
                 }
-                val orders = next.scheduleReads(next.composed.keys - key)
-                orders.first to (orders.second to next.entries.getValue(key).readEpoch)
+                next to next.entries.getValue(key).readEpoch
             } ?: return ContentToggleResult.Dropped
-            launchReads(readBack.first)
-            readBack(key, target, relation, session, readBack.second)
+            readBack(key, target, relation, session, epoch)
             if (!current(session)) return ContentToggleResult.Dropped
             val notice = if (relation == ContentRelation.FAVORITE && !value) ContentActionNotice.FAVORITE_REMOVED else null
             return ContentToggleResult.Saved(relation, value, notice)
@@ -397,8 +423,7 @@ public class ContentStateStore(
 
     /**
      * 撤销取消收藏: favorite the offer's content again, only for the account that removed it and
-     * while the offer is open. Success spends the offer, bumps the revision (composed contents,
-     * this one included, read again) and shows 已恢复收藏.
+     * while the offer is open. Success spends the offer and rechecks this target if visible.
      */
     public suspend fun undoUnfavorite(nowMillis: Long): ContentToggleResult {
         val data = mutable.value.data
@@ -426,9 +451,9 @@ public class ContentStateStore(
             }
             val orders = mutate<List<ReadOrder>?> { d ->
                 if (d.session.scope != session.scope) return@mutate d to null
-                val next = d.copy(revision = d.revision + 1, undo = if (d.undo == offer) null else d.undo)
-                    .withExisting(key) { it.copy(favorite = true, pending = null) }
-                next.scheduleReads(next.composed.keys)
+                val next = d.copy(undo = if (d.undo == offer) null else d.undo)
+                    .withExisting(key) { it.copy(favorite = true, pending = null, readRevision = null, favoriteCount = null) }
+                next.scheduleReads(setOf(key))
             } ?: return ContentToggleResult.Dropped
             launchReads(orders)
             return ContentToggleResult.Saved(ContentRelation.FAVORITE, true, ContentActionNotice.FAVORITE_RESTORED)
@@ -451,12 +476,12 @@ public class ContentStateStore(
             api.read(target)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             // The toggle is committed, but an unknown aggregate is not a guessed +1.
             mutate { data ->
                 if (data.session.scope != session.scope || data.entries[key]?.readEpoch != epoch) return@mutate data to Unit
                 data.withExisting(key) {
-                    when (relation) {
+                    if (error.refusesRead()) Entry(readEpoch = epoch, pending = it.pending) else when (relation) {
                         ContentRelation.LIKE -> it.copy(likeCount = null)
                         ContentRelation.FAVORITE -> it.copy(favoriteCount = null)
                     }
@@ -466,6 +491,9 @@ public class ContentStateStore(
         }
         apply(ReadOrder(key, target, epoch, session.scope), confirmed)
     }
+
+    private fun Exception.refusesRead(): Boolean =
+        this is ReadingRequestException && status in setOf(401, 403, 404, 410)
 
     private fun current(session: SocialSession): Boolean = mutable.value.data.session.scope == session.scope
 
@@ -481,7 +509,7 @@ public class ContentStateStore(
             if (entry.readRevision == revision) continue
             val epoch = entry.readEpoch + 1
             next = next.withEntry(key) { it.copy(readRevision = revision, readEpoch = epoch) }
-            orders += ReadOrder(key, composition.target, epoch, session.scope)
+            orders += ReadOrder(key, composition.target, epoch, session.scope, revision)
         }
         return next to orders
     }
@@ -493,12 +521,14 @@ public class ContentStateStore(
                     api.read(order.target)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
-                    // Silent: the last known state stays, and the read is due again on the next composition.
+                } catch (error: Exception) {
+                    // A transient failure can retain the last flags. An access refusal cannot.
                     mutate { data ->
-                        val entry = data.entries[order.key]
-                        if (data.session.scope != order.scope || entry?.readEpoch != order.epoch) data to Unit
-                        else data.withExisting(order.key) { it.copy(readRevision = null) } to Unit
+                        if (!order.current(data)) data to Unit
+                        else data.withExisting(order.key) {
+                            if (error.refusesRead()) Entry(readEpoch = order.epoch, pending = it.pending)
+                            else it.copy(readRevision = null)
+                        } to Unit
                     }
                     return@launch
                 }
@@ -509,8 +539,7 @@ public class ContentStateStore(
 
     private fun apply(order: ReadOrder, value: ContentState) {
         mutate { data ->
-            val entry = data.entries[order.key]
-            if (data.session.scope != order.scope || entry?.readEpoch != order.epoch) return@mutate data to Unit
+            if (!order.current(data)) return@mutate data to Unit
             data.withExisting(order.key) {
                 it.copy(
                     known = true,

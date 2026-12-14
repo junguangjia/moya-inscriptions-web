@@ -119,7 +119,7 @@ internal fun LayerHost(
                             is ShellLayer.Settings -> SettingsLayer(layer, onAction, top)
                             is ShellLayer.Detail -> DetailLayer(layer, viewerMediaId(layers, index, layer), onAction, top = top)
                             is ShellLayer.WorkDetail -> WorkDetailLayer(layer, workViewerMediaId(layers, index, layer), onAction, top = top)
-                            is ShellLayer.Profile -> ProfileLayer(layer, top, onAction)
+                            is ShellLayer.Profile -> ProfileLayer(layer, top, onAction, shellOwner)
                             is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer, shellOwner, stores), onAction, top = top)
                             is ShellLayer.SignIn -> SignInLayer(layer, onAction)
                             is ShellLayer.TimelineEntry -> TimelineLayer(

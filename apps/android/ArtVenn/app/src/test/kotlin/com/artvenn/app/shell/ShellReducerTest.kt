@@ -505,6 +505,17 @@ class ShellReducerTest {
     }
 
     @Test
+    fun theUserDestinationOpensPeopleWithoutStackingADuplicateProfile() {
+        val own = bare.copy(destination = Destination.USER)
+        val list = own.then(ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWERS))
+        assertEquals(ShellLayer.Profile(author, ProfilePeople.FOLLOWERS, peopleOnly = true), list.topLayer)
+        assertEquals(own, list.then(ShellAction.Back))
+        assertEquals(own, list.then(ShellAction.CloseProfilePeople(author)))
+        assertEquals(listOf<ShellLayer>(ShellLayer.Profile(otherAuthor)), list.then(ShellAction.OpenProfile(otherAuthor)).layers)
+        assertRefused(own, ShellAction.OpenProfilePeople("invalid", ProfilePeople.FOLLOWING))
+    }
+
+    @Test
     fun aPeopleRowClosesTheListBeforeOpeningThatProfile() {
         val list = bare.then(ShellAction.OpenProfile(author), ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWING))
         val other = list.then(ShellAction.OpenProfile(otherAuthor))

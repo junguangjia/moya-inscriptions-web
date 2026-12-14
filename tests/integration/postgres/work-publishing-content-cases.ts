@@ -5,7 +5,7 @@ import {
   CommunityInputError,
   CommunityNotFoundError,
 } from "@moya/api";
-import type { CatalogPublicationPort } from "@moya/api";
+import { withPublishedReads } from "@moya/backend-production/internal/publication";
 import {
   RECIPE_DIGESTS_V1,
   currentRecipe,
@@ -20,6 +20,7 @@ import {
   PostgresCommunityContentOperatorAdapter,
   PostgresCommunityDiscoveryAdapter,
   PostgresPublishingOperatorAdapter,
+  PostgresTimelinePostsAdapter,
   PostgresWorkPublishingAdapter,
   isRenditionRole,
 } from "@moya/community-postgres";
@@ -268,6 +269,10 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
       );
       await run(
         "DELETE FROM community.content_relations WHERE user_id=ANY($1::text[])",
+        [users],
+      );
+      await run(
+        "DELETE FROM community.follows WHERE follower_id=ANY($1::text[]) OR followed_id=ANY($1::text[])",
         [users],
       );
       await run(
@@ -950,6 +955,16 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
         );
         const shown = detail.media.map((image) => image.id);
         expect(shown).toEqual(items.slice(3));
+        const grid = await authors.listWorkCards(a, viewer, listQuery);
+        expect(grid.items[0]).toMatchObject({
+          mediaCount: shown.length,
+          card: { media: { id: items.at(-1), src: detail.coverSrc } },
+        });
+        expect(grid.items[0]?.card).not.toHaveProperty("gallery");
+        expect(grid.items[0]?.card).not.toHaveProperty("mediaCount");
+        expect(JSON.stringify(grid.items[0]).length).toBeLessThan(
+          JSON.stringify(detail).length / 2,
+        );
         expect(card.mediaCount).toBe(shown.length);
         expect(card.gallery?.map((image) => image.id)).toEqual(
           shown.slice(0, CARD_GALLERY_MAXIMUM),
@@ -990,6 +1005,9 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
       const card = await discovery.card({ type: "work", id: done.workId }, b);
       expect(shown).toEqual([legacy, ...items.slice(3)]);
       expect(card.mediaCount).toBe(shown.length);
+      expect(
+        (await authors.listWorkCards(a, b, listQuery)).items[0]?.mediaCount,
+      ).toBe(shown.length);
       expect(card.gallery?.map((image) => image.id)).toEqual(
         shown.slice(0, CARD_GALLERY_MAXIMUM),
       );
@@ -4076,6 +4094,30 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
       );
       for (const work of visitor.items)
         expect(work).not.toHaveProperty("publiclyVisible");
+
+      for (const viewer of [a, b, null]) {
+        const full = viewer === a ? own : visitor;
+        const grid = await authors.listWorkCards(a, viewer, listQuery);
+        expect(grid.total).toBe(full.total);
+        expect(grid.items.map((item) => item.card.target.id)).toEqual(
+          full.items.map((work) => work.id),
+        );
+        for (const [index, item] of grid.items.entries()) {
+          const work = full.items[index]!;
+          expect(item.card.title).toBe(work.title);
+          expect(item.card.media?.src ?? null).toBe(work.coverSrc);
+          expect(item.mediaCount).toBe(work.media.length);
+          expect(item.available).toBe(work.available);
+          expect(item.ownerVersion).toBe(viewer === a && work.id !== legacy);
+          if (viewer === a) {
+            expect(item.visibility).toBe(work.visibility);
+            expect(item.publiclyVisible).toBe(work.publiclyVisible);
+          } else {
+            expect(item).not.toHaveProperty("visibility");
+            expect(item).not.toHaveProperty("publiclyVisible");
+          }
+        }
+      }
     });
 
     it("refuses an item maximum above 100 and enforces a larger stored maximum as 100", async () => {
@@ -4321,12 +4363,17 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
       ).rows[0]!.key;
 
     /** The Public application service over the real adapters (work cards need no Catalog resolver). */
-    const service = () =>
+    const service = (authorPort = authors) =>
       new AuthorCommunityService(
-        authors,
-        { isPublished: async () => false } as unknown as CatalogPublicationPort,
+        authorPort,
+        { isPublished: async () => false, readTitle: async () => null },
         comments,
         discovery,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new PostgresTimelinePostsAdapter(reads),
       );
 
     it("carries the real derivative src, excerpt and live flag on cards and shows the author their own latest revision", async () => {
@@ -4389,6 +4436,25 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
       // path for a media item) and the result satisfies the card contract.
       const publicCard = await service().card(albumTarget, b);
       expect(contentCardSchema.parse(publicCard)).toEqual(publicCard);
+      const grid = await authors.listWorkCards(a, b, listQuery);
+      expect(
+        grid.items.find(({ card }) => card.target.id === album.workId),
+      ).toEqual({
+        available: true,
+        ownerVersion: false,
+        mediaCount: 2,
+        card: {
+          target: albumTarget,
+          aliases: [],
+          kind: null,
+          title: "相册封面",
+          authorId: a,
+          firstPublishedAt: now.toISOString(),
+          excerpt: expectedExcerpt,
+          live: true,
+          media: publicCard.media,
+        },
+      });
       expect(publicCard.media).toEqual({
         id: live.itemId,
         src: coverSrc,
@@ -4982,6 +5048,14 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
           (await discovery.collection(b, viewer, "favorite", listQuery)).total,
         ).toBe(1);
         expect((await authors.readProfile(a, viewer)).totals.works).toBe(1);
+        expect(await authors.listWorkCards(a, viewer, listQuery)).toMatchObject(
+          {
+            total: 1,
+            items: [
+              { card: { target: { id: visible.workId } }, ownerVersion: false },
+            ],
+          },
+        );
         expect((await authors.readProfile(b, viewer)).totals.favorites).toBe(1);
         expect((await publicService.profile(b, viewer)).totals.favorites).toBe(
           1,
@@ -5034,6 +5108,36 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
       expect(await own(hidden.workId)).toMatchObject({ available: false });
       expect(await own(removed.workId)).toMatchObject({ available: false });
       await expectRejection(own(trashed.workId), CommunityNotFoundError);
+      const grid = await authors.listWorkCards(a, a, listQuery);
+      expect(grid.total).toBe(5);
+      for (const item of grid.items) {
+        const work = await own(item.card.target.id);
+        expect(item.ownerVersion).toBe(work.id !== visible.workId);
+        expect(item.available).toBe(work.available);
+        expect(await authors.readWorkAccess(work.id, a)).toEqual({
+          canEdit: true,
+          available: work.available,
+        });
+      }
+      // Operators can close interactions while the owner can still read the
+      // attachment to take it off. Trash is inaccessible to everyone.
+      for (const work of [hidden, removed]) {
+        const target = { type: "work" as const, id: work.workId };
+        expect(await publicService.contentTimelineEntry(target, a)).toEqual({
+          entry: null,
+        });
+        await expectRejection(
+          publicService.contentTimelineEntry(target, b),
+          CommunityNotFoundError,
+        );
+      }
+      await expectRejection(
+        publicService.contentTimelineEntry(
+          { type: "work", id: trashed.workId },
+          a,
+        ),
+        CommunityNotFoundError,
+      );
       for (const work of [selfOnly, pendingFirst]) {
         const target = { type: "work" as const, id: work.workId };
         await publicService.assertTarget(target, a);
@@ -5378,6 +5482,110 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
       ).toBe(0);
     });
 
+    it("keeps author-only covers on the relay even if the same item is published elsewhere", async () => {
+      const now = at("2026-07-17T08:00:00.000Z");
+      const shared = await mediaItem(a);
+      const other = await mediaItem(a);
+      const items = [entry(shared.itemId)];
+      const visible = await publish(a, { title: "公开", items }, now);
+      const own = await publish(
+        a,
+        { title: "仅自己", items, visibility: "self" },
+        now,
+      );
+      await setPolicy("PRE_MODERATION");
+      await publish(a, { title: "未公开", items: [entry(other.itemId)] }, now);
+
+      const src = `/api/community/publishing/media/${shared.itemId}/cover/base`;
+      const key = `v1/${hex()}/${hex()}/base/cover.r1.webp`;
+      const lookedUp: string[] = [];
+      const delivered = withPublishedReads(authors, ["listWorkCards"], {
+        enabled: () => true,
+        origin: "https://images.example.test",
+        lookup: async (ids) => {
+          lookedUp.push(...ids);
+          return new Map([[src, key]]);
+        },
+      });
+      const grid = await delivered.listWorkCards(a, a, listQuery);
+      expect(lookedUp).toEqual([shared.itemId]);
+      expect(
+        grid.items.find(({ card }) => card.target.id === visible.workId),
+      ).toMatchObject({
+        ownerVersion: false,
+        card: { media: { src: `https://images.example.test/${key}` } },
+      });
+      expect(
+        grid.items.find(({ card }) => card.target.id === own.workId),
+      ).toMatchObject({
+        ownerVersion: true,
+        card: { media: { src, renditions: [{ src }] } },
+      });
+    });
+
+    it("reads only the admitted badge, follows and avatar, refusing blocks and suspension", async () => {
+      const avatar = await authors.saveMedia({
+        id: id("user-media"),
+        ownerId: a,
+        sha256: "c".repeat(64),
+        width: 40,
+        height: 40,
+        bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+      });
+      await authors.updateAvatar(a, {
+        requestId: randomUUID(),
+        mediaId: avatar.id,
+      });
+      await authors.follow(b, {
+        requestId: randomUUID(),
+        targetId: a,
+        enabled: true,
+      });
+      const work = await publish(
+        a,
+        { title: "访问", items: [entry((await mediaItem(a)).itemId)] },
+        at("2026-07-17T08:00:00.000Z"),
+      );
+      for (const viewer of [a, b, null]) {
+        const profile = await authors.readProfile(a, viewer);
+        expect(await authors.readAuthorBadge(a, viewer)).toEqual({
+          id: a,
+          handle: profile.handle,
+          displayName: profile.displayName,
+          studioName: profile.studioName,
+          avatar,
+          following: viewer === b,
+        });
+      }
+      const refused = async (viewer: string | null) => {
+        await expectRejection(
+          authors.readAuthorBadge(a, viewer),
+          CommunityNotFoundError,
+        );
+        await expectRejection(
+          authors.listWorkCards(a, viewer, listQuery),
+          CommunityNotFoundError,
+        );
+        await expectRejection(
+          authors.readWorkAccess(work.workId, viewer),
+          CommunityNotFoundError,
+        );
+      };
+      await authors.block(a, {
+        requestId: randomUUID(),
+        targetId: b,
+        enabled: true,
+      });
+      await refused(b);
+      expect((await authors.listWorkCards(a, null, listQuery)).total).toBe(1);
+      await pool.query(
+        "UPDATE community.public_users SET status='suspended' WHERE id=$1",
+        [a],
+      );
+      await refused(null);
+      await refused(a);
+    });
+
     it("reads an author's works page with a bounded number of statements whatever the page size", async () => {
       // data-admin-hardening-v1 (D3): revisions and media of a page are read
       // in two statements instead of two per work; DTOs are unchanged.
@@ -5399,45 +5607,41 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
           ),
         );
       }
-      let statements = 0;
-      const patched = Symbol("counted");
+      // Record SQL text only, without modifying the pooled client or keeping
+      // values. Real PostgreSQL still executes every statement.
+      const statements: string[] = [];
       const counting = new Proxy(reads, {
         get(target, prop, receiver) {
           if (prop === "connect")
             return async () => {
               const client = await target.connect();
-              const record = client as unknown as Record<symbol, boolean>;
-              if (!record[patched]) {
-                record[patched] = true;
-                const original = client.query.bind(client);
-                (client as unknown as { query: unknown }).query = (
-                  ...args: unknown[]
-                ) => {
-                  statements += 1;
-                  return (original as (...a: unknown[]) => unknown)(...args);
-                };
-              }
-              return client;
+              return {
+                query(sql: string, values?: unknown[]) {
+                  statements.push(sql);
+                  return client.query(sql, values);
+                },
+                release: () => client.release(),
+              };
             };
           return Reflect.get(target, prop, receiver);
         },
-      }) as typeof reads;
+      });
       const counted = new PostgresAuthorCommunityAdapter(counting);
       const page = { search: "", kind: "all" as const };
-      statements = 0;
+      statements.length = 0;
       const one = await counted.listWorks(a, null, {
         ...page,
         page: 1,
         pageSize: 1,
       });
-      const forOne = statements;
-      statements = 0;
+      const forOne = statements.length;
+      statements.length = 0;
       const all = await counted.listWorks(a, null, {
         ...page,
         page: 1,
         pageSize: 50,
       });
-      const forAll = statements;
+      const forAll = statements.length;
       expect(one.items).toHaveLength(1);
       expect(all.items.length).toBeGreaterThanOrEqual(3);
       expect(forAll).toBe(forOne);
@@ -5452,6 +5656,56 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
       expect(works.map((w) => w.workId)).toEqual(
         expect.arrayContaining(all.items.slice(0, 3).map((w) => w.id)),
       );
+
+      for (const pageSize of [1, 50]) {
+        statements.length = 0;
+        const grid = await counted.listWorkCards(a, null, {
+          ...page,
+          page: 1,
+          pageSize,
+        });
+        expect(grid.items.map(({ card }) => card.target.id)).toEqual(
+          all.items.slice(0, pageSize).map((work) => work.id),
+        );
+        // BEGIN, admission with total, bounded page projection, COMMIT.
+        expect(statements).toHaveLength(4);
+        expect(statements.length).toBeLessThan(forAll);
+        expect(statements.join(" ")).not.toMatch(
+          /source_note|authorship_kind|row_number|motionSrc/iu,
+        );
+      }
+      statements.length = 0;
+      expect(
+        await counted.listWorkCards(a, null, {
+          ...page,
+          page: 10000,
+          pageSize: 12,
+        }),
+      ).toEqual({ items: [], total: 3, page: 10000, pageSize: 12 });
+      expect(statements.join(" ")).not.toContain("work_revisions");
+
+      statements.length = 0;
+      await counted.readAuthorBadge(a, b);
+      expect(statements).toHaveLength(3);
+      expect(statements.join(" ")).not.toMatch(
+        /count\(|profile_ip_locations|content_relations|community\.works|background_media_id/iu,
+      );
+      const target = { type: "work" as const, id: one.items[0]!.id };
+      const api = service(counted);
+      for (const read of [
+        () => api.assertTarget(target, b),
+        () => api.contentTimelineEntry(target, b),
+      ]) {
+        statements.length = 0;
+        await read();
+        // On the author port each check is a single SELECT, with no DTO
+        // assembly. Timeline membership remains its own authorized read.
+        expect(statements).toHaveLength(1);
+        expect(statements[0]).toContain("accounts_can_interact");
+        expect(statements[0]).not.toMatch(
+          /work_revisions|media_|w\.text|w\.title/iu,
+        );
+      }
     });
   });
 };

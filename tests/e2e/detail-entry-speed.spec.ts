@@ -1,3 +1,4 @@
+import { fixtureBadge } from "./support/author-views";
 import { fixtureQueuePage } from "./support/discover-queue";
 import { devices, expect, test } from "@playwright/test";
 import sharp from "sharp";
@@ -30,7 +31,7 @@ test.beforeAll(async ({ request }) => {
  * record this account already received and its own read confirms it in
  * place; Home body text opens Detail in the phone single-column post. #356
  * explicitly replaces profile full posts with fixed reading cards; the same
- * list-work snapshots must still seed their complete Detail. Community
+ * legacy full-list snapshots must still seed their complete Detail. Community
  * requests are page routes with synthetic works; each work read can be held
  * to observe the seeded frame. Browser emulation, not physical-device QA.
  */
@@ -290,8 +291,24 @@ async function serveCommunity(page: Page): Promise<Community> {
       return route.fulfill({ json: { mode: "public", access: "granted" } });
     const authorPath = /^\/api\/community\/authors\/([^/]+)$/u.exec(path);
     const person = authorPath && people.get(decodeURIComponent(authorPath[1]!));
-    if (person) return route.fulfill({ json: profile(person) });
+    if (person) {
+      const full = profile(person);
+      return route.fulfill({
+        json:
+          new URL(route.request().url()).searchParams.get("view") === "badge"
+            ? fixtureBadge(full)
+            : full,
+      });
+    }
     const works = /^\/api\/community\/authors\/([^/]+)\/works$/u.exec(path);
+    // Preserve the seeded Detail coverage against a legacy full-list server.
+    if (works && new URL(request.url()).searchParams.has("view"))
+      return route.fulfill({
+        status: 422,
+        json: {
+          error: { code: "INVALID_INPUT", message: "Invalid community input" },
+        },
+      });
     if (works)
       return route.fulfill({ json: worksOf(decodeURIComponent(works[1]!)) });
     if (path === "/api/community/discover/queue")
@@ -706,7 +723,7 @@ test("我 Works reading cards use the list read with no per-card work read", asy
   }
 });
 
-test("a 我 Works reading card opens a seeded complete Detail that its held read confirms in place", async ({
+test("a legacy 我 Works reading card opens a seeded complete Detail that its held read confirms in place", async ({
   browser,
   page,
 }, testInfo) => {
@@ -943,8 +960,12 @@ test("a seeded Detail whose read answers 404 shows 未找到这项资料, and re
     // Forgetting the full record cannot start a body read in a reading card.
     expect(phone.community.kept(SHORT.id)).toBe(1);
     await leaveDetail(phone);
-    await expect(title).toBeFocused();
-    await expect(post).toBeVisible();
+    // The server removed the card and refused Detail. Focus falls back to the
+    // active Works tab rather than exposing the withdrawn work as an opener.
+    await expect(post).toHaveCount(0);
+    await expect(
+      phone.page.getByRole("tab", { name: "作品", exact: true }),
+    ).toBeFocused();
     expect(phone.community.kept(SHORT.id)).toBe(1);
 
     // Forward into the same Detail: nothing seeds it any more.

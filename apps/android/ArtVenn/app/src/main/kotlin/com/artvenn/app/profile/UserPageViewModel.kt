@@ -7,7 +7,7 @@ import com.artvenn.app.data.UserPageSources
 import com.artvenn.app.media.OwnerWorkImageReader
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentTarget
-import com.artvenn.model.PublishingVisibility
+import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.DeviceCardPages
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ProfileListPaging
@@ -17,7 +17,6 @@ import com.artvenn.reading.ProfilePageSizes
 import com.artvenn.reading.ProfilePageSource
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.ReadingRequestException
-import com.artvenn.reading.WorkCards
 import com.artvenn.reading.account.AccountProfile
 import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
@@ -39,6 +38,8 @@ enum class UserTab { WORKS, FAVORITES, LIKES, HISTORY }
 /** What the 用户 page asks of its model (implemented by [UserPageViewModel]). */
 internal interface UserPageIntents {
     fun activate(tab: UserTab)
+
+    fun activate(tab: UserTab, firstVisibleIndex: Int) = activate(tab)
 
     suspend fun pullToRefresh(tab: UserTab) = Unit
 
@@ -56,13 +57,21 @@ data class UserPageOwner(val accountId: String, val stored: AccountProfile?, val
     internal fun canShowWorks(identity: IdentityState): Boolean = identity.confirmedAccountId == accountId && identity.revision == revision
 
     internal fun isCurrent(identity: IdentityState): Boolean = identity.accountId == accountId && identity.revision == revision
+
+    internal fun images(identity: IdentityState, works: ProfileListState<ContentCard>): OwnWorkGridImages? {
+        if (!canShowWorks(identity) || works.page == 0L) return null
+        val covers = works.ownerOnly.mapNotNull { card ->
+            card.media?.takeIf { it.src.startsWith("/api/community/") }?.let { media -> card.target.id to media.id }
+        }.toMap()
+        return OwnWorkGridImages(accountId, revision, covers)
+    }
 }
 
 internal data class OwnWorkGridImages(val accountId: String, val revision: Long, val coversByWork: Map<String, String>) {
     fun readerFor(card: ContentCard): OwnerWorkImageReader? {
         val cover = card.media?.id ?: return null
         // The same media may also be used by a different, public work.
-        if (card.authorId != accountId || coversByWork[card.target.id] != cover) return null
+        if (card.target.type != ContentTargetType.WORK || card.authorId != accountId || coversByWork[card.target.id] != cover) return null
         return OwnerWorkImageReader(accountId, revision, setOf(cover))
     }
 }
@@ -81,15 +90,14 @@ internal data class OwnWorkGridImages(val accountId: String, val revision: Long,
  * profile shows meanwhile, cache-first), 作品 (every own work, unavailable ones included, as the
  * Web shows them to the owner), the server 收藏 and 喜欢 (12 per page) and this account's history.
  *
- * A list loads again (pages 1 through the last loaded) each time its tab becomes active, as the
- * Web reloads on every activation. Each revision (ruling 15: a write, a merge round or an identity
- * change) reads the own profile again and grows [refresh], so the page reloads its active list; an
- * identity change also replaces the lists with the new reader's. Nothing retries by itself.
+ * The user's destination and overlays share this model. Activation reuses recent pages.
+ * Access changes discard every visible copy. Other changes are reconciled on presentation.
  * [scope] replaces `viewModelScope` in tests.
  */
 internal class UserPageViewModel(
     private val sources: UserPageSources,
     scope: CoroutineScope? = null,
+    initiallyVisible: Boolean = true,
     private val elapsed: () -> Long = { System.nanoTime() / 1_000_000L },
 ) : ViewModel(), UserPageIntents {
     private val work: CoroutineScope = scope ?: viewModelScope
@@ -106,10 +114,8 @@ internal class UserPageViewModel(
     /** The signed-in owner, or null for the guest page. */
     val owner: StateFlow<UserPageOwner?> = mutableOwner.asStateFlow()
 
-    private val mutableWorkImages = MutableStateFlow<OwnWorkGridImages?>(null)
-
-    /** The private cover media from this owner revision's own 作品 list. */
-    val workImages: StateFlow<OwnWorkGridImages?> = mutableWorkImages.asStateFlow()
+    private val denied = MutableStateFlow(false)
+    val profileDenied: StateFlow<Boolean> = denied.asStateFlow()
 
     private fun initialHeader(owner: UserPageOwner?): ProfileHeader {
         if (owner == null || !owner.canShowWorks(sources.identity.value)) return ProfileHeader.Loading
@@ -134,27 +140,71 @@ internal class UserPageViewModel(
     private var own: Map<UserTab, ProfileListPaging<ContentCard>> = ownLists(mutableOwner.value)
     private var profileRead: Job? = null
     private var visibility = sources.visibility.value
-    private val collectionTime = mutableMapOf<UserTab, Long>()
+    private var revision = sources.revision.value
+    private var visible = initiallyVisible
+    private var activeTab: UserTab? = null
+    private var headerDue = !initiallyVisible
 
     init {
-        readProfile()
+        if (visible) readProfile()
         work.launch {
-            sources.revision.drop(1).collect { onRevision() }
+            combine(sources.revision, sources.visibility) { change, access -> change to access }.collect { (change, access) ->
+                if (change != revision || visibility != access) onRevision()
+            }
         }
+        val initial = sources.identity.value
         work.launch {
-            var previous = sources.identity.value
+            var previous = initial
             sources.identity.collect { now ->
                 val prior = previous
                 previous = now
-                val owner = mutableOwner.value ?: return@collect
-                if (!owner.isCurrent(now) || !owner.isCurrent(prior)) return@collect
-                if (now.sequence != prior.sequence || now.status != prior.status) {
-                    collectionTime.clear()
-                    own[UserTab.FAVORITES]?.invalidate()
-                    own[UserTab.LIKES]?.invalidate()
-                    if (owner.canShowWorks(now)) mutableRefresh.value++
+                if (prior.accountId != now.accountId || prior.revision != now.revision) {
+                    if (mutableOwner.value != ownerNow()) onRevision()
+                } else if (now.accountId != null && (now.sequence != prior.sequence || now.status != prior.status)) {
+                    // Even a re-check of the same owner ends the preceding page authority.
+                    own.values.forEach { it.invalidate() }
+                    history.invalidate()
+                    profileRead?.cancel()
+                    mutableHeader.value = ProfileHeader.Loading
+                    if (now.confirmedAccountId != null) {
+                        requestHeader()
+                        mutableRefresh.value++
+                    }
                 }
             }
+        }
+        work.launch {
+            sources.refusedWorks.collect { id ->
+                own.values.forEach { it.withdraw(id) }
+                favorites.withdraw(id)
+                history.withdraw(id)
+            }
+        }
+        followCollection(UserTab.FAVORITES, sources.favoritesRevision)
+        followCollection(UserTab.LIKES, sources.likesRevision)
+    }
+
+    private fun followCollection(tab: UserTab, changes: StateFlow<Long>) {
+        var previous = changes.value
+        work.launch {
+            changes.collect { value ->
+                if (previous == value) return@collect
+                previous = value
+                list(tab)?.invalidate(clear = false)
+                if (visible && activeTab == tab) mutableRefresh.value++
+            }
+        }
+    }
+
+    fun present(active: Boolean) {
+        visible = active
+        if (active && headerDue) readProfile()
+    }
+
+    private fun requestHeader() {
+        if (visible) readProfile() else {
+            profileRead?.cancel()
+            headerDue = true
         }
     }
 
@@ -165,21 +215,28 @@ internal class UserPageViewModel(
         UserTab.WORKS, UserTab.LIKES -> own[tab]
     }
 
-    override fun activate(tab: UserTab) {
-        if (mutableOwner.value != null && (tab == UserTab.FAVORITES || tab == UserTab.LIKES)) {
-            val at = collectionTime[tab]
-            if (at != null && elapsed() - at !in 0L until 30L * 60 * 1000) {
-                own[tab]?.invalidate()
-                collectionTime.remove(tab)
-            }
-        }
-        list(tab)?.load()
+    private fun mayRead(): Boolean {
+        val identity = sources.identity.value
+        val owner = mutableOwner.value ?: return identity.accountId == null
+        return !denied.value && owner.canShowWorks(identity)
+    }
+
+    // A like or a history item can name the same work as a pending edit in 作品.
+    fun opensOwnerVersion(target: ContentTarget): Boolean =
+        activeTab == UserTab.WORKS && mayRead() &&
+            own[UserTab.WORKS]?.state?.value?.ownerOnly?.any { it.target == target } == true
+
+    override fun activate(tab: UserTab) = activate(tab, 0)
+
+    override fun activate(tab: UserTab, firstVisibleIndex: Int) {
+        activeTab = tab
+        if (!mayRead()) return
+        val grid = list(tab) ?: return
+        if (tab in own) grid.resume(firstVisibleIndex) else grid.load()
     }
 
     override suspend fun pullToRefresh(tab: UserTab) {
-        val owner = mutableOwner.value
-        val identity = sources.identity.value
-        if (owner?.accountId != identity.accountId || (owner != null && !owner.isCurrent(identity))) return
+        if (!mayRead()) return
         if (profileRead?.isActive == true) return
         val first = list(tab)?.refresh() ?: return
         readProfile()
@@ -189,11 +246,11 @@ internal class UserPageViewModel(
     }
 
     override fun loadMore(tab: UserTab) {
-        list(tab)?.loadMore()
+        if (mayRead()) list(tab)?.loadMore()
     }
 
     override fun retry(tab: UserTab) {
-        list(tab)?.retry()
+        if (mayRead()) list(tab)?.retry()
     }
 
     override fun retryProfile() {
@@ -207,19 +264,22 @@ internal class UserPageViewModel(
         val changed = next?.accountId != previous?.accountId || next?.revision != previous?.revision
         val clear = changed || visibility != sources.visibility.value
         visibility = sources.visibility.value
-        if (clear) collectionTime.clear()
+        revision = sources.revision.value
         own.values.forEach { it.invalidate(clear) }
         favorites.invalidate(clear)
         history.invalidate(clear)
+        if (clear) {
+            denied.value = false
+            mutableHeader.value = ProfileHeader.Loading
+        }
         if (changed) {
-            mutableWorkImages.value = null
             own = ownLists(next)
             history = deviceList(sources::history)
             favorites = deviceList(sources::favorites)
             mutableHeader.value = initialHeader(next)
         }
         mutableOwner.value = next
-        readProfile()
+        requestHeader()
         mutableRefresh.value += 1
     }
 
@@ -230,6 +290,7 @@ internal class UserPageViewModel(
     }
 
     private fun readProfile() {
+        headerDue = false
         profileRead?.cancel()
         val owner = mutableOwner.value ?: return
         val current = mutableHeader.value
@@ -241,14 +302,23 @@ internal class UserPageViewModel(
                 val profile = sources.author(owner.accountId)
                 currentCoroutineContext().ensureActive()
                 if (!owner.isCurrent(sources.identity.value)) return@launch
-                mutableHeader.value = if (profile.id == owner.accountId) ProfileHeader.Loaded(profile)
-                    else ProfileHeader.Failed(ReadingFailure.INVALID_RESPONSE)
+                if (profile.id != owner.accountId || !profile.isOwner) {
+                    refuseProfile()
+                    mutableHeader.value = ProfileHeader.Failed(ReadingFailure.INVALID_RESPONSE)
+                } else {
+                    mutableHeader.value = ProfileHeader.Loaded(profile)
+                    if (denied.value) {
+                        denied.value = false
+                        mutableRefresh.value++
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (!owner.isCurrent(sources.identity.value)) return@launch
                 val request = error as? ReadingRequestException
+                if (request.refusesProfile()) refuseProfile()
                 val failure = request?.failure ?: ReadingFailure.UNEXPECTED
                 val verified = mutableHeader.value as? ProfileHeader.Loaded
                 mutableHeader.value = if (verified != null && owner.canShowWorks(sources.identity.value) && request.allowsRetainingProfile()) {
@@ -258,46 +328,30 @@ internal class UserPageViewModel(
         }
     }
 
-    /** The account's server lists: 作品, 收藏 and 喜欢. */
+    private fun refuseProfile() {
+        denied.value = true
+        own.values.forEach { it.invalidate() }
+        history.invalidate()
+    }
+
     private fun ownLists(owner: UserPageOwner?): Map<UserTab, ProfileListPaging<ContentCard>> {
         if (owner == null) return emptyMap()
-        val accountId = owner.accountId
-        val privateCovers = mutableMapOf<String, String>()
-        val works = ProfilePageSource { page, _ ->
-            if (!owner.isCurrent(sources.identity.value)) throw CancellationException()
-            val result = sources.works(accountId, page)
-            currentCoroutineContext().ensureActive()
-            if (!owner.isCurrent(sources.identity.value)) throw CancellationException()
-            sources.recordWorks(result.items)
-            val cards = result.items.map { work ->
-                val card = WorkCards.card(work)
-                privateCovers.remove(work.id)
-                if (work.canEdit && work.authorId == accountId && (work.visibility == PublishingVisibility.SELF || work.publiclyVisible == false)) {
-                    card.media?.id?.let { privateCovers[work.id] = it }
-                }
-                card
-            }
-            mutableWorkImages.value = OwnWorkGridImages(accountId, owner.revision, privateCovers.toMap())
-            ProfilePage(cards, result.total.toLong())
-        }
-        fun collection(tab: UserTab, read: suspend (String, Long) -> com.artvenn.model.ContentCollectionPage) =
-            ProfilePageSource { page, _ ->
+        val id = owner.accountId
+        fun grid(read: suspend (Long) -> ProfilePage<ContentCard>): ProfileListPaging<ContentCard> {
+            val source = ProfilePageSource { page, _ ->
                 val started = sources.identity.value
-                if (!owner.isCurrent(started)) throw CancellationException()
-                val result = read(accountId, page)
+                if (!owner.canShowWorks(started) || denied.value) throw CancellationException()
+                val result = read(page)
                 currentCoroutineContext().ensureActive()
-                if (!owner.isCurrent(sources.identity.value) || started.sequence != sources.identity.value.sequence) {
-                    throw CancellationException()
-                }
-                if (page == 1L && owner.canShowWorks(started)) collectionTime[tab] = elapsed()
-                ProfilePage(result.items, result.total)
+                if (started != sources.identity.value || denied.value) throw CancellationException()
+                result
             }
-        val favorites = collection(UserTab.FAVORITES, sources::ownFavorites)
-        val likes = collection(UserTab.LIKES, sources::ownLikes)
+            return ProfileListPaging(work, ProfilePageSizes.CONTENT, source, elapsed, ::cardKey)
+        }
         return mapOf(
-            UserTab.WORKS to ProfileListPaging(work, ProfilePageSizes.CONTENT, works, ::cardKey),
-            UserTab.FAVORITES to ProfileListPaging(work, ProfilePageSizes.CONTENT, favorites, ::cardKey),
-            UserTab.LIKES to ProfileListPaging(work, ProfilePageSizes.CONTENT, likes, ::cardKey),
+            UserTab.WORKS to grid { page -> sources.works(id, page).gridPage(id, owner = true) },
+            UserTab.FAVORITES to grid { page -> sources.ownFavorites(id, page).let { ProfilePage(it.items, it.total) } },
+            UserTab.LIKES to grid { page -> sources.ownLikes(id, page).let { ProfilePage(it.items, it.total) } },
         )
     }
 
@@ -309,7 +363,7 @@ internal class UserPageViewModel(
         val reader = sources.identity.value
         fun checkReader() {
             val now = sources.identity.value
-            if (reader.revision != now.revision || reader.accountId != now.accountId) throw CancellationException()
+            if (reader.revision != now.revision || reader.accountId != now.accountId || !mayRead()) throw CancellationException()
         }
         val pages = DeviceCardPages(
             targets = {
@@ -329,7 +383,7 @@ internal class UserPageViewModel(
                 sources.storedCard(target).also { checkReader() }
             },
         )
-        return ProfileListPaging(work, ProfilePageSizes.CONTENT, pages, ::cardKey)
+        return ProfileListPaging(work, ProfilePageSizes.CONTENT, pages, key = ::cardKey)
     }
 
     companion object {

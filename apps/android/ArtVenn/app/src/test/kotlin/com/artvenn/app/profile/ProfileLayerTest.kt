@@ -22,7 +22,15 @@ import com.artvenn.app.shell.ShellScreen
 import com.artvenn.app.shell.ShellState
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
-import com.artvenn.model.WorkPage
+import com.artvenn.app.data.LocalUserPageSources
+import com.artvenn.app.data.UserPageSources
+import com.artvenn.app.shell.Destination
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ListPrivacy
+import com.artvenn.reading.ContentCardReader
+import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.account.IdentityState
+import com.artvenn.reading.account.IdentityStatus
 import com.artvenn.reading.ProfileListFailure
 import com.artvenn.reading.ProfileListState
 import com.artvenn.reading.ProfilePageSizes
@@ -56,12 +64,18 @@ class ProfileLayerTest {
 
     private val identity = MutableStateFlow(IdentityChecks.initial(null, null))
 
-    private fun shellWith(sources: FakeProfileSources, initial: ShellState, session: Boolean = false) {
+    private fun shellWith(
+        sources: FakeProfileSources,
+        initial: ShellState,
+        session: Boolean = false,
+        user: UserPageSources? = null,
+    ) {
         shell = initial
         rule.setContent {
             ArtVennTheme(ArtVennAppearance.LIGHT) {
                 CompositionLocalProvider(
                     LocalProfileSources provides lazyOf(sources),
+                    LocalUserPageSources provides user?.let { lazyOf(it) },
                     LocalSessionIdentity provides identity.takeIf { session },
                 ) {
                     ShellScreen(state = shell, onAction = { shell = ShellReducer.reduce(shell, it) })
@@ -88,7 +102,7 @@ class ProfileLayerTest {
 
     private fun sources() = FakeProfileSources().apply {
         authors += Scripted.Value(authorProfile())
-        works += Scripted.Value(WorkPage(listOf(profileWork(1)), total = 1, page = 1, pageSize = 12))
+        works += Scripted.Value(gridFixture(listOf(profileWork(1))))
         followers += Scripted.Value(peoplePage(listOf(person(7)), total = 2))
     }
 
@@ -133,6 +147,49 @@ class ProfileLayerTest {
         shell = ShellReducer.reduce(shell, ShellAction.Back)
         rule.waitForIdle()
         assertEquals(listOf<ShellLayer>(ShellLayer.Profile(OWNER)), shell.layers)
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h852dp")
+    fun theOwnerOverlaySharesTheFourTabsAndTheDestinationReturnsDirectlyFromPeople() {
+        val profile = authorProfile()
+        val owner = profile.copy(isOwner = true, privacy = profile.privacy.copy(followers = ListPrivacy.PRIVATE))
+        val reader = IdentityState(OWNER, AccountProfile(OWNER, "synthetic-owner", "作者"), IdentityStatus.CONFIRMED, 3, 5)
+        identity.value = reader
+        val visitor = sources()
+        var reads = 0
+        val user = object : UserPageSources {
+            override val identity = this@ProfileLayerTest.identity
+            override val cards = ContentCardReader { workCardOf(8) }
+            override suspend fun favorites() = emptyList<ContentTarget>()
+            override suspend fun history() = listOf(workCardOf(8).target)
+            override val currentFeedLayout = FeedLayout.SINGLE
+            override val feedLayout = MutableStateFlow(FeedLayout.SINGLE)
+            override suspend fun author(authorId: String) = owner
+            override suspend fun works(authorId: String, page: Long) =
+                gridFixture(listOf(profileWork(9, available = false))).also { reads++ }
+        }
+        shellWith(visitor, ShellState(destination = Destination.USER), session = true, user = user)
+        rule.onNodeWithContentDescription("打开作品9").assertExists()
+        rule.onNodeWithText("粉丝 2").performClick()
+        rule.waitForIdle()
+        assertEquals(ShellLayer.Profile(OWNER, ProfilePeople.FOLLOWERS, peopleOnly = true), shell.topLayer)
+        rule.onNodeWithContentDescription("返回").performClick()
+        rule.waitForIdle()
+        assertTrue(shell.layers.isEmpty())
+        assertEquals(Destination.USER, shell.destination)
+        shell = ShellReducer.reduce(shell, ShellAction.OpenProfile(OWNER))
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("打开作品9").assertExists()
+        rule.onNodeWithText("历史").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("打开临《兰亭序》8").assertExists()
+        assertEquals(1, reads)
+        assertTrue(visitor.requests.none { it == "works:1" || it == "author:$OWNER" })
+        rule.onNodeWithContentDescription("返回").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("打开作品9").assertExists()
+        assertEquals(1, reads)
     }
 
     @Test

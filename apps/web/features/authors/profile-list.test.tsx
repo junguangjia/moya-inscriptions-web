@@ -7,6 +7,7 @@ import type { Root } from "react-dom/client";
 
 const {
   works,
+  workCards,
   collection,
   identity,
   author,
@@ -16,6 +17,7 @@ const {
   readingGrid,
 } = vi.hoisted(() => ({
   works: vi.fn(),
+  workCards: vi.fn(),
   collection: vi.fn(),
   // Whom the author client reads for; an account change starts a new epoch.
   identity: { account: null as string | null, epoch: 0 },
@@ -24,7 +26,10 @@ const {
     cache: new Map<string, unknown>(),
     viewer: null as { id: string } | null,
     revision: 1,
-    guestFavorites: [],
+    listRevision: 1,
+    checking: false,
+    collectionRevisions: { likes: 0, favorites: 0 },
+    guestFavorites: [] as import("@moya/contracts").ContentIdentity[],
   },
   draftsCard: vi.fn(),
   layout: { feedLayout: "double" as "single" | "double" },
@@ -34,8 +39,17 @@ vi.mock("./author-data", async (original) => ({
   ...(await original<typeof import("./author-data")>()),
   authorClient: {
     works,
+    workCards,
     collection,
-    card: vi.fn(),
+    card: vi.fn(async (target) => ({
+      target,
+      aliases: [],
+      title: "访客收藏",
+      kind: null,
+      media: null,
+      authorId: null,
+      firstPublishedAt: null,
+    })),
     account: () => identity.account,
     accountEpoch: () => identity.epoch,
   },
@@ -55,6 +69,8 @@ vi.mock("./profile-reading-grid", () => ({
           <article
             key={item.target.id}
             data-work-card={item.target.id}
+            data-content-type={item.target.type}
+            data-content-id={item.target.id}
             role="listitem"
           />
         ))}
@@ -77,7 +93,15 @@ vi.mock("../publishing/ui/drafts/drafts-card", () => ({
 
 import { ProfileList, workCard, workCardExcerpt } from "./profile-list";
 import { AuthorRequestError } from "./author-data";
-import { readWorkSnapshot, resetWorkSnapshots } from "./work-snapshots";
+import {
+  readOwnWorkAudience,
+  resetOwnWorkAudiences,
+} from "./own-work-audience";
+import {
+  readWorkSnapshot,
+  resetWorkSnapshots,
+  forgetWorkSnapshot,
+} from "./work-snapshots";
 
 import type { UserWork, WorkMedia } from "@moya/contracts";
 
@@ -96,7 +120,10 @@ const work = (n: number, overrides: Partial<UserWork> = {}): UserWork => ({
   firstPublishedAt: "2026-09-01T00:00:00.000Z",
   media: [],
   version: 1,
-  canEdit: false,
+  canEdit: author.viewer?.id === OWNER,
+  ...(author.viewer?.id === OWNER
+    ? { visibility: "public" as const, publiclyVisible: true }
+    : {}),
   available: true,
   ...overrides,
 });
@@ -159,20 +186,30 @@ beforeEach(() => {
   identity.account = null;
   identity.epoch = 0;
   resetWorkSnapshots();
-  works.mockResolvedValue({
+  resetOwnWorkAudiences();
+  workCards.mockResolvedValue(null);
+  author.revision = 1;
+  author.listRevision = 1;
+  author.guestFavorites = [];
+  author.checking = false;
+  author.collectionRevisions = { likes: 0, favorites: 0 };
+  works.mockImplementation(async () => ({
     items: [work(1), work(2)],
     page: 1,
     pageSize: 12,
     total: 2,
-  });
+  }));
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = null;
   cardItems.length = 0;
   document.body.replaceChildren();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   collection.mockReset();
+  workCards.mockReset();
+  vi.unstubAllGlobals();
 });
 
 describe("Profile works drafts card", () => {
@@ -636,7 +673,7 @@ describe("Profile works snapshots", () => {
     for (const item of read) expect(readWorkSnapshot(item.id)).toEqual(item);
   });
 
-  it("holds a visitor's works too, though their unavailable ones show no card", async () => {
+  it("never seeds a visitor's unavailable work from a legacy response", async () => {
     author.viewer = { id: VISITOR };
     identity.account = VISITOR;
     identity.epoch = 1;
@@ -644,7 +681,8 @@ describe("Profile works snapshots", () => {
     works.mockResolvedValue(page(read));
     const node = await render({ authorId: OWNER, owner: false });
     expect(cards(node)).toEqual([work(1).id]);
-    for (const item of read) expect(readWorkSnapshot(item.id)).toEqual(item);
+    expect(readWorkSnapshot(work(1).id)).toEqual(read[0]);
+    expect(readWorkSnapshot(work(2).id)).toBeNull();
   });
 
   it("holds nothing when the list leaves before the read answers", async () => {
@@ -682,4 +720,389 @@ describe("Profile works snapshots", () => {
       expect(readWorkSnapshot(work(1).id)).toBeNull();
     },
   );
+});
+
+describe("Profile grid reads", () => {
+  const entry = (n: number) => ({
+    card: workCard(work(n)),
+    ownerVersion: false,
+    available: true,
+    mediaCount: 0,
+    ...(identity.account === OWNER
+      ? { visibility: "public", publiclyVisible: true }
+      : {}),
+  });
+  const batch = (page: number, total: number) => ({
+    items: Array.from(
+      { length: Math.min(12, total - (page - 1) * 12) },
+      (_, i) => entry((page - 1) * 12 + i + 1),
+    ),
+    page,
+    pageSize: 12,
+    total,
+  });
+  const update = async (
+    active: boolean,
+    tab: "works" | "favorites" = "works",
+  ) =>
+    act(async () =>
+      root!.render(
+        <ProfileList
+          active={active}
+          authorId={OWNER}
+          entryId="entry-1"
+          owner
+          tab={tab}
+        />,
+      ),
+    );
+
+  beforeEach(() => {
+    author.viewer = { id: OWNER };
+    identity.account = OWNER;
+    layout.feedLayout = "single";
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+  });
+
+  it("keeps cover counts and private labels without seeding a partial Detail", async () => {
+    workCards.mockResolvedValue({
+      ...batch(1, 1),
+      items: [
+        {
+          ...entry(1),
+          mediaCount: 6,
+          ownerVersion: true,
+          available: false,
+          visibility: "self",
+          publiclyVisible: false,
+        },
+      ],
+    });
+    const node = await render({ authorId: OWNER, owner: true });
+    expect(cards(node)).toEqual([work(1).id]);
+    const shown = readingGrid.mock.lastCall?.[0];
+    expect(shown.items[0]).not.toHaveProperty("mediaCount");
+    expect(shown.display.get(shown.items[0])).toMatchObject({
+      imageCount: 6,
+      openOnly: true,
+    });
+    expect(readOwnWorkAudience(OWNER, work(1).id)).toEqual({
+      visibility: "self",
+      publiclyVisible: false,
+    });
+    expect(readWorkSnapshot(work(1).id)).toBeNull();
+    expect(works).not.toHaveBeenCalled();
+  });
+
+  it("never trusts owner-only fields under another reader, even with an owner prop", async () => {
+    author.viewer = { id: VISITOR };
+    identity.account = VISITOR;
+    workCards.mockResolvedValue({
+      ...batch(1, 3),
+      items: [
+        entry(1),
+        { ...entry(2), available: false },
+        {
+          ...entry(3),
+          ownerVersion: true,
+          visibility: "public",
+          publiclyVisible: true,
+        },
+      ],
+    });
+    const node = await render({ authorId: OWNER, owner: true });
+    expect(cards(node)).toEqual([work(1).id]);
+    expect(readOwnWorkAudience(OWNER, work(3).id)).toBeNull();
+  });
+
+  it("keeps three pages on a short return, ignores unrelated activity and stops when the total shrinks", async () => {
+    let total = 30;
+    workCards.mockImplementation(async (_, page: number) => batch(page, total));
+    const node = await render({ authorId: OWNER, owner: true });
+    for (const page of [2, 3]) {
+      await act(async () =>
+        node.querySelector<HTMLButtonElement>(".phase4-load button")!.click(),
+      );
+      expect(workCards).toHaveBeenLastCalledWith(OWNER, page);
+    }
+    expect(cards(node)).toHaveLength(30);
+    await update(false);
+    await update(true);
+    expect(workCards.mock.calls.map((args) => args[1])).toEqual([1, 2, 3, 1]);
+    expect(cards(node)).toHaveLength(30);
+    author.collectionRevisions.likes++;
+    await update(true);
+    expect(workCards).toHaveBeenCalledTimes(4);
+    total = 3;
+    author.revision++;
+    await update(true);
+    expect(workCards).toHaveBeenCalledTimes(5);
+    expect(cards(node)).toHaveLength(3);
+    expect(node.querySelector(".phase4-load button")).toBeNull();
+  });
+
+  it("deduplicates page boundaries and does not let a forgotten work reappear before a denied return", async () => {
+    workCards.mockResolvedValueOnce(batch(1, 14)).mockResolvedValueOnce({
+      ...batch(2, 14),
+      items: [entry(12), entry(14)],
+    });
+    const node = await render({ authorId: OWNER, owner: true });
+    await act(async () =>
+      node.querySelector<HTMLButtonElement>(".phase4-load button")!.click(),
+    );
+    expect(cards(node)).toHaveLength(13);
+    expect(cards(node).at(-1)).toBe(work(14).id);
+    await update(false);
+    forgetWorkSnapshot(work(14).id);
+    let refuse!: (reason: unknown) => void;
+    workCards.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    await update(true);
+    expect(cards(node)).not.toContain(work(14).id);
+    await act(async () =>
+      refuse(new AuthorRequestError(403, "该列表仅自己可见")),
+    );
+    expect(cards(node)).toEqual([]);
+    expect(works).not.toHaveBeenCalled();
+  });
+
+  it("rejects a public legacy page before reusing a private tail", async () => {
+    const first = Array.from({ length: 12 }, (_, i) => work(i + 1));
+    const privateWork = work(13, {
+      visibility: "self",
+      publiclyVisible: false,
+    });
+    works
+      .mockResolvedValueOnce({ items: first, total: 13 })
+      .mockResolvedValueOnce({ items: [privateWork], total: 13 })
+      .mockResolvedValueOnce({
+        items: first.map((work) => ({
+          ...work,
+          canEdit: false,
+          visibility: undefined,
+          publiclyVisible: undefined,
+        })),
+        total: 13,
+      });
+    const node = await render({ authorId: OWNER, owner: true });
+    await act(async () =>
+      node.querySelector<HTMLButtonElement>(".phase4-load button")!.click(),
+    );
+    expect(cards(node)).toContain(privateWork.id);
+    await update(false);
+    await update(true);
+    expect(cards(node)).toEqual([]);
+    expect(works).toHaveBeenCalledTimes(3);
+    expect(readWorkSnapshot(privateWork.id)).toBeNull();
+    expect(node.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it("rechecks only page one after same-reader focus, but refreshes all on explicit invalidation", async () => {
+    workCards.mockImplementation(async (_, page: number) => batch(page, 14));
+    const node = await render({ authorId: OWNER, owner: true });
+    await act(async () =>
+      node.querySelector<HTMLButtonElement>(".phase4-load button")!.click(),
+    );
+    author.checking = true;
+    await update(true);
+    author.checking = false;
+    author.revision++;
+    await update(true);
+    expect(workCards.mock.calls.map((args) => args[1])).toEqual([1, 2, 1]);
+    expect(cards(node)).toHaveLength(14);
+    author.listRevision++;
+    author.revision++;
+    await update(true);
+    expect(workCards.mock.calls.map((args) => args[1])).toEqual([
+      1, 2, 1, 1, 2,
+    ]);
+  });
+
+  const deepGrid = async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
+    workCards.mockImplementation(async (_, page: number) => {
+      const result = batch(page, 42);
+      // A repeated boundary means the first item of page three is only
+      // the 24th visible card. Locate it by its key, not by its index.
+      if (page === 2) result.items[0] = entry(12);
+      return result;
+    });
+    const node = await render({ authorId: OWNER, owner: true });
+    for (let i = 0; i < 3; i++)
+      await act(async () =>
+        node.querySelector<HTMLButtonElement>(".phase4-load button")!.click(),
+      );
+    expect(cards(node)).toHaveLength(41);
+    const rect = (n: number) =>
+      vi
+        .spyOn(
+          node.querySelector<HTMLElement>(`[data-content-id="${work(n).id}"]`)!,
+          "getBoundingClientRect",
+        )
+        .mockReturnValue(new DOMRect(0, 40, 200, 240));
+    const anchor = rect(25);
+    workCards.mockClear();
+    now.mockReturnValue(131_000);
+    return { node, now, anchor, rect };
+  };
+  const requestedPages = () => workCards.mock.calls.map((args) => args[1]);
+
+  it("checks the head and the stale visible page, leaving other page ages and the anchor intact", async () => {
+    const { node, now, anchor, rect } = await deepGrid();
+    const order = cards(node);
+    const original = node.querySelector(`[data-content-id="${work(25).id}"]`);
+    const fresh = batch(3, 42);
+    fresh.items[0]!.card.title = "更新后的作品";
+    workCards.mockResolvedValueOnce(batch(1, 42)).mockResolvedValueOnce(fresh);
+    await update(false);
+    await update(true);
+    expect(requestedPages()).toEqual([1, 3]);
+    expect(cards(node)).toEqual(order);
+    expect(node.querySelector(`[data-content-id="${work(25).id}"]`)).toBe(
+      original,
+    );
+    expect(readingGrid.mock.lastCall![0].items[23].title).toBe("更新后的作品");
+    now.mockReturnValue(135_000);
+    author.revision++;
+    await update(true);
+    expect(requestedPages()).toEqual([1, 3, 1]);
+    anchor.mockRestore();
+    rect(14);
+    author.revision++;
+    await update(true);
+    expect(requestedPages()).toEqual([1, 3, 1, 1, 2]);
+    now.mockReturnValue(100_000 + 30 * 60_000);
+    author.revision++;
+    await update(true);
+    expect(requestedPages()).toEqual([1, 3, 1, 1, 2, 1]);
+    expect(cards(node)).toHaveLength(12);
+  });
+
+  it("rebuilds a changed order without reading the anchor twice", async () => {
+    const { node } = await deepGrid();
+    const reordered = batch(3, 42);
+    reordered.items.reverse();
+    workCards
+      .mockResolvedValueOnce(batch(1, 42))
+      .mockResolvedValueOnce(reordered);
+    author.revision++;
+    await update(true);
+    expect(requestedPages()).toEqual([1, 3, 2, 4]);
+    expect(cards(node)[23]).toBe(work(36).id);
+    expect(cards(node)).toHaveLength(41);
+  });
+
+  it("discards the old range when the anchor is denied and retries from page one", async () => {
+    const { node } = await deepGrid();
+    workCards
+      .mockResolvedValueOnce(batch(1, 42))
+      .mockRejectedValueOnce(new AuthorRequestError(403, "该列表仅自己可见"));
+    author.revision++;
+    await update(true);
+    expect(requestedPages()).toEqual([1, 3]);
+    expect(cards(node)).toEqual([]);
+    expect(author.cache.get(`own-works:${OWNER}`)).toMatchObject({
+      items: [],
+      pages: [],
+      total: 0,
+    });
+    await act(async () =>
+      node.querySelector<HTMLButtonElement>('[role="alert"] button')!.click(),
+    );
+    expect(requestedPages()).toEqual([1, 3, 1]);
+    expect(cards(node)).toHaveLength(12);
+  });
+
+  it("ignores an overtaken anchor response after a newer refresh shrank the list", async () => {
+    const { node } = await deepGrid();
+    let release!: (value: ReturnType<typeof batch>) => void;
+    workCards.mockResolvedValueOnce(batch(1, 42)).mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    author.revision++;
+    await update(true);
+    expect(requestedPages()).toEqual([1, 3]);
+    workCards.mockResolvedValueOnce(batch(1, 2));
+    author.listRevision++;
+    author.revision++;
+    await update(true);
+    await act(async () => release(batch(3, 42)));
+    expect(requestedPages()).toEqual([1, 3, 1]);
+    expect(cards(node)).toEqual([work(1).id, work(2).id]);
+  });
+
+  it("keeps restricted and unpublished edits openable without offering a quick menu", async () => {
+    workCards.mockResolvedValue({
+      ...batch(1, 4),
+      items: [
+        { ...entry(1), ownerVersion: true, mediaCount: 2 },
+        { ...entry(2), publiclyVisible: false },
+        { ...entry(3), available: false },
+        entry(4),
+      ],
+    });
+    const node = await render({ authorId: OWNER, owner: true });
+    expect(cards(node)).toHaveLength(4);
+    const { items, display } = readingGrid.mock.lastCall![0];
+    for (const item of items.slice(0, 3))
+      expect(display.get(item).openOnly).toBe(true);
+    expect(display.get(items[3])).toMatchObject({
+      openOnly: false,
+      shareTitle: "作品",
+    });
+  });
+
+  it("shows guest favorites loaded after the visitor session check", async () => {
+    author.viewer = null;
+    identity.account = null;
+    const node = await render({
+      authorId: null,
+      owner: true,
+      tab: "favorites",
+    });
+    expect(cards(node)).toEqual([]);
+    author.guestFavorites = [{ type: "work", id: work(1).id }];
+    await act(async () =>
+      root!.render(
+        <ProfileList
+          active
+          authorId={null}
+          entryId="entry-1"
+          owner
+          tab="favorites"
+        />,
+      ),
+    );
+    expect(cards(node)).toEqual([work(1).id]);
+  });
+
+  it("only reloads the matching visible owner collection", async () => {
+    collection.mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 12,
+    });
+    await render({ authorId: OWNER, owner: true, tab: "favorites" });
+    author.collectionRevisions.likes++;
+    await update(true, "favorites");
+    expect(collection).toHaveBeenCalledTimes(1);
+    await update(false, "favorites");
+    author.collectionRevisions.favorites++;
+    await update(false, "favorites");
+    expect(collection).toHaveBeenCalledTimes(1);
+    await update(true, "favorites");
+    expect(collection).toHaveBeenCalledTimes(2);
+  });
 });

@@ -311,3 +311,191 @@ describe("useContentActions like helpers", () => {
     expect(hook.environment.ready).toBe(true);
   });
 });
+
+describe("Hidden quick actions", () => {
+  const work = { type: "work", id: "menu-work" } as const;
+  const other = { type: "work", id: "another-work" } as const;
+  type Actions = ReturnType<typeof useContentActions>;
+  let menu: Actions;
+  let visible: Actions;
+  let unrelated: Actions;
+  const Probe = ({ showRows = false }: { showRows?: boolean }) => {
+    menu = useContentActions(work, "合成作品", "menu");
+    visible = useContentActions(work, "合成作品", showRows ? "row" : "menu");
+    unrelated = useContentActions(other, "另一作品", showRows ? "row" : "menu");
+    return null;
+  };
+  const render = async (showRows = false) => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => root.render(<Probe showRows={showRows} />));
+  };
+
+  it("reads one intended target and requires a new confirmation each opening", async () => {
+    await render();
+    expect(state).not.toHaveBeenCalled();
+    expect(menu.environment.ready).toBe(false);
+    state.mockResolvedValueOnce(snapshot({ liked: true }));
+    await act(async () => {
+      menu.environment.onIntent?.();
+    });
+    expect(state).toHaveBeenCalledExactlyOnceWith(work);
+    expect(menu.state.liked).toBe(true);
+    expect(menu.environment.ready).toBe(true);
+    state.mockRejectedValueOnce(Error("offline"));
+    await act(async () => {
+      menu.environment.onIntent?.();
+    });
+    expect(menu.environment.ready).toBe(false);
+    await act(async () => {
+      await menu.ensureLiked();
+    });
+    expect(author.like).not.toHaveBeenCalled();
+  });
+
+  it("confirms a toggle once and updates only mounted copies of its target", async () => {
+    await render(true);
+    expect(state).toHaveBeenCalledTimes(2);
+    state.mockResolvedValueOnce(snapshot({ liked: true, likeCount: 17 }));
+    await act(async () => {
+      await visible.ensureLiked();
+    });
+    expect(state).toHaveBeenCalledTimes(3);
+    expect(state).toHaveBeenLastCalledWith(work);
+    expect(menu.state.likeCount).toBe(17);
+    expect(visible.state.likeCount).toBe(17);
+    expect(unrelated.state.likeCount).toBe(0);
+  });
+
+  it.each([401, 403, 404, 410])(
+    "withdraws the entire target after a %s confirmation, leaving other cards intact",
+    async (status) => {
+      state.mockResolvedValue(
+        snapshot({ favorite: true, favoriteCount: 3, commentCount: 11 }),
+      );
+      await render(true);
+      state.mockRejectedValueOnce({ status });
+      await act(async () => {
+        await visible.ensureLiked();
+      });
+      for (const item of [menu, visible]) {
+        expect(item.state.known).toBe(false);
+        expect(item.state.commentCount).toBeNull();
+        expect(item.state.favoriteCount).toBeNull();
+        expect(item.environment.ready).toBe(false);
+      }
+      expect(unrelated.state.known).toBe(true);
+      expect(unrelated.state.favoriteCount).toBe(3);
+      expect(unrelated.state.commentCount).toBe(11);
+    },
+  );
+
+  it("does not open another menu during an action or let a previous confirmation undo a newer menu refusal", async () => {
+    await render(true);
+    let release!: (value: ContentState) => void;
+    state.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    let saving!: Promise<boolean>;
+    await act(async () => {
+      saving = visible.ensureLiked();
+    });
+    expect(visible.busy).toBe(true);
+    state.mockRejectedValueOnce({ status: 403 });
+    await act(async () => {
+      menu.environment.onIntent?.();
+    });
+    await act(async () => {
+      release(snapshot({ liked: true, likeCount: 8 }));
+      await saving;
+    });
+    expect(menu.environment.ready).toBe(false);
+    expect(visible.environment.ready).toBe(false);
+    expect(menu.state.likeCount).toBeNull();
+  });
+
+  it("keeps a more recent intent response when a previous write confirmation arrives late", async () => {
+    await render(true);
+    let release!: (value: ContentState) => void;
+    state.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    let saving!: Promise<boolean>;
+    await act(async () => {
+      saving = visible.ensureLiked();
+    });
+    state.mockResolvedValueOnce(snapshot({ liked: false, likeCount: 9 }));
+    await act(async () => {
+      menu.environment.onIntent?.();
+    });
+    await act(async () => {
+      release(snapshot({ liked: true, likeCount: 8 }));
+      await saving;
+    });
+    expect(menu.state.liked).toBe(false);
+    expect(menu.state.likeCount).toBe(9);
+  });
+
+  it("declines an opening during a pending toggle, then requires a fresh intent read", async () => {
+    await render();
+    await act(async () => {
+      menu.environment.onIntent?.();
+    });
+    let release!: (value: boolean) => void;
+    author.like.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    let saving!: Promise<boolean>;
+    await act(async () => {
+      saving = menu.ensureLiked();
+    });
+    expect(menu.environment.onIntent?.()).toBe(false);
+    expect(state).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      release(true);
+      await saving;
+    });
+    await act(async () => {
+      menu.environment.onIntent?.();
+    });
+    expect(state).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps guest favorites local and does not look up hidden counters", async () => {
+    author.viewer = null;
+    author.guestFavorites = [work];
+    await render();
+    await act(async () => {
+      menu.environment.onIntent?.();
+    });
+    expect(menu.environment.ready).toBe(true);
+    expect(menu.state.favorite).toBe(true);
+    expect(state).not.toHaveBeenCalled();
+  });
+
+  it("drops an intent response after a reader change", async () => {
+    await render();
+    let release!: (value: ContentState) => void;
+    state.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    await act(async () => {
+      menu.environment.onIntent?.();
+    });
+    author.viewer = { id: "other-reader" };
+    await act(async () => root.render(<Probe />));
+    await act(async () => release(snapshot({ liked: true })));
+    expect(menu.environment.ready).toBe(false);
+    expect(menu.state.liked).toBe(false);
+    expect(state).toHaveBeenCalledTimes(1);
+  });
+});

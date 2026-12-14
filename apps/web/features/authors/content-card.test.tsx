@@ -126,6 +126,7 @@ describe("ContentCard for works", () => {
     expect(contentActions).toHaveBeenCalledWith(
       { type: "work", id: workId },
       "未命名作品",
+      "menu",
     );
   });
 

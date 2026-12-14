@@ -346,16 +346,14 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
                 .windowInsetsTopHeight(WindowInsets.statusBars),
         )
         UserPage(
+            onOpenOwnWork = { onAction(ShellAction.OpenWorkDetail(it, preferOwner = true)) },
             active = context.visible,
             contentPadding = userPagePadding(),
             onOpenContent = openContent,
             modifier = Modifier.weight(1f),
             onSignIn = { onAction(ShellAction.OpenSignIn()) },
-            // The own 关注 and 粉丝 lists open over the own profile, as another author's do.
-            onOpenPeople = { accountId, people ->
-                onAction(ShellAction.OpenProfile(accountId))
-                onAction(ShellAction.OpenProfilePeople(accountId, people))
-            },
+            // The selected User page already is the return destination.
+            onOpenPeople = { accountId, people -> onAction(ShellAction.OpenProfilePeople(accountId, people)) },
             // The own media editors (A2b B31, B32) open over the 用户 page.
             onOpenAvatarEditor = { photo -> onAction(ShellAction.OpenAvatarEditor(photo)) },
             onEditBackground = { onAction(ShellAction.OpenBackgroundEditor) },

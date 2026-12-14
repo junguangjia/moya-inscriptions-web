@@ -273,6 +273,8 @@ export const apiErrorJsonSchema = toJsonSchema(apiErrorSchema);
 
 import {
   authorProfileSchema,
+  authorBadgeSchema,
+  authorWorkCardPageSchema,
   authorPeoplePageSchema,
   authorMediaSchema,
   workSchema,
@@ -376,6 +378,8 @@ export const authorCommunityJsonSchemas = {
   DiscardedResult: toJsonSchema(discardedResultSchema),
 
   AuthorProfile: toJsonSchema(authorProfileSchema),
+  AuthorBadge: toJsonSchema(authorBadgeSchema),
+  AuthorWorkCardPage: toJsonSchema(authorWorkCardPageSchema),
   AuthorPeoplePage: toJsonSchema(authorPeoplePageSchema),
   AuthorMedia: toJsonSchema(authorMediaSchema),
   UserWork: toJsonSchema(workSchema),

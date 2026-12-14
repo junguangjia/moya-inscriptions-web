@@ -10,6 +10,7 @@ import com.artvenn.reading.social.FavoriteMergeEvent
 import com.artvenn.reading.social.FavoriteMergeRunner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,10 +22,29 @@ import kotlinx.coroutines.launch
 // caches belong to, the device favorites merge and the revision bus.
 
 /**
- * The revision bus (ruling 15): successful writes, merge rounds and identity changes bump it; a
- * same-account re-check does not. Lists and composed items read again on a bump.
+ * A reaction changes one collection. Account, privacy and merge events retain
+ * their independent invalidation paths.
  */
-class RevisionBus(private val listsChanged: () -> Unit = {}) {
+class RevisionBus(
+    private val collectionChanged: (Boolean) -> Unit = {},
+    private val listsChanged: () -> Unit = {},
+) {
+    // Only live grids need this event. No replay or unbounded list of removed ids.
+    private val refusals = MutableSharedFlow<String>()
+    val refusedWorks: kotlinx.coroutines.flow.Flow<String> get() = refusals
+
+    suspend fun refuseWork(workId: String) = refusals.emit(workId)
+
+    private val favorites = MutableStateFlow(0L)
+    private val likes = MutableStateFlow(0L)
+    val favoritesRevision: StateFlow<Long> = favorites.asStateFlow()
+    val likesRevision: StateFlow<Long> = likes.asStateFlow()
+
+    fun relationChanged(favorite: Boolean) {
+        collectionChanged(favorite)
+        (if (favorite) favorites else likes).update { it + 1 }
+    }
+
     private val mutable = MutableStateFlow(0L)
     val revision: StateFlow<Long> = mutable.asStateFlow()
 

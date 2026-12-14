@@ -171,6 +171,11 @@ public object PublicApiDtoCodec {
 
     public fun decodeAuthor(body: String): AuthorProfile = decode(body, AuthorProfile.serializer())
 
+    public fun decodeAuthorBadge(body: String): AuthorBadge = decode(body, AuthorBadge.serializer())
+
+    public fun decodeAuthorWorkCards(body: String): AuthorWorkCardPage =
+        decode(body, AuthorWorkCardPage.serializer())
+
     public fun decodeAuthorWorks(body: String): WorkPage = decode(body, WorkPage.serializer())
 
     public fun decodeContentCollection(body: String): ContentCollectionPage =

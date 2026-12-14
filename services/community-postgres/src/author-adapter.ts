@@ -5,6 +5,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { CommunityConflictError, CommunityNotFoundError } from "@moya/api";
 import {
   PROFILE_MEDIA_RENDITION_ROLES,
+  WORK_EXCERPT_MAXIMUM,
+  authorBadgeSchema,
+  authorWorkCardPageSchema,
   authorMediaSchema,
   authorProfileSchema,
   profileMediaFamilyOf,
@@ -18,9 +21,12 @@ import type {
   OwnedMediaRead,
 } from "@moya/api";
 import type {
+  AuthorBadge,
   AuthorListQuery,
   AuthorMedia,
   AuthorProfile,
+  AuthorWorkCard,
+  AuthorWorkCardPage,
   AvatarUpdate,
   BackgroundUpdate,
   ContentIdentity,
@@ -35,7 +41,24 @@ import type {
 } from "@moya/contracts";
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
-import { workColumns, workDtos, workVisibleTo } from "./work-dto.js";
+import {
+  revisionCover,
+  revisionCoverColumns,
+  revisionCoverJoin,
+  shownRevisionItemsSql,
+  workExcerpt,
+} from "./publishing/media-read.js";
+import type {
+  RevisionCover,
+  RevisionCoverColumns,
+} from "./publishing/media-read.js";
+import {
+  workAccessColumns,
+  workAccessOf,
+  workColumns,
+  workDtos,
+  workVisibleTo,
+} from "./work-dto.js";
 import type { WorkRow } from "./work-dto.js";
 
 interface UserRow extends QueryResultRow {
@@ -52,6 +75,73 @@ interface UserRow extends QueryResultRow {
   avatar_media_id: string | null;
   background_media_id: string | null;
 }
+const accessibleAuthor = `FROM community.public_users u
+  WHERE u.id=$1 AND u.status='active' AND community.accounts_can_interact($2,u.id)`;
+const visibleWork = `FROM community.works w JOIN community.public_users u ON u.id=w.author_id
+  WHERE w.id=$1 AND ${workVisibleTo("$2")}`;
+
+// Once the author is admitted, apply the profile total's rule to this one
+// author in the same snapshot. Public revisions always have a publication
+// date (works_public_revision_published), so visitors can use works_author_idx.
+// Only the owner's page needs the submission-time fallback.
+const authorWorksWhere = (owner: boolean) =>
+  `w.author_id=$1 AND ${owner ? "w.deleted_at IS NULL AND w.trashed_at IS NULL" : "community.work_is_public(w)"}`;
+const workOrder =
+  "COALESCE(w.first_published_at,w.first_submitted_at) DESC NULLS LAST,w.id DESC";
+const authorWorksPage = (owner: boolean) =>
+  `FROM (
+     SELECT w.id FROM community.works w WHERE ${authorWorksWhere(owner)}
+     ORDER BY ${owner ? workOrder : "w.first_published_at DESC,w.id DESC"} LIMIT $2 OFFSET $3
+   ) page JOIN community.works w ON w.id=page.id`;
+
+type WorkAccessRow = Pick<
+  WorkRow,
+  "author_id" | "operator_state" | "is_public"
+>;
+interface WorkCardRow extends RevisionCoverColumns, WorkAccessRow {
+  id: string;
+  title: string;
+  excerpt: string;
+  first_published_at: Date | null;
+  visibility: WorkRow["visibility"];
+  same_revision: boolean;
+  media_count: number;
+}
+
+// Legacy rows may predate normalization. Match JS trimStart before PostgreSQL
+// cuts the excerpt by code point; workExcerpt trims the result after cutting.
+const trimCharacters =
+  "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+const workCardImage = ({ live, ...media }: RevisionCover) => ({ live, media });
+const authorWorkCard = (
+  row: WorkCardRow,
+  viewer: string | null,
+): AuthorWorkCard => {
+  const { canEdit, available } = workAccessOf(row, viewer);
+  const cover = row.media_count === 0 ? null : revisionCover(row);
+  const excerpt = workExcerpt(row.excerpt);
+  return {
+    card: {
+      target: { type: "work", id: row.id },
+      aliases: [],
+      kind: null,
+      authorId: row.author_id,
+      title: row.title.trim(),
+      ...(excerpt === "" ? {} : { excerpt }),
+      firstPublishedAt: row.first_published_at?.toISOString() ?? null,
+      ...(cover ? workCardImage(cover) : { live: false, media: null }),
+    },
+    mediaCount: row.media_count,
+    available,
+    // An older revision may remain public while the author's edit is not.
+    // Never infer permission to fetch that edit from the work's audience.
+    ownerVersion: canEdit && (!row.is_public || !row.same_revision),
+    ...(canEdit
+      ? { visibility: row.visibility, publiclyVisible: row.is_public }
+      : {}),
+  };
+};
+
 const offset = (q: AuthorListQuery) => (q.page - 1) * q.pageSize;
 const opaque = (prefix: string) =>
   `${prefix}-${randomUUID().replaceAll("-", "")}`;
@@ -118,17 +208,22 @@ export class PostgresAuthorCommunityAdapter implements AuthorCommunityPort {
     private readonly options: { readonly profileRenditions?: boolean } = {},
   ) {}
 
-  private async read<T>(run: (db: PoolClient) => Promise<T>): Promise<T> {
+  private async read<T>(
+    run: (db: PoolClient) => Promise<T>,
+    scope: "snapshot" | "statement" = "snapshot",
+  ): Promise<T> {
     const db = await this.pool.connect().catch((error) => {
       throw asCommunityOperationError(error, "connect");
     });
     try {
+      if (scope === "statement") return await run(db);
       await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
       const result = await run(db);
       await db.query("COMMIT");
       return result;
     } catch (error) {
-      await db.query("ROLLBACK").catch(() => undefined);
+      if (scope === "snapshot")
+        await db.query("ROLLBACK").catch(() => undefined);
       throw asCommunityOperationError(error, "query");
     } finally {
       db.release();
@@ -215,7 +310,7 @@ export class PostgresAuthorCommunityAdapter implements AuthorCommunityPort {
   ): Promise<UserRow> {
     const row = (
       await db.query<UserRow>(
-        `SELECT u.* FROM community.public_users u WHERE id=$1 AND status='active' AND community.accounts_can_interact($2,id)${lock ? " FOR KEY SHARE" : ""}`,
+        `SELECT u.* ${accessibleAuthor}${lock ? " FOR KEY SHARE" : ""}`,
         [target, viewer],
       )
     ).rows[0];
@@ -265,48 +360,58 @@ export class PostgresAuthorCommunityAdapter implements AuthorCommunityPort {
     if (r.rowCount !== ids.length || new Set(ids).size !== ids.length)
       throw new CommunityNotFoundError("Media is unavailable to this author");
   }
-  private async work(
+  private async accessRow(
     db: PoolClient,
     id: string,
     viewer: string | null,
     lock = false,
-  ): Promise<WorkRow> {
+  ): Promise<WorkAccessRow> {
     const row = (
-      await db.query<WorkRow>(
-        `SELECT ${workColumns} FROM community.works w JOIN community.public_users u ON u.id=w.author_id
-      WHERE w.id=$1 AND ${workVisibleTo("$2")}${lock ? " FOR SHARE OF w" : ""}`,
+      await db.query<WorkAccessRow>(
+        `SELECT ${workAccessColumns} ${visibleWork}${lock ? " FOR SHARE OF w" : ""}`,
         [id, viewer],
       )
     ).rows[0];
     if (!row) throw new CommunityNotFoundError();
     return row;
   }
-  /**
-   * Third parties read the public revision; the author reads the author
-   * revision. `available` says whether this viewer may open the work's
-   * discussion and interaction surfaces (the rule the discussion store reads
-   * with): third parties only while the work is effectively public; the
-   * author on their own work outside the recycle bin unless an operator hid
-   * or removed it (self-only and pending works included, so no pending state
-   * is implied). Comments, likes and favorites are still only written on
-   * effectively public works. `coverMediaId` names the cover entry of the
-   * same revision and `coverSrc` its card cover still (the rule Home cards
-   * use); `authorship` is present only when that revision declares one. Only
-   * the author learns `publiclyVisible` (whether third parties can see the
-   * work now, community.work_is_public).
-   */
-  private async workDto(
-    db: PoolClient,
-    row: WorkRow,
+
+  /** No background, location, privacy settings or profile totals. */
+  async readAuthorBadge(
+    id: string,
     viewer: string | null,
-  ): Promise<UserWork> {
-    return (await workDtos(db, [row], viewer))[0]!;
+  ): Promise<AuthorBadge> {
+    return this.read(async (db) => {
+      const row = (
+        await db.query<
+          Pick<
+            UserRow,
+            "id" | "handle" | "display_name" | "studio_name" | "avatar_media_id"
+          > & { following: boolean }
+        >(
+          `SELECT u.id,u.handle,u.display_name,u.studio_name,u.avatar_media_id,
+            EXISTS (SELECT 1 FROM community.follows f
+              WHERE f.follower_id=$2 AND f.followed_id=u.id) AS following
+           ${accessibleAuthor}`,
+          [id, viewer],
+        )
+      ).rows[0];
+      if (!row) throw new CommunityNotFoundError();
+      return authorBadgeSchema.parse({
+        id: row.id,
+        handle: row.handle,
+        displayName: row.display_name,
+        studioName: row.studio_name,
+        avatar: await this.avatar(db, row.avatar_media_id),
+        following: row.following,
+      });
+    });
   }
-  /**
-   * A page of works in row order: the per-row revision choice (author
-   * revision for the owner, public revision for others) is kept, while the
-   * revisions and their media are read in two statements for the whole page.
-   */
+
+  private async avatar(db: PoolClient, id: string | null) {
+    return id ? ((await this.media(db, [id], "avatar"))[0] ?? null) : null;
+  }
+
   async readProfile(id: string, viewer: string | null): Promise<AuthorProfile> {
     return this.read(async (db) => {
       const u = await this.accessible(db, viewer, id);
@@ -373,9 +478,7 @@ export class PostgresAuthorCommunityAdapter implements AuthorCommunityPort {
         studioName: u.studio_name,
         studioNameSuffix: u.studio_name_suffix,
         bio: u.bio,
-        avatar: u.avatar_media_id
-          ? ((await this.media(db, [u.avatar_media_id], "avatar"))[0] ?? null)
-          : null,
+        avatar: await this.avatar(db, u.avatar_media_id),
         background: u.background_media_id
           ? ((await this.media(db, [u.background_media_id], "background"))[0] ??
             null)
@@ -390,9 +493,7 @@ export class PostgresAuthorCommunityAdapter implements AuthorCommunityPort {
         },
         totals: {
           works: await count(
-            owner
-              ? "SELECT count(*) AS total FROM community.works w WHERE w.author_id=$1 AND w.deleted_at IS NULL AND w.trashed_at IS NULL"
-              : "SELECT count(*) AS total FROM community.works w WHERE w.author_id=$1 AND community.work_is_public(w)",
+            `SELECT count(*) AS total FROM community.works w WHERE ${authorWorksWhere(owner)}`,
           ),
           following:
             owner || u.following_privacy === "public"
@@ -706,35 +807,102 @@ export class PostgresAuthorCommunityAdapter implements AuthorCommunityPort {
       return { items, total, page: q.page, pageSize: q.pageSize };
     });
   }
-  async readWork(id: string, viewer: string | null): Promise<UserWork> {
-    return this.read(async (db) =>
-      this.workDto(db, await this.work(db, id, viewer), viewer),
+  /** A single SELECT admits the viewer and supplies both interaction flags. */
+  async readWorkAccess(
+    id: string,
+    viewer: string | null,
+  ): Promise<Pick<UserWork, "available" | "canEdit">> {
+    return this.read(
+      async (db) => workAccessOf(await this.accessRow(db, id, viewer), viewer),
+      "statement",
     );
   }
+
+  async readWork(id: string, viewer: string | null): Promise<UserWork> {
+    return this.read(async (db) => {
+      const row = (
+        await db.query<WorkRow>(`SELECT ${workColumns} ${visibleWork}`, [
+          id,
+          viewer,
+        ])
+      ).rows[0];
+      if (!row) throw new CommunityNotFoundError();
+      return (await workDtos(db, [row], viewer))[0]!;
+    });
+  }
+
+  /** A missing or blocked author must differ from an empty page. */
+  private async authorWorksTotal(
+    db: PoolClient,
+    id: string,
+    viewer: string | null,
+  ): Promise<number> {
+    const row = (
+      await db.query<{ total: string }>(
+        `SELECT (SELECT count(*) FROM community.works w
+          WHERE ${authorWorksWhere(id === viewer)}) AS total ${accessibleAuthor}`,
+        [id, viewer],
+      )
+    ).rows[0];
+    if (!row) throw new CommunityNotFoundError();
+    return Number(row.total);
+  }
+
+  /** Per page, resolve the cover only, counting other shown items in SQL. */
+  async listWorkCards(
+    id: string,
+    viewer: string | null,
+    q: AuthorListQuery,
+  ): Promise<AuthorWorkCardPage> {
+    return this.read(async (db) => {
+      const total = await this.authorWorksTotal(db, id, viewer);
+      const owner = id === viewer;
+      const rows =
+        offset(q) >= total
+          ? []
+          : (
+              await db.query<WorkCardRow>(
+                `SELECT w.id,w.first_published_at,w.visibility,${workAccessColumns},
+            w.author_revision_id IS NOT DISTINCT FROM w.public_revision_id AS same_revision,
+            COALESCE(r.title,w.title) AS title,
+            left(CASE WHEN r.origin='submission' THEN r.body
+              ELSE ltrim(replace(replace(COALESCE(r.body,w.text),E'\\r\\n',E'\\n'),E'\\r',E'\\n'),$4)
+              END,${WORK_EXCERPT_MAXIMUM}) AS excerpt,
+            ${revisionCoverColumns("cov")},
+            (SELECT count(*)::integer ${shownRevisionItemsSql("ri.revision_id=r.id")}) AS media_count
+           ${authorWorksPage(owner)}
+           LEFT JOIN community.work_revisions r ON r.id=${owner ? "w.author_revision_id" : "w.public_revision_id"}
+           ${revisionCoverJoin("r", "cov")}
+           ORDER BY ${workOrder}`,
+                [id, q.pageSize, offset(q), trimCharacters],
+              )
+            ).rows;
+      return authorWorkCardPageSchema.parse({
+        items: rows.map((row) => authorWorkCard(row, viewer)),
+        total,
+        page: q.page,
+        pageSize: q.pageSize,
+      });
+    });
+  }
+
   async listWorks(
     id: string,
     viewer: string | null,
     q: AuthorListQuery,
   ): Promise<AuthorPage<UserWork>> {
     return this.read(async (db) => {
-      await this.accessible(db, viewer, id);
-      const where = `w.author_id=$1 AND ${workVisibleTo("$2")}`;
-      const from =
-        "FROM community.works w JOIN community.public_users u ON u.id=w.author_id";
-      const total = Number(
-        (
-          await db.query<{ total: string }>(
-            `SELECT count(*) AS total ${from} WHERE ${where}`,
-            [id, viewer],
-          )
-        ).rows[0]?.total ?? 0,
-      );
-      const rows = (
-        await db.query<WorkRow>(
-          `SELECT ${workColumns} ${from} WHERE ${where} ORDER BY COALESCE(w.first_published_at,w.first_submitted_at) DESC NULLS LAST,w.id DESC LIMIT $3 OFFSET $4`,
-          [id, viewer, q.pageSize, offset(q)],
-        )
-      ).rows;
+      const total = await this.authorWorksTotal(db, id, viewer);
+      const rows =
+        offset(q) >= total
+          ? []
+          : (
+              await db.query<WorkRow>(
+                `SELECT ${workColumns} ${authorWorksPage(id === viewer)}
+           JOIN community.public_users u ON u.id=w.author_id ORDER BY ${workOrder}`,
+                [id, q.pageSize, offset(q)],
+              )
+            ).rows;
       const items = await workDtos(db, rows, viewer);
       return {
         items,
@@ -758,7 +926,7 @@ export class PostgresAuthorCommunityAdapter implements AuthorCommunityPort {
       async (db) => {
         if (input.target.type === "work" && input.enabled) {
           // Relations are public interactions: never on a work others cannot see.
-          const work = await this.work(db, input.target.id, actor, true);
+          const work = await this.accessRow(db, input.target.id, actor, true);
           if (!work.is_public) throw new CommunityNotFoundError();
           await this.lockPair(db, actor, work.author_id);
           await this.accessible(db, actor, work.author_id);

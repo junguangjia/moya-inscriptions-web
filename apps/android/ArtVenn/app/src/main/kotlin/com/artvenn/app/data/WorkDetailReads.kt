@@ -25,6 +25,9 @@ data class WorkDetailChange(val workId: String, val accountId: String, val accou
  * and the feed layout that chooses the composition.
  */
 interface WorkDetailSources {
+    /** Only an explicit current refusal invalidates other views. */
+    suspend fun refused(workId: String) {}
+
     /** The public work; failures arrive as [com.artvenn.reading.ReadingRequestException]. */
     suspend fun read(workId: String): UserWork
 
@@ -67,7 +70,10 @@ class PublicWorkDetailSources(
     private val preferences: () -> DevicePreferenceStore,
     private val history: () -> DeviceHistoryStore,
     override val workChanges: Flow<WorkDetailChange>,
+    private val onRefused: suspend (String) -> Unit,
 ) : WorkDetailSources {
+    override suspend fun refused(workId: String) = onRefused(workId)
+
     override suspend fun read(workId: String): UserWork = community().work(workId)
 
     override val identity: StateFlow<IdentityState> get() = transport().identity
@@ -80,7 +86,7 @@ class PublicWorkDetailSources(
         val owner = if (current.confirmedAccountId == account) current else {
             session.checkIdentity().await()?.takeIf { it.confirmed && it.state.accountId == account }?.state ?: return null
         }
-        fun isCurrent(): Boolean = session.identity.value.let { it.accountId == account && it.revision == owner.revision }
+        fun isCurrent(): Boolean = session.identity.value.let { it.confirmedAccountId == account && it.revision == owner.revision }
         val work = try {
             session.authorized { api, credential, accountId ->
                 if (accountId != account || !isCurrent()) return@authorized null
