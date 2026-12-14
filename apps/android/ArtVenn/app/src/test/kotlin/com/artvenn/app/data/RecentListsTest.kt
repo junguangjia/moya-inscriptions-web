@@ -49,9 +49,9 @@ class RecentListsTest {
     private var now = ReadingStamp(1_000L, 1_700_000_000_000L, 4)
     private val cipher = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         .let { key -> KeystoreCredentialCipher { key } }
-    private fun TestScope.store(onWrite: () -> Unit = {}) = RecentLists(
+    private fun TestScope.store(onWrite: () -> Unit = {}, canStore: () -> Boolean = { true }) = RecentLists(
         File(files.root, "inbox/summaries"), "test", { identity }, { entry }, { true }, { now },
-        cipher, backgroundScope, StandardTestDispatcher(testScheduler), onWrite = onWrite,
+        cipher, backgroundScope, StandardTestDispatcher(testScheduler), onWrite = onWrite, canStore = canStore,
     )
     private val sample = ContentCard(ContentTarget(ContentTargetType.CATALOG, "record"), "示例文字",
         emptyList(), null, null, null, CardMedia("image", "https://example.invalid/image?size=2", 256, 256))
@@ -80,7 +80,7 @@ class RecentListsTest {
 
     @Test fun anUnchangedRecentPageKeepsItsFileAndIsNotChargedAgain() = runTest {
         var writes = 0
-        val active = store { writes++ }
+        val active = store(onWrite = { writes++ })
         val file = File(files.root, "inbox/summaries/favorites")
         suspend fun refresh(rows: List<ContentCard>) {
             active.fetch(ListSlot.FAVORITES, account, { ListPreview.cards(it) }) { rows }
@@ -107,6 +107,19 @@ class RecentListsTest {
         refresh(listOf(sample, sample.copy(target = ContentTarget(ContentTargetType.CATALOG, "second"))))
         assertEquals(4, writes)
         assertEquals(2, store().cards()?.size)
+    }
+
+    @Test fun storagePressureStillDiscardsAnUnchangedPage() = runTest {
+        var allowed = true
+        val active = store(canStore = { allowed })
+        val file = File(files.root, "inbox/summaries/favorites")
+        active.fetch(ListSlot.FAVORITES, account, { ListPreview.cards(it) }) { listOf(sample) }
+        runCurrent()
+        assertTrue(file.isFile)
+        allowed = false
+        active.fetch(ListSlot.FAVORITES, account, { ListPreview.cards(it) }) { listOf(sample) }
+        runCurrent()
+        assertFalse(file.isFile)
     }
 
     @Test fun aLateAnswerCannotOverwriteWithdrawalOrClearing() = runTest {

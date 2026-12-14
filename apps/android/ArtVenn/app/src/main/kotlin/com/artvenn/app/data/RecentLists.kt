@@ -272,8 +272,9 @@ class RecentLists internal constructor(
     // Called under [lock]. Only the in-memory digest of this process's last write counts.
     private fun kept(slot: ListSlot, account: String, entry: String, digest: ByteArray): Boolean {
         val last = written[slot] ?: return false
-        return slot !in denied && last.account == account && last.entry == entry && last.digest.contentEquals(digest) &&
-            last.time.remaining(clock()) > ReadingStamp.DAY - RENEW && path(slot).isFile
+        // A refused admission (storage pressure, locked or background) still takes the discard path.
+        return slot !in denied && canStore() && available() && last.account == account && last.entry == entry &&
+            last.digest.contentEquals(digest) && last.time.remaining(clock()) > ReadingStamp.DAY - RENEW && path(slot).isFile
     }
 
     private fun digest(rows: ListPreview): ByteArray = java.security.MessageDigest.getInstance("SHA-256")

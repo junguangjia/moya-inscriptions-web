@@ -62,9 +62,34 @@ const resetFor = (viewer: string | null) => {
   store.latest.clear();
 };
 /** Tests only: forget every read, as a new page would. */
-export const resetAuthorBadges = () => resetFor(null);
+export const resetAuthorBadges = () => {
+  resetFor(null);
+  queued.length = 0;
+  reading = 0;
+};
 const read = (viewer: string, authorId: string) =>
   store.viewer === viewer ? store.badges.get(authorId) : undefined;
+
+/** At most this many badge reads in flight; an avatar list of many authors queues the rest. */
+const MAX_READS = 4;
+let reading = 0;
+const queued: Array<() => void> = [];
+const limited = (start: () => Promise<unknown> | null) => {
+  const run = () => {
+    const started = start();
+    if (!started) return next();
+    reading++;
+    void started.finally(() => {
+      reading = Math.max(0, reading - 1);
+      next();
+    });
+  };
+  const next = () => {
+    if (reading < MAX_READS) queued.shift()?.();
+  };
+  if (reading < MAX_READS) run();
+  else queued.push(run);
+};
 
 const load = (viewer: string, scope: string, authorId: string) => {
   resetFor(viewer);
@@ -74,7 +99,23 @@ const load = (viewer: string, scope: string, authorId: string) => {
   const sequence = ++store.sequence;
   store.latest.set(authorId, sequence);
   store.pending.add(key);
-  void authorClient.badge(authorId).then(
+  limited(() => {
+    // A queued read whose viewer changed or that a newer read overtook is skipped.
+    if (store.viewer !== viewer || store.latest.get(authorId) !== sequence) {
+      store.pending.delete(key);
+      return null;
+    }
+    return startRead(viewer, scope, key, authorId, sequence);
+  });
+};
+const startRead = (
+  viewer: string,
+  scope: string,
+  key: string,
+  authorId: string,
+  sequence: number,
+) =>
+  authorClient.badge(authorId).then(
     (badge) =>
       settle(viewer, key, authorId, sequence, {
         scope,
@@ -99,7 +140,6 @@ const load = (viewer: string, scope: string, authorId: string) => {
           : { scope: null, value: store.badges.get(authorId)?.value ?? null },
       ),
   );
-};
 const settle = (
   viewer: string,
   key: string,

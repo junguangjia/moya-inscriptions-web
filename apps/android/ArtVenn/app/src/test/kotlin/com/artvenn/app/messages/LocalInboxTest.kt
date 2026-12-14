@@ -2,6 +2,7 @@ package com.artvenn.app.messages
 
 import com.artvenn.app.data.KeystoreCredentialCipher
 import com.artvenn.model.DirectConversationPage
+import com.artvenn.model.DirectMessageSendRefusal
 import com.artvenn.model.DirectMessagePage
 import com.artvenn.model.SendDirectMessageCommand
 import com.artvenn.reading.account.IdentityStatus
@@ -14,6 +15,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -338,6 +340,19 @@ class LocalInboxTest {
         cache(db)
         assertTrue(pageKeyUses > cleared)
         assertEquals(2, (db.restore(account, row.id)?.value as DirectMessagePage).items.size)
+    }
+
+    @Test fun aConversationDroppedByAListChangeIsWrittenAgainByTheNextUnchangedPoll() = runTest {
+        val db = archive()
+        cache(db)
+        cache(db)
+        assertNotNull(db.restore(account, row.id))
+        // The list answer changes this conversation's row, which drops its saved page.
+        db.save(account, start, inbox = DirectConversationPage(listOf(row.copy(sendRefusal = DirectMessageSendRefusal.BLOCKED)), null)) { true }
+        assertNull(db.restore(account, row.id))
+        // The same history as before must not be skipped as already saved.
+        db.save(account, start, history = source.history(actor, row.id, null)) { true }
+        assertNotNull(db.restore(account, row.id))
     }
 
     @Test fun anOnlinePageCannotStayVisibleIndefinitelyAfterLosingConnectivity() = runTest {

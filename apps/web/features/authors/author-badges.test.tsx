@@ -133,4 +133,22 @@ describe("shared author badges", () => {
     expect(renders[first]).toBe(before[first]);
     expect(renders[second]).toBe(before[second] + 1);
   });
+
+  it("keeps at most four badge reads in flight for a long avatar list", async () => {
+    const ids = Array.from({ length: 7 }, (_, n) => `author-${n}`);
+    const waits = new Map<string, (value: unknown) => void>();
+    badge.mockImplementation(
+      (id: string) => new Promise((resolve) => waits.set(id, resolve)),
+    );
+    await show(<Avatars ids={ids} />);
+    expect(badge).toHaveBeenCalledTimes(4);
+    await act(async () => {
+      waits.get(badge.mock.calls[0]![0] as string)!(
+        answer(badge.mock.calls[0]![0] as string),
+      );
+      await Promise.resolve();
+    });
+    expect(badge).toHaveBeenCalledTimes(5);
+    expect(new Set(badge.mock.calls.map(([id]) => id)).size).toBe(5);
+  });
 });
