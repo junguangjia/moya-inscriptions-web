@@ -2063,8 +2063,9 @@ class PublishingQueueScreenTest {
         val queued = editWhileQueued(failQueue = true)
         queued.pending.complete(Unit)
         rule.waitForIdle()
-        // The notice never attaches to, nor drops, the failed session.
-        rule.onNodeWithText(EDIT_AFTER_QUEUE).assertExists()
+        // The notice never attaches to, nor drops, the failed session, and now says it failed.
+        rule.onNodeWithText(EDIT_AFTER_FAILED_QUEUE).assertExists()
+        rule.onNodeWithText(EDIT_AFTER_QUEUE).assertDoesNotExist()
         assertTrue(queued.draftReads.isEmpty())
         assertTrue(queued.sources.submissions.isEmpty())
         assertEquals(textContent.title, queued.sources.saved[actor.id]?.content?.title)
@@ -2077,5 +2078,6 @@ class PublishingQueueScreenTest {
 
     private companion object {
         const val EDIT_AFTER_QUEUE = "上一件作品正在后台发布，完成后再编辑此作品。"
+        const val EDIT_AFTER_FAILED_QUEUE = "上一件作品未能完成发布，请先处理它，再编辑此作品。"
     }
 }
