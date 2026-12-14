@@ -179,7 +179,8 @@ internal class DisplayStream(
                 throw DisplayConnectionUnavailable()
             }
             val result = withTimeoutOrNull(60_000L) {
-                val type = withTimeoutOrNull(3_000L) { headers.await() } ?: throw DisplayConnectionUnavailable()
+                // A slow first byte is not a connection failure: never replay the same GET elsewhere.
+                val type = headers.await()
                 val fields = NetworkHeaders.Builder().set("Content-Type", type).build()
                 Result.success(block(NetworkResponse(200, started, System.currentTimeMillis(), fields, this@DisplayStream)))
             } ?: throw IOException("Photo timeout")

@@ -310,12 +310,6 @@ export class AuthorCommunityService {
       await this.timelinePostsPort.timelinePostCounts(viewer),
     );
   }
-  /** Older injected ports still enforce these flags through the full read. */
-  private workAccess(id: string, viewer: string | null) {
-    return this.port.readWorkAccess
-      ? this.port.readWorkAccess(id, viewer)
-      : this.port.readWork(id, viewer);
-  }
   /**
    * timeline-posts-v1: the timeline row of a work or a Catalog record. A
    * target the viewer may not see is not found, as its card and state are.
@@ -330,7 +324,7 @@ export class AuthorCommunityService {
   ): Promise<ContentTimelineEntry> {
     if (!this.timelinePostsPort) throw new CommunityNotFoundError();
     if (target.type === "work") {
-      const work = await this.workAccess(target.id, viewer);
+      const work = await this.port.readWorkAccess(target.id, viewer);
       if (!work.available && !work.canEdit) throw new CommunityNotFoundError();
     } else await this.assertTarget(target, viewer);
     return mapContentTimelineEntry(
@@ -357,7 +351,7 @@ export class AuthorCommunityService {
       )
         throw new CommunityNotFoundError();
     } else {
-      const work = await this.workAccess(target.id, viewer);
+      const work = await this.port.readWorkAccess(target.id, viewer);
       if (!work.available) throw new CommunityNotFoundError();
     }
   }

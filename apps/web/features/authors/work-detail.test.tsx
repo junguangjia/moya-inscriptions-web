@@ -187,7 +187,12 @@ import {
   peekWorkDetail,
   toWorkDetailPresentation,
 } from "./work-detail";
-import { readWorkSnapshot, resetWorkSnapshots } from "./work-snapshots";
+import {
+  readWorkSnapshot,
+  recordWorkSnapshots,
+  resetWorkSnapshots,
+  workSnapshotToken,
+} from "./work-snapshots";
 
 import type { UserWork } from "@moya/contracts";
 import type { Root } from "react-dom/client";
@@ -1354,6 +1359,48 @@ describe("Work Detail from a work this account already received (detail-entry-sp
     answer(work);
     await pending;
     expect(peekWorkDetail(WORK)).toBeNull();
+  });
+
+  it("peeks a Works card's partial record as provisional until the read completes it", async () => {
+    const card = authorWork({ text: "卡片开头" });
+    recordWorkSnapshots([card], workSnapshotToken(), true);
+    expect(peekWorkDetail(WORK)).toEqual({
+      ...toWorkDetailPresentation(card),
+      provisional: true,
+    });
+    const full = authorWork({ text: "卡片开头，以及完整正文。" });
+    await loaded(full);
+    expect(peekWorkDetail(WORK)).toEqual({
+      ...toWorkDetailPresentation(full),
+      provisional: true,
+    });
+  });
+
+  it("drops a Works card's partial record after a transport failure, but keeps a complete one", async () => {
+    const card = authorWork({ text: "卡片开头" });
+    // An aborted read (the Detail closed) is not a failure: the seed stays.
+    const aborted = new AbortController();
+    aborted.abort();
+    recordWorkSnapshots([card], workSnapshotToken(), true);
+    mocks.work.mockRejectedValueOnce(
+      new DOMException("The operation was aborted.", "AbortError"),
+    );
+    await loadWorkDetail(WORK, aborted.signal);
+    expect(peekWorkDetail(WORK)).not.toBeNull();
+    mocks.work.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await loadWorkDetail(WORK, new AbortController().signal)).toEqual({
+      state: "unavailable",
+    });
+    // The overlay then shows unavailable with retry, not the card's opening.
+    expect(peekWorkDetail(WORK)).toBeNull();
+    const full = authorWork({ text: "完整正文" });
+    await loaded(full);
+    mocks.work.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await loadWorkDetail(WORK, new AbortController().signal);
+    expect(peekWorkDetail(WORK)).toEqual({
+      ...toWorkDetailPresentation(full),
+      provisional: true,
+    });
   });
 
   it("records no history while the work is provisional, and exactly once after its read confirms it", async () => {

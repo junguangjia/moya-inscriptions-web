@@ -520,6 +520,38 @@ class ProfilePagingTest {
     }
 
     @Test
+    fun aChangedHeadRebuildsOnlyDownToTheVisiblePage() = runTest {
+        var now = 0L
+        val reads = mutableListOf<Long>()
+        var shift = 0
+        val source = ProfilePageSource<String> { page, size ->
+            reads += page
+            val start = (page.toInt() - 1) * size
+            ProfilePage((1..size).map { (it + start - shift).toString() }, 120L + shift)
+        }
+        val list = ProfileListPaging(this, 12, source, elapsed = { now }) { it }
+        list.resume()
+        advanceUntilIdle()
+        repeat(9) {
+            list.loadMore()
+            advanceUntilIdle()
+        }
+        reads.clear()
+        // One new work at the top shifts every page; the reader is on page 4.
+        shift = 1
+        now = 30_000
+        list.resume(40)
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L, 3L, 4L), reads)
+        assertEquals(4L, list.state.value.page)
+        assertEquals("0", list.state.value.items.first())
+        assertTrue(list.state.value.canLoadMore)
+        list.loadMore()
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), reads)
+    }
+
+    @Test
     fun shrinkingListsStopAtTheNewEndAndOwnerVersionsFollowTheCommittedRows() = runTest {
         val reads = mutableListOf<Long>()
         var total = 48

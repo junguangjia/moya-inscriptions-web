@@ -1,6 +1,7 @@
 package com.artvenn.reading
 
 import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.DiscoverQueuePage
 import com.artvenn.model.RankingVersion
@@ -189,6 +190,11 @@ public class DiscoverFeed(
         return scope.launch { applyPasses(ordinals, current) }
     }
 
+    /** A work the reader may no longer see leaves the window at once, without reading any card. */
+    public fun remove(target: ContentTarget) {
+        mutableState.update { state -> state.copy(entries = state.entries.filterNot { it.card.target == target }) }
+    }
+
     /** Stop only card checks. The queue and any page already requested keep their state. */
     public fun cancelRevalidation() {
         epoch++
@@ -329,7 +335,11 @@ public class DiscoverFeed(
         }
         failedLoad = null
         if (kind == Request.REPLACE) previousLeads = emptySet()
-        val displayed = if (kind == Request.REFRESH) freshLeads(current.entries, entries) else entries
+        // A card removed while this page was loading (a withdrawal or refusal) stays removed.
+        val latest = mutableState.value.entries.mapTo(HashSet()) { it.card.target }
+        val removed = current.entries.mapNotNullTo(HashSet()) { entry -> entry.card.target.takeUnless { it in latest } }
+        val merged = if (kind == Request.REFRESH) freshLeads(current.entries, entries) else entries
+        val displayed = if (removed.isEmpty()) merged else merged.filterNot { it.card.target in removed }
         mutableState.value = DiscoverFeedState(
             resetCount = if (kind == Request.REFRESH || kind == Request.REPLACE) current.resetCount + 1 else current.resetCount,
             entries = displayed.takeLast(WINDOW),

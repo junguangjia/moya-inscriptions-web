@@ -27,7 +27,6 @@
     <string name="space_import_body">已有草稿和临时文件约 %1$s，本次预计最多新增 %2$s。导入过程中会暂存图片和实况视频。处理后释放中间文件，作品副本保留到确认发布或丢弃。</string>
     <string name="space_import_continue">继续导入</string>
     <string name="space_import_reduce">减少选择</string>
-    <string name="space_import_cancel">取消导入</string>
     <string name="space_import_working">正在准备图片，可继续写作。</string>
     <string name="space_draft_local">可以先在本机写作。联网核实限制后才能上传、保存到云端或发布。</string>
     <string name="space_import_uncertain">部分占用或素材大小未知，导入可能超过 512 MiB。已统计草稿和临时文件约 %1$s，初步估算还需 %2$s。导入时将继续检查剩余空间，空间不足会暂停。</string>

@@ -15,15 +15,6 @@ const relay =
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-// The author grid can show a newer, unpublished revision. Keep its entire
-// cover group on the authenticated relay even when the same media item also
-// occurs on a public card in this response.
-const privateWorkCard = (entry: Record<string, unknown>) =>
-  entry.ownerVersion === true &&
-  isRecord(entry.card) &&
-  isRecord(entry.card.target) &&
-  entry.card.target.type === "work";
-
 /** A missing or withdrawn member keeps both the parent and every candidate on the relay. */
 export const mapPublishedMedia = async <T>(
   value: T,
@@ -36,8 +27,7 @@ export const mapPublishedMedia = async <T>(
       const match = relay.exec(entry);
       if (match) ids.add(match[1]!);
     } else if (Array.isArray(entry)) entry.forEach(collect);
-    else if (isRecord(entry) && !privateWorkCard(entry))
-      Object.values(entry).forEach(collect);
+    else if (isRecord(entry)) Object.values(entry).forEach(collect);
   };
   collect(value);
   if (ids.size === 0) return value;
@@ -56,7 +46,7 @@ export const mapPublishedMedia = async <T>(
   };
   const map = (entry: unknown): unknown => {
     if (Array.isArray(entry)) return entry.map(map);
-    if (!isRecord(entry) || privateWorkCard(entry)) return entry;
+    if (!isRecord(entry)) return entry;
     const result: Record<string, unknown> = {};
     for (const [name, child] of Object.entries(entry))
       result[name] =

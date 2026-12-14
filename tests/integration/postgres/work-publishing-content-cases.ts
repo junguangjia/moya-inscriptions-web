@@ -5482,7 +5482,7 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
       ).toBe(0);
     });
 
-    it("keeps author-only covers on the relay even if the same item is published elsewhere", async () => {
+    it("maps an owner card's published cover as the owner's readWork does, leaving unpublished items on the relay", async () => {
       const now = at("2026-07-17T08:00:00.000Z");
       const shared = await mediaItem(a);
       const other = await mediaItem(a);
@@ -5494,33 +5494,46 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
         now,
       );
       await setPolicy("PRE_MODERATION");
-      await publish(a, { title: "未公开", items: [entry(other.itemId)] }, now);
+      const pending = await publish(
+        a,
+        { title: "未公开", items: [entry(other.itemId)] },
+        now,
+      );
 
       const src = `/api/community/publishing/media/${shared.itemId}/cover/base`;
       const key = `v1/${hex()}/${hex()}/base/cover.r1.webp`;
+      const cdn = `https://images.example.test/${key}`;
       const lookedUp: string[] = [];
-      const delivered = withPublishedReads(authors, ["listWorkCards"], {
-        enabled: () => true,
-        origin: "https://images.example.test",
-        lookup: async (ids) => {
-          lookedUp.push(...ids);
-          return new Map([[src, key]]);
+      const delivered = withPublishedReads(
+        authors,
+        ["listWorkCards", "readWork"],
+        {
+          enabled: () => true,
+          origin: "https://images.example.test",
+          // Only the exact published src resolves, as lookupPublishedItems.
+          lookup: async (ids) => {
+            lookedUp.push(...ids);
+            return new Map([[src, key]]);
+          },
         },
-      });
+      );
       const grid = await delivered.listWorkCards(a, a, listQuery);
-      expect(lookedUp).toEqual([shared.itemId]);
-      expect(
-        grid.items.find(({ card }) => card.target.id === visible.workId),
-      ).toMatchObject({
+      expect(new Set(lookedUp)).toEqual(new Set([shared.itemId, other.itemId]));
+      const card = (workId: string) =>
+        grid.items.find(({ card }) => card.target.id === workId);
+      expect(card(visible.workId)).toMatchObject({
         ownerVersion: false,
-        card: { media: { src: `https://images.example.test/${key}` } },
+        card: { media: { src: cdn } },
       });
-      expect(
-        grid.items.find(({ card }) => card.target.id === own.workId),
-      ).toMatchObject({
+      expect(card(own.workId)).toMatchObject({
         ownerVersion: true,
-        card: { media: { src, renditions: [{ src }] } },
+        card: { media: { src: cdn, renditions: [{ src: cdn }] } },
       });
+      expect((await delivered.readWork(own.workId, a)).coverSrc).toBe(cdn);
+      expect(card(pending.workId)?.ownerVersion).toBe(true);
+      expect(JSON.stringify(card(pending.workId))).not.toContain(
+        "images.example.test",
+      );
     });
 
     it("reads only the admitted badge, follows and avatar, refusing blocks and suspension", async () => {
@@ -5684,12 +5697,29 @@ export const registerWorkPublishingContentTests = (pool: Pool) => {
       ).toEqual({ items: [], total: 3, page: 10000, pageSize: 12 });
       expect(statements.join(" ")).not.toContain("work_revisions");
 
+      // One statement without an avatar, a second for it; no transaction.
       statements.length = 0;
       await counted.readAuthorBadge(a, b);
-      expect(statements).toHaveLength(3);
+      expect(statements).toHaveLength(1);
       expect(statements.join(" ")).not.toMatch(
         /count\(|profile_ip_locations|content_relations|community\.works|background_media_id/iu,
       );
+      const avatar = await authors.saveMedia({
+        id: id("user-media"),
+        ownerId: a,
+        sha256: "d".repeat(64),
+        width: 40,
+        height: 40,
+        bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+      });
+      await authors.updateAvatar(a, {
+        requestId: randomUUID(),
+        mediaId: avatar.id,
+      });
+      statements.length = 0;
+      expect((await counted.readAuthorBadge(a, b)).avatar).toEqual(avatar);
+      expect(statements).toHaveLength(2);
+      expect(statements.join(" ")).not.toMatch(/BEGIN|COMMIT/u);
       const target = { type: "work" as const, id: one.items[0]!.id };
       const api = service(counted);
       for (const read of [

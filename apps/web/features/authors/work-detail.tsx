@@ -47,8 +47,9 @@ import {
   useOwnWorkAudience,
 } from "./own-work-audience";
 import {
+  dropWorkSeed,
   forgetWorkSnapshot,
-  readWorkSnapshot,
+  readWorkSeed,
   recordWorkSnapshots,
   workSnapshotToken,
 } from "./work-snapshots";
@@ -102,12 +103,13 @@ export const loadWorkDetail: CatalogDetailPresentationLoader = async (
     return { state: "loaded", detail: toWorkDetailPresentation(work) };
   } catch (e) {
     // The account may not read the work (any more): what was kept for it is
-    // never shown again. A transport failure keeps it.
+    // never shown again. A transport failure keeps a complete record only.
     if (
       e instanceof AuthorRequestError &&
       (e.status === 401 || e.status === 403 || e.status === 404)
     )
       forgetWorkSnapshot(id);
+    else if (!signal?.aborted) dropWorkSeed(id);
     return {
       state:
         e instanceof AuthorRequestError && e.status === 404
@@ -118,12 +120,12 @@ export const loadWorkDetail: CatalogDetailPresentationLoader = async (
 };
 
 /**
- * The work as this account last received it, marked provisional until the
- * Detail's own read confirms it; null when nothing is known. Never reads or
- * records.
+ * The work as this account last received it (or only its own Works card),
+ * marked provisional until the Detail's own read confirms or completes it;
+ * null when nothing is known. Never reads or records.
  */
 export const peekWorkDetail: CatalogDetailPresentationPeek = (id) => {
-  const work = readWorkSnapshot(id);
+  const work = readWorkSeed(id);
   return work === null
     ? null
     : { ...toWorkDetailPresentation(work), provisional: true };

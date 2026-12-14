@@ -381,6 +381,8 @@ export class PostgresAuthorCommunityAdapter implements AuthorCommunityPort {
     id: string,
     viewer: string | null,
   ): Promise<AuthorBadge> {
+    // At most two independent statements, no snapshot: an avatar erased in
+    // between just reads as null (as readWorkAccess).
     return this.read(async (db) => {
       const row = (
         await db.query<
@@ -405,7 +407,7 @@ export class PostgresAuthorCommunityAdapter implements AuthorCommunityPort {
         avatar: await this.avatar(db, row.avatar_media_id),
         following: row.following,
       });
-    });
+    }, "statement");
   }
 
   private async avatar(db: PoolClient, id: string | null) {

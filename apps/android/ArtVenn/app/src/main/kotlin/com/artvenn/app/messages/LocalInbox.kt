@@ -368,6 +368,7 @@ internal class LocalInbox(
             val list = slot(account, login, null)
             if (database.length() > MAX_DATABASE || home.usableSpace < MAX_DATABASE * 2) return@access false
             var committed = false
+            var wrote = false // An unchanged page or list is not growth: no pressure signal.
             open { db ->
                 db.beginTransaction()
                 try {
@@ -386,6 +387,7 @@ internal class LocalInbox(
                         if (priorList == null || old?.items != rows || priorList.stamp.remaining(now) <= ReadingStamp.DAY - 300_000 ||
                             priorList.accountCheck.remaining(now) <= 300_000) {
                             write(db, list, Snapshot(stamp, checked, inbox = DirectConversationPage(rows, null)))
+                            wrote = true
                         }
                     } else if (history != null) {
                         val row = history.conversation
@@ -414,12 +416,14 @@ internal class LocalInbox(
                                 }
                             }
                             write(db, list, Snapshot(savedList.stamp, savedList.accountCheck, inbox = DirectConversationPage(rows, null)))
+                            wrote = true
                         }
                         if (next == null) {
                             db.execSQL("DELETE FROM pages WHERE slot=?", arrayOf(target))
                         } else if (last == null || last.history != next.history || last.older != next.older ||
                             last.stamp.remaining(now) <= ReadingStamp.DAY - 300_000 || last.accountCheck.remaining(now) <= 300_000) {
                             write(db, target, next)
+                            wrote = true
                         }
                     }
                     if (current() && !suspended) {
@@ -431,7 +435,7 @@ internal class LocalInbox(
                     db.endTransaction()
                 }
             }
-            if (committed) onCacheWrite()
+            if (committed && wrote) onCacheWrite()
             true
         }
         // A failed replacement must not leave a known withdrawal readable on restart.
@@ -489,9 +493,6 @@ internal class LocalInbox(
         val value = decodeDraft(draftPath(account, peer))
         if (session(account) == login && unlocked()) DraftRead(value) else null
     }
-
-    suspend fun putDraft(account: String, peer: String, value: UnsentText, current: () -> Boolean): Boolean =
-        writeDraft(account, peer, value, current).saved
 
     suspend fun writeDraft(account: String, peer: String, value: UnsentText, current: () -> Boolean): DraftWrite =
         access(DraftWrite.Failed) {

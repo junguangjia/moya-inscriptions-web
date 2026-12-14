@@ -44,7 +44,6 @@ export type {
   AuthorPrivacy,
   AuthorMedia,
   AuthorProfile,
-  AuthorPerson,
   AuthorBadge,
   AuthorWorkCard,
   AuthorWorkCardPage,

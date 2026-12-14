@@ -126,7 +126,7 @@ public class ProfileListPaging<T>(
 
     /**
      * An ordinary return to a server grid reuses a recent answer. Later, check the head and
-     * the page under the reader. Only a changed sequence requires rebuilding intervening pages.
+     * the page under the reader. Only a changed sequence requires rebuilding the pages down to it.
      * Independently expire the original window so an untouched tail cannot live indefinitely.
      */
     public fun resume(firstVisibleIndex: Int = 0): Job? {
@@ -136,19 +136,22 @@ public class ProfileListPaging<T>(
         val state = mutableState.value
         val checked = checkedAt
         if (state.failure != null || checked == null) return load()
-        if (now - checked in 0L until 30_000L) return null
+        if (now - checked in 0L until REUSE_MILLIS) return null
         return run(Request(1, maxOf(1, state.page), replace = true, anchor = firstVisibleIndex.coerceAtLeast(0)))
     }
 
     /** A pull always starts over at page one. */
     public fun refresh(): Job? = run(Request(1, 1, replace = true))
 
-    /** An invalidated reader must also cancel an ordinary activation or a later page. */
+    /**
+     * An invalidated reader must also cancel an ordinary activation or a later page. Without
+     * [clear] the pages stay, and the next [resume] checks the head and the visible page.
+     */
     public fun invalidate(clear: Boolean = true) {
         val job = running
         running = null
         failed = null
-        checkedAt = null
+        checkedAt = if (clear) null else checkedAt?.minus(REUSE_MILLIS)
         if (clear) {
             pages = emptyList()
             startedAt = null
@@ -205,8 +208,11 @@ public class ProfileListPaging<T>(
                     if (visible != null) next[anchor] = visible
                 } else {
                     next += first
+                    // A changed sequence is rebuilt only down to the page under the reader;
+                    // later pages are read again on demand by [loadMore].
+                    val through = if (request.anchor != null) minOf(request.through, anchor + 1L) else request.through
                     var page = request.from
-                    while (page < request.through && page * pageSize < next.last().total) {
+                    while (page < through && page * pageSize < next.last().total) {
                         page++
                         next += if (visible != null && page == anchor + 1L) visible else fetch(page)
                     }
@@ -256,6 +262,11 @@ public class ProfileListPaging<T>(
         mutableState.update { it.copy(loading = true, failure = null) }
         job.start()
         return job
+    }
+
+    private companion object {
+        /** A confirmed answer is reused this long; then the head and the visible page are checked. */
+        const val REUSE_MILLIS = 30_000L
     }
 }
 

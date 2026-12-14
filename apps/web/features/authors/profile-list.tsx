@@ -7,7 +7,7 @@ import {
   CARD_GALLERY_MAXIMUM,
 } from "./author-data";
 import { useAuthors } from "./author-context";
-import { readLocalHistory } from "./local-library";
+import { contentKey, readLocalHistory } from "./local-library";
 import { resolveLocalContent } from "./local-content-list";
 import { CatalogMasonry } from "../home/catalog-masonry";
 import { useProductShell } from "../product-shell/product-shell";
@@ -130,10 +130,10 @@ interface ListState {
   display?: Map<Card, ProfileCardDisplay>;
   page: number;
   total: number;
-  search: string;
-  kind: string;
-  revision: number;
-  collectionRevision: number;
+  /** What the list answers; a change rebuilds it from page one. */
+  listKey: string;
+  /** A newer session revision rechecks page one even inside the window. */
+  sessionRevision: number;
   startedAt?: number;
   token?: WorkSnapshotToken;
 }
@@ -145,6 +145,8 @@ const entryKey = (card: Card) => `${card.target.type}:${card.target.id}`;
 const expired = (list: ListState, now: number) =>
   list.startedAt !== undefined &&
   (now < list.startedAt || now - list.startedAt >= MAX_WINDOW_AGE);
+const stale = (checkedAt: number, now: number) =>
+  now < checkedAt || now - checkedAt >= RECHECK_WINDOW;
 
 // The owning profile has already restored its scroll position. Prefer the
 // focused opener when visible, otherwise use the first card below the tabs.
@@ -204,7 +206,9 @@ const isDraftsEntry = (entry: ListEntry): entry is typeof draftsEntry =>
   "drafts" in entry;
 interface Read {
   page: number;
-  through?: number;
+  /** A changed page one rebuilds through here; a return, through what is seen. */
+  through?: number | "visible";
+  /** A return: a fresh page one keeps the list, a stable one the other pages. */
   resume?: boolean;
 }
 export const ProfileList = ({
@@ -231,6 +235,8 @@ export const ProfileList = ({
       (self || authorId === null) && (tab === "favorites" || tab === "likes")
         ? context.collectionRevisions[tab]
         : 0,
+    // Guest favorites by content: a reread of the same items changes nothing.
+    listKey = `${context.listRevision}:${collectionRevision}:${guestFavorites?.map(contentKey).join(" ") ?? ""}`,
     // Keep independent scroll entries. An owner's grid can also seed another
     // entry for the same author without sharing with a different reader.
     cacheKey = `list:${viewer ?? "guest"}:${entryId}:${authorId ?? "guest"}:${tab}`,
@@ -238,24 +244,21 @@ export const ProfileList = ({
   const [list, setList] = useState<ListState>(() => {
       const cached = (context.cache.get(cacheKey) ??
         (ownKey && context.cache.get(ownKey))) as ListState | undefined;
-      return cached &&
-        !expired(cached, Date.now()) &&
-        cached.search === "" &&
-        cached.kind === "all"
+      return cached && !expired(cached, Date.now())
         ? cached
         : {
             items: [],
             page: 0,
             total: 0,
-            search: "",
-            kind: "all",
-            revision: context.listRevision,
-            collectionRevision,
+            listKey,
+            sessionRevision: context.revision,
           };
     }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const epoch = useRef(0),
+    // The triggers the list last answered while active.
+    answered = useRef<string | null>(null),
     loading = useRef(false),
     failed = useRef<Read | null>(null),
     sentinel = useRef<HTMLDivElement>(null),
@@ -315,8 +318,8 @@ export const ProfileList = ({
         });
         return { items, total: full.total, received: full.items.length };
       }
-      // A cover is not a complete work. Only the author's visibility fields
-      // are shared with Detail, with the same account and withdrawal fence.
+      // A cover is not a complete work: the author's own cards only seed a
+      // provisional Detail, with the same account and withdrawal fence.
       if (
         self &&
         result.items.some(
@@ -326,6 +329,7 @@ export const ProfileList = ({
       )
         throw new AuthorRequestError(401, "账户状态已变化，请重试读取");
       const items: Card[] = [];
+      const seeds: UserWork[] = [];
       for (const item of result.items) {
         const { card, mediaCount, visibility, publiclyVisible } = item;
         if (
@@ -342,6 +346,33 @@ export const ProfileList = ({
             visibility,
             publiclyVisible,
           });
+        if (self && context.viewer) {
+          // The card's stills (else its cover), without motion until the
+          // Detail's read.
+          const stills: NonNullable<Card["gallery"]> =
+            card.gallery ?? (card.media ? [card.media] : []);
+          seeds.push({
+            id: card.target.id,
+            authorId,
+            authorName: context.viewer.displayName,
+            ...(context.viewer.studioName === undefined
+              ? {}
+              : { authorStudioName: context.viewer.studioName }),
+            title: card.title,
+            text: card.excerpt ?? "",
+            media: stills.map((still) => {
+              const media = { ...still, kind: "static" as const };
+              delete media.live;
+              return media;
+            }),
+            firstPublishedAt: card.firstPublishedAt,
+            version: 0,
+            canEdit: true,
+            available: item.available,
+            visibility,
+            ...(publiclyVisible === undefined ? {} : { publiclyVisible }),
+          });
+        }
         // A still can belong to an edit while an older revision is public.
         // No image does not prove the two titles are the same, either.
         display.set(card, {
@@ -354,26 +385,17 @@ export const ProfileList = ({
         });
         items.push(card);
       }
+      recordWorkSnapshots(seeds, token, true);
       return { items, total: result.total, received: result.items.length };
     }
     if (tab !== "favorites" && tab !== "likes")
       throw new Error("账户列表不可用");
-    const result = await authorClient.collection(
-      authorId,
-      tab,
-      page,
-      "",
-      "all",
-    );
+    const result = await authorClient.collection(authorId, tab, page);
     return { ...result, received: result.items.length };
   };
   const load = async (request: Read) => {
     if (loading.current || !active || suspended) return;
-    loading.current = true;
-    const run = ++epoch.current;
     const token = workSnapshotToken();
-    const current = () =>
-      run === epoch.current && token.epoch === authorClient.accountEpoch();
     const old = listRef.current;
     const before = old.pages ?? [];
     const canKeep =
@@ -382,6 +404,20 @@ export const ProfileList = ({
       old.token.epoch === token.epoch &&
       old.token.account === token.account &&
       visibleCards(old).length === old.items.length;
+    // As on Android, a return inside the window of page one's last check
+    // keeps the list as it is.
+    if (
+      request.resume &&
+      canKeep &&
+      old.sessionRevision === context.revision &&
+      before[0] !== undefined &&
+      !stale(before[0].checkedAt, Date.now())
+    )
+      return;
+    loading.current = true;
+    const run = ++epoch.current;
+    const current = () =>
+      run === epoch.current && token.epoch === authorClient.accountEpoch();
     // Never carry an older permission decision into a later page's new token.
     const q: Read =
       request.page > 1 && !canKeep
@@ -405,8 +441,6 @@ export const ProfileList = ({
                 items: await resolveLocalContent(
                   slice,
                   authorClient.card,
-                  "",
-                  "all",
                   current,
                 ),
                 total: local.length,
@@ -448,14 +482,14 @@ export const ProfileList = ({
       let visible: Page | null = null;
       // A stable first page lets an ordinary return check just the page the
       // reader sees. Rechecking one page never extends another page's age.
+      const root = sentinel.current?.parentElement;
       if (q.resume && canKeep && old.page > 1 && stable(1, first)) {
-        const stale = (page: { checkedAt: number }) => {
-          const age = first.checkedAt - page.checkedAt;
-          return age < 0 || age >= RECHECK_WINDOW;
-        };
-        if (before.some(stale))
-          anchor = visiblePage(sentinel.current?.parentElement, before);
-        if (anchor > 1 && stale(before[anchor - 1]!)) {
+        if (before.some((page) => stale(page.checkedAt, first.checkedAt)))
+          anchor = visiblePage(root, before);
+        if (
+          anchor > 1 &&
+          stale(before[anchor - 1]!.checkedAt, first.checkedAt)
+        ) {
           visible = await fetchPage(anchor);
           if (!current() || !visible) return;
           total = visible.total;
@@ -471,7 +505,11 @@ export const ProfileList = ({
         pages.push(first);
         // A changed order or total requires contiguous pages. Reuse the
         // already-read anchor and stop as soon as the last page is known.
-        const through = q.through ?? q.page;
+        // Later pages load again on scroll.
+        const through =
+          q.through === "visible"
+            ? visiblePage(root, before)
+            : (q.through ?? q.page);
         for (
           let page = q.page + 1;
           page <= through && (page - 1) * PAGE_SIZE < total;
@@ -506,8 +544,8 @@ export const ProfileList = ({
         pages,
         page: pages.length,
         total,
-        revision: context.listRevision,
-        collectionRevision,
+        listKey,
+        sessionRevision: context.revision,
         startedAt: startedAt ?? first.checkedAt,
         token,
       });
@@ -549,11 +587,16 @@ export const ProfileList = ({
     if (old.page * PAGE_SIZE < old.total) void load({ page: old.page + 1 });
   };
   useEffect(() => {
-    if (!active || suspended) return;
+    if (!active) {
+      answered.current = null;
+      return;
+    }
+    // A session check alone (focus, another tab) changes nothing listed.
+    const triggers = `${context.revision}:${listKey}`;
+    if (suspended || answered.current === triggers) return;
+    answered.current = triggers;
     const old = listRef.current;
-    const changed =
-      old.revision !== context.listRevision ||
-      old.collectionRevision !== collectionRevision;
+    const changed = old.listKey !== listKey;
     // As on Android, an untouched tail expires even if the head stayed fresh.
     if (expired(old, Date.now())) {
       save({
@@ -566,20 +609,20 @@ export const ProfileList = ({
       });
       void load({ page: 1 });
     } else {
-      void load({ page: 1, through: Math.max(1, old.page), resume: !changed });
+      void load({ page: 1, through: "visible", resume: !changed });
     }
     return () => {
+      // An interrupted read runs again once the session is confirmed. Its
+      // finally no longer matches the epoch, so clear busy here: a short
+      // return may keep the list without reading.
+      if (loading.current) {
+        answered.current = null;
+        setBusy(false);
+      }
       epoch.current++;
       loading.current = false;
     };
-  }, [
-    active,
-    suspended,
-    context.revision,
-    context.listRevision,
-    collectionRevision,
-    guestFavorites,
-  ]);
+  }, [active, suspended, context.revision, listKey]);
   // Drafts are private: only the signed-in account viewing its own Works tab
   // gets the card; visitors and guests never do.
   const draftsOwner =

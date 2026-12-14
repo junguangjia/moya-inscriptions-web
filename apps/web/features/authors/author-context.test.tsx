@@ -193,3 +193,40 @@ it("scopes likes and favorites to their own collections without starting profile
   });
   expect(context.listRevision).toBeGreaterThan(pages);
 });
+
+it("keeps listRevision and the own profile read on a passive same-reader check", async () => {
+  me.mockResolvedValue(first);
+  profile.mockResolvedValue({ id: first.id, avatar: null });
+  let context!: ReturnType<typeof useAuthors>;
+  const Probe = () => {
+    context = useAuthors();
+    return null;
+  };
+  node = document.createElement("div");
+  document.body.append(node);
+  root = createRoot(node);
+  await act(async () =>
+    root!.render(
+      <AuthorProvider signInHref="/login">
+        <Probe />
+      </AuthorProvider>,
+    ),
+  );
+  expect(profile).toHaveBeenCalledTimes(1);
+  const { revision, listRevision, viewer } = context;
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await storage();
+  expect(me).toHaveBeenCalledTimes(3);
+  expect(context.checking).toBe(false);
+  // Other readers (drafts, threads, comments, content state) still refresh.
+  expect(context.revision).toBeGreaterThan(revision);
+  expect(context.listRevision).toBe(listRevision);
+  expect(context.viewer).toBe(viewer);
+  expect(profile).toHaveBeenCalledTimes(1);
+  // A follow (mutate) bumps listRevision and reads the own profile again.
+  await act(async () => context.mutate());
+  expect(context.listRevision).toBeGreaterThan(listRevision);
+  expect(profile).toHaveBeenCalledTimes(2);
+});

@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.artvenn.app.data.DiscoverSources
 import com.artvenn.app.data.ReaderSnapshotStore
 import com.artvenn.app.discussion.FeedColophonVisitStore
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
 import com.artvenn.model.DiscoverInterestOption
 import com.artvenn.model.InterestDimension
 import com.artvenn.reading.DevicePreferences
@@ -206,6 +208,7 @@ class DiscoverViewModel(
         work.launch { storeChanges() }
         work.launch { restartAsGuest() }
         work.launch { revalidateWhenDue() }
+        work.launch { sources.refusedWorks.collect { feed.remove(ContentTarget(ContentTargetType.WORK, it)) } }
     }
 
     override fun onCleared() {

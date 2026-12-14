@@ -486,15 +486,9 @@ export const authorClient = {
       contentTimelineEntrySchema,
       { ...(signal ? { signal } : {}) },
     ),
-  collection: (
-    id: string,
-    list: "favorites" | "likes",
-    page: number,
-    search = "",
-    kind = "all",
-  ) =>
+  collection: (id: string, list: "favorites" | "likes", page: number) =>
     request(
-      `authors/${id}/${list}?${query({ page, pageSize: 12, search, kind })}`,
+      `authors/${id}/${list}?${query({ page, pageSize: 12, search: "", kind: "all" })}`,
       contentCollectionPageSchema,
     ),
   card: (target: ContentIdentity) =>

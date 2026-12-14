@@ -674,6 +674,46 @@ class QuickActionsScreenTest {
         assertEquals(1, opens)
     }
 
+    private fun invokeCustomAction(label: String) {
+        val action = cardNode.fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == label }
+        rule.runOnUiThread { action.action() }
+    }
+
+    // Switch Access and Voice Access: an accessibility service without touch exploration.
+    @Test
+    fun anAssistiveActionOnAnUnreadCardReadsItsStateOnceThenActsAsNamed() {
+        val path = statePath(SOCIAL_CATALOG)
+        signedIn()
+        backend.answer(LIKE, 200, SAVED)
+        show()
+        assertTrue(backend.calls(path).isEmpty())
+        assertEquals(listOf("喜欢", "收藏", "分享"), customActions())
+        invokeCustomAction("喜欢")
+        waitFor { backend.calls(LIKE).isNotEmpty() }
+        assertTrue(backend.calls(LIKE).single().body!!.contains("\"enabled\":true"))
+        // The state read came first; the second read is the toggle's own read-back.
+        assertTrue(backend.seen.indexOfFirst { it.path == path } < backend.seen.indexOfFirst { it.path == LIKE })
+        assertEquals(0, opens)
+    }
+
+    @Test
+    fun anAssistiveActionSendsNothingWhenItsStateCannotBeReadOrIsAlreadySet() {
+        val path = statePath(SOCIAL_CATALOG)
+        signInAndConfirm(graph, backend)
+        backend.answer(path, 503)
+        backend.answer(path, 200, stateJson(liked = true))
+        show()
+        // The read fails: the action keeps the unknown notice and sends nothing.
+        invokeCustomAction("喜欢")
+        waitFor { rule.onAllNodesWithText("内容状态尚未确认，请稍后重试").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, backend.calls(path).size)
+        // The label still said 喜欢, but the card is liked already: nothing to send.
+        invokeCustomAction("喜欢")
+        waitFor { customActions() == listOf("取消喜欢", "收藏", "分享") }
+        assertEquals(2, backend.calls(path).size)
+        assertTrue(backend.calls(LIKE).isEmpty())
+    }
+
     @Test
     fun aGuestsLikeShowsTheSignInToastAndFavoriteKeepsADeviceFavorite() {
         show()

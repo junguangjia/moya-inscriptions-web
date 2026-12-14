@@ -146,6 +146,7 @@ private const val MAX_REFRESH_PAGES = 10
 private const val MAX_HISTORY_REFRESH_PAGES = 3
 private const val REFRESH_MS = 10_000L
 private const val REFRESH_MAX_MS = 60_000L
+private const val OLDER_RECHECK_MS = 60_000L
 private const val UNDO_MS = 4_000L
 
 internal class MessageCenterModel(
@@ -980,12 +981,16 @@ internal class MessageCenterModel(
                 }
             } else {
                 var interval = REFRESH_MS
+                var polls = 0L
                 while (isActive && owns(actor)) {
                     delay(interval)
                     if (readJob?.isActive != true) {
                         load(actor, more = false, passive = true)?.join()
                         if (current.target == null) refreshUnread(actor)
-                        else if (!passiveFailure) visibleBefore?.let { recheckOlder(actor, current.target, it) }
+                        // An older page the reader stays on is rechecked for withdrawals once a minute, not on every poll.
+                        else if (!passiveFailure && ++polls % (OLDER_RECHECK_MS / REFRESH_MS) == 0L) {
+                            visibleBefore?.let { recheckOlder(actor, current.target, it) }
+                        }
                         interval = if (passiveFailure) (interval * 2).coerceAtMost(REFRESH_MAX_MS) else REFRESH_MS
                     }
                 }

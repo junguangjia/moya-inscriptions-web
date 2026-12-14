@@ -276,8 +276,12 @@ public class ContentStateStore(
      * promote the old flags back to known. No passive card subscription is created.
      */
     public fun confirmForHold(target: ContentTarget) {
+        holdOrder(target)?.let { launchReads(listOf(it)) }
+    }
+
+    private fun holdOrder(target: ContentTarget): ReadOrder? {
         val key = target.identityKey
-        val order = mutate<ReadOrder?> { data ->
+        return mutate { data ->
             val entry = data.entries[key] ?: Entry()
             if (!data.session.signedIn || entry.pending != null) return@mutate data to null
             val epoch = entry.readEpoch + 1
@@ -287,7 +291,23 @@ public class ContentStateStore(
             }
             next to if (ready) ReadOrder(key, target, epoch, data.session.scope, data.revision) else null
         }
-        if (order != null) launchReads(listOf(order))
+    }
+
+    /**
+     * An assistive action named for [value] (Switch Access and Voice Access have no hold): an
+     * unknown state is read once first, and nothing is sent when [relation] already has [value].
+     * A read that fails keeps the unknown refusal.
+     */
+    public suspend fun setNamed(
+        target: ContentTarget,
+        relation: ContentRelation,
+        value: Boolean,
+        nowMillis: Long = 0,
+    ): ContentToggleResult {
+        if (!state(target).known) holdOrder(target)?.let { read(it) }
+        val view = state(target)
+        if (view.known && view.pending == null && view.isSet(relation) == value) return ContentToggleResult.Ignored
+        return toggle(target, relation, explicit = value, nowMillis = nowMillis)
     }
 
     /**
@@ -515,26 +535,26 @@ public class ContentStateStore(
     }
 
     private fun launchReads(orders: List<ReadOrder>) {
-        for (order in orders) {
-            scope.launch {
-                val value = try {
-                    api.read(order.target)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    // A transient failure can retain the last flags. An access refusal cannot.
-                    mutate { data ->
-                        if (!order.current(data)) data to Unit
-                        else data.withExisting(order.key) {
-                            if (error.refusesRead()) Entry(readEpoch = order.epoch, pending = it.pending)
-                            else it.copy(readRevision = null)
-                        } to Unit
-                    }
-                    return@launch
-                }
-                apply(order, value)
+        for (order in orders) scope.launch { read(order) }
+    }
+
+    private suspend fun read(order: ReadOrder) {
+        val value = try {
+            api.read(order.target)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // A transient failure can retain the last flags. An access refusal cannot.
+            mutate { data ->
+                if (!order.current(data)) data to Unit
+                else data.withExisting(order.key) {
+                    if (error.refusesRead()) Entry(readEpoch = order.epoch, pending = it.pending)
+                    else it.copy(readRevision = null)
+                } to Unit
             }
+            return
         }
+        apply(order, value)
     }
 
     private fun apply(order: ReadOrder, value: ContentState) {

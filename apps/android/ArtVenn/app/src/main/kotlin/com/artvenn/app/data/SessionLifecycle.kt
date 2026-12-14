@@ -29,7 +29,7 @@ class RevisionBus(
     private val collectionChanged: (Boolean) -> Unit = {},
     private val listsChanged: () -> Unit = {},
 ) {
-    // Only live grids need this event. No replay or unbounded list of removed ids.
+    // A refused or withdrawn work leaves the live lists (发现, profile grids). No replay or unbounded list of removed ids.
     private val refusals = MutableSharedFlow<String>()
     val refusedWorks: kotlinx.coroutines.flow.Flow<String> get() = refusals
 
@@ -59,7 +59,10 @@ class RevisionBus(
 
     private val revalidation = MutableStateFlow(0L)
 
-    /** Discover card revalidations due (ruling 15): only after a block, an unblock or an identity change. */
+    /**
+     * Discover card revalidations due (ruling 15): only after a block, an unblock or an identity
+     * change. A refused or withdrawn work leaves through [refusedWorks] instead.
+     */
     val revalidations: StateFlow<Long> = revalidation.asStateFlow()
 
     fun bump(rereadContent: Boolean = true) {

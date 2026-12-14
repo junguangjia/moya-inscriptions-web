@@ -10,6 +10,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,7 +20,7 @@ class ReadingWarmupTest {
     @Test
     fun aBusyFirstSampleDoesNotAbandonTheSessionOrCompeteWithTheLead() = runTest {
         val seen = mutableListOf<ReadingPage>()
-        val warmup = ReadingWarmup { testScheduler.currentTime }
+        val warmup = ReadingWarmup()
         var headerBusy = true
         var galleryBusy = true
         val job = launch {
@@ -40,7 +42,7 @@ class ReadingWarmupTest {
     @Test
     fun repeatedVisitsAreBoundedAndNeverWarmTheCurrentPanelOrGuestInbox() = runTest {
         val seen = mutableListOf<ReadingPage>()
-        val warmup = ReadingWarmup { testScheduler.currentTime }
+        val warmup = ReadingWarmup()
         suspend fun visit() {
             warmup.run(ReadingPage.ARTICLES, false, { ReadingPage.NEWS }, { true }) {
                 seen.add(it)
@@ -52,17 +54,29 @@ class ReadingWarmupTest {
         assertEquals(ReadingPage.ARTICLES, seen.first())
         assertEquals(setOf(ReadingPage.ARTICLES, ReadingPage.TIMELINE, ReadingPage.THREADS), seen.toSet())
         assertEquals(3, seen.size)
-        advanceTimeBy(31_000)
-        visit()
-        assertEquals(5, seen.size)
-        assertEquals(1, seen.count { it == ReadingPage.TIMELINE })
+        // Many scroll settles over several minutes, including failed pages, never read a page again.
+        repeat(40) {
+            advanceTimeBy(9_000)
+            visit()
+        }
+        assertEquals(3, seen.size)
+    }
+
+    @Test
+    fun theWarmupIsKeptPerAccountForTheProcessAndResetsOnAccountChange() {
+        val first = processWarmup("synthetic-reader-a")
+        assertSame(first, processWarmup("synthetic-reader-a"))
+        val other = processWarmup("synthetic-reader-b")
+        assertNotSame(first, other)
+        assertNotSame(first, processWarmup("synthetic-reader-a"))
+        assertNotSame(processWarmup("synthetic-reader-a"), processWarmup(null))
     }
 
     @Test
     fun changingToMeteredDuringAReadStopsTheRemainingRequests() = runTest {
         val seen = mutableListOf<ReadingPage>()
         var allowed = true
-        val warmup = ReadingWarmup { testScheduler.currentTime }
+        val warmup = ReadingWarmup()
         warmup.run(ReadingPage.NEWS, true, { null }, { large -> !large || !allowed }, { allowed }) {
             seen.add(it)
             allowed = false
@@ -73,7 +87,7 @@ class ReadingWarmupTest {
     @Test
     fun pageSelectionHasPriorityAndCancellationStopsRemainingReads() = runTest {
         val seen = mutableListOf<ReadingPage>()
-        val warmup = ReadingWarmup { testScheduler.currentTime }
+        val warmup = ReadingWarmup()
         var selected: ReadingPage? = null
         val started = CompletableDeferred<Unit>()
         val task = launch {

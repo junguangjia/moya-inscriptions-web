@@ -99,14 +99,14 @@ class LocalInboxTest {
         val db = archive()
         val peer = row.participant.id
         val intent = SendDirectMessageCommand(com.artvenn.model.RequestIdentity.next(), "合成待确认文字", conversationId = row.id)
-        assertTrue(db.putDraft(account, peer, UnsentText(intent.text, intent)) { true })
+        assertEquals(DraftWrite.Saved, db.writeDraft(account, peer, UnsentText(intent.text, intent)) { true })
         assertTrue(db.clear())
         assertEquals(intent, archive().readDraft(account, peer)?.value?.command)
         assertNull(db.readDraft("another-reader", peer)?.value)
         assertFalse(folder.root.walk().filter(File::isFile).any {
             it.readBytes().decodeToString().contains(intent.text)
         })
-        assertFalse(db.putDraft(account, peer, UnsentText("")) { false })
+        assertEquals(DraftWrite.Failed, db.writeDraft(account, peer, UnsentText("")) { false })
         assertEquals(intent, db.readDraft(account, peer)?.value?.command)
         assertTrue(db.eraseDeleted(account))
         assertNull(db.readDraft(account, peer)?.value)
@@ -173,7 +173,7 @@ class LocalInboxTest {
     @Test fun damagedUnsentTextIsNotTreatedAsAnEmptyDraft() = runTest {
         val db = archive()
         val peer = row.participant.id
-        assertTrue(db.putDraft(account, peer, UnsentText("合成草稿")) { true })
+        assertEquals(DraftWrite.Saved, db.writeDraft(account, peer, UnsentText("合成草稿")) { true })
         val file = folder.root.walk().single(File::isFile)
         file.writeBytes(byteArrayOf(1, 2))
         assertNull(db.readDraft(account, peer))
@@ -189,7 +189,7 @@ class LocalInboxTest {
         db.save(account, now, inbox = DirectConversationPage(listOf(row, other), null)) { true }
         db.save(account, now, history = source.history(actor, row.id, null)) { true }
         val pending = SendDirectMessageCommand(com.artvenn.model.RequestIdentity.next(), "合成未确认", conversationId = row.id)
-        assertTrue(db.putDraft(account, row.participant.id, UnsentText(pending.text, pending)) { true })
+        assertEquals(DraftWrite.Saved, db.writeDraft(account, row.participant.id, UnsentText(pending.text, pending)) { true })
         val model = MessageCenterModel(object : MessageSources by source { override val archive = db }, backgroundScope)
         model.setActive(true)
         runCurrent()
@@ -261,6 +261,46 @@ class LocalInboxTest {
         assertNull(model.state.value.history)
         assertNull(model.state.value.opening)
         assertEquals(MessageIssue.ACCESS, model.state.value.issue)
+    }
+
+    @Test fun stayingOnAnOlderPageRechecksItOncePerMinuteNotOnEveryPoll() = runTest {
+        val db = archive()
+        source.newest = 100L
+        val model = MessageCenterModel(object : MessageSources by source { override val archive = db }, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        model.openConversation(actor, row)
+        runCurrent()
+        repeat(3) { model.loadMore(actor); runCurrent() }
+        val target = checkNotNull(model.state.value.target)
+        val paged = source.historyCursors.size
+        fun olderReads() = source.historyCursors.drop(paged).count { it == 41L }
+        model.visibleOlderPage(actor, target, 41L)
+        runCurrent()
+        assertEquals(1, olderReads())
+        advanceTimeBy(55_000)
+        runCurrent()
+        assertTrue(source.historyCursors.drop(paged).count { it == null } >= 5)
+        assertEquals(1, olderReads())
+        source.removed = 20
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(2, olderReads())
+        assertTrue(model.state.value.history!!.single { it.sequence == 20L }.removed)
+    }
+
+    @Test fun anUnchangedSaveDoesNotReportCacheGrowth() = runTest {
+        val db = archive()
+        var signals = 0
+        db.onCacheWrite = { signals++ }
+        cache(db)
+        val written = signals
+        assertTrue(written > 0)
+        repeat(3) { cache(db) }
+        assertEquals(written, signals)
+        source.removed = 1
+        db.save(account, start, history = source.history(actor, row.id, null)) { true }
+        assertEquals(written + 1, signals)
     }
 
     @Test fun anOnlinePageCannotStayVisibleIndefinitelyAfterLosingConnectivity() = runTest {
@@ -432,7 +472,7 @@ class LocalInboxTest {
         assertTrue(db.restore(account, coldId) != null)
         cacheWindow(db, newest = 160, pages = 6)
         assertTrue(signals > 0)
-        assertTrue(db.putDraft(account, row.participant.id, UnsentText("合成文字")) { true })
+        assertEquals(DraftWrite.Saved, db.writeDraft(account, row.participant.id, UnsentText("合成文字")) { true })
         val limit = checkNotNull(db.restore(account, row.id, 71))
         assertEquals(41L, (limit.value as DirectMessagePage).items.last().sequence)
         assertFalse(limit.moreSaved)
@@ -487,11 +527,11 @@ class LocalInboxTest {
     @Test fun aDamagedUniqueCopyCannotBeOverwrittenOrClearedAsAnEmptyDraft() = runTest {
         val db = archive()
         val peer = row.participant.id
-        assertTrue(db.putDraft(account, peer, UnsentText("合成草稿")) { true })
+        assertEquals(DraftWrite.Saved, db.writeDraft(account, peer, UnsentText("合成草稿")) { true })
         val file = folder.root.walk().single(File::isFile)
         file.writeBytes(byteArrayOf(1, 2))
-        assertFalse(db.putDraft(account, peer, UnsentText("合成更新")) { true })
-        assertFalse(db.putDraft(account, peer, UnsentText("")) { true })
+        assertEquals(DraftWrite.Failed, db.writeDraft(account, peer, UnsentText("合成更新")) { true })
+        assertEquals(DraftWrite.Failed, db.writeDraft(account, peer, UnsentText("")) { true })
         assertTrue(file.readBytes().contentEquals(byteArrayOf(1, 2)))
     }
 
@@ -516,7 +556,7 @@ class LocalInboxTest {
         db.mayWriteCache = { false }
         cache(db)
         assertNull(db.restore(account, row.id))
-        assertTrue(db.putDraft(account, row.participant.id, UnsentText("合成文字")) { true })
+        assertEquals(DraftWrite.Saved, db.writeDraft(account, row.participant.id, UnsentText("合成文字")) { true })
         assertEquals("合成文字", db.readDraft(account, row.participant.id)?.value?.text)
     }
 

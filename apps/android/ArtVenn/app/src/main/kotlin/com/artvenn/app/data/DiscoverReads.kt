@@ -74,6 +74,9 @@ interface DiscoverSources {
      * first value is the count when collection starts.
      */
     val revalidations: Flow<Long> get() = emptyFlow()
+
+    /** Works refused or withdrawn for the reader: each leaves the shown cards, with no read. */
+    val refusedWorks: Flow<String> get() = emptyFlow()
 }
 
 /** Sources without a session never restart as a guest. */
@@ -136,6 +139,8 @@ class PublicDiscoverSources(
     override val cards = ContentCardReader { target: ContentTarget ->
         readCard(transport(), target, known?.invoke(), snapshots())
     }
+
+    override val refusedWorks: Flow<String> get() = revisions?.refusedWorks ?: emptyFlow()
 
     override val revalidations: Flow<Long>
         get() {

@@ -135,7 +135,7 @@ internal fun ProfileLayer(
     } else {
         null
     }
-    val manages = social != null && session?.accountId == layer.authorId && (self || profile?.isOwner == true)
+    val manages = social != null && self && session?.accountId == layer.authorId
     Box(Modifier.fillMaxSize()) {
         if (!justPeople) {
             val layout by model.layout.collectAsStateWithLifecycle()

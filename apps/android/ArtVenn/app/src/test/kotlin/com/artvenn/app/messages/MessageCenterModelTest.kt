@@ -821,6 +821,7 @@ internal class FakeMessages : MessageSources {
     var inboxReads = 0
     var inboxGate: CompletableDeferred<Unit>? = null
     var historyReads = 0
+    val historyCursors = mutableListOf<Long?>()
     var lookupReads = 0
     var historyGate: CompletableDeferred<Unit>? = null
     var inboxRefused = false
@@ -884,6 +885,7 @@ internal class FakeMessages : MessageSources {
 
     override suspend fun history(actor: MessageActor, conversation: String, before: Long?): DirectMessagePage {
         historyReads++
+        historyCursors += before
         historyGate?.await()
         if (historyRefused) throw PublicApiFailure(403, null)
         newest?.let { last ->

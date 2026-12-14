@@ -16,6 +16,8 @@ interface WorkSnapshot {
   readonly work: UserWork;
   readonly account: string | null;
   readonly epoch: number;
+  /** The author's Works card only (title, stills, opening): a Detail seed. */
+  readonly partial: boolean;
 }
 
 /** Whom a read was for: taken before the read starts, passed with its answer. */
@@ -66,11 +68,13 @@ export const workReadCurrent = (
 /**
  * Records works a read returned, unless the account changed since the read
  * started or a work or its author was forgotten meanwhile; the author's own
- * view of a work also records its audience.
+ * view of a work also records its audience. A `partial` record never
+ * replaces a complete one and only seeds a provisional Detail.
  */
 export const recordWorkSnapshots = (
   works: readonly UserWork[],
   token: WorkSnapshotToken,
+  partial = false,
 ): void => {
   // Module state is per browser page; a server render never records.
   if (
@@ -87,20 +91,25 @@ export const recordWorkSnapshots = (
     changed = true;
   }
   for (const work of works) {
-    if (!workReadCurrent(token, work.authorId, work.id)) continue;
+    if (
+      !workReadCurrent(token, work.authorId, work.id) ||
+      (partial && entries.get(work.id)?.partial === false)
+    )
+      continue;
     remember(entries, work.id, {
       work,
       account: token.account,
       epoch: token.epoch,
+      partial,
     });
-    recordOwnWorkAudience(work);
+    if (!partial) recordOwnWorkAudience(work);
     changed = true;
   }
   if (changed) notify();
 };
 
-/** The work as last read for the current account, or null. Never records. */
-export const readWorkSnapshot = (id: string): UserWork | null => {
+/** What the current account last read of a work, a partial record included. */
+export const readWorkSeed = (id: string): UserWork | null => {
   const entry = entries.get(id);
   if (entry === undefined) return null;
   return entry.account === authorClient.account() &&
@@ -108,6 +117,10 @@ export const readWorkSnapshot = (id: string): UserWork | null => {
     ? entry.work
     : null;
 };
+
+/** The complete work as last read for the current account, or null. Never records. */
+export const readWorkSnapshot = (id: string): UserWork | null =>
+  entries.get(id)?.partial === false ? readWorkSeed(id) : null;
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -126,6 +139,16 @@ export const useWorkSnapshot = (id: string): UserWork | null => {
 export const forgetWorkSnapshot = (id: string): void => {
   generation++;
   remember(forgottenWorks, id, generation);
+  entries.delete(id);
+  notify();
+};
+
+/**
+ * Drops a card-only seed (never a complete record), so a Detail whose read
+ * failed shows the failure instead of the card's opening as its text.
+ */
+export const dropWorkSeed = (id: string): void => {
+  if (entries.get(id)?.partial !== true) return;
   entries.delete(id);
   notify();
 };

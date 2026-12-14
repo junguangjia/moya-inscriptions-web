@@ -158,24 +158,23 @@ internal class UserPageViewModel(
             sources.identity.collect { now ->
                 val prior = previous
                 previous = now
+                // A same-account re-check keeps the pages: the page hides them and refuses reads
+                // until the check confirms, and a read started before it is dropped.
                 if (prior.accountId != now.accountId || prior.revision != now.revision) {
                     if (mutableOwner.value != ownerNow()) onRevision()
-                } else if (now.accountId != null && (now.sequence != prior.sequence || now.status != prior.status)) {
-                    // Even a re-check of the same owner ends the preceding page authority.
-                    own.values.forEach { it.invalidate() }
-                    history.invalidate()
-                    profileRead?.cancel()
-                    mutableHeader.value = ProfileHeader.Loading
-                    if (now.confirmedAccountId != null) {
-                        requestHeader()
-                        mutableRefresh.value++
-                    }
                 }
             }
         }
         work.launch {
             sources.refusedWorks.collect { id ->
-                own.values.forEach { it.withdraw(id) }
+                // The owner's own 作品 keeps a work set to 仅自己可见: keep the range and let the
+                // next return check the head and the visible page; the counts change either way.
+                val works = own[UserTab.WORKS]
+                if (works != null && works.state.value.items.any { it.target.type == ContentTargetType.WORK && it.target.id == id }) {
+                    works.invalidate(clear = false)
+                    requestHeader()
+                }
+                own.forEach { (tab, list) -> if (tab != UserTab.WORKS) list.withdraw(id) }
                 favorites.withdraw(id)
                 history.withdraw(id)
             }

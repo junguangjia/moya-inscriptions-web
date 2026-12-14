@@ -491,8 +491,7 @@ export const handleAuthorRequest = async (
         if (!url.search) reply(await service.profile(path[1], viewer));
         else if (
           url.searchParams.size === 1 &&
-          url.searchParams.get("view") === "badge" &&
-          service.port.readAuthorBadge
+          url.searchParams.get("view") === "badge"
         )
           reply(await service.port.readAuthorBadge(path[1], viewer));
         else throw new InvalidInput();
@@ -505,8 +504,7 @@ export const handleAuthorRequest = async (
           const params = new URLSearchParams(url.searchParams);
           if (
             params.getAll("view").length !== 1 ||
-            params.get("view") !== "cards" ||
-            !service.port.listWorkCards
+            params.get("view") !== "cards"
           )
             throw new InvalidInput();
           params.delete("view");

@@ -90,6 +90,7 @@ internal class FakeWorkDetailSources(
     val ownerReads = CopyOnWriteArrayList<String>()
     var ownerWork: OwnerWorkDetail? = null
     var ownerGate: CompletableDeferred<Unit>? = null
+    var ownerFailure: Exception? = null
 
     /** When set, a read waits for it, so a test can look at the state before the answer. */
     var gate: CompletableDeferred<Unit>? = null
@@ -106,6 +107,7 @@ internal class FakeWorkDetailSources(
     override suspend fun readOwner(workId: String): OwnerWorkDetail? {
         ownerReads += workId
         ownerGate?.await()
+        ownerFailure?.let { throw it }
         return ownerWork
     }
 

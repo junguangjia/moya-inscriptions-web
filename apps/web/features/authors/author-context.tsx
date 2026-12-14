@@ -93,6 +93,7 @@ export const AuthorProvider = ({
     [guestFavorites, setGuestFavorites] = useState<ContentIdentity[]>([]);
   const cache = useRef(new Map<string, unknown>());
   const accountRef = useRef<string | null>(null),
+    profileRead = useRef<string | null>(null),
     epoch = useRef(0),
     mergeWorker = useRef<Promise<void>>(Promise.resolve()),
     confirmed = useRef(false),
@@ -292,11 +293,16 @@ export const AuthorProvider = ({
   }, [refresh]);
   useEffect(() => {
     if (!viewer || checking || sessionError) return;
+    // A passive same-reader check keeps listRevision and the last read; a
+    // follow, avatar save, merge or real check bumps it and reads again.
+    const key = `${viewer.id}:${listRevision}`;
+    if (profileRead.current === key) return;
     let active = true;
     void authorClient
       .profile(viewer.id, undefined, revision)
       .then((profile) => {
         if (!active) return;
+        profileRead.current = key;
         // 我 mounts on first open (profile-media-startup-relief-v1); seeding it
         // here lets that first open render at once from this same read.
         cache.current.set(`profile:${profile.id}`, profile);
@@ -306,7 +312,7 @@ export const AuthorProvider = ({
     return () => {
       active = false;
     };
-  }, [viewer?.id, checking, sessionError, revision]);
+  }, [viewer?.id, checking, sessionError, revision, listRevision]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 6000);

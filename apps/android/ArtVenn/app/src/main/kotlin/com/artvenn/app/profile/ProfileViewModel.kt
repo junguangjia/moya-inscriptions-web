@@ -130,7 +130,8 @@ internal class ProfileViewModel(
         if (visible && !peopleOnly) profileRead = work.launch { readProfile() }
         watch(revisions, clear = false)
         watch(visibility, clear = true)
-        watch(identities, clear = true)
+        // Only another reader (an account change or a sign-out) ends the pages; a same-account re-check does not.
+        watch(identities, clear = true) { it.accountId to it.revision }
         if (!peopleOnly && refusedWorks != null) work.launch {
             refusedWorks.collect { id ->
                 lists.values.forEach { it.withdraw(id) }
@@ -138,11 +139,12 @@ internal class ProfileViewModel(
         }
     }
 
-    private fun <T> watch(source: StateFlow<T>?, clear: Boolean) {
+    private fun <T> watch(source: StateFlow<T>?, clear: Boolean, key: (T) -> Any? = { it }) {
         if (source == null) return
-        var seen = source.value
+        var seen = key(source.value)
         work.launch {
-            source.collect { next ->
+            source.collect { value ->
+                val next = key(value)
                 if (seen == next) return@collect
                 seen = next
                 if (source === identities) closePeople()

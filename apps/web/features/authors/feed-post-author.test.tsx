@@ -9,6 +9,7 @@ const { authors, client, shell } = vi.hoisted(() => ({
     checking: false,
     sessionError: false,
     revision: 0,
+    listRevision: 0,
     avatarSrc: null as string | null,
     mutate: vi.fn(),
     notify: vi.fn(),
@@ -66,6 +67,8 @@ const render = async (...authorIds: string[]) => {
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
+  authors.checking = false;
+  authors.sessionError = false;
   vi.clearAllMocks();
 });
 
@@ -127,14 +130,14 @@ describe("FeedPostAuthor", () => {
     authors.viewer = { id: user(4) };
     client.badge.mockResolvedValueOnce(profile());
     const container = await render(user(5));
-    // A session recheck bumps the revision: a refetch starts and is still in flight.
+    // A real session check bumps the list revision: a refetch is in flight.
     let resolveStale: (value: unknown) => void = () => undefined;
     client.badge.mockReturnValueOnce(
       new Promise((resolve) => {
         resolveStale = resolve;
       }),
     );
-    authors.revision = 1;
+    authors.listRevision = 1;
     await act(async () => {
       roots[0]!.render(<FeedPostAuthor authorId={user(5)} />);
     });
@@ -154,6 +157,49 @@ describe("FeedPostAuthor", () => {
       await Promise.resolve();
     });
     expect(follow.textContent).toBe("已关注");
+    authors.listRevision = 0;
+    client.badge.mockReset();
+  });
+
+  it("keeps the header through a session check and hides it on a session error or for another viewer", async () => {
+    authors.viewer = { id: user(1) };
+    client.badge.mockResolvedValue(profile());
+    const container = await render(user(2));
+    const header = () => container.querySelector("[data-feed-post-author]")!;
+    const follow = () =>
+      container.querySelector<HTMLButtonElement>("[data-feed-post-follow]");
+    const rerender = async () =>
+      act(async () => {
+        roots[0]!.render(<FeedPostAuthor authorId={user(2)} />);
+      });
+    authors.checking = true;
+    await rerender();
+    expect(header().textContent).toBe("墨墨池拾遗关注");
+    expect(header().hasAttribute("data-author-state")).toBe(false);
+    expect(follow()?.disabled).toBe(true);
+    authors.checking = false;
+    // A passive same-reader check bumps revision only: no badge read again.
+    authors.revision = 1;
+    await rerender();
+    expect(follow()?.disabled).toBe(false);
+    expect(client.badge).toHaveBeenCalledTimes(1);
+    // A session error hides viewer-specific state such as following.
+    authors.sessionError = true;
+    await rerender();
+    expect(header().getAttribute("data-author-state")).toBe("loading");
+    expect(follow()).toBeNull();
+    authors.sessionError = false;
+    await rerender();
+    expect(follow()?.disabled).toBe(false);
+    expect(client.badge).toHaveBeenCalledTimes(1);
+    authors.viewer = { id: user(3) };
+    client.badge.mockReturnValue(new Promise(() => undefined));
+    await rerender();
+    expect(header().getAttribute("data-author-state")).toBe("loading");
+    expect(
+      header().querySelector('button[aria-label="查看作者"]'),
+    ).not.toBeNull();
+    expect(follow()).toBeNull();
     authors.revision = 0;
     client.badge.mockReset();
   });

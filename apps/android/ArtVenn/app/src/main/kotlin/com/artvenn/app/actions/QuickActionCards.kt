@@ -277,6 +277,9 @@ internal class QuickActionCard(
 
     internal var onHold: () -> Unit = {}
     internal var act: (QuickAction) -> Unit = {}
+
+    /** An accessibility custom action: named by its label, it may read an unknown state first. */
+    internal var assist: (QuickAction) -> Unit = { act(it) }
     internal var haptic: () -> Unit = {}
     internal var coordinates: LayoutCoordinates? = null
     private val gesture = QuickActionGesture()
@@ -441,6 +444,16 @@ internal fun rememberQuickActionCard(target: ContentTarget, title: String, autho
                 }
             }
         }
+        card.assist = assist@{ action ->
+            val relation = when (action) {
+                QuickAction.LIKE -> ContentRelation.LIKE
+                QuickAction.FAVORITE -> ContentRelation.FAVORITE
+                QuickAction.SHARE -> null
+            }
+            // Switch Access and Voice Access have no hold or lease: the label names the intent.
+            if (relation == null || !signedIn) return@assist card.act(action)
+            if (social.session.value == session) social.set(target, relation, !card.active.isActive(action))
+        }
         card.haptic = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
     }
     DisposableEffect(card) { onDispose { card.cancel() } }
@@ -474,7 +487,7 @@ internal fun Modifier.cardOpener(openLabel: String, onOpen: () -> Unit, card: Qu
                     QuickAction.FAVORITE -> favorite
                     QuickAction.SHARE -> share
                 }
-                CustomAccessibilityAction(name) { card.act(action); true }
+                CustomAccessibilityAction(name) { card.assist(action); true }
             }
         }
         .onKeyEvent { event ->

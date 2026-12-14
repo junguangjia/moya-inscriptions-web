@@ -411,8 +411,9 @@ class AppGraph(
                 if (actor.id == readerIdentity && actor.revision == sessionTransportHandle.value.identity.value.revision) {
                     val store = snapshotsFor(actor.id)
                     knownWorks.forget(workId)
-                    revisions.requestRevalidation()
-                    revisions.bump()
+                    // Only the lists that may show this work drop it: no broad card revalidation.
+                    recentListsHandle.value.invalidateWorkLists()
+                    revisions.refuseWork(workId)
                     store.removeWork(workId)
                     workDetailChanges.emit(WorkDetailChange(workId, actor.id, actor.revision))
                 }

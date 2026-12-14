@@ -259,6 +259,7 @@ internal fun OwnPage(
         refresh,
         guest = false,
         topBar = topBar,
+        place = owner.accountId to owner.revision,
         own = profile,
         preview = preview,
         media = media,
@@ -348,6 +349,7 @@ private fun UserPageFrame(
     refresh: Long,
     guest: Boolean,
     topBar: UserPageHeader? = null,
+    place: Any? = null,
     own: AuthorProfile? = null,
     preview: DisplayProfile? = null,
     media: OwnMediaEntries? = null,
@@ -374,18 +376,37 @@ private fun UserPageFrame(
     val paper = { if (photo) lerp(shade, page, cover.progress()) else page }
     val bar = if (overlayBack != null) ProfileBarHeight else topBar?.height ?: 0.dp
 
+    // An identity re-check of the same account hides the lists for a moment, and the emptied grid
+    // falls back to its top: each tab's last place while active (for this reader) brings it back.
+    val places = remember(place) { HashMap<UserTab, Int>() }
     LaunchedEffect(tab, active, refresh) {
         if (active) {
+            val grid = grids.getValue(tab)
+            val held = places[tab] ?: 0
+            val back = held > 0 && grid.firstVisibleItemIndex == 0
+            if (back) grid.requestScrollToItem(held)
             val drafts = onOpenArticleDrafts != null && layout == FeedLayout.SINGLE && tab == UserTab.WORKS
-            val index = grids.getValue(tab).firstVisibleItemIndex
+            val index = if (back) held else grid.firstVisibleItemIndex
             intents.activate(tab, if (drafts) (index - 1).coerceAtLeast(0) else index)
+            var settled = !back
+            snapshotFlow { grid.firstVisibleItemIndex }.collect {
+                if (settled || it > 0) {
+                    settled = true
+                    places[tab] = it
+                }
+            }
         }
     }
     // While the identity shows, the other tabs start at their tops (the Web keeps one page position).
     LaunchedEffect(scroll, pager) {
         snapshotFlow { scroll.collapsed }.distinctUntilChanged().filter { !it }.collect {
             val current = pager.settledPage
-            tabs.forEachIndexed { index, other -> if (index != current) grids.getValue(other).requestScrollToItem(0) }
+            tabs.forEachIndexed { index, other ->
+                if (index != current) {
+                    places.remove(other)
+                    grids.getValue(other).requestScrollToItem(0)
+                }
+            }
         }
     }
     val enterCollection: () -> Unit = {

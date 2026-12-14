@@ -5,6 +5,7 @@ import com.artvenn.app.data.RevisionBus
 import com.artvenn.reading.CardRevalidation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -155,6 +156,42 @@ class DiscoverRevalidationTest {
         sources.revalidationFlow.value = 4
         loaded(total = 2)
         advanceUntilIdle()
+        assertTrue(sources.cardRequests.isEmpty())
+    }
+
+    @Test
+    fun aWithdrawnWorkLeavesTheWindowWithoutAnyCardRead() = runTest {
+        val bus = RevisionBus()
+        sources.revalidationSource = bus.revalidations
+        sources.refusalSource = bus.refusedWorks
+        val model = loaded(total = 3)
+        launch { bus.refuseWork("w2") }
+        advanceUntilIdle()
+        assertEquals(listOf("w1", "w3"), model.ids())
+        assertTrue(sources.cardRequests.isEmpty())
+        assertFalse(model.revalidationPending)
+    }
+
+    @Test
+    fun aWorkWithdrawnWhileAPageLoadsStaysOutOfTheWindow() = runTest {
+        val bus = RevisionBus()
+        sources.revalidationSource = bus.revalidations
+        sources.refusalSource = bus.refusedWorks
+        val model = loaded(total = 3)
+        val held = CompletableDeferred<Unit>()
+        sources.gate = { held.await() }
+        model.refresh()
+        advanceUntilIdle()
+        launch { bus.refuseWork("w2") }
+        advanceUntilIdle()
+        assertEquals(listOf("w1", "w3"), model.ids())
+        // The refresh answers with w2 still in it, but the removal made meanwhile holds.
+        sources.gate = null
+        held.complete(Unit)
+        advanceUntilIdle()
+        // A refresh may lead with another card; only the membership matters here.
+        assertEquals(setOf("w1", "w3"), model.ids().toSet())
+        assertEquals(2, model.ids().size)
         assertTrue(sources.cardRequests.isEmpty())
     }
 

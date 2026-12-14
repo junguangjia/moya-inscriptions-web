@@ -24,7 +24,7 @@ const {
   cardItems: [] as import("@moya/contracts").ContentCard[],
   author: {
     cache: new Map<string, unknown>(),
-    viewer: null as { id: string } | null,
+    viewer: null as { id: string; displayName?: string } | null,
     revision: 1,
     listRevision: 1,
     checking: false,
@@ -92,12 +92,13 @@ vi.mock("../publishing/ui/drafts/drafts-card", () => ({
 }));
 
 import { ProfileList, workCard, workCardExcerpt } from "./profile-list";
-import { AuthorRequestError } from "./author-data";
+import { AuthorRequestError, authorClient } from "./author-data";
 import {
   readOwnWorkAudience,
   resetOwnWorkAudiences,
 } from "./own-work-audience";
 import {
+  readWorkSeed,
   readWorkSnapshot,
   resetWorkSnapshots,
   forgetWorkSnapshot,
@@ -265,9 +266,6 @@ describe("Profile works drafts card", () => {
         items: [cached],
         page: 1,
         total: 1,
-        search: "",
-        kind: "all",
-        revision: author.revision,
       });
       let refuse!: (reason: unknown) => void;
       const pending = new Promise<never>((_, reject) => {
@@ -287,7 +285,7 @@ describe("Profile works drafts card", () => {
         "正在加载",
       );
       expect(collection).toHaveBeenCalledOnce();
-      expect(collection).toHaveBeenLastCalledWith(OWNER, tab, 1, "", "all");
+      expect(collection).toHaveBeenLastCalledWith(OWNER, tab, 1);
 
       await act(async () => {
         refuse(new AuthorRequestError(403, "该列表仅自己可见"));
@@ -305,7 +303,7 @@ describe("Profile works drafts card", () => {
       expect(retry).not.toBeNull();
       await act(async () => retry.click());
       expect(collection).toHaveBeenCalledTimes(2);
-      expect(collection).toHaveBeenNthCalledWith(2, OWNER, tab, 1, "", "all");
+      expect(collection).toHaveBeenNthCalledWith(2, OWNER, tab, 1);
       expect(cards(node)).toEqual([refreshed.target.id]);
       expect(node.querySelector('[role="alert"]')).toBeNull();
       expect(author.cache.get(cacheKey)).toMatchObject({
@@ -320,9 +318,6 @@ describe("Profile works drafts card", () => {
       items: [workCard(work(1))],
       page: 1,
       total: 1,
-      search: "",
-      kind: "all",
-      revision: author.revision,
     });
     works.mockResolvedValue({ items: [work(2)], total: 1 });
     const node = await render({ authorId: OWNER, owner: true, strict: true });
@@ -770,7 +765,7 @@ describe("Profile grid reads", () => {
     );
   });
 
-  it("keeps cover counts and private labels without seeding a partial Detail", async () => {
+  it("keeps cover counts and private labels without claiming a complete work", async () => {
     workCards.mockResolvedValue({
       ...batch(1, 1),
       items: [
@@ -800,6 +795,46 @@ describe("Profile grid reads", () => {
     expect(works).not.toHaveBeenCalled();
   });
 
+  it("seeds a provisional Detail from the author's own card, stills without motion", async () => {
+    author.viewer = { id: OWNER, displayName: "作者" };
+    const card = workCard(
+      work(1, { text: "卡片的开头", media: [still(1), live(2)] }),
+    );
+    workCards.mockResolvedValue({
+      ...batch(1, 1),
+      items: [
+        {
+          ...entry(1),
+          card,
+          mediaCount: 2,
+          available: false,
+          visibility: "self",
+          publiclyVisible: false,
+        },
+      ],
+    });
+    await render({ authorId: OWNER, owner: true });
+    // Not a complete record: only a Detail seed, which its read completes.
+    expect(readWorkSnapshot(work(1).id)).toBeNull();
+    const seed = readWorkSeed(work(1).id)!;
+    expect(seed).toMatchObject({
+      id: work(1).id,
+      authorId: OWNER,
+      authorName: "作者",
+      title: card.title,
+      text: "卡片的开头",
+      canEdit: true,
+      available: false,
+      visibility: "self",
+      publiclyVisible: false,
+    });
+    expect(seed.media.map(({ id, kind }) => [id, kind])).toEqual([
+      [itemId(1), "static"],
+      [itemId(2), "static"],
+    ]);
+    expect(seed.media[1]).not.toHaveProperty("live");
+  });
+
   it("never trusts owner-only fields under another reader, even with an owner prop", async () => {
     author.viewer = { id: VISITOR };
     identity.account = VISITOR;
@@ -819,9 +854,11 @@ describe("Profile grid reads", () => {
     const node = await render({ authorId: OWNER, owner: true });
     expect(cards(node)).toEqual([work(1).id]);
     expect(readOwnWorkAudience(OWNER, work(3).id)).toBeNull();
+    expect(readWorkSeed(work(1).id)).toBeNull();
   });
 
   it("keeps three pages on a short return, ignores unrelated activity and stops when the total shrinks", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
     let total = 30;
     workCards.mockImplementation(async (_, page: number) => batch(page, total));
     const node = await render({ authorId: OWNER, owner: true });
@@ -832,6 +869,12 @@ describe("Profile grid reads", () => {
       expect(workCards).toHaveBeenLastCalledWith(OWNER, page);
     }
     expect(cards(node)).toHaveLength(30);
+    // Inside the window of page one's check, a return reads nothing.
+    now.mockReturnValue(129_999);
+    await update(false);
+    await update(true);
+    expect(workCards.mock.calls.map((args) => args[1])).toEqual([1, 2, 3]);
+    now.mockReturnValue(130_000);
     await update(false);
     await update(true);
     expect(workCards.mock.calls.map((args) => args[1])).toEqual([1, 2, 3, 1]);
@@ -845,6 +888,28 @@ describe("Profile grid reads", () => {
     expect(workCards).toHaveBeenCalledTimes(5);
     expect(cards(node)).toHaveLength(3);
     expect(node.querySelector(".phase4-load button")).toBeNull();
+  });
+
+  it("offers the next page again after a short return interrupted its read", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
+    workCards.mockImplementation(async (_, page: number) => batch(page, 30));
+    const node = await render({ authorId: OWNER, owner: true });
+    workCards.mockReturnValueOnce(new Promise(() => undefined));
+    await act(async () =>
+      node.querySelector<HTMLButtonElement>(".phase4-load button")!.click(),
+    );
+    expect(node.querySelector(".phase4-load [role='status']")).not.toBeNull();
+    // Leave while page two is still in flight and return inside the window.
+    now.mockReturnValue(110_000);
+    await update(false);
+    await update(true);
+    expect(workCards.mock.calls.map((args) => args[1])).toEqual([1, 2]);
+    expect(node.querySelector(".phase4-load [role='status']")).toBeNull();
+    await act(async () =>
+      node.querySelector<HTMLButtonElement>(".phase4-load button")!.click(),
+    );
+    expect(workCards.mock.calls.map((args) => args[1])).toEqual([1, 2, 2]);
+    expect(cards(node)).toHaveLength(24);
   });
 
   it("deduplicates page boundaries and does not let a forgotten work reappear before a denied return", async () => {
@@ -893,11 +958,13 @@ describe("Profile grid reads", () => {
         })),
         total: 13,
       });
+    const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
     const node = await render({ authorId: OWNER, owner: true });
     await act(async () =>
       node.querySelector<HTMLButtonElement>(".phase4-load button")!.click(),
     );
     expect(cards(node)).toContain(privateWork.id);
+    now.mockReturnValue(130_000);
     await update(false);
     await update(true);
     expect(cards(node)).toEqual([]);
@@ -906,19 +973,28 @@ describe("Profile grid reads", () => {
     expect(node.querySelector('[role="alert"]')).not.toBeNull();
   });
 
-  it("rechecks only page one after same-reader focus, but refreshes all on explicit invalidation", async () => {
+  it("reads nothing on a session check, rechecks page one for a new session revision and rebuilds through the visible page on invalidation", async () => {
     workCards.mockImplementation(async (_, page: number) => batch(page, 14));
     const node = await render({ authorId: OWNER, owner: true });
     await act(async () =>
       node.querySelector<HTMLButtonElement>(".phase4-load button")!.click(),
     );
-    author.checking = true;
-    await update(true);
-    author.checking = false;
+    const focus = async () => {
+      author.checking = true;
+      await update(true);
+      author.checking = false;
+      await update(true);
+    };
+    await focus();
+    expect(workCards.mock.calls.map((args) => args[1])).toEqual([1, 2]);
     author.revision++;
-    await update(true);
+    await focus();
     expect(workCards.mock.calls.map((args) => args[1])).toEqual([1, 2, 1]);
     expect(cards(node)).toHaveLength(14);
+    vi.spyOn(
+      node.querySelector<HTMLElement>(`[data-content-id="${work(13).id}"]`)!,
+      "getBoundingClientRect",
+    ).mockReturnValue(new DOMRect(0, 40, 200, 240));
     author.listRevision++;
     author.revision++;
     await update(true);
@@ -996,9 +1072,11 @@ describe("Profile grid reads", () => {
       .mockResolvedValueOnce(reordered);
     author.revision++;
     await update(true);
-    expect(requestedPages()).toEqual([1, 3, 2, 4]);
+    // Through the visible page only; page four loads again on scroll.
+    expect(requestedPages()).toEqual([1, 3, 2]);
     expect(cards(node)[23]).toBe(work(36).id);
-    expect(cards(node)).toHaveLength(41);
+    expect(cards(node)).toHaveLength(35);
+    expect(node.querySelector(".phase4-load button")).not.toBeNull();
   });
 
   it("discards the old range when the anchor is denied and retries from page one", async () => {
@@ -1061,6 +1139,46 @@ describe("Profile grid reads", () => {
       openOnly: false,
       shareTitle: "作品",
     });
+  });
+
+  it("reads no guest favorites again on a session check that finds the same items", async () => {
+    const card = vi.mocked(authorClient.card);
+    author.viewer = null;
+    identity.account = null;
+    author.guestFavorites = [{ type: "work", id: work(1).id }];
+    const node = await render({
+      authorId: null,
+      owner: true,
+      tab: "favorites",
+    });
+    expect(cards(node)).toEqual([work(1).id]);
+    expect(card).toHaveBeenCalledTimes(1);
+    const show = () =>
+      act(async () =>
+        root!.render(
+          <ProfileList
+            active
+            authorId={null}
+            entryId="entry-1"
+            owner
+            tab="favorites"
+          />,
+        ),
+      );
+    author.checking = true;
+    await show();
+    author.guestFavorites = [{ type: "work", id: work(1).id }];
+    await show();
+    author.checking = false;
+    await show();
+    expect(card).toHaveBeenCalledTimes(1);
+    author.guestFavorites = [
+      { type: "work", id: work(2).id },
+      { type: "work", id: work(1).id },
+    ];
+    await show();
+    expect(card).toHaveBeenCalledTimes(3);
+    expect(cards(node)).toEqual([work(2).id, work(1).id]);
   });
 
   it("shows guest favorites loaded after the visitor session check", async () => {

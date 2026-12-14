@@ -11,6 +11,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okio.Buffer
@@ -61,6 +62,29 @@ class PublicDisplayHttp3Test {
         client.executeRequest(tagged()) {}
         assertEquals(2, system.calls)
         assertEquals(3, shared.calls)
+    }
+
+    @Test
+    fun aSlowFirstByteOnThePlatformPathIssuesOneRequest() = runTest {
+        val shared = FakeClient()
+        var starts = 0
+        val platform = object : NetworkClient {
+            override suspend fun <T> executeRequest(request: NetworkRequest, block: suspend (NetworkResponse) -> T): T {
+                lateinit var response: DisplayStream
+                response = DisplayStream({
+                    starts++
+                    launch {
+                        delay(8_000)
+                        response.receiveHeaders(200, "image/webp")
+                    }
+                }, { response.finish() }, {})
+                return response.execute(block)
+            }
+        }
+        val client = PublicDisplayClient(shared, { platform }, { 0L })
+        assertEquals("decoded", client.executeRequest(tagged()) { "decoded" })
+        assertEquals(1, starts)
+        assertEquals(0, shared.calls)
     }
 
     @Test

@@ -4,6 +4,8 @@ import com.artvenn.app.shell.ProfilePeople
 import com.artvenn.model.PublishingVisibility
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReadingFailure
+import com.artvenn.reading.account.IdentityState
+import com.artvenn.reading.account.IdentityStatus
 import com.artvenn.reading.social.PeopleCommand
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -210,6 +212,45 @@ class ProfileViewModelTest {
         assertTrue(grid.value.empty)
         assertEquals(1, model.list(ProfileTab.FAVORITES).state.value.items.size)
         assertEquals(reads + 1, sources.requests.size)
+    }
+
+    // A return to the foreground re-checks the same reader: the visitor's pages and header stay.
+    @Test
+    fun aSameAccountRecheckKeepsTheVisitorsPagesAndAnotherAccountClearsThem() = runTest {
+        val reader = IdentityState(FRIEND, null, IdentityStatus.CONFIRMED, 2L, 4L)
+        val identities = MutableStateFlow(reader)
+        val sources = FakeProfileSources().apply {
+            authors += Scripted.Value(authorProfile())
+            favorites += Scripted.Value(collection((1..12).map { workCardOf(it) }, total = 14))
+            favorites += Scripted.Value(collection((13..14).map { workCardOf(it) }, total = 14, page = 2))
+        }
+        val model = ProfileViewModel(
+            OWNER, sources, CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()), identities = identities,
+        )
+        val list = model.list(ProfileTab.FAVORITES)
+        model.activate(ProfileTab.FAVORITES)
+        advanceUntilIdle()
+        model.loadMore(ProfileTab.FAVORITES)
+        advanceUntilIdle()
+        val header = model.header.value
+        assertTrue(header is ProfileHeader.Loaded)
+        val reads = sources.requests.toList()
+
+        identities.value = reader.copy(status = IdentityStatus.CHECKING, sequence = 5L)
+        advanceUntilIdle()
+        identities.value = reader.copy(sequence = 5L)
+        advanceUntilIdle()
+        model.activate(ProfileTab.FAVORITES, 13)
+        advanceUntilIdle()
+        assertEquals(reads, sources.requests.toList())
+        assertSame(header, model.header.value)
+        assertEquals(14, list.state.value.items.size)
+        assertEquals(0L, model.refresh.value)
+
+        identities.value = IdentityState(null, null, IdentityStatus.GUEST, 3L, 5L)
+        runCurrent()
+        assertTrue(list.state.value.items.isEmpty())
+        assertEquals(1L, model.refresh.value)
     }
 
     @Test

@@ -1320,7 +1320,6 @@ export const authorPersonSchema = z
   .superRefine((person, context) =>
     addProfileFamilyIssues(person.avatar, "avatar", context),
   );
-export type AuthorPerson = z.infer<typeof authorPersonSchema>;
 export const authorBadgeSchema = authorPersonSchema.safeExtend({
   following: z.boolean(),
 });

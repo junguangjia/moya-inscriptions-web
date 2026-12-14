@@ -167,7 +167,7 @@ class ProfileImageRequestTest {
     fun theProfileHeaderRequestsTheCoveringAvatarAndTheCoveringCoverRenditionNeverTheOriginal() {
         show {
             ProfileScreen(
-                header = ProfileHeader.Loaded(mediaProfile(avatar = avatar, background = background)),
+                header = ProfileHeader.Loaded(mediaProfile(avatar = avatar, background = background, owner = false)),
                 layout = FeedLayout.DEFAULT,
                 lists = emptyMap(),
                 active = true,
@@ -192,7 +192,7 @@ class ProfileImageRequestTest {
     fun aCoverSlotThatTheSmallerRenditionCoversNeverRequestsTheLarger() {
         show {
             ProfileScreen(
-                header = ProfileHeader.Loaded(mediaProfile(avatar = null, background = background)),
+                header = ProfileHeader.Loaded(mediaProfile(avatar = null, background = background, owner = false)),
                 layout = FeedLayout.DEFAULT,
                 lists = emptyMap(),
                 active = true,

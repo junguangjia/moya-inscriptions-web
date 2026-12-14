@@ -74,6 +74,24 @@ class DisplayProfilesTest {
     }
 
     @Test
+    fun aBadgeWaiterKeepsTheOvertakingFullReadAfterTheProfileLeavesFirst() = runTest {
+        val profiles = store()
+        val started = CompletableDeferred<Unit>()
+        val blocked = CompletableDeferred<AuthorProfile>()
+        val badge = async { profiles.badge(account) { started.complete(Unit); blocked.await().badge() } }
+        started.await()
+        val fullStarted = CompletableDeferred<Unit>()
+        val fullGate = CompletableDeferred<Unit>()
+        val full = async { profiles.author(account) { fullStarted.complete(Unit); fullGate.await(); owner() } }
+        fullStarted.await()
+        full.cancel()
+        runCurrent()
+        fullGate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(owner().badge(), badge.await())
+    }
+
+    @Test
     fun exactMediaPathsAndFamiliesMustBelongToTheDeclaredResource() {
         val wrong = media("avatar-128").copy(id = "user-media-" + "2".repeat(32))
         assertNull(owner().copy(avatar = wrong).displayOnly().avatar)

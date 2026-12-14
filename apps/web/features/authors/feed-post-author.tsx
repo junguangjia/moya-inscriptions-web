@@ -15,9 +15,10 @@ type FeedAuthor = Pick<
 > & { readonly avatarSrc: string | null };
 
 /**
- * One badge read per distinct author and author revision, shared by every
- * post of that author in the mounted feeds. A newer revision keeps showing the
- * previous badge until it resolves, so a follow never blanks headers.
+ * One badge read per distinct author and list revision, shared by every
+ * post of that author in the mounted feeds. A newer revision or a session
+ * recheck keeps showing the previous badge, so a follow or a refocus never
+ * blanks headers; a session error hides the viewer's follow state.
  */
 const store = {
   viewer: null as string | null,
@@ -101,12 +102,14 @@ const useFeedAuthor = (authorId: string): FeedAuthor | null | undefined => {
   const author = useAuthors();
   const viewer = author.viewer?.id ?? "guest";
   const suspended = author.checking || author.sessionError;
-  const scope = `${viewer}:${author.revision}`;
+  // A passive same-reader check keeps listRevision; a follow bumps it.
+  const scope = `${viewer}:${author.listRevision}`;
   useSyncExternalStore(subscribe, readVersion, readVersion);
   useEffect(() => {
     if (!suspended) load(viewer, scope, authorId);
   }, [authorId, scope, suspended, viewer]);
-  return !suspended && store.viewer === viewer
+  // The store holds one viewer's reads; a session check does not change it.
+  return !author.sessionError && store.viewer === viewer
     ? store.profiles.get(authorId)?.value
     : undefined;
 };

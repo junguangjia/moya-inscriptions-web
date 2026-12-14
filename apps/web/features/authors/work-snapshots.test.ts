@@ -53,6 +53,7 @@ import {
 import {
   forgetAuthorWorkSnapshots,
   forgetWorkSnapshot,
+  readWorkSeed,
   readWorkSnapshot,
   recordWorkSnapshots,
   resetWorkSnapshots,
@@ -147,6 +148,29 @@ describe("work snapshots", () => {
     recordWorkSnapshots([edited], workSnapshotToken());
     expect(readWorkSnapshot(WORK)).toBe(edited);
     expect(readWorkSnapshot(workId(1))).toBeNull();
+  });
+
+  it("keeps a partial record out of complete reads and never over a complete one", () => {
+    const card = ownWork({
+      text: "卡片开头",
+      visibility: "self",
+      publiclyVisible: false,
+    });
+    recordWorkSnapshots([card], workSnapshotToken(), true);
+    expect(readWorkSnapshot(WORK)).toBeNull();
+    expect(readWorkSeed(WORK)).toBe(card);
+    // A seed records no audience; the list sets it from its own fields.
+    expect(readOwnWorkAudience(AUTHOR, WORK)).toBeNull();
+    const full = ownWork({ text: "完整正文" });
+    recordWorkSnapshots([full], workSnapshotToken());
+    expect(readWorkSnapshot(WORK)).toBe(full);
+    recordWorkSnapshots([card], workSnapshotToken(), true);
+    expect(readWorkSeed(WORK)).toBe(full);
+    forgetWorkSnapshot(WORK);
+    recordWorkSnapshots([card], workSnapshotToken(), true);
+    expect(readWorkSeed(WORK)).toBe(card);
+    forgetWorkSnapshot(WORK);
+    expect(readWorkSeed(WORK)).toBeNull();
   });
 
   it("shows nothing read for another account, even after A→B→A or signing out", () => {

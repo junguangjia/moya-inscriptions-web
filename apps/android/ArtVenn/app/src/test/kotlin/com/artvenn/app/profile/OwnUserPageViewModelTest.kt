@@ -28,6 +28,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,6 +54,8 @@ class OwnUserPageViewModelTest {
         val calls = CopyOnWriteArrayList<String>()
         override val likesRevision = MutableStateFlow(0L)
         override val favoritesRevision = MutableStateFlow(0L)
+        val refusals = kotlinx.coroutines.flow.MutableSharedFlow<String>()
+        override val refusedWorks: kotlinx.coroutines.flow.Flow<String> get() = refusals
         var gate: CompletableDeferred<Unit>? = null
         var workFailure: Int? = null
         var cached: AuthorProfile? = null
@@ -125,7 +128,7 @@ class OwnUserPageViewModelTest {
     }
 
     @Test
-    fun ownerListsExpireOnReentryAndNeverReappearAcrossARecheck() = runTest {
+    fun ownerListsExpireOnReentry() = runTest {
         var elapsed = 0L
         val identity = IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, 2L, 4L)
         val sources = FakeSources(identity)
@@ -139,13 +142,100 @@ class OwnUserPageViewModelTest {
         assertTrue(likes.state.value.items.isEmpty())
         advanceUntilIdle()
         assertEquals(1, likes.state.value.items.size)
+    }
+
+    // A return to the foreground re-checks the same account: no list, history or profile is read again.
+    @Test
+    fun aSameAccountRecheckKeepsThePagesAndTheHeaderWithoutAnyRead() = runTest {
+        val identity = IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, 2L, 4L)
+        val sources = FakeSources(identity)
+        sources.worksAnswer = (1..30).map { profileWork(it) }
+        val model = model(sources)
+        val works = checkNotNull(model.list(UserTab.WORKS))
+        model.activate(UserTab.WORKS)
+        advanceUntilIdle()
+        model.loadMore(UserTab.WORKS)
+        advanceUntilIdle()
+        model.activate(UserTab.HISTORY)
+        advanceUntilIdle()
+        val header = model.header.value
+        assertTrue(header is ProfileHeader.Loaded)
+        sources.calls.clear()
+
         sources.identityFlow.value = identity.copy(sequence = 5L, status = IdentityStatus.CHECKING)
         advanceUntilIdle()
-        assertTrue(likes.state.value.items.isEmpty())
         sources.identityFlow.value = identity.copy(sequence = 5L)
         advanceUntilIdle()
-        assertTrue(likes.state.value.items.isEmpty())
-        assertEquals(1L, model.refresh.value)
+        model.activate(UserTab.WORKS, 13)
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), sources.calls)
+        assertEquals(2L, works.state.value.page)
+        assertEquals(24, works.state.value.items.size)
+        assertEquals(1, model.history.state.value.items.size)
+        assertEquals(header, model.header.value)
+        assertEquals(0L, model.refresh.value)
+
+        // Another account still replaces everything.
+        sources.identityFlow.value = IdentityState(FRIEND, null, IdentityStatus.CHECKING, 3L, 6L)
+        advanceUntilIdle()
+        assertEquals(FRIEND, model.owner.value?.accountId)
+        assertNotSame(works, model.list(UserTab.WORKS))
+        assertTrue(model.list(UserTab.WORKS)!!.state.value.items.isEmpty())
+        assertTrue(model.header.value != header)
+    }
+
+    // A follow elsewhere bumps the revision: 作品 keeps its range and the return checks two pages.
+    @Test
+    fun aRevisionLeavesTheRangeAndTheReturnRechecksOnlyTheHeadAndTheVisiblePage() = runTest {
+        val sources = FakeSources(IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, 2L, 4L))
+        sources.worksAnswer = (1..120).map { profileWork(it) }
+        val model = model(sources)
+        val works = checkNotNull(model.list(UserTab.WORKS))
+        model.activate(UserTab.WORKS)
+        advanceUntilIdle()
+        repeat(9) {
+            model.loadMore(UserTab.WORKS)
+            advanceUntilIdle()
+        }
+        assertEquals(10L, works.state.value.page)
+        sources.calls.clear()
+
+        sources.revisionFlow.value++
+        advanceUntilIdle()
+        model.activate(UserTab.WORKS, 86)
+        advanceUntilIdle()
+        assertEquals(listOf("works:$OWNER:1", "works:$OWNER:8"), sources.calls.filter { it.startsWith("works:") })
+        assertEquals(10L, works.state.value.page)
+        assertEquals(120, works.state.value.items.size)
+    }
+
+    @Test
+    fun aWorkTheOwnerWithdrawsKeepsTheWorksRangeAndRereadsTheHeader() = runTest {
+        val sources = FakeSources(IdentityState(OWNER, stored, IdentityStatus.CONFIRMED, 2L, 4L))
+        sources.worksAnswer = (1..30).map { profileWork(it) }
+        val model = model(sources)
+        val works = checkNotNull(model.list(UserTab.WORKS))
+        model.activate(UserTab.WORKS)
+        advanceUntilIdle()
+        repeat(2) {
+            model.loadMore(UserTab.WORKS)
+            advanceUntilIdle()
+        }
+        assertEquals(3L, works.state.value.page)
+        sources.calls.clear()
+
+        // Set to 仅自己可见 from the Detail of work 20 (page 2): the owner's 作品 still lists it.
+        launch { sources.refusals.emit(profileWork(20).id) }
+        advanceUntilIdle()
+        assertEquals(3L, works.state.value.page)
+        assertEquals(30, works.state.value.items.size)
+        assertEquals(listOf("author:$OWNER"), sources.calls.toList())
+        sources.calls.clear()
+
+        model.activate(UserTab.WORKS, 18)
+        advanceUntilIdle()
+        assertEquals(listOf("works:$OWNER:1", "works:$OWNER:2"), sources.calls.filter { it.startsWith("works:") })
+        assertEquals(30, works.state.value.items.size)
     }
 
     @Test

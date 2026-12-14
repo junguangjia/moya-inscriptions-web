@@ -161,6 +161,11 @@ class SocialState(
         report(contents.toggle(target, relation, nowMillis = feedback().now()))
     }
 
+    /** An assistive 喜欢 / 收藏 named for [value]: an unknown state is read once first. */
+    fun set(target: ContentTarget, relation: ContentRelation, value: Boolean): Job = scope.launch {
+        report(contents.setNamed(target, relation, value, nowMillis = feedback().now()))
+    }
+
     /**
      * The double-tap like (B23): `ensureLiked`, which likes an unliked content and never un-likes
      * (a liked one sends nothing); the outcome's toast, if any.

@@ -157,7 +157,12 @@ class DisplayProfiles(
                     }
                 })
                 pending[id] = key to next
-                if (prior?.first == key) prior.second.upgraded = next
+                if (prior?.first == key) {
+                    // The badge's waiters now wait for this read and keep it alive until they leave.
+                    prior.second.upgraded = next
+                    next.consumers += prior.second.consumers
+                    prior.second.consumers = 0
+                }
                 prior?.second?.call?.cancel()
                 next
             }
@@ -181,9 +186,10 @@ class DisplayProfiles(
             result
         } finally {
             synchronized(this) {
-                if (--flight.consumers == 0) {
-                    if (pending[id]?.second === flight) pending.remove(id)
-                    flight.call.cancel()
+                val joined = flight.upgraded ?: flight
+                if (--joined.consumers == 0) {
+                    if (pending[id]?.second === joined) pending.remove(id)
+                    joined.call.cancel()
                 }
             }
         }

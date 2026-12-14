@@ -125,6 +125,23 @@ describe("public publication DTO delivery", () => {
     expect(mapped.gallery[1]).toEqual(still(other, otherSrc));
     expect(mapped.mediaCount).toBe(2);
   });
+  it("maps an owner-version card exactly like the same media in a work read", async () => {
+    const options = {
+      enabled: () => true,
+      origin,
+      lookup: lookup(["display", "motion", "thumb"]),
+    };
+    const ownerCard = {
+      card: { target: { type: "work", id: `work-${"5".repeat(32)}` }, media },
+      ownerVersion: true,
+    };
+    const mapped = await mapPublishedMedia(ownerCard, options);
+    expect(mapped.card.media).toEqual(
+      (await mapPublishedMedia({ id: "work-test", media: [media] }, options))
+        .media[0],
+    );
+    expect(mapped.card.media.src).toBe(`${origin}/${key("display")}`);
+  });
   it("refuses a key outside the immutable published namespace", async () => {
     const read = lookup(["display", "motion", "thumb"]);
     read.mockResolvedValueOnce(

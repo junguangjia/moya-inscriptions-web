@@ -44,9 +44,12 @@ private fun DiscussionTab.page() = when (this) {
     DiscussionTab.TOPICS -> ReadingPage.ARTICLES
 }
 
-/** One light read at a time. Let a foreground visit adopt a fetch instead of cancelling it on every tab change. */
-internal class ReadingWarmup(private val now: () -> Long) {
-    private val attempted = mutableMapOf<ReadingPage, Long>()
+/**
+ * One light read at a time. Let a foreground visit adopt a fetch instead of cancelling it on every tab change.
+ * Each page is attempted at most once: this is preparation for a first visit, never a poller.
+ */
+internal class ReadingWarmup {
+    private val attempted = mutableSetOf<ReadingPage>()
 
     suspend fun run(
         preferred: ReadingPage,
@@ -57,17 +60,15 @@ internal class ReadingWarmup(private val now: () -> Long) {
         prepare: suspend (ReadingPage) -> Unit,
     ) = coroutineScope {
         suspend fun start(page: ReadingPage) {
-            if (page == viewing() || page == ReadingPage.INBOX && !signedIn) return
+            if (page == viewing() || page == ReadingPage.INBOX && !signedIn || page in attempted) return
             val large = page == ReadingPage.TIMELINE
-            val last = attempted[page]
-            if (last != null && now() - last < if (large) 240_000L else 30_000L) return
             // A busy gallery when the first photo appears must not disable preparation for the session.
             val free = withTimeoutOrNull(if (large) 10_000L else 3_000L) {
                 while (!available(large)) delay(250)
                 true
             }
             if (free != true || !allowed() || page == viewing() || !available(large)) return
-            attempted[page] = now()
+            attempted += page
             try {
                 prepare(page)
             } catch (_: Exception) {
@@ -102,7 +103,7 @@ internal fun rememberReadingWarmup(
         else -> null
     })
     val preferred by rememberUpdatedState(state.discussionTab.page())
-    val warmup = remember(ready, identity?.sequence) { ReadingWarmup(android.os.SystemClock::elapsedRealtime) }
+    val warmup = remember(identity?.accountId) { processWarmup(identity?.accountId) }
     val eligible = state.layers.isEmpty() && !publishing && state.destination != Destination.USER
     LaunchedEffect(ready, lifecycle, identity, eligible, articles, threads, messages) {
         if (!eligible || identity == null) return@LaunchedEffect
@@ -117,8 +118,8 @@ internal fun rememberReadingWarmup(
             val images = ready.await()
             var lastVisit: ReadingPage? = null
             var lastStart: Long? = null
-            // Returning to a tab or pausing after a longer browsing session can replenish expired
-            // pages. Only observe the dock's settled flag, never pixels or a periodic background timer.
+            // Wait for the dock to settle so a scroll keeps the network. Pages already attempted for
+            // this account stay done; a later settle only picks up pages that were skipped.
             snapshotFlow { visible to navigation.minimized }.collect { (page, moving) ->
                 if (moving) return@collect
                 val now = android.os.SystemClock.elapsedRealtime()
@@ -147,6 +148,12 @@ internal fun rememberReadingWarmup(
     }
     return ready
 }
+
+private var lastWarmup: Pair<String?, ReadingWarmup>? = null
+
+/** One warm-up per account and app process. A new activity or identity re-check does not repeat it. */
+internal fun processWarmup(account: String?): ReadingWarmup =
+    lastWarmup?.takeIf { it.first == account }?.second ?: ReadingWarmup().also { lastWarmup = account to it }
 
 private fun canWarmDiscussion(context: Context): Boolean = runCatching {
     val network = context.getSystemService(ConnectivityManager::class.java) ?: return false

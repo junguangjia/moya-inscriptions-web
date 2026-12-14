@@ -184,9 +184,8 @@ internal fun tabLabel(tab: ProfileTab): String = stringResource(
  * ([active]), its list loads again. [onOpenPeople] opens 关注 or 粉丝. For a guest,
  * [onSignInToFollow] shows 登录后关注, which opens the sign-in layer (A2b B01); for a signed-in
  * reader on another author's profile, [relation] shows 关注 / 取消关注 and ⋯ 屏蔽 (B24, B26).
- * [revision] is the app's revision: each bump loads the active tab again. With [media] (the reader's
- * own profile, `ownProfile` in author-profile.tsx), the avatar is the 更换头像 entry (B31) and the
- * 编辑主页背景 pencil opens the background editor (B32), as on the 用户 page.
+ * [revision] is the app's revision: each bump loads the active tab again. The reader's own profile
+ * is the 用户 page ([UserPage]), never this screen.
  */
 @Composable
 internal fun ProfileScreen(
@@ -202,7 +201,6 @@ internal fun ProfileScreen(
     onSignInToFollow: (() -> Unit)? = null,
     relation: ProfileRelation? = null,
     revision: Long = 0L,
-    media: OwnMediaEntries? = null,
 ) {
     val tabs = ProfileTab.entries
     val reading = layout == FeedLayout.SINGLE
@@ -259,7 +257,7 @@ internal fun ProfileScreen(
             metrics = metrics,
             cover = {
                 if (background != null) {
-                    CoverPhoto(background, scroll, progress, Modifier.scrollable(scroll.header, Orientation.Vertical), ownerId = profile.takeIf { it.isOwner }?.id)
+                    CoverPhoto(background, scroll, progress, Modifier.scrollable(scroll.header, Orientation.Vertical))
                 }
             },
             panel = {
@@ -277,7 +275,6 @@ internal fun ProfileScreen(
                     modifier = Modifier.scrollable(scroll.header, Orientation.Vertical),
                     onSignInToFollow = onSignInToFollow,
                     relation = relation,
-                    avatarEntry = media?.let { AvatarEntry(enabled = !it.avatarSaving, onClick = it.onChangeAvatar) },
                 )
             },
             tabs = {
@@ -314,9 +311,7 @@ internal fun ProfileScreen(
             hint = {
                 if (photo) ScrollHint(stage == ProfileStage.COVER, label, reducedMotion, enterCollection)
             },
-            onMeasured = ownHeaderReport(profile?.takeIf { it.isOwner && photo }?.id),
         )
-        if (media != null && profile?.isOwner == true) OwnerPencil(scroll, photo, ProfileBarHeight, media.onEditBackground, PROFILE_BACKGROUND_PENCIL_TAG)
         ProfileOverlayTopBar(cover, profile, reading, label, paper, scroll, onBack, enterCollection)
     }
 }
@@ -426,7 +421,7 @@ internal fun OwnerPencil(scroll: ProfileScroll, photo: Boolean, bar: Dp, onClick
     if (photo) ArtVennTheme(appearance = ArtVennAppearance.DARK, content = pencil) else pencil()
 }
 
-/** The test tag of the owner's pencil on the profile layer. */
+/** The test tag of the owner's pencil on the owner overlay (UserPage with `overlayBack`). */
 internal const val PROFILE_BACKGROUND_PENCIL_TAG = "profile-background-pencil"
 
 /**

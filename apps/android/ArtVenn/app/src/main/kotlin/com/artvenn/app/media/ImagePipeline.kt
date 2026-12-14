@@ -248,9 +248,6 @@ class ImagePipeline(
         /** The memory cache: 20 % of the app's memory class (Coil's own default is 20 to 25 %). */
         const val MEMORY_CACHE_PERCENT: Double = 0.20
 
-        /** One 128 MiB installation allowance, handed off between active readers. */
-        const val DISK_CACHE_BYTES: Long = com.artvenn.app.storage.IMAGE_BYTES
-
         /** Prefetch covers at most one next page of cards (the Catalog list's 24). */
         const val MAX_PREFETCH: Int = 24
 
