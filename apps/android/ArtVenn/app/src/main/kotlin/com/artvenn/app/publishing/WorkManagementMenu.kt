@@ -44,13 +44,17 @@ internal fun WorkManagementMenu(
     active: Boolean,
     onEditDraft: (String) -> Unit,
     onDelete: () -> Unit,
+    trigger: @Composable ((() -> Unit)?) -> Unit,
 ) {
-    val sources = LocalPublishingSources.current?.takeIf { active || it.isInitialized() }?.value ?: return
-    val management = sources.management ?: return
-    val identity by sources.identity.collectAsStateWithLifecycle()
-    val actor = identity.publishingActor()?.takeIf { it.id == authorId } ?: return
+    val sources = LocalPublishingSources.current?.takeIf { active || it.isInitialized() }?.value
+    val management = sources?.management
+    val actor = sources?.identity?.collectAsStateWithLifecycle()?.value?.publishingActor()
+    if (management == null || actor == null || actor.id != authorId) {
+        trigger(null)
+        return
+    }
     key(workId, actor) {
-        OwnedWorkActions(management, actor, workId, active, onEditDraft, onDelete)
+        OwnedWorkActions(management, actor, workId, active, onEditDraft, onDelete, trigger)
     }
 }
 
@@ -62,6 +66,7 @@ private fun OwnedWorkActions(
     active: Boolean,
     onEditDraft: (String) -> Unit,
     onDelete: () -> Unit,
+    trigger: @Composable ((() -> Unit)?) -> Unit,
 ) {
     var opened by remember { mutableStateOf(false) }
     var work by remember { mutableStateOf<EditablePublishedWork?>(null) }
@@ -112,9 +117,7 @@ private fun OwnedWorkActions(
             busy = false
         }
     }
-    TextButton(enabled = active, onClick = { opened = true }) {
-        Text(stringResource(R.string.publishing_manage_work))
-    }
+    trigger(if (active) ({ opened = true }) else null)
     if (!opened || !active) return
     val dismiss = { if (!busy && update == null) opened = false }
     if (timelineOpen) {

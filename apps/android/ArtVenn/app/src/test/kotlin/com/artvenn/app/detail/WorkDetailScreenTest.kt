@@ -79,6 +79,54 @@ class WorkDetailScreenTest {
     private var screenLayout by mutableStateOf(FeedLayout.SINGLE)
     private var composed = false
 
+    @Test
+    fun theNormalHeaderUsesIconsAndOnlyExposesAvailableActionsInMore() {
+        var owner by mutableStateOf(false)
+        var reporting by mutableStateOf(false)
+        rule.setContent {
+            Themed {
+                WorkDetailScreen(
+                    screenState, FeedLayout.DOUBLE, null,
+                    onBack = {}, onOpenViewer = {}, onOpenProfile = {}, onRetry = {},
+                    onOpenDiscussion = { opened += "comments" },
+                    more = {
+                        DetailMoreMenu(
+                            entry = null, onOpenTimeline = { error("No timeline") },
+                            onReport = if (reporting) ({ opened += "report" }) else null,
+                            onManage = if (owner) ({ opened += "manage" }) else null,
+                        )
+                    },
+                )
+            }
+        }
+        val comments = rule.onNodeWithTag("detail-comments-open")
+        val more = rule.onNodeWithContentDescription("更多操作")
+        comments.assertDoesNotExist()
+        more.assertDoesNotExist()
+        rule.runOnIdle { screenState = loaded(detailWork()) }
+        more.assertDoesNotExist()
+        rule.onNodeWithText("评论").assertDoesNotExist()
+        comments.assert(hasContentDescription("评论")).performClick()
+        rule.runOnIdle { reporting = true }
+        rule.onNodeWithText("举报").assertDoesNotExist()
+        more.performClick()
+        rule.onNodeWithText("管理作品").assertDoesNotExist()
+        rule.onNodeWithText("举报").performClick()
+        rule.onNodeWithText("举报").assertDoesNotExist()
+        rule.runOnIdle { owner = true }
+        rule.onNodeWithText("管理作品").assertDoesNotExist()
+        more.performClick()
+        rule.onNodeWithText("管理作品").performClick()
+        rule.onNodeWithText("举报").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(listOf("comments", "report", "manage"), opened) }
+        more.performClick()
+        rule.runOnIdle { screenState = WorkDetailUiState.Failed(WorkDetailFailure.NOT_FOUND) }
+        rule.onNodeWithText("管理作品").assertDoesNotExist()
+        rule.onNodeWithText("举报").assertDoesNotExist()
+        more.assertDoesNotExist()
+        comments.assertDoesNotExist()
+    }
+
     private fun loaded(work: UserWork) = WorkDetailUiState.Loaded(WorkDetailPresenter.present(work))
 
     @Composable

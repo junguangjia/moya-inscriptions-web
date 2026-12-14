@@ -46,6 +46,7 @@ import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennErrorLine
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.TimelineEntry
+import com.artvenn.model.TimelineEntryLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -325,16 +326,15 @@ internal fun TimelineLayer(
 }
 
 @Composable
-internal fun TimelineRelation(target: ContentTarget, active: Boolean, onOpen: (String) -> Unit) {
-    val sources = LocalEditorialSources.current?.takeIf { active || it.isInitialized() }?.value ?: return
+internal fun rememberTimelineRelation(target: ContentTarget, active: Boolean): TimelineEntryLink? {
+    val sources = LocalEditorialSources.current?.takeIf { active || it.isInitialized() }?.value ?: return null
     val identity by sources.identity.collectAsStateWithLifecycle()
     val reader = identity.discussionReader()
     val revision by sources.contentRevision.collectAsStateWithLifecycle()
     val result = rememberEditorialRequest(sources, reader, target to revision, active) {
         sources.read(reader) { api, credential -> api.readContentTimelineEntry(target, credential).entry }
     }
-    val entry = (result.state as? EditorialRead.Ready)?.value ?: return
-    FooterButton(stringResource(R.string.a5_timeline_relation, entry.title), true, { onOpen(entry.id) })
+    return (result.state as? EditorialRead.Ready)?.value
 }
 
 @Composable

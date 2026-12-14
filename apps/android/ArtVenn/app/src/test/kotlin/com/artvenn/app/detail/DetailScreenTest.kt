@@ -54,6 +54,7 @@ import com.artvenn.app.shell.ViewerOwner
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.model.CatalogDetail
+import com.artvenn.model.TimelineEntryLink
 import com.artvenn.model.CommentAuthor
 import com.artvenn.model.DiscussionComment
 import com.artvenn.model.DiscussionPage
@@ -91,6 +92,38 @@ class DetailScreenTest {
         override fun openUri(uri: String) {
             links += uri
         }
+    }
+
+    @Test
+    fun aLateTimelineLinkDoesNotMoveTheReadingStripOrAddASecondHeaderRow() {
+        var entry by mutableStateOf<TimelineEntryLink?>(null)
+        val detail = loaded(sparseDetail())
+        rule.setContent {
+            Themed(null) {
+                DetailScreen(
+                    detail, FeedLayout.SINGLE, null, onBack = {}, onOpenViewer = {}, onRetry = {},
+                    more = { DetailMoreMenu(entry, onOpenTimeline = { opened += it }, onReport = { opened += "report" }) },
+                )
+            }
+        }
+        val more = rule.onNodeWithContentDescription("更多操作")
+        more.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+        rule.onNodeWithTag("detail-comments-open").assertDoesNotExist()
+        rule.onNodeWithText("举报").assertDoesNotExist()
+        val strip = rule.onNodeWithTag(READING_STRIP_TAG)
+        val before = strip.fetchSemanticsNode().boundsInRoot
+        rule.runOnIdle { entry = TimelineEntryLink("linked-entry", "永平碑", "北魏永平碑") }
+        rule.onAllNodesWithText("收录于", substring = true).assertCountEquals(0)
+        rule.onNodeWithText("时间轴 · 北魏永平碑").assertDoesNotExist()
+        assertEquals(before, strip.fetchSemanticsNode().boundsInRoot)
+        more.performClick()
+        rule.onNodeWithText("管理作品").assertDoesNotExist()
+        rule.onNodeWithText("时间轴 · 北魏永平碑").performClick()
+        rule.onNodeWithText("举报").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(listOf("linked-entry"), opened) }
+        more.performClick()
+        rule.onNodeWithText("举报").performClick()
+        rule.runOnIdle { assertEquals(listOf("linked-entry", "report"), opened) }
     }
 
     private fun loaded(detail: CatalogDetail) = DetailUiState.Loaded(CatalogDetailPresenter.present(detail))

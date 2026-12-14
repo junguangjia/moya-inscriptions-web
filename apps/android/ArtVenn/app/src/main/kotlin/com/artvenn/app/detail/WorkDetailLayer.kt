@@ -25,7 +25,7 @@ import com.artvenn.app.discussion.CalligraphyColophonPresentation
 import com.artvenn.app.discussion.DiscussionExitBackHandler
 import com.artvenn.app.discussion.rememberDiscussionExit
 import com.artvenn.app.discussion.LocalDiscussionSources
-import com.artvenn.app.editorial.TimelineRelation
+import com.artvenn.app.editorial.rememberTimelineRelation
 import com.artvenn.app.publishing.WorkManagementMenu
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
@@ -88,20 +88,25 @@ internal fun WorkDetailLayer(
         { openDiscussion, colophon ->
             WorkDetailScreen(
                 state, layout, viewerMediaId, close, openViewer, openProfile, model::retry, traced, top = top,
-                timeline = {
-                    TimelineRelation(ContentTarget(ContentTargetType.WORK, layer.workId), top) {
-                        onAction(ShellAction.OpenTimelineEntry(it))
-                    }
+                onOpenDiscussion = openDiscussion,
+                more = {
+                    val active = top && viewerMediaId == null
+                    val entry = rememberTimelineRelation(ContentTarget(ContentTargetType.WORK, layer.workId), active)
                     val detail = (state as? WorkDetailUiState.Loaded)?.detail
                     if (detail != null) WorkManagementMenu(
-                        layer.workId, detail.authorId, active = top,
+                        layer.workId, detail.authorId, active = active,
                         onEditDraft = { onAction(ShellAction.OpenPublishing(editDraftId = it)) },
                         onDelete = close,
-                    )
-                },
-                onOpenDiscussion = openDiscussion,
-                onReport = support?.let {
-                    { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.WORK, layer.workId))) }
+                    ) { manage ->
+                        if (active) DetailMoreMenu(
+                            entry = entry,
+                            onOpenTimeline = { onAction(ShellAction.OpenTimelineEntry(it)) },
+                            onManage = manage,
+                            onReport = support?.let {
+                                { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.WORK, layer.workId))) }
+                            },
+                        )
+                    }
                 },
                 colophon = colophon,
                 openColophon = layer.openComments || layer.jump != null,
@@ -196,8 +201,7 @@ internal fun WorkDetailScreen(
     modifier: Modifier = Modifier,
     top: Boolean = true,
     onOpenDiscussion: (() -> Unit)? = null,
-    onReport: (() -> Unit)? = null,
-    timeline: (@Composable () -> Unit)? = null,
+    more: (@Composable () -> Unit)? = null,
     colophon: (@Composable (Boolean) -> CalligraphyColophonPresentation)? = null,
     openColophon: Boolean = false,
 ) {
@@ -205,9 +209,8 @@ internal fun WorkDetailScreen(
         DetailHeader(
             onBack,
             onOpenDiscussion = onOpenDiscussion.takeIf { state is WorkDetailUiState.Loaded },
-            onReport = onReport.takeIf { state is WorkDetailUiState.Loaded },
+            more = more.takeIf { state is WorkDetailUiState.Loaded },
         )
-        if (state is WorkDetailUiState.Loaded) timeline?.invoke()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (state) {
                 WorkDetailUiState.Opening -> Unit
