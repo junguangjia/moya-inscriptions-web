@@ -210,7 +210,7 @@ internal fun EditorError(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Profile icons outside design-system. The draft folder uses a local outline. The editors use packages/ui/src/assets/icons/edit.svg
+ * The editors' two icons, which design-system does not carry: packages/ui/src/assets/icons/edit.svg
  * (the 编辑主页背景 pencil, stroke 1.7) and the Lucide `user-round-pen` of
  * apps/web/features/settings/settings-icons.tsx (the 编辑信息 row, stroke 1.75; Lucide, ISC
  * License, Copyright (c) 2026 Lucide Icons and Contributors; geometry unchanged).
@@ -222,15 +222,8 @@ internal object ProfileMediaIcons {
         "M21.378 16.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z",
         "M5 8a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z",
     )
-    private val DRAFT_FOLDER = listOf(
-        "M2.5 6a2 2 0 0 1 2-2h4l2.5 3h8.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2Z",
-        "M2.5 10.5h19",
-    )
     private const val EDIT_STROKE = 1.7f
     private const val SETTINGS_STROKE = 1.75f
-
-    @Composable
-    fun draftFolder(): ImageVector = rememberIcon("draft-folder", DRAFT_FOLDER, SETTINGS_STROKE)
 
     @Composable
     fun edit(): ImageVector = rememberIcon("edit", EDIT, EDIT_STROKE)

@@ -263,7 +263,7 @@ internal fun OwnPage(
         media = media,
         coverBottomInset = coverBottomInset,
         ownerWorkImages = ownerWorkImages,
-        onOpenArticleDrafts = onOpenArticleDrafts.takeUnless { header is ProfileHeader.Loading },
+        onOpenArticleDrafts = onOpenArticleDrafts.takeIf { overlayBack == null },
         overlayBack = overlayBack,
     ) { tabLabel, headerModifier, cover, enterCollection ->
         if (header is ProfileHeader.Loaded || preview != null) {
@@ -276,7 +276,6 @@ internal fun OwnPage(
                 tabLabel = tabLabel,
                 contentStage = cover.stage == ProfileStage.CONTENT,
                 hidden = cover.identityBehindBar,
-                onOpenArticleDrafts = onOpenArticleDrafts.takeIf { overlayBack == null },
                 progress = cover.progress,
                 onEnterCollection = enterCollection,
                 onOpenPeople = { people -> onOpenPeople(owner.accountId, people) },
@@ -323,7 +322,7 @@ internal fun GuestPage(
 @Immutable
 internal class UserPageHeader(
     val height: Dp,
-    val content: @Composable (overPhoto: Boolean, passed: Boolean, paper: () -> Color, drafts: (() -> Unit)?) -> Unit,
+    val content: @Composable (overPhoto: Boolean, passed: Boolean, paper: () -> Color) -> Unit,
 )
 
 /**
@@ -378,13 +377,16 @@ private fun UserPageFrame(
     // falls back to its top: each tab's last place while active brings it back. The caller's
     // key(account, revision) gives every reader its own places.
     val places = remember { HashMap<UserTab, Int>() }
-    LaunchedEffect(tab, active, refresh) {
+    val hasDraftCard = tab == UserTab.WORKS && onOpenArticleDrafts != null
+    LaunchedEffect(tab, active, refresh, hasDraftCard) {
         if (active) {
             val grid = grids.getValue(tab)
             val held = places[tab] ?: 0
             val back = held > 0 && grid.firstVisibleItemIndex == 0
             if (back) grid.requestScrollToItem(held)
-            intents.activate(tab, if (back) held else grid.firstVisibleItemIndex)
+            // Save the actual grid slot for Back, but pass a post index to the page reader.
+            val index = if (back) held else grid.firstVisibleItemIndex
+            intents.activate(tab, if (hasDraftCard) (index - 1).coerceAtLeast(0) else index)
             var settled = !back
             snapshotFlow { grid.firstVisibleItemIndex }.collect {
                 // Settle once the grid has items again, so a place it cannot reach is dropped.
@@ -467,6 +469,7 @@ private fun UserPageFrame(
                         onOpen = onOpenContent.takeIf { saved == null },
                         header = if (guest && pageTab == UserTab.FAVORITES) ({ FavoritesNote() }) else null,
                         fitWorkCover = pageTab == UserTab.WORKS,
+                        onOpenArticleDrafts = onOpenArticleDrafts.takeIf { pageTab == UserTab.WORKS },
                         ownerWorkImages = ownerWorkImages.takeIf { saved == null && pageTab == UserTab.WORKS },
                     )
                 }
@@ -483,10 +486,7 @@ private fun UserPageFrame(
         }
         if (overlayBack != null) {
             ProfileOverlayTopBar(cover, own, layout == FeedLayout.SINGLE, label, paper, scroll, overlayBack, enterCollection)
-        } else {
-            val compactDrafts = onOpenArticleDrafts.takeIf { cover.identityBehindBar || own == null }
-            topBar?.content?.invoke(photo, cover.passed, paper, compactDrafts)
-        }
+        } else topBar?.content?.invoke(photo, cover.passed, paper)
     }
 }
 

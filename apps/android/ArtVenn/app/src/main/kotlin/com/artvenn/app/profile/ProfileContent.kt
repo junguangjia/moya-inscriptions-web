@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -53,6 +54,7 @@ internal const val PROFILE_GRID_TAG = "profile-grid"
 private const val FOOTER_KEY = "footer"
 private const val HEADER_KEY = "header"
 private const val READING_TYPE = "reading-card"
+private const val DRAFT_SLOT = "article-drafts"
 
 /** The profile lists' near-end distance: the Web's sentinel with `rootMargin: 200px`. */
 private const val NEAR_END_DP = 200
@@ -106,8 +108,14 @@ internal fun ProfileTabContent(
     header: (@Composable () -> Unit)? = null,
     ownerWorkImages: OwnWorkGridImages? = null,
     fitWorkCover: Boolean = false,
+    onOpenArticleDrafts: (() -> Unit)? = null,
 ) {
-    val items = state.items
+    // One local slot, never a post, in the same masonry measurements as the real cards.
+    // Keep it out of the server total, post ordinals, previews and interaction state.
+    val hasDrafts = onOpenArticleDrafts != null
+    val items: List<ContentCard?> = remember(state.items, hasDrafts) {
+        if (hasDrafts) listOf(null) + state.items else state.items
+    }
     val extra = if (header != null) 2 else 1
     val opener = { card: ContentCard ->
         when (card.target.type) {
@@ -140,10 +148,16 @@ internal fun ProfileTabContent(
                         .semantics { contentDescription = label },
                 ) {
                     if (header != null) item(key = HEADER_KEY, contentType = HEADER_KEY, span = StaggeredGridItemSpan.FullLine) { header() }
-                    itemsIndexed(items, key = { _, card -> "card:${cardKey(card)}" }, contentType = { _, _ -> READING_TYPE }) { index, card ->
-                        WithOwnWorkCover(ownerWorkImages, card, card in state.ownerOnly) {
+                    itemsIndexed(
+                        items,
+                        key = { _, card -> if (card == null) DRAFT_SLOT else "card:${cardKey(card)}" },
+                        contentType = { _, card -> if (card == null) DRAFT_SLOT else READING_TYPE },
+                    ) { index, card ->
+                        if (card == null) {
+                            onOpenArticleDrafts?.let { ArticleDraftsCard(it) }
+                        } else WithOwnWorkCover(ownerWorkImages, card, card in state.ownerOnly) {
                             ReadingCard(
-                                card, index + 1, cardHeight, slotWidthPx, windowHeight.value, opener(card),
+                                card, if (hasDrafts) index else index + 1, cardHeight, slotWidthPx, windowHeight.value, opener(card),
                                 fitWorkCover = fitWorkCover,
                             )
                         }
@@ -154,9 +168,9 @@ internal fun ProfileTabContent(
         }
         FeedLayout.DOUBLE -> CatalogMasonry(
             items = items,
-            key = ::cardKey,
-            contentType = { if (CardText.textOnly(it)) "profile-text" else "profile-card" },
-            wantsSpan = { card -> card.media?.let { CardCover.isUltraWide(it.width, it.height) } == true },
+            key = { it?.let(::cardKey) ?: DRAFT_SLOT },
+            contentType = { if (it == null) DRAFT_SLOT else if (CardText.textOnly(it)) "profile-text" else "profile-card" },
+            wantsSpan = { card -> card?.media?.let { CardCover.isUltraWide(it.width, it.height) } == true },
             state = gridState,
             contentPadding = contentPadding,
             label = null,
@@ -164,7 +178,9 @@ internal fun ProfileTabContent(
             header = header,
             footer = footer,
         ) { card, slotWidthPx, span ->
-            WithOwnWorkCover(ownerWorkImages, card, card in state.ownerOnly) {
+            if (card == null) {
+                onOpenArticleDrafts?.let { ArticleDraftsCard(it) }
+            } else WithOwnWorkCover(ownerWorkImages, card, card in state.ownerOnly) {
                 InscriptionCard(card, slotWidthPx, span, opener(card))
             }
         }

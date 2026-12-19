@@ -26,6 +26,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -104,6 +105,43 @@ class OwnPageScreenTest {
     }
 
     @Test
+    fun theDraftSlotDoesNotCountAsAWorkOnReturnOrPreventPaging() {
+        var active by mutableStateOf(true)
+        val anchors = mutableListOf<Int>()
+        val listening = object : UserPageIntents by intents {
+            override fun activate(tab: UserTab, firstVisibleIndex: Int) { anchors += firstVisibleIndex }
+            override fun loadMore(tab: UserTab) { calls += "more:$tab" }
+        }
+        val cards = (1..36).map { workCardOf(it) }
+        val works = ProfileListState(12, cards, page = 3, total = 37)
+        rule.setContent {
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                OwnPage(
+                    owner, ProfileHeader.Loaded(authorProfile().copy(isOwner = true)), FeedLayout.SINGLE,
+                    mapOf(UserTab.WORKS to works), active, listening, PaddingValues(),
+                    onOpenContent = {}, onOpenPeople = { _, _ -> }, onOpenArticleDrafts = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(0, anchors.single())
+        val grid = rule.onNodeWithTag(PROFILE_GRID_TAG)
+        grid.performScrollToIndex(12)
+        rule.waitForIdle()
+        val card = rule.onNodeWithContentDescription("打开临《兰亭序》12")
+        val before = card.assertIsDisplayed().getUnclippedBoundsInRoot()
+        rule.runOnIdle { active = false }
+        rule.waitForIdle()
+        rule.runOnIdle { active = true }
+        rule.waitForIdle()
+        assertEquals(before, card.assertIsDisplayed().getUnclippedBoundsInRoot())
+        assertEquals(11, anchors.last())
+        grid.performScrollToIndex(36)
+        rule.waitForIdle()
+        assertEquals(listOf("more:WORKS"), calls)
+    }
+
+    @Test
     fun theStoredProfileShowsUntilTheOwnReadAnswers() {
         show()
         rule.onNodeWithText("作者").assertIsDisplayed()
@@ -160,7 +198,7 @@ class OwnPageScreenTest {
                         onOpenContent = { onWork() },
                         onOpenPeople = { _, _ -> },
                         media = media,
-                        topBar = UserPageHeader(52.dp) { overPhoto, passed, _, _ ->
+                        topBar = UserPageHeader(52.dp) { overPhoto, passed, _ ->
                             Text(if (overPhoto && !passed) "设置（照片上）" else "设置（页面上）")
                         },
                         coverBottomInset = coverBottomInset,

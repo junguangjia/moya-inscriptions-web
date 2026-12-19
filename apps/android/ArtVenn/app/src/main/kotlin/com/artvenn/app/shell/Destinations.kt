@@ -60,7 +60,6 @@ import com.artvenn.app.catalog.InscriptionsPanel
 import com.artvenn.app.discover.DiscoverPanel
 import com.artvenn.app.discover.ViewingImage
 import com.artvenn.app.messages.LocalMessageSources
-import com.artvenn.app.profile.ArticleDraftsButton
 import com.artvenn.app.profile.UserPage
 import com.artvenn.app.profile.UserPageHeader
 import com.artvenn.designsystem.ArtVennAppearance
@@ -295,7 +294,7 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
     val actionsLabel = stringResource(R.string.user_actions_label)
     // The 用户 header lies over the page (the Web's `.header.coverHeader`): opaque on the page,
     // transparent over the own cover's photo until the cover has passed under it.
-    val header = UserPageHeader(HeaderMinHeight) { overPhoto, passed, paper, drafts ->
+    val header = UserPageHeader(HeaderMinHeight) { overPhoto, passed, paper ->
         val tinted = overPhoto && !passed
         val row: @Composable () -> Unit = {
             Row(
@@ -317,9 +316,7 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
                 // The 用户 header's direct buttons take the page tint (user-presentation.module.css
                 // `.header.coverHeader > button`), the search trigger included.
                 SearchAction(context, if (tinted) HeaderIconButtonStyle.TINTED else HeaderIconButtonStyle.PLAIN)
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (drafts != null) ArticleDraftsButton(drafts)
-                }
+                Spacer(Modifier.weight(1f))
                 Box(
                     Modifier.semantics {
                         contentDescription = actionsLabel
