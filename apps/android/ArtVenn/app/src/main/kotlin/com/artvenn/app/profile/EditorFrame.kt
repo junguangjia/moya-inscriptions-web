@@ -222,8 +222,16 @@ internal object ProfileMediaIcons {
         "M21.378 16.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z",
         "M5 8a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z",
     )
+    private val ARTICLE_DRAFTS = listOf(
+        "M19 7V4.75A1.75 1.75 0 0 0 17.25 3H5.75A1.75 1.75 0 0 0 4 4.75v14.5A1.75 1.75 0 0 0 5.75 21H10",
+        "M8 7.5h7M8 11.5h4",
+        "m13 17.7 6.35-6.35a1.6 1.6 0 0 1 2.26 2.26L15.26 20 12 21Z",
+    )
     private const val EDIT_STROKE = 1.7f
     private const val SETTINGS_STROKE = 1.75f
+
+    @Composable
+    fun articleDrafts(): ImageVector = rememberIcon("article-drafts", ARTICLE_DRAFTS, SETTINGS_STROKE)
 
     @Composable
     fun edit(): ImageVector = rememberIcon("edit", EDIT, EDIT_STROKE)

@@ -236,7 +236,7 @@ internal class UserPageViewModel(
         activeTab = tab
         if (!mayRead()) return
         val grid = list(tab) ?: return
-        if (tab in own) grid.resume(firstVisibleIndex) else grid.load()
+        if (tab in own) grid.resume(firstVisibleIndex) else grid.resumeDevice()
     }
 
     override suspend fun pullToRefresh(tab: UserTab) {
@@ -387,7 +387,7 @@ internal class UserPageViewModel(
                 sources.storedCard(target).also { checkReader() }
             },
         )
-        return ProfileListPaging(work, ProfilePageSizes.CONTENT, pages, key = ::cardKey)
+        return ProfileListPaging(work, ProfilePageSizes.CONTENT, pages, elapsed, ::cardKey)
     }
 
     companion object {

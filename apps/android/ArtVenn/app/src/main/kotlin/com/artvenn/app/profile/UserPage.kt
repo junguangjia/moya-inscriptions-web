@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
@@ -323,7 +322,7 @@ internal fun GuestPage(
 @Immutable
 internal class UserPageHeader(
     val height: Dp,
-    val content: @Composable (overPhoto: Boolean, passed: Boolean, paper: () -> Color) -> Unit,
+    val content: @Composable (overPhoto: Boolean, passed: Boolean, paper: () -> Color, drafts: (() -> Unit)?) -> Unit,
 )
 
 /**
@@ -384,9 +383,7 @@ private fun UserPageFrame(
             val held = places[tab] ?: 0
             val back = held > 0 && grid.firstVisibleItemIndex == 0
             if (back) grid.requestScrollToItem(held)
-            val drafts = onOpenArticleDrafts != null && layout == FeedLayout.SINGLE && tab == UserTab.WORKS
-            val index = if (back) held else grid.firstVisibleItemIndex
-            intents.activate(tab, if (drafts) (index - 1).coerceAtLeast(0) else index)
+            intents.activate(tab, if (back) held else grid.firstVisibleItemIndex)
             var settled = !back
             snapshotFlow { grid.firstVisibleItemIndex }.collect {
                 // Settle once the grid has items again, so a place it cannot reach is dropped.
@@ -451,7 +448,10 @@ private fun UserPageFrame(
                         UserTab.LIKES -> ListSlot.LIKES
                         else -> null
                     }
-                    val saved = recentList(slot, !guest && active && pageTab == tab && current.page == 0L &&
+                    // The pager composes the incoming page before it settles. Start its bounded
+                    // local preview then, keeping network reads and actions on the active page.
+                    val entering = pageTab == tab || index == pager.targetPage || index == pager.currentPage
+                    val saved = recentList(slot, !guest && active && entering && current.page == 0L &&
                         current.items.isEmpty() && current.failure?.clearsRecords != true)
                     ProfileTabContent(
                         label = userGridLabel(pageTab),
@@ -464,15 +464,8 @@ private fun UserPageFrame(
                         onLoadMore = { intents.loadMore(pageTab) },
                         onRetry = { intents.retry(pageTab) },
                         onOpen = onOpenContent.takeIf { saved == null },
-                        header = when {
-                            guest && pageTab == UserTab.FAVORITES -> ({ FavoritesNote() })
-                            onOpenArticleDrafts != null && layout == FeedLayout.SINGLE && pageTab == UserTab.WORKS -> ({
-                                TextButton(onClick = onOpenArticleDrafts, modifier = Modifier.testTag("article-drafts-entry")) {
-                                    Text(stringResource(R.string.article_editor_drafts))
-                                }
-                            })
-                            else -> null
-                        },
+                        header = if (guest && pageTab == UserTab.FAVORITES) ({ FavoritesNote() }) else null,
+                        fitWorkCover = pageTab == UserTab.WORKS,
                         ownerWorkImages = ownerWorkImages.takeIf { saved == null && pageTab == UserTab.WORKS },
                     )
                 }
@@ -489,7 +482,7 @@ private fun UserPageFrame(
         }
         if (overlayBack != null) {
             ProfileOverlayTopBar(cover, own, layout == FeedLayout.SINGLE, label, paper, scroll, overlayBack, enterCollection)
-        } else topBar?.content?.invoke(photo, cover.passed, paper)
+        } else topBar?.content?.invoke(photo, cover.passed, paper, onOpenArticleDrafts)
     }
 }
 

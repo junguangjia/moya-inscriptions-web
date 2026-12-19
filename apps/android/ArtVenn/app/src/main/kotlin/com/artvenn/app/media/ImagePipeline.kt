@@ -118,7 +118,12 @@ class ImagePipeline(
     }
 
     /** The request a slot issues for [source]. */
-    fun request(source: ImageSource, preview: Image? = null): ImageRequest = requestBuilder(source, preview).build()
+    fun request(source: ImageSource, preview: Image? = null, retry: Boolean = false): ImageRequest =
+        requestBuilder(source, preview).apply {
+            // An explicit retry must reach the server even if the last HTTP error was cached.
+            // Owner-only images still bypass both caches, including on retries.
+            if (retry && source.ownerRequest == null) diskCachePolicy(CachePolicy.WRITE_ONLY)
+        }.build()
 
     internal fun inlineRequest(source: ImageSource, frame: InlineImageFrame, preview: Image? = null): ImageRequest =
         requestBuilder(source, preview)

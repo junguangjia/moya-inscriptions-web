@@ -59,6 +59,7 @@ import com.artvenn.app.catalog.InscriptionsPanel
 import com.artvenn.app.discover.DiscoverPanel
 import com.artvenn.app.discover.ViewingImage
 import com.artvenn.app.messages.LocalMessageSources
+import com.artvenn.app.profile.ProfileMediaIcons
 import com.artvenn.app.profile.UserPage
 import com.artvenn.app.profile.UserPageHeader
 import com.artvenn.designsystem.ArtVennAppearance
@@ -293,7 +294,7 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
     val actionsLabel = stringResource(R.string.user_actions_label)
     // The 用户 header lies over the page (the Web's `.header.coverHeader`): opaque on the page,
     // transparent over the own cover's photo until the cover has passed under it.
-    val header = UserPageHeader(HeaderMinHeight) { overPhoto, passed, paper ->
+    val header = UserPageHeader(HeaderMinHeight) { overPhoto, passed, paper, drafts ->
         val tinted = overPhoto && !passed
         val row: @Composable () -> Unit = {
             Row(
@@ -312,17 +313,28 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
                 // `.header.coverHeader > button`), the search trigger included.
                 SearchAction(context, if (tinted) HeaderIconButtonStyle.TINTED else HeaderIconButtonStyle.PLAIN)
                 Spacer(Modifier.weight(1f))
-                Box(
+                Row(
                     Modifier.semantics {
                         contentDescription = actionsLabel
                         isTraversalGroup = true
                     },
+                    horizontalArrangement = Arrangement.spacedBy(UserHeaderGap),
                 ) {
+                    val buttonStyle = if (tinted) HeaderIconButtonStyle.TINTED else HeaderIconButtonStyle.PLAIN
+                    if (drafts != null) {
+                        ArtVennHeaderIconButton(
+                            icon = ProfileMediaIcons.articleDrafts(),
+                            contentDescription = stringResource(R.string.article_editor_drafts),
+                            onClick = drafts,
+                            style = buttonStyle,
+                            modifier = Modifier.testTag("article-drafts-entry"),
+                        )
+                    }
                     ArtVennHeaderIconButton(
                         icon = ArtVennIcons.Settings,
                         contentDescription = stringResource(R.string.settings_open),
                         onClick = { context.onAction(ShellAction.OpenSettings) },
-                        style = if (tinted) HeaderIconButtonStyle.TINTED else HeaderIconButtonStyle.PLAIN,
+                        style = buttonStyle,
                         modifier = Modifier.focusRequester(context.settingsFocus),
                     )
                 }

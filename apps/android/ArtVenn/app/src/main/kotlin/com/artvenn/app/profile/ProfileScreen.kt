@@ -305,6 +305,7 @@ internal fun ProfileScreen(
                         onLoadMore = { intents.loadMore(pageTab) },
                         onRetry = { intents.retry(pageTab) },
                         onOpen = onOpenContent,
+                        fitWorkCover = pageTab == ProfileTab.WORKS,
                     )
                 }
             },

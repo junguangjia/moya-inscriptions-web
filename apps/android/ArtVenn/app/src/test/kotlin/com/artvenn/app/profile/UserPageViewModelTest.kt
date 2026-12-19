@@ -199,6 +199,67 @@ class UserPageViewModelTest {
     }
 
     @Test
+    fun returningToUnchangedLocalHistoryReusesOnlyRecentlyConfirmedCardsAndKeepsTheCursor() = runTest {
+        var now = 0L
+        val sources = FakeUserPageSources().apply {
+            historyTargets = (1..27).map(::target)
+            historyTargets.forEach { hits[it] = cardFor(it) }
+        }
+        val model = UserPageViewModel(sources, backgroundScope) { now }
+        fun visit() {
+            model.activate(UserTab.HISTORY)
+            runCurrent()
+        }
+        visit()
+        model.loadMore(UserTab.HISTORY)
+        runCurrent()
+        assertEquals(24, sources.reads.size)
+        now = 29_999L
+        visit()
+        assertEquals(24, sources.reads.size)
+        model.loadMore(UserTab.HISTORY)
+        runCurrent()
+        assertEquals(sources.historyTargets, model.history.state.value.items.map { it.target })
+        assertEquals(27, sources.reads.size)
+        now = 30_000L
+        visit()
+        assertEquals(54, sources.reads.size)
+        sources.hits.remove(target(2))
+        sources.missing += target(2).id
+        visit()
+        assertTrue(model.history.state.value.items.none { it.target == target(2) })
+        sources.historyTargets = listOf(target(7), target(1))
+        visit()
+        assertEquals(sources.historyTargets, model.history.state.value.items.map { it.target })
+        val reads = sources.reads.size
+        model.pullToRefresh(UserTab.HISTORY)
+        assertEquals(reads + 2, sources.reads.size)
+    }
+
+    @Test
+    fun retryingAChangedHistoryCannotAcceptThePartialPreviewAsAConfirmedWindow() = runTest {
+        val sources = FakeUserPageSources().apply {
+            historyTargets = listOf(target(1))
+            hits[target(1)] = cardFor(target(1))
+        }
+        val model = model(sources)
+        model.activate(UserTab.HISTORY)
+        advanceUntilIdle()
+        sources.historyTargets = listOf(target(2), target(1))
+        sources.errors[target(2)] = 503
+        model.activate(UserTab.HISTORY)
+        advanceUntilIdle()
+        assertEquals(503, model.history.state.value.failure?.status)
+        assertEquals(listOf(target(1)), model.history.state.value.items.map { it.target })
+        sources.errors.clear()
+        model.retry(UserTab.HISTORY)
+        advanceUntilIdle()
+        assertEquals(2, sources.reads.count { it == target(2).id })
+        assertEquals(sources.historyTargets, model.history.state.value.items.map { it.target })
+        assertNull(model.history.state.value.failure)
+    }
+
+    @Test
     fun eachActivationReadsTheStoredListAsItIsNow() = runTest {
         val sources = FakeUserPageSources().apply { favoriteTargets = listOf(target(1), target(2)) }
         val model = model(sources)

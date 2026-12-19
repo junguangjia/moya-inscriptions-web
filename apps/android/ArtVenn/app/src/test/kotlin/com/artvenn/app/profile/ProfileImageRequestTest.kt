@@ -8,6 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -127,6 +131,38 @@ class ProfileImageRequestTest {
 
     /** Requests of an original (`readEligibleOwnedMedia`: the media path with no rendition segment). */
     private fun originalRequests(): List<String> = imagePaths().filter { ORIGINAL.matches(it) }
+
+    @Test
+    fun aPanoramicWorkCanRetryWithoutOpeningDetailOrResizingTheCard() {
+        val url = "https://media.example.invalid/works/landscape.webp"
+        val path = java.net.URI(url).path
+        val title = "卷轴横幅"
+        val card = workCardOf(1, title).copy(
+            media = com.artvenn.model.CardMedia("panorama", url, 4000, 200),
+        )
+        var opens = 0
+        network.failing.add(path)
+        show {
+            ReadingCard(card, 1, 240.dp, 180f, 800f, { opens++ }, fitWorkCover = true)
+        }
+        val retry = "重试图像：$title"
+        rule.waitWithMainLooper { rule.onAllNodesWithContentDescription(retry).fetchSemanticsNodes().size == 1 }
+        val button = rule.onNodeWithContentDescription(retry)
+        val before = button.getUnclippedBoundsInRoot()
+        assertTrue(before.bottom - before.top >= 48.dp)
+        assertEquals(listOf(path), imagePaths())
+        network.failing.remove(path)
+        button.performClick()
+        rule.waitForIdle()
+        assertEquals("Retry must not open the work", 0, opens)
+        awaitImageRequests(2)
+        rule.onNodeWithContentDescription(retry).assertDoesNotExist()
+        val after = rule.onNodeWithContentDescription("打开$title").getUnclippedBoundsInRoot()
+        assertEquals(before.top, after.top)
+        assertEquals(before.bottom, after.bottom)
+        assertEquals(0, opens)
+        assertEquals(listOf(path, path), imagePaths())
+    }
 
     @Test
     fun thePostHeaderAvatarRequestsOnlyTheSmallestRendition() {

@@ -29,6 +29,7 @@ public data class ProfileCoverMeasure(
     public val tabsHeight: Float,
     public val viewport: Float,
     public val footGap: Float,
+    public val density: Float = 1f,
 )
 
 /**
@@ -52,6 +53,7 @@ public data class ProfileCoverLayout(
     public val pinnedHeight: Float,
     public val coverHeight: Float,
     public val barHeight: Float,
+    public val density: Float = 1f,
 )
 
 /** The two stages of a photo cover: the whole photo, or the collections. */
@@ -73,10 +75,10 @@ public object ProfileCover {
      * a photo snaps, and a reading cover only while it fits the viewport (plus the foot gap).
      */
     public fun layout(measure: ProfileCoverMeasure): ProfileCoverLayout {
-        val restTop = max(0f, measure.panelTop + measure.headTop - measure.barHeight - REST_GAP)
+        val restTop = max(0f, measure.panelTop + measure.headTop - measure.barHeight - REST_GAP * measure.density)
         val pinShift = max(0f, measure.pinShift)
         val tooTall = measure.viewport > 0f &&
-            measure.coverHeight - restTop - pinShift + measure.tabsHeight + MIN_COLLECTIONS > measure.viewport
+            measure.coverHeight - restTop - pinShift + measure.tabsHeight + MIN_COLLECTIONS * measure.density > measure.viewport
         val coverFree = measure.reading || tooTall
         val pinned = measure.photo && !coverFree
         val collapse = if (pinned) restTop + pinShift else max(0f, measure.coverHeight - measure.barHeight)
@@ -94,6 +96,7 @@ public object ProfileCover {
             pinnedHeight = if (measure.reading) measure.barHeight else max(0f, measure.coverHeight - restTop - pinShift),
             coverHeight = measure.coverHeight,
             barHeight = measure.barHeight,
+            density = measure.density,
         )
     }
 
@@ -108,6 +111,10 @@ public object ProfileCover {
     /** The photo stage while the progress is under one half; otherwise (and without a photo) the collections. */
     public fun stage(layout: ProfileCoverLayout, top: Float): ProfileStage =
         if (layout.photo && progress(layout, top) < 0.5f) ProfileStage.COVER else ProfileStage.CONTENT
+
+    /** The identity stops below the bar. Only the tabs consume the remaining bottom padding. */
+    public fun identityShift(layout: ProfileCoverLayout, top: Float): Float =
+        if (layout.photo && !layout.free) min(top, layout.restTop) else top
 
     /** The top bar turns solid once passed; over a pinned photo it stays clear. */
     public fun passed(layout: ProfileCoverLayout, top: Float): Boolean = (!layout.photo || layout.free) && top >= layout.passedAt
@@ -130,8 +137,8 @@ public object ProfileCover {
      * resting avatar row to just above the pinned tabs.
      */
     public fun card(layout: ProfileCoverLayout): ProfileCoverCard {
-        val top = layout.barHeight + REST_GAP - CARD_PAD
-        val bottom = layout.coverHeight - layout.restTop - layout.pinShift - (PIN_GAP - CARD_PAD)
+        val top = layout.barHeight + (REST_GAP - CARD_PAD) * layout.density
+        val bottom = layout.pinnedHeight - (PIN_GAP - CARD_PAD) * layout.density
         return ProfileCoverCard(top, max(0f, bottom - top))
     }
 

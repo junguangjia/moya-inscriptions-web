@@ -92,6 +92,7 @@ internal fun ArtVennImage(
     reusePreview: Boolean = false,
     onStateChange: ((ImageSlotState) -> Unit)? = null,
     frame: InlineImageFrame? = null,
+    retry: Boolean = false,
 ) {
     if (media == null) {
         if (onStateChange != null) LaunchedEffect(Unit) { onStateChange(ImageSlotState.MISSING) }
@@ -184,8 +185,8 @@ internal fun ArtVennImage(
             },
     ) {
         if (entered && (!coordinated || !waitForPrefetch) && pipeline != null && source != null) {
-            val request = remember(pipeline, source, knownFrame, cachedPreview) {
-                if (knownFrame == null) pipeline.request(source, preview = cachedPreview)
+            val request = remember(pipeline, source, knownFrame, cachedPreview, retry) {
+                if (knownFrame == null) pipeline.request(source, preview = cachedPreview, retry = retry)
                 else pipeline.inlineRequest(source, knownFrame, preview = cachedPreview)
             }
             AsyncImage(

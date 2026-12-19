@@ -141,6 +141,8 @@ class OwnPageScreenTest {
         media: OwnMediaEntries,
         coverBottomInset: Dp = 0.dp,
         works: List<ContentCard> = emptyList(),
+        layout: FeedLayout = FeedLayout.DEFAULT,
+        onWork: () -> Unit = {},
     ) {
         val loaded = ProfileListState(ProfilePageSizes.CONTENT, items = works, page = 1)
         header = ProfileHeader.Loaded(profile)
@@ -150,15 +152,15 @@ class OwnPageScreenTest {
                     OwnPage(
                         owner = owner,
                         header = header,
-                        layout = FeedLayout.DEFAULT,
+                        layout = layout,
                         lists = UserTab.entries.associateWith { if (it == UserTab.WORKS) loaded else loaded.copy(items = emptyList()) },
                         active = true,
                         intents = intents,
                         contentPadding = PaddingValues(),
-                        onOpenContent = {},
+                        onOpenContent = { onWork() },
                         onOpenPeople = { _, _ -> },
                         media = media,
-                        topBar = UserPageHeader(52.dp) { overPhoto, passed, _ ->
+                        topBar = UserPageHeader(52.dp) { overPhoto, passed, _, _ ->
                             Text(if (overPhoto && !passed) "设置（照片上）" else "设置（页面上）")
                         },
                         coverBottomInset = coverBottomInset,
@@ -167,6 +169,31 @@ class OwnPageScreenTest {
             }
         }
         rule.waitForIdle()
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h852dp-xhdpi")
+    fun normalCoverStopsTheAvatarBelowTheHeaderWhileTheGridPassesTheDockPadding() {
+        var opens = 0
+        showOwn(
+            mediaProfile(background = background(MEDIA_ONE)), OwnHeaderBoxes(), OwnMediaEntries(false, {}, {}),
+            coverBottomInset = artVennBottomBarClearance(24.dp),
+            works = (1..12).map { workCardOf(it) },
+            layout = FeedLayout.DOUBLE, onWork = { opens++ },
+        )
+        val page = rule.onNodeWithTag(USER_PAGE_TAG)
+        page.performTouchInput { swipeUp(startY = height * .56f, endY = height * .43f, durationMillis = 90) }
+        rule.waitForIdle()
+        val avatar = rule.onNodeWithTag(PROFILE_AVATAR_ENTRY_TAG).getUnclippedBoundsInRoot()
+        val barTop = page.getUnclippedBoundsInRoot().top
+        assertEquals(64f, (avatar.top - barTop).value, 1f)
+        val tabs = rule.onNodeWithContentDescription("用户内容分类").getUnclippedBoundsInRoot()
+        val followers = rule.onNodeWithText("粉丝 0").getUnclippedBoundsInRoot()
+        assertTrue(avatar.bottom <= followers.top && followers.bottom < tabs.top)
+        val grid = rule.onNodeWithTag(PROFILE_GRID_TAG).getUnclippedBoundsInRoot()
+        assertEquals(tabs.bottom.value, grid.top.value, 1f)
+        rule.onNodeWithContentDescription("打开临《兰亭序》1").assertIsDisplayed().performClick()
+        assertEquals(1, opens)
     }
 
     @Test

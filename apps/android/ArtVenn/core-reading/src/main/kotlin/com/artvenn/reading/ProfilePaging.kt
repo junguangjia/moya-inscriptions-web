@@ -50,6 +50,9 @@ public data class ProfilePage<T>(
 public fun interface ProfilePageSource<T> {
     public suspend fun page(page: Long, pageSize: Int): ProfilePage<T>
 
+    /** Device cursors can be reused only if their local order and live cards still match. */
+    public suspend fun stillCurrent(items: List<T>): Boolean = false
+
     /** A local list can expose individual hits before its final cursor is known. */
     public suspend fun pageWithPreview(
         page: Long,
@@ -81,6 +84,7 @@ public data class ProfileListState<T>(
     public val failure: ProfileListFailure? = null,
     /** Author-only works may be opened, but must not expose public interaction actions. */
     public val ownerOnly: Set<T> = emptySet(),
+    public val appending: Boolean = false,
 ) {
     /** A confirmed empty result stays visible while it is being revalidated. */
     public val empty: Boolean get() = failure == null && page > 0 && items.isEmpty()
@@ -109,6 +113,7 @@ public class ProfileListPaging<T>(
         val through: Long,
         val replace: Boolean,
         val anchor: Int? = null,
+        val checkLocal: Boolean = false,
     )
 
     // Keep page boundaries even when the server repeats a key or an unknown row is omitted.
@@ -123,6 +128,13 @@ public class ProfileListPaging<T>(
 
     /** Explicitly reconcile the loaded range, including device lists with local cursors. */
     public fun load(): Job? = run(Request(1, maxOf(1, mutableState.value.page), replace = true))
+
+    /** Unlike server pages, a device list may have changed locally while it was covered. */
+    public fun resumeDevice(): Job? {
+        val state = mutableState.value
+        if (state.failure != null || checkedAt?.let { elapsed() - it in 0L until REUSE_MILLIS } != true) return load()
+        return run(Request(1, maxOf(1, state.page), replace = true, checkLocal = true))
+    }
 
     /**
      * An ordinary return to a server grid reuses a recent answer. Later, check the head and
@@ -157,7 +169,7 @@ public class ProfileListPaging<T>(
             startedAt = null
         }
         job?.cancel()
-        mutableState.update { if (clear) ProfileListState(pageSize) else it.copy(loading = false) }
+        mutableState.update { if (clear) ProfileListState(pageSize) else it.copy(loading = false, appending = false) }
     }
 
     /** The next page, when [ProfileListState.canLoadMore]. */
@@ -168,13 +180,21 @@ public class ProfileListPaging<T>(
     }
 
     /** 重试: the failed request again, starting from page one after an access refusal. */
-    public fun retry(): Job? = failed?.let { run(it) }
+    public fun retry(): Job? = failed?.let { run(it.copy(checkLocal = false)) }
 
     private fun run(request: Request): Job? {
         if (running != null) return null
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val before = mutableState.value
+                if (request.checkLocal && source.stillCurrent(before.items)) {
+                    currentCoroutineContext().ensureActive()
+                    // Do not extend the age of the last server confirmation.
+                    mutableState.update { it.copy(loading = false, appending = false) }
+                    return@launch
+                }
+                // Replacing page one resets the device cursor even if a later read fails.
+                if (request.replace) checkedAt = null
                 val next = if (request.replace) mutableListOf<ProfilePage<T>>() else pages.toMutableList()
                 var anchor = request.anchor?.let { (it / pageSize).coerceAtMost(pages.lastIndex) } ?: 0
                 // When de-duplication made the list sparse, locate the anchor by identity.
@@ -237,7 +257,7 @@ public class ProfileListPaging<T>(
                 failed = null
                 mutableState.value = ProfileListState(pageSize, items, pages.size.toLong(), total, ownerOnly = ownerOnly)
             } catch (cancelled: CancellationException) {
-                if (running === coroutineContext[Job]) mutableState.update { it.copy(loading = false) }
+                if (running === coroutineContext[Job]) mutableState.update { it.copy(loading = false, appending = false) }
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
@@ -250,7 +270,7 @@ public class ProfileListPaging<T>(
                 failed = if (failure.clearsRecords) request.copy(from = 1, through = 1, replace = true) else request
                 mutableState.update { old ->
                     if (failure.clearsRecords) ProfileListState(pageSize, failure = failure)
-                    else old.copy(loading = false, failure = failure)
+                    else old.copy(loading = false, failure = failure, appending = false)
                 }
             } finally {
                 if (running === coroutineContext[Job]) {
@@ -259,7 +279,7 @@ public class ProfileListPaging<T>(
             }
         }
         running = job
-        mutableState.update { it.copy(loading = true, failure = null) }
+        mutableState.update { it.copy(loading = true, failure = null, appending = !request.replace) }
         job.start()
         return job
     }
@@ -460,6 +480,13 @@ public class DeviceCardPages(
 
     @Volatile
     private var starts: Map<Long, Start> = emptyMap()
+
+    override suspend fun stillCurrent(items: List<ContentCard>): Boolean {
+        if (items.isEmpty() || cached(items.first().target) == null) return false
+        val current = targets()
+        currentCoroutineContext().ensureActive()
+        return current == snapshot && items.all { cached(it.target) == it }
+    }
 
     override suspend fun page(page: Long, pageSize: Int): ProfilePage<ContentCard> =
         pageWithPreview(page, pageSize) {}

@@ -83,7 +83,7 @@ internal fun cardKey(card: ContentCard): String = "${card.target.type.pathValue}
 
 /**
  * One tab's collection (`ProfileList`): in 书法模式 the reading grid labelled [label] (two columns of
- * equal reading cards), in 正常模式 the masonry of two-column cards (an ultra-wide cover across both
+ * independent heights on Works), in 正常模式 the masonry of two-column cards (an ultra-wide cover across both
  * columns), each with its states below: the error line with 重试 (内容不可用或此列表未公开 for a
  * private list), 暂无可显示的内容 once a loaded list is empty, 正在加载… while loading (and before
  * the first answer), else 加载更多 while more exist. [header] (the 用户 收藏 note) spans the grid
@@ -105,6 +105,7 @@ internal fun ProfileTabContent(
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
     ownerWorkImages: OwnWorkGridImages? = null,
+    fitWorkCover: Boolean = false,
 ) {
     val items = state.items
     val extra = if (header != null) 2 else 1
@@ -141,7 +142,10 @@ internal fun ProfileTabContent(
                     if (header != null) item(key = HEADER_KEY, contentType = HEADER_KEY, span = StaggeredGridItemSpan.FullLine) { header() }
                     itemsIndexed(items, key = { _, card -> "card:${cardKey(card)}" }, contentType = { _, _ -> READING_TYPE }) { index, card ->
                         WithOwnWorkCover(ownerWorkImages, card, card in state.ownerOnly) {
-                            ReadingCard(card, index + 1, cardHeight, slotWidthPx, windowHeight.value, opener(card))
+                            ReadingCard(
+                                card, index + 1, cardHeight, slotWidthPx, windowHeight.value, opener(card),
+                                fitWorkCover = fitWorkCover,
+                            )
                         }
                     }
                     item(key = FOOTER_KEY, contentType = FOOTER_KEY, span = StaggeredGridItemSpan.FullLine) { footer() }
@@ -195,7 +199,8 @@ internal fun ProfileListFooter(state: ProfileListState<ContentCard>, onLoadMore:
         } else if (state.empty) {
             ArtVennEmptyLine(stringResource(R.string.profile_list_empty))
         }
-        val loading = !state.empty && (state.loading || (state.page == 0L && failure == null))
+        // Keep the footer quiet while a populated page is only being rechecked.
+        val loading = failure == null && (state.appending || (state.items.isEmpty() && !state.empty))
         if (loading || (failure == null && !state.loading && state.hasMore)) {
             Column(
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = FooterMinHeight),
