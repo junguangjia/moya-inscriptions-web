@@ -238,37 +238,82 @@ test("Catalog filters keep separate selections across tabs and Detail", async ({
   const inscriptions = shell.locator('[data-home-feed-panel="inscriptions"]');
   const books = shell.locator('[data-home-feed-panel="calligraphy"]');
   const options = page.getByRole("dialog", { name: /^筛选/ });
+  const icon = shell.locator("header [data-catalog-filter]");
   const choose = async (value: string) => {
     const choice = options.getByRole("button", { name: value, exact: true });
     await choice.click();
     await expect(choice).toHaveAttribute("aria-pressed", "true");
   };
   const apply = async () => {
-    await options.getByRole("button", { name: "应用筛选" }).click();
+    await options.getByRole("button", { name: "确定" }).click();
     await expect(options).toHaveCount(0);
   };
+  const reset = async () => {
+    await icon.click();
+    await options.getByRole("button", { name: "重置" }).click();
+    await apply();
+    await expect(icon).toHaveAttribute("data-filter-count", "0");
+  };
+  await expect(icon).toHaveCount(0);
   await selectHomeFeed(page, "碑刻", "inscriptions");
-  await inscriptions.getByRole("button", { name: "筛选碑刻" }).click();
+  await expect(icon).toHaveAccessibleName("筛选碑刻");
+  await expect(icon).toHaveText("");
+  await expect(inscriptions.locator("[data-catalog-filter]")).toHaveCount(0);
+  await icon.click();
   await choose("唐");
   await expect(options.getByText("原刻地区")).toBeVisible();
+  await choose("书者");
+  const nameLookup = options.getByRole("searchbox", { name: "查找书者" });
+  await expect(nameLookup).toBeVisible();
+  await nameLookup.fill("未匹配的书者");
+  await expect(options.getByText("未找到匹配项")).toBeVisible();
+  await options
+    .getByRole("button", { name: "取消筛选" })
+    .dispatchEvent("wheel", { deltaX: 100, deltaY: 0 });
+  await expect(icon).toHaveAccessibleName("筛选碑刻");
+  await expect(
+    options.getByRole("button", { name: "移除朝代唐" }),
+  ).toBeVisible();
   await apply();
+  await expect(icon).toHaveAttribute("data-filter-count", "1");
+  await icon.focus();
+  await page.keyboard.press("Enter");
+  await choose("书者");
+  await nameLookup.fill("未匹配的书者");
+  await options.getByRole("button", { name: "重置" }).click();
+  await expect(nameLookup).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(options).toHaveCount(0);
+  await expect(icon).toBeFocused();
+  await expect(icon).toHaveAttribute("data-filter-count", "1");
   await expect(inscriptions.locator("[data-catalog-id]")).toHaveCount(1);
   await expect(inscriptions.getByText("运行时无图碑刻")).toBeVisible();
   await selectHomeFeed(page, "书帖", "calligraphy");
-  await books.getByRole("button", { name: "筛选书帖" }).click();
+  await expect(icon).toHaveAccessibleName("筛选书帖");
+  await expect(icon).toHaveAttribute("data-filter-count", "0");
+  await icon.click();
   await choose("宋");
   await expect(options.getByText("原刻地区")).toHaveCount(0);
+  await choose("标题");
   await options.getByRole("searchbox", { name: "标题或别名" }).fill("  册页  ");
   await apply();
-  await expect(books.locator("[data-catalog-filter]")).toContainText("册页");
+  await expect(icon).toHaveAttribute("data-filter-count", "2");
   await activeCatalogOpener(shell, runtimeIds.calligraphy).click();
   await expect(detailDialog(page)).toBeVisible();
   await detailDialog(page)
     .getByRole("button", { name: "返回", exact: true })
     .click();
   await expect(detailDialog(page)).toHaveCount(0);
-  await expect(books.locator("[data-catalog-filter]")).toContainText("册页");
-  await books.getByRole("button", { name: "筛选书帖" }).click();
+  await expect(icon).toHaveAttribute("data-filter-count", "2");
+  await icon.click();
+  await options.getByRole("button", { name: "重置" }).click();
+  await options
+    .getByRole("button", { name: "取消筛选" })
+    .click({ position: { x: 12, y: 15 } });
+  await expect(options).toHaveCount(0);
+  await expect(icon).toHaveAttribute("data-filter-count", "2");
+  await icon.click();
+  await choose("标题");
   await expect(
     options.getByRole("searchbox", { name: "标题或别名" }),
   ).toHaveValue("册页");
@@ -277,11 +322,11 @@ test("Catalog filters keep separate selections across tabs and Detail", async ({
     .fill("无匹配标题");
   await apply();
   await expect(books.getByText("没有符合条件的内容")).toBeVisible();
-  await books.getByRole("button", { name: "清除筛选" }).click();
+  await reset();
   await expect(books.locator("[data-calligraphy-all]")).toBeVisible();
   await selectHomeFeed(page, "碑刻", "inscriptions");
   await expect(inscriptions.locator("[data-catalog-id]")).toHaveCount(1);
-  await inscriptions.getByRole("button", { name: "清除筛选" }).click();
+  await reset();
   await expect(inscriptions.locator("[data-catalog-id]")).toHaveCount(3);
 });
 

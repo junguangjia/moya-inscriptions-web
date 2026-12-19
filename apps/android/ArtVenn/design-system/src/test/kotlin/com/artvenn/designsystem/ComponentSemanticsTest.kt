@@ -245,6 +245,36 @@ class ComponentSemanticsTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    fun addingTheFilterRetainsTheLastTabTargetWhenTheStripMustScroll() {
+        var width by mutableStateOf(256.dp)
+        rule.setContent {
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                Box {
+                    ArtVennTopTabs(
+                        tabs = HomeTabs,
+                        selectedIndex = 3,
+                        progress = { 3f },
+                        onSelect = {},
+                        tabListLabel = "首页内容范围",
+                        modifier = Modifier.size(width, 48.dp),
+                        compactWhenNarrow = true,
+                    )
+                }
+            }
+        }
+        for (next in listOf(212.dp, 172.dp, 256.dp)) {
+            rule.runOnIdle { width = next }
+            rule.waitForIdle()
+            val last = rule.onNodeWithText("书帖").assertIsSelected().assertIsDisplayed()
+                .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            val bounds = last.fetchSemanticsNode().boundsInRoot
+            assertTrue(bounds.left >= -1f && bounds.right <= next.value + 1f)
+            assertTrue(bounds.width >= 48f)
+        }
+    }
+
+    @Test
     fun topTabSelectionDoesNotFollowMidSwipeProgress() {
         rule.setContent {
             ArtVennTheme(ArtVennAppearance.LIGHT) {

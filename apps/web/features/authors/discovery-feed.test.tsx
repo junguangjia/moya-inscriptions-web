@@ -416,9 +416,11 @@ describe("Inscription discovery tab", () => {
     );
     await flush();
     expect(
-      container.querySelector('[data-catalog-filter="inscription"]')
-        ?.textContent,
-    ).toContain("九成宫");
+      container
+        .querySelector('[data-catalog-filter="inscription"]')
+        ?.getAttribute("data-filter-count"),
+    ).toBe("2");
+    expect(container.textContent).not.toContain("九成宫");
     expect(mocks.client.filters).not.toHaveBeenCalled();
     expect(mocks.client.discovery).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -500,16 +502,17 @@ describe("catalog filters", () => {
       "原刻地区",
     );
     await click("唐");
-    await click("返回");
+    await click("关闭");
     expect(container.textContent).toContain("全部书帖");
     expect(mocks.client.discovery).not.toHaveBeenCalled();
     await click("筛选书帖");
     expect(named("唐").getAttribute("aria-pressed")).toBe("false");
     await click("唐");
     await click("宋");
+    await click("书体");
     await click("行书");
     await click("未知");
-    await click("应用筛选");
+    await click("确定");
     const query = {
       kind: "calligraphy",
       pageSize: 24,
@@ -532,10 +535,73 @@ describe("catalog filters", () => {
       after: 7,
     });
     expect(container.querySelectorAll("article")).toHaveLength(4);
-    await click("清除筛选");
+    await click("筛选书帖");
+    await click("重置");
+    expect(container.querySelectorAll("article")).toHaveLength(4);
+    expect(mocks.client.discovery).toHaveBeenCalledTimes(2);
+    await click("确定");
     expect(container.textContent).toContain("全部书帖");
     expect(mocks.client.discovery).toHaveBeenCalledTimes(2);
   });
+  it("leaves one icon, keeps changes local and discards a reset on dismissal", async () => {
+    mocks.client.discovery.mockResolvedValue(categoryPage(1, false));
+    await act(async () =>
+      root.render(<DiscoveryFeed active kind="inscription" />),
+    );
+    const trigger = named("筛选碑刻");
+    expect(trigger.textContent).toBe("");
+    expect(trigger.querySelector('[data-icon="filter"]')).not.toBeNull();
+    expect(container.querySelectorAll("[data-catalog-filter]")).toHaveLength(1);
+    expect(container.textContent).not.toContain("朝代");
+    await click("筛选碑刻");
+    await click("宋");
+    await click("书体");
+    await click("行书");
+    await click("移除朝代宋");
+    expect(mocks.client.discovery).toHaveBeenCalledTimes(1);
+    await click("确定");
+    expect(trigger.getAttribute("data-filter-count")).toBe("1");
+    expect(mocks.client.discovery.mock.calls[1]?.[0].filters).toMatchObject({
+      dynasty: [],
+      script: ["行书"],
+    });
+    await click("筛选碑刻");
+    expect(named("行书").getAttribute("aria-pressed")).toBe("true");
+    await click("重置");
+    await click("取消筛选");
+    expect(trigger.getAttribute("data-filter-count")).toBe("1");
+    await click("筛选碑刻");
+    await click("行书");
+    await click("行书");
+    await click("确定");
+    expect(mocks.client.discovery).toHaveBeenCalledTimes(2);
+  });
+
+  it("sorts known eras, preserves extra options and caps selection at 25", async () => {
+    const others = Array.from({ length: 25 }, (_, i) => `年代${i}`);
+    mocks.client.filters.mockResolvedValue({
+      ...options,
+      dynasty: { values: ["宋", "唐", ...others], unknown: 1, unsupplied: 0 },
+    });
+    mocks.client.discovery.mockResolvedValue(categoryPage(1, false));
+    await act(async () =>
+      root.render(<DiscoveryFeed active kind="inscription" />),
+    );
+    await click("筛选碑刻");
+    expect(
+      named("唐").compareDocumentPosition(named("宋")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    for (const label of others) await click(label);
+    expect(named("唐").disabled).toBe(true);
+    expect(named("未知").disabled).toBe(true);
+    await click("移除朝代年代0");
+    expect(named("唐").disabled).toBe(false);
+    await click("清空");
+    await click("确定");
+    expect(mocks.client.discovery).toHaveBeenCalledTimes(1);
+  });
+
   it("drops a card that changed category while the reader was away", async () => {
     mocks.client.discovery.mockResolvedValueOnce(categoryPage(1, false));
     mocks.client.card
@@ -574,9 +640,11 @@ describe("catalog filters", () => {
     await click("筛选碑刻");
     expect(document.querySelector("dialog [role=alert]")).not.toBeNull();
     await click("重试");
+    await click("原刻地区");
     await click("陕西");
+    await click("书体");
     await click("未提供");
-    await click("应用筛选");
+    await click("确定");
     expect(mocks.client.discovery.mock.calls[1]?.[1].aborted).toBe(true);
     await act(async () => late(categoryPage(3, false)));
     expect(container.querySelectorAll("article")).toHaveLength(0);

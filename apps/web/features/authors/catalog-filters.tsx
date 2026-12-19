@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@moya/ui";
 import { authorClient } from "./author-data";
 import { AuthorDialog } from "./author-dialog";
+import { CatalogFilterSlot } from "../home/catalog-filter-slot";
 import styles from "./catalog-filters.module.css";
 
 import type {
@@ -27,13 +28,23 @@ const labels = {
   calligrapher: "书者",
   textAuthor: "撰文者",
   originalRegion: "原刻地区",
+  search: "标题",
 } as const;
 type Dimension = keyof InscriptionFilters;
-const dimensions = Object.keys(labels) as Dimension[];
+type Section = Dimension | "search";
+const dimensions = Object.keys(emptyFilters) as Dimension[];
 const displayValue = (value: string) =>
   value === "@unknown" ? "未知" : value === "@unsupplied" ? "未提供" : value;
 export const hasFilters = (filters: InscriptionFilters, search: string) =>
   !!search || dimensions.some((key) => filters[key].length > 0);
+
+// Order recognized labels for display only. Keep the server's original tokens
+// and retain every unfamiliar value in its original order.
+const eras =
+  "先秦 商 西周 东周 春秋 战国 秦 汉 西汉 新 东汉 三国 魏 蜀 吴 晋 两晋 西晋 东晋 十六国 南北朝 北朝 北魏 东魏 西魏 北齐 北周 南朝 刘宋 南齐 梁 陈 隋 唐 五代 五代十国 辽 宋 北宋 南宋 西夏 金 元 明 清 民国 近现代 现代 当代".split(
+    " ",
+  );
+const eraRank = new Map(eras.map((label, i) => [label, i]));
 
 interface FilterProps {
   kind: CatalogKind;
@@ -42,105 +53,120 @@ interface FilterProps {
   onApply: (filters: InscriptionFilters, search: string) => void;
 }
 
-export function CatalogFilters({
-  kind,
-  filters,
-  search,
-  onApply,
-}: FilterProps) {
+export function CatalogFilters(props: FilterProps) {
   const [open, setOpen] = useState(false);
-  const title = kind === "inscription" ? "筛选碑刻" : "筛选书帖";
-  const groups = dimensions.filter(
-    (key) => kind === "inscription" || key !== "originalRegion",
+  const slot = useContext(CatalogFilterSlot);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const returning = useRef(false);
+  useEffect(() => {
+    if (!open && returning.current) {
+      returning.current = false;
+      trigger.current?.focus({ preventScroll: true });
+    }
+  }, [open]);
+  const title = props.kind === "inscription" ? "筛选碑刻" : "筛选书帖";
+  const count = dimensions.reduce(
+    (sum, key) => sum + props.filters[key].length,
+    props.search ? 1 : 0,
   );
-  const summary = [
-    search && `“${search}”`,
-    ...groups
-      .filter((key) => filters[key].length)
-      .map(
-        (key) =>
-          `${labels[key]} · ${filters[key].map(displayValue).join("、")}`,
-      ),
-  ]
-    .filter(Boolean)
-    .join("　");
+  const button = (
+    <button
+      type="button"
+      ref={trigger}
+      data-catalog-filter={props.kind}
+      data-filter-count={count}
+      className={styles.trigger}
+      aria-label={title}
+      title={title}
+      aria-description={count ? `已选 ${count} 项` : undefined}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={() => setOpen(true)}
+    >
+      <Icon name="filter" aria-hidden="true" />
+    </button>
+  );
   return (
-    <div className={styles.bar} data-catalog-filter={kind}>
-      <button
-        className={styles.trigger}
-        type="button"
-        aria-label={title}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen(true)}
-      >
-        <Icon name="filter" aria-hidden="true" />
-        筛选
-      </button>
-      <span
-        className={styles.summary}
-        role="status"
-        title={summary || undefined}
-      >
-        {summary || groups.map((key) => labels[key]).join(" · ")}
-      </span>
-      {summary && (
-        <button
-          type="button"
-          className={styles.clear}
-          onClick={() => onApply(emptyFilters, "")}
-        >
-          清除筛选
-        </button>
-      )}
+    <>
+      {slot === undefined ? button : slot && createPortal(button, slot)}
       {open &&
         createPortal(
-          <FilterDialog
-            kind={kind}
-            filters={filters}
-            search={search}
+          <FilterSheet
+            {...props}
             title={title}
-            groups={groups}
-            onApply={onApply}
-            onClose={() => setOpen(false)}
+            onClose={() => {
+              returning.current = true;
+              setOpen(false);
+            }}
           />,
           document.body,
         )}
-    </div>
+    </>
   );
 }
 
-function FilterDialog({
+function FilterSheet({
   kind,
   filters,
   search,
   title,
-  groups,
   onApply,
   onClose,
 }: FilterProps & {
   title: string;
-  groups: Dimension[];
   onClose: () => void;
 }) {
+  const groups: Section[] = [
+    ...dimensions.filter(
+      (key) => kind === "inscription" || key !== "originalRegion",
+    ),
+    "search",
+  ];
   const [draft, setDraft] = useState(filters);
   const [text, setText] = useState(search);
+  const [lookups, setLookups] = useState<Partial<Record<Dimension, string>>>(
+    {},
+  );
+  const [section, setSection] = useState<Section>(
+    () =>
+      dimensions.find((key) => filters[key].length) ??
+      (search ? "search" : "dynasty"),
+  );
   const [options, setOptions] = useState<InscriptionFilterOptions | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const navigation = useRef<AuthorDialogNavigationHandle>(null);
-  // Finish the modal history transition before resetting the underlying list.
-  const pending = useRef<(() => void) | null>(null);
-  const finish = (next: InscriptionFilters, query: string) => {
-    pending.current = () => onApply(next, query);
-    navigation.current?.back();
-  };
+  const pending = useRef(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const start = useRef<number | null>(null);
+  const selection = dimensions.flatMap((key) =>
+    draft[key].map((value) => ({ key, value })),
+  );
+  const query = text.trim();
+  const isDirty =
+    query !== search ||
+    dimensions.some(
+      (key) =>
+        draft[key].length !== filters[key].length ||
+        draft[key].some((value) => !filters[key].includes(value)),
+    );
+  const update = (key: Dimension, values: string[]) =>
+    setDraft((old) => ({ ...old, [key]: values }));
+  const remove = (key: Dimension, value: string) =>
+    update(
+      key,
+      draft[key].filter((v) => v !== value),
+    );
+  const clear = () =>
+    section === "search" ? setText("") : update(section, []);
+  const count = (key: Section) =>
+    key === "search" ? Number(!!query) : draft[key].length;
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     void authorClient.filters(kind, signal).then(
-      (result) => {
-        if (!signal.aborted) setOptions(result);
+      (data) => {
+        if (!signal.aborted) setOptions(data);
       },
       () => {
         if (!signal.aborted) setFailed(true);
@@ -148,148 +174,304 @@ function FilterDialog({
     );
     return () => controller.abort();
   }, [kind, attempt]);
-
+  const finishDrag = (delta: number) => {
+    if (start.current === null) return;
+    start.current = null;
+    panel.current?.removeAttribute("data-dragging");
+    panel.current?.style.removeProperty("transform");
+    if (delta >= 72) navigation.current?.back();
+  };
   return (
     <AuthorDialog
       title={title}
       className={styles.dialog}
+      headerHidden
       navigationRef={navigation}
       onClose={() => {
         onClose();
-        pending.current?.();
+        if (pending.current && isDirty) onApply(draft, query);
       }}
     >
-      <form
-        className={styles.form}
-        onSubmit={(event) => {
-          event.preventDefault();
-          finish(draft, text.trim());
-        }}
+      <div
+        className={styles.panel}
+        ref={panel}
+        data-local-horizontal=""
+        onWheel={(e) => e.stopPropagation()}
       >
-        <div className={styles.body}>
-          <label className={styles.search}>
-            <Icon name="search" aria-hidden="true" />
-            <input
-              type="search"
-              aria-label="标题或别名"
-              placeholder="标题或别名"
-              maxLength={200}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-          </label>
-          <p className={styles.note}>
-            同一栏可多选，跨栏筛选需同时满足所选条件。
-          </p>
-          {failed ? (
-            <p role="alert">
-              筛选项加载失败
-              <button
-                type="button"
-                className={styles.clear}
-                onClick={() => {
-                  setFailed(false);
-                  setAttempt((value) => value + 1);
-                }}
-              >
-                重试
-              </button>
-            </p>
-          ) : !options ? (
-            <p role="status">正在加载筛选项…</p>
-          ) : null}
-          {options &&
-            groups.every((key) => {
-              const group = options[key];
-              return (
-                !group.values.length && !group.unknown && !group.unsupplied
-              );
-            }) && <p role="status">暂无筛选项，可按标题或别名查找。</p>}
-          {groups.map((key) => (
-            <FilterGroup
-              key={key}
-              label={labels[key]}
-              options={options?.[key]}
-              selected={draft[key]}
-              onChange={(selected) =>
-                setDraft((current) => ({ ...current, [key]: selected }))
-              }
-            />
-          ))}
-        </div>
-        <footer className={styles.actions}>
+        <div
+          className={styles.heading}
+          onPointerDown={(e) => {
+            if (
+              !e.isPrimary ||
+              e.button !== 0 ||
+              (e.target as Element).closest("button")
+            )
+              return;
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            start.current = e.clientY;
+            panel.current?.setAttribute("data-dragging", "");
+          }}
+          onPointerMove={(e) => {
+            if (start.current !== null && e.isPrimary && panel.current)
+              panel.current.style.transform = `translateY(${Math.max(0, e.clientY - start.current)}px)`;
+          }}
+          onPointerUp={(e) => {
+            if (e.isPrimary && start.current !== null)
+              finishDrag(e.clientY - start.current);
+          }}
+          onPointerCancel={() => finishDrag(0)}
+        >
+          <h2>{title}</h2>
           <button
             type="button"
-            disabled={!hasFilters(draft, text) && !hasFilters(filters, search)}
-            onClick={() => finish(emptyFilters, "")}
+            aria-label="关闭"
+            className={styles.close}
+            onClick={() => navigation.current?.back()}
           >
-            清除筛选
+            <Icon name="close" />
           </button>
-          <button type="submit">应用筛选</button>
-        </footer>
-      </form>
+        </div>
+        <div className={styles.main}>
+          <div role="group" aria-label="筛选条件" className={styles.rail}>
+            {groups.map((key) => (
+              <button
+                type="button"
+                key={key}
+                aria-pressed={section === key}
+                aria-label={labels[key]}
+                onClick={() => setSection(key)}
+              >
+                {labels[key]}
+                {count(key) > 0 && <span>{count(key)}</span>}
+              </button>
+            ))}
+          </div>
+          <div
+            className={styles.body}
+            key={section}
+            role="group"
+            aria-label={labels[section] + "选项"}
+          >
+            <div className={styles.sectionTitle}>
+              <strong>
+                {section === "search" ? "标题或别名" : labels[section]}
+              </strong>
+              {count(section) > 0 ? (
+                <button type="button" onClick={clear}>
+                  清空
+                </button>
+              ) : (
+                section !== "search" && <span>多选</span>
+              )}
+            </div>
+            {section === "search" ? (
+              <SearchField value={text} label="标题或别名" onChange={setText} />
+            ) : (
+              <>
+                {failed && (
+                  <div className={styles.error} role="alert">
+                    筛选项加载失败
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFailed(false);
+                        setAttempt((i) => i + 1);
+                      }}
+                    >
+                      重试
+                    </button>
+                  </div>
+                )}
+                {!failed && !options && (
+                  <p className={styles.message} role="status">
+                    正在加载…
+                  </p>
+                )}
+                <FilterGroup
+                  dimension={section}
+                  options={options?.[section]}
+                  selected={draft[section]}
+                  keyword={lookups[section] ?? ""}
+                  setKeyword={(value) =>
+                    setLookups((old) => ({ ...old, [section]: value }))
+                  }
+                  onChange={(items) => update(section, items)}
+                />
+              </>
+            )}
+          </div>
+        </div>
+        {(selection.length > 0 || query) && (
+          <div
+            className={styles.selection}
+            aria-label="已选条件"
+            role="group"
+            data-local-horizontal=""
+          >
+            {selection.map(({ key, value }) => (
+              <button
+                key={key + ":" + value}
+                type="button"
+                onClick={() => remove(key, value)}
+                aria-label={`移除${labels[key]}${displayValue(value)}`}
+              >
+                <span>
+                  {value.startsWith("@") ? labels[key] + " · " : ""}
+                  {displayValue(value)}
+                </span>
+                <Icon name="close" />
+              </button>
+            ))}
+            {query && (
+              <button
+                type="button"
+                aria-label="移除标题"
+                onClick={() => setText("")}
+              >
+                <span>“{query}”</span>
+                <Icon name="close" />
+              </button>
+            )}
+          </div>
+        )}
+        <div className={styles.actions}>
+          <button
+            type="button"
+            disabled={
+              !selection.length &&
+              !text &&
+              !Object.values(lookups).some(Boolean)
+            }
+            onClick={() => {
+              setDraft(emptyFilters);
+              setLookups({});
+              setText("");
+            }}
+          >
+            重置
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              pending.current = true;
+              navigation.current?.back();
+            }}
+          >
+            确定
+          </button>
+        </div>
+      </div>
+      <button
+        type="button"
+        className={styles.scrim}
+        data-local-horizontal=""
+        onWheel={(e) => e.stopPropagation()}
+        aria-label="取消筛选"
+        tabIndex={-1}
+        onClick={() => navigation.current?.back()}
+      />
     </AuthorDialog>
   );
 }
 
-function FilterGroup({
+function SearchField({
   label,
-  options,
-  selected,
+  value,
   onChange,
 }: {
   label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className={styles.search}>
+      <Icon name="search" />
+      <input
+        type="search"
+        value={value}
+        aria-label={label}
+        placeholder={label}
+        maxLength={200}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing)
+            e.currentTarget.blur();
+        }}
+      />
+    </label>
+  );
+}
+
+function FilterGroup({
+  dimension,
+  options,
+  selected,
+  keyword,
+  setKeyword,
+  onChange,
+}: {
+  dimension: Dimension;
   options: InscriptionFilterOptions[Dimension] | undefined;
   selected: string[];
+  keyword: string;
+  setKeyword: (value: string) => void;
   onChange: (values: string[]) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const [keyword, setKeyword] = useState("");
-  // A previously selected value must remain removable if it leaves the catalog.
   const values = Array.from(
     new Set([
       ...(options?.values ?? []),
+      ...selected,
       ...(options?.unknown ? ["@unknown"] : []),
       ...(options?.unsupplied ? ["@unsupplied"] : []),
-      ...selected,
     ]),
   );
-  if (!values.length) return null;
-  const long = values.length > 10;
-  const matches = expanded
-    ? values.filter((value) => displayValue(value).includes(keyword.trim()))
-    : values.filter((value, i) => i < 10 || selected.includes(value));
+  if (!options && !values.length) return null;
+  if (dimension === "dynasty")
+    values.sort(
+      (a, b) =>
+        (eraRank.get(a) ?? eras.length) - (eraRank.get(b) ?? eras.length),
+    );
+  const searchable =
+    dimension === "calligrapher" ||
+    dimension === "textAuthor" ||
+    values.length > 18;
+  const matches = values.filter((v) =>
+    displayValue(v).toLowerCase().includes(keyword.trim().toLowerCase()),
+  );
   return (
-    <fieldset className={styles.group}>
-      <legend>
-        {label}
-        {selected.length > 0 && <span>已选 {selected.length}</span>}
-      </legend>
-      {expanded && (
-        <input
-          type="search"
-          className={styles.find}
-          aria-label={`查找${label}`}
-          placeholder={`查找${label}`}
+    <>
+      {searchable && (
+        <SearchField
+          label={"查找" + labels[dimension]}
           value={keyword}
-          onChange={(event) => setKeyword(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.preventDefault();
-          }}
+          onChange={setKeyword}
         />
       )}
-      <div className={styles.choices}>
+      {selected.length >= 25 && (
+        <p className={styles.message} role="status">
+          最多选择 25 项
+        </p>
+      )}
+      <div
+        className={styles.choices}
+        key={keyword}
+        data-names={
+          dimension === "calligrapher" ||
+          dimension === "textAuthor" ||
+          undefined
+        }
+      >
         {matches.map((value) => {
-          const checked = selected.includes(value);
+          const active = selected.includes(value);
           return (
             <button
-              key={value}
               type="button"
-              aria-pressed={checked}
-              disabled={!checked && selected.length >= 25}
+              key={value}
+              aria-pressed={active}
+              disabled={!active && selected.length >= 25}
               onClick={() =>
                 onChange(
-                  checked
+                  active
                     ? selected.filter((v) => v !== value)
                     : [...selected, value],
                 )
@@ -299,21 +481,12 @@ function FilterGroup({
             </button>
           );
         })}
-        {!matches.length && <span role="status">未找到匹配项</span>}
-        {long && (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            onClick={() => {
-              setExpanded(!expanded);
-              setKeyword("");
-            }}
-          >
-            {expanded ? "收起" : `查看全部 ${values.length} 项`}
-          </button>
+        {!matches.length && (
+          <p className={styles.message} role="status">
+            {values.length ? "未找到匹配项" : "暂无可选项"}
+          </p>
         )}
       </div>
-      {selected.length >= 25 && <p role="status">每栏最多选择 25 项</p>}
-    </fieldset>
+    </>
   );
 }

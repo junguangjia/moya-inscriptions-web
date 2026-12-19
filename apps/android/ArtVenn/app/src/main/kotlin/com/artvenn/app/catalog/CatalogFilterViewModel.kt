@@ -1,5 +1,8 @@
 package com.artvenn.app.catalog
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.artvenn.app.data.ListSources
@@ -31,6 +34,9 @@ internal class CatalogFilterViewModel(
     private val current = MutableStateFlow<Results?>(null)
     val results = current.asStateFlow()
 
+    // Only the visibility is shared with the list. The unconfirmed choices stay in the sheet.
+    var editing by mutableStateOf(false)
+
     class Results(
         val filters: CatalogFilters,
         val search: String,
@@ -48,7 +54,8 @@ internal class CatalogFilterViewModel(
     fun applyFilters(filters: CatalogFilters, keyword: String) {
         val search = SearchQuery.submitted(keyword).orEmpty()
         val old = current.value
-        if (old?.filters == filters && old.search == search) return
+        // Re-selecting the same values in a different order must preserve the cursor and rows.
+        if (old != null && old.search == search && old.filters.sameSelection(filters)) return
         old?.scope?.cancel()
         if (filters == CatalogFilters() && search.isEmpty()) {
             current.value = null
@@ -79,3 +86,13 @@ internal class CatalogFilterViewModel(
         list.loadInitial()
     }
 }
+
+/** Each group is a bounded set of unique tokens. Keep the original order on the wire while paging. */
+private fun CatalogFilters.sameSelection(other: CatalogFilters): Boolean =
+    this == other || (
+        dynasty.toSet() == other.dynasty.toSet() &&
+            script.toSet() == other.script.toSet() &&
+            calligrapher.toSet() == other.calligrapher.toSet() &&
+            textAuthor.toSet() == other.textAuthor.toSet() &&
+            originalRegion.toSet() == other.originalRegion.toSet()
+        )
