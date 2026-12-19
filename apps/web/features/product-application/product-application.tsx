@@ -279,6 +279,11 @@ const AuthorProduct = ({
                     renderInscriptions={(active) => (
                       <FilteredInscriptions active={active} />
                     )}
+                    renderCalligraphy={(active, all) => (
+                      <DiscoveryFeed kind="calligraphy" active={active}>
+                        {all}
+                      </DiscoveryFeed>
+                    )}
                     renderTimeline={(active) => (
                       <LiveTimeline active={active} />
                     )}

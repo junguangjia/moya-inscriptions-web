@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -25,6 +26,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
 import com.artvenn.app.data.ListSources
 import com.artvenn.designsystem.ArtVennLoadingLine
+import com.artvenn.model.CatalogKind
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentKind
 import com.artvenn.model.ContentTargetType
@@ -50,6 +52,18 @@ internal const val INSCRIPTIONS_GRID_TAG = "inscriptions-grid"
  */
 @Composable
 fun InscriptionsPanel(
+    active: Boolean,
+    contentPadding: PaddingValues,
+    onOpenDetail: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    CatalogFilterPanel(CatalogKind.INSCRIPTION, active, contentPadding, onOpenDetail, modifier) {
+        AllInscriptions(active, contentPadding, onOpenDetail)
+    }
+}
+
+@Composable
+private fun AllInscriptions(
     active: Boolean,
     contentPadding: PaddingValues,
     onOpenDetail: (String) -> Unit,
@@ -92,17 +106,21 @@ internal fun InscriptionsContent(
     onPosition: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+    kind: CatalogKind = CatalogKind.INSCRIPTION,
 ) {
     ReaderPositionEffect(gridState, onPosition)
     // A grid resting at its top stays there when rows arrive, and a stale layout never counts as
     // near the end, so the first answer does not anchor to the footer and load page 2 at once.
     KeepTopOnNewRows(state.items, gridState::restsAtTop) { gridState.requestScrollToItem(0) }
-    NearEndEffect(
-        gridState,
-        armed = active && state.canLoadMore,
-        onNearEnd = onLoadMore,
-        itemCount = state.items.size + 1,
-    )
+    key(state.cursor) {
+        NearEndEffect(
+            gridState,
+            armed = active && state.canLoadMore,
+            onNearEnd = onLoadMore,
+            itemCount = state.items.size + 1,
+        )
+    }
+    val inscription = kind == CatalogKind.INSCRIPTION
     CatalogMasonry(
         items = state.items,
         key = { it.target.identityKey },
@@ -110,17 +128,18 @@ internal fun InscriptionsContent(
         wantsSpan = ::wantsSpan,
         state = gridState,
         contentPadding = contentPadding,
-        label = stringResource(R.string.inscriptions_list_label),
-        modifier = modifier.fillMaxSize().testTag(INSCRIPTIONS_GRID_TAG),
+        label = stringResource(if (inscription) R.string.inscriptions_list_label else R.string.filter_calligraphy_results),
+        modifier = modifier.fillMaxSize().testTag(if (inscription) INSCRIPTIONS_GRID_TAG else CALLIGRAPHY_ALL_GRID_TAG),
         footer = { InscriptionsFooter(state, onLoadMore, onRetry) },
     ) { card, slotWidthPx, span ->
         val open = if (card.target.type == ContentTargetType.CATALOG) ({ onOpenDetail(card.target.id) }) else null
-        InscriptionCard(card, slotWidthPx, span, open)
+        InscriptionCard(card, slotWidthPx, span, open, showCalligraphyPeriod = !inscription)
     }
 }
 
-/** `isFullSpan` of the 碑刻 list (discovery-feed.tsx): an inscription whose cover is ultra-wide. */
+/** Ultra-wide catalog covers may span both columns in either tab. */
 private fun wantsSpan(card: ContentCard): Boolean {
     val media = card.media ?: return false
-    return card.kind == ContentKind.INSCRIPTION && CardCover.isUltraWide(media.width, media.height)
+    return (card.kind == ContentKind.INSCRIPTION || card.kind == ContentKind.CALLIGRAPHY) &&
+        CardCover.isUltraWide(media.width, media.height)
 }

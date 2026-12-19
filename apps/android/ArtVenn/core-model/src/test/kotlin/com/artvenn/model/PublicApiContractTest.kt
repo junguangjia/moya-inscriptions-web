@@ -60,6 +60,9 @@ class PublicApiContractTest {
         val request = "components/schemas/DiscoverQueueRequest"
         val card = "components/schemas/ContentCard/properties"
         val cases = listOf(
+            Triple("components/schemas/InscriptionFilters/properties/dynasty/maxItems", JsonPrimitive(24), "request query filters"),
+            Triple("paths/~1v1~1community~1filter-options/get/responses/403", null, "response 403 is missing"),
+            Triple("paths/~1v1~1community~1filter-options/get/parameters", JsonArray(emptyList()), "request query kind is missing"),
             Triple("$request/properties/passed/maxItems", JsonPrimitive(100), ".passed: a value the client sends"),
             Triple("$request/properties/token", null, ".token: no longer accepted"),
             Triple("$request/required", JsonArray(listOf("after", "pageSize", "passed", "queue").map(::JsonPrimitive)), "requires queue"),
@@ -368,6 +371,7 @@ private sealed class Sent(val always: Boolean) {
     class Integers(val min: Long, val max: Long, always: Boolean = false) : Sent(always)
     class CatalogPage(always: Boolean = false) : Sent(always)
     class Echo(always: Boolean = false) : Sent(always)
+    class JsonParameter(val request: RequestBody.Json) : Sent(always = false)
 
     /** A Web identifier: [prefix] then 32 lowercase hexadecimal digits. */
     class Identifier(val prefix: String, always: Boolean = true) : Sent(always)
@@ -415,10 +419,22 @@ private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
         ),
     )
     check.json(
-        PublicApiOperation.DISCOVER_CONTENT, DiscoveryPage.serializer().descriptor, communityErrors,
+        PublicApiOperation.READ_FILTER_OPTIONS, CatalogFilterOptions.serializer().descriptor, communityErrors + "403",
+        query = mapOf("kind" to Sent.Strings(catalogKinds, always = true)),
+    )
+    val choices = List(25) { if (it == 0) "晋" else it.toString().padStart(80, '甲') }
+    val filterSamples = listOf(
+        CatalogFilters(),
+        CatalogFilters(choices, choices, choices, choices, choices),
+        CatalogFilters(script = listOf("@unknown", "@unsupplied")),
+    ).map(PublicApiDtoCodec::encodeCatalogFilters)
+    check.json(
+        PublicApiOperation.DISCOVER_CONTENT, DiscoveryPage.serializer().descriptor, communityErrors + "403",
         query = mapOf(
-            "kind" to Sent.Strings(listOf("inscription"), always = true),
-            "pageSize" to Sent.Integers(12, 12, always = true),
+            "kind" to Sent.Strings(catalogKinds, always = true),
+            "pageSize" to Sent.Integers(12, 24, always = true),
+            "filters" to Sent.JsonParameter(RequestBody.Json(CatalogFilters.serializer().descriptor, filterSamples)),
+            "search" to Sent.Lengths(1, 200, noWhitespace = false, always = false),
             "sequence" to Sent.Echo(),
             "after" to Sent.Integers(0, MAX_SAFE, always = true),
         ),
@@ -1684,9 +1700,14 @@ private class PublicApiCompatibility(private val document: JsonObject) {
             if (location == "query") {
                 compatible(parameter.text("style") in setOf(null, "form"), "$at: incompatible query serialization")
             }
-            val definition = parameter["schema"]?.jsonObject ?: throw ContractBreak("$at: request schema is missing")
+            val definition = if (sent is Sent.JsonParameter) {
+                parameter.objectAt("content").objectAt("application/json").objectAt("schema")
+            } else {
+                parameter["schema"]?.jsonObject ?: throw ContractBreak("$at: request schema is missing")
+            }
             val branches = branches(definition)
             when (sent) {
+                is Sent.JsonParameter -> checkJsonRequests(sent.request, definition, null, at)
                 is Sent.Strings -> checkStringValues(branches, sent.values, at)
                 is Sent.CatalogPage -> compatible(branches.any(::acceptsCatalogPageRange), "$at: maximum length or other restrictions exclude the client page range")
                 is Sent.Lengths -> compatible(

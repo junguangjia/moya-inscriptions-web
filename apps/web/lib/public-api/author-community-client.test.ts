@@ -637,3 +637,53 @@ describe("Thread proposals", () => {
     ).rejects.toMatchObject({ status: 409, reason: null });
   });
 });
+
+describe("catalog filters", () => {
+  it("sends the selected catalog kind for choices and encodes the applied criteria", async () => {
+    const empty = { values: [], unknown: 0, unsupplied: 0 };
+    const options = {
+      dynasty: empty,
+      textAuthor: empty,
+      calligrapher: empty,
+      script: empty,
+      originalRegion: empty,
+    };
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json(options))
+      .mockResolvedValueOnce(
+        Response.json({
+          items: [],
+          sequence: "6f8d8a7e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+          nextAfter: 0,
+          hasMore: false,
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    await expect(authorClient.filters("calligraphy")).resolves.toEqual(options);
+    expect(fetch.mock.calls[0]?.[0]).toBe(
+      "/api/community/filter-options?kind=calligraphy",
+    );
+    const filters = {
+      dynasty: ["宋"],
+      script: ["行书"],
+      calligrapher: [],
+      textAuthor: [],
+      originalRegion: [],
+    };
+    await authorClient.discovery({
+      kind: "calligraphy",
+      search: "帖 & 册",
+      filters,
+      pageSize: 24,
+      after: 0,
+    });
+    const url = new URL(
+      String(fetch.mock.calls[1]?.[0]),
+      "https://example.test",
+    );
+    expect(url.searchParams.get("search")).toBe("帖 & 册");
+    expect(url.searchParams.get("filters")).toBe(JSON.stringify(filters));
+    expect(url.searchParams.has("sequence")).toBe(false);
+  });
+});

@@ -43463,7 +43463,7 @@
     },
     "/v1/community/discover": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Browse a stable sequence. Search matches titles and aliases. Restart at after=0 without sequence when the kind, filters, search or page size changes. Unknown or duplicate query fields are rejected. Private, no-store.",
         "operationId": "discoverContent",
         "parameters": [
           {
@@ -43521,7 +43521,7 @@
                 }
               }
             },
-            "description": "JSON-encoded InscriptionFilters; nonempty only for inscription. OR within each dimension, AND across dimensions. @unknown and @unsupplied are reserved states, not historical values.",
+            "description": "JSON-encoded InscriptionFilters for inscription or calligraphy. Only inscription accepts nonempty originalRegion. Use empty filters for all. Match any value within a dimension and every selected dimension. @unknown and @unsupplied select distinct metadata states.",
             "in": "query",
             "name": "filters"
           }
@@ -43545,7 +43545,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -45667,9 +45677,19 @@
     },
     "/v1/community/filter-options": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Read available values and missing-value counts for the selected published catalog kind. Calligraphy returns empty originalRegion options with zero counts. Unknown or duplicate query fields are rejected. Private, no-store.",
         "operationId": "readInscriptionFilterOptions",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "default": "inscription",
+              "enum": ["inscription", "calligraphy"],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -45689,7 +45709,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {

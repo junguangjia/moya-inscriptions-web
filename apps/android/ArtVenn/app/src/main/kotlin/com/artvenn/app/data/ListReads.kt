@@ -1,5 +1,6 @@
 package com.artvenn.app.data
 
+import com.artvenn.model.CatalogFilterOptions
 import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogPage
 import com.artvenn.model.ContentCard
@@ -58,8 +59,11 @@ private val ReadFailure.reading: ReadingFailure
  * first page of each list in the reader's snapshot store.
  */
 interface ListSources {
+    /** Synthetic sources without a filter index keep their original lists. */
+    val filterOptions: (suspend (CatalogKind) -> CatalogFilterOptions)? get() = null
     val discover: ScopedDiscoverApi
     val cards: ContentCardReader
+    val filteredCards: ContentCardReader get() = cards
     val catalog: CatalogListApi
 
     /**
@@ -84,9 +88,25 @@ class PublicListSources(
     private val api: PublicApiAccess,
     private val snapshots: () -> ReaderSnapshotStore,
     private val io: CoroutineDispatcher,
+    private val transport: () -> SessionTransport,
 ) : ListSources {
+    override val filterOptions: suspend (CatalogKind) -> CatalogFilterOptions = { kind ->
+        transport().reading { client, credential -> client.filterOptions(kind, credential) }
+    }
+
+    // Filtered sequences belong to the viewer. Keep the default public snapshot path separate.
     override val discover = ScopedDiscoverApi { query: ScopedDiscoverQuery ->
-        api.reading(io) { it.discover(query.kind, query.pageSize, query.sequence, query.after) }
+        if (query.filters == null && query.search.isEmpty()) {
+            api.reading(io) { it.discover(query.kind, query.pageSize, query.sequence, query.after) }
+        } else {
+            transport().reading { client, credential ->
+                client.discover(query.kind, query.pageSize, query.sequence, query.after, credential, query.filters, query.search)
+            }
+        }
+    }
+
+    override val filteredCards = ContentCardReader { target ->
+        transport().reading { client, credential -> client.contentCard(target.type, target.id, credential) }
     }
 
     override val cards = ContentCardReader { target: ContentTarget ->

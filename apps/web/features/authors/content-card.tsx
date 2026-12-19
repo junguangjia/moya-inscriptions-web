@@ -32,12 +32,14 @@ export const ContentCard = ({
   onMediaSettled,
   priority,
   variant = "feed",
+  showCalligraphyPeriod = false,
 }: {
   item: Card;
   onMediaSettled?: () => void;
   /** Set by the list for the first cards of the first visible page only. */
   priority?: MediaPriority | undefined;
   variant?: CatalogCardVariant;
+  showCalligraphyPeriod?: boolean;
 }) => {
   const label = contentLabel(item);
   const shell = useProductShell(),
@@ -49,7 +51,12 @@ export const ContentCard = ({
     item.target.type === "work" &&
     item.media === null &&
     (item.title !== "" || excerpt !== "");
-  const metadata = variant === "inscription" && item.kind === "inscription";
+  const metadata =
+    variant === "inscription" && item.kind === "inscription"
+      ? "碑刻"
+      : showCalligraphyPeriod && item.kind === "calligraphy"
+        ? ["书帖", item.periodLabel].filter(Boolean).join(" · ")
+        : null;
   const desktop = useMasonrySlot()?.desktop;
   const desktopColophon =
     desktop && item.target.type === "catalog"
@@ -218,7 +225,7 @@ export const ContentCard = ({
                     {excerpt}
                   </p>
                 )}
-                {metadata && <p className={styles.cardMetadata}>碑刻</p>}
+                {metadata && <p className={styles.cardMetadata}>{metadata}</p>}
               </div>
             )}
           </>

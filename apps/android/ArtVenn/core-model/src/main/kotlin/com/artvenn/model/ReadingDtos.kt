@@ -232,6 +232,43 @@ public data class ContentCard(
     public val excerptSource: CatalogExcerptSource? = null,
 )
 
+/** The existing discovery endpoint uses these five fields for both catalog kinds. */
+@Serializable
+public data class CatalogFilters(
+    public val dynasty: List<String> = emptyList(),
+    public val textAuthor: List<String> = emptyList(),
+    public val calligrapher: List<String> = emptyList(),
+    public val originalRegion: List<String> = emptyList(),
+    public val script: List<String> = emptyList(),
+) {
+    init {
+        for (values in listOf(dynasty, textAuthor, calligrapher, originalRegion, script)) {
+            require(values.size <= MAX_SELECTIONS && values.distinct().size == values.size)
+            require(values.all { it.length in 1..80 && it == it.trim() && '\u0000' !in it })
+        }
+    }
+
+    public companion object {
+        public const val MAX_SELECTIONS: Int = 25
+    }
+}
+
+@Serializable
+public data class CatalogFilterDimension(
+    public val values: List<String>,
+    public val unknown: Long,
+    public val unsupplied: Long,
+)
+
+@Serializable
+public data class CatalogFilterOptions(
+    public val dynasty: CatalogFilterDimension,
+    public val textAuthor: CatalogFilterDimension,
+    public val calligrapher: CatalogFilterDimension,
+    public val originalRegion: CatalogFilterDimension,
+    public val script: CatalogFilterDimension,
+)
+
 @Serializable
 public data class DiscoveryPage(
     public val items: List<ContentCard>,

@@ -164,6 +164,12 @@ public object PublicApiDtoCodec {
 
     public fun decodeDiscovery(body: String): DiscoveryPage = decode(body, DiscoveryPage.serializer())
 
+    public fun decodeCatalogFilterOptions(body: String): CatalogFilterOptions =
+        decode(body, CatalogFilterOptions.serializer())
+
+    public fun encodeCatalogFilters(filters: CatalogFilters): String =
+        writer.encodeToString(CatalogFilters.serializer(), filters)
+
     public fun decodeDiscoverQueue(body: String): DiscoverQueuePage = decode(body, DiscoverQueuePage.serializer())
 
     public fun decodeInterestOptions(body: String): DiscoverInterestOptions =

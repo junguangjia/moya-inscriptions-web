@@ -208,7 +208,7 @@ const discoveryParameters = [
     name: "filters",
     in: "query",
     description:
-      "JSON-encoded InscriptionFilters; nonempty only for inscription. OR within each dimension, AND across dimensions. @unknown and @unsupplied are reserved states, not historical values.",
+      "JSON-encoded InscriptionFilters for inscription or calligraphy. Only inscription accepts nonempty originalRegion. Use empty filters for all. Match any value within a dimension and every selected dimension. @unknown and @unsupplied select distinct metadata states.",
     content: {
       "application/json": { schema: reference("InscriptionFilters") },
     },
@@ -225,7 +225,14 @@ const timelineReadPaths: Readonly<Record<string, string>> = {
   "/v1/community/content/{type}/{id}/timeline-entry":
     "The visible Home timeline row a work is attached to, or the row that links a published Catalog record, by id and titles. Entry is null when there is none. An unavailable target answers 404. Accepts no query. Private, no-store.",
 };
+const catalogReadPaths: Readonly<Record<string, string>> = {
+  "/v1/community/discover":
+    "Browse a stable sequence. Search matches titles and aliases. Restart at after=0 without sequence when the kind, filters, search or page size changes. Unknown or duplicate query fields are rejected. Private, no-store.",
+  "/v1/community/filter-options":
+    "Read available values and missing-value counts for the selected published catalog kind. Calligraphy returns empty originalRegion options with zero counts. Unknown or duplicate query fields are rejected. Private, no-store.",
+};
 const routeDescriptions: Readonly<Record<string, string>> = {
+  ...catalogReadPaths,
   "/v1/community/discover/queue":
     "Create or continue a private Discover queue. A continuation requires the original resume token in the JSON body and the same bound viewer. Unknown, expired or refused queues return the same 409. Off disables interest weighting.",
   "/v1/community/discover/interests":
@@ -277,6 +284,19 @@ const operation = (
       ? [optionalAccountAssertion]
       : []),
     ...(imageNegotiatedDiscussion.has(name) ? [commentImageCapability] : []),
+    ...(name === "readInscriptionFilterOptions"
+      ? [
+          {
+            name: "kind",
+            in: "query",
+            schema: {
+              type: "string",
+              enum: ["inscription", "calligraphy"],
+              default: "inscription",
+            },
+          },
+        ]
+      : []),
     ...(list === "discovery"
       ? discoveryParameters
       : list === "discussion"
@@ -319,17 +339,20 @@ const operation = (
             ? response(output)
             : { description: "Mutation and audit committed." },
         }),
-    "401": Object.hasOwn(discussionDescriptions, name)
-      ? privateOnly
-        ? accountRequired
-        : optionalSessionRefused
-      : failure(
-          a2bAuthorOperations.has(name) && (input || name === "readOwnBlocks")
-            ? "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
-            : "A valid session is required",
-        ),
+    "401":
+      Object.hasOwn(discussionDescriptions, name) ||
+      Object.hasOwn(catalogReadPaths, path)
+        ? privateOnly
+          ? accountRequired
+          : optionalSessionRefused
+        : failure(
+            a2bAuthorOperations.has(name) && (input || name === "readOwnBlocks")
+              ? "A valid session is required. When supplied, x-author-account must name its account. ApiErrorCode UNAUTHENTICATED."
+              : "A valid session is required",
+          ),
     ...(a2bAuthorOperations.has(name) ||
     Object.hasOwn(discussionDescriptions, name) ||
+    Object.hasOwn(catalogReadPaths, path) ||
     Object.hasOwn(timelineReadPaths, path)
       ? { "403": closedBetaRestricted }
       : {}),

@@ -137,6 +137,23 @@ const card = (n: number): ContentCard => ({
   media: null,
 });
 
+const categoryCard = (
+  n: number,
+  kind: "inscription" | "calligraphy" = "inscription",
+): ContentCard => ({
+  ...card(n),
+  kind,
+  target: { type: "catalog", id: `catalog-${n}` },
+});
+const categoryPage = (
+  from: number,
+  hasMore: boolean,
+  kind: "inscription" | "calligraphy" = "inscription",
+): DiscoveryPage => ({
+  ...page(from, hasMore),
+  items: [categoryCard(from, kind), categoryCard(from + 1, kind)],
+});
+
 const page = (from: number, hasMore: boolean): DiscoveryPage => ({
   items: [card(from), card(from + 1)],
   sequence: "6f8d8a7e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
@@ -287,7 +304,9 @@ describe("Discovery feed media priority", () => {
     async (kind) => {
       mocks.client.discovery.mockResolvedValue({
         ...page(1, false),
-        items: [card(1), card(2), card(3)],
+        items: [1, 2, 3].map((n) =>
+          kind === "all" ? card(n) : categoryCard(n),
+        ),
       });
       mocks.client.filters.mockResolvedValue(
         Object.fromEntries(
@@ -312,7 +331,7 @@ describe("Discovery feed media priority", () => {
 });
 
 // single-column-feed-v2: the 碑刻 tab renders the shared feed masonry, stays
-// two-column on phone and tablet, and its filter is hidden (Owner 2026-10-09).
+// two-column on phone and tablet.
 describe("Inscription discovery tab", () => {
   const masonry = () =>
     container.querySelector<HTMLElement>("[data-masonry]") ?? null;
@@ -322,7 +341,7 @@ describe("Inscription discovery tab", () => {
     async (platform) => {
       mocks.shell.platform = platform;
       mocks.shell.feedLayout = "single";
-      mocks.client.discovery.mockResolvedValue(page(1, false));
+      mocks.client.discovery.mockResolvedValue(categoryPage(1, false));
       await act(async () =>
         root.render(<DiscoveryFeed active kind="inscription" />),
       );
@@ -341,7 +360,7 @@ describe("Inscription discovery tab", () => {
   it("follows the shell layout on PC", async () => {
     mocks.shell.platform = "pc";
     mocks.shell.feedLayout = "single";
-    mocks.client.discovery.mockResolvedValue(page(1, false));
+    mocks.client.discovery.mockResolvedValue(categoryPage(1, false));
     await act(async () =>
       root.render(<DiscoveryFeed active kind="inscription" />),
     );
@@ -350,7 +369,7 @@ describe("Inscription discovery tab", () => {
   });
 
   it("keeps the all tab on the shell layout with aligned spans", async () => {
-    mocks.client.discovery.mockResolvedValue(page(1, false));
+    mocks.client.discovery.mockResolvedValue(categoryPage(1, false));
     await act(async () => root.render(<DiscoveryFeed active kind="all" />));
     await flush();
     expect(masonry()?.dataset.feedLayout).toBe("single");
@@ -359,12 +378,12 @@ describe("Inscription discovery tab", () => {
 
   it("spans ultra-wide inscription media across both columns", async () => {
     const wide: ContentCard = {
-      ...card(1),
+      ...categoryCard(1),
       media: { width: 2400, height: 600 } as ContentCard["media"],
     };
     mocks.client.discovery.mockResolvedValue({
       ...page(1, false),
-      items: [wide, card(2)],
+      items: [wide, categoryCard(2)],
     });
     await act(async () =>
       root.render(<DiscoveryFeed active kind="inscription" />),
@@ -377,7 +396,7 @@ describe("Inscription discovery tab", () => {
     ).toEqual([true, false]);
   });
 
-  it("hides the filter, never reads filter options and drops restored filters", async () => {
+  it("restores applied criteria without fetching choices before the dialog opens", async () => {
     mocks.returnView = {
       filters: {
         dynasty: ["唐"],
@@ -391,26 +410,192 @@ describe("Inscription discovery tab", () => {
       top: 0,
       anchor: null,
     };
-    mocks.client.discovery.mockResolvedValue(page(1, false));
+    mocks.client.discovery.mockResolvedValue(categoryPage(1, false));
     await act(async () =>
       root.render(<DiscoveryFeed active kind="inscription" />),
     );
     await flush();
-    expect(container.querySelector("[data-inscription-filter]")).toBeNull();
+    expect(
+      container.querySelector('[data-catalog-filter="inscription"]')
+        ?.textContent,
+    ).toContain("九成宫");
     expect(mocks.client.filters).not.toHaveBeenCalled();
     expect(mocks.client.discovery).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: "inscription",
-        filters: {
-          dynasty: [],
-          textAuthor: [],
-          calligrapher: [],
-          originalRegion: [],
-          script: [],
-        },
-        search: "",
+        filters: expect.objectContaining({ dynasty: ["唐"] }),
+        search: "九成宫",
       }),
+      expect.any(AbortSignal),
     );
+  });
+});
+
+describe("catalog filters", () => {
+  const blank = { values: [], unknown: 0, unsupplied: 0 };
+  const options = {
+    dynasty: { ...blank, values: ["唐", "宋"] },
+    script: { ...blank, values: ["行书"], unknown: 2, unsupplied: 1 },
+    textAuthor: blank,
+    calligrapher: { ...blank, values: ["苏轼"] },
+    originalRegion: { ...blank, values: ["陕西"] },
+  };
+  const named = (label: string) =>
+    [...document.querySelectorAll("button")].find(
+      (node) => (node.getAttribute("aria-label") ?? node.textContent) === label,
+    )!;
+  const click = async (label: string) => {
+    await act(async () => named(label).click());
+  };
+  beforeEach(() => {
+    mocks.client.filters.mockResolvedValue(options);
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = true;
+      },
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, "close", {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = false;
+      },
+    });
+    vi.spyOn(window.history, "back").mockImplementation(() => {
+      window.history.replaceState({}, "", "/");
+      window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState({}, "", "/");
+  });
+  it("isolates calligraphy and keeps its original feed until apply and after clear", async () => {
+    mocks.client.discovery
+      .mockResolvedValueOnce({
+        ...categoryPage(5, true, "calligraphy"),
+        items: [
+          card(1),
+          categoryCard(2),
+          categoryCard(5, "calligraphy"),
+          categoryCard(6, "calligraphy"),
+        ],
+      })
+      .mockResolvedValueOnce(categoryPage(7, false, "calligraphy"));
+    await act(async () =>
+      root.render(
+        <DiscoveryFeed active kind="calligraphy">
+          <div>全部书帖</div>
+        </DiscoveryFeed>,
+      ),
+    );
+    expect(mocks.client.discovery).not.toHaveBeenCalled();
+    expect(mocks.client.filters).not.toHaveBeenCalled();
+    await click("筛选书帖");
+    expect(mocks.client.filters).toHaveBeenCalledWith(
+      "calligraphy",
+      expect.any(AbortSignal),
+    );
+    expect(document.querySelector("dialog")?.textContent).not.toContain(
+      "原刻地区",
+    );
+    await click("唐");
+    await click("返回");
+    expect(container.textContent).toContain("全部书帖");
+    expect(mocks.client.discovery).not.toHaveBeenCalled();
+    await click("筛选书帖");
+    expect(named("唐").getAttribute("aria-pressed")).toBe("false");
+    await click("唐");
+    await click("宋");
+    await click("行书");
+    await click("未知");
+    await click("应用筛选");
+    const query = {
+      kind: "calligraphy",
+      pageSize: 24,
+      filters: {
+        dynasty: ["唐", "宋"],
+        script: ["行书", "@unknown"],
+        textAuthor: [],
+        calligrapher: [],
+        originalRegion: [],
+      },
+      search: "",
+      after: 0,
+    };
+    expect(mocks.client.discovery.mock.calls[0]?.[0]).toEqual(query);
+    expect(container.textContent).not.toContain("全部书帖");
+    await click("加载更多");
+    expect(mocks.client.discovery.mock.calls[1]?.[0]).toEqual({
+      ...query,
+      sequence: page(5, true).sequence,
+      after: 7,
+    });
+    expect(container.querySelectorAll("article")).toHaveLength(4);
+    await click("清除筛选");
+    expect(container.textContent).toContain("全部书帖");
+    expect(mocks.client.discovery).toHaveBeenCalledTimes(2);
+  });
+  it("drops a card that changed category while the reader was away", async () => {
+    mocks.client.discovery.mockResolvedValueOnce(categoryPage(1, false));
+    mocks.client.card
+      .mockResolvedValueOnce(categoryCard(1, "calligraphy"))
+      .mockResolvedValueOnce(categoryCard(2));
+    await act(async () =>
+      root.render(<DiscoveryFeed active kind="inscription" />),
+    );
+    await act(async () =>
+      root.render(<DiscoveryFeed active={false} kind="inscription" />),
+    );
+    await act(async () =>
+      root.render(<DiscoveryFeed active kind="inscription" />),
+    );
+    expect(container.querySelectorAll("article")).toHaveLength(1);
+    expect(container.textContent).toContain("作品 2");
+  });
+
+  it("discards a stale page and retries the new criteria without the old cursor", async () => {
+    let late!: (page: DiscoveryPage) => void;
+    mocks.client.discovery
+      .mockResolvedValueOnce(categoryPage(1, true))
+      .mockImplementationOnce(
+        () =>
+          new Promise<DiscoveryPage>((resolve) => {
+            late = resolve;
+          }),
+      )
+      .mockRejectedValueOnce(new Error("请求失败"))
+      .mockResolvedValueOnce({ ...page(2, false), items: [] });
+    mocks.client.filters.mockRejectedValueOnce(new Error("offline"));
+    await act(async () =>
+      root.render(<DiscoveryFeed active kind="inscription" />),
+    );
+    await click("加载更多");
+    await click("筛选碑刻");
+    expect(document.querySelector("dialog [role=alert]")).not.toBeNull();
+    await click("重试");
+    await click("陕西");
+    await click("未提供");
+    await click("应用筛选");
+    expect(mocks.client.discovery.mock.calls[1]?.[1].aborted).toBe(true);
+    await act(async () => late(categoryPage(3, false)));
+    expect(container.querySelectorAll("article")).toHaveLength(0);
+    expect(container.textContent).toContain("请求失败");
+    await click("重试");
+    expect(mocks.client.discovery.mock.calls[3]?.[0]).toEqual({
+      kind: "inscription",
+      after: 0,
+      pageSize: 12,
+      search: "",
+      filters: {
+        dynasty: [],
+        script: ["@unsupplied"],
+        textAuthor: [],
+        calligrapher: [],
+        originalRegion: ["陕西"],
+      },
+    });
+    expect(container.textContent).toContain("没有符合条件的内容");
   });
 });
 

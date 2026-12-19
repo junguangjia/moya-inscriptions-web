@@ -18,6 +18,7 @@ import {
   commentLikeUpdateSchema,
   createCatalogCommentReplyRequestSchema,
   catalogCommentIdSchema,
+  catalogKindSchema,
   avatarUpdateSchema,
   backgroundUpdateSchema,
   contentRelationUpdateSchema,
@@ -251,8 +252,11 @@ export const handleAuthorRequest = async (
       path.join("/") === "filter-options" &&
       service.discovery
     ) {
-      if (url.search) throw new InvalidInput();
-      reply(await service.discovery.filterOptions());
+      const kinds = url.searchParams.getAll("kind");
+      if (kinds.length > 1 || kinds.length !== url.searchParams.size)
+        throw new InvalidInput();
+      const kind = parsed(catalogKindSchema, kinds[0] ?? "inscription");
+      reply(await service.discovery.filterOptions(kind));
       return;
     }
     // home-timeline-v1: the service's mapper validates this response.

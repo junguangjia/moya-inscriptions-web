@@ -2,6 +2,7 @@ package com.artvenn.app.catalog
 
 import com.artvenn.app.data.ListSources
 import com.artvenn.model.CardMedia
+import com.artvenn.model.CatalogFilterOptions
 import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogMedia
 import com.artvenn.model.CatalogPage
@@ -95,6 +96,7 @@ internal class FakeListSources(
     var stored: DiscoveryPage? = null,
     var storedCatalog: CatalogPage? = null,
 ) : ListSources {
+    override var filterOptions: (suspend (CatalogKind) -> CatalogFilterOptions)? = null
     val discoverAnswers = ArrayDeque<Answer<DiscoveryPage>>()
     val catalogAnswers = ArrayDeque<Answer<CatalogPage>>()
     val cardAnswers = HashMap<String, Answer<ContentCard>>()

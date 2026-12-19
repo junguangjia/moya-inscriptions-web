@@ -617,6 +617,32 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     ).toBe(50);
   });
 
+  it("keeps the filter operation compatible and scopes choices by catalog kind", () => {
+    const path = "/v1/community/filter-options";
+    expect(getOperation(path).operationId).toBe("readInscriptionFilterOptions");
+    expect(parametersFor(path)).toEqual([
+      {
+        name: "kind",
+        in: "query",
+        schema: {
+          type: "string",
+          enum: ["inscription", "calligraphy"],
+          default: "inscription",
+        },
+      },
+    ]);
+    expect(
+      parameterMapFor("/v1/community/discover").get("filters"),
+    ).toMatchObject({
+      in: "query",
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/InscriptionFilters" },
+        },
+      },
+    });
+  });
+
   it("exposes only the approved kind and bounded page parameters", () => {
     const listParameters = parameterMapFor("/v1/catalog");
 

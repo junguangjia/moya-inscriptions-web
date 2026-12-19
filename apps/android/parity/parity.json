@@ -669,11 +669,10 @@
     "id": "readInscriptionFilterOptions",
     "kind": "api",
     "source": "GET /v1/community/filter-options",
-    "summary": "Read Inscription Filter Options",
-    "status": "not-applicable",
+    "summary": "Read filter options for published inscriptions or calligraphy.",
+    "status": "native",
     "increment": "A1",
-    "decision": "D21",
-    "reason": "The Web keeps the inscription filter hidden, so no client requests its options."
+    "evidence": "catalog-filters-v1; PublicApiContractTest, PublicApiOperationsTest, CatalogFiltersTest, CatalogPanelsTest"
   },
   {
     "id": "changeOwnAvatar",
