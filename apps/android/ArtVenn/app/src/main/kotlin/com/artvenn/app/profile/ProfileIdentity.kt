@@ -3,6 +3,7 @@ package com.artvenn.app.profile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -140,6 +141,7 @@ internal fun ProfilePanel(
     coverBottomInset: Dp = 0.dp,
     preview: DisplayProfile? = null,
     stored: AccountProfile? = null,
+    onOpenArticleDrafts: (() -> Unit)? = null,
 ) {
     val spacing = ArtVennDesign.spacing
     val pageColors = ArtVennDesign.colors
@@ -185,13 +187,18 @@ internal fun ProfilePanel(
                     val bio = remember(profile.bio) { collapseWhitespace(profile.bio) }
                     if (profile.bio.isNotEmpty()) BioLine(bio, contentStage && photo)
                     BioLine(stringResource(R.string.profile_ip, profile.ipLocation ?: stringResource(R.string.profile_ip_unavailable)), contentStage && photo)
+                    val drafts = onOpenArticleDrafts.takeIf { profile.isOwner }
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4)),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (drafts == null) Arrangement.spacedBy(spacing.getValue(4)) else Arrangement.SpaceBetween,
                         verticalArrangement = Arrangement.spacedBy(spacing.getValue(2)),
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (reading && !photo) CollectionEntry(stringResource(R.string.profile_collection_entry, tabLabel), onEnterCollection)
                         Counts(profile, contentStage && photo, onOpenPeople)
+                        // Measure the entire label before wrapping. A weighted slot can leave
+                        // room only for the icon on a narrow screen with long counts.
+                        if (drafts != null) ArticleDraftsButton(drafts)
                         // A guest on another author's profile: 登录后关注 (A2b B01).
                         if (onSignInToFollow != null && !profile.isOwner) {
                             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
@@ -569,6 +576,39 @@ private fun BioLine(text: String, primaryText: Boolean) {
         color = ArtVennDesign.colors.getValue(if (primaryText) "text-primary" else "text-secondary"),
         style = ArtVennDesign.type("body-small").copy(lineHeight = 1.6.em),
     )
+}
+
+/** This opens the existing article list. It neither starts a draft nor edits the profile. */
+@Composable
+internal fun ArticleDraftsButton(onClick: () -> Unit) {
+    val colors = ArtVennDesign.colors
+    val spacing = ArtVennDesign.spacing
+    Box(
+        Modifier
+            .testTag("article-drafts-entry")
+            .heightIn(min = EntryMinHeight)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier
+                .heightIn(min = PillHeight)
+                .background(colors.getValue("background-surface").copy(alpha = SECONDARY_SURFACE_ALPHA), CircleShape)
+                .border(1.dp, colors.getValue("border-default"), CircleShape)
+                .padding(horizontal = spacing.getValue(4), vertical = spacing.getValue(2)),
+            horizontalArrangement = Arrangement.spacedBy(spacing.getValue(2)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(ProfileMediaIcons.draftFolder(), contentDescription = null, tint = colors.getValue("text-primary"), modifier = Modifier.size(18.dp))
+            Text(
+                stringResource(R.string.article_editor_drafts),
+                color = colors.getValue("text-primary"),
+                style = ArtVennDesign.type("body-small").copy(fontWeight = FontWeight.Medium),
+                softWrap = false,
+            )
+        }
+    }
 }
 
 @Composable

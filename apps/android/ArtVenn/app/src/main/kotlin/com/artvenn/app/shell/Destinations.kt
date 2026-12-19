@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -59,7 +60,7 @@ import com.artvenn.app.catalog.InscriptionsPanel
 import com.artvenn.app.discover.DiscoverPanel
 import com.artvenn.app.discover.ViewingImage
 import com.artvenn.app.messages.LocalMessageSources
-import com.artvenn.app.profile.ProfileMediaIcons
+import com.artvenn.app.profile.ArticleDraftsButton
 import com.artvenn.app.profile.UserPage
 import com.artvenn.app.profile.UserPageHeader
 import com.artvenn.designsystem.ArtVennAppearance
@@ -300,7 +301,11 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (tinted) Modifier else Modifier.drawBehind { drawRect(paper()) })
+                    // Keep gaps between the buttons from hitting a profile action under
+                    // the opaque bar. The header's own controls still receive every tap.
+                    .then(if (tinted) Modifier else Modifier.drawBehind { drawRect(paper()) }.pointerInput(Unit) {
+                        awaitPointerEventScope { while (true) awaitPointerEvent() }
+                    })
                     .heightIn(min = HeaderMinHeight)
                     .padding(
                         start = max(UserHeaderInline, sides.calculateLeftPadding(direction)),
@@ -312,29 +317,20 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
                 // The 用户 header's direct buttons take the page tint (user-presentation.module.css
                 // `.header.coverHeader > button`), the search trigger included.
                 SearchAction(context, if (tinted) HeaderIconButtonStyle.TINTED else HeaderIconButtonStyle.PLAIN)
-                Spacer(Modifier.weight(1f))
-                Row(
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    if (drafts != null) ArticleDraftsButton(drafts)
+                }
+                Box(
                     Modifier.semantics {
                         contentDescription = actionsLabel
                         isTraversalGroup = true
                     },
-                    horizontalArrangement = Arrangement.spacedBy(UserHeaderGap),
                 ) {
-                    val buttonStyle = if (tinted) HeaderIconButtonStyle.TINTED else HeaderIconButtonStyle.PLAIN
-                    if (drafts != null) {
-                        ArtVennHeaderIconButton(
-                            icon = ProfileMediaIcons.articleDrafts(),
-                            contentDescription = stringResource(R.string.article_editor_drafts),
-                            onClick = drafts,
-                            style = buttonStyle,
-                            modifier = Modifier.testTag("article-drafts-entry"),
-                        )
-                    }
                     ArtVennHeaderIconButton(
                         icon = ArtVennIcons.Settings,
                         contentDescription = stringResource(R.string.settings_open),
                         onClick = { context.onAction(ShellAction.OpenSettings) },
-                        style = buttonStyle,
+                        style = if (tinted) HeaderIconButtonStyle.TINTED else HeaderIconButtonStyle.PLAIN,
                         modifier = Modifier.focusRequester(context.settingsFocus),
                     )
                 }

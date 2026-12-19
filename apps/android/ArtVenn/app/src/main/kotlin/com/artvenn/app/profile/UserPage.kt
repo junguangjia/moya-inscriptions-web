@@ -263,7 +263,7 @@ internal fun OwnPage(
         media = media,
         coverBottomInset = coverBottomInset,
         ownerWorkImages = ownerWorkImages,
-        onOpenArticleDrafts = onOpenArticleDrafts,
+        onOpenArticleDrafts = onOpenArticleDrafts.takeUnless { header is ProfileHeader.Loading },
         overlayBack = overlayBack,
     ) { tabLabel, headerModifier, cover, enterCollection ->
         if (header is ProfileHeader.Loaded || preview != null) {
@@ -275,7 +275,8 @@ internal fun OwnPage(
                 reading = reading,
                 tabLabel = tabLabel,
                 contentStage = cover.stage == ProfileStage.CONTENT,
-                hidden = overlayBack != null && cover.condensed,
+                hidden = cover.identityBehindBar,
+                onOpenArticleDrafts = onOpenArticleDrafts.takeIf { overlayBack == null },
                 progress = cover.progress,
                 onEnterCollection = enterCollection,
                 onOpenPeople = { people -> onOpenPeople(owner.accountId, people) },
@@ -482,7 +483,10 @@ private fun UserPageFrame(
         }
         if (overlayBack != null) {
             ProfileOverlayTopBar(cover, own, layout == FeedLayout.SINGLE, label, paper, scroll, overlayBack, enterCollection)
-        } else topBar?.content?.invoke(photo, cover.passed, paper, onOpenArticleDrafts)
+        } else {
+            val compactDrafts = onOpenArticleDrafts.takeIf { cover.identityBehindBar || own == null }
+            topBar?.content?.invoke(photo, cover.passed, paper, compactDrafts)
+        }
     }
 }
 

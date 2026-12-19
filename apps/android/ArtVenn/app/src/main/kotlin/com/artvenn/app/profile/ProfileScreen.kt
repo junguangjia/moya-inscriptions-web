@@ -359,6 +359,10 @@ internal fun ProfileOverlayTopBar(
 @Stable
 internal class CoverView(private val scroll: ProfileScroll, val photo: Boolean, loaded: Boolean) {
     val condensed: Boolean by derivedStateOf { scroll.layout?.let { ProfileCover.condensed(it, scroll.top, loaded) } == true }
+    // Normal mode with a pinned photo keeps the counts visible even at full collapse.
+    val identityBehindBar: Boolean by derivedStateOf {
+        scroll.collapsed && (!photo || scroll.layout?.free == true)
+    }
     val stage: ProfileStage by derivedStateOf { scroll.layout?.let { ProfileCover.stage(it, scroll.top) } ?: ProfileStage.CONTENT }
     val passed: Boolean by derivedStateOf { scroll.layout?.let { ProfileCover.passed(it, scroll.top) } ?: !photo }
     val progress: () -> Float = { scroll.layout?.let { ProfileCover.progress(it, scroll.top) } ?: if (photo) 0f else 1f }
