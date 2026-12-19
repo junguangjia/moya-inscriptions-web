@@ -1,6 +1,8 @@
 package com.artvenn.app.shell
 
 import com.artvenn.app.article.ArticleEditorEntry
+import com.artvenn.model.CommunityReportTarget
+import com.artvenn.model.CommunityReportTargetType
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.HomeFeed
@@ -62,6 +64,20 @@ class ShellReducerTest {
         assertRefused(article, open.copy(articleId = "article-" + "b".repeat(32)))
         assertRefused(article, open.copy(referenceId = "bad / reference"))
         assertRefused(bare.then(ShellAction.OpenEditorialDetail("collection-" + "a".repeat(32), collection = true)), open)
+    }
+
+    @Test
+    fun theLiveWorkShortcutPreservesDetailReportGuardsAndReturnsToDiscover() {
+        val target = CommunityReportTarget(CommunityReportTargetType.WORK, work.id)
+        val report = ShellAction.OpenLiveWorkReport(work.id)
+        val opened = bare.then(report)
+        assertEquals(ShellLayer.Support(SupportDestination.REPORT, target), opened.topLayer)
+        assertEquals(bare, opened.then(ShellAction.Back))
+        assertRefused(opened, report)
+        assertRefused(bare, ShellAction.OpenReport(target))
+        assertRefused(bare, report.copy(workId = "invalid"))
+        assertRefused(bare.then(ShellAction.SelectHomeFeed(HomeFeed.TIMELINE)), report)
+        assertRefused(bare.then(ShellAction.OpenWorkDetail(work.id)), report)
     }
 
     @Test

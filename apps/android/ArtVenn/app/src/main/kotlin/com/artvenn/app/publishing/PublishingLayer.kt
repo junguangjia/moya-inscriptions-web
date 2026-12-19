@@ -20,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ internal fun PublishingLayer(
     top: Boolean,
     onAction: (ShellAction) -> Unit,
     fromTimeline: Boolean = false,
+    onQueued: (PublishingModel, PublishingActor) -> Unit,
 ) {
     val sources = LocalPublishingSources.current
     val onClose = { onAction(ShellAction.CloseLayer(layer.identity)) }
@@ -72,14 +74,15 @@ internal fun PublishingLayer(
         }
     }
     val model: PublishingModel = viewModel(factory = factory)
+    SideEffect { model.bindCreationEntry(layer.timelineEntryId, layer.threadId) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(model, top, lifecycle) {
-        if (top) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    val identity by model.identity.collectAsStateWithLifecycle()
+    val current by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(model, top, lifecycle, current.queued) {
+        if (top && !current.queued) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             model.observePhotoProgress()
         }
     }
-    val identity by model.identity.collectAsStateWithLifecycle()
-    val current by model.state.collectAsStateWithLifecycle()
     val actor = identity.publishingActor()
     var chooseOriginalQuality by rememberSaveable(actor?.id, actor?.revision) { mutableStateOf(false) }
     val originalQuality = chooseOriginalQuality && actor != null && current.actor == actor && current.limits != null
@@ -111,9 +114,9 @@ internal fun PublishingLayer(
             model.pickPhotos(actor, publishingClipboardImages(clip), fromClipboard = true, originalQuality = originalQuality)
         }
     }
-    val state = current.takeIf { actor != null && it.actor == actor }
+    val state = current.takeIf { actor != null && it.actor == actor }?.visibleAlbumState()
     var selected by rememberSaveable(actor?.id) { mutableStateOf<String?>(null) }
-    val albumKeys = state?.journal?.album.orEmpty().map(PublishingAlbumPhoto::key)
+    val albumKeys = current.takeIf { it.actor == actor }?.journal?.album.orEmpty().map(PublishingAlbumPhoto::key)
     var previousAlbum by remember(actor) { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(albumKeys) {
         val previousIndex = previousAlbum.indexOfFirst { it == selected }
@@ -126,7 +129,8 @@ internal fun PublishingLayer(
     var discardTemporary by remember(actor) { mutableStateOf(false) }
     val onBack = {
         when {
-            state == null -> onClose()
+            state == null || state.queued -> onClose()
+            actor != null && state.pendingRemoval != null -> model.undoRemoval(actor, state.pendingRemoval)
             !state.busy && model.shouldConfirmTemporaryExit(state) -> discardTemporary = true
             !state.busy && state.screen == PublishingScreen.MEDIA && state.journal?.origin?.baseRevisionId != null ->
                 model.closeEditor(onClose)
@@ -162,7 +166,14 @@ internal fun PublishingLayer(
                     state, model, camera, onBack, onPick, onPaste, { selected = it }, selected,
                     originalQuality = originalQuality, onOriginalQualityChange = setOriginalQuality,
                 )
-                PublishingScreen.EDIT -> PublishingDescriptionScreen(state, model, onBack, { selected = it })
+                PublishingScreen.EDIT -> if (state.queued) {
+                    QueuedPublicationScreen(state, model, onClose)
+                } else {
+                    PublishingDescriptionScreen(state, model, onBack, onQueued = {
+                        onQueued(model, actor)
+                        onClose()
+                    }, onSelected = { selected = it })
+                }
                 PublishingScreen.PREVIEW -> PublishingPreviewScreen(state, model, onBack)
                 PublishingScreen.DRAFTS -> {
                     val space = ArtVennDesign.spacing

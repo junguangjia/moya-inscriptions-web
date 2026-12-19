@@ -1,6 +1,20 @@
 package com.artvenn.app.messages
 
+import com.artvenn.app.R
+import com.artvenn.app.discussion.DiscussionHighlight
+import com.artvenn.app.discussion.DiscussionPaneModel
+import com.artvenn.app.discussion.FakeDiscussionSources
+import com.artvenn.app.shell.ShellAction
+import com.artvenn.app.shell.ShellReducer
+import com.artvenn.app.shell.ShellState
+import com.artvenn.app.shell.ShellStateCodec
+import com.artvenn.model.ContentTarget
 import com.artvenn.model.DirectConversation
+import com.artvenn.model.DiscussionTarget
+import com.artvenn.model.DiscussionTargetType
+import com.artvenn.model.NotificationItem
+import com.artvenn.model.NotificationReason
+import com.artvenn.model.PublicUserProfile
 import com.artvenn.model.DirectConversationPage
 import com.artvenn.model.DirectConversationParticipant
 import com.artvenn.model.DirectConversationState
@@ -36,6 +50,209 @@ private const val key = "123e4567-e89b-42d3-a456-426614174000"
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MessageCenterModelTest {
+    private val row = NotificationItem(
+        "notification-" + "a".repeat(32), NotificationReason.LIKE, true,
+        DiscussionTarget(DiscussionTargetType.WORK, "work-" + "a".repeat(32)), null,
+        listOf(PublicUserProfile(other, "actor-one", "甲", "合成斋"), PublicUserProfile(owner, "actor-two", "乙")),
+        9, "合成摘要", instant, false, NotificationObservation("synthetic-row"),
+    )
+
+    @Test
+    fun groupedActivityUsesFirstProfileAndOnlyReportsAdditionalActorsWhenNeeded() {
+        assertEquals(other, row.activityProfile())
+        assertEquals(R.string.activity_more_people, row.activityCountLabel())
+        assertNull(row.copy(actorCount = 2L).activityCountLabel())
+        val anonymous = row.copy(actors = emptyList())
+        assertNull(anonymous.activityProfile())
+        assertEquals(R.string.activity_people, anonymous.activityCountLabel())
+        val article = row.copy(target = DiscussionTarget(DiscussionTargetType.ARTICLE, "article-" + "a".repeat(32)))
+        assertTrue(article.copy(commentId = "comment").canOpenActivity())
+        for (item in listOf(article, row.copy(available = false), row.copy(target = null))) {
+            assertFalse(item.canOpenActivity())
+            assertNull(item.activityProfile())
+            assertNull(item.activityCountLabel())
+        }
+    }
+
+    @Test
+    fun newUnreadDuringVisitIsAcknowledgedOnlyOnConfirmedTargetNotProfileOrReturn() = runTest {
+        val source = FakeMessages()
+        val model = MessageCenterModel(source, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        val actor = checkNotNull(model.state.value.actor)
+        model.changeSection(actor, MessageSection.REACTIONS)
+        runCurrent()
+        val unread = row.copy(unread = true)
+        source.first = listOf(unread)
+        model.refresh(actor)
+        runCurrent()
+        assertTrue(model.currentRow(actor, unread))
+        assertEquals(other, unread.activityProfile())
+        model.setActive(false)
+        model.setActive(true)
+        runCurrent()
+        assertTrue(source.marks.isEmpty())
+        assertEquals(0, source.confirmations)
+        val opened = mutableListOf<ShellAction.OpenNotificationTarget>()
+        model.openActivity(actor, unread) { opened += it }
+        model.openActivity(actor, unread) { opened += it }
+        runCurrent()
+        assertEquals(unread.target, opened.single().target)
+        assertNull(opened.single().jump)
+        assertEquals(1, source.confirmations)
+        assertEquals(listOf(unread.observation), source.marks)
+    }
+
+    @Test
+    fun missingContentDisablesBothActionsAndStaleCallbacksCannotNavigateOrMark() = runTest {
+        val source = FakeMessages()
+        val model = MessageCenterModel(source, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        val actor = checkNotNull(model.state.value.actor)
+        model.changeSection(actor, MessageSection.REACTIONS)
+        runCurrent()
+        val unread = row.copy(unread = true)
+        source.first = listOf(unread)
+        source.available = false
+        model.refresh(actor)
+        runCurrent()
+        model.openActivity(actor, unread) { error("Unexpected navigation") }
+        runCurrent()
+        val hidden = checkNotNull(model.state.value.notifications).single()
+        assertNull(hidden.activityProfile())
+        assertTrue(hidden.actors.isEmpty())
+        assertEquals("", hidden.text)
+        assertFalse(model.currentRow(actor, unread))
+        source.identity.value = confirmed(other, 2)
+        model.openActivity(actor, unread) { error("Stale account") }
+        runCurrent()
+        assertTrue(source.marks.isEmpty())
+        assertEquals(1, source.confirmations)
+    }
+
+    @Test
+    fun returningRevalidatesTheLoadedTailAndDefersCommentAcknowledgementToLocation() = runTest {
+        val tail = row.copy(id = "notification-" + "b".repeat(32), commentId = "target-reply", reason = NotificationReason.REPLY,
+            target = DiscussionTarget(DiscussionTargetType.CATALOG, "synthetic-catalog"))
+        val source = FakeMessages().apply {
+            first = listOf(row)
+            second = listOf(tail)
+        }
+        val model = MessageCenterModel(source, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        val actor = checkNotNull(model.state.value.actor)
+        model.changeSection(actor, MessageSection.COMMENTS)
+        runCurrent()
+        model.loadMore(actor)
+        runCurrent()
+        val opened = mutableListOf<ShellAction.OpenNotificationTarget>()
+        val comments = FakeDiscussionSources().apply { identity.value = source.identity.value }
+        model.openActivity(actor, tail, lazy { comments }) { opened += it }
+        runCurrent()
+        assertEquals(tail.target, opened.single().target)
+        assertNull(checkNotNull(opened.single().jump).observation)
+        model.setActive(false)
+        source.second = listOf(tail.copy(text = "更新后的摘要", unread = true))
+        model.setActive(true)
+        runCurrent()
+        assertEquals(source.first + source.second, model.state.value.notifications)
+        assertTrue(source.marks.isEmpty())
+        assertFalse(model.currentRow(actor, tail))
+        assertEquals(0, source.confirmations)
+    }
+
+    @Test
+    fun commentIsLocatedOnceBeforeNavigationAndItsObservationWaitsForTheVisibleDiscussion() = runTest {
+        val source = FakeMessages()
+        val model = MessageCenterModel(source, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        val actor = checkNotNull(model.state.value.actor)
+        model.changeSection(actor, MessageSection.COMMENTS)
+        runCurrent()
+        val comments = FakeDiscussionSources().apply { identity.value = source.identity.value }
+        val target = DiscussionTarget(DiscussionTargetType.CATALOG, "synthetic-catalog")
+        val unread = row.copy(target = target, reason = NotificationReason.REPLY, commentId = "target-reply", unread = true)
+        source.first = listOf(unread)
+        model.refresh(actor)
+        runCurrent()
+        val opened = mutableListOf<ShellAction.OpenNotificationTarget>()
+        repeat(2) { model.openActivity(actor, unread, lazy { comments }) { opened += it } }
+        runCurrent()
+        val action = opened.single()
+        val jump = checkNotNull(action.jump)
+        assertEquals(unread.observation, jump.observation)
+        assertTrue(source.marks.isEmpty())
+        val inbox = ShellReducer.reduce(ShellState(), ShellAction.OpenMessages)
+        val saved = ShellStateCodec.encode(ShellReducer.reduce(inbox, action))
+        assertFalse(saved.contains("target-reply"))
+        assertFalse(saved.contains(unread.observation.value))
+        model.setActive(false)
+        val detail = DiscussionPaneModel(comments, action.target, backgroundScope, jump = jump)
+        runCurrent()
+        assertEquals(DiscussionHighlight("older", "target-reply"), detail.state.value.highlight)
+        assertTrue(detail.hasUnmarkedObservation())
+        assertNull(jump.takeLocation())
+        assertEquals(listOf(1L to null, 2L to listOf("hot")), comments.reads)
+        assertEquals(listOf(listOf("hot")), comments.locates)
+        assertEquals(listOf("older" to 3L), comments.replyReads)
+        detail.observationMarked()
+        assertFalse(detail.hasUnmarkedObservation())
+    }
+
+    @Test
+    fun goneAndDisappearingRepliesStayInTheInboxWithoutOpeningOrAcknowledging() = runTest {
+        val source = FakeMessages()
+        val model = MessageCenterModel(source, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        val actor = checkNotNull(model.state.value.actor)
+        model.changeSection(actor, MessageSection.COMMENTS)
+        runCurrent()
+        for (id in listOf("deleted-reply", "vanished-reply")) {
+            val comments = FakeDiscussionSources().apply {
+                identity.value = source.identity.value
+                deletedIds += "deleted-reply"
+            }
+            val unread = row.copy(reason = NotificationReason.REPLY, commentId = id, unread = true,
+                target = DiscussionTarget(DiscussionTargetType.CATALOG, "synthetic-catalog"))
+            source.first = listOf(unread)
+            model.refresh(actor)
+            runCurrent()
+            model.openActivity(actor, unread, lazy { comments }) { error("Missing reply reached the reader") }
+            runCurrent()
+            val hidden = checkNotNull(model.state.value.notifications).single()
+            assertFalse(hidden.canOpenActivity())
+            assertNull(hidden.activityProfile())
+            assertTrue(hidden.actors.isEmpty() && hidden.text.isEmpty())
+            assertEquals(1, comments.reads.count { it.first == 1L })
+            assertEquals(1, comments.locates.size)
+            assertTrue(source.marks.isEmpty())
+        }
+    }
+
+    @Test
+    fun aLookupReturningThePreviousPeerCannotPopulateOrSendToTheWrongConversation() = runTest {
+        val source = FakeMessages()
+        val model = MessageCenterModel(source, backgroundScope)
+        model.setActive(true)
+        runCurrent()
+        val actor = checkNotNull(model.state.value.actor)
+        val desired = "user-" + "3".repeat(32)
+        model.enterRecipient(actor, desired, "新收件人")
+        runCurrent()
+        val state = model.state.value
+        assertEquals(desired, state.target?.recipientId)
+        assertNull(state.conversation)
+        assertNull(state.history)
+        assertFalse(state.canCompose())
+        assertEquals(MessageIssue.LOAD, state.issue)
+        assertTrue(source.writes.isEmpty())
+    }
+
     @Test
     fun inboxStartsWithConversationsAndEachIncomingTabUsesItsOwnWebCategory() = runTest {
         val source = FakeMessages()
@@ -128,9 +345,21 @@ private class FakeMessages : MessageSources {
         DirectConversationState.ACTIVE, true, null, null, 0, false, false, 0, instant,
     )
 
+    var first = emptyList<NotificationItem>()
+    var second = emptyList<NotificationItem>()
+    var confirmations = 0
+    var available = true
+
+    override suspend fun confirmContent(actor: MessageActor, target: ContentTarget): Boolean {
+        confirmations++
+        return available
+    }
+
     override suspend fun notifications(actor: MessageActor, filter: NotificationFilter, cursor: NotificationCursor?): NotificationPage {
         filters += filter
-        return NotificationPage(emptyList(), null, NotificationObservation("synthetic-observation"), NotificationUnread(0, 0, 0, 0))
+        val rows = if (cursor == null) first else second
+        val next = if (cursor == null && second.isNotEmpty()) NotificationCursor("synthetic-next") else null
+        return NotificationPage(rows, next, NotificationObservation("synthetic-observation"), NotificationUnread(0, 0, 0, 0))
     }
 
     override suspend fun markNotifications(actor: MessageActor, observation: NotificationObservation) {

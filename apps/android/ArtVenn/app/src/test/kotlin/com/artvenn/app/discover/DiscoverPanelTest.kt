@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -129,16 +131,65 @@ class DiscoverPanelTest {
     }
 
     @Test
-    @Config(qualifiers = "w360dp-h540dp")
-    fun restoredHomeWarmsTheNextSlideAndPostWhileTheQueueRefreshes() {
+    fun aRejectedFirstPhotoDoesNotIssueAnotherGetWhenTheSlotAttaches() {
+        val path = "/v1/${"d".repeat(32)}/${"e".repeat(32)}/base/display.r1.webp"
         val mediaOrigin = "https://media.example.invalid"
-        val paths = (1..3).map { "/v1/${"a".repeat(32)}/${it.toString().repeat(32)}/base/display.r1.webp" }
+        val item = CardGalleryItem("failed-lead", "$mediaOrigin$path", width = 900, height = 1200)
+        val post = workItem("first-read").copy(media = null, gallery = listOf(item))
+        val response = CountDownLatch(1)
+        val network = FakeNetwork().apply {
+            failing += path
+            holding[path] = response
+        }
+        val graph = AppGraph(
+            ApplicationProvider.getApplicationContext<android.app.Application>(),
+            NetworkConfig(backendOrigin = "https://backend.example.invalid", allowCleartext = false, interceptors = listOf(network)),
+            imageDecoders = listOf(BitmapFactoryDecoder.Factory()),
+        )
+        try {
+            shellWith(scripted(post), graph.imagePipelineHandle)
+            rule.waitWithMainLooper { network.imageRequests.any { it.path == path } }
+            rule.waitForIdle()
+            response.countDown()
+            rule.waitWithMainLooper {
+                rule.onAllNodesWithContentDescription("图像无法加载", substring = true, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.waitForIdle()
+            assertEquals(1, network.imageRequests.count { it.path == path })
+        } finally {
+            response.countDown()
+        }
+    }
+
+    @Test
+    fun adjacentSlideUsesTheCoverStageAndItsOwnCrop() {
+        val first = CardGalleryItem("wide", "https://media.example.invalid/first", width = 1600, height = 800)
+        val second = CardGalleryItem("tall", "https://media.example.invalid/second", width = 800, height = 1600)
+        val card = workItem("mixed").copy(media = null, gallery = listOf(first, second))
+        val cover = checkNotNull(discoverPostTarget(card, 1080))
+        val slide = checkNotNull(discoverPostTarget(card, 1080, page = 1))
+        assertEquals("tall", slide.media.id)
+        assertEquals(1080, slide.frame.height)
+        assertEquals(cover.frame.height, slide.frame.height)
+        assertTrue(cover.frame.framing != slide.frame.framing)
+        assertTrue(slide.frame.discoverPost)
+        assertEquals(null, discoverPostTarget(card.copy(gallery = listOf(first)), 1080, page = 1))
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h540dp")
+    fun restoredHomeInterleavesThreeSlidesAndTwoCoversBeforeTheAdjacentSecondSlide() {
+        val mediaOrigin = "https://media.example.invalid"
+        val paths = (1..9).map { "/v1/${"a".repeat(32)}/${it.toString().repeat(32)}/base/display.r1.webp" }
         val images = paths.mapIndexed { index, path ->
             CardGalleryItem("restored-image-$index", "$mediaOrigin$path", width = 720, height = 960)
         }
         val posts = listOf(
-            workItem("restored-first").copy(media = null, gallery = images.take(2)),
-            workItem("restored-next").copy(media = null, gallery = images.takeLast(1)),
+            workItem("restored-first").copy(media = null, gallery = images.take(5)),
+            workItem("restored-next").copy(media = null, gallery = listOf(images[5], images[8])),
+            workItem("restored-third").copy(media = null, gallery = listOf(images[6])),
+            workItem("restored-fourth").copy(media = null, gallery = listOf(images[7])),
         )
         val refresh = CompletableDeferred<Unit>()
         val sources = scripted(*posts.toTypedArray()).apply {
@@ -157,7 +208,8 @@ class DiscoverPanelTest {
             imageDecoders = listOf(BitmapFactoryDecoder.Factory()),
         )
         val pipeline = graph.imagePipeline
-        val cacheKeys = images.map { checkNotNull(pipeline.inlineSource(ImageMedia.of(it), 720.0)).cacheIdentity }
+        val expected = listOf(0, 1, 5, 2, 6, 3, 8)
+        val cacheKeys = expected.map { index -> checkNotNull(pipeline.inlineSource(ImageMedia.of(images[index]), 720.0)).cacheIdentity }
         try {
             shellWith(sources, graph.imagePipelineHandle)
             rule.waitWithMainLooper { sources.requests.isNotEmpty() && network.imageRequests.isNotEmpty() }
@@ -170,7 +222,7 @@ class DiscoverPanelTest {
                 val decoded = pipeline.imageLoader.memoryCache?.keys.orEmpty().map { it.key }
                 decoded.containsAll(cacheKeys)
             }
-            assertEquals(paths, network.imageRequests.map { it.path })
+            assertEquals(expected.map { paths[it] }, network.imageRequests.map { it.path })
             assertTrue(!refresh.isCompleted)
         } finally {
             firstImage.countDown()
@@ -422,7 +474,7 @@ class DiscoverPanelTest {
 
     private val openedUris = mutableListOf<String>()
 
-    private fun showContent() {
+    private fun showContent(onReport: ((String) -> Unit)? = null) {
         themed {
             CompositionLocalProvider(
                 LocalUriHandler provides object : UriHandler {
@@ -433,7 +485,8 @@ class DiscoverPanelTest {
             ) {
                 DiscoverContent(
                     state = content,
-                    active = false,
+                    active = onReport != null,
+                    onReportLiveWork = onReport,
                     contentPadding = padding,
                     policyUrl = policy,
                     intents = intents,
@@ -523,6 +576,24 @@ class DiscoverPanelTest {
     }
 
     @Test
+    fun onlySingleColumnLiveWorksOfferTheContextualReportMenu() {
+        val work = "work-" + "a".repeat(32)
+        val item = workItem(work, "合成实况", live = true)
+        content = DiscoverUiState(feed = feed(item), restored = true)
+        showContent { opened.add(it) }
+        toFooter()
+        rule.onNodeWithContentDescription("更多操作").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithText("举报").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf(work), opened)
+        content = content.copy(feed = feed(item.copy(live = false)))
+        rule.onNodeWithContentDescription("更多操作").assertDoesNotExist()
+        content = content.copy(feed = feed(catalogItem("test").copy(live = true)))
+        rule.onNodeWithContentDescription("更多操作").assertDoesNotExist()
+        content = content.copy(feed = feed(item), layout = FeedLayout.DOUBLE)
+        rule.onNodeWithContentDescription("更多操作").assertDoesNotExist()
+    }
+
+    @Test
     fun aLivePostShowsTheBadgeOnItsFirstImageAndATextOnlyWorkHasNoStage() {
         content = DiscoverUiState(
             feed = feed(workItem("a", "合成实况", live = true), workItem("b", "合成文字", excerpt = "只有文字", images = 0)),
@@ -550,6 +621,10 @@ class DiscoverPanelTest {
         rule.onNodeWithText("类别").assertExists()
         rule.onNodeWithText("书体").assertExists()
         rule.onNodeWithText("时代").assertExists()
+        val group = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
+        val cardAncestor = hasAnyAncestor(androidx.compose.ui.test.hasContentDescription("兴趣方向"))
+        rule.onAllNodes(group and cardAncestor).assertCountEquals(3)
+        rule.onNodeWithText("最多可选 12 项").assertExists()
         rule.onNodeWithText("完成").assertIsNotEnabled()
         rule.onNodeWithText("唐").assertIsOff()
         rule.onNodeWithText("唐").performClick()
@@ -557,6 +632,7 @@ class DiscoverPanelTest {
 
         content = content.copy(interestCard = card.copy(draft = InterestDraft(InterestChoices(era = listOf("唐")))))
         rule.waitForIdle()
+        rule.onNodeWithText("已选 1 项").assertExists()
         rule.onNodeWithText("唐").assertIsOn()
         rule.onNodeWithText("完成").assertIsEnabled().performClick()
         rule.onNodeWithText("跳过").performClick()

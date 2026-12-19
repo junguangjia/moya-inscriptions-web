@@ -46,7 +46,7 @@ public data class WorkAuthorshipPresentation(
     public val references: List<WorkReference>,
 )
 
-/** The publication line: the day of the first publication (year always shown) and 已编辑. */
+/** The publication line: 编辑于 and the last edit day, otherwise the first publication day. */
 public data class WorkPublication(public val day: PublicationDay, public val edited: Boolean)
 
 /**
@@ -89,8 +89,11 @@ public data class WorkDetailPresentation(
     public val untitled: Boolean get() = title.isEmpty()
 
     /** The publication line in [zone] (the device time zone), or null when there is none. */
-    public fun publication(zone: ZoneId): WorkPublication? =
-        PublicationDate.fullDay(firstPublishedAt, zone)?.let { WorkPublication(it, editedAt != null) }
+    public fun publication(zone: ZoneId): WorkPublication? {
+        val published = PublicationDate.fullDay(firstPublishedAt, zone) ?: return null
+        val edited = PublicationDate.fullDay(editedAt, zone)
+        return WorkPublication(edited ?: published, edited != null)
+    }
 }
 
 /** `toWorkDetailPresentation`: pure, never reads or records. */

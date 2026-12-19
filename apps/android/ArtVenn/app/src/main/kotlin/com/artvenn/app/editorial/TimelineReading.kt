@@ -1,5 +1,6 @@
 package com.artvenn.app.editorial
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -18,14 +26,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
 import com.artvenn.app.catalog.FooterButton
 import com.artvenn.app.detail.DetailHeader
+import com.artvenn.app.discussion.DiscussionReader
 import com.artvenn.app.discussion.discussionReader
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.TimelineEntry
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 @Composable
 internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: Int?, onOpen: (String) -> Unit) {
@@ -36,7 +50,12 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
     val timeline = rememberEditorialRequest(sources, reader, Unit, active) { sources.timeline(reader) }
     // A card can open before the viewer-specific counts arrive.
     val postCounts = rememberEditorialRequest(sources, reader, revision, active && timeline.state is EditorialRead.Ready) {
-        sources.read(reader) { api, credential -> api.readTimelinePostCounts(credential).counts }
+        sources.timelinePostCounts(reader, revision)
+    }
+    LaunchedEffect(postCounts, active) {
+        if (active && postCounts.state is EditorialRead.Ready && !sources.countsAreCurrent(reader, revision)) {
+            postCounts.retry()
+        }
     }
     when (val state = timeline.state) {
         EditorialRead.Loading -> Column(Modifier.fillMaxSize()) {
@@ -45,12 +64,108 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
         is EditorialRead.Failed -> TimelineUnavailable(padding, onRetry = timeline::retry)
         is EditorialRead.Ready -> {
             if (state.value.entries.isEmpty()) TimelineUnavailable(padding)
-            else TimelinePhoneSurface(
-                state.value.entries, (postCounts.state as? EditorialRead.Ready)?.value.orEmpty(),
+            else TimelineRows(
+                sources, reader, revision, state.value.entries, (postCounts.state as? EditorialRead.Ready)?.value,
                 active, linkedYear, padding, onOpen,
             )
         }
     }
+}
+
+/** Only a still-mounted row in the current reader's active list may finish an asynchronous tap. */
+internal class TimelineRowOpen(
+    private val current: () -> Boolean,
+    private val show: (TimelineEntry, Boolean) -> Unit,
+) {
+    class Probe(val entry: TimelineEntry)
+
+    var pending by mutableStateOf<Probe?>(null)
+        private set
+
+    fun select(entry: TimelineEntry, count: Long?) {
+        if (!current()) return
+        val deck = knownTimelineDeck(entry, count)
+        if (deck != null) {
+            pending = null
+            show(entry, deck)
+        } else if (pending?.entry?.id != entry.id) {
+            pending = Probe(entry)
+        }
+    }
+
+    fun cancel(attempt: Probe?) {
+        if (pending === attempt) pending = null
+    }
+
+    suspend fun resolve(attempt: Probe, read: suspend (Int) -> Int) {
+        if (pending !== attempt) return
+        try {
+            if (!current()) return
+            val deck = timelineDeckOpens(attempt.entry, null, read)
+            currentCoroutineContext().ensureActive()
+            if (pending === attempt && current()) show(attempt.entry, deck)
+        } finally {
+            cancel(attempt)
+        }
+    }
+}
+
+@Composable
+private fun TimelineRows(
+    sources: EditorialSources,
+    reader: DiscussionReader,
+    revision: Long,
+    entries: List<TimelineEntry>,
+    counts: Map<String, Long>?,
+    active: Boolean,
+    linkedYear: Int?,
+    padding: PaddingValues,
+    onOpen: (String) -> Unit,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val open by rememberUpdatedState(onOpen)
+    val visible by rememberUpdatedState(active)
+    val selection = remember(sources, reader, revision, lifecycle) {
+        TimelineRowOpen(
+            current = {
+                visible && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    reader == sources.identity.value.discussionReader() && revision == sources.contentRevision.value
+            },
+            show = { entry, deck ->
+                sources.timelineOpening.stage(reader, revision, entry, deck)
+                open(entry.id)
+            },
+        )
+    }
+    val attempt = selection.pending
+    if (attempt != null) {
+        BackHandler(enabled = active) { selection.cancel(attempt) }
+        DisposableEffect(lifecycle, attempt, active) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) selection.cancel(attempt)
+            }
+            lifecycle.addObserver(observer)
+            onDispose {
+                lifecycle.removeObserver(observer)
+                selection.cancel(attempt)
+            }
+        }
+        LaunchedEffect(attempt, active) {
+            selection.resolve(attempt) { size ->
+                sources.read(reader) { api, credential ->
+                    api.readTimelineEntryPosts(attempt.entry.id, pageSize = size, credential = credential).total
+                }
+            }
+        }
+    }
+    TimelinePhoneSurface(
+        entries, counts.orEmpty(), active, linkedYear, padding,
+        opening = attempt, onCancel = selection::cancel,
+        onOpen = { entry ->
+            // A successful map omits zeroes. A failed or pending map never implies zero.
+            selection.select(entry, sources.knownPostCount(reader, revision, entry.id))
+        },
+    )
 }
 
 @Composable
@@ -102,14 +217,23 @@ internal fun TimelineLayer(
     val sources = LocalEditorialSources.current?.value ?: return
     val identity by sources.identity.collectAsStateWithLifecycle()
     val reader = identity.discussionReader()
-    val result = rememberEditorialRequest(sources, reader, entryId, top) {
+    val revision by sources.contentRevision.collectAsStateWithLifecycle()
+    val selected = remember(sources, reader, entryId) {
+        sources.timelineOpening.forLayer(reader, revision, entryId)
+    }
+    if (selected != null) SideEffect { sources.timelineOpening.consumed(selected) }
+    // Restored layers and links from a detail may have no originating list.
+    val result = rememberEditorialRequest(sources, reader, entryId, top && selected == null) {
         sources.timeline(reader).entries.firstOrNull { it.id == entryId }
     }
-    when (val state = result.state) {
+    when (val state = selected?.let { EditorialRead.Ready(it.entry) } ?: result.state) {
         is EditorialRead.Ready -> {
             val entry = state.value
             if (entry != null) {
-                TimelineEntryExperience(entry, sources, reader, top, onBack, onCatalog, onWork, onPublish)
+                TimelineEntryExperience(
+                    entry, sources, reader, top, onBack, onCatalog, onWork, onPublish,
+                    revision, selected?.takeIf { it.revision == revision }?.deck,
+                )
             } else Column(Modifier.fillMaxSize().testTag("timeline-entry")) {
                 DetailHeader(onBack)
                 ReadingNotice(R.string.a5_entry_unavailable)

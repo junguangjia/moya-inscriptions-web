@@ -20,33 +20,24 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
-import androidx.lifecycle.ViewModelStoreOwner
-import com.artvenn.app.media.ImageMedia
-import com.artvenn.app.media.LocalDiscoverGalleryLookAhead
-import com.artvenn.app.media.LocalCoordinatedInlineImages
-import com.artvenn.app.media.HomeImageProgressive
-import com.artvenn.app.media.LocalHomeImageProgressive
-import com.artvenn.app.media.LocalHomeImageUpgradeAllowed
-import com.artvenn.app.media.LocalImagePipeline
-import com.artvenn.app.viewer.ViewerContent
-import com.artvenn.app.viewer.ViewerImage
-import com.artvenn.app.viewer.ViewerResolution
-import com.artvenn.reading.FeedPostMedia
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -59,8 +50,15 @@ import com.artvenn.app.catalog.NearEndEffect
 import com.artvenn.app.catalog.ReaderPositionEffect
 import com.artvenn.app.catalog.inscriptionsFailureMessage
 import com.artvenn.app.data.DiscoverSources
-import com.artvenn.app.discussion.LocalFeedColophonVisitStore
 import com.artvenn.app.discussion.LocalFeedColophonStageReveal
+import com.artvenn.app.discussion.LocalFeedColophonVisitStore
+import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.media.LocalCoordinatedInlineImages
+import com.artvenn.app.media.LocalDiscoverGalleryLookAhead
+import com.artvenn.app.media.LocalDiscoverPost
+import com.artvenn.app.viewer.ViewerContent
+import com.artvenn.app.viewer.ViewerImage
+import com.artvenn.app.viewer.ViewerResolution
 import com.artvenn.designsystem.ArtVennCardDefaults
 import com.artvenn.designsystem.ArtVennEmptyLine
 import com.artvenn.designsystem.ArtVennErrorLine
@@ -72,6 +70,7 @@ import com.artvenn.reading.DiscoverEntry
 import com.artvenn.reading.DiscoverFeedState
 import com.artvenn.reading.DiscoverRow
 import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.FeedPostMedia
 import com.artvenn.reading.FeedPostParts
 import com.artvenn.reading.PostStage
 
@@ -124,6 +123,7 @@ fun DiscoverPanel(
     onOpenComments: (ContentTarget) -> Unit = {},
     onSignInForColophon: () -> Unit = {},
     onReportColophon: ((String) -> Unit)? = null,
+    onReportLiveWork: ((String) -> Unit)? = null,
 ) {
     val sources = LocalDiscoverSources.current
     if (sources == null) {
@@ -135,6 +135,9 @@ fun DiscoverPanel(
     val viewModel: DiscoverViewModel = viewModel(factory = factory)
     LaunchedEffect(viewModel, active) { viewModel.setActive(active) }
     DisposableEffect(viewModel) { onDispose { viewModel.setActive(false) } }
+    val listState = rememberLazyListState()
+    val width = remember { mutableIntStateOf(0) }
+    if (active && viewing == null) DiscoverLeadImage(viewModel, listState, width, contentPadding)
     val state by viewModel.state.collectAsStateWithLifecycle()
     ReportDrawnWhen { state.restored }
     CompositionLocalProvider(
@@ -149,13 +152,15 @@ fun DiscoverPanel(
             intents = viewModel,
             onOpenDetail = onOpenDetail,
             onOpenViewer = onOpenViewer,
-            modifier = modifier,
+            modifier = modifier.onSizeChanged { width.intValue = it.width },
+            listState = listState,
             viewing = viewing,
             onOpenWorkDetail = onOpenWorkDetail,
             onOpenProfile = onOpenProfile,
             onOpenComments = onOpenComments,
             onSignInForColophon = onSignInForColophon,
             onReportColophon = onReportColophon,
+            onReportLiveWork = onReportLiveWork,
         )
     }
 }
@@ -217,6 +222,7 @@ internal fun DiscoverContent(
     onOpenComments: (ContentTarget) -> Unit = {},
     onSignInForColophon: () -> Unit = {},
     onReportColophon: ((String) -> Unit)? = null,
+    onReportLiveWork: ((String) -> Unit)? = null,
 ) {
     // The stored cards are restored within milliseconds of the first frame (their file and the
     // queue record were read while the splash showed); until then the panel stays blank rather
@@ -248,9 +254,7 @@ internal fun DiscoverContent(
             PassedTrackingEffect(active, rows, feed.cursor, listState::passedFrame, intents::reportPassed)
             InterestPositionEffect(active, { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, intents::reportInterestPositionNear)
             val postWindow = rememberDiscoverPostWindow(listState, rows, contentPadding)
-            val imageHandle = LocalImagePipeline.current
-            val homeImages = remember(imageHandle) { HomeImageProgressive() }
-            DiscoverPostLookAhead(canLookAhead, postWindow, homeImages)
+            DiscoverPostLookAhead(canLookAhead, postWindow)
             val viewportTop = remember { mutableFloatStateOf(Float.NaN) }
             val revealStage: suspend (Float) -> Unit = remember(listState) {
                 { top ->
@@ -275,9 +279,7 @@ internal fun DiscoverContent(
                         is DiscoverRow.Card -> CompositionLocalProvider(
                             LocalFeedColophonStageReveal provides revealStage,
                             LocalDiscoverGalleryLookAhead provides (canLookAhead && postWindow.value?.primaryKey == row.item.key),
-                            LocalHomeImageProgressive provides homeImages.takeIf { homePreviewAllowed(row.item.card) },
-                            LocalHomeImageUpgradeAllowed provides
-                                (canLookAhead && postWindow.value?.primaryKey == row.item.key && !listState.isScrollInProgress),
+                            LocalDiscoverPost provides true,
                         ) {
                             DiscoverPost(
                                 card = row.item.card,
@@ -289,6 +291,7 @@ internal fun DiscoverContent(
                                 onOpenComments = { onOpenComments(row.item.card.target) },
                                 onSignInForColophon = onSignInForColophon,
                                 onReportColophon = onReportColophon,
+                                onReportLiveWork = onReportLiveWork,
                             )
                         }
                         DiscoverRow.InterestCard -> state.interestCard?.let { InterestCard(it, policyUrl, intents) }

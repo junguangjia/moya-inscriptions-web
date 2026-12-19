@@ -121,6 +121,55 @@ internal data class DiscussionRoots(
 
 private fun DiscussionPage.nextDiscussionPage(): Long? = if (page < totalPages) page + 1 else null
 
+/** A validated root/reply page, transferred once from the inbox to the matching reader. */
+internal class LocatedDiscussion(
+    val target: DiscussionTarget,
+    val reader: DiscussionReader,
+    val roots: DiscussionRoots,
+    val replies: Map<String, DiscussionReplies>,
+    val highlight: DiscussionHighlight,
+)
+
+internal class UnavailableDiscussionTarget : Exception()
+
+internal suspend fun DiscussionSources.resolveDiscussion(
+    target: DiscussionTarget,
+    reader: DiscussionReader,
+    commentId: String,
+    first: DiscussionPage,
+): LocatedDiscussion {
+    fun requireReader() {
+        check(reader.confirmedAccountId != null && identity.value.discussionReader() == reader)
+    }
+    requireReader()
+    val pinned = first.hot.map(DiscussionComment::id)
+    val location = locate(target, commentId, reader, pinned)
+    requireReader()
+    val roots = if (location.page == 1L || location.rootId in pinned) {
+        DiscussionRoots.first(first)
+    } else {
+        val page = read(target, reader, location.page, pinned)
+        requireReader()
+        DiscussionRoots.first(page.copy(hot = first.hot))
+    }
+    val root = (roots.hot + roots.latest).firstOrNull { it.id == location.rootId && it.target == target }
+        ?: throw UnavailableDiscussionTarget()
+    val replies = if (root.id == commentId) {
+        if (root.deleted) throw UnavailableDiscussionTarget()
+        emptyMap()
+    } else {
+        val page = readReplies(target, root.id, reader, location.replyPage)
+        requireReader()
+        if (page.items.none { it.id == commentId && !it.deleted }) throw UnavailableDiscussionTarget()
+        mapOf(root.id to DiscussionReplies(
+            items = page.items,
+            nextPage = if (page.page < page.totalPages) page.page + 1 else null,
+            loaded = true,
+        ))
+    }
+    return LocatedDiscussion(target, reader, roots, replies, DiscussionHighlight(root.id, commentId))
+}
+
 /** One Detail's discussion. Private state survives rotation in its ViewModelStore, never in a Bundle. */
 internal class DiscussionPaneModel(
     private val sources: DiscussionSources,
@@ -176,6 +225,7 @@ internal class DiscussionPaneModel(
                 loadPage(1)
             } else if (reader.accountId != requested.accountId || reader.revision != requested.revision) {
                 // A notification captured by one account cannot be replayed under another one.
+                requested.takeLocation()
                 mutable.value = mutable.value.copy(jumpFailed = true)
                 loadPage(1)
             } else if (reader.confirmedAccountId != null) {
@@ -201,41 +251,34 @@ internal class DiscussionPaneModel(
     private fun loadJump(origin: DiscussionReader, requested: DiscussionJump) {
         val run = generation
         if (!owns(origin, run) || mutable.value.loadingPage != null) return
-        mutable.value = mutable.value.copy(loadingPage = 1, jumpFailed = false)
+        mutable.value = mutable.value.copy(loadingPage = 1, jumpFailed = false, loadIssue = null, failedPage = null)
         readerJob = work.launch {
+            var first: DiscussionPage? = null
             try {
-                val first = sources.read(target, origin, 1, null)
-                val pinned = first.hot.map(DiscussionComment::id)
-                val location = sources.locate(target, requested.commentId, origin, pinned)
-                val roots = if (location.page == 1L || location.rootId in pinned) {
-                    DiscussionRoots.first(first)
-                } else {
-                    val page = sources.read(target, origin, location.page, pinned)
-                    DiscussionRoots.first(page.copy(hot = first.hot))
+                val prepared = requested.takeLocation()?.takeIf {
+                    it.reader == origin && it.target == target && it.highlight.commentId == requested.commentId
                 }
-                check((roots.hot + roots.latest).any { it.id == location.rootId })
-                val replyPages = if (location.rootId == requested.commentId) {
-                    emptyMap()
-                } else {
-                    val page = sources.readReplies(target, location.rootId, origin, location.replyPage)
-                    check(page.items.any { it.id == requested.commentId })
-                    mapOf(location.rootId to DiscussionReplies(
-                        items = page.items,
-                        nextPage = if (page.page < page.totalPages) page.page + 1 else null,
-                        loaded = true,
-                    ))
+                val location = prepared ?: kotlin.run {
+                    val page = sources.read(target, origin, 1, null)
+                    first = page
+                    sources.resolveDiscussion(target, origin, requested.commentId, page)
                 }
                 if (!owns(origin, run)) return@launch
                 mutable.value = mutable.value.copy(
-                    content = roots, loadingPage = null, replies = replyPages,
-                    highlight = DiscussionHighlight(location.rootId, requested.commentId),
+                    content = location.roots, loadingPage = null, replies = location.replies, highlight = location.highlight,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 if (!owns(origin, run)) return@launch
-                mutable.value = mutable.value.copy(loadingPage = null, jumpFailed = true)
-                loadPage(1)
+                // A failed locate can still show the already read first page. A failed first read
+                // must wait for an explicit retry. Never replay a denied account's cached page.
+                val denied = (failure as? PublicApiFailure)?.status in setOf(401, 403)
+                val fallback = first?.takeUnless { denied }?.let { DiscussionRoots.first(it) }
+                mutable.value = mutable.value.copy(
+                    content = fallback, loadingPage = null, jumpFailed = true, highlight = null, replies = emptyMap(),
+                    loadIssue = if (fallback == null) DiscussionLoadIssue.UNAVAILABLE else null,
+                )
             }
         }
     }

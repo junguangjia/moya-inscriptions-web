@@ -300,6 +300,7 @@ internal fun DetailDiscussion(
             CompositionLocalProvider(LocalViewModelStoreOwner provides visit.attachments) {
                 DiscussionPane(
                     model = discussion,
+                    onOpenProfile = { onAction(ShellAction.OpenProfile(it, fromComment = true)) },
                     onSignIn = { onAction(ShellAction.OpenSignIn()) },
                     onReport = support?.let { { id -> onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.COMMENT, id))) } },
                     modifier = Modifier.weight(1f),

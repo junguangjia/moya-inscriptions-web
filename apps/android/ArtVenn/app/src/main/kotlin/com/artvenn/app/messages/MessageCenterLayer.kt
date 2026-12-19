@@ -12,6 +12,8 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -85,9 +87,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.artvenn.app.R
+import com.artvenn.app.authors.StudioPlaque
+import com.artvenn.app.discussion.LocalDiscussionSources
 import com.artvenn.app.discussion.OwnCommentsContent
 import com.artvenn.app.media.ProfileImages
-import com.artvenn.app.shell.DiscussionJump
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.designsystem.ArtVennDesign
@@ -95,7 +98,6 @@ import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennSettingsIcons
 import com.artvenn.model.DirectConversation
 import com.artvenn.model.DirectMessageSendRefusal
-import com.artvenn.model.DiscussionTargetType
 import com.artvenn.model.NotificationItem
 import com.artvenn.model.NotificationReason
 import java.time.OffsetDateTime
@@ -113,7 +115,7 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
         }
         return
     }
-    val model: MessageCenterModel = viewModel(factory = remember(source) {
+    val model: MessageCenterModel = viewModel(key = layer.recipientId?.let { "direct:$it" }, factory = remember(source) {
         viewModelFactory { initializer { MessageCenterModel(source.value) } }
     })
     val state by model.state.collectAsStateWithLifecycle()
@@ -131,8 +133,11 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
             model.enterRecipient(actor, layer.recipientId, layer.recipientName.orEmpty())
         }
     }
-    val back = {
+    val back: () -> Unit = {
         when {
+            actor != null && target != null && layer.recipientId != null -> {
+                if (!state.changing && !state.pendingSend) close()
+            }
             actor != null && target != null -> model.closeConversation(actor, target)
             actor != null && state.section != MessageSection.DIRECT -> model.changeSection(actor, MessageSection.DIRECT)
             else -> close()
@@ -155,7 +160,10 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
                         horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)),
                     ) {
                         CommunityPersonAvatar(title, id, compact = true)
-                        MessageTitle(title)
+                        Column {
+                            MessageTitle(title)
+                            StudioPlaque(participant?.studioName)
+                        }
                     }
                 }
             })
@@ -183,15 +191,7 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
                             } else {
                                 val list = if (state.section == MessageSection.REACTIONS) reactions
                                     else if (state.commentTab == MessageCommentTab.MENTIONS) mentions else comments
-                                ActivityInbox(state, list, model, actor) { item ->
-                                    val destination = item.target
-                                    if (item.available && destination != null && isReachable(item)) {
-                                        val jump = item.commentId?.let { id ->
-                                            DiscussionJump(id, actor.accountId, actor.revision, item.observation)
-                                        }
-                                        onAction(ShellAction.OpenNotificationTarget(destination, jump))
-                                    }
-                                }
+                                ActivityInbox(state, list, model, actor, openProfile, onAction)
                             }
                         }
                     }
@@ -329,8 +329,10 @@ private fun ActivityInbox(
     list: LazyListState,
     model: MessageCenterModel,
     actor: MessageActor,
-    open: (NotificationItem) -> Unit,
+    openProfile: (String) -> Unit,
+    open: (ShellAction.OpenNotificationTarget) -> Unit,
 ) {
+    val discussions = LocalDiscussionSources.current
     val gap = ArtVennDesign.spacing
     PullToRefreshBox(
         isRefreshing = state.loading && state.notifications != null && state.notificationCursor == null,
@@ -340,18 +342,17 @@ private fun ActivityInbox(
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = gap.getValue(5))) {
             val rows = state.notifications
             items(rows.orEmpty(), key = NotificationItem::id) { item ->
-                val author = item.actors.firstOrNull()
-                val label = author?.displayName.orEmpty()
-                MessageIdentityRow(
-                    name = label,
-                    preview = item.text.ifBlank { reasonLabel(item.reason) },
-                    timestamp = item.createdAt,
-                    leading = { CommunityPersonAvatar(label, author?.id) },
-                    trailing = { if (item.unread) Box(Modifier.size(gap.getValue(3)).background(ArtVennDesign.colors.getValue("seal-red"), CircleShape)) },
-                    onClick = if (isReachable(item)) ({ open(item) }) else null,
-                    expanded = true,
-                )
-                MessageRule(Modifier.padding(start = 60.dp))
+                if (item.canOpenActivity()) {
+                    ActivityRow(
+                        item,
+                        openProfile = { id -> if (model.currentRow(actor, item)) openProfile(id) },
+                        open = { model.openActivity(actor, item, discussions, open) },
+                    )
+                    MessageRule(Modifier.padding(start = 60.dp))
+                } else {
+                    MessageStatus(stringResource(R.string.activity_unavailable))
+                    MessageRule()
+                }
             }
             if (rows?.isEmpty() == true && !state.loading && state.issue == null) {
                 item("empty") { InboxEmpty(stringResource(R.string.messages_empty)) }
@@ -367,10 +368,52 @@ private fun ActivityInbox(
     }
 }
 
-private fun isReachable(item: NotificationItem): Boolean = item.available && when (item.target?.type) {
-    DiscussionTargetType.CATALOG, DiscussionTargetType.WORK -> true
-    DiscussionTargetType.ARTICLE -> item.commentId != null
-    else -> false
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActivityRow(item: NotificationItem, openProfile: (String) -> Unit, open: () -> Unit) {
+    val colors = ArtVennDesign.colors
+    val gap = ArtVennDesign.spacing
+    val name = item.actors.firstOrNull()?.displayName ?: stringResource(R.string.activity_user)
+    val profile = item.activityProfile()
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = gap.getValue(4)),
+        horizontalArrangement = Arrangement.spacedBy(gap.getValue(4)),
+    ) {
+        CommunityPersonAvatar(name, profile, modifier = Modifier.communityProfile(name, profile, openProfile))
+        Column(
+            Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClick = open),
+            verticalArrangement = Arrangement.spacedBy(gap.getValue(2)),
+        ) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap.getValue(1))) {
+                item.actors.forEachIndexed { index, actor ->
+                    val separator = if (index == 0) "" else stringResource(R.string.activity_separator)
+                    Text(separator + actor.displayName, style = ArtVennDesign.type("list-title"),
+                        color = colors.getValue("text-primary"))
+                    StudioPlaque(actor.studioName)
+                }
+                val count = item.activityCountLabel()
+                if (count != null) Text(stringResource(count, item.actorCount), style = ArtVennDesign.type("list-title"),
+                    color = colors.getValue("text-primary"))
+                else if (item.actors.isEmpty()) Text(name, style = ArtVennDesign.type("list-title"), color = colors.getValue("text-primary"))
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap.getValue(3))) {
+                Text(reasonLabel(item.reason), style = ArtVennDesign.type("body-small"), color = colors.getValue("text-secondary"))
+                messageTime(item.createdAt)?.let {
+                    Text(it, style = ArtVennDesign.type("caption"), color = colors.getValue("text-tertiary"))
+                }
+            }
+            if (item.text.isNotBlank()) Text(item.text, style = ArtVennDesign.type("body-small"), color = colors.getValue("text-primary"))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap.getValue(2))) {
+                val link = if (item.commentId == null) R.string.activity_open else R.string.activity_open_comment
+                Text(stringResource(link), style = ArtVennDesign.type("caption"), color = colors.getValue("text-secondary"))
+                if (item.unread) {
+                    val unread = stringResource(R.string.messages_unread)
+                    Box(Modifier.size(gap.getValue(3)).background(colors.getValue("seal-red"), CircleShape)
+                        .semantics { contentDescription = unread })
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -386,6 +429,7 @@ private fun FollowersPane(
         items(page?.items.orEmpty(), key = { it.id }) { person ->
             MessageIdentityRow(
                 name = person.displayName,
+                studio = person.studioName,
                 preview = "@${person.handle}",
                 timestamp = null,
                 leading = { CommunityPersonAvatar(person.displayName, avatar = person.avatar?.let(ProfileImages::avatarThumb)) },
@@ -545,6 +589,7 @@ private fun ConversationRow(
             val last = entry.lastMessage
             MessageIdentityRow(
                 name = entry.participant.displayName,
+                studio = entry.participant.studioName.takeIf { entry.participant.available },
                 preview = if (last?.removed == true) stringResource(R.string.messages_removed) else last?.text.orEmpty(),
                 timestamp = last?.createdAt,
                 leading = {
@@ -616,7 +661,7 @@ private fun UnreadBadge(count: Long, modifier: Modifier = Modifier) {
 private fun MessageIdentityRow(
     name: String, preview: String, timestamp: String?, leading: @Composable () -> Unit,
     trailing: @Composable () -> Unit, onClick: (() -> Unit)?,
-    separateAvatar: Boolean = false, expanded: Boolean = false,
+    separateAvatar: Boolean = false, studio: String? = null,
 ) {
     val colors = ArtVennDesign.colors
     val gap = ArtVennDesign.spacing
@@ -624,7 +669,7 @@ private fun MessageIdentityRow(
     Row(
         (if (separateAvatar) Modifier else tap).fillMaxWidth().heightIn(min = 64.dp).padding(vertical = gap.getValue(4)),
         horizontalArrangement = Arrangement.spacedBy(gap.getValue(4)),
-        verticalAlignment = if (expanded) Alignment.Top else Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
         Column(
@@ -635,6 +680,7 @@ private fun MessageIdentityRow(
                 horizontalArrangement = Arrangement.spacedBy(gap.getValue(3))) {
                 Text(name, Modifier.weight(1f), style = ArtVennDesign.type("list-title"), color = colors.getValue("text-primary"),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                StudioPlaque(studio)
                 timestamp?.let(::messageTime)?.let {
                     Text(it, style = ArtVennDesign.type("caption"), color = colors.getValue("text-tertiary"))
                 }
@@ -642,7 +688,7 @@ private fun MessageIdentityRow(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(gap.getValue(3))) {
                 Text(preview, Modifier.weight(1f), style = ArtVennDesign.type("body-small"), color = colors.getValue("text-secondary"),
-                    maxLines = if (expanded) 3 else 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                 trailing()
             }
         }
@@ -813,10 +859,10 @@ internal fun MessageStatus(text: String) {
 
 @Composable
 private fun reasonLabel(reason: NotificationReason): String = stringResource(when (reason) {
-    NotificationReason.LIKE -> R.string.messages_likes
-    NotificationReason.COMMENT -> R.string.messages_comments
+    NotificationReason.LIKE -> R.string.activity_like
+    NotificationReason.COMMENT -> R.string.activity_comment
     NotificationReason.REPLY -> R.string.messages_reply
-    NotificationReason.MENTION -> R.string.messages_mentions
+    NotificationReason.MENTION -> R.string.activity_mention
     NotificationReason.UNKNOWN -> R.string.messages_activity
 })
 
