@@ -35,6 +35,7 @@ public enum class PublicApiOperation(
     GET_CATALOG("getCatalogById", "GET", "/v1/catalog/{catalogId}", SessionSecurity.NONE),
     READ_CONTENT_CARD("readContentCard", "GET", "/v1/community/content/{type}/{id}/card", SessionSecurity.OPTIONAL),
     DISCOVER_CONTENT("discoverContent", "GET", "/v1/community/discover", SessionSecurity.OPTIONAL),
+    READ_FILTER_OPTIONS("readInscriptionFilterOptions", "GET", "/v1/community/filter-options", SessionSecurity.OPTIONAL),
     GET_DISCOVER_INTEREST_OPTIONS(
         "getDiscoverInterestOptions",
         "GET",

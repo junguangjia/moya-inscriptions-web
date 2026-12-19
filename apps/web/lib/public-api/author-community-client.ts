@@ -68,6 +68,7 @@ export type {
 import type {
   ArticleListQuery,
   ContentIdentity,
+  CatalogKind,
   DiscoveryQuery,
   DiscoverQueueRequest,
   DiscussionTarget,
@@ -377,7 +378,12 @@ export const authorClient = {
       discoveryPageSchema,
       { ...(signal ? { signal } : {}) },
     ),
-  filters: () => request("filter-options", inscriptionFilterOptionsSchema),
+  filters: (kind: CatalogKind, signal?: AbortSignal) =>
+    request(
+      `filter-options?kind=${kind}`,
+      inscriptionFilterOptionsSchema,
+      signal ? { signal } : {},
+    ),
   timeline: (signal?: AbortSignal) =>
     request("timeline", timelineSchema, { ...(signal ? { signal } : {}) }),
   // timeline-posts-v1: posts attached to timeline rows, read per viewer (the

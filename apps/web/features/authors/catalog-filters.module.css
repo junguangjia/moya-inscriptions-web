@@ -1,0 +1,236 @@
+.bar,
+.trigger,
+.actions,
+.search,
+.choices {
+  display: flex;
+  align-items: center;
+  gap: var(--yoyi-space-3);
+}
+
+.bar {
+  margin-bottom: var(--yoyi-space-4);
+  gap: var(--yoyi-space-4);
+}
+
+.bar button,
+.form button {
+  min-height: 44px;
+  padding-inline: var(--yoyi-space-4);
+  border: 1px solid transparent;
+  border-radius: var(--yoyi-radius-full);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--yoyi-type-body-small-size);
+  cursor: pointer;
+}
+
+.bar .trigger {
+  border-color: var(--yoyi-color-border-subtle);
+  background: var(--yoyi-color-background-surface);
+  font-weight: 600;
+}
+
+.trigger,
+.clear {
+  flex: none;
+  white-space: nowrap;
+}
+
+.trigger > span,
+.search > span {
+  width: 18px;
+  height: 18px;
+}
+
+.bar .clear,
+.form .clear,
+.choices button[aria-expanded] {
+  padding-inline: var(--yoyi-space-1);
+  color: var(--yoyi-color-seal-red);
+}
+
+.summary,
+.note,
+.group legend span {
+  font-size: var(--yoyi-type-body-small-size);
+  color: var(--yoyi-color-text-secondary);
+}
+
+.summary {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dialog:global(.phase4-dialog) {
+  margin: auto auto 0;
+  padding: 0;
+  width: min(100%, 36rem);
+  height: auto;
+  max-height: 92dvh;
+  border-radius: var(--yoyi-radius-lg) var(--yoyi-radius-lg) 0 0;
+  background: var(--yoyi-color-background-page);
+  font-family: var(--yoyi-font-interface);
+  overflow: hidden;
+}
+
+.dialog::backdrop {
+  background: var(--yoyi-color-overlay);
+}
+
+.dialog > div {
+  display: grid;
+  max-height: inherit;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.dialog > div > header {
+  margin: 0;
+  padding: var(--yoyi-space-3) var(--yoyi-space-4);
+  border-bottom: 1px solid var(--yoyi-color-border-subtle);
+}
+
+.dialog > div > header button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  border: none;
+  padding: 0;
+  background: none;
+}
+
+.dialog h2 {
+  font-size: var(--yoyi-type-section-title-size);
+  font-family: var(--yoyi-font-editorial);
+  margin: 0;
+}
+
+.form {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+}
+
+.body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--yoyi-space-5);
+}
+
+.search,
+.find {
+  border: 1px solid var(--yoyi-color-border-subtle);
+  border-radius: var(--yoyi-radius-lg);
+  padding-inline: var(--yoyi-space-4);
+  background: var(--yoyi-color-background-surface);
+}
+
+.search input,
+.find {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  color: inherit;
+  font: inherit;
+  font-size: var(--yoyi-type-input-size);
+}
+
+.search input {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.find {
+  margin-bottom: var(--yoyi-space-3);
+}
+
+.note {
+  line-height: 1.6;
+  margin: var(--yoyi-space-4) 0 0;
+}
+
+.group {
+  min-width: 0;
+  margin: var(--yoyi-space-6) 0 0;
+  border: 0;
+  padding: 0;
+}
+
+.group legend {
+  padding: 0;
+  margin-bottom: var(--yoyi-space-3);
+  font-size: var(--yoyi-type-card-title-size);
+  font-weight: 600;
+}
+
+.group legend span {
+  margin-left: var(--yoyi-space-3);
+  font-weight: 400;
+}
+
+.choices {
+  flex-wrap: wrap;
+}
+
+.choices button[aria-pressed] {
+  min-width: 52px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  background: var(--yoyi-color-background-surface);
+  border-color: var(--yoyi-color-border-subtle);
+  border-radius: var(--yoyi-radius-md);
+}
+
+.choices button[aria-pressed="true"] {
+  background: var(--yoyi-color-seal-red-muted);
+  border-color: var(--yoyi-color-seal-red);
+  font-weight: 600;
+}
+
+.actions {
+  padding: var(--yoyi-space-4) var(--yoyi-space-5)
+    max(var(--yoyi-space-4), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--yoyi-color-border-subtle);
+}
+
+.actions button {
+  flex: 1;
+  font-size: var(--yoyi-type-button-size);
+  font-weight: 600;
+  border-color: var(--yoyi-color-border-subtle);
+}
+
+.actions button[type="submit"] {
+  flex: 2;
+  background: var(--yoyi-color-background-inverse);
+  color: var(--yoyi-color-text-inverse);
+}
+
+.form button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bar button:focus-visible,
+.dialog :focus-visible {
+  outline: 2px solid var(--yoyi-color-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (min-width: 640px) {
+  .dialog:global(.phase4-dialog) {
+    margin: auto;
+    border-radius: var(--yoyi-radius-lg);
+    max-height: min(85dvh, 48rem);
+  }
+
+  .body {
+    padding: var(--yoyi-space-7);
+  }
+}

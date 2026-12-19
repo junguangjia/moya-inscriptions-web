@@ -1612,9 +1612,12 @@ export const discoveryQuerySchema = z
   })
   .refine(
     (q) =>
-      q.kind === "inscription" ||
-      Object.values(q.filters).every((v) => v.length === 0),
-    { message: "Advanced filters are inscription-only" },
+      q.kind !== "all" || Object.values(q.filters).every((v) => v.length === 0),
+    { message: "Filters require a specific catalog kind" },
+  )
+  .refine(
+    (q) => q.kind === "inscription" || q.filters.originalRegion.length === 0,
+    { message: "Original region is inscription-only" },
   );
 const discoverValues = z.array(z.string().min(1).max(32)).max(12);
 export const discoverInterestsSchema = z

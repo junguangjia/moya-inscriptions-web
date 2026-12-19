@@ -48,6 +48,7 @@ import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogSearchItem
 import com.artvenn.model.CatalogSummary
 import com.artvenn.model.ContentCard
+import com.artvenn.model.ContentKind
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.FeedFrame
@@ -182,6 +183,7 @@ internal fun InscriptionCard(
     span: Boolean,
     onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    showCalligraphyPeriod: Boolean = false,
 ) {
     val label = CardText.label(card) ?: stringResource(R.string.card_untitled_work)
     val body = remember(card) { CardText.body(card) }
@@ -202,7 +204,14 @@ internal fun InscriptionCard(
             live = CardText.showsLive(card),
         )
         when (body) {
-            is CardText.Body.Title -> ArtVennCardBody { CardTitle(body.title) }
+            is CardText.Body.Title -> ArtVennCardBody {
+                CardTitle(body.title)
+                if (showCalligraphyPeriod && card.kind == ContentKind.CALLIGRAPHY) {
+                    val kind = stringResource(R.string.catalog_kind_calligraphy)
+                    val metadata = card.periodLabel?.let { stringResource(R.string.catalog_card_metadata, kind, it) } ?: kind
+                    CardSecondary(metadata, maxLines = Int.MAX_VALUE)
+                }
+            }
             is CardText.Body.Excerpt -> ArtVennCardBody { CardSecondary(body.excerpt, maxLines = 2) }
             else -> Unit
         }

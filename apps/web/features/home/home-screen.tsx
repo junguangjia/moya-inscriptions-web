@@ -147,7 +147,7 @@ export interface HomeScreenProps {
   readonly onFeedChange?: (feed: HomeFeed) => void;
   readonly renderInscriptions?: (active: boolean) => ReactNode;
   readonly renderTimeline?: (active: boolean) => ReactNode;
-  readonly calligraphy?: ReactNode;
+  readonly renderCalligraphy?: (active: boolean) => ReactNode;
 }
 
 export const HomeScreen = ({
@@ -160,7 +160,7 @@ export const HomeScreen = ({
   onFeedChange,
   renderInscriptions,
   renderTimeline,
-  calligraphy,
+  renderCalligraphy,
 }: HomeScreenProps) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const pagerRef = useRef<HomeFeedPagerHandle>(null);
@@ -276,7 +276,9 @@ export const HomeScreen = ({
     inscriptions: renderInscriptions?.(
       activeFeed === "inscriptions" && activeDestination === "home",
     ) ?? <FeedMessage feed="discover" state="empty" />,
-    calligraphy: calligraphy ?? <FeedMessage feed="discover" state="empty" />,
+    calligraphy: renderCalligraphy?.(
+      activeFeed === "calligraphy" && activeDestination === "home",
+    ) ?? <FeedMessage feed="discover" state="empty" />,
   } satisfies Readonly<Record<HomeFeed, ReactNode>>;
 
   return (

@@ -29,6 +29,10 @@ import com.artvenn.app.shell.ShellScreen
 import com.artvenn.app.shell.ShellState
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
+import com.artvenn.model.CatalogFilterDimension
+import com.artvenn.model.CatalogFilterOptions
+import com.artvenn.model.CatalogKind
+import com.artvenn.model.ContentKind
 import com.artvenn.reading.CatalogFirstPage
 import com.artvenn.reading.InscriptionCursor
 import com.artvenn.reading.InscriptionListState
@@ -75,6 +79,42 @@ class CatalogPanelsTest {
                 ShellScreen(state = shell, onAction = { shell = ShellReducer.reduce(shell, it) })
             }
         }
+    }
+
+    @Test
+    fun calligraphyOptionsLoadOnlyUponOpeningAndCancelDiscardsTheDraft() {
+        val sources = FakeListSources()
+        val requests = mutableListOf<CatalogKind>()
+        val empty = CatalogFilterDimension(emptyList(), 0, 0)
+        sources.filterOptions = { kind ->
+            requests += kind
+            CatalogFilterOptions(empty.copy(values = listOf("东晋", "隋")), empty, empty, empty.copy(values = listOf("陕")), empty)
+        }
+        sources.catalogAnswers += Answer.Value(catalogPage(1, listOf(calligraphy("all")), total = 1))
+        sources.discoverAnswers += Answer.Value(discoveryPage(inscription("filtered", "合成兰亭").copy(kind = ContentKind.CALLIGRAPHY)))
+        themed {
+            CompositionLocalProvider(LocalListSources provides lazyOf(sources)) {
+                CalligraphyPanel(true, padding, {})
+            }
+        }
+        rule.onNodeWithContentDescription("打开合成书帖all").assertExists()
+        assertTrue(requests.isEmpty())
+        rule.onNodeWithText("筛选").performClick()
+        rule.onNodeWithText("筛选书帖").assertExists()
+        rule.onNodeWithText("原刻地区").assertDoesNotExist()
+        rule.onNodeWithText("隋").performClick()
+        rule.onNodeWithText("取消").performClick()
+        rule.waitForIdle()
+        assertTrue(sources.queries.isEmpty())
+        rule.onNodeWithText("筛选").performClick()
+        rule.onNodeWithText("东晋").performClick()
+        rule.onNodeWithText("应用筛选").performClick()
+        rule.onNodeWithContentDescription("打开合成兰亭").assertExists()
+        assertEquals(listOf("东晋"), sources.queries.single().filters?.dynasty)
+        assertTrue(requests.isNotEmpty() && requests.all { it == CatalogKind.CALLIGRAPHY })
+        rule.onNodeWithText("清除筛选").performClick()
+        rule.onNodeWithContentDescription("打开合成书帖all").assertExists()
+        assertEquals(1, sources.catalogRequests.size)
     }
 
     @Test

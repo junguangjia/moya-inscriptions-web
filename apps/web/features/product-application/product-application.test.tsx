@@ -223,6 +223,14 @@ describe("ProductApplication", () => {
       expect(discover.props).toEqual({ kind: "all", active });
       expect(inscriptions.type).toBe(FilteredInscriptions);
       expect(inscriptions.props).toEqual({ active });
+      const all = <div />;
+      const books = props.renderCalligraphy?.(active, all) as ReactElement;
+      expect(books.type).toBe(DiscoveryFeed);
+      expect(books.props).toEqual({
+        kind: "calligraphy",
+        active,
+        children: all,
+      });
     }
   });
 

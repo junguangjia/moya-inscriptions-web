@@ -1,5 +1,6 @@
 import type {
   AuthorListQuery,
+  CatalogKind,
   ContentCard,
   ContentIdentity,
   ContentState,
@@ -113,6 +114,6 @@ export interface CommunityDiscoveryPort {
     viewer: string | null,
   ): Promise<DiscoveryCardRecord>;
   state(target: ContentIdentity, actor: string | null): Promise<ContentState>;
-  filterOptions(): Promise<InscriptionFilterOptions>;
+  filterOptions(kind?: CatalogKind): Promise<InscriptionFilterOptions>;
   timeline(): Promise<TimelineRecord>;
 }

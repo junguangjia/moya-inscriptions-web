@@ -20,6 +20,7 @@ import type {
   AuthorListQuery,
   CatalogContributor,
   CatalogId,
+  CatalogKind,
   ContentIdentity,
   DiscoveryQuery,
   DiscoverQueueRequest,
@@ -97,11 +98,11 @@ const eligibleItem = `LATERAL (${eligibleBranches(false, true)}\n) e`;
  */
 export const DISCOVERY_CLEANUP_ITEM_BUDGET = 20_000;
 const filter = `($2='all' OR e.kind=$2) AND ($3='' OR position(lower($3) IN lower(e.title||' '||array_to_string(e.aliases,' ')))>0)
- AND NOT EXISTS(SELECT 1 FROM jsonb_each($4::jsonb) f WHERE jsonb_array_length(f.value)>0 AND NOT (
+ AND NOT EXISTS(SELECT 1 FROM jsonb_each($4::jsonb) f WHERE jsonb_array_length(f.value)>0 AND (
  (e.filter_metadata->f.key->'values') ?| ARRAY(SELECT jsonb_array_elements_text(f.value))
  OR (f.value ? '@unknown' AND e.filter_metadata->f.key->>'state'='UNKNOWN')
  OR (f.value ? '@unsupplied' AND e.filter_metadata->f.key->>'state'='UNSUPPLIED')
- ))`;
+ ) IS NOT TRUE)`;
 export interface CardRow extends QueryResultRow {
   content_type: "catalog" | "work";
   content_id: string;
@@ -305,8 +306,8 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
       db: PoolClient,
       loadCatalog: (ids?: string[]) => Promise<void>,
     ) => Promise<T>,
-    // "linked" reads only exact Catalog rows and joins nothing across the two
-    // connections, so it skips the complete discovery source and its bound.
+    // "linked" sends targeted reads and aggregates straight to the Catalog
+    // reader without copying the discovery source across connections.
     scope: "catalog" | "linked" | "app" | "queue" = "catalog",
   ): Promise<T> {
     const db = await this.pool.connect().catch((error) => {
@@ -850,33 +851,50 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
       "app",
     );
   }
-  async filterOptions(): Promise<InscriptionFilterOptions> {
-    return this.run(false, async (db) => {
-      const result: Record<
-        string,
-        { values: string[]; unknown: number; unsupplied: number }
-      > = {};
-      for (const dimension of Object.keys(emptyFilters)) {
-        const rows = (
-          await db.query<{ value: string }>(
-            "SELECT DISTINCT jsonb_array_elements_text(filter_metadata->$1->'values') AS value FROM catalog_discovery WHERE kind='inscription' ORDER BY value",
-            [dimension],
-          )
-        ).rows;
-        const counts = (
-          await db.query(
-            "SELECT count(*) FILTER(WHERE filter_metadata->$1->>'state'='UNKNOWN') AS unknown,count(*) FILTER(WHERE filter_metadata->$1->>'state'='UNSUPPLIED') AS unsupplied FROM catalog_discovery WHERE kind='inscription'",
-            [dimension],
-          )
-        ).rows[0];
-        result[dimension] = {
-          values: rows.map((r) => r.value),
-          unknown: Number(counts?.unknown ?? 0),
-          unsupplied: Number(counts?.unsupplied ?? 0),
+  async filterOptions(
+    kind: CatalogKind = "inscription",
+  ): Promise<InscriptionFilterOptions> {
+    return this.run(
+      false,
+      async (db) => {
+        const empty = () => ({ values: [], unknown: 0, unsupplied: 0 });
+        const result: InscriptionFilterOptions = {
+          dynasty: empty(),
+          textAuthor: empty(),
+          calligrapher: empty(),
+          originalRegion: empty(),
+          script: empty(),
         };
-      }
-      return result as InscriptionFilterOptions;
-    });
+        const dimensions = Object.keys(result).filter(
+          (key) => kind === "inscription" || key !== "originalRegion",
+        );
+        // Expand all requested dimensions in one pass over the published view.
+        // Keep a single row for each UNKNOWN or UNSUPPLIED field with no tokens.
+        const { rows } = await db.query<{
+          dimension: keyof InscriptionFilterOptions;
+          tokens: string[];
+          unknown: number;
+          unsupplied: number;
+        }>(
+          `SELECT f.dimension,
+            COALESCE(array_agg(DISTINCT t.token ORDER BY t.token)
+              FILTER (WHERE t.token IS NOT NULL), ARRAY[]::text[]) AS tokens,
+            (count(*) FILTER (WHERE f.field->>'state'='UNKNOWN'))::int AS unknown,
+            (count(*) FILTER (WHERE f.field->>'state'='UNSUPPLIED'))::int AS unsupplied
+          FROM catalog_discovery c
+          CROSS JOIN LATERAL jsonb_each(c.filter_metadata) AS f(dimension,field)
+          LEFT JOIN LATERAL jsonb_array_elements_text(f.field->'values') AS t(token)
+            ON f.field->>'state'='VALUE'
+          WHERE c.kind=$1 AND f.dimension=ANY($2::text[])
+          GROUP BY f.dimension`,
+          [kind, dimensions],
+        );
+        for (const { dimension, tokens, unknown, unsupplied } of rows)
+          result[dimension] = { values: tokens, unknown, unsupplied };
+        return result;
+      },
+      "linked",
+    );
   }
   /**
    * home-timeline-v1. The rows live on the App connection; a row an operator

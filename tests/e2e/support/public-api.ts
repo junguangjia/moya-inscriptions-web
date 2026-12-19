@@ -6,6 +6,7 @@ import sharp from "sharp";
 import type {
   ArticlePage,
   ContentCard,
+  InscriptionFilters,
   CatalogDetail,
   CatalogId,
   CatalogPage,
@@ -706,8 +707,16 @@ const server = createServer(async (request, response) => {
   }
   if (communityPath === "/v1/community/discover") {
     const kind = url.searchParams.get("kind") ?? "all";
+    const search = url.searchParams.get("search") ?? "";
+    const filters = JSON.parse(
+      url.searchParams.get("filters") ?? "{}",
+    ) as Partial<InscriptionFilters>;
     const items = summaries.filter(
-      (item) => kind === "all" || item.kind === kind,
+      (item) =>
+        (kind === "all" || item.kind === kind) &&
+        [item.title, ...item.aliases].some((value) => value.includes(search)) &&
+        (!filters.dynasty?.length ||
+          filters.dynasty.includes(item.periodLabel ?? "@unsupplied")),
     );
     const after = Number(url.searchParams.get("after") ?? "0");
     const size = Math.min(50, Number(url.searchParams.get("pageSize") ?? "12"));
@@ -724,6 +733,11 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (communityPath === "/v1/community/filter-options") {
+    const kind = url.searchParams.get("kind") ?? "inscription";
+    const records = summaries.filter((item) => item.kind === kind);
+    const periods = records.flatMap((item) =>
+      item.periodLabel ? [item.periodLabel] : [],
+    );
     sendJson(
       response,
       200,
@@ -737,10 +751,14 @@ const server = createServer(async (request, response) => {
         ].map((key) => [
           key,
           {
-            values: [],
+            values: key === "dynasty" ? [...new Set(periods)] : [],
             unknown: 0,
-            unsupplied: summaries.filter((item) => item.kind === "inscription")
-              .length,
+            unsupplied:
+              key === "dynasty"
+                ? records.length - periods.length
+                : key === "originalRegion" && kind === "calligraphy"
+                  ? 0
+                  : records.length,
           },
         ]),
       ),

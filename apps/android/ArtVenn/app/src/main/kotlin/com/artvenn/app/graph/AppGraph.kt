@@ -275,7 +275,9 @@ class AppGraph(
     val snapshots: ReaderSnapshotStore get() = snapshotsFor(readerIdentity)
 
     /** The reads and first-page snapshots of 碑刻 and 书帖, created when one of them first opens. */
-    val listSourcesHandle: Lazy<ListSources> = lazy { PublicListSources(publicApi, { snapshots }, io) }
+    val listSourcesHandle: Lazy<ListSources> = lazy {
+        PublicListSources(publicApi, { snapshots }, io, transport = { sessionTransportHandle.value })
+    }
     val listSources: ListSources by listSourcesHandle
 
     /** The Search read, created when Search first opens. */

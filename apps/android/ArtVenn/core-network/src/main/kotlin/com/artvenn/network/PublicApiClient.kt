@@ -35,6 +35,8 @@ import com.artvenn.model.CatalogCommentReply
 import com.artvenn.model.CatalogCommentReplyPage
 import com.artvenn.model.CatalogCommentSubmission
 import com.artvenn.model.CatalogDetail
+import com.artvenn.model.CatalogFilterOptions
+import com.artvenn.model.CatalogFilters
 import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogPage
 import com.artvenn.model.CatalogSearchPage
@@ -351,19 +353,35 @@ public class PublicApiClient private constructor(
         )
     }
 
-    /** The scoped Discover read. The inscription filter stays hidden, so no filters are sent. */
+    public suspend fun filterOptions(kind: CatalogKind, credential: SessionCredential? = null): CatalogFilterOptions =
+        PublicApiDtoCodec.decodeCatalogFilterOptions(
+            call(PublicApiOperation.READ_FILTER_OPTIONS, query = mapOf("kind" to kind.queryValue), credential = credential),
+        )
+
+    /** Filtered pages repeat the original criteria alongside the sequence and cursor. */
     public suspend fun discover(
         kind: CatalogKind,
         pageSize: Int,
         sequence: String?,
         after: Long,
         credential: SessionCredential? = null,
+        filters: CatalogFilters? = null,
+        search: String = "",
     ): DiscoveryPage {
         require(pageSize in 1..50 && after in 0..MAX_SAFE_INTEGER)
+        require(kind == CatalogKind.INSCRIPTION || filters?.originalRegion.isNullOrEmpty())
+        require(search.length <= 200 && search == search.trim() && '\u0000' !in search)
         return PublicApiDtoCodec.decodeDiscovery(
             call(
                 PublicApiOperation.DISCOVER_CONTENT,
-                query = mapOf("kind" to kind.queryValue, "pageSize" to pageSize, "sequence" to sequence, "after" to after),
+                query = mapOf(
+                    "kind" to kind.queryValue,
+                    "pageSize" to pageSize,
+                    "sequence" to sequence,
+                    "after" to after,
+                    "filters" to filters?.let(PublicApiDtoCodec::encodeCatalogFilters),
+                    "search" to search.takeIf { it.isNotEmpty() },
+                ),
                 credential = credential,
             ),
         )

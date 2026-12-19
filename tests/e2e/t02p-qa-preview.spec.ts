@@ -658,10 +658,10 @@ test("Formal and clean Development do not consume the QA chrome parameter", asyn
           "[data-inscription-filter]:has([data-filter-trigger]), [data-user-trigger], [data-open-settings]",
         ),
       ).toHaveCount(0);
-      // The live 碑刻 filter is hidden (Owner decision 2026-10-09).
-      await expect(
-        page.locator("details[data-inscription-filter]"),
-      ).toHaveCount(0);
+      // Live category filters belong to the formal feeds, outside the QA harness.
+      await expect(page.locator("[data-catalog-filter]")).toHaveCount(
+        path === "/" ? 2 : 0,
+      );
       // 我 mounts on first open, so its header trigger is not rendered yet.
       await expect(page.locator("[data-search-trigger]")).toHaveCount(
         path === "/" ? 2 : 0,
