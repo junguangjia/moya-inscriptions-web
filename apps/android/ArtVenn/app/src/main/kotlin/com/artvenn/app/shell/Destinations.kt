@@ -54,7 +54,9 @@ import com.artvenn.app.R
 import com.artvenn.app.article.ArticleEditorEntry
 import com.artvenn.app.article.LocalArticleEditorAccess
 import com.artvenn.app.catalog.CalligraphyPanel
+import com.artvenn.app.catalog.CatalogFilterAction
 import com.artvenn.app.catalog.InscriptionsPanel
+import com.artvenn.app.catalog.LocalListSources
 import com.artvenn.app.discover.DiscoverPanel
 import com.artvenn.app.discover.ViewingImage
 import com.artvenn.app.messages.LocalMessageSources
@@ -71,6 +73,7 @@ import com.artvenn.designsystem.ArtVennTheme
 import com.artvenn.designsystem.ArtVennTopTab
 import com.artvenn.designsystem.ArtVennTopTabs
 import com.artvenn.designsystem.HeaderIconButtonStyle
+import com.artvenn.model.CatalogKind
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.CommunityReportTarget
@@ -157,9 +160,17 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
     val viewing = (state.topLayer as? ShellLayer.Viewer)?.let { viewer ->
         (viewer.owner as? ViewerOwner.FeedPost)?.let { ViewingImage(it.target, viewer.mediaId) }
     }
+    val filterKind = when (state.homeFeed) {
+        HomeFeed.INSCRIPTIONS -> CatalogKind.INSCRIPTION
+        HomeFeed.CALLIGRAPHY -> CatalogKind.CALLIGRAPHY
+        else -> null
+    }?.takeIf { LocalListSources.current?.value?.filterOptions != null }
     Column(modifier.fillMaxSize()) {
         DestinationHeader(
             start = { SearchAction(context) },
+            beforeEnd = {
+                if (filterKind != null) CatalogFilterAction(filterKind, context.visible)
+            },
             end = { MessageAction(context) },
             center = {
                 ArtVennTopTabs(
@@ -168,6 +179,7 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
                     progress = { pager.currentPage + pager.currentPageOffsetFraction },
                     onSelect = { context.onAction(ShellAction.SelectHomeFeed(feeds[it])) },
                     tabListLabel = stringResource(R.string.home_tabs_label),
+                    compactWhenNarrow = filterKind != null,
                 )
             },
         )
@@ -410,6 +422,7 @@ private fun DestinationHeader(
     start: @Composable () -> Unit,
     center: @Composable () -> Unit,
     end: @Composable () -> Unit,
+    beforeEnd: @Composable () -> Unit = {},
 ) {
     val direction = LocalLayoutDirection.current
     val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
@@ -432,6 +445,7 @@ private fun DestinationHeader(
     ) {
         Box(Modifier.size(HeaderSlot), contentAlignment = Alignment.Center) { start() }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center() }
+        beforeEnd()
         Box(Modifier.size(HeaderSlot), contentAlignment = Alignment.Center) { end() }
     }
 }
