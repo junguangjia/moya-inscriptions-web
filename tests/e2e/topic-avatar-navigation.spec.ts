@@ -1,3 +1,4 @@
+import { fixtureWorkCard } from "./support/author-views";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
@@ -137,7 +138,8 @@ async function installFixture(page: Page) {
   if (typeof baseURL !== "string") throw new Error("Missing E2E base URL");
   await addSessionCookie(page.context(), baseURL);
   await page.route("**/api/community/**", async (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
     if (path === "/api/community/me") return route.fulfill({ json: viewer });
     if (path === "/api/community/notifications/stream") return route.abort();
     if (path === "/api/community/messages/unread")
@@ -174,6 +176,17 @@ async function installFixture(page: Page) {
       path === `/api/community/authors/${viewer.id}`
     ) {
       const person = path.endsWith(actor.id) ? actor : viewer;
+      if (url.searchParams.get("view") === "badge")
+        return route.fulfill({
+          json: {
+            ...person,
+            avatar:
+              person.id === actor.id
+                ? { id: avatarId, src: avatarSrc, width: 1, height: 1 }
+                : null,
+            following: false,
+          },
+        });
       return route.fulfill({
         json: {
           ...person,
@@ -201,6 +214,18 @@ async function installFixture(page: Page) {
         },
       });
     }
+    if (
+      path === `/api/community/authors/${actor.id}/works` &&
+      url.searchParams.get("view") === "cards"
+    )
+      return route.fulfill({
+        json: {
+          items: [fixtureWorkCard(profileWork)],
+          total: 1,
+          page: 1,
+          pageSize: 12,
+        },
+      });
     if (path === `/api/community/authors/${actor.id}/works`)
       return route.fulfill({
         json: workPageSchema.parse({

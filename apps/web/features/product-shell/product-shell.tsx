@@ -907,6 +907,18 @@ export const ProductShell = ({
           detailOpenerRef.current = opener;
           detailOpenerIdRef.current = catalogId;
           opener.focus({ preventScroll: true });
+        } else if (
+          registered &&
+          !registered.isConnected &&
+          document.activeElement === document.body
+        ) {
+          // A withdrawn work has no opener to restore. Keep the reader in the
+          // active profile tab without resurrecting the removed card.
+          rootRef.current
+            ?.querySelector<HTMLElement>(
+              '[data-author-profile]:not([aria-hidden="true"]) [role="tab"][aria-selected="true"]',
+            )
+            ?.focus({ preventScroll: true });
         }
       });
     });

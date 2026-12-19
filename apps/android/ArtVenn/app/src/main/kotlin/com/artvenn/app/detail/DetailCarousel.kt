@@ -6,12 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +20,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -42,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import com.artvenn.app.R
 import com.artvenn.app.media.ArtVennImage
+import com.artvenn.app.media.DetailImageBounds
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.media.InlineImageFrame
@@ -52,24 +57,24 @@ import com.artvenn.model.PublishedLivePhoto
 import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.KeepSwipesLocal
 import com.artvenn.app.media.MediaDotRow
+import com.artvenn.app.media.MediaDotTarget
 import com.artvenn.app.media.PagerImageLookAhead
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.MediaSlotSurface
 import com.artvenn.reading.CatalogDetailPresentation
 import com.artvenn.reading.ResponsiveMedia
-import com.artvenn.reading.SlotDemand
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 // The 正常模式 Carousel (M24): apps/web/features/detail/catalog-media-carousel.tsx with the phone
-// styles of catalog-detail.module.css: the stage edge to edge, 3:4, transparent (the page shows
+// styles of catalog-detail.module.css: the stage edge to edge, transparent (the page shows
 // around a contained image, never a tint), one slide per width; the dots below in a row of 28 px
 // (here grown to the 48 dp target) and the `n / N` counter at 12 px from the top right (padding
 // 4 px 8 px, paper-light on overlay, radius full, metadata size, tabular figures). A failed image
 // shows the error icon and 图像无法加载 (min-height 180 px, text-secondary, gap 10 px) without
 // breaking paging; without media the 图像 section shows 暂无公开图像 (min-height 280 px, the card
 // look: radius 16 px, background-surface).
-private const val STAGE_RATIO = 3f / 4f
 private val DotsWebHeight = 28.dp
 private val CounterInset = 12.dp
 private val CounterPaddingInline = 8.dp
@@ -96,19 +101,43 @@ internal data class DetailImage(
         size.width,
         size.height,
         ImageFraming.Contain,
-        SlotDemand.detailCarousel(size.width.toDouble(), responsive.width, responsive.height),
     )
+}
+
+/** Size the media against the detail body below the header, before the lazy list
+ * removes its height constraint. Keep the page selector reachable for a tall album. */
+@Composable
+internal fun DetailViewport(pager: PagerState?, list: LazyListState, content: @Composable (DetailImageBounds) -> Unit) {
+    if (pager != null) {
+        LaunchedEffect(pager, list) {
+            // A tall image may be partly scrolled away when the next page is much shorter.
+            // Keep a restored position or a reader already past the gallery undisturbed.
+            snapshotFlow { pager.settledPage }.drop(1).collect {
+                if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset > 0) list.scrollToItem(0)
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val touch = with(LocalDensity.current) { MediaDotTarget.roundToPx() }
+        val available = constraints.maxHeight - if (pager == null) 0 else touch
+        content(DetailImageBounds(constraints.maxWidth, available, touch))
+    }
 }
 
 /** The Catalog record's Carousel; without media the 图像 section shows 暂无公开图像. */
 @Composable
-internal fun DetailCarousel(detail: CatalogDetailPresentation, pager: PagerState?, onOpenViewer: (String) -> Unit) {
+internal fun DetailCarousel(
+    detail: CatalogDetailPresentation,
+    pager: PagerState?,
+    bounds: DetailImageBounds,
+    onOpenViewer: (String) -> Unit,
+) {
     if (detail.media.isEmpty()) {
         MissingMedia()
         return
     }
     val images = remember(detail.media) { detail.media.map { DetailImage(it.id, it.responsive, it.placeholderColor, it.alt) } }
-    DetailCarousel(images, pager, onOpenViewer)
+    DetailCarousel(images, pager, bounds, onOpenViewer)
 }
 
 /** The Carousel of [media] (at least one image). */
@@ -116,6 +145,7 @@ internal fun DetailCarousel(detail: CatalogDetailPresentation, pager: PagerState
 internal fun DetailCarousel(
     media: List<DetailImage>,
     pager: PagerState?,
+    bounds: DetailImageBounds,
     onOpenViewer: (String) -> Unit,
     liveActive: Boolean = false,
 ) {
@@ -123,14 +153,17 @@ internal fun DetailCarousel(
     val failed = remember(media) { mutableStateMapOf<String, Boolean>() }
     val label = stringResource(R.string.detail_carousel_label)
     Column(Modifier.fillMaxWidth().semantics { contentDescription = label; isTraversalGroup = true }) {
-        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(STAGE_RATIO).clipToBounds()) {
-            val stageSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+        val selected = media[(pager?.settledPage ?: 0).coerceIn(media.indices)]
+        val stageSize = bounds.sizeFor(selected.responsive)
+        val height = with(LocalDensity.current) { stageSize.height.toDp() }
+        Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
             if (pager == null) {
                 CarouselSlide(media[0], stageSize, active = true, failed, onOpenViewer, liveActive)
             } else {
                 PagerImageLookAhead(pager, media.size) { index ->
                     val image = media[index]
-                    if (failed[image.id] == true) null else InlinePrefetchTarget(image.media, image.inlineFrame(stageSize))
+                    if (failed[image.id] == true) null
+                    else InlinePrefetchTarget(image.media, image.inlineFrame(bounds.sizeFor(image.responsive)))
                 }
                 HorizontalPager(
                     state = pager,
@@ -138,7 +171,7 @@ internal fun DetailCarousel(
                     modifier = Modifier.fillMaxSize().nestedScroll(KeepSwipesLocal),
                 ) { page ->
                     CarouselSlide(
-                        media[page], stageSize, active = pager.currentPage == page, failed, onOpenViewer,
+                        media[page], bounds.sizeFor(media[page].responsive), active = pager.currentPage == page, failed, onOpenViewer,
                         liveActive && pager.currentPage == page && pager.settledPage == page,
                     )
                 }

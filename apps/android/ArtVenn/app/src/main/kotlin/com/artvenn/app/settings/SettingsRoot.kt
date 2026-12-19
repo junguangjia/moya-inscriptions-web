@@ -3,11 +3,8 @@ package com.artvenn.app.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,15 +40,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.artvenn.app.R
-import com.artvenn.app.discover.InterestChoiceButton
-import com.artvenn.app.discover.legend
+import com.artvenn.app.discover.InterestControls
 import com.artvenn.app.shell.SettingsChild
 import com.artvenn.app.shell.SupportDestination
 import com.artvenn.app.messages.title
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennSettingsIcons
 import com.artvenn.reading.FeedLayout
-import com.artvenn.reading.InterestDraft
 import com.artvenn.reading.ThemePreference
 
 // The Settings root and its rows: apps/web/features/authors/profile-settings.tsx and
@@ -60,8 +55,7 @@ import com.artvenn.reading.ThemePreference
 // the heading 13 px / 600 in text-secondary with 8 px below. A rows card: radius lg, the surface
 // background, clipped. A row: min-height 60 px, padding 12 px, gap 12 px, a 1 px border-subtle
 // rule between adjacent rows; the 20 px row icon in text-secondary and the 16 px chevron in
-// text-tertiary. The editor (fieldsets margin 4 px 0, the legend as a group heading) sits in the
-// card after 兴趣方向, flush with its edges as on the Web.
+// text-tertiary. The editor sits below 兴趣方向 in the same card.
 private val RowMinHeight = 60.dp
 private val RowIconSize = 20.dp
 private val Chevron = 16.dp
@@ -110,12 +104,23 @@ internal fun SettingsRoot(
                 RowText(stringResource(R.string.settings_display), summary)
                 RowChevron()
             }
+            if (com.artvenn.app.storage.LocalDeviceStorage.current != null) {
+                SettingsRow(
+                    divided = true, enabled = !blocked, onClick = { onOpenChild(SettingsChild.STORAGE) },
+                    modifier = Modifier.testTag("settings-storage").then(
+                        rowFocus[SettingsChild.STORAGE]?.let { Modifier.focusRequester(it) } ?: Modifier,
+                    ),
+                ) {
+                    RowText(stringResource(R.string.space_title), null)
+                    RowChevron()
+                }
+            }
         }
     }
     SettingsGroup(stringResource(R.string.settings_group_recommendations)) {
         RowsCard {
             PersonalizationRow(preferences.discover.enabled, intents::setPersonalization)
-            InterestsRow(open = state.editor != null, onToggle = intents::toggleInterestEditor)
+            InterestsRow(state.editor != null, preferences.discover.interests.count, state.savingInterests, intents::toggleInterestEditor)
             state.editor?.let { InterestEditor(it, intents) }
         }
     }
@@ -269,7 +274,10 @@ private fun PersonalizationRow(enabled: Boolean, onChange: (Boolean) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(4)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RowText(stringResource(R.string.settings_personalization), summary = null)
+        RowText(
+            stringResource(R.string.settings_personalization),
+            stringResource(if (enabled) R.string.personalization_enabled else R.string.personalization_disabled),
+        )
         Switch(
             checked = enabled,
             onCheckedChange = null,
@@ -285,9 +293,9 @@ private fun PersonalizationRow(enabled: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-/** 兴趣方向: text only (no icon, no chevron), `aria-expanded` as TalkBack's expand and collapse. */
+/** Shows the saved count, independent of any pending selection in the editor. */
 @Composable
-private fun InterestsRow(open: Boolean, onToggle: () -> Unit) {
+private fun InterestsRow(open: Boolean, count: Int, saving: Boolean, onToggle: () -> Unit) {
     SettingsRow(
         divided = true,
         onClick = onToggle,
@@ -299,55 +307,42 @@ private fun InterestsRow(open: Boolean, onToggle: () -> Unit) {
             }
         },
     ) {
-        RowLabel(stringResource(R.string.settings_interests))
+        RowIcon(ArtVennSettingsIcons.Bookmark)
+        RowLabel(stringResource(R.string.settings_interests), Modifier.weight(1f))
+        Text(
+            when {
+                saving -> stringResource(R.string.interest_saving)
+                count > 0 -> stringResource(R.string.interest_selected_count, count)
+                else -> stringResource(R.string.interest_all)
+            },
+            color = ArtVennDesign.colors.getValue("text-secondary"),
+            style = ArtVennDesign.type("metadata"),
+        )
+        RowChevron()
     }
 }
 
-/**
- * The settings form of `InterestChoices`: 重试 alone when the options failed; otherwise the groups
- * of options (at most 12 chosen in all), 完成 (always enabled here) and 清空.
- */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InterestEditor(editor: InterestEditorState, intents: SettingsIntents) {
-    val gap = ArtVennDesign.spacing.getValue(2)
-    if (editor.failed) {
-        InterestButton(text = stringResource(R.string.retry), enabled = true, pressed = null, onClick = intents::retryInterestOptions)
-        return
-    }
-    val draft: InterestDraft = editor.draft
-    for ((dimension, options) in editor.groups) {
-        Column(Modifier.fillMaxWidth().padding(vertical = gap)) {
-            Text(
-                text = stringResource(dimension.legend),
-                style = groupHeadingStyle(),
-                modifier = Modifier.padding(bottom = ArtVennDesign.spacing.getValue(3)),
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
-                for (option in options) {
-                    InterestButton(
-                        text = option.label,
-                        enabled = draft.isEnabled(dimension, option.value),
-                        pressed = draft.isSelected(dimension, option.value),
-                        onClick = { intents.toggleInterest(dimension, option.value) },
-                    )
-                }
+    val colors = ArtVennDesign.colors
+    Column(Modifier.fillMaxWidth().settingsNoSwipe().padding(ArtVennDesign.spacing.getValue(4))) {
+        if (editor.failed || editor.loading) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(if (editor.failed) R.string.interest_read_failed else R.string.interest_loading),
+                    modifier = Modifier.weight(1f),
+                    style = ArtVennDesign.type("body-small"),
+                    color = colors.getValue("text-secondary"),
+                )
+                if (editor.failed) Text(
+                    stringResource(R.string.retry),
+                    modifier = Modifier.clickable(role = Role.Button, onClick = intents::retryInterestOptions)
+                        .padding(ArtVennDesign.spacing.getValue(4)),
+                    style = ArtVennDesign.type("label"), color = colors.getValue("seal-red"),
+                )
             }
+        } else {
+            InterestControls(editor.groups, editor.draft, intents::toggleInterest, intents::completeInterests, intents::clearInterests)
         }
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
-        InterestButton(
-            text = stringResource(R.string.interest_done),
-            enabled = draft.canComplete(onCard = false),
-            pressed = null,
-            onClick = intents::completeInterests,
-        )
-        InterestButton(text = stringResource(R.string.interest_clear), enabled = true, pressed = null, onClick = intents::clearInterests)
-    }
-}
-
-/** An `InterestChoiceButton` of the Settings editor, marked as a control for the right swipe. */
-@Composable
-private fun InterestButton(text: String, enabled: Boolean, pressed: Boolean?, onClick: () -> Unit) {
-    Box(Modifier.settingsNoSwipe()) { InterestChoiceButton(text = text, enabled = enabled, pressed = pressed, onClick = onClick) }
 }

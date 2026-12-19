@@ -48,7 +48,7 @@ const { inbox, author, client, shell } = vi.hoisted(() => ({
     sessionError: false,
     cache: new Map(),
   },
-  client: { locate: vi.fn(), card: vi.fn(), profile: vi.fn(), people: vi.fn() },
+  client: { locate: vi.fn(), card: vi.fn(), badge: vi.fn(), people: vi.fn() },
 }));
 vi.mock("./notification-context", () => ({ useNotifications: () => inbox }));
 vi.mock("../authors/author-context", () => ({ useAuthors: () => author }));
@@ -86,6 +86,7 @@ vi.mock("../product-shell/product-shell", () => ({
   useProductShell: () => shell,
 }));
 import { LiveMessageTrigger } from "./live-message-center";
+import { resetAuthorBadges } from "../authors/author-badges";
 import type { DirectMessagePanelAdapter } from "./live-message-center";
 import local from "./notifications.module.css";
 (
@@ -102,6 +103,7 @@ const button = (name: string) =>
 const click = async (element: HTMLElement) => act(async () => element.click());
 beforeEach(async () => {
   vi.clearAllMocks();
+  resetAuthorBadges();
   shell.activeContent = null;
   shell.activeProfile = null;
   shell.activeTopicId = null;
@@ -117,7 +119,7 @@ beforeEach(async () => {
   inbox.read.mockResolvedValue(undefined);
   client.locate.mockResolvedValue({});
   client.card.mockResolvedValue({});
-  client.profile.mockResolvedValue({ avatar: null });
+  client.badge.mockResolvedValue({ avatar: null });
   client.people.mockResolvedValue({
     items: [],
     total: 0,
@@ -154,18 +156,15 @@ describe("Owner notification reading interactions", () => {
         available: false,
         actors: [{ id: "unavailable-actor", displayName: "不可用" }],
       });
-      client.profile.mockResolvedValue({
+      client.badge.mockResolvedValue({
         avatar: { src: original, renditions: [{ src: thumbnail, width: 128 }] },
       });
 
-      expect(client.profile).not.toHaveBeenCalled();
+      expect(client.badge).not.toHaveBeenCalled();
       await click(button(category));
       if (reason === "mention") await click(button("提到我"));
 
-      expect(client.profile).toHaveBeenCalledExactlyOnceWith(
-        actor.id,
-        expect.any(AbortSignal),
-      );
+      expect(client.badge).toHaveBeenCalledExactlyOnceWith(actor.id);
       expect(node.querySelectorAll(`img[src="${thumbnail}"]`)).toHaveLength(2);
 
       const avatar = button(`打开${actor.displayName}的主页`);
@@ -212,7 +211,7 @@ describe("Owner notification reading interactions", () => {
       .querySelector<HTMLButtonElement>(`img[src="${photo}"]`)!
       .closest("button")!;
     expect(secondFan.textContent).toContain(second.displayName);
-    expect(client.profile).not.toHaveBeenCalled();
+    expect(client.badge).not.toHaveBeenCalled();
     await click(secondFan);
     await click(node.querySelector<HTMLButtonElement>("[data-close]")!);
     await act(async () => {

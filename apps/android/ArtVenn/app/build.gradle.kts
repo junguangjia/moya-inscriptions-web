@@ -48,6 +48,15 @@ val benchmarkGlassBlur = providers.gradleProperty("artvenn.benchmarkGlassBlur").
 val releaseBackend = origin("artvenn.releaseBackendOrigin", "")
 val releaseWeb = origin("artvenn.releaseWebOrigin", "")
 val releaseVersionCodeInput = providers.gradleProperty("artvenn.releaseVersionCode").orNull
+// Public data is produced in the private export, before the offline distribution build.
+// Unconfigured source and CI builds require neither an origin nor production data.
+val timelineRequired = releaseVersionCodeInput != null && releaseBackend.isNotEmpty()
+if (timelineRequired) {
+    val directory = layout.projectDirectory.file("src/release/assets/timeline-v1.json")
+    require(directory.asFile.isFile && directory.asFile.length() in 1L..1_048_576L) {
+        "Run prepare-timeline.mjs in a fresh private release export before packaging"
+    }
+}
 val releaseVersionName = providers.gradleProperty("artvenn.releaseVersionName").orNull?.trim()
 require((releaseVersionCodeInput == null) == (releaseVersionName == null)) {
     "Set artvenn.releaseVersionCode and artvenn.releaseVersionName together"
@@ -202,14 +211,19 @@ abstract class ReleaseVariantArtifacts : CommandLineArgumentProvider {
     @get:Input
     abstract val appLinksHost: Property<String>
 
+    @get:Input
+    abstract val requiresTimeline: Property<Boolean>
+
     override fun asArguments(): List<String> = listOf(
         "-Dartvenn.releaseApkDirectory=${apkDirectory.get().asFile.absolutePath}",
         "-Dartvenn.releaseMergedManifest=${mergedManifest.get().asFile.absolutePath}",
         "-Dartvenn.releaseAppLinksHost=${appLinksHost.get()}",
+        "-Dartvenn.releaseTimelineRequired=${requiresTimeline.get()}",
     )
 }
 val releaseVariantArtifacts = objects.newInstance<ReleaseVariantArtifacts>()
 releaseVariantArtifacts.appLinksHost.set(releaseAppLinksHost)
+releaseVariantArtifacts.requiresTimeline.set(timelineRequired)
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         if (releaseVersionCode != null) {

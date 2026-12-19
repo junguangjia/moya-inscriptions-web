@@ -1,6 +1,7 @@
 package com.artvenn.app.editorial
 
 import androidx.activity.compose.BackHandler
+import com.artvenn.app.discussion.rememberDiscussionExit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -132,15 +133,27 @@ internal fun EditorialDetailLayer(
     Column(Modifier.fillMaxSize().testTag(if (layer.collection) "collection-detail" else "article-detail")) {
         if (layer.collection) {
             EditorialReaderHeader(R.string.a5_collection, close)
-            val result = rememberEditorialRequest(sources, reader, layer.identity, top) {
-                sources.read(reader) { client, credential -> client.readPublishedArticleCollection(layer.id, credential) }
+            val revision by sources.contentRevision.collectAsStateWithLifecycle()
+            val lists = sources.articles
+            val denied by lists.refusals.collectAsStateWithLifecycle()
+            val result = rememberEditorialRequest(sources, reader, Triple(layer.identity, lists, revision), top) {
+                sources.readPublication(reader, revision, layer.id) { client, credential ->
+                    client.readPublishedArticleCollection(layer.id, credential).also { check(it.id == layer.id) }
+                }.also { lists.remember(reader, revision, it) }
             }
             when (val state = result.state) {
-                EditorialRead.Loading -> ReadingNotice(R.string.loading)
-                is EditorialRead.Failed -> ReadingNotice(
-                    if (state.unavailable) R.string.a5_editorial_unavailable else R.string.a5_editorial_failed,
-                    retry = result::retry,
-                )
+                EditorialRead.Loading, is EditorialRead.Failed -> {
+                    val failure = state as? EditorialRead.Failed
+                    val intro = lists.collectionTitle(reader, revision, layer.id)
+                    if (intro != null && failure?.unavailable != true) {
+                        Column(Modifier.padding(ArtVennDesign.spacing.getValue(6))) { CollectionIntro(intro) }
+                    }
+                    if (failure == null) ReadingNotice(R.string.loading)
+                    else ReadingNotice(
+                        if (failure.unavailable) R.string.a5_editorial_unavailable else R.string.a5_editorial_failed,
+                        retry = result::retry,
+                    )
+                }
                 is EditorialRead.Ready -> {
                     val detail = state.value
                     val space = ArtVennDesign.spacing
@@ -160,7 +173,9 @@ internal fun EditorialDetailLayer(
                             when (member) {
                                 is PublishedArticleCollectionMember.Article -> {
                                     val article = member.article
+                                    if (article.id in denied) return@items
                                     CollectionMember(article.title, article.summary, article.byline, R.string.web_editorial_expand_reading) {
+                                        lists.select(reader, revision, article)
                                         onAction(ShellAction.OpenEditorialDetail(article.id))
                                     }
                                 }
@@ -193,11 +208,30 @@ private fun ArticleDetail(
     jump: DiscussionJump?,
 ) {
     val owner = checkNotNull(LocalViewModelStoreOwner.current)
+    val revision by sources.contentRevision.collectAsStateWithLifecycle()
+    val lists = sources.articles
     val request = publishedArticleRequest(sources, reader, id, owner)
     LoadEditorialRequest(request, loadActive) {
-        sources.read(reader) { client, credential -> client.readPublishedArticle(id, credential) }
+        sources.readPublication(reader, revision, id) { client, credential ->
+            client.readPublishedArticle(id, credential).also { check(it.id == id) }
+        }.also { lists.remember(reader, revision, it) }
     }
+    val summary = if (request.state is EditorialRead.Ready) null else lists.summary(reader, revision, id)
     val detail = (request.state as? EditorialRead.Ready)?.value
+    val inMemory = if (detail == null) lists.text(reader, revision, id) else null
+    var disk by remember(request, summary?.updatedAt) { mutableStateOf<PublishedArticleDetail?>(null) }
+    LaunchedEffect(request, summary?.updatedAt, loadActive) {
+        if (loadActive && inMemory == null && summary != null) {
+            disk = sources.localArticle(reader, revision, id, summary.updatedAt)
+        }
+    }
+    LaunchedEffect(request, detail) {
+        if (detail != null && !request.storageAttempted) {
+            request.storageAttempted = true
+            sources.keepArticle(reader, revision, detail)
+        }
+    }
+    val preview = inMemory ?: disk?.takeIf { summary != null && lists.allowed(id) && it.updatedAt == summary.updatedAt }
     val availableJump = jump.takeIf { detail != null }
     val scroll = rememberLazyListState()
     val endTolerance = with(LocalDensity.current) { 8.dp.roundToPx() }
@@ -211,6 +245,7 @@ private fun ArticleDetail(
         val presentation = visit?.let {
             discussionPresentation(
                 it.model,
+                onOpenProfile = { id -> onAction(ShellAction.OpenProfile(id, fromComment = true)) },
                 onSignIn = { onAction(ShellAction.OpenSignIn()) },
                 onReport = support?.let {
                     { commentId -> onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.COMMENT, commentId))) }
@@ -219,9 +254,10 @@ private fun ArticleDetail(
             )
         }
         val status = visit?.model?.state?.collectAsStateWithLifecycle()?.value
-        val blocksRetreat by rememberUpdatedState(status?.sending == true || status?.attachmentSendPending == true)
+        val blocking = status?.sending == true || status?.attachmentSendPending == true || status?.inputStatus?.unsaved == true
+        val blocksRetreat by rememberUpdatedState(blocking)
         var confirmLeave by remember { mutableStateOf(false) }
-        val leave: () -> Unit = {
+        val leave = rememberDiscussionExit(visit?.model, top) {
             val current = visit?.model?.state?.value
             if (current?.attachmentSendPending == true && !current.sending) {
                 confirmLeave = true
@@ -229,7 +265,7 @@ private fun ArticleDetail(
                 close()
             }
         }
-        BackHandler(enabled = top && (status?.sending == true || status?.attachmentSendPending == true), onBack = leave)
+        BackHandler(enabled = top && blocking, onBack = leave)
         if (top && confirmLeave) SettingsConfirmDialog(
             text = stringResource(R.string.discussion_confirm_leave_uncertain),
             onDismiss = { confirmLeave = false },
@@ -264,17 +300,34 @@ private fun ArticleDetail(
             }
         }
         Column(Modifier.fillMaxSize()) {
-            val label = if (detail?.presentation == ArticlePresentation.ACADEMIC) R.string.web_editorial_academic
+            val label = if ((detail?.presentation ?: preview?.presentation ?: summary?.presentation) == ArticlePresentation.ACADEMIC) R.string.web_editorial_academic
                 else R.string.web_editorial_news
             EditorialReaderHeader(label, leave, if (detail != null) ({
                 onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.ARTICLE, id)))
             }) else null)
             when (val state = request.state) {
-                EditorialRead.Loading -> ReadingNotice(R.string.loading)
-                is EditorialRead.Failed -> ReadingNotice(
-                    if (state.unavailable) R.string.a5_editorial_unavailable else R.string.a5_editorial_failed,
-                    retry = request::retry,
-                )
+                EditorialRead.Loading, is EditorialRead.Failed -> {
+                    val failure = state as? EditorialRead.Failed
+                    if (failure != null) ReadingNotice(
+                        if (failure.unavailable) R.string.a5_editorial_unavailable else R.string.a5_editorial_failed,
+                        retry = request::retry,
+                    )
+                    if (failure?.unavailable != true) when {
+                        preview != null -> PublishedArticleBody(
+                            preview, scroll, false, null, null, null, onCatalog = {}, onImage = { _, _ -> },
+                        )
+                        summary != null -> Column(
+                            Modifier.fillMaxWidth().padding(ArtVennDesign.spacing.getValue(6)),
+                            verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(4)),
+                        ) {
+                            Text(summary.title, style = ArtVennDesign.type("page-title", editorial = true),
+                                modifier = Modifier.semantics { heading() })
+                            BodyText(summary.byline, secondary = true)
+                            summary.summary?.takeIf(String::isNotBlank)?.let { BodyText(it) }
+                        }
+                        failure == null -> ReadingNotice(R.string.loading)
+                    }
+                }
                 is EditorialRead.Ready -> {
                     val content: @Composable () -> Unit = {
                         PublishedArticleBody(

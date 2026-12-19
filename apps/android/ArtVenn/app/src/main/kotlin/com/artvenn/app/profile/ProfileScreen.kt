@@ -88,6 +88,7 @@ import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennTheme
+import com.artvenn.model.AuthorProfile
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ProfileMedia
@@ -114,7 +115,7 @@ import kotlinx.coroutines.launch
 // plaque name or @handle in caption, 资料 with an up chevron, or 返回{tab}展读 with a down chevron);
 // the scroll hint (44 × 28 dp, a 22 dp chevron in paper-light at 72 %, --yoyi-space-3 above the
 // cover's foot, fading in after 500 ms over 360 ms and floating 5 dp three times from 900 ms).
-private val BarHeight = 52.dp
+internal val ProfileBarHeight = 52.dp
 private val BackVisual = 44.dp
 private val BackTarget = 48.dp
 private val BackIcon = 24.dp
@@ -153,6 +154,10 @@ internal const val PROFILE_HINT_TAG = "profile-scroll-hint"
 internal interface ProfileIntents {
     fun activate(tab: ProfileTab)
 
+    fun activate(tab: ProfileTab, firstVisibleIndex: Int) = activate(tab)
+
+    suspend fun pullToRefresh(tab: ProfileTab) = Unit
+
     fun loadMore(tab: ProfileTab)
 
     fun retry(tab: ProfileTab)
@@ -179,9 +184,8 @@ internal fun tabLabel(tab: ProfileTab): String = stringResource(
  * ([active]), its list loads again. [onOpenPeople] opens 关注 or 粉丝. For a guest,
  * [onSignInToFollow] shows 登录后关注, which opens the sign-in layer (A2b B01); for a signed-in
  * reader on another author's profile, [relation] shows 关注 / 取消关注 and ⋯ 屏蔽 (B24, B26).
- * [revision] is the app's revision: each bump loads the active tab again. With [media] (the reader's
- * own profile, `ownProfile` in author-profile.tsx), the avatar is the 更换头像 entry (B31) and the
- * 编辑主页背景 pencil opens the background editor (B32), as on the 用户 page.
+ * [revision] is the app's revision: each bump loads the active tab again. The reader's own profile
+ * is the 用户 page ([UserPage]), never this screen.
  */
 @Composable
 internal fun ProfileScreen(
@@ -197,7 +201,6 @@ internal fun ProfileScreen(
     onSignInToFollow: (() -> Unit)? = null,
     relation: ProfileRelation? = null,
     revision: Long = 0L,
-    media: OwnMediaEntries? = null,
 ) {
     val tabs = ProfileTab.entries
     val reading = layout == FeedLayout.SINGLE
@@ -211,21 +214,16 @@ internal fun ProfileScreen(
     val label = tabLabel(tab)
     val reducedMotion = ArtVennDesign.reducedMotion
     val coroutines = rememberCoroutineScope()
-    var returningTab by rememberSaveable { mutableStateOf<ProfileTab?>(null) }
     val windowHeight = windowHeight()
 
     val cover = rememberCoverView(scroll, photo, loaded = profile != null)
     val condensed = cover.condensed
     val stage = cover.stage
-    val passed = cover.passed
     val progress = cover.progress
-    val readingReturn = reading && returningTab == tab && !condensed
 
-    // Each entry of a tab (and each return to the top of the stack) loads it again, and so does
-    // each revision for the active tab (A2b: an unfavorited item leaves 收藏, an unliked one 喜欢).
-    LaunchedEffect(tab, active, revision) { if (active) intents.activate(tab) }
-    // A return to the collections, or another tab, ends the summary's reading return.
-    LaunchedEffect(condensed, tab) { if (condensed || returningTab != tab) returningTab = null }
+    LaunchedEffect(tab, active, revision) {
+        if (active) intents.activate(tab, grids.getValue(tab).firstVisibleItemIndex)
+    }
     // While the cover is open the other tabs start at their tops (the Web keeps one page position).
     LaunchedEffect(scroll, pager) {
         snapshotFlow { scroll.collapsed }.distinctUntilChanged().filter { !it }.collect {
@@ -236,19 +234,20 @@ internal fun ProfileScreen(
     val enterCollection: () -> Unit = {
         coroutines.launch { scroll.moveTo(scroll.layout?.collapse ?: 0f, instant = reducedMotion) }
     }
-    val showComplete: () -> Unit = {
-        returningTab = tab
-        coroutines.launch { scroll.moveTo(0f, instant = true) }
-    }
 
     val colors = ArtVennDesign.colors
     val page = colors.getValue("background-page")
     val shade = colors.getValue("paper-dark")
     val paper = { if (photo) lerp(shade, page, progress()) else page }
-    val metrics = profileFrameMetrics(photo, reading, BarHeight)
+    val metrics = profileFrameMetrics(photo, reading, ProfileBarHeight)
 
-    Box(
-        modifier
+    ProfileRefreshBox(
+        scroll = scroll,
+        pager = pager,
+        grid = grids.getValue(tab),
+        enabled = active && lists[tab]?.loading == false,
+        onRefresh = { intents.pullToRefresh(tab) },
+        modifier = modifier
             .testTag(PROFILE_LAYER_TAG)
             .fillMaxSize()
             .drawBehind { drawRect(paper()) },
@@ -258,7 +257,7 @@ internal fun ProfileScreen(
             metrics = metrics,
             cover = {
                 if (background != null) {
-                    CoverPhoto(background, scroll, progress, Modifier.scrollable(scroll.header, Orientation.Vertical), ownerId = profile.takeIf { it.isOwner }?.id)
+                    CoverPhoto(background, scroll, progress, Modifier.scrollable(scroll.header, Orientation.Vertical))
                 }
             },
             panel = {
@@ -276,7 +275,6 @@ internal fun ProfileScreen(
                     modifier = Modifier.scrollable(scroll.header, Orientation.Vertical),
                     onSignInToFollow = onSignInToFollow,
                     relation = relation,
-                    avatarEntry = media?.let { AvatarEntry(enabled = !it.avatarSaving, onClick = it.onChangeAvatar) },
                 )
             },
             tabs = {
@@ -307,32 +305,49 @@ internal fun ProfileScreen(
                         onLoadMore = { intents.loadMore(pageTab) },
                         onRetry = { intents.retry(pageTab) },
                         onOpen = onOpenContent,
+                        fitWorkCover = pageTab == ProfileTab.WORKS,
                     )
                 }
             },
             hint = {
                 if (photo) ScrollHint(stage == ProfileStage.COVER, label, reducedMotion, enterCollection)
             },
-            onMeasured = ownHeaderReport(profile?.takeIf { it.isOwner && photo }?.id),
         )
-        if (media != null && profile?.isOwner == true) OwnerPencil(scroll, photo, BarHeight, media.onEditBackground, PROFILE_BACKGROUND_PENCIL_TAG)
-        ProfileTopBar(
-            photo = photo,
-            passed = passed,
-            paper = paper,
-            onBack = onBack,
-            summary = {
-                if (reading && profile != null && (condensed || readingReturn)) {
-                    Summary(
-                        name = profile.displayName,
-                        avatar = profile.avatar?.let { remember(it) { ImageMedia(it.id, ProfileAvatars.thumb(it), null) } },
-                        secondary = profile.studioName?.ifEmpty { null } ?: "@${profile.handle}",
-                        returnLabel = if (readingReturn) stringResource(R.string.profile_summary_return, label) else null,
-                        onClick = if (condensed) showComplete else enterCollection,
-                    )
-                }
-            },
-        )
+        ProfileOverlayTopBar(cover, profile, reading, label, paper, scroll, onBack, enterCollection)
+    }
+}
+
+/** Shared by visitor and owner overlays. The bottom destination keeps its own header. */
+@Composable
+internal fun ProfileOverlayTopBar(
+    cover: CoverView,
+    profile: AuthorProfile?,
+    reading: Boolean,
+    label: String,
+    paper: () -> Color,
+    scroll: ProfileScroll,
+    onBack: () -> Unit,
+    enterCollection: () -> Unit,
+) {
+    val coroutines = rememberCoroutineScope()
+    var returningTab by rememberSaveable { mutableStateOf<String?>(null) }
+    val condensed = cover.condensed
+    val readingReturn = reading && returningTab == label && !condensed
+    LaunchedEffect(condensed, label) { if (condensed || returningTab != label) returningTab = null }
+    val showComplete: () -> Unit = {
+        returningTab = label
+        coroutines.launch { scroll.moveTo(0f, instant = true) }
+    }
+    ProfileTopBar(cover.photo, cover.passed, paper, onBack) {
+        if (reading && profile != null && (condensed || readingReturn)) {
+            Summary(
+                name = profile.displayName,
+                avatar = profile.avatar?.let { remember(it) { ImageMedia(it.id, ProfileAvatars.thumb(it), null) } },
+                secondary = profile.studioName?.ifEmpty { null } ?: "@${profile.handle}",
+                returnLabel = if (readingReturn) stringResource(R.string.profile_summary_return, label) else null,
+                onClick = if (condensed) showComplete else enterCollection,
+            )
+        }
     }
 }
 
@@ -344,6 +359,10 @@ internal fun ProfileScreen(
 @Stable
 internal class CoverView(private val scroll: ProfileScroll, val photo: Boolean, loaded: Boolean) {
     val condensed: Boolean by derivedStateOf { scroll.layout?.let { ProfileCover.condensed(it, scroll.top, loaded) } == true }
+    // Normal mode with a pinned photo keeps the counts visible even at full collapse.
+    val identityBehindBar: Boolean by derivedStateOf {
+        scroll.collapsed && (!photo || scroll.layout?.free == true)
+    }
     val stage: ProfileStage by derivedStateOf { scroll.layout?.let { ProfileCover.stage(it, scroll.top) } ?: ProfileStage.CONTENT }
     val passed: Boolean by derivedStateOf { scroll.layout?.let { ProfileCover.passed(it, scroll.top) } ?: !photo }
     val progress: () -> Float = { scroll.layout?.let { ProfileCover.progress(it, scroll.top) } ?: if (photo) 0f else 1f }
@@ -407,7 +426,7 @@ internal fun OwnerPencil(scroll: ProfileScroll, photo: Boolean, bar: Dp, onClick
     if (photo) ArtVennTheme(appearance = ArtVennAppearance.DARK, content = pencil) else pencil()
 }
 
-/** The test tag of the owner's pencil on the profile layer. */
+/** The test tag of the owner's pencil on the owner overlay (UserPage with `overlayBack`). */
 internal const val PROFILE_BACKGROUND_PENCIL_TAG = "profile-background-pencil"
 
 /**
@@ -442,7 +461,7 @@ internal fun CoverPhoto(background: ProfileMedia, scroll: ProfileScroll, progres
             if (boxes != null && ownerId != null) ({ boxes.showed(ownerId, media.id) }) else null
         }
         ProfilePipelineImage(media, demand, ContentScale.Crop, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, onSettled = shown)
-        val barPx = with(density) { (BarHeight + ArtVennDesign.spacing.getValue(4)).toPx() }
+        val barPx = with(density) { (ProfileBarHeight + ArtVennDesign.spacing.getValue(4)).toPx() }
         val cardInset = with(density) { (ArtVennDesign.spacing.getValue(5) - ProfileCover.CARD_PAD.dp).toPx() }
         val radius = with(density) { 20.dp.toPx() }
         Box(
@@ -488,7 +507,7 @@ private fun ProfileTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(BarHeight)
+                .height(ProfileBarHeight)
                 .then(if (passed) Modifier.drawBehind { drawRect(paper()) } else Modifier)
                 .padding(horizontal = ArtVennDesign.spacing.getValue(4)),
             verticalAlignment = Alignment.CenterVertically,

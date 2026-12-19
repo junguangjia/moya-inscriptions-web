@@ -304,37 +304,132 @@ class ContentStateStoreTest {
         assertTrue(view.ready)
     }
 
-    // Ruling 15 / criterion 6: a write re-reads composed contents once; the toggled one reads back once.
     @Test
-    fun aWriteRereadsOnlyComposedContentsOnce() = runTest {
+    fun everyHoldChecksOnlyItsOwnTargetAndRequiresANewAnswerBeforeToggling() = runTest {
+        val api = Api().apply { state = { snapshot(liked = true, favorite = true, favoriteCount = 9) } }
+        val store = store(api)
+        store.compose(other)
+        store.confirmForHold(target)
+        runCurrent()
+        assertTrue(store.state(target).ready)
+        assertTrue(store.state(target).liked)
+        api.reads.clear()
+
+        val second = CompletableDeferred<ContentState>()
+        api.state = { second.await() }
+        store.confirmForHold(target)
+        // Before dispatch and during the read, last time's flags cannot authorize a write.
+        assertFalse(store.state(target).ready)
+        assertEquals(9L, store.state(target).shownFavoriteCount)
+        val refused = ContentToggleResult.Refused(ContentActionNotice.STATE_UNKNOWN)
+        assertEquals(refused, store.toggle(target, ContentRelation.LIKE))
+        runCurrent()
+        assertEquals(listOf(target), api.reads)
+        assertTrue(store.state(other).ready)
+        assertEquals(refused, store.toggle(target, ContentRelation.FAVORITE))
+        assertTrue(api.likes.isEmpty() && api.favorites.isEmpty())
+        second.complete(snapshot())
+        runCurrent()
+        assertTrue(store.state(target).ready)
+        assertFalse(store.state(target).liked)
+        assertTrue(api.likes.isEmpty() && api.favorites.isEmpty())
+        api.state = { snapshot(liked = true) }
+        assertEquals(ContentToggleResult.Saved(ContentRelation.LIKE, true), store.toggle(target, ContentRelation.LIKE))
+        assertTrue(api.likes.single().enabled)
+        assertEquals(listOf(target, target), api.reads)
+    }
+
+    @Test
+    fun aFailedSecondHoldDoesNotRestoreOldToggleAuthorityAndANewHoldCanRecover() = runTest {
+        val api = Api().apply { state = { snapshot(favorite = true, likeCount = 7) } }
+        val store = store(api)
+        store.confirmForHold(target)
+        runCurrent()
+        assertTrue(store.state(target).favorite)
+        api.state = { throw com.artvenn.reading.ReadingRequestException(503) }
+        store.confirmForHold(target)
+        runCurrent()
+        assertFalse(store.state(target).known)
+        assertEquals(7L, store.state(target).shownLikeCount)
+        assertEquals(ContentToggleResult.Refused(ContentActionNotice.STATE_UNKNOWN), store.toggle(target, ContentRelation.FAVORITE))
+        assertTrue(api.favorites.isEmpty())
+        api.state = { snapshot() }
+        store.confirmForHold(target)
+        runCurrent()
+        assertTrue(store.state(target).ready)
+        assertFalse(store.state(target).favorite)
+        assertEquals(List(3) { target }, api.reads)
+    }
+
+    @Test
+    fun oldHoldRepliesDoNotConfirmANewerGestureOrAnotherLogin() = runTest {
+        val late = CompletableDeferred<ContentState>()
+        val api = Api().apply { state = { late.await() } }
+        val store = store(api)
+        store.confirmForHold(target)
+        runCurrent()
+        val current = CompletableDeferred<ContentState>()
+        api.state = { current.await() }
+        store.setSession(SocialSession())
+        store.confirmForHold(target)
+        runCurrent()
+        assertEquals(listOf(target), api.reads)
+        store.setSession(signedIn)
+        store.confirmForHold(target)
+        runCurrent()
+        late.complete(snapshot(liked = true))
+        runCurrent()
+        assertFalse(store.state(target).known)
+        assertTrue(api.likes.isEmpty())
+        current.complete(snapshot())
+        runCurrent()
+        assertTrue(store.state(target).ready)
+        assertFalse(store.state(target).liked)
+        assertEquals(listOf(target, target), api.reads)
+    }
+
+    @Test
+    fun aRelationChangeReadsBackOnlyThatTargetEvenWithOtherCardsOnScreen() = runTest {
         val api = Api()
         val store = store(api)
         val lease = store.compose(other)
         store.compose(target)
         runCurrent()
         assertEquals(setOf(target, other), api.reads.toSet())
-        lease.release()
         api.reads.clear()
         val revision = store.snapshot.value.revision
         assertIs<ContentToggleResult.Saved>(store.toggle(target, ContentRelation.LIKE))
         runCurrent()
-        assertEquals(revision + 1, store.snapshot.value.revision)
-        // The released content waits; the toggled one read back exactly once.
+        assertEquals(revision, store.snapshot.value.revision)
         assertEquals(listOf(target), api.reads)
+        lease.release()
         store.compose(other)
         runCurrent()
-        assertEquals(listOf(target, other), api.reads)
-        // Composing again in the same revision reads nothing more.
-        store.compose(other)
-        runCurrent()
-        assertEquals(2, api.reads.size)
-        // A merge round or another write bumps: composed contents read again.
+        assertEquals(listOf(target), api.reads)
+        // A real access/identity or merge revision still rechecks both visible records.
         store.bump()
         runCurrent()
-        assertEquals(4, api.reads.size)
+        assertEquals(3, api.reads.size)
+        assertEquals(setOf(target, other), api.reads.drop(1).toSet())
     }
 
     // Ruling 15: a same-account re-check neither bumps nor re-reads; an identity change does both and clears.
+    @Test
+    fun aRefusalOnReadBackRevokesTheFlagWithoutTouchingOtherTargets() = runTest {
+        val api = Api()
+        val store = store(api)
+        store.compose(target)
+        store.compose(other)
+        runCurrent()
+        api.reads.clear()
+        api.state = { throw com.artvenn.reading.ReadingRequestException(404) }
+        assertIs<ContentToggleResult.Saved>(store.toggle(target, ContentRelation.LIKE))
+        runCurrent()
+        assertEquals(listOf(target), api.reads)
+        assertFalse(store.state(target).ready)
+        assertTrue(store.state(other).ready)
+    }
+
     @Test
     fun aSameAccountRecheckChangesNothingAndAnIdentityChangeStartsUnknown() = runTest {
         val api = Api().apply { state = { snapshot(liked = true, likeCount = 2) } }
@@ -482,7 +577,7 @@ class ContentStateStoreTest {
             store.undoUnfavorite(nowMillis = 25_999),
         )
         assertNull(store.snapshot.value.undo)
-        assertEquals(revision + 1, store.snapshot.value.revision)
+        assertEquals(revision, store.snapshot.value.revision)
         runCurrent()
         assertTrue(store.state(target).favorite)
         assertEquals(1L, store.state(target).shownFavoriteCount)

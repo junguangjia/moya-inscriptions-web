@@ -1,0 +1,37 @@
+<resources>
+    <string name="space_title">存储空间</string>
+    <string name="space_usage">此设备上的全部账号</string>
+    <string name="space_images">图片和头像</string>
+    <string name="space_reading">阅读缓存</string>
+    <string name="space_inbox">本机聊天副本</string>
+    <string name="space_timeline">时间轴目录更新</string>
+    <string name="space_creation">草稿、待上传和临时文件</string>
+    <string name="space_app">应用本体</string>
+    <string name="space_other">其他数据（含网页和历史）</string>
+    <string name="space_unknown">暂不可用</string>
+    <string name="space_loading">正在统计占用…</string>
+    <string name="space_working">正在清理并重新统计…</string>
+    <string name="space_failed">部分空间暂时无法统计或清理，请稍后重试。</string>
+    <string name="space_over">缓存超过预算，可能有文件正在使用或等待清理。</string>
+    <string name="space_released">本次净减少 %1$s</string>
+    <string name="space_summary">可重建数据占 %1$s，预算 %2$s。统计含文件开销，使用中的文件和日志可能暂时保留。</string>
+    <string name="space_clear">清除图片和阅读缓存</string>
+    <string name="space_clear_note">保留历史、收藏、时间轴目录更新和未发内容。下次浏览时会重新下载图片和阅读内容。</string>
+    <string name="space_clear_inbox">清除本机聊天副本</string>
+    <string name="space_confirm_inbox">清除这台设备上所有账号的聊天副本？不会删除服务器记录、未发送的文字或待确认消息。重新联网后可再次加载。</string>
+    <string name="space_drafts">管理当前账号的作品草稿</string>
+    <string name="space_manage">管理空间</string>
+    <string name="space_refresh">重新统计</string>
+    <string name="space_import_title">本次导入可能占用较多空间</string>
+    <string name="space_import_low">空间不足，导入已暂停。请减少选择或清理空间后重试。</string>
+    <string name="space_import_body">已有草稿和临时文件约 %1$s，本次预计最多新增 %2$s。导入过程中会暂存图片和实况视频。处理后释放中间文件，作品副本保留到确认发布或丢弃。</string>
+    <string name="space_import_continue">继续导入</string>
+    <string name="space_import_reduce">减少选择</string>
+    <string name="space_import_working">正在准备图片，可继续写作。</string>
+    <string name="space_draft_local">可以先在本机写作。联网核实限制后才能上传、保存到云端或发布。</string>
+    <string name="space_import_uncertain">部分占用或素材大小未知，导入可能超过 512 MiB。已统计草稿和临时文件约 %1$s，初步估算还需 %2$s。导入时将继续检查剩余空间，空间不足会暂停。</string>
+    <string name="space_camera_resume">继续导入拍摄的照片</string>
+    <string name="space_camera_pending">有一张拍摄的照片尚未导入。可将它加入当前作品，或返回后再处理。</string>
+    <string name="space_camera_discard">放弃这张照片</string>
+    <string name="space_camera_confirm">确定删除尚未导入的照片？这可能是唯一的原件，删除后无法恢复。</string>
+</resources>

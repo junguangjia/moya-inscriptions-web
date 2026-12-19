@@ -138,7 +138,7 @@ class ComponentSemanticsTest {
         assertEquals(lefts.sorted(), lefts)
         rule.onNodeWithText("首页").assertIsSelected()
         rule.onNodeWithText("讨论").assertIsNotSelected()
-        rule.onNodeWithText("首页").performClick() // the active destination does nothing
+        rule.onNodeWithText("首页").performClick() // no reselect handler installed
         rule.onNodeWithText("讨论").performClick()
         assertEquals(listOf(1), selections)
         rule.onNodeWithText("讨论").assertIsSelected()
@@ -148,6 +148,7 @@ class ComponentSemanticsTest {
     @Test
     fun minimizedBarKeepsOnlyTheSelectedEntryAndExpandsOnActivation() {
         var expanded = 0
+        var reselected = 0
         val selections = mutableListOf<Int>()
         rule.setContent {
             ArtVennTheme(ArtVennAppearance.LIGHT) {
@@ -157,6 +158,7 @@ class ComponentSemanticsTest {
                     onSelect = { selections += it },
                     minimized = true,
                     onExpand = { expanded += 1 },
+                    onReselect = { reselected++ },
                     navigationLabel = "主要内容",
                     glassMode = GlassMode.FALLBACK,
                 )
@@ -166,6 +168,7 @@ class ComponentSemanticsTest {
         rule.onAllNodesWithText("用户").assertCountEquals(0)
         rule.onNodeWithContentDescription("讨论").assertIsSelected().assertHeightIsAtLeast(44.dp).performClick()
         assertEquals(1, expanded)
+        assertEquals(1, reselected)
         assertTrue(selections.isEmpty())
     }
 

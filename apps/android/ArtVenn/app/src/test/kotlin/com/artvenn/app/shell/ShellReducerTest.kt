@@ -1,6 +1,8 @@
 package com.artvenn.app.shell
 
 import com.artvenn.app.article.ArticleEditorEntry
+import com.artvenn.model.CommunityReportTarget
+import com.artvenn.model.CommunityReportTargetType
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.HomeFeed
@@ -65,6 +67,20 @@ class ShellReducerTest {
     }
 
     @Test
+    fun theLiveWorkShortcutPreservesDetailReportGuardsAndReturnsToDiscover() {
+        val target = CommunityReportTarget(CommunityReportTargetType.WORK, work.id)
+        val report = ShellAction.OpenLiveWorkReport(work.id)
+        val opened = bare.then(report)
+        assertEquals(ShellLayer.Support(SupportDestination.REPORT, target), opened.topLayer)
+        assertEquals(bare, opened.then(ShellAction.Back))
+        assertRefused(opened, report)
+        assertRefused(bare, ShellAction.OpenReport(target))
+        assertRefused(bare, report.copy(workId = "invalid"))
+        assertRefused(bare.then(ShellAction.SelectHomeFeed(HomeFeed.TIMELINE)), report)
+        assertRefused(bare.then(ShellAction.OpenWorkDetail(work.id)), report)
+    }
+
+    @Test
     fun commentsOnATextOnlyFeedItemOpenDetailAtItsDiscussion() {
         val work = ContentTarget(ContentTargetType.WORK, "work-" + "3".repeat(32))
         val action = ShellAction.OpenContentComments(work)
@@ -97,6 +113,17 @@ class ShellReducerTest {
         assertEquals(detail, detail.then(ShellAction.OpenPublishing(threadId = unrelated)))
         assertEquals(ShellLayer.Publishing(threadId = expected), detail.then(ShellAction.OpenPublishing(threadId = expected)).topLayer)
         assertEquals(list, detail.then(ShellAction.Back))
+    }
+
+    @Test
+    fun anEditWaitingForAFailedQueueOpensThatQueueInItsPlace() {
+        val detail = bare.then(ShellAction.OpenWorkDetail(work.id))
+        val waiting = detail.then(ShellAction.OpenPublishing(editDraftId = "work-draft-" + "e".repeat(32)))
+        val queue = waiting.then(ShellAction.OpenPublishing())
+        assertEquals(detail.layers + ShellLayer.Publishing(), queue.layers)
+        // Only a bare open from an edit: a new work layer is not opened again over itself.
+        assertRefused(queue, ShellAction.OpenPublishing())
+        assertRefused(waiting, ShellAction.OpenPublishing(timelineEntryId = "east-han"))
     }
 
     @Test
@@ -486,6 +513,17 @@ class ShellReducerTest {
         assertRefused(bare, ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWING))
         assertRefused(profile, ShellAction.CloseProfilePeople(author))
         assertRefused(profile.then(ShellAction.OpenWorkDetail(workId)), ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWING))
+    }
+
+    @Test
+    fun theUserDestinationOpensPeopleWithoutStackingADuplicateProfile() {
+        val own = bare.copy(destination = Destination.USER)
+        val list = own.then(ShellAction.OpenProfilePeople(author, ProfilePeople.FOLLOWERS))
+        assertEquals(ShellLayer.Profile(author, ProfilePeople.FOLLOWERS, peopleOnly = true), list.topLayer)
+        assertEquals(own, list.then(ShellAction.Back))
+        assertEquals(own, list.then(ShellAction.CloseProfilePeople(author)))
+        assertEquals(listOf<ShellLayer>(ShellLayer.Profile(otherAuthor)), list.then(ShellAction.OpenProfile(otherAuthor)).layers)
+        assertRefused(own, ShellAction.OpenProfilePeople("invalid", ProfilePeople.FOLLOWING))
     }
 
     @Test

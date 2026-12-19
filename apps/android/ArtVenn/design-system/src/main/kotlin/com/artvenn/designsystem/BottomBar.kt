@@ -142,6 +142,7 @@ public fun ArtVennBottomBar(
     glassMode: GlassMode = rememberGlassMode(),
     backdrop: GlassBackdrop? = null,
     tablet: Boolean = false,
+    onReselect: () -> Unit = {},
     action: (@Composable () -> Unit)? = null,
 ) {
     val reducedMotion = ArtVennDesign.reducedMotion
@@ -174,7 +175,7 @@ public fun ArtVennBottomBar(
     ) {
         Layout(
             content = {
-                DockRail(destinations, selectedIndex, onSelect, minimized, onExpand, navigationLabel, glassMode, backdrop, morph,
+                DockRail(destinations, selectedIndex, onSelect, onReselect, minimized, onExpand, navigationLabel, glassMode, backdrop, morph,
                     if (tablet) TabletEntryIcon else EntryIcon)
                 if (action != null) Box(Modifier.fillMaxSize()) { action() }
             },
@@ -196,6 +197,7 @@ private fun DockRail(
     destinations: List<ArtVennDestination>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    onReselect: () -> Unit,
     minimized: Boolean,
     onExpand: () -> Unit,
     label: String,
@@ -280,7 +282,7 @@ private fun DockRail(
                         Column(
                             Modifier.weight(1f).fillMaxHeight()
                                 .then(if (minimized) Modifier else Modifier.dockTab(selected) {
-                                    if (!selected) onSelect(index)
+                                    if (selected) onReselect() else onSelect(index)
                                 }),
                             verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -316,7 +318,7 @@ private fun DockRail(
                 // to that icon as the rail resizes; in keyboard mode the focus ring fades too.
                 Box(
                     Modifier.fillMaxSize().then(if (touch) Modifier else fade).then(
-                        if (minimized) Modifier.dockTab(selected = true, onClick = onExpand)
+                        if (minimized) Modifier.dockTab(selected = true) { onExpand(); onReselect() }
                             .semantics { contentDescription = compact.label }
                         else Modifier.clearAndSetSemantics { },
                     ),

@@ -2,6 +2,8 @@ package com.artvenn.app.profile
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import com.artvenn.app.data.ListSlot
+import com.artvenn.app.data.recentList
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,9 +30,9 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,10 +44,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.data.DisplayProfile
+import com.artvenn.app.data.LocalProfileSources
 import com.artvenn.app.data.LocalUserPageSources
 import com.artvenn.app.detail.windowHeight
 import com.artvenn.app.shell.ProfilePeople
@@ -112,6 +118,9 @@ internal fun UserPage(
     topBar: UserPageHeader? = null,
     coverBottomInset: Dp = 0.dp,
     onOpenArticleDrafts: (() -> Unit)? = null,
+    overlayBack: (() -> Unit)? = null,
+    shellOwner: ViewModelStoreOwner? = null,
+    onOpenOwnWork: ((String) -> Unit)? = null,
 ) {
     val sources = LocalUserPageSources.current
     if (sources == null) {
@@ -119,14 +128,26 @@ internal fun UserPage(
         GuestPage(FeedLayout.DEFAULT, empty, active, NoUserPageIntents, contentPadding, onOpenContent, modifier, onSignIn = onSignIn, topBar = topBar)
         return
     }
-    val factory = remember(sources) { viewModelFactory { initializer { UserPageViewModel(sources.value) } } }
-    val model: UserPageViewModel = viewModel(factory = factory)
+    val factory = remember(sources) {
+        viewModelFactory { initializer { UserPageViewModel(sources.value, initiallyVisible = active) } }
+    }
+    val model: UserPageViewModel = viewModel(
+        viewModelStoreOwner = shellOwner ?: checkNotNull(LocalViewModelStoreOwner.current),
+        factory = factory,
+    )
+    // Only the top presentation owns refresh work. The covered copy keeps its scroll.
+    if (active) DisposableEffect(model) {
+        model.present(true)
+        onDispose { model.present(false) }
+    }
     val layout by model.layout.collectAsStateWithLifecycle()
     val owner by model.owner.collectAsStateWithLifecycle()
     val currentIdentity by sources.value.identity.collectAsStateWithLifecycle()
-    val workImages by model.workImages.collectAsStateWithLifecycle()
+    val denied by model.profileDenied.collectAsStateWithLifecycle()
     val refresh by model.refresh.collectAsStateWithLifecycle()
     val current = owner
+    // Hide a previous account immediately, even before the revision bus rebuilds its lists.
+    if (current?.accountId != currentIdentity.accountId || (current != null && !current.isCurrent(currentIdentity))) return
     // Each reader has its own lists: a new account (or the guest) starts its page afresh.
     key(current?.accountId, current?.revision) {
         val history by model.history.state.collectAsStateWithLifecycle()
@@ -140,15 +161,25 @@ internal fun UserPage(
             )
             GuestPage(layout, lists, active, model, contentPadding, onOpenContent, modifier, refresh, onSignIn, topBar)
         } else {
-            val identity by model.header.collectAsStateWithLifecycle()
+            val header by model.header.collectAsStateWithLifecycle()
+            val confirmed = current.canShowWorks(currentIdentity)
+            val identity = if (confirmed) header else ProfileHeader.Loading
+            val display = LocalProfileSources.current?.value?.displays
+            val saved = if (display != null && active && confirmed && !denied && identity !is ProfileHeader.Loaded) {
+                val flow = remember(display, current.accountId, current.revision) { display.observe(current.accountId) }
+                flow.collectAsStateWithLifecycle(display.now(current.accountId)).value?.takeIf {
+                    it.id == current.accountId && it == display.now(current.accountId)
+                }
+            } else null
             val works by checkNotNull(model.list(UserTab.WORKS)).state.collectAsStateWithLifecycle()
             val favorites by checkNotNull(model.list(UserTab.FAVORITES)).state.collectAsStateWithLifecycle()
             val likes by checkNotNull(model.list(UserTab.LIKES)).state.collectAsStateWithLifecycle()
-            val canShowWorks = current.canShowWorks(currentIdentity)
-            val ownerWorkImages = workImages?.takeIf { canShowWorks && it.accountId == current.accountId && it.revision == current.revision }
-            val lists = mapOf(
-                UserTab.WORKS to if (canShowWorks && (works.items.isEmpty() || ownerWorkImages != null)) works
-                    else ProfileListState<ContentCard>(ProfilePageSizes.CONTENT),
+            val canShowWorks = confirmed && !denied
+            val ownerWorkImages = remember(current, currentIdentity, works.ownerOnly, works.page) {
+                current.images(currentIdentity, works)
+            }
+            val lists = if (!canShowWorks) emptyMap() else mapOf(
+                UserTab.WORKS to works,
                 UserTab.FAVORITES to favorites,
                 UserTab.LIKES to likes,
                 UserTab.HISTORY to history,
@@ -158,18 +189,26 @@ internal fun UserPage(
                 identity,
                 layout,
                 lists,
-                active,
+                active && canShowWorks,
                 model,
                 contentPadding,
-                onOpenContent,
+                { target ->
+                    if (canShowWorks && onOpenOwnWork != null && model.opensOwnerVersion(target)) {
+                        onOpenOwnWork(target.id)
+                    } else onOpenContent(target)
+                },
                 onOpenPeople,
                 modifier,
                 refresh,
-                media = rememberOwnMediaEntries(onOpenAvatarEditor, onEditBackground),
+                media = rememberOwnMediaEntries(onOpenAvatarEditor, onEditBackground).takeIf {
+                    canShowWorks && identity is ProfileHeader.Loaded && identity.profile.isOwner
+                },
+                preview = saved,
                 topBar = topBar,
                 coverBottomInset = coverBottomInset,
                 ownerWorkImages = ownerWorkImages,
-                onOpenArticleDrafts = onOpenArticleDrafts?.takeIf { current.canShowWorks(currentIdentity) },
+                onOpenArticleDrafts = onOpenArticleDrafts?.takeIf { canShowWorks },
+                overlayBack = overlayBack,
             )
         }
     }
@@ -202,7 +241,9 @@ internal fun OwnPage(
     topBar: UserPageHeader? = null,
     coverBottomInset: Dp = 0.dp,
     ownerWorkImages: OwnWorkGridImages? = null,
+    preview: DisplayProfile? = null,
     onOpenArticleDrafts: (() -> Unit)? = null,
+    overlayBack: (() -> Unit)? = null,
 ) {
     val reading = layout == FeedLayout.SINGLE
     val profile = (header as? ProfileHeader.Loaded)?.profile
@@ -215,22 +256,26 @@ internal fun OwnPage(
         onOpenContent,
         modifier,
         refresh,
-        favoritesNote = false,
+        guest = false,
         topBar = topBar,
         own = profile,
+        preview = preview,
         media = media,
         coverBottomInset = coverBottomInset,
         ownerWorkImages = ownerWorkImages,
-        onOpenArticleDrafts = onOpenArticleDrafts,
+        onOpenArticleDrafts = onOpenArticleDrafts.takeIf { overlayBack == null },
+        overlayBack = overlayBack,
     ) { tabLabel, headerModifier, cover, enterCollection ->
-        if (header is ProfileHeader.Loaded) {
+        if (header is ProfileHeader.Loaded || preview != null) {
             ProfilePanel(
                 header = header,
+                preview = preview,
+                stored = owner.stored,
                 photo = cover.photo,
                 reading = reading,
                 tabLabel = tabLabel,
                 contentStage = cover.stage == ProfileStage.CONTENT,
-                hidden = false,
+                hidden = cover.identityBehindBar,
                 progress = cover.progress,
                 onEnterCollection = enterCollection,
                 onOpenPeople = { people -> onOpenPeople(owner.accountId, people) },
@@ -264,7 +309,7 @@ internal fun GuestPage(
     onSignIn: () -> Unit = {},
     topBar: UserPageHeader? = null,
 ) {
-    UserPageFrame(layout, lists, active, intents, contentPadding, onOpenContent, modifier, refresh, favoritesNote = true, topBar = topBar) { _, headerModifier, _, _ ->
+    UserPageFrame(layout, lists, active, intents, contentPadding, onOpenContent, modifier, refresh, guest = true, topBar = topBar) { _, headerModifier, _, _ ->
         GuestPanel(onSignIn, headerModifier)
     }
 }
@@ -300,13 +345,15 @@ private fun UserPageFrame(
     onOpenContent: (ContentTarget) -> Unit,
     modifier: Modifier,
     refresh: Long,
-    favoritesNote: Boolean,
+    guest: Boolean,
     topBar: UserPageHeader? = null,
     own: AuthorProfile? = null,
+    preview: DisplayProfile? = null,
     media: OwnMediaEntries? = null,
     coverBottomInset: Dp = 0.dp,
     ownerWorkImages: OwnWorkGridImages? = null,
     onOpenArticleDrafts: (() -> Unit)? = null,
+    overlayBack: (() -> Unit)? = null,
     panel: @Composable (tabLabel: String, headerModifier: Modifier, cover: CoverView, enterCollection: () -> Unit) -> Unit,
 ) {
     val tabs = UserTab.entries
@@ -317,22 +364,47 @@ private fun UserPageFrame(
     val windowHeight = windowHeight()
     val reducedMotion = ArtVennDesign.reducedMotion
     val coroutines = rememberCoroutineScope()
-    val background = own?.background
+    val background = if (own == null) preview?.background else own.background
     val photo = background != null
-    val cover = rememberCoverView(scroll, photo, loaded = own != null)
+    val cover = rememberCoverView(scroll, photo, loaded = own != null || preview != null)
     val colors = ArtVennDesign.colors
     val page = colors.getValue("background-page")
     val shade = colors.getValue("paper-dark")
     val paper = { if (photo) lerp(shade, page, cover.progress()) else page }
-    val bar = topBar?.height ?: 0.dp
+    val bar = if (overlayBack != null) ProfileBarHeight else topBar?.height ?: 0.dp
 
-    // Each entry of a tab (and each return to the page, and each revision) loads it again.
-    LaunchedEffect(tab, active, refresh) { if (active) intents.activate(tab) }
+    // An identity re-check of the same account hides the lists for a moment, and the emptied grid
+    // falls back to its top: each tab's last place while active brings it back. The caller's
+    // key(account, revision) gives every reader its own places.
+    val places = remember { HashMap<UserTab, Int>() }
+    val hasDraftCard = tab == UserTab.WORKS && onOpenArticleDrafts != null
+    LaunchedEffect(tab, active, refresh, hasDraftCard) {
+        if (active) {
+            val grid = grids.getValue(tab)
+            val held = places[tab] ?: 0
+            val back = held > 0 && grid.firstVisibleItemIndex == 0
+            if (back) grid.requestScrollToItem(held)
+            // Save the actual grid slot for Back, but pass a post index to the page reader.
+            val index = if (back) held else grid.firstVisibleItemIndex
+            intents.activate(tab, if (hasDraftCard) (index - 1).coerceAtLeast(0) else index)
+            var settled = !back
+            snapshotFlow { grid.firstVisibleItemIndex }.collect {
+                // Settle once the grid has items again, so a place it cannot reach is dropped.
+                if (!settled) settled = it > 0 || grid.layoutInfo.totalItemsCount > 0
+                if (settled) places[tab] = it
+            }
+        }
+    }
     // While the identity shows, the other tabs start at their tops (the Web keeps one page position).
     LaunchedEffect(scroll, pager) {
         snapshotFlow { scroll.collapsed }.distinctUntilChanged().filter { !it }.collect {
             val current = pager.settledPage
-            tabs.forEachIndexed { index, other -> if (index != current) grids.getValue(other).requestScrollToItem(0) }
+            tabs.forEachIndexed { index, other ->
+                if (index != current) {
+                    places.remove(other)
+                    grids.getValue(other).requestScrollToItem(0)
+                }
+            }
         }
     }
     val enterCollection: () -> Unit = {
@@ -341,8 +413,14 @@ private fun UserPageFrame(
 
     val label = userTabLabel(tab)
     val labels = tabs.map { userTabLabel(it) }
-    Box(
-        modifier
+    ProfileRefreshBox(
+        scroll = scroll,
+        pager = pager,
+        grid = grids.getValue(tab),
+        enabled = active && lists[tab]?.loading == false &&
+            (!guest || tab == UserTab.FAVORITES || tab == UserTab.HISTORY),
+        onRefresh = { intents.pullToRefresh(tab) },
+        modifier = modifier
             .testTag(USER_PAGE_TAG)
             .fillMaxSize()
             .drawBehind { drawRect(paper()) },
@@ -352,7 +430,7 @@ private fun UserPageFrame(
             metrics = profileFrameMetrics(photo, layout == FeedLayout.SINGLE, bar, coverBottomInset),
             cover = {
                 if (background != null) {
-                    CoverPhoto(background, scroll, cover.progress, Modifier.scrollable(scroll.header, Orientation.Vertical), ownerId = own.takeIf { it.isOwner }?.id)
+                    CoverPhoto(background, scroll, cover.progress, Modifier.scrollable(scroll.header, Orientation.Vertical), ownerId = own?.takeIf { it.isOwner }?.id)
                 }
             },
             panel = { panel(label, Modifier.scrollable(scroll.header, Orientation.Vertical), cover, enterCollection) },
@@ -366,9 +444,21 @@ private fun UserPageFrame(
                         .drawBehind { drawRect(paper()) },
                 ) { index ->
                     val pageTab = tabs[index]
+                    val current = lists[pageTab] ?: ProfileListState<ContentCard>(ProfilePageSizes.CONTENT)
+                    val slot = when (pageTab) {
+                        UserTab.WORKS -> ListSlot.WORKS
+                        UserTab.FAVORITES -> ListSlot.FAVORITES
+                        UserTab.LIKES -> ListSlot.LIKES
+                        else -> null
+                    }
+                    // The pager composes the incoming page before it settles. Start its bounded
+                    // local preview then, keeping network reads and actions on the active page.
+                    val entering = pageTab == tab || index == pager.targetPage || index == pager.currentPage
+                    val saved = recentList(slot, !guest && active && entering && current.page == 0L &&
+                        current.items.isEmpty() && current.failure?.clearsRecords != true)
                     ProfileTabContent(
                         label = userGridLabel(pageTab),
-                        state = lists[pageTab] ?: ProfileListState(ProfilePageSizes.CONTENT),
+                        state = if (saved == null) current else current.copy(items = saved.cards),
                         layout = layout,
                         gridState = grids.getValue(pageTab),
                         active = active && pageTab == tab,
@@ -376,17 +466,11 @@ private fun UserPageFrame(
                         contentPadding = contentPadding,
                         onLoadMore = { intents.loadMore(pageTab) },
                         onRetry = { intents.retry(pageTab) },
-                        onOpen = onOpenContent,
-                        header = when {
-                            favoritesNote && pageTab == UserTab.FAVORITES -> ({ FavoritesNote() })
-                            onOpenArticleDrafts != null && layout == FeedLayout.SINGLE && pageTab == UserTab.WORKS -> ({
-                                TextButton(onClick = onOpenArticleDrafts, modifier = Modifier.testTag("article-drafts-entry")) {
-                                    Text(stringResource(R.string.article_editor_drafts))
-                                }
-                            })
-                            else -> null
-                        },
-                        ownerWorkImages = ownerWorkImages.takeIf { pageTab == UserTab.WORKS },
+                        onOpen = onOpenContent.takeIf { saved == null },
+                        header = if (guest && pageTab == UserTab.FAVORITES) ({ FavoritesNote() }) else null,
+                        fitWorkCover = pageTab == UserTab.WORKS,
+                        onOpenArticleDrafts = onOpenArticleDrafts.takeIf { pageTab == UserTab.WORKS },
+                        ownerWorkImages = ownerWorkImages.takeIf { saved == null && pageTab == UserTab.WORKS },
                     )
                 }
             },
@@ -396,9 +480,13 @@ private fun UserPageFrame(
             modifier = Modifier.fillMaxSize(),
             onMeasured = ownHeaderReport(own?.takeIf { it.isOwner && photo }?.id),
         )
-        // The 编辑主页背景 pencil (author-profile.tsx), at the end below the 用户 header.
-        if (media != null && own?.isOwner == true) OwnerPencil(scroll, photo, bar, media.onEditBackground, USER_BACKGROUND_PENCIL_TAG)
-        topBar?.content?.invoke(photo, cover.passed, paper)
+        if (media != null && own?.isOwner == true) {
+            val tag = if (overlayBack == null) USER_BACKGROUND_PENCIL_TAG else PROFILE_BACKGROUND_PENCIL_TAG
+            OwnerPencil(scroll, photo, bar, media.onEditBackground, tag)
+        }
+        if (overlayBack != null) {
+            ProfileOverlayTopBar(cover, own, layout == FeedLayout.SINGLE, label, paper, scroll, overlayBack, enterCollection)
+        } else topBar?.content?.invoke(photo, cover.passed, paper)
     }
 }
 

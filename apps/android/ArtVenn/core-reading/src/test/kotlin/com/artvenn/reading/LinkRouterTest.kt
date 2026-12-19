@@ -119,8 +119,12 @@ class LinkRouterTest {
         assertEquals(workDetail(), route("https://example.test/?workId=$work#settings"))
         assertEquals(LinkDestination(HomeFeed.TIMELINE, LinkLayer.WorkDetail(work)), route("https://example.test/?feed=nearby&workId=$work#detail"))
         assertEquals(workDetail(), route("artvenn-dev://open/?workId=$work#detail"))
-        // A Viewer over a work is not an A2a link shape: the work's Detail opens.
-        assertEquals(workDetail(), route("https://example.test/?workId=$work&image=image-one#viewer"))
+        val viewer = LinkDestination(layer = LinkLayer.WorkDetail(work, "image+one"))
+        assertEquals(viewer, route("https://example.test/?workId=$work&image=image%2Bone#viewer"))
+        assertEquals(viewer, route("artvenn-dev://open/?workId=$work&image=image%2Bone"))
+        for (value in listOf("", "a+b", "a&image=b", "x".repeat(129))) {
+            assertEquals(workDetail(), route("https://example.test/?workId=$work&image=$value#viewer"))
+        }
         // Without an editor to offer, a work editor link opens the work's Detail, as the Web does then.
         assertEquals(workDetail(), route("https://example.test/?workId=$work#editor"))
     }

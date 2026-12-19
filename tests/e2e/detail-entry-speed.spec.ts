@@ -1,3 +1,4 @@
+import { fixtureBadge, fixtureWorkCard } from "./support/author-views";
 import { fixtureQueuePage } from "./support/discover-queue";
 import { devices, expect, test } from "@playwright/test";
 import sharp from "sharp";
@@ -29,8 +30,9 @@ test.beforeAll(async ({ request }) => {
  * detail-entry-speed-v1 (#310): a work's Detail opens at once from the work
  * record this account already received and its own read confirms it in
  * place; Home body text opens Detail in the phone single-column post. #356
- * explicitly replaces profile full posts with fixed reading cards; the same
- * list-work snapshots must still seed their complete Detail. Community
+ * explicitly replaces profile full posts with fixed reading cards. Their card
+ * view seeds a provisional Detail that the work read completes; one case keeps
+ * a legacy full-list server, whose snapshots seed the complete Detail. Community
  * requests are page routes with synthetic works; each work read can be held
  * to observe the seeded frame. Browser emulation, not physical-device QA.
  */
@@ -99,7 +101,16 @@ const HOME: Seed = {
   owner: author,
   image: false,
 };
+/** Another author's work that only their profile's Works tab lists. */
+const VISITED: Seed = {
+  id: workId("5"),
+  title: "访客作品卡测试",
+  text: `${passage.repeat(10)}访客全文至此。`,
+  owner: author,
+  image: true,
+};
 const OWN_WORKS = [LONG, SHORT, UNTITLED] as const;
+const ALL_WORKS = [...OWN_WORKS, HOME, VISITED] as const;
 
 const SKELETON = '[aria-label="正在加载资料"]';
 
@@ -107,6 +118,8 @@ const SKELETON = '[aria-label="正在加载资料"]';
 interface Community {
   /** Every `GET works/<id>`, in order, by work id. */
   readonly reads: string[];
+  /** The `view` of every Works list read, in order (null: the full list). */
+  readonly lists: (string | null)[];
   /**
    * The `GET works/<id>` the page abandoned before an answer, by work id. The
    * formal web is a Development build, where React StrictMode may run a
@@ -126,7 +139,7 @@ interface Community {
   releaseAll(): void;
 }
 
-async function serveCommunity(page: Page): Promise<Community> {
+async function serveCommunity(page: Page, legacy: boolean): Promise<Community> {
   // Discovery precedes startup; load the package schema after fixtures are ready.
   const contracts = await import("@moya/contracts/schemas");
   const image = await sharp({
@@ -157,10 +170,10 @@ async function serveCommunity(page: Page): Promise<Community> {
         : {}),
     });
   const current = new Map(
-    [...OWN_WORKS, HOME].map((seed) => [seed.id, record(seed)] as const),
+    ALL_WORKS.map((seed) => [seed.id, record(seed)] as const),
   );
   const ownerOf = new Map(
-    [...OWN_WORKS, HOME].map((seed) => [seed.id, seed.owner.id] as const),
+    ALL_WORKS.map((seed) => [seed.id, seed.owner.id] as const),
   );
   const profile = (person: Person) =>
     contracts.authorProfileSchema.parse({
@@ -177,7 +190,7 @@ async function serveCommunity(page: Page): Promise<Community> {
         likes: "public",
       },
       totals: {
-        works: person.id === viewer.id ? OWN_WORKS.length : 1,
+        works: person.id === viewer.id ? OWN_WORKS.length : 2,
         following: 0,
         followers: 0,
         favorites: 0,
@@ -234,6 +247,7 @@ async function serveCommunity(page: Page): Promise<Community> {
   });
 
   const reads: string[] = [];
+  const lists: (string | null)[] = [];
   const abandoned: string[] = [];
   const commands: string[] = [];
   const gates = new Map<string, { promise: Promise<void>; open(): void }>();
@@ -290,10 +304,41 @@ async function serveCommunity(page: Page): Promise<Community> {
       return route.fulfill({ json: { mode: "public", access: "granted" } });
     const authorPath = /^\/api\/community\/authors\/([^/]+)$/u.exec(path);
     const person = authorPath && people.get(decodeURIComponent(authorPath[1]!));
-    if (person) return route.fulfill({ json: profile(person) });
+    if (person) {
+      const full = profile(person);
+      return route.fulfill({
+        json:
+          new URL(route.request().url()).searchParams.get("view") === "badge"
+            ? fixtureBadge(full)
+            : full,
+      });
+    }
     const works = /^\/api\/community\/authors\/([^/]+)\/works$/u.exec(path);
-    if (works)
-      return route.fulfill({ json: worksOf(decodeURIComponent(works[1]!)) });
+    if (works) {
+      const view = new URL(request.url()).searchParams.get("view");
+      lists.push(view);
+      // A legacy full-list server refuses the card view explicitly.
+      if (view !== null && legacy)
+        return route.fulfill({
+          status: 422,
+          json: {
+            error: {
+              code: "INVALID_INPUT",
+              message: "Invalid community input",
+            },
+          },
+        });
+      const full = worksOf(decodeURIComponent(works[1]!));
+      return route.fulfill({
+        json:
+          view === "cards"
+            ? contracts.authorWorkCardPageSchema.parse({
+                ...full,
+                items: full.items.map(fixtureWorkCard),
+              })
+            : full,
+      });
+    }
     if (path === "/api/community/discover/queue")
       return route.fulfill({
         json: fixtureQueuePage(discover.items, route.request().postDataJSON()),
@@ -329,6 +374,7 @@ async function serveCommunity(page: Page): Promise<Community> {
     list.filter((entry) => entry === id).length;
   return {
     reads,
+    lists,
     abandoned,
     kept: (id) => countOf(reads, id) - countOf(abandoned, id),
     commands,
@@ -345,7 +391,7 @@ async function serveCommunity(page: Page): Promise<Community> {
       };
     },
     revise(id, text) {
-      const seed = [...OWN_WORKS, HOME].find((entry) => entry.id === id);
+      const seed = ALL_WORKS.find((entry) => entry.id === id);
       if (seed === undefined) throw new Error(`Unknown work ${id}`);
       current.set(id, record(seed, text));
     },
@@ -377,6 +423,7 @@ async function openPhone(
   browser: Browser,
   page: Page,
   testInfo: TestInfo,
+  { legacy = false }: { readonly legacy?: boolean } = {},
 ): Promise<Phone> {
   const baseURL = testInfo.project.use.baseURL;
   if (typeof baseURL !== "string") throw new Error("Missing E2E base URL");
@@ -398,7 +445,7 @@ async function openPhone(
     localStorage.setItem("yoyi.home-feed-layout.v2", "single");
     localStorage.setItem("yoyi.desktop-feed-layout.v1", "single");
   });
-  const community = await serveCommunity(target);
+  const community = await serveCommunity(target, legacy);
   const close = async () => {
     community.releaseAll();
     await closeContext();
@@ -558,7 +605,7 @@ const scrollTopOf = (scroller: Locator) =>
     timeout: ACTION_TIMEOUT,
   });
 
-/** Opens 我 and waits for its #356 reading cards backed by full list works. */
+/** Opens 我 and waits for its #356 reading cards. */
 async function openOwnWorks(phone: Phone) {
   const user = phone.page
     .getByRole("navigation", { name: "主要内容" })
@@ -701,107 +748,127 @@ test("我 Works reading cards use the list read with no per-card work read", asy
     // Home's own post read its work before 我 opened; 我 read none.
     const own = new Set<string>(OWN_WORKS.map((seed) => seed.id));
     expect(phone.community.reads.filter((id) => own.has(id))).toEqual([]);
+    // Only the card view: no full list with every album.
+    expect(phone.community.lists.length).toBeGreaterThan(0);
+    expect(phone.community.lists.every((view) => view === "cards")).toBe(true);
   } finally {
     await phone.close();
   }
 });
 
-test("a 我 Works reading card opens a seeded complete Detail that its held read confirms in place", async ({
-  browser,
-  page,
-}, testInfo) => {
-  skipUnlessPhone(testInfo);
-  const phone = await openPhone(browser, page, testInfo);
-  try {
-    await openOwnWorks(phone);
-    const post = ownCard(phone.page, LONG);
-    const opener = ownCardOpener(phone.page, LONG);
-    await bringIntoView(phone.page, opener);
-    await expect(opener).toHaveAttribute("aria-label", `打开${LONG.title}`);
-    const feed = phone.page.locator('[data-primary-destination="user"]');
-    const feedTop = await scrollTopOf(feed);
+// The card view seeds its card (title, still, opening); the one legacy
+// full-list case seeds the complete work. Either read fills it in place.
+for (const legacy of [false, true])
+  test(`a ${legacy ? "legacy " : ""}我 Works reading card opens a seeded ${legacy ? "complete" : "provisional"} Detail that its held read ${legacy ? "confirms" : "completes"} in place`, async ({
+    browser,
+    page,
+  }, testInfo) => {
+    skipUnlessPhone(testInfo);
+    const phone = await openPhone(browser, page, testInfo, { legacy });
+    try {
+      await openOwnWorks(phone);
+      if (legacy) {
+        // The card view was refused, then the full list answered.
+        expect(phone.community.lists[0]).toBe("cards");
+        expect(phone.community.lists).toContain(null);
+      } else expect(phone.community.lists).not.toContain(null);
+      const post = ownCard(phone.page, LONG);
+      const opener = ownCardOpener(phone.page, LONG);
+      await bringIntoView(phone.page, opener);
+      await expect(opener).toHaveAttribute("aria-label", `打开${LONG.title}`);
+      const feed = phone.page.locator('[data-primary-destination="user"]');
+      const feedTop = await scrollTopOf(feed);
 
-    await watchSkeleton(phone.page);
-    const release = phone.community.hold(LONG.id);
-    await tap(phone, opener);
-    // The first frame is the list's work, marked provisional.
-    const detail = await expectDetail(phone, LONG);
-    await expect(detail).toHaveAttribute("data-detail-provisional", "");
-    // Every open still reads the work; this one is held.
-    await expect.poll(() => phone.community.kept(LONG.id)).toBe(1);
+      await watchSkeleton(phone.page);
+      const release = phone.community.hold(LONG.id);
+      await tap(phone, opener);
+      // The first frame is the list's work, marked provisional. A card holds
+      // only the body's opening, which is shorter than this body.
+      const opening = [...LONG.text].slice(0, 160).join("").trim();
+      expect(opening).not.toBe(LONG.text);
+      const detail = await expectDetail(
+        phone,
+        LONG,
+        legacy ? LONG.text : opening,
+      );
+      await expect(detail).toHaveAttribute("data-detail-provisional", "");
+      // Every open still reads the work; this one is held.
+      await expect.poll(() => phone.community.kept(LONG.id)).toBe(1);
 
-    // The author's own controls are usable on the seeded frame.
-    const management = detail.locator("[data-work-management]");
-    const visibility = management.getByRole("switch", { name: "公开" });
-    for (const control of [
-      management.getByRole("button", { name: "编辑", exact: true }),
-      management.getByRole("button", { name: "永久删除", exact: true }),
-      visibility,
-    ]) {
-      await expect(control).toBeVisible();
-      await expect(control).not.toHaveAttribute("aria-disabled");
-      await expect(control).toBeEnabled();
+      // The author's own controls are usable on the seeded frame.
+      const management = detail.locator("[data-work-management]");
+      const visibility = management.getByRole("switch", { name: "公开" });
+      for (const control of [
+        management.getByRole("button", { name: "编辑", exact: true }),
+        management.getByRole("button", { name: "永久删除", exact: true }),
+        visibility,
+      ]) {
+        await expect(control).toBeVisible();
+        await expect(control).not.toHaveAttribute("aria-disabled");
+        await expect(control).toBeEnabled();
+      }
+      await expect(visibility).toHaveAttribute("aria-checked", "true");
+      // A public own work carries no audience note.
+      await expect(detail.locator("[data-work-notice]")).toHaveCount(0);
+      await expect(detail).toHaveAttribute("data-detail-provisional", "");
+
+      // The answer, with changed text, replaces the content in place.
+      const layout = await detail
+        .locator("[data-detail-calligraphy-layout], [data-detail-paged-layout]")
+        .elementHandle({ timeout: ACTION_TIMEOUT });
+      if (layout === null) throw new Error("Missing Detail layout");
+      const scroller = phone.page.locator("[data-detail-scroll]");
+      const detailTop = await scroller.evaluate(
+        (node) => {
+          node.scrollTop = Math.min(
+            80,
+            Math.max(0, node.scrollHeight - node.clientHeight),
+          );
+          return node.scrollTop;
+        },
+        undefined,
+        { timeout: ACTION_TIMEOUT },
+      );
+      const sent = phone.community.reads.length;
+      phone.community.revise(LONG.id, REVISED_TEXT);
+      release();
+      await expect(
+        detail.locator('[data-detail-section="description"]'),
+      ).toHaveText(REVISED_TEXT);
+      await expect(detail).not.toHaveAttribute("data-detail-provisional");
+      await expect(detail).toHaveAttribute("data-detail-state", "loaded");
+      expect(
+        await phone.page.evaluate(
+          (node) =>
+            node.isConnected &&
+            document.querySelector(
+              "[data-detail-calligraphy-layout], [data-detail-paged-layout]",
+            ) === node,
+          layout,
+        ),
+      ).toBe(true);
+      expect(Math.abs((await scrollTopOf(scroller)) - detailTop)).toBeLessThan(
+        1,
+      );
+      // From the tap to the confirmation, the skeleton never appeared.
+      expect(await skeletonSeen(phone.page)).toBe(false);
+      // Confirmed without a remount: nothing was read again.
+      expect(phone.community.reads.length).toBe(sent);
+      expect(phone.community.kept(LONG.id)).toBe(1);
+
+      // Back restores the profile reading position and its actual card opener.
+      await leaveDetail(phone);
+      await expect(opener).toBeFocused();
+      await expect
+        .poll(async () => Math.abs((await scrollTopOf(feed)) - feedTop))
+        .toBeLessThan(1);
+      // Full revised content was asserted in the confirmed Detail above.
+      // The compact profile deliberately does not duplicate that full body.
+      await expect(post.locator("[data-feed-post-body]")).toHaveCount(0);
+    } finally {
+      await phone.close();
     }
-    await expect(visibility).toHaveAttribute("aria-checked", "true");
-    // A public own work carries no audience note.
-    await expect(detail.locator("[data-work-notice]")).toHaveCount(0);
-    await expect(detail).toHaveAttribute("data-detail-provisional", "");
-
-    // The answer, with changed text, replaces the content in place.
-    const layout = await detail
-      .locator("[data-detail-calligraphy-layout], [data-detail-paged-layout]")
-      .elementHandle({ timeout: ACTION_TIMEOUT });
-    if (layout === null) throw new Error("Missing Detail layout");
-    const scroller = phone.page.locator("[data-detail-scroll]");
-    const detailTop = await scroller.evaluate(
-      (node) => {
-        node.scrollTop = Math.min(
-          80,
-          Math.max(0, node.scrollHeight - node.clientHeight),
-        );
-        return node.scrollTop;
-      },
-      undefined,
-      { timeout: ACTION_TIMEOUT },
-    );
-    const sent = phone.community.reads.length;
-    phone.community.revise(LONG.id, REVISED_TEXT);
-    release();
-    await expect(
-      detail.locator('[data-detail-section="description"]'),
-    ).toHaveText(REVISED_TEXT);
-    await expect(detail).not.toHaveAttribute("data-detail-provisional");
-    await expect(detail).toHaveAttribute("data-detail-state", "loaded");
-    expect(
-      await phone.page.evaluate(
-        (node) =>
-          node.isConnected &&
-          document.querySelector(
-            "[data-detail-calligraphy-layout], [data-detail-paged-layout]",
-          ) === node,
-        layout,
-      ),
-    ).toBe(true);
-    expect(Math.abs((await scrollTopOf(scroller)) - detailTop)).toBeLessThan(1);
-    // From the tap to the confirmation, the skeleton never appeared.
-    expect(await skeletonSeen(phone.page)).toBe(false);
-    // Confirmed without a remount: nothing was read again.
-    expect(phone.community.reads.length).toBe(sent);
-    expect(phone.community.kept(LONG.id)).toBe(1);
-
-    // Back restores the profile reading position and its actual card opener.
-    await leaveDetail(phone);
-    await expect(opener).toBeFocused();
-    await expect
-      .poll(async () => Math.abs((await scrollTopOf(feed)) - feedTop))
-      .toBeLessThan(1);
-    // Full revised content was asserted in the confirmed Detail above.
-    // The compact profile deliberately does not duplicate that full body.
-    await expect(post.locator("[data-feed-post-body]")).toHaveCount(0);
-  } finally {
-    await phone.close();
-  }
-});
+  });
 
 test("Home title/body keep Detail and trailing-only expand; an untitled profile card opens the complete work", async ({
   browser,
@@ -916,6 +983,65 @@ test("a Home post reads its work once when visible, then opens a seeded Detail",
   }
 });
 
+test("another author's Works reading card opens a read-only provisional Detail that its held read completes", async ({
+  browser,
+  page,
+}, testInfo) => {
+  skipUnlessPhone(testInfo);
+  const phone = await openPhone(browser, page, testInfo);
+  try {
+    // Home's post header opens the author's profile.
+    const header = homePost(phone.page).getByRole("button", {
+      name: `查看 ${author.displayName} 的主页`,
+      exact: true,
+    });
+    await bringIntoView(phone.page, header);
+    await tap(phone, header);
+    await expect(
+      phone.page.getByRole("heading", {
+        name: author.displayName,
+        exact: true,
+      }),
+    ).toBeVisible();
+    const card = phone.page.locator(
+      `[data-author-panel="works"] [data-profile-reading-card][data-content-id="${VISITED.id}"]`,
+    );
+    await expect(card).toHaveCount(1);
+    await frames(phone.page);
+    // The card view only, and no read of the work before the tap.
+    expect(phone.community.lists).not.toContain(null);
+    expect(phone.community.reads).not.toContain(VISITED.id);
+    const opener = card.getByRole("button", {
+      name: `打开${VISITED.title}`,
+      exact: true,
+    });
+    await bringIntoView(phone.page, opener);
+
+    await watchSkeleton(phone.page);
+    const release = phone.community.hold(VISITED.id);
+    await tap(phone, opener);
+    // The card's opening, marked provisional.
+    const opening = [...VISITED.text].slice(0, 160).join("").trim();
+    expect(opening).not.toBe(VISITED.text);
+    const detail = await expectDetail(phone, VISITED, opening);
+    await expect(detail).toHaveAttribute("data-detail-provisional", "");
+    await expect.poll(() => phone.community.kept(VISITED.id)).toBe(1);
+    // Another author's work: no management, even on the seeded frame.
+    await expect(detail.locator("[data-work-management]")).toHaveCount(0);
+    const sent = phone.community.reads.length;
+    release();
+    await expect(detail).not.toHaveAttribute("data-detail-provisional");
+    await expectDetail(phone, VISITED);
+    expect(await skeletonSeen(phone.page)).toBe(false);
+    expect(phone.community.reads.length).toBe(sent);
+
+    await leaveDetail(phone);
+    await expect(opener).toBeFocused();
+  } finally {
+    await phone.close();
+  }
+});
+
 test("a seeded Detail whose read answers 404 shows 未找到这项资料, and reopening it passes through loading", async ({
   browser,
   page,
@@ -943,8 +1069,12 @@ test("a seeded Detail whose read answers 404 shows 未找到这项资料, and re
     // Forgetting the full record cannot start a body read in a reading card.
     expect(phone.community.kept(SHORT.id)).toBe(1);
     await leaveDetail(phone);
-    await expect(title).toBeFocused();
-    await expect(post).toBeVisible();
+    // The server removed the card and refused Detail. Focus falls back to the
+    // active Works tab rather than exposing the withdrawn work as an opener.
+    await expect(post).toHaveCount(0);
+    await expect(
+      phone.page.getByRole("tab", { name: "作品", exact: true }),
+    ).toBeFocused();
     expect(phone.community.kept(SHORT.id)).toBe(1);
 
     // Forward into the same Detail: nothing seeds it any more.

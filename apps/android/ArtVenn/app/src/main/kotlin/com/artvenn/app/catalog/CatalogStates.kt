@@ -33,6 +33,7 @@ import com.artvenn.designsystem.ArtVennEmptyLine
 import com.artvenn.designsystem.ArtVennErrorLine
 import com.artvenn.designsystem.ArtVennLoadingLine
 import com.artvenn.reading.InscriptionListState
+import com.artvenn.reading.ListFailure
 import com.artvenn.reading.PagingRequestState
 import com.artvenn.reading.ReadingFailure
 
@@ -184,40 +185,29 @@ internal fun CalligraphyFailureMessage(unavailable: Boolean, onRetry: () -> Unit
     )
 }
 
-/**
- * The 碑刻 list's states below its cards (discovery-feed.tsx): 没有符合条件的内容 once a loaded list
- * is empty; the error line with 重试 (重新加载内容（顺序将更新） after a refusal); then the footer
- * with 加载更多 while more exist (disabled while loading) and 正在加载… while a load runs.
- */
+/** Automatic paging has no idle or completion control. A failed append retries in place. */
 @Composable
 internal fun InscriptionsFooter(
     state: InscriptionListState,
-    onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (state.empty) ArtVennEmptyLine(stringResource(R.string.inscriptions_empty))
-        val failure = state.failure
-        if (failure != null) {
-            ArtVennErrorLine(
-                message = stringResource(inscriptionsFailureMessage(failure.kind)),
-                retryLabel = stringResource(if (failure.restart) R.string.inscriptions_restart else R.string.retry),
-                onRetry = onRetry,
-            )
-        }
-        val more = state.cursor?.hasMore == true
-        if (more || state.loading) {
-            Column(
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 60.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                if (more) FooterButton(stringResource(R.string.inscriptions_load_more), enabled = !state.loading, onClick = onLoadMore)
-                if (state.loading) ArtVennLoadingLine(stringResource(R.string.loading))
-            }
+        if (!state.resetting) {
+            state.failure?.let { InscriptionsError(it, onRetry) }
+            if (state.loading) ArtVennLoadingLine(stringResource(R.string.loading))
         }
     }
+}
+
+@Composable
+internal fun InscriptionsError(failure: ListFailure, onRetry: () -> Unit) {
+    ArtVennErrorLine(
+        message = stringResource(inscriptionsFailureMessage(failure.kind)),
+        retryLabel = stringResource(if (failure.restart) R.string.inscriptions_restart else R.string.retry),
+        onRetry = onRetry,
+    )
 }
 
 /**
@@ -234,7 +224,7 @@ internal fun inscriptionsFailureMessage(kind: ReadingFailure): Int = when (kind)
 
 // author-styles.css .phase4-button: min-height 40 px (48 dp target), padding 8 x 12 px, radius
 // 12 px (radius lg), 1 px border-subtle, surface background.
-/** The feed footer's button (加载更多, 再看一轮); disabled while a load runs. */
+/** Shared secondary action for screens that offer a manual command. */
 @Composable
 internal fun FooterButton(text: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val busy = !enabled

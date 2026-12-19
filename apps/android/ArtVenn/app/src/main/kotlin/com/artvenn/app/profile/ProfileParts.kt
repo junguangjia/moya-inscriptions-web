@@ -92,6 +92,7 @@ internal fun AvatarCircle(
     background: Color,
     letterStyle: TextStyle,
     modifier: Modifier = Modifier,
+    renditionSize: Dp = size,
 ) {
     Box(
         modifier
@@ -106,7 +107,7 @@ internal fun AvatarCircle(
         if (media == null) {
             fallback()
         } else {
-            val demand = with(LocalDensity.current) { size.toPx().toDouble() }
+            val demand = with(LocalDensity.current) { renditionSize.toPx().toDouble() }
             ProfilePipelineImage(media, demand, ContentScale.Crop, Modifier.fillMaxSize(), fallback = fallback)
         }
     }

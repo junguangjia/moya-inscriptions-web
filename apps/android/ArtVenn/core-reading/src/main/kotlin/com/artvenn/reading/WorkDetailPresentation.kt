@@ -46,7 +46,7 @@ public data class WorkAuthorshipPresentation(
     public val references: List<WorkReference>,
 )
 
-/** The publication line: the day of the first publication (year always shown) and 已编辑. */
+/** The publication line: 编辑于 and the last edit day, otherwise the first publication day. */
 public data class WorkPublication(public val day: PublicationDay, public val edited: Boolean)
 
 /**
@@ -82,15 +82,22 @@ public data class WorkDetailPresentation(
     public val media: List<WorkDetailMedia>,
     /** Shown from a work already received, until the Detail's own read confirms it (never recorded in history). */
     public val provisional: Boolean = false,
+    /** Null for a reader. An author's edit may differ from a still visible earlier version. */
+    public val ownerPublic: Boolean? = null,
 ) {
+    public val interactive: Boolean get() = available && ownerPublic != false
+
     public val heading: WorkHeading get() = if (title.isEmpty()) WorkHeading.Untitled else WorkHeading.Titled(title)
 
-    /** True when the label (each image's alt and the share title) is 未命名作品 rather than the title. */
+    /** True when the label (each image's alt and the public reader's share title) is 未命名作品 rather than the title. */
     public val untitled: Boolean get() = title.isEmpty()
 
     /** The publication line in [zone] (the device time zone), or null when there is none. */
-    public fun publication(zone: ZoneId): WorkPublication? =
-        PublicationDate.fullDay(firstPublishedAt, zone)?.let { WorkPublication(it, editedAt != null) }
+    public fun publication(zone: ZoneId): WorkPublication? {
+        val published = PublicationDate.fullDay(firstPublishedAt, zone) ?: return null
+        val edited = PublicationDate.fullDay(editedAt, zone)
+        return WorkPublication(edited ?: published, edited != null)
+    }
 }
 
 /** `toWorkDetailPresentation`: pure, never reads or records. */
@@ -108,6 +115,8 @@ public object WorkDetailPresenter {
         authorship = work.authorship?.let(::authorship),
         media = work.media.map(::media),
         provisional = provisional,
+        ownerPublic = if (work.canEdit) work.publiclyVisible == true &&
+            work.visibility == com.artvenn.model.PublishingVisibility.PUBLIC else null,
     )
 
     /**

@@ -1,6 +1,8 @@
 package com.artvenn.app.editorial
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,10 +22,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,7 +55,7 @@ import com.artvenn.app.media.ArtVennImage
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.designsystem.ArtVennDesign
-import com.artvenn.model.ArticlePage
+import com.artvenn.designsystem.ArtVennErrorLine
 import com.artvenn.model.ArticlePresentation
 import com.artvenn.model.PublishedArticleSummary
 import java.time.LocalDate
@@ -58,53 +63,77 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
-private const val EditorialPageSize = 12
+private enum class IndexLoad { IDLE, REFRESH, MORE }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditorialIndex(academic: Boolean, active: Boolean, padding: PaddingValues, onOpen: (String) -> Unit) {
     val sources = LocalEditorialSources.current?.takeIf { active || it.isInitialized() }?.value ?: return
     val identity by sources.identity.collectAsStateWithLifecycle()
     val reader = identity.discussionReader()
     val presentation = if (academic) ArticlePresentation.ACADEMIC else ArticlePresentation.NEWS
-    suspend fun load(page: Long): ArticlePage = sources.read(reader) { client, credential ->
-        client.listPublishedArticles(page, EditorialPageSize, presentation, credential).also {
-            check(it.page == page)
+    val revision by sources.contentRevision.collectAsStateWithLifecycle()
+    val lists = sources.articles
+    val refused by lists.refusals.collectAsStateWithLifecycle()
+    val state = rememberLazyListState()
+    var page by remember(lists, reader, revision, presentation, active) { mutableStateOf(lists.peek(reader, revision, presentation)) }
+    var load by remember(lists, reader, revision, active) { mutableStateOf(IndexLoad.IDLE) }
+    var failed by remember(lists, reader, revision, active) { mutableStateOf(IndexLoad.IDLE) }
+    var attempt by remember(lists, reader, revision, active) { mutableIntStateOf(0) }
+    fun request(kind: IndexLoad) {
+        if (active && load == IndexLoad.IDLE) {
+            load = kind
+            attempt++
         }
     }
-
-    val first = rememberEditorialRequest(sources, reader, presentation, active) { load(1) }
-    val initial = (first.state as? EditorialRead.Ready)?.value
-    var paginated by remember(reader, initial) { mutableStateOf<ArticlePage?>(null) }
-    var requesting by remember(reader) { mutableStateOf<Long?>(null) }
-    var failed by remember(reader) { mutableStateOf(false) }
-    val page = paginated ?: initial
-    val state = rememberLazyListState()
-    LaunchedEffect(sources, reader, presentation, active, requesting) {
-        val next = requesting ?: return@LaunchedEffect
-        if (!active || page == null) return@LaunchedEffect
+    LaunchedEffect(lists, reader, revision, presentation, active, attempt) {
+        if (!active) return@LaunchedEffect
+        val operation = if (load == IndexLoad.MORE) IndexLoad.MORE else IndexLoad.REFRESH
+        val shown = page
+        load = operation
+        failed = IndexLoad.IDLE
         try {
-            val result = load(next)
-            paginated = result.copy(items = (page.items + result.items).distinctBy(PublishedArticleSummary::id))
-            failed = false
+            val result = if (operation == IndexLoad.MORE && shown != null) {
+                lists.more(reader, revision, presentation, shown)
+            } else {
+                lists.first(reader, revision, presentation, force = attempt != 0)
+            }
+            currentCoroutineContext().ensureActive()
+            page = result
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            failed = true
+            if (lists.peek(reader, revision, presentation) == null) page = null
+            failed = operation
         } finally {
-            requesting = null
+            load = IndexLoad.IDLE
         }
     }
-    when (first.state) {
-        EditorialRead.Loading -> EditorialFeedState(R.string.loading, padding)
-        is EditorialRead.Failed -> EditorialFeedState(
-            if (academic) R.string.web_topics_unavailable else R.string.web_news_unavailable, padding, first::retry,
-        )
-        is EditorialRead.Ready -> {
-            if (page == null || page.items.isEmpty()) {
-                EditorialFeedState(if (academic) R.string.a5_collections_empty else R.string.a5_articles_empty, padding)
-                return
+    val error = if (academic) R.string.web_topics_unavailable else R.string.web_news_unavailable
+    PullToRefreshBox(
+        isRefreshing = load == IndexLoad.REFRESH && attempt > 0,
+        onRefresh = { request(IndexLoad.REFRESH) },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        val shown = page
+        val rows = remember(shown, refused) { shown?.items.orEmpty().filterNot { it.id in refused } }
+        if (shown == null || rows.isEmpty()) {
+            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                when {
+                    failed != IndexLoad.IDLE -> EditorialFeedState(error, padding) { request(IndexLoad.REFRESH) }
+                    shown == null -> EditorialFeedState(R.string.loading, padding)
+                    else -> EditorialFeedState(if (academic) R.string.a5_collections_empty else R.string.a5_articles_empty, padding)
+                }
             }
+        } else Column(Modifier.fillMaxSize()) {
+            if (failed == IndexLoad.REFRESH) ArtVennErrorLine(
+                message = stringResource(error),
+                retryLabel = stringResource(R.string.retry),
+                onRetry = { request(IndexLoad.REFRESH) },
+            )
             val space = ArtVennDesign.spacing
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag(if (academic) "academic-index" else "article-index"),
@@ -112,18 +141,22 @@ internal fun EditorialIndex(academic: Boolean, active: Boolean, padding: Padding
                 verticalArrangement = Arrangement.spacedBy(space.getValue(4)),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                itemsIndexed(page.items, key = { _, article -> article.id }, contentType = { at, _ -> if (academic) -1 else at % 3 == 0 }) { at, article ->
-                    if (academic) AcademicEditorialCard(article, { onOpen(article.id) })
-                    else NewsEditorialCard(article, at % 3 == 0, { onOpen(article.id) })
+                itemsIndexed(rows, key = { _, article -> article.id }, contentType = { at, _ -> if (academic) -1 else at % 3 == 0 }) { at, article ->
+                    val open = {
+                        lists.select(reader, revision, article)
+                        onOpen(article.id)
+                    }
+                    if (academic) AcademicEditorialCard(article, open)
+                    else NewsEditorialCard(article, at % 3 == 0, open)
                 }
-                if (page.page < page.totalPages) {
+                if (shown.page < shown.totalPages) {
                     item("load") {
                         val label = when {
-                            requesting != null -> R.string.loading
-                            failed -> R.string.retry
+                            load == IndexLoad.MORE -> R.string.loading
+                            failed == IndexLoad.MORE -> R.string.retry
                             else -> R.string.web_editorial_load_more
                         }
-                        SheetAction(stringResource(label), { requesting = page.page + 1 }, requesting == null)
+                        SheetAction(stringResource(label), { request(IndexLoad.MORE) }, load == IndexLoad.IDLE)
                     }
                 }
             }

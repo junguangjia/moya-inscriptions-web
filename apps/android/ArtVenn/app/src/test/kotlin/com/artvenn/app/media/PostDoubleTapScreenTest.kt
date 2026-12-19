@@ -330,7 +330,8 @@ class PostDoubleTapScreenTest {
         backend.answer(statePath(SOCIAL_WORK), 200, stateJson(liked = true, likeCount = 2))
         backend.answer(LIKE, 200, SAVED)
         show(social = true) { Stage(rememberPostDoubleTap(SOCIAL_WORK)) }
-        waitFor { backend.calls(statePath(SOCIAL_WORK)).isNotEmpty() }
+        // The answer must be applied, not only requested, before the gesture.
+        waitFor { graph.socialStateHandle.value.contents.state(SOCIAL_WORK).known }
         rule.mainClock.autoAdvance = false
         tap()
         advance(100)
@@ -348,7 +349,8 @@ class PostDoubleTapScreenTest {
         signInAndConfirm(graph, backend)
         backend.answer(statePath(SOCIAL_CATALOG), 200, stateJson(liked = true, likeCount = 4))
         show(social = true) { Stage(rememberPostDoubleTap(SOCIAL_CATALOG)) }
-        waitFor { backend.calls(statePath(SOCIAL_CATALOG)).isNotEmpty() }
+        // The answer must be applied, not only requested, before the gesture.
+        waitFor { graph.socialStateHandle.value.contents.state(SOCIAL_CATALOG).known }
         rule.mainClock.autoAdvance = false
         tap()
         advance(100)

@@ -3,6 +3,7 @@ package com.artvenn.app.discussion
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.artvenn.app.R
 import com.artvenn.designsystem.ArtVennDesign
@@ -41,9 +43,10 @@ internal fun DiscussionBodyWithPhotos(
     photos: List<CommentImage>,
     reader: DiscussionReader,
     active: Boolean,
+    tapThumbnail: Boolean = false,
     bodyText: @Composable (String) -> Unit,
 ) {
-    if (photos.isEmpty() || !active) {
+    if (photos.isEmpty()) {
         bodyText(body)
         return
     }
@@ -58,8 +61,9 @@ internal fun DiscussionBodyWithPhotos(
             var offset = photo.offset.coerceIn(start, body.length)
             if (offset > start && offset < body.length && body[offset].isLowSurrogate() && body[offset - 1].isHighSurrogate()) offset--
             if (offset > start) bodyText(body.substring(start, offset))
-            androidx.compose.runtime.key(photo.id, index) {
-                DiscussionPicture(commentId, photo, reader, sources)
+            // Covering the discussion must not collapse a tall row underneath the saved scroll offset.
+            androidx.compose.runtime.key(sources, reader, commentId, photo.id, index) {
+                DiscussionPicture(commentId, photo, reader, sources, tapThumbnail, active)
             }
             start = offset
         }
@@ -68,16 +72,20 @@ internal fun DiscussionBodyWithPhotos(
 }
 
 @Composable
-private fun DiscussionPicture(commentId: String, photo: CommentImage, reader: DiscussionReader, sources: DiscussionSources) {
-    var opened by remember(commentId, photo.id, reader) { mutableStateOf(false) }
+private fun DiscussionPicture(
+    commentId: String, photo: CommentImage, reader: DiscussionReader, sources: DiscussionSources,
+    tapThumbnail: Boolean, active: Boolean,
+) {
+    var opened by remember(active) { mutableStateOf(false) }
     val label = stringResource(R.string.discussion_view_photo)
-    DiscussionBitmap(commentId, photo, reader, sources, DiscussionImageVariant.THUMB)
-    TextButton(onClick = { opened = true }) { Text(label) }
-    if (opened) {
+    val zoom: () -> Unit = { if (active && reader == sources.identity.value.discussionReader()) opened = true }
+    DiscussionBitmap(commentId, photo, reader, sources, DiscussionImageVariant.THUMB, active, zoom.takeIf { tapThumbnail })
+    TextButton(enabled = active, onClick = zoom) { Text(label) }
+    if (opened && active) {
         AlertDialog(
             onDismissRequest = { opened = false },
             title = { Text(label) },
-            text = { DiscussionBitmap(commentId, photo, reader, sources, DiscussionImageVariant.DISPLAY) },
+            text = { DiscussionBitmap(commentId, photo, reader, sources, DiscussionImageVariant.DISPLAY, active) },
             confirmButton = { TextButton(onClick = { opened = false }) { Text(stringResource(R.string.dialog_cancel)) } },
         )
     }
@@ -90,11 +98,14 @@ private fun DiscussionBitmap(
     reader: DiscussionReader,
     sources: DiscussionSources,
     variant: DiscussionImageVariant,
+    active: Boolean,
+    onOpen: (() -> Unit)? = null,
 ) {
     var bitmap by remember(reader, commentId, photo.id, variant) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(reader, commentId, photo.id, variant) { mutableStateOf(false) }
     var attempt by remember(reader, commentId, photo.id, variant) { mutableStateOf(0) }
-    LaunchedEffect(reader, commentId, photo.id, variant, attempt) {
+    LaunchedEffect(reader, commentId, photo.id, variant, attempt, active) {
+        if (!active || bitmap != null || failed || reader != sources.identity.value.discussionReader()) return@LaunchedEffect
         try {
             val image = DiscussionImageIdentity(commentId, photo.id, variant)
             val bytes = sources.readPhoto(reader, image)
@@ -113,10 +124,11 @@ private fun DiscussionBitmap(
     when {
         current != null -> Box(Modifier.fillMaxWidth().heightIn(max = if (variant == DiscussionImageVariant.THUMB) 130.dp else 480.dp)) {
             val shown = remember(current) { current.asImageBitmap() }
-            Image(shown, stringResource(R.string.discussion_view_photo), Modifier.align(Alignment.Center),
+            val tap = if (!active || onOpen == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onOpen)
+            Image(shown, stringResource(R.string.discussion_view_photo), Modifier.align(Alignment.Center).then(tap),
                 contentScale = ContentScale.Fit)
         }
-        failed -> TextButton(onClick = { failed = false; attempt++ }) {
+        failed -> TextButton(enabled = active, onClick = { failed = false; attempt++ }) {
             Text(stringResource(R.string.discussion_photo_retry))
         }
         else -> Text(stringResource(R.string.loading), Modifier.padding(ArtVennDesign.spacing.getValue(2)))

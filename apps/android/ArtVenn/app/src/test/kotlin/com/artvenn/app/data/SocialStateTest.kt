@@ -47,6 +47,31 @@ class SocialStateTest {
     }
 
     @Test
+    fun aLegacyGridUsesTheActualCroppedCoverIdAndNeverPersistsTheUnverifiedRevision() {
+        signedIn()
+        val item = "media-item-" + "1".repeat(32)
+        val original = "user-media-" + "2".repeat(32)
+        val url = "/api/community/publishing/media/$item/cover/${"3".repeat(32)}"
+        val path = "/v1/community/authors/$READER_ID/works"
+        backend.answer(path, 422, """{"error":{"code":"INVALID_INPUT","message":"unsupported","requestId":"test"}}""")
+        backend.answer(path, 200, """
+            {"items":[{"id":"${target.id}","title":"待审修改","authorId":"$READER_ID","authorName":"测试",
+            "text":"摘要","media":[{"id":"$original","src":"/api/community/media/$original","width":600,"height":800}],
+            "coverMediaId":"$original","coverSrc":"$url","version":2,"firstPublishedAt":null,
+            "available":true,"canEdit":true,"visibility":"public","publiclyVisible":true}],
+            "total":1,"page":1,"pageSize":12}
+        """.trimIndent())
+        val rows = runBlocking {
+            graph.sessionTransportHandle.value.reading { api, credential -> api.authorWorkCards(READER_ID, 1, credential) }
+        }
+        val row = rows.items.single()
+        assertEquals(2, backend.calls(path).size)
+        assertEquals(item, row.card.media?.id)
+        assertTrue(row.ownerVersion)
+        assertNull(ListPreview.works(READER_ID, rows.items).cards.single().media)
+    }
+
+    @Test
     fun aLikeIsOneCommandAsTheConfirmedAccountThenTheStateIsReadBack() {
         val social = signedIn()
         backend.answer(statePath(target), 200, stateJson(likeCount = 4))
@@ -57,6 +82,7 @@ class SocialStateTest {
         assertEquals(4L, social.contents.state(target).likeCount)
         assertEquals(bearer, backend.calls(statePath(target)).single().authorization)
         val revision = graph.revisions.revision.value
+        val likes = graph.revisions.likesRevision.value
         val content = graph.revisions.contentRevision.value
         val revalidations = graph.revisions.revalidations.value
 
@@ -67,9 +93,10 @@ class SocialStateTest {
         assertEquals(READER_ID, like.assertion)
         assertTrue(like.body!!.contains("\"enabled\":true"))
         assertTrue(like.body!!.contains(target.id))
-        // The composed read and one read-back; the revision bumps once and no other read follows it.
+        // The composed read and one read-back; only the reader’s likes list is invalidated.
         assertEquals(2, backend.calls(statePath(target)).size)
-        assertEquals(revision + 1, graph.revisions.revision.value)
+        assertEquals(revision, graph.revisions.revision.value)
+        assertEquals(likes + 1, graph.revisions.likesRevision.value)
         assertEquals(content, graph.revisions.contentRevision.value)
         // Ruling 15: a like makes 发现 revalidate nothing.
         assertEquals(revalidations, graph.revisions.revalidations.value)

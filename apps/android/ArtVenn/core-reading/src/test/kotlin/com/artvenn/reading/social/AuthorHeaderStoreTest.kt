@@ -46,9 +46,9 @@ class AuthorHeaderStoreTest {
     private class Reads(var answer: suspend (String) -> AuthorProfile) : AuthorHeaderApi {
         val calls = mutableListOf<String>()
 
-        override suspend fun read(authorId: String): AuthorProfile {
+        override suspend fun read(authorId: String): PostAuthorHeader {
             calls += authorId
-            return answer(authorId)
+            return PostAuthorHeader.of(answer(authorId))
         }
     }
 

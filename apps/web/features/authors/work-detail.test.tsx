@@ -69,7 +69,7 @@ vi.mock("../publishing/publishing-data", () => ({
 vi.mock("./author-data", () => ({
   authorClient: {
     work: mocks.work,
-    profile: mocks.profile,
+    badge: mocks.profile,
     account: () => mocks.identity.account,
     accountEpoch: () => mocks.identity.epoch,
   },
@@ -177,6 +177,7 @@ import {
 } from "../detail/catalog-detail-presentation";
 import { CatalogDetailWithdrawalContext } from "../detail/catalog-detail-withdrawal";
 import { recordLocalHistory } from "./local-library";
+import { resetAuthorBadges } from "./author-badges";
 import {
   readOwnWorkAudience,
   resetOwnWorkAudiences,
@@ -187,7 +188,12 @@ import {
   peekWorkDetail,
   toWorkDetailPresentation,
 } from "./work-detail";
-import { readWorkSnapshot, resetWorkSnapshots } from "./work-snapshots";
+import {
+  readWorkSnapshot,
+  recordWorkSnapshots,
+  resetWorkSnapshots,
+  workSnapshotToken,
+} from "./work-snapshots";
 
 import type { UserWork } from "@moya/contracts";
 import type { Root } from "react-dom/client";
@@ -269,6 +275,7 @@ beforeEach(() => {
   mocks.identity.epoch = 1;
   resetWorkSnapshots();
   resetOwnWorkAudiences();
+  resetAuthorBadges();
   // Focus restoration waits a frame; run it at once.
   vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
     callback(0);
@@ -333,7 +340,7 @@ describe("Work detail actions for the author", () => {
     } as never);
     const view = render(detail({ canEdit: false }));
     await act(async () => undefined);
-    expect(mocks.profile).toHaveBeenCalledWith(AUTHOR, expect.anything());
+    expect(mocks.profile).toHaveBeenCalledWith(AUTHOR);
     expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
       `${src}/avatar-128`,
     );
@@ -491,7 +498,7 @@ describe("Work detail actions for the author", () => {
 
     const published = render(detail({}));
     expect(actions(published)?.getAttribute("data-content-actions")).toBe(
-      "春日临帖",
+      "作品",
     );
 
     mocks.author.viewer = { id: OTHER };
@@ -676,9 +683,8 @@ describe("Work detail follows whether others can see the author's work", () => {
   it("offers the public interactions and records history once others can see it", async () => {
     const view = render(await loaded(authorWork()));
     expect(note(view)).toBeNull();
-    expect(actions(view)?.getAttribute("data-content-actions")).toBe(
-      "春日临帖",
-    );
+    // A public version does not establish that the author's current title is public.
+    expect(actions(view)?.getAttribute("data-content-actions")).toBe("作品");
     expect(recordLocalHistory).toHaveBeenCalledWith(AUTHOR, {
       type: "work",
       id: WORK,
@@ -1355,6 +1361,48 @@ describe("Work Detail from a work this account already received (detail-entry-sp
     answer(work);
     await pending;
     expect(peekWorkDetail(WORK)).toBeNull();
+  });
+
+  it("peeks a Works card's partial record as provisional until the read completes it", async () => {
+    const card = authorWork({ text: "卡片开头" });
+    recordWorkSnapshots([card], workSnapshotToken(), true);
+    expect(peekWorkDetail(WORK)).toEqual({
+      ...toWorkDetailPresentation(card),
+      provisional: true,
+    });
+    const full = authorWork({ text: "卡片开头，以及完整正文。" });
+    await loaded(full);
+    expect(peekWorkDetail(WORK)).toEqual({
+      ...toWorkDetailPresentation(full),
+      provisional: true,
+    });
+  });
+
+  it("drops a Works card's partial record after a transport failure, but keeps a complete one", async () => {
+    const card = authorWork({ text: "卡片开头" });
+    // An aborted read (the Detail closed) is not a failure: the seed stays.
+    const aborted = new AbortController();
+    aborted.abort();
+    recordWorkSnapshots([card], workSnapshotToken(), true);
+    mocks.work.mockRejectedValueOnce(
+      new DOMException("The operation was aborted.", "AbortError"),
+    );
+    await loadWorkDetail(WORK, aborted.signal);
+    expect(peekWorkDetail(WORK)).not.toBeNull();
+    mocks.work.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await loadWorkDetail(WORK, new AbortController().signal)).toEqual({
+      state: "unavailable",
+    });
+    // The overlay then shows unavailable with retry, not the card's opening.
+    expect(peekWorkDetail(WORK)).toBeNull();
+    const full = authorWork({ text: "完整正文" });
+    await loaded(full);
+    mocks.work.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await loadWorkDetail(WORK, new AbortController().signal);
+    expect(peekWorkDetail(WORK)).toEqual({
+      ...toWorkDetailPresentation(full),
+      provisional: true,
+    });
   });
 
   it("records no history while the work is provisional, and exactly once after its read confirms it", async () => {

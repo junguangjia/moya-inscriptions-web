@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => {
       viewer: { id: `user-${"a".repeat(32)}`, displayName: "作者" },
       checking: false,
       revision: 0,
+      listRevision: 0,
       notice: "",
       notify: vi.fn(),
     },
@@ -229,8 +230,8 @@ describe("Discovery feed footer (D9)", () => {
     expect(first).not.toBeNull();
     expect(first!.disabled).toBe(false);
 
-    // Unrelated updates above the feed: an author revision (which
-    // revalidates the cards), a toast, a plain parent re-render.
+    // Unrelated updates above the feed: an author revision (a passive
+    // session check, which reads nothing), a toast, a plain parent re-render.
     mocks.author.revision += 1;
     mocks.author.notice = "作品已提交";
     await act(async () => rerenderAbove!());
@@ -271,6 +272,45 @@ describe("Discovery feed footer (D9)", () => {
     await flush();
     expect(button()).toBeNull();
     expect(container.querySelectorAll("[data-card]")).toHaveLength(6);
+  });
+});
+
+// WC-1: a passive same-reader focus check toggles checking and bumps
+// revision only. Loaded cards are checked again for a list change or a
+// return, never once per focus.
+describe("Discovery card revalidation", () => {
+  const show = () =>
+    act(async () => root.render(<DiscoveryFeed active kind="all" />));
+  afterEach(() => {
+    mocks.author.checking = false;
+    mocks.author.listRevision = 0;
+    mocks.shell.activeContent = null;
+  });
+
+  it("checks loaded cards for a list change or a return, not for a passive session check", async () => {
+    mocks.client.discovery.mockResolvedValueOnce(page(1, false));
+    await show();
+    await flush();
+    expect(container.querySelectorAll("[data-card]")).toHaveLength(2);
+    // Cards read into an empty feed are already current.
+    expect(mocks.client.card).not.toHaveBeenCalled();
+    mocks.author.checking = true;
+    await show();
+    mocks.author.checking = false;
+    mocks.author.revision += 1;
+    await show();
+    await flush();
+    expect(mocks.client.card).not.toHaveBeenCalled();
+    mocks.author.listRevision += 1;
+    await show();
+    await flush();
+    expect(mocks.client.card).toHaveBeenCalledTimes(2);
+    mocks.shell.activeContent = { id: "work-open" } as never;
+    await show();
+    mocks.shell.activeContent = null;
+    await show();
+    await flush();
+    expect(mocks.client.card).toHaveBeenCalledTimes(4);
   });
 });
 

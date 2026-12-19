@@ -1,18 +1,21 @@
 package com.artvenn.app.catalog
 
 import com.artvenn.app.discover.KeepTopOnNewRows
+import com.artvenn.app.discover.VisibleCardTracking
 import com.artvenn.app.discover.restsAtTop
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -23,6 +26,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.shell.HomeReselect
 import com.artvenn.app.data.ListSources
 import com.artvenn.designsystem.ArtVennLoadingLine
 import com.artvenn.model.ContentCard
@@ -48,6 +52,7 @@ internal const val INSCRIPTIONS_GRID_TAG = "inscriptions-grid"
  * has been opened; [active] is true while it is the selected feed of the visible 首页 with no
  * layer above. A Catalog card opens its Detail through [onOpenDetail].
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InscriptionsPanel(
     active: Boolean,
@@ -62,19 +67,32 @@ fun InscriptionsPanel(
     }
     val factory = remember(sources) { viewModelFactory { initializer { InscriptionsViewModel(sources.value) } } }
     val viewModel: InscriptionsViewModel = viewModel(factory = factory)
-    LaunchedEffect(viewModel, active) { viewModel.setActive(active) }
-    DisposableEffect(viewModel) { onDispose { viewModel.setActive(false) } }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    InscriptionsContent(
-        state = state,
-        active = active,
-        contentPadding = contentPadding,
-        onOpenDetail = onOpenDetail,
-        onLoadMore = { viewModel.loadMore() },
-        onRetry = { viewModel.retry() },
-        onPosition = viewModel::reportPosition,
-        modifier = modifier,
-    )
+    val grid = rememberLazyStaggeredGridState()
+    VisibleCardTracking(active, viewModel, { on, resumed -> viewModel.setActive(on, resumed) }, viewModel::reportVisibleKeys) {
+        if (grid.isScrollInProgress) null else grid.layoutInfo.visibleItemsInfo.map { it.key }
+    }
+    val refresh: () -> Unit = { if (active) viewModel.refresh() }
+    HomeReselect(active, grid, refresh)
+    PullToRefreshBox(
+        isRefreshing = state.resetting && state.loading,
+        onRefresh = refresh,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            if (state.resetting) state.failure?.let { InscriptionsError(it) { viewModel.retry() } }
+            InscriptionsContent(
+                state = state,
+                active = active,
+                contentPadding = contentPadding,
+                onOpenDetail = onOpenDetail,
+                onLoadMore = { viewModel.loadMore() },
+                onRetry = { viewModel.retry() },
+                onPosition = viewModel::reportPosition,
+                gridState = grid,
+            )
+        }
+    }
 }
 
 /**
@@ -97,12 +115,15 @@ internal fun InscriptionsContent(
     // A grid resting at its top stays there when rows arrive, and a stale layout never counts as
     // near the end, so the first answer does not anchor to the footer and load page 2 at once.
     KeepTopOnNewRows(state.items, gridState::restsAtTop) { gridState.requestScrollToItem(0) }
-    NearEndEffect(
-        gridState,
-        armed = active && state.canLoadMore,
-        onNearEnd = onLoadMore,
-        itemCount = state.items.size + 1,
-    )
+    // A fast answer can arrive before Compose observes loading. Rearm on cursor progress too.
+    key(state.cursor) {
+        NearEndEffect(
+            gridState,
+            armed = active && state.canLoadMore,
+            onNearEnd = onLoadMore,
+            itemCount = state.items.size + 1,
+        )
+    }
     CatalogMasonry(
         items = state.items,
         key = { it.target.identityKey },
@@ -112,7 +133,7 @@ internal fun InscriptionsContent(
         contentPadding = contentPadding,
         label = stringResource(R.string.inscriptions_list_label),
         modifier = modifier.fillMaxSize().testTag(INSCRIPTIONS_GRID_TAG),
-        footer = { InscriptionsFooter(state, onLoadMore, onRetry) },
+        footer = { InscriptionsFooter(state, onRetry) },
     ) { card, slotWidthPx, span ->
         val open = if (card.target.type == ContentTargetType.CATALOG) ({ onOpenDetail(card.target.id) }) else null
         InscriptionCard(card, slotWidthPx, span, open)

@@ -167,6 +167,7 @@ data class AccountsPageState(
     val departed: Boolean = false,
     val error: AccountsError? = null,
     val removed: String? = null,
+    val checkingName: String? = null,
 ) {
     /** All row actions are disabled while a read, an operation or a confirmation is open. */
     val disabled: Boolean get() = busy || departed || loading || confirming != null
@@ -378,7 +379,10 @@ class AccountSettingsViewModel(
     private fun onIdentity(identity: IdentityState) {
         val id = identity.accountId
         val before = current.access.accountId
-        if (identitySeen && id != before) accountChanged(leaving = before)
+        if (identitySeen && id != before) {
+            accountChanged(leaving = before)
+            updateAccounts { it.copy(checkingName = null) }
+        }
         identitySeen = true
         when {
             id == null -> {
@@ -489,7 +493,10 @@ class AccountSettingsViewModel(
         val wasSecurity = last == SettingsChild.SECURITY || last == SettingsChild.FACTOR
         if (wasSecurity && !inSecurity) resetSecurity()
         if (page == SettingsChild.ACCOUNTS) {
-            mutable.update { it.copy(accounts = AccountsPageState()) }
+            val publicName = sources.identity.value.let { identity ->
+                identity.profile?.takeIf { it.id == identity.accountId }?.displayName
+            }
+            mutable.update { it.copy(accounts = AccountsPageState(checkingName = publicName)) }
             loadAccounts()
         }
         ensurePageLoads(last)
@@ -668,7 +675,7 @@ class AccountSettingsViewModel(
                     is AccountsListing.Unavailable -> if (run == accountReads) updateAccounts { it.copy(unavailable = true) }
                 }
             } finally {
-                if (run == accountReads) updateAccounts { it.copy(loading = false) }
+                if (run == accountReads) updateAccounts { it.copy(loading = false, checkingName = null) }
             }
         }
     }

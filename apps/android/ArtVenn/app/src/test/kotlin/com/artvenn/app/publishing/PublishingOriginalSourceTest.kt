@@ -27,8 +27,10 @@ class PublishingOriginalSourceTest {
     @Test
     fun theOriginalCopyKeepsEverySelectedByteInThePrivateStore() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val capture = PublishingCameraFiles(context.cacheDir).reserve("11111111-1111-4111-8111-111111111111")
         val account = "user-" + "e".repeat(32)
+        val camera = PublishingCameraFiles(context.cacheDir, context.noBackupFilesDir)
+        val pending = PendingCameraPhoto(PublishingActor(account, 1), "11111111-1111-4111-8111-111111111111")
+        val capture = camera.reserve(pending)
         val store = PlatformPublishingPhotoStore(context, Dispatchers.IO)
         val image = Bitmap.createBitmap(16, 8, Bitmap.Config.ARGB_8888)
         try {
@@ -48,7 +50,7 @@ class PublishingOriginalSourceTest {
             }
         } finally {
             image.recycle()
-            capture.delete()
+            camera.discard(pending)
         }
     }
 

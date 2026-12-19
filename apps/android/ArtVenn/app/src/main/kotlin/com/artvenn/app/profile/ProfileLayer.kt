@@ -4,10 +4,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -16,6 +18,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.data.LocalProfileSources
+import com.artvenn.app.data.LocalUserPageSources
 import com.artvenn.app.messages.LocalMessageSources
 import com.artvenn.app.messages.LocalSupportSources
 import com.artvenn.model.CommunityReportTarget
@@ -30,17 +33,20 @@ import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ProfileListState
+import com.artvenn.reading.ProfilePageSizes
 
 /**
- * The author profile layer of [layer] (N02 to N04, N15). Its ViewModel lives in the layer's own
- * store, so it survives rotation and a Detail above it, and is cleared when the layer closes; the
- * tab, the cover's position and each tab's scroll are saved with the layer's identity, the open
- * people list with the shell state. 返回 closes the layer; a card opens its Catalog or work Detail
- * over it; 关注 and 粉丝 open the people list, whose rows open another author's profile over this
- * one. [top] is true while no layer is above it.
+ * An owner overlay uses the same shell model as 用户, keeping its own pager and scroll in
+ * the layer. A people-only layer is the list directly above that destination. Visitor reads
+ * and people commands live only in the layer's own store.
  */
 @Composable
-internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (ShellAction) -> Unit) {
+internal fun ProfileLayer(
+    layer: ShellLayer.Profile,
+    top: Boolean,
+    onAction: (ShellAction) -> Unit,
+    shellOwner: ViewModelStoreOwner? = null,
+) {
     val close = remember(layer.identity) { { onAction(ShellAction.CloseLayer(layer.identity)) } }
     val openContent = remember(onAction) {
         { target: ContentTarget ->
@@ -60,26 +66,53 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
         return
     }
     val social = LocalSocialState.current?.value
-    val factory = remember(sources, layer.authorId, social) {
-        viewModelFactory { initializer { ProfileViewModel(layer.authorId, sources.value, revisions = social?.revision) } }
-    }
-    val model: ProfileViewModel = viewModel(factory = factory)
-    val header by model.header.collectAsStateWithLifecycle()
-    val layout by model.layout.collectAsStateWithLifecycle()
-    val works by model.list(ProfileTab.WORKS).state.collectAsStateWithLifecycle()
-    val favorites by model.list(ProfileTab.FAVORITES).state.collectAsStateWithLifecycle()
-    val likes by model.list(ProfileTab.LIKES).state.collectAsStateWithLifecycle()
-    val lists: Map<ProfileTab, ProfileListState<ContentCard>> =
-        mapOf(ProfileTab.WORKS to works, ProfileTab.FAVORITES to favorites, ProfileTab.LIKES to likes)
-    val people = layer.people
-    // A guest sees 登录后关注 (A2b B01); a signed-in reader sees 关注 / 取消关注 and ⋯ 屏蔽 on another
-    // author's profile (B24, B26) and manages the own lists (B25).
-    val identities = LocalSessionIdentity.current
-    val viewerId = identities?.collectAsStateWithLifecycle()?.value?.accountId
+    val user = LocalUserPageSources.current
+    val identities = LocalSessionIdentity.current ?: user?.value?.identity
+    val viewer = identities?.collectAsStateWithLifecycle()?.value
+    val viewerId = viewer?.accountId
     val guest = viewerId == null && identities != null
-    val signIn = remember(onAction) { { onAction(ShellAction.OpenSignIn()) } }
     val session = social?.session?.collectAsStateWithLifecycle()?.value
-    val revision = social?.revision?.collectAsStateWithLifecycle()?.value ?: 0L
+    val signIn = remember(onAction) { { onAction(ShellAction.OpenSignIn()) } }
+    val people = layer.people
+    val self = user != null && viewerId == layer.authorId
+    val behind = if (people == null) Modifier else Modifier.clearAndSetSemantics { }.graphicsLayer { alpha = 0f }
+    if (self && !layer.peopleOnly) {
+        UserPage(
+            onOpenOwnWork = { onAction(ShellAction.OpenWorkDetail(it, preferOwner = true)) },
+            active = top && people == null,
+            contentPadding = profilePanelPadding(),
+            onOpenContent = openContent,
+            onOpenPeople = { _, kind -> openPeople(kind) },
+            onOpenAvatarEditor = { photo -> onAction(ShellAction.OpenAvatarEditor(photo)) },
+            onEditBackground = { onAction(ShellAction.OpenBackgroundEditor) },
+            overlayBack = close,
+            shellOwner = shellOwner,
+            modifier = behind.testTag(PROFILE_LAYER_TAG),
+        )
+        if (people == null) return
+    }
+    val justPeople = self || layer.peopleOnly
+    val factory = remember(sources, layer.authorId, social, justPeople, identities, user) {
+        viewModelFactory {
+            initializer {
+                ProfileViewModel(
+                    layer.authorId, sources.value, revisions = social?.revision,
+                    visibility = user?.value?.visibility, identities = identities,
+                    peopleOnly = justPeople, initiallyVisible = top,
+                    refusedWorks = user?.value?.refusedWorks,
+                )
+            }
+        }
+    }
+    val model: ProfileViewModel = viewModel(key = if (justPeople) "own-people" else "visitor", factory = factory)
+    DisposableEffect(model, top) {
+        model.present(top)
+        onDispose { model.present(false) }
+    }
+    DisposableEffect(model, people) {
+        onDispose { if (people != null) model.closePeople() }
+    }
+    val header by model.header.collectAsStateWithLifecycle()
     val profile = (header as? ProfileHeader.Loaded)?.profile
     val relation = if (social != null && session?.signedIn == true && profile != null && !profile.isOwner) {
         val headers by social.headers.state.collectAsStateWithLifecycle()
@@ -102,39 +135,40 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
     } else {
         null
     }
-    // `canManage`: the reader's own profile; `allowed` waits for the confirmed account.
-    val manages = social != null && session?.accountId == layer.authorId && profile?.isOwner == true
-    // `ownProfile` (author-profile.tsx): every own profile carries 更换头像 and 编辑主页背景 (A2b B31,
-    // B32), whose editors open over this layer. Only the own profile reaches the media sources.
-    val own = viewerId != null && viewerId == layer.authorId && profile?.isOwner == true
-    val media = if (own) {
-        rememberOwnMediaEntries(
-            onOpenAvatarEditor = { photo -> onAction(ShellAction.OpenAvatarEditor(photo)) },
-            onEditBackground = { onAction(ShellAction.OpenBackgroundEditor) },
-        )
-    } else {
-        null
-    }
+    val manages = social != null && self && session?.accountId == layer.authorId
     Box(Modifier.fillMaxSize()) {
-        // The profile stays composed under its people list (keeping its tab and scroll), hidden
-        // from sight and accessibility, as the Web hides its pager while the list is open.
-        ProfileScreen(
-            header = header,
-            layout = layout,
-            lists = lists,
-            active = top && people == null,
-            intents = model,
-            onBack = close,
-            onOpenContent = openContent,
-            onOpenPeople = openPeople,
-            modifier = if (people == null) Modifier else Modifier.clearAndSetSemantics { }.graphicsLayer { alpha = 0f },
-            onSignInToFollow = signIn.takeIf { guest },
-            relation = relation,
-            revision = revision,
-            media = media,
-        )
-        if (people != null && manages) {
-            val list = remember(model, people, social) {
+        if (!justPeople) {
+            val layout by model.layout.collectAsStateWithLifecycle()
+            val revision by model.refresh.collectAsStateWithLifecycle()
+            val lists: Map<ProfileTab, ProfileListState<ContentCard>> = ProfileTab.entries.associateWith {
+                model.list(it).state.collectAsStateWithLifecycle().value
+            }
+            ProfileScreen(
+                header = header,
+                layout = layout,
+                lists = lists,
+                active = top && people == null,
+                intents = model,
+                onBack = close,
+                onOpenContent = openContent,
+                onOpenPeople = openPeople,
+                modifier = behind,
+                onSignInToFollow = signIn.takeIf { guest },
+                relation = relation,
+                revision = revision,
+            )
+        }
+        if (people != null && justPeople && (!self || viewer.confirmedAccountId != layer.authorId ||
+                (social != null && social.confirmedAccountId != layer.authorId))) {
+            // A retained layer during a login check cannot expose old people or selection state.
+            PeopleListScreen(
+                kind = people,
+                state = ProfileListState(ProfilePageSizes.PEOPLE, loading = true),
+                onBack = { onAction(ShellAction.CloseProfilePeople(layer.authorId)) },
+                onLoadMore = {}, onRetry = {}, onOpenProfile = {},
+            )
+        } else if (people != null && manages) {
+            val list = remember(model, people, social, viewer) {
                 model.ownPeople(
                     kind = people,
                     command = social.peopleCommand,
@@ -160,7 +194,7 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
                 },
             )
         } else if (people != null) {
-            val list = remember(model, people) { model.people(people) }
+            val list = remember(model, people, viewer) { model.people(people) }
             val state by list.state.collectAsStateWithLifecycle()
             PeopleListScreen(
                 kind = people,
@@ -178,8 +212,6 @@ internal fun ProfileLayer(layer: ShellLayer.Profile, top: Boolean, onAction: (Sh
                 },
             )
         }
-        // A closed list starts afresh next time, as the Web mounts a new one.
-        LaunchedEffect(model, people == null) { if (people == null) model.closePeople() }
     }
 }
 

@@ -20,6 +20,7 @@ import com.artvenn.app.data.KeystoreCredentialCipher
 import com.artvenn.app.data.LocalContentActions
 import com.artvenn.app.data.LocalProfileSources
 import com.artvenn.app.data.LocalSocialState
+import com.artvenn.app.data.LocalUserPageSources
 import com.artvenn.app.data.READER_ID
 import com.artvenn.app.data.SAVED
 import com.artvenn.app.data.SESSION_BACKEND
@@ -108,13 +109,15 @@ class ProfileLayerSocialTest {
         )
     }
 
-    private fun show(layer: ShellLayer.Profile) {
+    /** [own]: the app's 用户 sources too, as the shell provides them (the reader's own lists). */
+    private fun show(layer: ShellLayer.Profile, own: Boolean = false) {
         rule.setContent {
             ArtVennTheme(ArtVennAppearance.LIGHT) {
                 CompositionLocalProvider(
                     LocalProfileSources provides lazyOf(sources),
                     LocalContentActions provides graph.contentActionsHandle,
                     LocalSocialState provides graph.socialStateHandle,
+                    LocalUserPageSources provides graph.userPageSourcesHandle.takeIf { own },
                 ) {
                     // Registered first, so it hears system Back only when nothing in the layer takes it.
                     BackHandler { outerBacks += 1 }
@@ -222,9 +225,9 @@ class ProfileLayerSocialTest {
     fun systemBackWaitsWhileAnOwnListRunIsProcessing() {
         signInAndConfirm(graph, backend)
         backend.answer(FOLLOW, 200, SAVED)
-        sources.authors += Scripted.Value(authorProfile(id = READER_ID, name = "读者甲").copy(isOwner = true))
         sources.following += Scripted.Value(peoplePage(listOf(person(1)), total = 1))
-        show(ShellLayer.Profile(READER_ID, ProfilePeople.FOLLOWING))
+        // The own 关注 list over the 用户 destination.
+        show(ShellLayer.Profile(READER_ID, ProfilePeople.FOLLOWING, peopleOnly = true), own = true)
         waitFor { shown("取关") }
 
         gate.hold = CountDownLatch(1)

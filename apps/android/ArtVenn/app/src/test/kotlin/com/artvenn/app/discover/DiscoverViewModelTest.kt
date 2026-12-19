@@ -39,6 +39,15 @@ class DiscoverViewModelTest {
     private fun DiscoverViewModel.ids() = state.value.feed.entries.map { it.card.target.id }
 
     @Test
+    fun onlyTheInitialVisitClaimsTheFirstPhotoForThisReader() = runTest {
+        val current = model()
+        assertTrue(current.claimLaunchImage())
+        current.setActive(false)
+        assertFalse(current.claimLaunchImage())
+        assertTrue(model(FakeDiscoverSources()).claimLaunchImage())
+    }
+
+    @Test
     fun theFirstRequestAsksANewQueueForTwelve() = runTest {
         val model = model()
         advanceUntilIdle()
@@ -211,7 +220,7 @@ class DiscoverViewModelTest {
     }
 
     @Test
-    fun theEndIsConfirmedOnceAndAnotherRoundStartsOnlyOnRequest() = runTest {
+    fun aSingleCardConfirmsOnceAndCanBeRefreshed() = runTest {
         sources.total = 1
         val model = model()
         model.setActive(true)
@@ -227,8 +236,8 @@ class DiscoverViewModelTest {
         model.reportPassed(listOf(1L))
         advanceUntilIdle()
         assertEquals(2, sources.requests.size)
-        // 再看一轮: a new queue replaces the list.
-        model.restartRound()
+        // Pull to refresh replaces the list.
+        model.refresh()
         advanceUntilIdle()
         assertEquals(3, sources.requests.size)
         assertNull(sources.requests[2].queue)
@@ -391,6 +400,46 @@ class DiscoverViewModelTest {
         assertEquals(listOf("w1", "w2", "w3"), sources.cardRequests.toList())
         assertEquals(listOf("w1", "w3"), model.ids())
         assertEquals("新标题", model.state.value.feed.entries.first().card.title)
+    }
+
+    @Test
+    fun aPreviousQueuesVisibleRowsCannotMarkOrdinalsOfTheNewQueue() = runTest {
+        sources.total = 12
+        val model = model()
+        model.setActive(true)
+        advanceUntilIdle()
+        val old = checkNotNull(model.state.value.feed.cursor)
+        model.loadMore()
+        advanceUntilIdle()
+        val fresh = checkNotNull(model.state.value.feed.cursor)
+        assertEquals(QUEUE_TWO, fresh.queue)
+        val progress = com.artvenn.reading.DiscoverQueueSession(sources.store, sources.queue)
+        model.reportPassed(listOf(1, 2, 3), old)
+        advanceUntilIdle()
+        assertEquals(0L, progress.storedProgress()?.after)
+        model.reportPassed(listOf(1), fresh)
+        advanceUntilIdle()
+        assertEquals(1L, progress.storedProgress()?.after)
+    }
+
+    @Test
+    fun aBlockChangeDuringAutomaticPagingRechecksTheKeptRows() = runTest {
+        sources.total = 14
+        val model = model()
+        model.setActive(true)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        sources.gate = { gate.await() }
+        model.loadMore()
+        advanceUntilIdle()
+        for (n in 1..14) sources.cardAnswers["w$n"] = if (n == 2) null else workItem("w$n")
+        sources.revalidationFlow.value = 1
+        advanceUntilIdle()
+        assertTrue(sources.cardRequests.isEmpty())
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(13, model.state.value.feed.entries.size)
+        assertFalse(model.state.value.feed.entries.any { it.card.target.id == "w2" })
     }
 
     @Test

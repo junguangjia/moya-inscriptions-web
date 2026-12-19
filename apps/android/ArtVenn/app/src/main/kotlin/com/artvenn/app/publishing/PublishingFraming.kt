@@ -32,7 +32,6 @@ import com.artvenn.model.PublishingCrop
 import com.artvenn.model.PublishingEdit
 import com.artvenn.model.PublishingFeed
 import com.artvenn.model.PublishingFeedFit
-import java.io.File
 import kotlin.math.roundToInt
 
 internal val LocalPublishingPhoto.editedHeightRatio: Double
@@ -108,21 +107,6 @@ internal fun PublishingJournal.withPhotoEdits(next: List<LocalPublishingPhoto>):
     val sameCover = coverPhoto?.key == updated.coverPhoto?.key
     val samePixels = before?.rotation == after?.rotation && before?.crop == after?.crop
     return updated.copy(coverPhotoCrop = coverPhotoCrop.takeIf { sameCover && samePixels })
-}
-
-@Composable
-internal fun PublishingPhoneCoverScreen(
-    file: File?,
-    photo: LocalPublishingPhoto,
-    current: PublishingCrop?,
-    onBack: () -> Unit,
-    onApply: (PublishingCrop?) -> Unit,
-) {
-    PublishingCoverFramingScreen(
-        key = photo.key, edit = photo.edit, source = photo.sourceSize,
-        preview = rememberPublishingCropBitmap(file, photo.key, maxEdge = 512), current = current,
-        onBack = onBack, onApply = onApply,
-    )
 }
 
 @Composable
@@ -206,8 +190,9 @@ internal fun PublishingCoverFramingScreen(
 
 @Composable
 internal fun PublishingFeedPicker(
-    file: File?,
-    photo: LocalPublishingPhoto,
+    preview: ImageBitmap,
+    photo: PublishingAlbumPhoto,
+    source: StandardPhotoSize,
     stageRatio: Double,
     onDismiss: () -> Unit,
     onApply: (PublishingFeed) -> Unit,
@@ -216,14 +201,14 @@ internal fun PublishingFeedPicker(
     var whole by remember(photo.key, current) { mutableStateOf(current.fit != PublishingFeedFit.COVER) }
     var offset by remember(photo.key, current) { mutableStateOf((current.y ?: 0.5).toFloat()) }
     val chosen = if (whole) wholeFeed else PublishingFeed(PublishingFeedFit.COVER, offset.toDouble())
-    val preview = rememberPublishingCropBitmap(file, photo.key, maxEdge = 512)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.publishing_feed_framing)) },
         text = {
             Column {
-                if (preview != null) PublishingCropPreview(
-                    preview, photo.sourceSize, photo.edit.rotation, photo.feedWindow(stageRatio, chosen),
+                PublishingCropPreview(
+                    preview, source, photo.edit.rotation,
+                    retainedPreviewCrop(source, photo.edit.withPublishingFeed(chosen), stageRatio),
                     stageRatio = stageRatio,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(1))) {
@@ -237,7 +222,7 @@ internal fun PublishingFeedPicker(
             }
         },
         confirmButton = {
-            TextButton(enabled = preview != null, onClick = { onApply(chosen) }) {
+            TextButton(onClick = { onApply(chosen) }) {
                 Text(stringResource(R.string.publishing_crop_apply))
             }
         },

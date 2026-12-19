@@ -42,7 +42,9 @@ internal fun retainedStillSource(
     media: PublishingMediaItem,
     thumbnail: Boolean,
 ): OwnerWorkImage? {
-    if (entry.itemId != media.id || media.state != PublishingMediaState.READY) return null
+    if (entry.itemId != media.id || media.state != PublishingMediaState.READY ||
+        entry.qualityMode != media.qualityMode || entry.kind != media.kind
+    ) return null
     val stills = media.media ?: return null
     val role = if (thumbnail) "thumb" else "display"
     val path = if (thumbnail) stills.thumbSrc else stills.displaySrc
@@ -60,7 +62,7 @@ internal fun retainedStillSource(
 internal sealed interface RetainedStill {
     data object Loading : RetainedStill
     data object Unavailable : RetainedStill
-    data class Ready(val image: ImageBitmap) : RetainedStill
+    data class Ready(val image: ImageBitmap, val sourceSize: StandardPhotoSize) : RetainedStill
 }
 
 /** Reads a still only from the existing owner relay and keeps the decoded pixels in this screen. */
@@ -73,7 +75,9 @@ internal fun rememberPublishingRetainedStill(
 ): RetainedStill {
     val context = LocalContext.current
     val pipeline = LocalImagePipeline.current?.value
-    val still by produceState<RetainedStill>(RetainedStill.Loading, actor, entry.itemId, pipeline, thumbnail) {
+    val still by produceState<RetainedStill>(
+        RetainedStill.Loading, actor, entry.itemId, entry.qualityMode, entry.kind, pipeline, thumbnail,
+    ) {
         value = RetainedStill.Loading
         val id = entry.itemId
         if (id == null || pipeline == null) {
@@ -93,7 +97,11 @@ internal fun rememberPublishingRetainedStill(
                 val result = pipeline.imageLoader.execute(request) as? SuccessResult
                 if (result == null) RetainedStill.Unavailable else {
                     val decoded = withContext(Dispatchers.Default) { result.image.toBitmap().asImageBitmap() }
-                    RetainedStill.Ready(decoded)
+                    RetainedStill.Ready(
+                        decoded,
+                        media.presentation?.let { StandardPhotoSize(it.width, it.height) }
+                            ?: StandardPhotoSize(decoded.width, decoded.height),
+                    )
                 }
             }
         } catch (failure: CancellationException) {
@@ -119,7 +127,7 @@ internal fun PublishingRetainedStill(
     val still = rememberPublishingRetainedStill(entry, actor, model, thumbnail)
     when (val current = still) {
         is RetainedStill.Ready -> {
-            val size = StandardPhotoSize(current.image.width, current.image.height)
+            val size = current.sourceSize
             PublishingCropPreview(current.image, size, entry.edit.rotation,
                 retainedPreviewCrop(size, entry.edit, stageRatio), height = height, stageRatio = stageRatio)
         }
@@ -152,7 +160,7 @@ internal fun rememberPublishingAlbumStageRatio(
     null -> 1.0
 }
 
-private fun retainedPreviewCrop(size: StandardPhotoSize, edit: PublishingEdit, stageRatio: Double?): PublishingCrop? {
+internal fun retainedPreviewCrop(size: StandardPhotoSize, edit: PublishingEdit, stageRatio: Double?): PublishingCrop? {
     val feed = edit.effectivePublishingFeed()
     if (stageRatio == null || feed.fit != PublishingFeedFit.COVER) return edit.crop
     val ratio = publishingEditedHeightRatio(size, edit)

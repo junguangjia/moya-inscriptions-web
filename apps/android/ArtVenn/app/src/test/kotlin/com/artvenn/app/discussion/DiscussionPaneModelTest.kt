@@ -171,6 +171,11 @@ class DiscussionPaneModelTest {
 
         assertEquals(listOf("latest"), sources.deletedIds)
         assertTrue(checkNotNull(model.state.value.content).latest.isEmpty())
+        assertTrue(model.state.value.unavailableReply)
+        model.state.value.let { model.send(it.reader, it.composerRevision, it.draft, revealPublished = true) }
+        runCurrent()
+        assertEquals("保留这段草稿", model.state.value.draft)
+        model.state.value.let { model.cancelReply(it.reader, it.composerRevision) }
         assertNull(model.state.value.replyingTo)
         assertEquals("保留这段草稿", model.state.value.draft)
     }
@@ -196,6 +201,11 @@ class DiscussionPaneModelTest {
 
         assertEquals(listOf("reply-branch"), sources.deletedIds)
         assertNull(model.state.value.replies["latest"])
+        assertTrue(model.state.value.unavailableReply)
+        model.state.value.let { model.send(it.reader, it.composerRevision, it.draft, revealPublished = true) }
+        runCurrent()
+        assertEquals("引用下的草稿", model.state.value.draft)
+        model.state.value.let { model.cancelReply(it.reader, it.composerRevision) }
         assertNull(model.state.value.replyingTo)
         assertEquals("引用下的草稿", model.state.value.draft)
         assertEquals(listOf("kept-reply"), model.state.value.content?.latest?.single()?.replies?.map { it.id })

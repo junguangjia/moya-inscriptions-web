@@ -23,12 +23,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -147,20 +151,6 @@ internal fun rememberContentState(social: SocialState, target: ContentTarget, in
     return view
 }
 
-/**
- * A card's state (正常模式 cards and 书法模式 profile cards, B21): composed while shown so a
- * revision re-reads it and the long press finds it known; the card shows no control.
- */
-@Composable
-internal fun ComposeContentState(target: ContentTarget) {
-    val handle = LocalSocialState.current ?: return
-    if (!stateful(target)) return
-    DisposableEffect(handle, target) {
-        val lease = handle.value.contents.compose(target)
-        onDispose { lease.release() }
-    }
-}
-
 /** Whether a Detail of [target] shows its actions row (喜欢 with the social state, 分享 with a Web origin, or 收藏). */
 @Composable
 internal fun hasDetailActions(target: ContentTarget): Boolean {
@@ -191,12 +181,14 @@ internal fun PostActionRow(
     label: String,
     trailing: (@Composable () -> Unit)?,
     onComment: (() -> Unit)? = null,
+    onReport: (() -> Unit)? = null,
+    onSignIn: () -> Unit = {},
 ) {
     val actions = contentActions()
     val social = socialState()
     val share = shareSpec(actions, target, label)
-    val specs = if (social != null && stateful(target)) {
-        val session by social.session.collectAsStateWithLifecycle()
+    val session = social?.session?.collectAsStateWithLifecycle()?.value
+    val specs = if (social != null && session != null && stateful(target)) {
         if (session.signedIn) {
             val view = rememberContentState(social, target)
             listOfNotNull(
@@ -210,9 +202,37 @@ internal fun PostActionRow(
     } else {
         listOfNotNull(commentSpec(onComment), share, deviceFavoriteSpec(actions, target, count = null))
     }
-    if (specs.isEmpty() && trailing == null) return
+    if (specs.isEmpty() && trailing == null && onReport == null) return
     ActionGroup(Modifier.fillMaxWidth().padding(horizontal = ArtVennDesign.spacing.getValue(2))) {
         FeedStyleActions(specs, Modifier.weight(1f))
+        if (onReport != null) {
+            var open by remember(target, session?.accountId) { mutableStateOf(false) }
+            Box {
+                ActionButton(
+                    ArtVennIcons.ProfileMore, stringResource(R.string.profile_more_actions),
+                    ArtVennDesign.colors.getValue("text-primary"), pressed = null, enabled = true,
+                    onClick = { open = !open }, minWidth = PostActionTarget, contentGap = 0.dp,
+                )
+                DropdownMenu(
+                    expanded = open,
+                    onDismissRequest = { open = false },
+                    containerColor = ArtVennDesign.colors.getValue("background-elevated"),
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.support_report), style = ArtVennDesign.type("body-small")) },
+                        enabled = session?.checking != true,
+                        onClick = {
+                            open = false
+                            when {
+                                session?.unavailable == true -> actions?.showSocial(SocialMessage.Notice(ContentActionNotice.ACCOUNT_PENDING))
+                                session?.signedIn == false -> onSignIn()
+                                else -> onReport()
+                            }
+                        },
+                    )
+                }
+            }
+        }
         trailing?.invoke()
     }
 }

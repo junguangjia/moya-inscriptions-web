@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -43,7 +44,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -53,7 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.artvenn.app.R
-import com.artvenn.app.actions.ComposeContentState
+import com.artvenn.app.reading.VerticalInkColumn
+import com.artvenn.app.reading.VerticalLayout
 import com.artvenn.app.actions.cardOpener
 import com.artvenn.app.actions.quickActionHolding
 import com.artvenn.app.actions.rememberQuickActionCard
@@ -72,12 +73,10 @@ import com.artvenn.reading.ReadingCardText
 import com.artvenn.reading.VerticalBlock
 import com.artvenn.reading.VerticalText
 import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.math.max
 
 // The 书法模式 profile card (N03): apps/web/features/authors/profile-reading-card.tsx with
-// profile-reading.module.css (1 px = 1 dp). A bounded leaf: the whole cover (contain, never
-// re-cropped) beside a caption column 3 × body-small + 2 × --yoyi-space-2 wide on
+// profile-reading.module.css (1 px = 1 dp). Works size the left panel to the cover and
+// keep the title on the right. Other lists retain their original frame and caption column 3 × body-small + 2 × --yoyi-space-2 wide on
 // background-elevated, padded --yoyi-space-3 × --yoyi-space-2, its title in the editorial face at
 // body-small, 400, pitch 1.5, letter spacing 0.04em, at most two columns, set vertically right to
 // left; an edition note in text-secondary at caption size. A Latin title runs horizontally under
@@ -98,7 +97,7 @@ private const val CELL_HEIGHT = 1.04f
 internal fun captionWidth(captionSize: Float): Dp = (3 * captionSize).dp + CaptionInset * 2
 
 /**
- * One 书法模式 card of [card] at [position] (1-based), [height] tall in a column [slotWidthPx]
+ * One 书法模式 card of [card] at [position] (1-based), [height] by default in a column [slotWidthPx]
  * wide: the whole card is its 打开{label} button ([onOpen]; none for an unfamiliar target), with the
  * hidden ordinal 第 n 项, the LIVE badge and the real image total (`{n} 张图像`) when above one. A
  * failed image offers 重试 (重试图像：{label}) that reloads the same source without opening the work.
@@ -112,20 +111,27 @@ internal fun ReadingCard(
     screenHeightDp: Float,
     onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    fitWorkCover: Boolean = false,
 ) {
     val label = CardText.label(card) ?: stringResource(R.string.card_untitled_work)
     val openLabel = stringResource(R.string.card_open, label)
     val excerpt = remember(card) { CardText.excerpt(card) }
     val textOnly = card.target.type == ContentTargetType.WORK && card.media == null
     val copy = card.title.ifEmpty { excerpt }
-    val vertical = remember(copy) { ReadingCardText.vertical(copy) }
+    val cover = card.media?.takeIf { fitWorkCover && card.target.type == ContentTargetType.WORK }
     val hasCaption = card.title.isNotEmpty() || excerpt.isNotEmpty()
+    val vertical = hasCaption && (cover != null || remember(copy) { ReadingCardText.vertical(copy) })
+    val body = ArtVennDesign.type("body-small", editorial = true)
+    val density = LocalDensity.current
+    val captionExtent = with(density) { if (vertical) captionWidth(body.fontSize.toDp().value) else 0.dp }
+    val imageWidthPx = (slotWidthPx - with(density) { captionExtent.roundToPx() }).coerceAtLeast(1f)
+    val fitted = cover?.let {
+        workCoverHeight(with(density) { imageWidthPx.toDp() }, it.width, it.height, screenHeightDp.dp)
+    }
     val count = remember(card) { ReadingCardText.imageCount(card) }
-    // Signed in, the card's own state is read while it is shown (A2b B21); it shows no control.
-    ComposeContentState(card.target)
     // The whole card is the long-press target of the quick actions (A2b B22, profile-reading-card.tsx).
-    val quickActions = if (onOpen != null) rememberQuickActionCard(card.target, label) else null
-    Box(modifier.fillMaxWidth().height(height).quickActionHolding(quickActions)) {
+    val quickActions = if (onOpen != null) rememberQuickActionCard(card.target, label, card.authorId) else null
+    Box(modifier.fillMaxWidth().height(fitted ?: height).quickActionHolding(quickActions)) {
         if (onOpen != null) {
             Box(
                 Modifier
@@ -136,15 +142,10 @@ internal fun ReadingCard(
         ArtVennCardFrame(Modifier.fillMaxSize()) {
             when {
                 textOnly -> TextOnlyLeaf(card, excerpt, hasCaption, screenHeightDp >= TALL_SCREEN_DP)
-                !hasCaption -> ReadingMedia(card, label, slotWidthPx, Modifier.fillMaxSize())
+                !hasCaption -> ReadingMedia(card, label, slotWidthPx, Modifier.fillMaxSize(), fitted)
                 vertical -> Row(Modifier.fillMaxSize()) {
-                    val body = ArtVennDesign.type("body-small", editorial = true)
-                    val captionExtent = captionWidth(body.fontSize.value)
-                    val imageWidthPx = with(LocalDensity.current) {
-                        (slotWidthPx - captionExtent.roundToPx()).coerceAtLeast(0f)
-                    }
-                    ReadingMedia(card, label, imageWidthPx, Modifier.weight(1f).fillMaxHeight())
-                    VerticalCaption(card, excerpt, height, body, captionExtent)
+                    ReadingMedia(card, label, imageWidthPx, Modifier.weight(1f).fillMaxHeight(), fitted)
+                    VerticalCaption(card, excerpt, fitted ?: height, body, captionExtent)
                 }
                 else -> Column(Modifier.fillMaxSize()) {
                     ReadingMedia(card, label, slotWidthPx, Modifier.weight(1f).fillMaxWidth())
@@ -163,9 +164,18 @@ private fun Ordinal(position: Int) {
     Box(Modifier.size(0.dp).clearAndSetSemantics { contentDescription = text })
 }
 
-/** The cover, whole, on the surface color; 暂无公开图像 without media; 图像无法加载 with 重试 after a failure. */
+// Natural aspect for ordinary pictures. Leave a usable touch target on panoramas
+// and limit unusually long scrolls to two widths or two thirds of the viewport.
+internal fun workCoverHeight(width: Dp, imageWidth: Long, imageHeight: Long, window: Dp): Dp {
+    val minimum = 64.dp
+    val maximum = minOf(width * 2f, window * (2f / 3f)).coerceAtLeast(minimum)
+    val aspect = if (imageWidth > 0 && imageHeight > 0) imageHeight.toFloat() / imageWidth else 1f
+    return (width * aspect).coerceIn(minimum, maximum)
+}
+
+/** A fitted work cover or a whole image on the surface color; 暂无公开图像 without media; 图像无法加载 with 重试 after a failure. */
 @Composable
-private fun ReadingMedia(card: ContentCard, label: String, slotWidthPx: Float, modifier: Modifier) {
+private fun ReadingMedia(card: ContentCard, label: String, slotWidthPx: Float, modifier: Modifier, fitted: Dp? = null) {
     val media = card.media
     if (media == null) {
         MediaFallback(ImageSlotState.MISSING, label, modifier)
@@ -175,31 +185,54 @@ private fun ReadingMedia(card: ContentCard, label: String, slotWidthPx: Float, m
     var attempt by remember(media.src) { mutableIntStateOf(0) }
     var failed by remember(media.src) { mutableStateOf(false) }
     if (failed) {
-        FailedImage(label, modifier) {
+        FailedImage(label, modifier, compact = fitted != null && fitted < 128.dp) {
             failed = false
             attempt += 1
         }
         return
     }
-    val demand = remember(slotWidthPx) { ceil(slotWidthPx.toDouble()) }
+    val framing = if (fitted == null) ImageFraming.Contain else ImageFraming.Cover(
+        media.feed?.y?.coerceIn(0.0, 1.0)?.toFloat() ?: ImageFraming.CENTRE,
+    )
+    val width = slotWidthPx.toDouble()
+    val demand = if (fitted == null) ceil(width) else {
+        val height = with(LocalDensity.current) { fitted.roundToPx().toDouble() }
+        minOf(framing.demandPx(width, height, image.responsive), ceil(2 * width))
+    }
     key(attempt) {
         ArtVennImage(
             media = image,
             demandPx = demand,
-            framing = ImageFraming.Contain,
+            framing = framing,
             label = label,
             modifier = modifier,
             wholeOnSurface = true,
+            retry = attempt > 0,
             onStateChange = { if (it == ImageSlotState.FAILED) failed = true },
         )
     }
 }
 
 @Composable
-private fun FailedImage(label: String, modifier: Modifier, onRetry: () -> Unit) {
+private fun FailedImage(label: String, modifier: Modifier, compact: Boolean, onRetry: () -> Unit) {
     val colors = ArtVennDesign.colors
     val name = stringResource(R.string.media_failed_label, label)
     val retryName = stringResource(R.string.reading_image_retry, label)
+    if (compact) {
+        Box(
+            modifier.background(colors.getValue("background-muted"))
+                .clickable(role = Role.Button, onClick = onRetry)
+                .clearAndSetSemantics {
+                    contentDescription = retryName
+                    role = Role.Button
+                    onClick { onRetry(); true }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(stringResource(R.string.retry), color = colors.getValue("text-primary"), style = ArtVennDesign.type("body-small"))
+        }
+        return
+    }
     Column(
         modifier = modifier
             .background(colors.getValue("background-muted"))
@@ -288,9 +321,8 @@ private fun VerticalCaption(card: ContentCard, excerpt: String, cardHeight: Dp, 
 }
 
 /**
- * Text set in vertical columns (`writing-mode: vertical-rl`): one upright cell per line, short digit
- * runs upright side by side, corner-bracket quotes, at most two columns of [available] height,
- * right to left; what does not fit is clipped, as the Web's block limit does.
+ * Two mixed-orientation columns at most, starting on the right. The card exposes the full
+ * original title or excerpt to accessibility even when it exceeds the two-column preview.
  */
 @Composable
 private fun VerticalLines(
@@ -304,55 +336,27 @@ private fun VerticalLines(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val size = style.fontSize.value
-    val shownPrimary = remember(primary) { VerticalText.quotes(primary) }
-    val text = remember(shownPrimary, suffix) { shownPrimary + VerticalText.quotes(suffix) }
-    val block = remember(text) { VerticalBlock(text, VerticalText.uprightRuns(text)) }
-    val capacity = max(1, floor(available.value / (size * CELL_HEIGHT)).toInt())
-    val columns = remember(block, capacity) { block.columns(capacity).take(MAX_COLUMNS) }
-    val pitch = with(density) { (style.fontSize * TITLE_PITCH).toDp() }
+    val resolver = LocalFontFamilyResolver.current
+    val pitch = with(density) { (style.fontSize.toPx() * TITLE_PITCH).toDp() }
+    val layout = remember(primary, suffix, color, suffixColor, suffixSize, style, resolver, density) {
+        val shown = VerticalText.quotes(primary)
+        val source = shown + VerticalText.quotes(suffix)
+        val spans = if (suffix.isEmpty()) emptyList() else listOf(
+            AnnotatedString.Range(SpanStyle(color = suffixColor, fontSize = suffixSize.sp), shown.length, source.length),
+        )
+        VerticalLayout(VerticalBlock(source), style.copy(color = color), density, resolver, spans)
+    }
+    val columns = remember(layout, available) {
+        layout.columns(with(density) { available.toPx() }, spacing = CELL_HEIGHT, maxColumns = MAX_COLUMNS)
+    }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Row(modifier) {
-            for (column in columns) {
-                val cells = remember(block, column) { block.cells(column) }
-                val annotated = remember(cells, color, suffixColor, suffixSize) {
-                    columnText(text, cells, shownPrimary.length, suffixColor, suffixSize)
-                }
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        text = annotated,
-                        color = color,
-                        style = style.copy(
-                            lineHeight = CELL_HEIGHT.em,
-                            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-                            textAlign = TextAlign.Center,
-                            fontFeatureSettings = "vert",
-                            letterSpacing = 0.em,
-                        ),
-                        softWrap = false,
-                        modifier = Modifier.width(pitch),
-                    )
-                }
-            }
+            for (column in columns) VerticalInkColumn(layout, column, Modifier.width(pitch))
         }
     }
 }
 
 private const val MAX_COLUMNS = 2
-
-private fun columnText(text: String, cells: List<IntRange>, suffixStart: Int, suffixColor: Color, suffixSize: Float): AnnotatedString =
-    buildAnnotatedString {
-        cells.forEachIndexed { index, cell ->
-            if (index > 0) append('\n')
-            if (cell.first >= suffixStart) {
-                withStyle(SpanStyle(color = suffixColor, fontSize = suffixSize.sp)) {
-                    append(text, cell.first, cell.last + 1)
-                }
-            } else {
-                append(text, cell.first, cell.last + 1)
-            }
-        }
-    }
 
 /** A Latin title (or opening) under the image: two lines at 1.4. */
 @Composable

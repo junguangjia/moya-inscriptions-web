@@ -20,7 +20,7 @@ import type { ProductShellProfileOverlayRenderProps } from "../product-shell/pro
 import { useProductShell } from "../product-shell/product-shell";
 import { HorizontalPager } from "../shell/horizontal-pager";
 import type { HorizontalPagerHandle } from "../shell/horizontal-pager";
-import { authorClient } from "./author-data";
+import { authorClient, AuthorRequestError } from "./author-data";
 import { useAuthors } from "./author-context";
 import { CommentDeleteDialog } from "./comment-delete-dialog";
 import { avatarImage, avatarThumbSrc, coverSrc } from "../media/profile-image";
@@ -220,8 +220,14 @@ const ScopedAuthorProfile = ({
     viewerId = isPreview ? null : author.viewer?.id,
     checking = isPreview ? false : author.checking,
     sessionError = isPreview ? false : author.sessionError,
-    authorRevision = isPreview ? 0 : author.revision,
     id = preview?.profile.id ?? state.authorId ?? viewerId ?? null,
+    // 我 reads again with the provider's own read (one shared request), never
+    // on a passive same-reader check; another author's page on every revision.
+    authorRevision = isPreview
+      ? 0
+      : id === viewerId
+        ? author.profileRevision
+        : author.revision,
     owner = !isPreview && (id === viewerId || id === null),
     cacheKey = `profile:${id}`;
   const authReturn = useAuthReturn();
@@ -239,6 +245,7 @@ const ScopedAuthorProfile = ({
         : ((author.cache.get(cacheKey) as AuthorProfile | undefined) ?? null),
     ),
     [error, setError] = useState(""),
+    [denied, setDenied] = useState(false),
     [modal, setModal] = useState<"edit" | "settings" | "background" | null>(
       authReturnView?.open ? "settings" : null,
     ),
@@ -260,6 +267,9 @@ const ScopedAuthorProfile = ({
     );
 
   const profile = preview?.profile ?? loadedProfile;
+  const lastSave = useRef(revision);
+  // The read last answered; a session check alone never reads again.
+  const answeredRead = useRef<string | null>(null);
   const root = useRef<HTMLElement>(null),
     topBar = useRef<HTMLElement>(null),
     authorSummary = useRef<HTMLButtonElement>(null),
@@ -325,16 +335,39 @@ const ScopedAuthorProfile = ({
     // Keep the loaded profile (and its editor) while the session is rechecked.
     // Cleanup retires any earlier read before a failed check invalidates it.
     if (checking || sessionError) return;
+    const readKey = `${viewerId}:${id}:${authorRevision}:${revision}`;
+    if (answeredRead.current === readKey) return;
+    // Coalesce the provider's concurrent read for this reader. A local save
+    // requires its own fresh read even if an older one is still pending.
+    const share = id === viewerId && lastSave.current === revision;
+    lastSave.current = revision;
     void authorClient
-      .profile(id)
+      .profile(id, undefined, share ? authorRevision : undefined)
       .then((result) => {
         if (current) {
+          answeredRead.current = readKey;
+          setDenied(false);
           setProfile(result);
           author.cache.set(cacheKey, result);
         }
       })
       .catch((e) => {
         if (current) {
+          if (
+            e instanceof AuthorRequestError &&
+            [401, 403, 404].includes(e.status)
+          ) {
+            setDenied(true);
+            author.cache.delete(cacheKey);
+            author.cache.delete(`own-works:${id}`);
+            for (const key of author.cache.keys())
+              if (
+                key.startsWith("list:") &&
+                tabs.some((tab) => key.endsWith(`:${id}:${tab}`))
+              )
+                author.cache.delete(key);
+            forgetAuthorWorkSnapshots(id);
+          }
           setProfile(null);
           setError(e.message);
         }
@@ -920,14 +953,23 @@ const ScopedAuthorProfile = ({
           <div>
             <p>暂无可显示的内容</p>
           </div>
-        ) : (
+        ) : denied ? null : (
           <ProfileList
             key={`${viewerId ?? "guest"}:${id}:${tab}:${state.entryId}`}
             authorId={id}
             tab={tab}
             entryId={state.entryId}
             owner={owner}
-            active={tab === viewTab}
+            active={
+              tab === viewTab &&
+              (!embedded ||
+                (shell.activeDestination === "user" &&
+                  !shell.activeProfile &&
+                  !shell.activeContent &&
+                  !shell.activeEditor)) &&
+              !modal &&
+              !people
+            }
           />
         )}
       </div>,

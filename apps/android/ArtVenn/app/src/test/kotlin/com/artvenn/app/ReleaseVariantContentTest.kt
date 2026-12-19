@@ -1,5 +1,6 @@
 package com.artvenn.app
 
+import com.artvenn.app.data.TimelineDirectory
 import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipEntry
@@ -31,6 +32,23 @@ class ReleaseVariantContentTest {
         assertEquals("one release APK in $apkDirectory", 1, apks.size)
         val findings = ReleaseContentScan.scan(apks.single())
         assertEquals(emptyList<String>(), findings)
+    }
+
+    @Test
+    fun `a configured distribution contains only the public timeline projection`() {
+        assumeTrue("Only the assembled release is checked", apkDirectory != null)
+        val apk = apkDirectory!!.listFiles { file -> file.extension == "apk" }.orEmpty().single()
+        ZipFile(apk).use { zip ->
+            val path = "assets/" + TimelineDirectory.ASSET
+            val entry = zip.getEntry(path)
+            if (entry == null) {
+                assertTrue("Missing public directory", !java.lang.Boolean.getBoolean("artvenn.releaseTimelineRequired"))
+                return
+            }
+            val directory = checkNotNull(TimelineDirectory.read { zip.getInputStream(entry) })
+            assertTrue(directory.timeline.entries.isNotEmpty())
+            assertTrue(directory.timeline.entries.all { it.media == null && it.catalogId == null })
+        }
     }
 
     @Test

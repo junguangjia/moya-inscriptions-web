@@ -2,6 +2,18 @@ package com.artvenn.app.detail
 
 import com.artvenn.app.waitWithMainLooper
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -22,6 +34,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,6 +44,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.unit.dp
 import com.artvenn.app.data.LocalWorkDetailSources
+import com.artvenn.app.data.OwnerWorkDetail
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.shell.ShellReducer
@@ -43,11 +57,16 @@ import com.artvenn.model.UserWork
 import com.artvenn.model.WorkAuthorship
 import com.artvenn.model.WorkAuthorshipKind
 import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.LinkRouter
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.WorkDetailFailure
 import com.artvenn.reading.WorkDetailPresenter
+import com.artvenn.reading.account.IdentityState
+import com.artvenn.reading.account.IdentityStatus
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -57,7 +76,7 @@ import org.robolectric.annotation.Config
 
 /**
  * The work Detail layer's semantics tree and state (N05 to N07, N15), against the guest cases of
- * apps/web/features/detail/catalog-detail-screen.test.tsx ("marks a real content update as 已编辑…",
+ * apps/web/features/detail/catalog-detail-screen.test.tsx ("marks a real content update as 编辑于…",
  * "names an untitled work only for assistive technology", "presents a text-only work without a
  * missing-image block…", "shows a work's authorship to every reader…"),
  * calligraphy-detail-layout.test.tsx ("reads an untitled text-only work in the same strip…"),
@@ -77,6 +96,54 @@ class WorkDetailScreenTest {
     private var screenState by mutableStateOf<WorkDetailUiState>(WorkDetailUiState.Opening)
     private var screenLayout by mutableStateOf(FeedLayout.SINGLE)
     private var composed = false
+
+    @Test
+    fun theNormalHeaderUsesIconsAndOnlyExposesAvailableActionsInMore() {
+        var owner by mutableStateOf(false)
+        var reporting by mutableStateOf(false)
+        rule.setContent {
+            Themed {
+                WorkDetailScreen(
+                    screenState, FeedLayout.DOUBLE, null,
+                    onBack = {}, onOpenViewer = {}, onOpenProfile = {}, onRetry = {},
+                    onOpenDiscussion = { opened += "comments" },
+                    more = {
+                        DetailMoreMenu(
+                            entry = { null }, onOpenTimeline = { error("No timeline") },
+                            onReport = if (reporting) ({ opened += "report" }) else null,
+                            onManage = if (owner) ({ opened += "manage" }) else null,
+                        )
+                    },
+                )
+            }
+        }
+        val comments = rule.onNodeWithTag("detail-comments-open")
+        val more = rule.onNodeWithContentDescription("更多操作")
+        comments.assertDoesNotExist()
+        more.assertDoesNotExist()
+        rule.runOnIdle { screenState = loaded(detailWork()) }
+        more.assertDoesNotExist()
+        rule.onNodeWithText("评论").assertDoesNotExist()
+        comments.assert(hasContentDescription("评论")).performClick()
+        rule.runOnIdle { reporting = true }
+        rule.onNodeWithText("举报").assertDoesNotExist()
+        more.performClick()
+        rule.onNodeWithText("管理作品").assertDoesNotExist()
+        rule.onNodeWithText("举报").performClick()
+        rule.onNodeWithText("举报").assertDoesNotExist()
+        rule.runOnIdle { owner = true }
+        rule.onNodeWithText("管理作品").assertDoesNotExist()
+        more.performClick()
+        rule.onNodeWithText("管理作品").performClick()
+        rule.onNodeWithText("举报").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(listOf("comments", "report", "manage"), opened) }
+        more.performClick()
+        rule.runOnIdle { screenState = WorkDetailUiState.Failed(WorkDetailFailure.NOT_FOUND) }
+        rule.onNodeWithText("管理作品").assertDoesNotExist()
+        rule.onNodeWithText("举报").assertDoesNotExist()
+        more.assertDoesNotExist()
+        comments.assertDoesNotExist()
+    }
 
     private fun loaded(work: UserWork) = WorkDetailUiState.Loaded(WorkDetailPresenter.present(work))
 
@@ -114,7 +181,7 @@ class WorkDetailScreenTest {
         rule.waitForIdle()
     }
 
-    /** Text of the vertical strip, whose columns hold one cell per line. */
+    /** The strip exposes each column as consecutive source text. */
     private fun stripText(value: String, exact: Boolean = false) = SemanticsMatcher("strip text \"$value\"") { node ->
         node.config.getOrNull(SemanticsProperties.Text)?.any {
             val shown = it.text.replace("\n", "")
@@ -175,9 +242,9 @@ class WorkDetailScreenTest {
         rule.onNodeWithTag(CALLIGRAPHY_WORK_DETAIL_TAG).performScrollToKey("strip")
         inStrip("春日临帖").assertExists()
         inStrip("临帖一通").assertExists()
-        // Long zh-CN form with the year, then 已编辑; the date is not passed through VerticalText.
+        // 编辑于 followed by the long zh-CN form with the year; the date remains readable as a single string.
         inStrip("2026年9月").assertExists()
-        inStrip("已编辑").assertExists()
+        inStrip("编辑于").assertExists()
         scrollStripTo("authorship:0")
         inStrip("作品性质", exact = true).assertExists()
         inStrip("临摹或练习", exact = true).assertExists()
@@ -196,11 +263,11 @@ class WorkDetailScreenTest {
         screen(loaded(detailWork()))
         rule.onNodeWithTag(CALLIGRAPHY_WORK_DETAIL_TAG).performScrollToKey("strip")
         inStrip("2026年9月").assertExists()
-        rule.onAllNodes(stripText("已编辑")).assertCountEquals(0)
+        rule.onAllNodes(stripText("编辑于")).assertCountEquals(0)
         rule.runOnUiThread { screenState = loaded(detailWork(firstPublishedAt = null, editedAt = "2026-09-12T08:00:00.000Z")) }
         rule.waitForIdle()
         rule.onAllNodes(stripText("2026年")).assertCountEquals(0)
-        rule.onAllNodes(stripText("已编辑")).assertCountEquals(0)
+        rule.onAllNodes(stripText("编辑于")).assertCountEquals(0)
         // No authorship declared: no section, never an invented 原创.
         rule.onAllNodes(stripText("作品性质")).assertCountEquals(0)
     }
@@ -248,7 +315,7 @@ class WorkDetailScreenTest {
         rule.onNodeWithText("春日临帖").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         rule.onNodeWithText("临帖一通").assertExists()
         rule.onNodeWithText("2026年9月", substring = true).assertExists()
-        rule.onNodeWithText("已编辑").assertExists()
+        rule.onNodeWithText("编辑于").assertExists()
         list.performScrollToKey("actions")
         rule.onNodeWithTag(WORK_AUTHOR_TAG).assertExists()
         list.performScrollToKey("authorship")
@@ -287,6 +354,22 @@ class WorkDetailScreenTest {
             assertEquals(listOf(WORK_AUTHOR), profiles)
             rule.onNodeWithText("临帖人").assertExists()
             rule.onNodeWithContentDescription("斋号：临池斋").assertExists()
+        }
+    }
+
+    @Test
+    fun anOwnerOnlyWorkCannotOfferPublicActionsInEitherLayout() {
+        val privateWork = detailWork().copy(
+            canEdit = true,
+            visibility = com.artvenn.model.PublishingVisibility.SELF,
+            publiclyVisible = false,
+        )
+        for (layout in FeedLayout.entries) {
+            screen(loaded(privateWork), layout)
+            rule.onNodeWithTag(if (layout == FeedLayout.SINGLE) CALLIGRAPHY_WORK_DETAIL_TAG else HERO_WORK_DETAIL_TAG)
+                .performScrollToKey("actions")
+            rule.onNodeWithText("此作品当前不可公开访问。").assertExists()
+            rule.onAllNodesWithContentDescription("分享").assertCountEquals(0)
         }
     }
 
@@ -385,6 +468,71 @@ class WorkDetailScreenTest {
     }
 
     @Test
+    fun aSameAccountIdentityCheckHidesTheOwnersWorkButKeepsItsReadingPosition() {
+        val reader = IdentityState(WORK_AUTHOR, null, IdentityStatus.CONFIRMED, revision = 4, sequence = 1)
+        val identity = MutableStateFlow(reader)
+        val sources = FakeWorkDetailSources(layout = FeedLayout.DOUBLE, identity = identity).apply {
+            ownerWork = OwnerWorkDetail(fullWork.copy(text = "长正文。".repeat(600), canEdit = true), reader.revision)
+        }
+        shellWith(sources)
+        dispatch(ShellAction.OpenWorkDetail(WORK_ID, preferOwner = true))
+        rule.waitUntil(WAIT_MS) { rule.onAllNodesWithTag(HERO_WORK_DETAIL_TAG).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag(HERO_WORK_DETAIL_TAG).performScrollToKey("authorship")
+        rule.onNodeWithText("作品性质").assertIsDisplayed()
+
+        // The foreground re-check of the same account: the owner's work leaves the tree, the skeleton shows.
+        rule.runOnIdle { identity.value = reader.copy(status = IdentityStatus.CHECKING, sequence = 2) }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("作品性质").assertCountEquals(0)
+        rule.onAllNodesWithTag(HERO_WORK_DETAIL_TAG).assertCountEquals(0)
+        rule.onNodeWithContentDescription("正在加载资料").assertExists()
+
+        // Confirmed again: the work returns where the reader left it, without another read.
+        rule.runOnIdle { identity.value = reader.copy(sequence = 2) }
+        rule.waitForIdle()
+        rule.onNodeWithText("作品性质").assertIsDisplayed()
+        assertEquals(listOf(WORK_ID), sources.ownerReads)
+    }
+
+    @Test
+    fun concealedContentGivesUpTheKeyboardAndCannotBeReachedByFocusTraversal() {
+        var concealed by mutableStateOf(false)
+        var fieldFocused = false
+        val field = FocusRequester()
+        val outside = FocusRequester()
+        lateinit var focus: FocusManager
+        rule.setContent {
+            focus = LocalFocusManager.current
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                Column {
+                    Box(Modifier.size(10.dp).focusRequester(outside).focusable())
+                    Box(Modifier.weight(1f)) {
+                        ConcealableContent(concealed) {
+                            BasicTextField(
+                                "合成", {},
+                                Modifier.focusRequester(field).onFocusChanged { fieldFocused = it.isFocused },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        rule.runOnIdle { field.requestFocus() }
+        rule.runOnIdle { assertTrue(fieldFocused) }
+        // A same-account identity check conceals the subtree: the field loses its focus at once.
+        rule.runOnIdle { concealed = true }
+        rule.runOnIdle { assertFalse(fieldFocused) }
+        // Key or D-pad traversal from the visible chrome cannot enter the concealed subtree.
+        rule.runOnIdle { outside.requestFocus() }
+        rule.runOnIdle { focus.moveFocus(FocusDirection.Next) }
+        rule.runOnIdle { assertFalse(fieldFocused) }
+        rule.runOnIdle { concealed = false }
+        rule.runOnIdle { outside.requestFocus() }
+        rule.runOnIdle { focus.moveFocus(FocusDirection.Next) }
+        rule.runOnIdle { assertTrue(fieldFocused) }
+    }
+
+    @Test
     fun aStoredWorkRendersAtOnceAndARefresh404ReplacesItWithNotFound() {
         val sources = FakeWorkDetailSources(storedWork = detailWork(), layout = FeedLayout.DOUBLE).apply {
             answers += WorkAnswer.Failure(ReadingFailure.NOT_FOUND, 404)
@@ -414,6 +562,37 @@ class WorkDetailScreenTest {
         rule.waitUntil(WAIT_MS) { rule.onAllNodesWithText("暂时无法加载资料").fetchSemanticsNodes().isEmpty() }
         rule.waitForIdle()
         assertEquals(2, sources.reads.size)
+    }
+
+    @Test
+    fun aSharedWorkPhotoWaitsForTheFreshRevisionAndReturnsToItsDetail() {
+        val sources = FakeWorkDetailSources(knownWork = detailWork(media = media.take(1)), layout = FeedLayout.DOUBLE).apply {
+            answers += WorkAnswer.Value(detailWork(media = media))
+            gate = CompletableDeferred()
+        }
+        shellWith(sources)
+        dispatch(ShellAction.ApplyLink(LinkRouter().route("https://example.test/?workId=$WORK_ID&image=${media[2].id}#viewer")))
+        assertEquals(viewer(media[2].id), shell.topLayer)
+        sources.gate!!.complete(Unit)
+        rule.waitWithMainLooper(WAIT_MS) { sources.recorded.isNotEmpty() }
+        rule.waitForIdle()
+        assertEquals(viewer(media[2].id), shell.topLayer)
+        pressBack()
+        assertEquals(ShellLayer.WorkDetail(WORK_ID), shell.topLayer)
+        rule.onNodeWithText("3 / 3").assertExists()
+        assertEquals(1, sources.reads.size)
+    }
+
+    @Test
+    fun missingSharedPhotoFallsBackToTheCachedWorkAfterAFailedRefresh() {
+        val sources = FakeWorkDetailSources(knownWork = detailWork(media = media)).apply {
+            answers += WorkAnswer.Failure(ReadingFailure.NETWORK)
+        }
+        shellWith(sources)
+        dispatch(ShellAction.ApplyLink(LinkRouter().route("https://example.test/?workId=$WORK_ID&image=gone#viewer")))
+        rule.waitWithMainLooper(WAIT_MS) { shell.layers.size == 1 }
+        assertEquals(ShellLayer.WorkDetail(WORK_ID), shell.topLayer)
+        assertEquals(1, sources.reads.size)
     }
 
     @Test

@@ -19,6 +19,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import com.artvenn.app.shell.ProfilePeople
 import com.artvenn.designsystem.ArtVennAppearance
@@ -59,6 +61,10 @@ class ProfileScreenTest {
 
         override fun activate(tab: ProfileTab) {
             calls += "activate:$tab"
+        }
+
+        override suspend fun pullToRefresh(tab: ProfileTab) {
+            calls += "pull:$tab"
         }
 
         override fun loadMore(tab: ProfileTab) {
@@ -183,6 +189,22 @@ class ProfileScreenTest {
         assertTrue("activate:FAVORITES" in intents.calls)
         rule.onNodeWithText("喜欢").assertIsDisplayed()
         rule.onNodeWithContentDescription("用户内容分类").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h852dp")
+    fun aHorizontalSwipeSwitchesTabsAndTheNextDownwardPullRefreshesOnlyThatTab() {
+        lists = ProfileTab.entries.associateWith { loaded(emptyList()) }
+        show()
+        rule.onNode(hasTestTag(PROFILE_GRID_TAG) and hasContentDescription("作品展读"))
+            .performTouchInput { swipeLeft() }
+        rule.onNodeWithText("收藏").assertIsSelected()
+        assertTrue(intents.calls.none { it.startsWith("pull:") })
+        rule.onNodeWithTag(PROFILE_LAYER_TAG).performTouchInput {
+            swipeDown(startY = height * .18f, endY = height * .80f)
+        }
+        rule.waitForIdle()
+        assertEquals(listOf("pull:FAVORITES"), intents.calls.filter { it.startsWith("pull:") })
     }
 
     @Test

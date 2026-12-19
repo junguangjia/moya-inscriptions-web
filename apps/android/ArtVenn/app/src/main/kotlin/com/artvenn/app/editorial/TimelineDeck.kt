@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -68,10 +70,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
 import com.artvenn.app.discussion.DiscussionReader
 import com.artvenn.app.media.ArtVennImage
@@ -97,6 +99,21 @@ private data class TimelineDeckPosts(val items: List<UserWork>, val page: Long, 
 
 private enum class DeckSheet { UPLOAD, ATTACH }
 
+internal fun knownTimelineDeck(entry: TimelineEntry, count: Long?): Boolean? =
+    if (entry.catalogId != null) true else count?.let { it > 0 }
+
+/** The one-item read is a count probe only. More pages always use the deck's normal page size. */
+internal suspend fun timelineDeckOpens(entry: TimelineEntry, count: Long?, probe: suspend (Int) -> Int): Boolean {
+    knownTimelineDeck(entry, count)?.let { return it }
+    return try {
+        probe(1) > 0
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+}
+
 @Composable
 internal fun TimelineEntryExperience(
     entry: TimelineEntry,
@@ -107,10 +124,26 @@ internal fun TimelineEntryExperience(
     onCatalog: (String) -> Unit,
     onWork: (String) -> Unit,
     onPublish: () -> Unit,
+    revision: Long,
+    selectedDeck: Boolean?,
 ) {
-    val revision by sources.contentRevision.collectAsStateWithLifecycle()
-    val first = rememberEditorialRequest(sources, reader, entry.id to revision, active) {
-        sources.read(reader) { api, credential -> api.readTimelineEntryPosts(entry.id, pageSize = TimelinePostsPageSize, credential = credential) }
+    // List taps have already resolved their destination. Other entry points and new revisions
+    // may still need a probe. The deck is visible as soon as that probe resolves.
+    val known = remember(sources, reader, entry.id, revision, selectedDeck) {
+        selectedDeck ?: knownTimelineDeck(entry, sources.knownPostCount(reader, revision, entry.id))
+    }
+    val probe = rememberEditorialRequest(sources, reader, entry.id to revision, active && known == null) {
+        timelineDeckOpens(entry, null) { size ->
+            sources.read(reader) { api, credential ->
+                api.readTimelineEntryPosts(entry.id, pageSize = size, credential = credential).total
+            }
+        }
+    }
+    val deck = known ?: (probe.state as? EditorialRead.Ready)?.value
+    val first = rememberEditorialRequest(sources, reader, entry.id to revision, active && deck == true) {
+        sources.read(reader) { api, credential ->
+            api.readTimelineEntryPosts(entry.id, pageSize = TimelinePostsPageSize, credential = credential)
+        }
     }
     val loaded = (first.state as? EditorialRead.Ready)?.value
     var continuation by remember(entry.id, reader, loaded) { mutableStateOf<TimelineDeckPosts?>(null) }
@@ -118,7 +151,7 @@ internal fun TimelineEntryExperience(
     var requested by remember(entry.id, reader, loaded) { mutableStateOf<Long?>(null) }
     var failed by remember(entry.id, reader, loaded) { mutableStateOf(false) }
     var sheet by rememberSaveable(entry.id, reader.revision) { mutableStateOf<DeckSheet?>(null) }
-    LaunchedEffect(active, entry.id, reader, requested) {
+    LaunchedEffect(active, entry.id, reader, revision, requested) {
         val page = requested ?: return@LaunchedEffect
         if (!active) return@LaunchedEffect
         try {
@@ -140,12 +173,14 @@ internal fun TimelineEntryExperience(
         val catalog = if (entry.catalogId == null) emptyList() else listOf(DeckCard.Catalog(entry))
         catalog + posts?.items.orEmpty().filter(UserWork::available).map(DeckCard::Work)
     }
-    val isTerm = entry.catalogId == null && loaded != null && loaded.total == 0
+    val isTerm = entry.catalogId == null && (deck == false || loaded?.total == 0)
     val openUpload: () -> Unit = {
         if (reader.confirmedAccountId == null) onPublish() else sheet = DeckSheet.UPLOAD
     }
     if (isTerm) {
         if (active && sheet == null) TimelineTermSheet(entry, onBack, openUpload)
+    } else if (deck == null) {
+        ReadingNotice(R.string.web_timeline_loading_posts)
     } else {
         TimelineMountedDeck(
             entry, cards, posts?.total?.plus(if (entry.catalogId == null) 0 else 1) ?: cards.size,
@@ -291,12 +326,17 @@ internal fun TimelineMountedDeck(
             if (cards.isEmpty()) {
                 DeckBlank(entry, cardWidth, cardHeight, loading)
             } else {
+                // Use a viewport-wide stride so one finger drag cannot skip a card.
+                // Only the visual pose overlaps. Pager still handles flings and accessibility.
+                val stride = with(LocalDensity.current) { (cardWidth.roundToPx() + (edge * 2).roundToPx()).toFloat() }
+                val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
                 HorizontalPager(
                     state = pager,
+                    flingBehavior = PagerDefaults.flingBehavior(state = pager, snapPositionalThreshold = .2f),
                     modifier = Modifier.fillMaxWidth().height(cardHeight).testTag("timeline-deck"),
                     pageSize = PageSize.Fixed(cardWidth),
                     contentPadding = PaddingValues(horizontal = edge),
-                    pageSpacing = if (reduced) 0.dp else -(cardWidth * .68f),
+                    pageSpacing = edge * 2,
                     beyondViewportPageCount = DeckWindow,
                     key = { index -> mountedCards.value.getOrNull(index)?.key ?: "transition:$index" },
                     userScrollEnabled = active,
@@ -317,7 +357,9 @@ internal fun TimelineMountedDeck(
                         // MountedTimelineCard already clips all content to its bounds. Rasterize
                         // the moving card there so each pose can reuse the same texture size.
                         compositingStrategy = if (reduced) CompositingStrategy.Auto else CompositingStrategy.Offscreen
-                        val offset = (index - pager.currentPage - pager.currentPageOffsetFraction).coerceIn(-2f, 2f)
+                        val pageOffset = index - pager.currentPage - pager.currentPageOffsetFraction
+                        val offset = pageOffset.coerceIn(-2f, 2f)
+                        translationX = if (reduced) 0f else direction * (offset * size.width * .32f - pageOffset * stride)
                         val distance = abs(offset)
                         transformOrigin = TransformOrigin(.5f, 1.12f)
                         rotationZ = if (reduced) 0f else offset * 9f
@@ -469,8 +511,8 @@ private fun MountedTimelineCard(
     Column(
         modifier.fillMaxWidth().clip(shape).background(colors.getValue("background-elevated"))
             .border(1.dp, colors.getValue("border-subtle"), shape)
-            .clickable(role = Role.Button, onClick = onClick)
             .then(if (foreground) Modifier else Modifier.clearAndSetSemantics {})
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(start = mat, end = mat, top = mat),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -32,6 +33,7 @@ import com.artvenn.app.catalog.NearEndEffect
 import com.artvenn.app.catalog.inscriptionsFailureMessage
 import com.artvenn.app.discover.KeepTopOnNewRows
 import com.artvenn.app.discover.restsAtTop
+import com.artvenn.app.actions.LocalQuickActionOverlay
 import com.artvenn.app.media.LocalOwnerWorkImageReader
 import com.artvenn.designsystem.ArtVennCardDefaults
 import com.artvenn.designsystem.ArtVennDesign
@@ -52,6 +54,7 @@ internal const val PROFILE_GRID_TAG = "profile-grid"
 private const val FOOTER_KEY = "footer"
 private const val HEADER_KEY = "header"
 private const val READING_TYPE = "reading-card"
+private const val DRAFT_SLOT = "article-drafts"
 
 /** The profile lists' near-end distance: the Web's sentinel with `rootMargin: 200px`. */
 private const val NEAR_END_DP = 200
@@ -82,7 +85,7 @@ internal fun cardKey(card: ContentCard): String = "${card.target.type.pathValue}
 
 /**
  * One tab's collection (`ProfileList`): in 书法模式 the reading grid labelled [label] (two columns of
- * equal reading cards), in 正常模式 the masonry of two-column cards (an ultra-wide cover across both
+ * independent heights on Works), in 正常模式 the masonry of two-column cards (an ultra-wide cover across both
  * columns), each with its states below: the error line with 重试 (内容不可用或此列表未公开 for a
  * private list), 暂无可显示的内容 once a loaded list is empty, 正在加载… while loading (and before
  * the first answer), else 加载更多 while more exist. [header] (the 用户 收藏 note) spans the grid
@@ -100,16 +103,23 @@ internal fun ProfileTabContent(
     contentPadding: PaddingValues,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
-    onOpen: (ContentTarget) -> Unit,
+    onOpen: ((ContentTarget) -> Unit)?,
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
     ownerWorkImages: OwnWorkGridImages? = null,
+    fitWorkCover: Boolean = false,
+    onOpenArticleDrafts: (() -> Unit)? = null,
 ) {
-    val items = state.items
+    // One local slot, never a post, in the same masonry measurements as the real cards.
+    // Keep it out of the server total, post ordinals, previews and interaction state.
+    val hasDrafts = onOpenArticleDrafts != null
+    val items: List<ContentCard?> = remember(state.items, hasDrafts) {
+        if (hasDrafts) listOf(null) + state.items else state.items
+    }
     val extra = if (header != null) 2 else 1
     val opener = { card: ContentCard ->
         when (card.target.type) {
-            ContentTargetType.CATALOG, ContentTargetType.WORK -> ({ onOpen(card.target) })
+            ContentTargetType.CATALOG, ContentTargetType.WORK -> onOpen?.let { action -> ({ action(card.target) }) }
             ContentTargetType.UNKNOWN -> null
         }
     }
@@ -138,9 +148,18 @@ internal fun ProfileTabContent(
                         .semantics { contentDescription = label },
                 ) {
                     if (header != null) item(key = HEADER_KEY, contentType = HEADER_KEY, span = StaggeredGridItemSpan.FullLine) { header() }
-                    itemsIndexed(items, key = { _, card -> "card:${cardKey(card)}" }, contentType = { _, _ -> READING_TYPE }) { index, card ->
-                        WithOwnWorkCover(ownerWorkImages, card) {
-                            ReadingCard(card, index + 1, cardHeight, slotWidthPx, windowHeight.value, opener(card))
+                    itemsIndexed(
+                        items,
+                        key = { _, card -> if (card == null) DRAFT_SLOT else "card:${cardKey(card)}" },
+                        contentType = { _, card -> if (card == null) DRAFT_SLOT else READING_TYPE },
+                    ) { index, card ->
+                        if (card == null) {
+                            onOpenArticleDrafts?.let { ArticleDraftsCard(it) }
+                        } else WithOwnWorkCover(ownerWorkImages, card, card in state.ownerOnly) {
+                            ReadingCard(
+                                card, if (hasDrafts) index else index + 1, cardHeight, slotWidthPx, windowHeight.value, opener(card),
+                                fitWorkCover = fitWorkCover,
+                            )
                         }
                     }
                     item(key = FOOTER_KEY, contentType = FOOTER_KEY, span = StaggeredGridItemSpan.FullLine) { footer() }
@@ -149,9 +168,9 @@ internal fun ProfileTabContent(
         }
         FeedLayout.DOUBLE -> CatalogMasonry(
             items = items,
-            key = ::cardKey,
-            contentType = { if (CardText.textOnly(it)) "profile-text" else "profile-card" },
-            wantsSpan = { card -> card.media?.let { CardCover.isUltraWide(it.width, it.height) } == true },
+            key = { it?.let(::cardKey) ?: DRAFT_SLOT },
+            contentType = { if (it == null) DRAFT_SLOT else if (CardText.textOnly(it)) "profile-text" else "profile-card" },
+            wantsSpan = { card -> card?.media?.let { CardCover.isUltraWide(it.width, it.height) } == true },
             state = gridState,
             contentPadding = contentPadding,
             label = null,
@@ -159,7 +178,9 @@ internal fun ProfileTabContent(
             header = header,
             footer = footer,
         ) { card, slotWidthPx, span ->
-            WithOwnWorkCover(ownerWorkImages, card) {
+            if (card == null) {
+                onOpenArticleDrafts?.let { ArticleDraftsCard(it) }
+            } else WithOwnWorkCover(ownerWorkImages, card, card in state.ownerOnly) {
                 InscriptionCard(card, slotWidthPx, span, opener(card))
             }
         }
@@ -167,10 +188,14 @@ internal fun ProfileTabContent(
 }
 
 @Composable
-private fun WithOwnWorkCover(images: OwnWorkGridImages?, card: ContentCard, content: @Composable () -> Unit) {
+private fun WithOwnWorkCover(images: OwnWorkGridImages?, card: ContentCard, restricted: Boolean, content: @Composable () -> Unit) {
     val reader = images?.readerFor(card)
-    if (reader == null) content()
-    else CompositionLocalProvider(LocalOwnerWorkImageReader provides reader, content = content)
+    if (!restricted && reader == null) content()
+    else CompositionLocalProvider(
+        LocalOwnerWorkImageReader provides reader,
+        LocalQuickActionOverlay provides if (restricted) null else LocalQuickActionOverlay.current,
+        content = content,
+    )
 }
 
 private fun contentPaddingWidth(padding: PaddingValues): Dp =
@@ -190,7 +215,8 @@ internal fun ProfileListFooter(state: ProfileListState<ContentCard>, onLoadMore:
         } else if (state.empty) {
             ArtVennEmptyLine(stringResource(R.string.profile_list_empty))
         }
-        val loading = !state.empty && (state.loading || (state.page == 0L && failure == null))
+        // Keep the footer quiet while a populated page is only being rechecked.
+        val loading = failure == null && (state.appending || (state.items.isEmpty() && !state.empty))
         if (loading || (failure == null && !state.loading && state.hasMore)) {
             Column(
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = FooterMinHeight),

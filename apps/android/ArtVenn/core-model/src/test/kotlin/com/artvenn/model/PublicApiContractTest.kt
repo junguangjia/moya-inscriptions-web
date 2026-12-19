@@ -102,6 +102,13 @@ class PublicApiContractTest {
         val schemas = "components/schemas"
         val required = """{"name":"future","in":"query","required":true,"schema":{"type":"string"}}"""
         val cases = listOf(
+            withParameter("$authors/get", "view") { it.edit("required", JsonPrimitive(true)) } to
+                "request query view is now required",
+            withParameter("$authors~1works/get", "view") { it.edit("schema/enum", JsonArray(listOf(JsonPrimitive("other")))) } to
+                "client value cards is no longer accepted",
+            ("$schemas/AuthorBadge/properties/following" to null) to ".following: missing response property",
+            ("$schemas/AuthorWorkCardPage/properties/items/items/properties/ownerVersion" to null) to
+                ".ownerVersion: missing response property",
             withParameter(favorites, "kind") { it.edit("schema/enum", JsonArray(listOf("inscription", "calligraphy").map(::JsonPrimitive))) } to
                 "request query kind: client value all is no longer accepted",
             withParameter(favorites, "search") { it.edit("schema/minLength", JsonPrimitive(1)) } to
@@ -434,11 +441,16 @@ private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
     )
     val author = mapOf("authorId" to Sent.Identifier("user-"))
     val listPage = "page" to Sent.Integers(1, 10_000, always = true)
-    check.json(PublicApiOperation.READ_AUTHOR, AuthorProfile.serializer().descriptor, communityErrors, path = author)
+    check.json(
+        PublicApiOperation.READ_AUTHOR, AuthorProfile.serializer().descriptor, communityErrors, path = author,
+        query = mapOf("view" to Sent.Strings(listOf("badge"), always = false)),
+        alternate = AuthorBadge.serializer().descriptor,
+    )
     check.json(
         PublicApiOperation.READ_AUTHOR_WORKS, WorkPage.serializer().descriptor, communityErrors,
         path = author,
-        query = mapOf(listPage, "pageSize" to Sent.Integers(12, 12, always = true)),
+        query = mapOf(listPage, "pageSize" to Sent.Integers(12, 12, always = true), "view" to Sent.Strings(listOf("cards"), always = false)),
+        alternate = AuthorWorkCardPage.serializer().descriptor,
     )
     for (op in listOf(PublicApiOperation.READ_AUTHOR_FAVORITES, PublicApiOperation.READ_AUTHOR_LIKES)) {
         check.json(
@@ -1425,6 +1437,7 @@ private class PublicApiCompatibility(private val document: JsonObject) {
         variants: Map<String, SerialDescriptor>? = null,
         emptyResponses: List<String> = emptyList(),
         variantDiscriminator: String = "outcome",
+        alternate: SerialDescriptor? = null,
     ) {
         val label = "${op.method} ${op.pathTemplate}"
         val (pathItem, operation) = operation(op)
@@ -1451,7 +1464,18 @@ private class PublicApiCompatibility(private val document: JsonObject) {
             val response = responses[status]?.jsonObject ?: throw ContractBreak("$target is missing")
             val shape = resolveObject(response).objectAt("content").objectAt("application/json")["schema"]
                 ?.jsonObject ?: throw ContractBreak("$target: response schema is missing")
-            checkResponse(descriptor, shape, target)
+            if (alternate != null && status in successful) {
+                // These GETs return a distinct, opt-in view. Check both schemas,
+                // including the default response used by installed clients.
+                val views = shape["anyOf"]?.jsonArray ?: throw ContractBreak("$target: missing view choices")
+                compatible(views.size == 2, "$target: unexpected view choices")
+                for (view in listOf(descriptor, alternate)) {
+                    val name = view.serialName.substringAfterLast('.')
+                    val branch = views.singleOrNull { it.jsonObject.text("\$ref") == "#/components/schemas/$name" }
+                        ?: throw ContractBreak("$target: missing $name")
+                    checkResponse(view, branch.jsonObject, if (view === descriptor) target else "$target $name")
+                }
+            } else checkResponse(descriptor, shape, target)
         }
         if (variants != null) {
             for (status in successful) {

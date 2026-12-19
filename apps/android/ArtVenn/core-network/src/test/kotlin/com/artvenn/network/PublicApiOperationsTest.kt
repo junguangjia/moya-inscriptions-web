@@ -186,6 +186,32 @@ class CommunityReadsTest {
     private class Seen(val path: String, val query: Set<String>, val authorized: Boolean)
 
     @Test
+    fun lightweightViewsOnlyFallBackOnAnExplicitOldContractRefusal() = runBlocking {
+        val seen = mutableListOf<String?>()
+        val responses = ArrayDeque(listOf(
+            200 to """{"id":"$AUTHOR_ID","handle":"abc","displayName":"作者","avatar":null,"following":false}""",
+            200 to """{"items":[],"total":0,"page":1,"pageSize":12}""",
+            403 to """{"error":{"code":"ACCESS_RESTRICTED","message":"m","requestId":"r"}}""",
+            422 to """{"error":{"code":"INVALID_INPUT","message":"m","requestId":"r"}}""",
+            200 to AUTHOR_BODY, 200 to AUTHOR_BODY,
+        ))
+        val engine = MockEngine { request ->
+            seen += request.url.parameters["view"]
+            val (status, body) = responses.removeFirst()
+            respond(body, HttpStatusCode.fromValue(status), json)
+        }
+        PublicApiClient("http://127.0.0.1:3001", HttpClient(engine) { configureForPublicApi() }).use { api ->
+            assertEquals(AUTHOR_ID, api.authorBadge(AUTHOR_ID).id)
+            assertEquals(12, api.workCardPage(AUTHOR_ID, 1)?.pageSize)
+            assertEquals(403, assertFailsWith<PublicApiFailure> { api.workCardPage(AUTHOR_ID, 1) }.status)
+            api.authorBadge(AUTHOR_ID)
+            api.authorBadge(AUTHOR_ID)
+            assertNull(api.workCardPage(AUTHOR_ID, 1))
+        }
+        assertEquals(listOf("badge", "cards", "cards", "badge", null, null), seen)
+    }
+
+    @Test
     fun signedOutReadsSendTheWebQueriesAndNoCredential() = runBlocking {
         val seen = mutableListOf<Seen>()
         val engine = MockEngine { request ->

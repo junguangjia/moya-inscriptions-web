@@ -10,6 +10,7 @@ import com.artvenn.reading.social.FavoriteMergeEvent
 import com.artvenn.reading.social.FavoriteMergeRunner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,10 +22,29 @@ import kotlinx.coroutines.launch
 // caches belong to, the device favorites merge and the revision bus.
 
 /**
- * The revision bus (ruling 15): successful writes, merge rounds and identity changes bump it; a
- * same-account re-check does not. Lists and composed items read again on a bump.
+ * A reaction changes one collection. Account, privacy and merge events retain
+ * their independent invalidation paths.
  */
-class RevisionBus {
+class RevisionBus(
+    private val collectionChanged: (Boolean) -> Unit = {},
+    private val listsChanged: () -> Unit = {},
+) {
+    // A refused or withdrawn work leaves the live lists (发现, profile grids). No replay or unbounded list of removed ids.
+    private val refusals = MutableSharedFlow<String>()
+    val refusedWorks: kotlinx.coroutines.flow.Flow<String> get() = refusals
+
+    suspend fun refuseWork(workId: String) = refusals.emit(workId)
+
+    private val favorites = MutableStateFlow(0L)
+    private val likes = MutableStateFlow(0L)
+    val favoritesRevision: StateFlow<Long> = favorites.asStateFlow()
+    val likesRevision: StateFlow<Long> = likes.asStateFlow()
+
+    fun relationChanged(favorite: Boolean) {
+        collectionChanged(favorite)
+        (if (favorite) favorites else likes).update { it + 1 }
+    }
+
     private val mutable = MutableStateFlow(0L)
     val revision: StateFlow<Long> = mutable.asStateFlow()
 
@@ -39,15 +59,20 @@ class RevisionBus {
 
     private val revalidation = MutableStateFlow(0L)
 
-    /** Discover card revalidations due (ruling 15): only after a block, an unblock or an identity change. */
+    /**
+     * Discover card revalidations due (ruling 15): only after a block, an unblock or an identity
+     * change. A refused or withdrawn work leaves through [refusedWorks] instead.
+     */
     val revalidations: StateFlow<Long> = revalidation.asStateFlow()
 
     fun bump(rereadContent: Boolean = true) {
+        listsChanged()
         mutable.update { it + 1 }
         if (rereadContent) content.update { it + 1 }
     }
 
     fun requestRevalidation() {
+        listsChanged()
         revalidation.update { it + 1 }
     }
 }

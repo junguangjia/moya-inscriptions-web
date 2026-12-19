@@ -1,0 +1,6 @@
+<resources>
+    <string name="publishing_legacy_read_only">这张图片来自早期作品，不能裁剪或旋转</string>
+    <string name="publishing_rotate_undo">撤销旋转</string>
+    <string name="publishing_item_removed">已移除第 %1$d 项</string>
+    <string name="publishing_removal_undo">撤销</string>
+</resources>

@@ -26,6 +26,9 @@ import com.artvenn.model.AuthVerifyRequest
 import com.artvenn.model.AuthVerifyResult
 import com.artvenn.model.AuthorPeoplePage
 import com.artvenn.model.AuthorProfile
+import com.artvenn.model.AuthorBadge
+import com.artvenn.model.AuthorWorkCardPage
+import com.artvenn.model.badge
 import com.artvenn.model.AvatarUpdate
 import com.artvenn.model.AvatarUpdateResult
 import com.artvenn.model.BackgroundUpdate
@@ -395,6 +398,49 @@ public class PublicApiClient private constructor(
         return PublicApiDtoCodec.decodeAuthor(
             call(PublicApiOperation.READ_AUTHOR, path = mapOf("authorId" to authorId), credential = credential),
         )
+    }
+
+    // Servers predating these two views reject unknown query parameters. Only
+    // that explicit refusal can enable legacy reads for this client instance.
+    @Volatile private var legacyProfileViews = false
+
+    private suspend fun <T> profileView(read: suspend () -> T): T? {
+        if (legacyProfileViews) return null
+        return try {
+            read()
+        } catch (error: PublicApiFailure) {
+            if (error.status != 422 || error.code != ApiErrorCode.INVALID_INPUT) throw error
+            legacyProfileViews = true
+            null
+        }
+    }
+
+    public suspend fun authorBadge(authorId: String, credential: SessionCredential? = null): AuthorBadge {
+        requireAuthorId(authorId)
+        return profileView {
+            PublicApiDtoCodec.decodeAuthorBadge(
+                call(PublicApiOperation.READ_AUTHOR, path = mapOf("authorId" to authorId),
+                    query = mapOf("view" to "badge"), credential = credential),
+            )
+        } ?: author(authorId, credential).badge()
+    }
+
+    /** Null only for servers that rejected the opt-in representation. */
+    public suspend fun workCardPage(
+        authorId: String, page: Long, credential: SessionCredential? = null,
+    ): AuthorWorkCardPage? {
+        requireAuthorId(authorId)
+        require(page in 1..MAX_LIST_PAGE)
+        return profileView {
+            PublicApiDtoCodec.decodeAuthorWorkCards(
+                call(
+                    PublicApiOperation.READ_AUTHOR_WORKS,
+                    path = mapOf("authorId" to authorId),
+                    query = mapOf("page" to page, "pageSize" to CONTENT_PAGE_SIZE, "view" to "cards"),
+                    credential = credential,
+                ),
+            )
+        }
     }
 
     /** One page of an author's works, 12 per page as on the Web. */

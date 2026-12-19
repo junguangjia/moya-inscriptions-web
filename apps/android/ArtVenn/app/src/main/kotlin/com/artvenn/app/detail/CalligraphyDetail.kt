@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -21,6 +20,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -52,6 +52,7 @@ import com.artvenn.app.actions.DetailContentActions
 import com.artvenn.app.actions.hasDetailActions
 import com.artvenn.app.actions.rememberDetailDoubleTap
 import com.artvenn.app.discussion.CalligraphyColophonPresentation
+import com.artvenn.app.media.DetailImageBounds
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.MediaFallback
@@ -60,21 +61,22 @@ import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.CatalogDetailPresentation
+import com.artvenn.reading.DetailReadingSection
 import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.readingSections
 import com.artvenn.reading.PostImage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // The Calligraphy Detail (default phone composition, M23, M24): apps/web/features/detail/
-// calligraphy-detail-layout.tsx with catalog-detail.module.css: width min(100%, 760 px)
-// (--yoyi-container-reading), grid gap --yoyi-space-4, no inline padding, 52 px below. The media
+// calligraphy-detail-layout.tsx with catalog-detail.module.css. The shell sets the reading width.
+// Grid gap --yoyi-space-4, no inline padding, 52 px below. The media
 // stage is the post stage (FeedPostStage, imageFit contain); without media the missing box (4:3).
 // The 详情与评论 navigation is sticky under the header: two equal columns, min-height 48 px,
 // padding 0 12 px, weight 650, text-secondary, the pressed button text-primary with a 3 px seal-red
 // bar at 28 % insets, page background, 1 px border-subtle rule. The tabs scroll to the
 // prose or the colophon in the same reading strip. The actions slot (.calligraphyActions,
 // padding-inline --yoyi-space-5) sits between media and navigation.
-private val ReadingWidth = 760.dp
 private val ContentBottom = 52.dp
 private val NavigationMinHeight = 48.dp
 private val NavigationPadding = 12.dp
@@ -103,17 +105,18 @@ internal fun CalligraphyDetail(
     val actions = hasDetailActions(target)
     // The navigation's index in the list: after the media and, when present, the actions slot.
     val navigationItem = if (actions || folio != null) 2 else 1
-    val navigation = rememberCalligraphyReadingNavigation(list, strip, navigationItem, folio, openColophon) { approached = true }
+    val sections = remember(detail) { detail.readingSections() }
+    val navigation = rememberCalligraphyReadingNavigation(list, strip, navigationItem, folio, openColophon, sections) { approached = true }
     val sectionGap = ArtVennDesign.spacing.getValue(4)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    DetailViewport(pager, list) { bounds ->
         LazyColumn(
             state = list,
             contentPadding = PaddingValues(bottom = ContentBottom),
-            modifier = Modifier.widthIn(max = ReadingWidth).fillMaxSize().testTag(CALLIGRAPHY_DETAIL_TAG),
+            modifier = Modifier.fillMaxSize().testTag(CALLIGRAPHY_DETAIL_TAG),
         ) {
             item(key = "media", contentType = "media") {
                 Column {
-                    CalligraphyMedia(detail, pager, viewerMediaId != null, onOpenViewer)
+                    CalligraphyMedia(detail, pager, bounds, viewerMediaId != null, onOpenViewer)
                     Spacer(Modifier.height(sectionGap))
                 }
             }
@@ -127,10 +130,10 @@ internal fun CalligraphyDetail(
                 }
             }
             stickyHeader(key = "navigation", contentType = "navigation") {
-                ReadingNavigation(navigation.onInformation, navigation.onComments, navigation.commentsSelected)
+                StickyReadingNavigation(navigation)
             }
             item(key = "strip", contentType = "strip") {
-                VerticalReadingStrip(detail, strip, colophon = folio,
+                VerticalReadingStrip(stripBlocks(detail), strip, colophon = folio, navigation = navigation,
                     onColophonAnchor = navigation.onAnchor, onColophonApproached = { approached = true })
             }
         }
@@ -153,7 +156,13 @@ internal fun stagePager(ids: List<String>, viewerMediaId: String?): PagerState? 
 }
 
 @Composable
-private fun CalligraphyMedia(detail: CatalogDetailPresentation, pager: PagerState?, viewerOpen: Boolean, onOpenViewer: (String) -> Unit) {
+private fun CalligraphyMedia(
+    detail: CatalogDetailPresentation,
+    pager: PagerState?,
+    bounds: DetailImageBounds,
+    viewerOpen: Boolean,
+    onOpenViewer: (String) -> Unit,
+) {
     if (detail.media.isEmpty()) {
         MediaFallback(ImageSlotState.MISSING, detail.title, Modifier.fillMaxWidth().aspectRatio(MISSING_RATIO))
         return
@@ -162,6 +171,7 @@ private fun CalligraphyMedia(detail: CatalogDetailPresentation, pager: PagerStat
     PostImageStage(
         images = images,
         pager = pager,
+        detailBounds = bounds,
         // imageFit="contain": a Detail image is always shown whole.
         framingOf = { _, _ -> ImageFraming.Contain },
         labelOf = { detail.media[it].alt },
@@ -177,6 +187,9 @@ internal class CalligraphyReadingNavigation(
     val onComments: (() -> Unit)?,
     val commentsSelected: Boolean,
     val onAnchor: (Int) -> Unit,
+    val directory: ReadingDirectory,
+    val motion: DirectoryMotion,
+    val onSection: (DetailReadingSection) -> Unit,
 )
 
 /** The controls move the outer scroll and the shared prose/colophon strip together. */
@@ -187,6 +200,7 @@ internal fun rememberCalligraphyReadingNavigation(
     navigationItem: Int,
     folio: CalligraphyColophonPresentation?,
     initiallyOpen: Boolean,
+    sections: List<DetailReadingSection>,
     onApproach: () -> Unit,
 ): CalligraphyReadingNavigation {
     val scope = rememberCoroutineScope()
@@ -195,11 +209,15 @@ internal fun rememberCalligraphyReadingNavigation(
     var opened by rememberSaveable { mutableStateOf(false) }
     var jumped by rememberSaveable { mutableStateOf(false) }
     var observed by rememberSaveable { mutableStateOf(false) }
+    val directory = remember(strip, sections) { ReadingDirectory(sections, strip) }
+    DisposableEffect(directory) { onDispose { directory.release() } }
     val selected by remember(strip) { derivedStateOf { anchor >= 0 && strip.firstVisibleItemIndex >= anchor } }
+    val motion = directoryMotion(directory.available && selected)
     suspend fun revealReading() {
         list.scrollToItem(navigationItem)
     }
     suspend fun revealCommentAnchor(): Int {
+        directory.release()
         // The icon can be used before the LazyColumn has composed the reading strip.
         revealReading()
         return snapshotFlow { anchor }.first { it >= 0 }
@@ -233,6 +251,7 @@ internal fun rememberCalligraphyReadingNavigation(
     }
     return CalligraphyReadingNavigation(
         onInformation = {
+            directory.release()
             scope.launch {
                 revealReading()
                 scrollReading(0)
@@ -244,6 +263,11 @@ internal fun rememberCalligraphyReadingNavigation(
         }) else null,
         commentsSelected = selected,
         onAnchor = { anchor = it },
+        directory = directory,
+        motion = motion,
+        onSection = { section ->
+            directory.jumpTo(section, scope, { revealReading() }, { scrollReading(it) })
+        },
     )
 }
 

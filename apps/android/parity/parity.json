@@ -399,7 +399,7 @@
     "summary": "Read Author",
     "status": "native",
     "increment": "A2",
-    "evidence": "#460; CommunityReadsTest, WorkPostTest, ProfileViewModelTest, PublicApiContractTest"
+    "evidence": "#460; CommunityReadsTest, WorkPostTest, ProfileViewModelTest, PublicApiContractTest; r11: optional badge view with legacy fallback; CommunityReadsTest and DisplayProfilesTest"
   },
   {
     "id": "readAuthorFavorites",
@@ -444,7 +444,7 @@
     "summary": "Read Author Works",
     "status": "native",
     "increment": "A2",
-    "evidence": "#460; ProfileViewModelTest, ProfilePagingTest, PublicApiContractTest"
+    "evidence": "#460; ProfileViewModelTest, ProfilePagingTest, PublicApiContractTest; r11: optional cards view, owner scope and bounded page reconciliation; CommunityReadsTest, OwnUserPageViewModelTest, ProfilePagingTest"
   },
   {
     "id": "readContentCard",
@@ -462,7 +462,7 @@
     "summary": "Read Own Content State",
     "status": "native",
     "increment": "A2",
-    "evidence": "#460; ContentActionsTest, ContentActionsScreenTest, PublicApiContractTest"
+    "evidence": "#460; ContentActionsTest, ContentActionsScreenTest, PublicApiContractTest; r11: read passive cards on held intent, reconcile the changed target; QuickActionsScreenTest and ContentStateStoreTest"
   },
   {
     "id": "readContentTimelineEntry",

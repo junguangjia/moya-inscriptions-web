@@ -20,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import com.artvenn.app.storage.LocalDeviceStorage
+import com.artvenn.app.storage.spaceSize
+import com.artvenn.app.settings.StoragePage
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -55,11 +59,35 @@ internal fun PublishingLayer(
     top: Boolean,
     onAction: (ShellAction) -> Unit,
     fromTimeline: Boolean = false,
+    queueActive: Boolean = false,
+    queueFailed: Boolean = false,
+    onQueued: (PublishingModel, PublishingActor) -> Unit,
 ) {
     val sources = LocalPublishingSources.current
     val onClose = { onAction(ShellAction.CloseLayer(layer.identity)) }
     if (sources == null) {
         PublishingPhoneFrame(stringResource(R.string.publishing_title), stringResource(R.string.publishing_back), onClose) {}
+        return
+    }
+    // The queued new work owns this layer's store and the account's recovery journal until it is
+    // published: an edit waits, and never attaches to that model.
+    if (layer.editDraftId != null && queueActive) {
+        BackHandler(enabled = top, onBack = onClose)
+        PublishingPhoneFrame(stringResource(R.string.publishing_title), stringResource(R.string.publishing_back), onClose) {
+            Text(
+                stringResource(if (queueFailed) R.string.publishing_edit_after_failed_queue else R.string.publishing_edit_after_queue),
+                Modifier.padding(ArtVennDesign.spacing.getValue(4)),
+                color = ArtVennDesign.colors.getValue("text-secondary"),
+                style = ArtVennDesign.type("body"),
+            )
+            // A failed queue no longer runs in the background: open it in place of this wait.
+            if (queueFailed) {
+                PublishingPhoneAction(
+                    stringResource(R.string.publishing_open_draft), { onAction(ShellAction.OpenPublishing()) },
+                    Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(4)),
+                )
+            }
+        }
         return
     }
     val factory = remember(sources, layer.timelineEntryId, layer.editDraftId, layer.threadId) {
@@ -71,20 +99,22 @@ internal fun PublishingLayer(
             }
         }
     }
-    val model: PublishingModel = viewModel(factory = factory)
+    // An edit has its own model even in a store the finished queue left behind.
+    val model: PublishingModel = viewModel(key = layer.editDraftId?.let { "edit:$it" }, factory = factory)
+    SideEffect { model.bindCreationEntry(layer.timelineEntryId, layer.threadId) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(model, top, lifecycle) {
-        if (top) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    val identity by model.identity.collectAsStateWithLifecycle()
+    val current by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(model, top, lifecycle, current.queued) {
+        if (top && !current.queued) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             model.observePhotoProgress()
         }
     }
-    val identity by model.identity.collectAsStateWithLifecycle()
-    val current by model.state.collectAsStateWithLifecycle()
     val actor = identity.publishingActor()
     var chooseOriginalQuality by rememberSaveable(actor?.id, actor?.revision) { mutableStateOf(false) }
     val originalQuality = chooseOriginalQuality && actor != null && current.actor == actor && current.limits != null
     val setOriginalQuality: (Boolean) -> Unit = { chooseOriginalQuality = it }
-    val camera = rememberPublishingCamera(actor, model, originalQuality)
+    val camera = rememberPublishingCamera(actor, model, originalQuality, current, top)
     val pickerOwner = actor?.let { "${it.id}:${it.revision}" }
     var pendingPickerOwner by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPickerOriginal by rememberSaveable { mutableStateOf(false) }
@@ -111,9 +141,9 @@ internal fun PublishingLayer(
             model.pickPhotos(actor, publishingClipboardImages(clip), fromClipboard = true, originalQuality = originalQuality)
         }
     }
-    val state = current.takeIf { actor != null && it.actor == actor }
+    val state = current.takeIf { actor != null && it.actor == actor }?.visibleAlbumState()
     var selected by rememberSaveable(actor?.id) { mutableStateOf<String?>(null) }
-    val albumKeys = state?.journal?.album.orEmpty().map(PublishingAlbumPhoto::key)
+    val albumKeys = current.takeIf { it.actor == actor }?.journal?.album.orEmpty().map(PublishingAlbumPhoto::key)
     var previousAlbum by remember(actor) { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(albumKeys) {
         val previousIndex = previousAlbum.indexOfFirst { it == selected }
@@ -126,7 +156,8 @@ internal fun PublishingLayer(
     var discardTemporary by remember(actor) { mutableStateOf(false) }
     val onBack = {
         when {
-            state == null -> onClose()
+            state == null || state.queued -> onClose()
+            actor != null && state.pendingRemoval != null -> model.undoRemoval(actor, state.pendingRemoval)
             !state.busy && model.shouldConfirmTemporaryExit(state) -> discardTemporary = true
             !state.busy && state.screen == PublishingScreen.MEDIA && state.journal?.origin?.baseRevisionId != null ->
                 model.closeEditor(onClose)
@@ -162,7 +193,14 @@ internal fun PublishingLayer(
                     state, model, camera, onBack, onPick, onPaste, { selected = it }, selected,
                     originalQuality = originalQuality, onOriginalQualityChange = setOriginalQuality,
                 )
-                PublishingScreen.EDIT -> PublishingDescriptionScreen(state, model, onBack, { selected = it })
+                PublishingScreen.EDIT -> if (state.queued) {
+                    QueuedPublicationScreen(state, model, onClose)
+                } else {
+                    PublishingDescriptionScreen(state, model, onBack, onQueued = {
+                        onQueued(model, actor)
+                        onClose()
+                    }, onSelected = { selected = it })
+                }
                 PublishingScreen.PREVIEW -> PublishingPreviewScreen(state, model, onBack)
                 PublishingScreen.DRAFTS -> {
                     val space = ArtVennDesign.spacing
@@ -190,6 +228,12 @@ internal fun PublishingLayer(
                 }
             }
         }
+        if (top && state?.importing == true && state.screen != PublishingScreen.EDIT) {
+            PublishingPhoneAction(stringResource(R.string.publishing_web_write_first), model::writeDuringImport,
+                Modifier.align(Alignment.BottomCenter).padding(ArtVennDesign.spacing.getValue(5)),
+                style = PublishingActionStyle.SEAL)
+        }
+        if (top) state?.importPrompt?.let { ImportSpaceDialog(it) }
         if (backSheet && state?.screen == PublishingScreen.MEDIA) PublishingSheet(
             stringResource(R.string.publishing_web_edit_exit), { backSheet = false },
         ) {
@@ -350,6 +394,7 @@ internal val PublishingVisibility.title: Int
 
 internal val PublishingNotice.message: Int
     get() = when (this) {
+        PublishingNotice.DISK_LOW -> R.string.space_import_low
         PublishingNotice.LOAD_FAILED -> R.string.publishing_load_failed
         PublishingNotice.SAVE_FAILED -> R.string.publishing_save_failed
         PublishingNotice.SAVED -> R.string.publishing_saved
@@ -367,3 +412,36 @@ internal val PublishingNotice.message: Int
     PublishingNotice.IMAGE_REQUIRED -> R.string.publishing_requires_photo
     PublishingNotice.TITLE_REQUIRED -> R.string.publishing_requires_title
     }
+
+@Composable
+private fun ImportSpaceDialog(prompt: ImportPrompt) {
+    var manage by remember(prompt) { mutableStateOf(false) }
+    val cancel = { prompt.answer.complete(false); Unit }
+    AlertDialog(
+        onDismissRequest = { if (manage) manage = false else cancel() },
+        title = { Text(stringResource(when {
+            manage -> R.string.space_title
+            prompt.low -> R.string.space_import_low
+            else -> R.string.space_import_title
+        })) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (manage) StoragePage() else {
+                    Text(stringResource(
+                        if (prompt.peak.uncertain) R.string.space_import_uncertain else R.string.space_import_body,
+                        spaceSize(prompt.peak.held), spaceSize(prompt.peak.extra),
+                    ))
+                    if (LocalDeviceStorage.current != null) {
+                        PublishingPhoneAction(stringResource(R.string.space_manage), { manage = true })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (manage) PublishingPhoneAction(stringResource(R.string.publishing_back), { manage = false })
+            else PublishingPhoneAction(stringResource(if (prompt.low) R.string.retry else R.string.space_import_continue),
+                { prompt.answer.complete(true) })
+        },
+        dismissButton = { PublishingPhoneAction(stringResource(R.string.space_import_reduce), cancel) },
+    )
+}

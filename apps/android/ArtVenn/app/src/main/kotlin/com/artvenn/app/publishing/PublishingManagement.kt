@@ -18,7 +18,11 @@ import com.artvenn.model.WorkTimelineEntryUpdate
 import com.artvenn.model.WorkVisibilityUpdate
 import com.artvenn.network.PublicApiClient
 
-internal class PublishingManagement(private val sessions: SessionTransport, private val onContentChanged: suspend (PublishingActor, String) -> Unit) {
+internal class PublishingManagement(
+    private val sessions: SessionTransport,
+    private val onWithdrawn: suspend (PublishingActor, String) -> Unit,
+    private val onContentChanged: suspend (PublishingActor, String) -> Unit,
+) {
     suspend fun history(actor: PublishingActor, draftId: String, page: Int): PublishingSnapshotPage =
         sessions.authorized { api, credential, actual ->
             checkActor(actor, actual)
@@ -58,11 +62,14 @@ internal class PublishingManagement(private val sessions: SessionTransport, priv
         actor: PublishingActor, workId: String, visibility: PublishingVisibility, requestId: String,
     ): WorkVisibilityUpdate = write(actor) { api, credential, actual ->
         api.setWorkVisibility(workId, SetWorkVisibility(visibility, requestId), credential, actual)
-    }.also { onContentChanged(actor, workId) }
+    }.also {
+        if (visibility == PublishingVisibility.SELF) onWithdrawn(actor, workId)
+        else onContentChanged(actor, workId)
+    }
 
     suspend fun delete(actor: PublishingActor, workId: String, requestId: String) {
         write(actor) { api, credential, actual -> api.deleteOwnWorkPermanently(workId, requestId, credential, actual) }
-        onContentChanged(actor, workId)
+        onWithdrawn(actor, workId)
     }
 
     private fun checkActor(actor: PublishingActor, actual: String) {

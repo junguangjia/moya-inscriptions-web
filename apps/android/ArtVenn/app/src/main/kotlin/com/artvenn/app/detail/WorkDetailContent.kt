@@ -60,7 +60,9 @@ import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.WorkAuthorshipKind
+import com.artvenn.reading.DetailReadingSection
 import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.readingSections
 import com.artvenn.reading.PostImage
 import com.artvenn.reading.WorkAuthorshipPresentation
 import com.artvenn.reading.WorkDetailPresentation
@@ -79,7 +81,6 @@ import kotlinx.coroutines.launch
 // row, then the 作品性质 card. A text-only Hero is one centred column of at most 820 px. The actions
 // slot ends with the guest's content actions while the work is available (N13). Absent here: 评论,
 // 收录于 (A5), 作品管理, 喜欢 and 更多操作, Live playback (A4).
-private val ReadingWidth = 760.dp
 private val TextOnlyWidth = 820.dp
 private val ContentInline = 16.dp
 private val ContentBottom = 52.dp
@@ -128,17 +129,17 @@ internal fun CalligraphyWorkDetail(
     val ids = remember(detail.media) { detail.media.map { it.id } }
     val pager = stagePager(ids, viewerMediaId)
     val label = workLabel(detail)
-    val blocks = workStripBlocks(detail)
     val hasMedia = detail.media.isNotEmpty()
     // The navigation's index in the list: after the media (when present) and the actions slot.
     val navigationItem = if (hasMedia) 2 else 1
-    val navigation = rememberCalligraphyReadingNavigation(list, strip, navigationItem, folio, openColophon) { approached = true }
+    val sections = remember(detail) { detail.readingSections() }
+    val navigation = rememberCalligraphyReadingNavigation(list, strip, navigationItem, folio, openColophon, sections) { approached = true }
     val sectionGap = ArtVennDesign.spacing.getValue(4)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    DetailViewport(pager, list) { bounds ->
         LazyColumn(
             state = list,
             contentPadding = PaddingValues(bottom = ContentBottom),
-            modifier = Modifier.widthIn(max = ReadingWidth).fillMaxSize().testTag(CALLIGRAPHY_WORK_DETAIL_TAG),
+            modifier = Modifier.fillMaxSize().testTag(CALLIGRAPHY_WORK_DETAIL_TAG),
         ) {
             if (hasMedia) {
                 item(key = "media", contentType = "media") {
@@ -147,6 +148,7 @@ internal fun CalligraphyWorkDetail(
                         PostImageStage(
                             images = images,
                             pager = pager,
+                            detailBounds = bounds,
                             // imageFit="contain": a Detail image is always shown whole.
                             framingOf = { _, _ -> ImageFraming.Contain },
                             labelOf = { label },
@@ -157,7 +159,7 @@ internal fun CalligraphyWorkDetail(
                             // The stage's double tap likes while the work has its actions (B23).
                             doubleTap = rememberDetailDoubleTap(
                                 remember(detail.id) { ContentTarget(ContentTargetType.WORK, detail.id) },
-                                likeable = detail.available,
+                                likeable = detail.interactive,
                             ),
                             viewerOpen = viewerMediaId != null,
                         )
@@ -173,12 +175,12 @@ internal fun CalligraphyWorkDetail(
                 }
             }
             stickyHeader(key = "navigation", contentType = "navigation") {
-                ReadingNavigation(navigation.onInformation, navigation.onComments, navigation.commentsSelected)
+                StickyReadingNavigation(navigation)
             }
             item(key = "strip", contentType = "strip") {
                 Box {
                     if (detail.heading == WorkHeading.Untitled) UntitledHeading()
-                    VerticalReadingStrip(blocks, strip, colophon = folio,
+                    VerticalReadingStrip(workStripBlocks(detail), strip, colophon = folio, navigation = navigation,
                         onColophonAnchor = navigation.onAnchor, onColophonApproached = { approached = true })
                 }
             }
@@ -198,9 +200,10 @@ internal fun HeroWorkDetail(
     val pager = stagePager(ids, viewerMediaId)
     val label = workLabel(detail)
     val textOnly = detail.media.isEmpty()
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val list = rememberLazyListState()
+    DetailViewport(pager, list) { bounds ->
         LazyColumn(
-            state = rememberLazyListState(),
+            state = list,
             contentPadding = PaddingValues(bottom = ContentBottom),
             modifier = Modifier
                 .then(if (textOnly) Modifier.widthIn(max = TextOnlyWidth) else Modifier)
@@ -210,7 +213,7 @@ internal fun HeroWorkDetail(
             if (!textOnly) {
                 item(key = "media", contentType = "media") {
                     val images = remember(detail.media, label) { detail.media.map { DetailImage(it.id, it.responsive, it.placeholderColor, label, it.livePhoto) } }
-                    DetailCarousel(images, pager, onOpenViewer, liveActive = liveActive)
+                    DetailCarousel(images, pager, bounds, onOpenViewer, liveActive = liveActive)
                 }
             }
             item(key = "identity", contentType = "identity") {
@@ -247,7 +250,7 @@ private fun bodyStyle(): TextStyle = ArtVennDesign.type("body").copy(lineHeight 
 
 /** DetailIdentity for a work: the title (or the hidden heading), the body and the publication line. */
 @Composable
-private fun WorkIdentityCard(detail: WorkDetailPresentation, modifier: Modifier = Modifier) {
+internal fun WorkIdentityCard(detail: WorkDetailPresentation, modifier: Modifier = Modifier) {
     val colors = ArtVennDesign.colors
     val primary = colors.getValue("text-primary")
     DetailCard(modifier) {
@@ -272,7 +275,7 @@ private fun WorkIdentityCard(detail: WorkDetailPresentation, modifier: Modifier 
     }
 }
 
-/** `WorkPublication`: the first publication day (long zh-CN form, device time zone) and 已编辑; none without a day. */
+/** `WorkPublication`: 编辑于 and the last valid edit day, falling back to the first publication day. */
 @Composable
 private fun WorkPublicationLine(detail: WorkDetailPresentation) {
     val publication = remember(detail.firstPublishedAt, detail.editedAt) { detail.publication(ZoneId.systemDefault()) } ?: return
@@ -282,8 +285,8 @@ private fun WorkPublicationLine(detail: WorkDetailPresentation) {
         modifier = Modifier.padding(top = PublicationTop),
         horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)),
     ) {
+        if (publication.edited) Text(stringResource(R.string.work_edited_on), color = secondary, style = style)
         Text(publicationDay(publication.day.year ?: 0, publication.day.month, publication.day.day), color = secondary, style = style)
-        if (publication.edited) Text(stringResource(R.string.work_detail_edited), color = secondary, style = style)
     }
 }
 
@@ -309,7 +312,7 @@ private fun referenceLabel(label: WorkReferenceLabel): String = stringResource(
 
 /** 作品性质 as a Hero card: the heading, the kind, then the references as label and value rows. */
 @Composable
-private fun AuthorshipCard(authorship: WorkAuthorshipPresentation, modifier: Modifier = Modifier) {
+internal fun AuthorshipCard(authorship: WorkAuthorshipPresentation, modifier: Modifier = Modifier) {
     val label = authorshipLabel(authorship.kind) ?: return
     val colors = ArtVennDesign.colors
     val primary = colors.getValue("text-primary")
@@ -351,7 +354,7 @@ private fun WorkActions(
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2))) {
         WorkAuthorRow(detail.authorId, detail.authorName, detail.authorStudioName, onOpenProfile = { onOpenProfile(detail.authorId) })
-        if (!detail.available) {
+        if (!detail.interactive) {
             Text(
                 text = stringResource(R.string.work_detail_not_public),
                 color = ArtVennDesign.colors.getValue("text-secondary"),
@@ -359,7 +362,9 @@ private fun WorkActions(
             )
         } else {
             val target = remember(detail.id) { ContentTarget(ContentTargetType.WORK, detail.id) }
-            DetailContentActions(target, label, layout, onComment = onComment)
+            // The public link may lead to an older revision. Never export the edit's title.
+            val shareTitle = if (detail.ownerPublic == null) label else stringResource(R.string.profile_tab_works)
+            DetailContentActions(target, shareTitle, layout, onComment = onComment)
         }
     }
 }
@@ -372,7 +377,9 @@ private fun WorkActions(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun WorkAuthorRow(authorId: String, name: String, studioName: String?, onOpenProfile: () -> Unit, modifier: Modifier = Modifier) {
+internal fun WorkAuthorRow(
+    authorId: String, name: String, studioName: String?, onOpenProfile: (() -> Unit)?, modifier: Modifier = Modifier,
+) {
     val handle = LocalPostReads.current
     val avatar: ImageMedia? = if (handle == null) {
         null
@@ -386,7 +393,7 @@ internal fun WorkAuthorRow(authorId: String, name: String, studioName: String?, 
         modifier = modifier
             .testTag(WORK_AUTHOR_TAG)
             .heightIn(min = AuthorTarget)
-            .clickable(role = Role.Button, onClick = onOpenProfile)
+            .then(if (onOpenProfile == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onOpenProfile))
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)),
@@ -405,44 +412,37 @@ internal fun WorkAuthorRow(authorId: String, name: String, studioName: String?, 
     }
 }
 
-/**
- * The strip blocks of a work (DetailIdentity and DetailReadingFlow, vertical): the title, the body,
- * the publication line (not through VerticalText, as on the Web), then 作品性质 with its kind and
- * references (values through VerticalText). Gaps follow the strip's rules: headings
- * --yoyi-space-3, paragraphs and sections --yoyi-space-6, reference rows --yoyi-space-3.
- */
+/** The hidden heading stays outside the strip, so it never creates an empty column. */
 @Composable
 private fun workStripBlocks(detail: WorkDetailPresentation): List<StripBlock> {
-    val paragraphGap = ArtVennDesign.spacing.getValue(6)
-    val headingGap = ArtVennDesign.spacing.getValue(3)
+    val gap = ArtVennDesign.spacing.getValue(5)
     val publication = remember(detail.firstPublishedAt, detail.editedAt) { detail.publication(ZoneId.systemDefault()) }
     val day = publication?.let { publicationDay(it.day.year ?: 0, it.day.month, it.day.day) }
-    val edited = stringResource(R.string.work_detail_edited).takeIf { publication?.edited == true }
+    val edited = stringResource(R.string.work_edited_on).takeIf { publication?.edited == true }
     val authorship = detail.authorship
     val authorshipTitle = stringResource(R.string.work_detail_authorship)
     val authorshipKind = authorship?.let { authorshipLabel(it.kind) }
-    val references = authorship?.references.orEmpty().map { referenceLabel(it.label) to it.value }
-    return remember(detail, day, edited, authorshipTitle, authorshipKind, references, paragraphGap, headingGap) {
+    val references = authorship?.references.orEmpty().filter { it.value.isNotBlank() }.map { referenceLabel(it.label) to it.value }
+    return remember(detail, day, edited, authorshipTitle, authorshipKind, references) {
         buildList {
-            fun block(key: String, style: StripStyle, gap: Dp, build: BlockBuilder.() -> Unit) {
-                add(BlockBuilder().apply(build).build(key, style, gap))
+            val body = DetailReadingSection.BODY
+            if (detail.title.isNotBlank()) {
+                add(StripBlock("title", body, StripStyle.TITLE, detail.title, ArtVennDesign.spacing.getValue(3)))
             }
-            (detail.heading as? WorkHeading.Titled)?.let { block("title", StripStyle.TITLE, headingGap) { run(it.title, vertical = true) } }
-            detail.body?.let { block("body", StripStyle.PARAGRAPH, paragraphGap) { run(it, vertical = true) } }
+            detail.body?.takeIf { it.isNotBlank() }?.let { add(StripBlock("body", body, StripStyle.PARAGRAPH, it, gap)) }
             if (day != null) {
-                block("publication", StripStyle.KIND, paragraphGap) {
-                    run(day, vertical = false)
+                add(BlockBuilder().apply {
                     if (edited != null) run(edited, vertical = false)
-                }
+                    run(day, vertical = true)
+                }.build("publication", StripStyle.PUBLICATION, gap, body))
             }
             if (authorshipKind != null) {
-                block("authorship", StripStyle.HEADING, headingGap) { run(authorshipTitle, vertical = false) }
-                block("authorship-kind", StripStyle.PARAGRAPH, paragraphGap) { run(authorshipKind, vertical = false) }
+                val section = DetailReadingSection.AUTHORSHIP
+                add(StripBlock("authorship", section, StripStyle.HEADING, authorshipTitle, 14.dp))
+                add(StripBlock("authorship-kind", section, StripStyle.AUTHORSHIP, authorshipKind, 14.dp))
                 references.forEachIndexed { index, (label, value) ->
-                    block("authorship-$index-label", StripStyle.TERM, 0.dp) { run(label, vertical = false) }
-                    block("authorship-$index", StripStyle.PARAGRAPH, if (index == references.lastIndex) paragraphGap else headingGap) {
-                        run(value, vertical = true)
-                    }
+                    add(StripBlock("authorship-$index", section, StripStyle.FACT, value, 0.dp,
+                        label = label, first = index == 0, last = index == references.lastIndex))
                 }
             }
         }

@@ -9,7 +9,7 @@ import {
 import styles from "./quick-action-menu.module.css";
 
 import type { CSSProperties, ReactNode } from "react";
-import { quickActionContentKey } from "./quick-action-types";
+import { quickActionContentKey, quickActionNames } from "./quick-action-types";
 import type {
   ContentQuickActionEnvironment,
   QuickActionContent,
@@ -34,6 +34,27 @@ export const QUICK_ACTION_GESTURE_TIMING = {
   movementTolerance: 10,
 } as const;
 
+const menuLayout = (button: HTMLButtonElement, anchor: QuickActionPoint) => {
+  const viewport = window.visualViewport;
+  const style = getComputedStyle(button);
+  const inset = (side: string) =>
+    Number.parseFloat(style.getPropertyValue(`--quick-action-safe-${side}`)) ||
+    0;
+  return resolveQuickActionLayout(anchor, {
+    scale: viewport?.scale ?? 1,
+    width: viewport?.width ?? window.innerWidth,
+    height: viewport?.height ?? window.innerHeight,
+    offsetLeft: viewport?.offsetLeft ?? 0,
+    offsetTop: viewport?.offsetTop ?? 0,
+    insets: {
+      top: inset("top"),
+      right: inset("right"),
+      bottom: inset("bottom"),
+      left: inset("left"),
+    },
+  });
+};
+
 export const QuickActionCardAction = ({
   className,
   content,
@@ -57,10 +78,43 @@ export const QuickActionCardAction = ({
   const contentKey = quickActionContentKey(content);
   const [view, setView] = useState<{
     layout: QuickActionLayout;
+    keyboard?: boolean;
     candidate: QuickActionName | null;
+    /** Enter reached a choice whose state is not confirmed yet. */
+    notReady?: boolean;
   } | null>(null);
   const [holding, setHolding] = useState(false);
   const [shareFeedback, setShareFeedback] = useState(false);
+
+  const choice = (action: QuickActionName) => {
+    const active =
+      action === "like"
+        ? environment.likedIds.includes(contentKey)
+        : action === "favorite"
+          ? environment.favoriteIds.includes(contentKey)
+          : false;
+    const name =
+      action === "like" ? "喜欢" : action === "favorite" ? "收藏" : "分享";
+    return {
+      active,
+      disabled:
+        (action !== "share" || !!environment.onIntent) &&
+        environment.ready === false,
+      label: `${active ? "取消" : ""}${name}`,
+    };
+  };
+
+  const execute = (action: QuickActionName) => {
+    const { environment, content } = latest.current;
+    if (
+      (action !== "share" || environment.onIntent) &&
+      environment.ready === false
+    )
+      return;
+    const result = environment.onAction(action, content);
+    if (action === "share" && result === undefined) setShareFeedback(true);
+    if (result instanceof Promise) void result.catch(() => undefined);
+  };
 
   const finish = (suppress = true) => {
     const session = sessionRef.current;
@@ -81,13 +135,29 @@ export const QuickActionCardAction = ({
       session?.dispose();
       if (session) suppressPointerClick.current = true;
     };
-  }, [contentKey]);
+  }, [contentKey, environment.scope]);
 
   useEffect(() => {
     if (!shareFeedback) return;
     const timer = window.setTimeout(() => setShareFeedback(false), 1800);
     return () => window.clearTimeout(timer);
   }, [shareFeedback]);
+
+  // Focus stays on the card: the keyboard choice is spoken by a live region.
+  const spoken =
+    view?.keyboard && view.candidate ? choice(view.candidate) : null;
+  // A live region inserted already filled is often not read: mount it empty,
+  // then let the next frame fill it.
+  const keyboardOpen = view?.keyboard === true;
+  const [regionReady, setRegionReady] = useState(false);
+  useEffect(() => {
+    if (!keyboardOpen) return;
+    const frame = requestAnimationFrame(() => setRegionReady(true));
+    return () => {
+      cancelAnimationFrame(frame);
+      setRegionReady(false);
+    };
+  }, [keyboardOpen]);
 
   return (
     <>
@@ -120,7 +190,70 @@ export const QuickActionCardAction = ({
           suppressPointerClick.current = false;
           onActivate?.(event.currentTarget);
         }}
-        onKeyDown={() => {
+        aria-keyshortcuts="Shift+F10 ContextMenu"
+        onBlur={() => {
+          if (view?.keyboard) finish();
+        }}
+        onKeyDown={(event) => {
+          if (
+            event.key === "ContextMenu" ||
+            (event.key === "F10" && event.shiftKey)
+          ) {
+            event.preventDefault();
+            if (event.repeat) return;
+            finish();
+            const button = event.currentTarget;
+            const box = button.getBoundingClientRect();
+            if (environment.onIntent?.() === false) return;
+            setView({
+              keyboard: true,
+              layout: menuLayout(button, {
+                x: box.left + box.width / 2,
+                y: box.top + box.height / 2,
+              }),
+              candidate: "like",
+            });
+            return;
+          }
+          if (view?.keyboard && view.candidate) {
+            const step =
+              event.key === "ArrowRight" || event.key === "ArrowDown"
+                ? 1
+                : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                  ? -1
+                  : 0;
+            if (step) {
+              event.preventDefault();
+              event.stopPropagation();
+              const index = quickActionNames.indexOf(view.candidate);
+              setView({
+                layout: view.layout,
+                keyboard: true,
+                candidate:
+                  quickActionNames[
+                    (index + step + quickActionNames.length) %
+                      quickActionNames.length
+                  ]!,
+              });
+              return;
+            }
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              if (
+                (view.candidate !== "share" || environment.onIntent) &&
+                environment.ready === false
+              ) {
+                // The menu stays open; its status says why nothing happened.
+                setView({ ...view, notReady: true });
+                return;
+              }
+              execute(view.candidate);
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }
           finish();
         }}
         onContextMenu={(event) => event.preventDefault()}
@@ -159,25 +292,11 @@ export const QuickActionCardAction = ({
               cancel();
               return;
             }
-            const viewport = window.visualViewport;
-            const style = getComputedStyle(button);
-            const inset = (side: string) =>
-              Number.parseFloat(
-                style.getPropertyValue(`--quick-action-safe-${side}`),
-              ) || 0;
-            session.layout = resolveQuickActionLayout(session.anchor, {
-              scale: viewport?.scale ?? 1,
-              width: viewport?.width ?? window.innerWidth,
-              height: viewport?.height ?? window.innerHeight,
-              offsetLeft: viewport?.offsetLeft ?? 0,
-              offsetTop: viewport?.offsetTop ?? 0,
-              insets: {
-                top: inset("top"),
-                right: inset("right"),
-                bottom: inset("bottom"),
-                left: inset("left"),
-              },
-            });
+            if (latest.current.environment.onIntent?.() === false) {
+              cancel();
+              return;
+            }
+            session.layout = menuLayout(button, session.anchor);
             try {
               button.setPointerCapture(session.pointerId);
             } catch {
@@ -217,15 +336,7 @@ export const QuickActionCardAction = ({
                 )
               : null;
             finish(layout !== null);
-            if (action) {
-              const result = latest.current.environment.onAction(
-                action,
-                latest.current.content,
-              );
-              if (action === "share" && result === undefined)
-                setShareFeedback(true);
-              if (result instanceof Promise) void result.catch(() => undefined);
-            }
+            if (action) execute(action);
           };
           const pointerCancel = (e: PointerEvent) => {
             if (e.pointerId === session.pointerId) cancel();
@@ -324,47 +435,54 @@ export const QuickActionCardAction = ({
             }
             data-quick-action-menu=""
             role="group"
-            aria-label="QA 内容快捷操作"
+            aria-label="内容快捷操作"
           >
             <span
               className={styles.center}
               style={{ left: view.layout.anchor.x, top: view.layout.anchor.y }}
             />
             {view.layout.positions.map((p) => {
+              const { disabled, active, label } = choice(p.action);
               const selected = p.action === view.candidate;
-              const active =
-                p.action === "like"
-                  ? environment.likedIds.includes(contentKey)
-                  : p.action === "favorite"
-                    ? environment.favoriteIds.includes(contentKey)
-                    : false;
-              const label =
-                p.action === "like"
-                  ? "喜欢"
-                  : p.action === "favorite"
-                    ? "收藏"
-                    : "分享";
               return (
                 <span
                   key={p.action}
                   className={styles.target}
                   style={{ left: p.x, top: p.y }}
                   data-quick-action={p.action}
-                  data-candidate={selected}
+                  data-candidate={selected && !disabled}
+                  aria-disabled={disabled || undefined}
                   data-state-active={active}
-                  aria-label={`${active ? "取消" : ""}${label}`}
+                  aria-label={label}
                 >
                   <span className={`${styles.bubble} yoyi-functional-glass`}>
                     <QuickActionIcon
                       action={p.action}
                       filled={
-                        p.action !== "share" && (selected ? !active : active)
+                        !disabled &&
+                        p.action !== "share" &&
+                        (selected ? !active : active)
                       }
                     />
                   </span>
                 </span>
               );
             })}
+            {keyboardOpen ? (
+              <span
+                className={styles.announcement}
+                role="status"
+                aria-live="polite"
+                data-quick-action-announcement=""
+              >
+                {regionReady && spoken
+                  ? // Only while the state is still unconfirmed.
+                    view.notReady && environment.ready === false
+                    ? "内容状态尚未确认，请稍后重试"
+                    : `${spoken.label}${spoken.disabled ? "，暂不可用" : ""}`
+                  : ""}
+              </span>
+            ) : null}
           </div>,
           document.body,
         )}

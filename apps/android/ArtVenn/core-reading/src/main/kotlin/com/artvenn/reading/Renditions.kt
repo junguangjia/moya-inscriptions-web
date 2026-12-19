@@ -158,9 +158,9 @@ public object SlotDemand {
     /** The single-column post stage: the full stage width. */
     public fun postStage(stageWidthPx: Double): Double = roundUp(stageWidthPx)
 
-    /** The phone Detail carousel: a 3:4 stage of [stageWidthPx], contain fit. */
-    public fun detailCarousel(stageWidthPx: Double, width: Long, height: Long): Double =
-        roundUp(stageWidthPx * minOf(1.0, (4.0 / 3.0) * aspect(width, height)))
+    /** The width needed to show a complete image within the measured stage. */
+    public fun contain(stageWidthPx: Double, stageHeightPx: Double, width: Long, height: Long): Double =
+        roundUp(minOf(stageWidthPx, stageHeightPx * aspect(width, height)))
 
     /**
      * An image covering a [slotWidthPx] x [slotHeightPx] box (`object-fit: cover`, the profile

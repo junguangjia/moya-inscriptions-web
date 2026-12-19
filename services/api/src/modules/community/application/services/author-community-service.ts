@@ -324,7 +324,7 @@ export class AuthorCommunityService {
   ): Promise<ContentTimelineEntry> {
     if (!this.timelinePostsPort) throw new CommunityNotFoundError();
     if (target.type === "work") {
-      const work = await this.port.readWork(target.id, viewer);
+      const work = await this.port.readWorkAccess(target.id, viewer);
       if (!work.available && !work.canEdit) throw new CommunityNotFoundError();
     } else await this.assertTarget(target, viewer);
     return mapContentTimelineEntry(
@@ -351,7 +351,7 @@ export class AuthorCommunityService {
       )
         throw new CommunityNotFoundError();
     } else {
-      const work = await this.port.readWork(target.id, viewer);
+      const work = await this.port.readWorkAccess(target.id, viewer);
       if (!work.available) throw new CommunityNotFoundError();
     }
   }

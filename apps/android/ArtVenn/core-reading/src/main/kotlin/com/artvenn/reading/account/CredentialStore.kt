@@ -189,6 +189,7 @@ public class CredentialStore(
     private val newEntryId: () -> String,
     /** Runs the JSON codec and the cipher; never the main thread. */
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val beforeCurrentChange: suspend () -> Unit = {},
 ) {
     private val mutex = Mutex()
     private val state = MutableStateFlow<CredentialSnapshot?>(null)
@@ -265,6 +266,7 @@ public class CredentialStore(
             if (next == snapshot) return
             val bytes = onCodec(dispatcher) { CredentialCodec.encode(next) }
             try {
+                if (next.current?.entryId != snapshot.current?.entryId) beforeCurrentChange()
                 persistence.write(bytes)
             } catch (cancelled: CancellationException) {
                 throw cancelled
