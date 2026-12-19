@@ -39,6 +39,15 @@ class DiscoverViewModelTest {
     private fun DiscoverViewModel.ids() = state.value.feed.entries.map { it.card.target.id }
 
     @Test
+    fun onlyTheInitialVisitClaimsTheFirstPhotoForThisReader() = runTest {
+        val current = model()
+        assertTrue(current.claimLaunchImage())
+        current.setActive(false)
+        assertFalse(current.claimLaunchImage())
+        assertTrue(model(FakeDiscoverSources()).claimLaunchImage())
+    }
+
+    @Test
     fun theFirstRequestAsksANewQueueForTwelve() = runTest {
         val model = model()
         advanceUntilIdle()

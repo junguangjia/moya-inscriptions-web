@@ -48,9 +48,21 @@ the app's own classes.
 | DataStore Preferences | 1.3.0 | Apache-2.0 | The device preference file (theme, feed layout, recommendations) under the Web's keys, and the Discover queue progress record | [AndroidX DataStore](https://developer.android.com/jetpack/androidx/releases/datastore) |
 | Kotlinx Coroutines Test | 1.11.0 | Apache-2.0 | Virtual-time JVM tests of the app's coroutines (bar idle timer, preference store) | [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines/releases/tag/1.11.0) |
 | Ktor Client OkHttp engine | 3.6.2 | Apache-2.0 | The app's Public API and image Ktor clients, both on the one shared OkHttp client (`preconfigured`) | [Ktor engines](https://ktor.io/docs/client-engines.html#okhttp) |
-| OkHttp (resolved by the Ktor OkHttp engine) | 5.5.1 | Apache-2.0 | The app's single HTTP client and connection pool (no automatic retry, no logging interceptor); its androidx.startup initializer is removed and it is initialized on first use | [OkHttp](https://square.github.io/okhttp/changelogs/changelog/) |
+| OkHttp (resolved by the Ktor OkHttp engine) | 5.5.1 | Apache-2.0 | The shared HTTP client and connection pool for API, protected media and legacy devices (no automatic retry, no logging interceptor); its androidx.startup initializer is removed and it is initialized on first use | [OkHttp](https://square.github.io/okhttp/changelogs/changelog/) |
 | Coil Compose | 3.6.3 | Apache-2.0 | The image pipeline: memory and disk caches keyed by the stable cache identity, decoding off the main thread | [Coil](https://github.com/coil-kt/coil/releases/tag/3.6.3) |
-| Coil Network Ktor 3 | 3.6.3 | Apache-2.0 | Coil's network fetcher on the app's image Ktor client (Coil's service loader is disabled, so no second client exists) | [Coil network](https://coil-kt.github.io/coil/network/) |
+| Coil Network Ktor 3 | 3.6.3 | Apache-2.0 | Coil's fallback network fetcher on the shared Ktor client (service loading is disabled, so no implicit client exists) | [Coil network](https://coil-kt.github.io/coil/network/) |
 | Telephoto Zoomable Image for Coil 3 (`me.saket.telephoto:zoomable-image-coil3`) | 0.19.0 | Apache-2.0 | The full-screen Viewer: pinch zoom, pan and local sub-sampling of large images, loading through the app's single Coil image loader (so through the one OkHttp pool and the request-counting hook). Brings Telephoto's `zoomable`, `zoomable-image`, `sub-sampling-image` and `annotations` 0.19.0, and resolves the Apache-2.0 transitive libraries Poko annotations 0.18.7, kotlinx.collections.immutable 0.4.0 and the Kotlin parcelize runtime 2.1.21; no existing resolved version changes | [Telephoto](https://github.com/saket/telephoto/releases/tag/0.19.0) |
 | kotlinx.coroutines core | 1.11.0 | Apache-2.0 | Flows and suspend logic in core-reading (plain JVM). Publishes iOS device and simulator artifacts. | [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines/releases/tag/1.11.0) |
 | Lucide and Feather icon path data (vendored, generated) | as used by the Web settings icons | ISC (Lucide), MIT (Feather) | The Settings row icons, generated from the Web source by scripts/android-assets.mjs; the notices are kept verbatim in the generated file. Not a Gradle dependency. | [Lucide license](https://github.com/lucide-icons/lucide/blob/main/LICENSE) |
+
+## Public Discover photo transport
+
+Full-width Discover posts can use the Android 14+ system HttpEngine for anonymous,
+versioned HTTPS display images approved by the existing media resolver. This
+platform transport has its own connection pool with HTTP/3 negotiation and HTTP/2
+fallback. It adds no dependency or permission. Coil keeps the same reader-scoped
+memory cache, disk cache, decode limits and in-flight deduplication. All API
+calls, uploads, private and signed media, other surfaces, older devices and test
+interceptors retain the shared client. A connection failure before a response
+allows one fallback to the shared client. HTTP errors and partial transfers
+are not replayed.
