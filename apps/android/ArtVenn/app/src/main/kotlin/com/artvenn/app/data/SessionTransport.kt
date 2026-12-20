@@ -160,6 +160,7 @@ class SessionTransport(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
     private val firstFrame: suspend () -> Unit = {},
+    private val deletionConfirmed: (String) -> Unit = {},
 ) {
     private val identityState = MutableStateFlow(IdentityChecks.initial(null, null))
     private val changeEvents = MutableSharedFlow<SessionChange>(extraBufferCapacity = CHANGE_BUFFER)
@@ -321,6 +322,7 @@ class SessionTransport(
                 }
                 // Once the typed receipt arrives, finish local work even if the screen goes away.
                 withContext(NonCancellable) {
+                    deletionConfirmed(accountId)
                     store().forgetDeleted(accountId)
                     val wasCurrent = synchronized(checkLock) {
                         (identityState.value.accountId == accountId).also { current ->

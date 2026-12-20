@@ -99,6 +99,38 @@ class OwnPageScreenTest {
         rule.waitForIdle()
     }
 
+    @Test fun draftCardIsASeparateFirstSlotInBothLayouts() {
+        var opened = 0
+        var layout by mutableStateOf(FeedLayout.SINGLE)
+        var available by mutableStateOf(true)
+        val loaded = ProfileListState(ProfilePageSizes.CONTENT, items = listOf(workCardOf(1)), page = 1, total = 1)
+        rule.setContent {
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                OwnPage(
+                    owner, ProfileHeader.Loaded(authorProfile(id = OWNER).copy(isOwner = true)), layout,
+                    UserTab.entries.associateWith { loaded }, true, intents, PaddingValues(),
+                    onOpenContent = {}, onOpenPeople = { _, _ -> },
+                    onOpenArticleDrafts = if (available) ({ opened++ }) else null,
+                )
+            }
+        }
+        for (mode in listOf(FeedLayout.SINGLE, FeedLayout.DOUBLE)) {
+            rule.runOnIdle { layout = mode }
+            val drafts = rule.onNodeWithTag("article-drafts-entry").assertIsDisplayed()
+            val post = rule.onNodeWithContentDescription("打开临《兰亭序》1").assertIsDisplayed()
+            assertTrue(drafts.getUnclippedBoundsInRoot().right <= post.getUnclippedBoundsInRoot().left)
+            drafts.performClick()
+            rule.onNodeWithText("收藏").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithTag("article-drafts-entry").assertDoesNotExist()
+            rule.onNodeWithText("作品").performClick()
+            rule.waitForIdle()
+        }
+        rule.runOnIdle { available = false }
+        rule.onNodeWithTag("article-drafts-entry").assertDoesNotExist()
+        assertEquals(2, opened)
+    }
+
     @Test
     fun theStoredProfileShowsUntilTheOwnReadAnswers() {
         show()

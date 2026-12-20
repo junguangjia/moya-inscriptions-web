@@ -712,6 +712,10 @@ private fun JsonElement.forReading(shape: SerialDescriptor): JsonElement {
         require(shape.isNullable)
         return this
     }
+    // These two opaque JSON values are validated by ArticleDraft and ArticleValidationIssue.
+    // Recursively projecting a canonical document would discard fields on a subsequent save.
+    if (shape == JsonObject.serializer().descriptor) return this as? JsonObject ?: throw InvalidPublicApiPayload()
+    if (shape == JsonArray.serializer().descriptor) return this as? JsonArray ?: throw InvalidPublicApiPayload()
     return when (shape.kind) {
         StructureKind.CLASS -> {
             require(this is JsonObject)

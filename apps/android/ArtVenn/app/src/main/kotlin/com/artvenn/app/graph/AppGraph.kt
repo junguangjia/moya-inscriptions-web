@@ -562,6 +562,9 @@ class AppGraph(
      * having asked for it.
      */
     fun afterFirstFrame() {
+        scope.launch(io) {
+            pendingDraftDeletion.resume(java.io.File(appContext.noBackupFilesDir, "pending-cleanup"))
+        }
         val signedIn = sessionTransportHandle.isInitialized() && sessionTransportHandle.value.identity.value.accountId != null
         if (avatarSavesHandle.isInitialized() || signedIn) {
             startAvatarSaves(avatarSavesHandle.value)
@@ -630,6 +633,20 @@ class AppGraph(
         CredentialStore(credentialPersistence, credentialCipher(), { UUID.randomUUID().toString() }, Dispatchers.Default)
     }
 
+    // Article input lives in the private drafts area and follows the current login.
+    internal val articleDraftFiles: com.artvenn.app.article.ArticleDraftFiles by lazy {
+        com.artvenn.app.article.ArticleDraftFiles.create(appContext, network.origin.orEmpty()) { account ->
+            credentialStore.snapshots.value?.current?.takeIf { it.accountId == account }?.entryId
+        }
+    }
+
+    private val pendingDraftDeletion by lazy {
+        com.artvenn.app.data.PendingDeletion(
+            java.io.File(appContext.noBackupFilesDir, "pending-article-cleanup"),
+            listOf({ account -> articleDraftFiles.eraseDeleted(account) }),
+        )
+    }
+
     private val sessionGateway: SessionGateway by lazy { PublicSessionGateway(publicApi, io) }
 
     val accountSessions: AccountSessions by lazy { AccountSessions(credentialStore, sessionGateway) }
@@ -651,6 +668,7 @@ class AppGraph(
             scope = CoroutineScope(SupervisorJob() + io),
             io = io,
             firstFrame = ::awaitFirstFrame,
+            deletionConfirmed = pendingDraftDeletion::record,
         ).also { transport ->
             // A transport first built after the first frame (a guest's first sign-in) watches for
             // the account that starts the avatar save; before it, [afterFirstFrame] decides.
@@ -743,6 +761,7 @@ class AppGraph(
             onMergeEvent = ::showMergeEvent,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             eraseDeleted = { identity ->
+                kotlinx.coroutines.withContext(io) { pendingDraftDeletion.finish(identity) }
                 readerCaches.clear(identity)
                 synchronized(snapshotStores) { snapshotStores.remove(identity) }
                 synchronized(pipelines) { pipelines.remove(identity) }

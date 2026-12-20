@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -93,6 +94,15 @@ class ImageRequestCountTest {
                     }
                 }
             }
+        }
+    }
+
+    // These tests change their fixture outside composition, then observe only the fake network.
+    // Publish those inputs before polling so no unrelated frame is needed to trigger recomposition.
+    private fun changeSlots(change: () -> Unit) {
+        rule.runOnIdle {
+            change()
+            Snapshot.sendApplyNotifications()
         }
     }
 
@@ -209,7 +219,7 @@ class ImageRequestCountTest {
             val cached = pipeline.lookAheadRequests(listOf(InlinePrefetchTarget(media, frame, homeStill = true)), homeSlow = false)
             assertEquals("$MEDIA$thumb", cached.single().source.url)
 
-            rule.runOnIdle { allowUpgrade = true }
+            changeSlots { allowUpgrade = true }
             rule.mainClock.advanceTimeBy(HOME_IMAGE_UPGRADE_SETTLE_MS + 100)
             rule.waitWithMainLooper(WAIT_MS) { network.seen.any { it.path == display } }
             waitUntilShown()
@@ -240,7 +250,7 @@ class ImageRequestCountTest {
         network.holding[display] = initialResponse
         val scope = HomeImageProgressive()
         try {
-            rule.runOnIdle {
+            changeSlots {
                 inlineFrame = InlineImageFrame(128, 128, ImageFraming.Cover())
                 home = scope
                 slots = listOf(media to 128.0)
@@ -272,7 +282,7 @@ class ImageRequestCountTest {
         network.holding.putAll(responses)
         val scope = HomeImageProgressive()
         try {
-            rule.runOnIdle {
+            changeSlots {
                 inlineFrame = InlineImageFrame(128, 128, ImageFraming.Cover())
                 home = scope
                 allowUpgrade = true
@@ -357,7 +367,7 @@ class ImageRequestCountTest {
         val pipeline = graph.imagePipeline
         val registration = Any()
         try {
-            rule.runOnIdle {
+            changeSlots {
                 slots = listOf(photos.first().second.media to 128.0)
                 inlineFrame = frame
             }

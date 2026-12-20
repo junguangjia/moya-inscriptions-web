@@ -11,8 +11,11 @@ class ArticleEditorOriginTest {
 
     @Test
     fun onlyTheStandaloneWorkspaceCanLoadInTheEditor() {
-        assertEquals(ArticleNavigation.EDITOR, origin.navigation(origin.url(ArticleEditorEntry.NEW), false))
-        assertEquals(ArticleNavigation.EDITOR, origin.navigation(origin.url(ArticleEditorEntry.CONNECTIONS), false))
+        for (suffix in listOf("", "?mode=drafts", "?mode=new")) {
+            assertEquals(ArticleNavigation.BLOCK,
+                origin.navigation(origin.baseUrl + ArticleEditorOrigin.EDITOR + suffix, true))
+        }
+        assertEquals(ArticleNavigation.EDITOR, origin.navigation(origin.connectionsUrl, false))
         assertEquals(ArticleNavigation.EXIT, origin.navigation("https://editor.example.test/article-authoring/embedded/exit", false))
         assertEquals(ArticleNavigation.BLOCK, origin.navigation("https://editor.example.test/article-authoring/embedded/exit?mode=new", false))
         assertEquals(ArticleNavigation.BLOCK, origin.navigation("https://editor.example.test/article-authoring/embedded?mode=new&mode=new", false))
