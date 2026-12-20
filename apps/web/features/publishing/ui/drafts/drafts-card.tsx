@@ -49,7 +49,7 @@ const countText = (state: CardState): string =>
       : "暂时无法读取";
 
 /**
- * The first card of the owner's Works tab (D03): a stacked card with the
+ * The first card of the owner's Works tab (D03): a card with the
  * account's true draft count ("暂无草稿" at zero) that opens the drafts
  * picker. The caller renders it only for the signed-in owner of the profile;
  * visitors never receive it. The card mounts with each profile visit (the
@@ -283,55 +283,41 @@ export const DraftsCard = ({
           </span>
         </button>
       ) : (
-        <>
-          <span
-            aria-hidden="true"
-            className={styles.stackLayer}
-            data-layer="back"
-          />
-          <span
-            aria-hidden="true"
-            className={styles.stackLayer}
-            data-layer="middle"
-          />
-          <article
-            className={`${homeStyles.card} ${homeStyles.feedCard}`}
-            data-drafts-card=""
-            data-drafts-count={
-              state.status === "ready" ? state.total : undefined
-            }
-            role="listitem"
-          >
-            {state.status !== "ready" ? (
-              <div aria-hidden="true" className={styles.cardCover} />
-            ) : (
-              <CoverThumb
-                className={styles.cardCover}
-                maximum={120}
-                onSettled={onSettled}
-                src={newest?.coverSrc ?? null}
-                text={newest === null ? "" : newest.excerpt || newest.title}
-                textClassName={styles.coverText}
-              />
-            )}
-            <div className={homeStyles.cardBody}>
-              <h3 className={homeStyles.cardTitle}>{label}</h3>
-              <p className={`${homeStyles.cardMetadata} ${styles.cardMeta}`}>
-                {detail}
-              </p>
-            </div>
-            <button
-              ref={openerRef}
-              aria-haspopup="dialog"
-              aria-label={`${label}，${detail}`}
-              className={homeStyles.cardAction}
-              onClick={() => {
-                setPicker(true);
-              }}
-              type="button"
+        <article
+          className={`${homeStyles.card} ${homeStyles.feedCard}`}
+          data-drafts-card=""
+          data-drafts-count={state.status === "ready" ? state.total : undefined}
+          role="listitem"
+        >
+          {state.status !== "ready" ? (
+            <div aria-hidden="true" className={styles.cardCover} />
+          ) : (
+            <CoverThumb
+              className={styles.cardCover}
+              maximum={120}
+              onSettled={onSettled}
+              src={newest?.coverSrc ?? null}
+              text={newest === null ? "" : newest.excerpt || newest.title}
+              textClassName={styles.coverText}
             />
-          </article>
-        </>
+          )}
+          <div className={homeStyles.cardBody}>
+            <h3 className={homeStyles.cardTitle}>{label}</h3>
+            <p className={`${homeStyles.cardMetadata} ${styles.cardMeta}`}>
+              {detail}
+            </p>
+          </div>
+          <button
+            ref={openerRef}
+            aria-haspopup="dialog"
+            aria-label={`${label}，${detail}`}
+            className={homeStyles.cardAction}
+            onClick={() => {
+              setPicker(true);
+            }}
+            type="button"
+          />
+        </article>
       )}
       {picker
         ? // Outside the tab pager's DOM, so its swipe engine never sees the

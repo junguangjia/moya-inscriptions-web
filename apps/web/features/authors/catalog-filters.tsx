@@ -1,11 +1,11 @@
 "use client";
 
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@moya/ui";
+import { filterGroups, filterLabel } from "./catalog-filter-labels";
 import { authorClient } from "./author-data";
 import { AuthorDialog } from "./author-dialog";
-import { CatalogFilterSlot } from "../home/catalog-filter-slot";
 import styles from "./catalog-filters.module.css";
 
 import type {
@@ -26,8 +26,8 @@ const labels = {
   dynasty: "朝代",
   script: "书体",
   calligrapher: "书者",
-  textAuthor: "撰文者",
-  originalRegion: "原刻地区",
+  textAuthor: "撰者",
+  originalRegion: "地区",
   search: "标题",
 } as const;
 type Dimension = keyof InscriptionFilters;
@@ -53,9 +53,21 @@ interface FilterProps {
   onApply: (filters: InscriptionFilters, search: string) => void;
 }
 
-export function CatalogFilters(props: FilterProps) {
+// Preserve the row height while the pager measures an adjacent list.
+// Unmounting its button also discards any unconfirmed sheet on tab change.
+export function CatalogFilters({
+  active,
+  ...props
+}: FilterProps & { active: boolean }) {
+  return (
+    <div className={styles.action}>
+      {active && <CatalogFilterButton {...props} />}
+    </div>
+  );
+}
+
+function CatalogFilterButton(props: FilterProps) {
   const [open, setOpen] = useState(false);
-  const slot = useContext(CatalogFilterSlot);
   const trigger = useRef<HTMLButtonElement>(null);
   const returning = useRef(false);
   useEffect(() => {
@@ -66,7 +78,7 @@ export function CatalogFilters(props: FilterProps) {
   }, [open]);
   const title = props.kind === "inscription" ? "筛选碑刻" : "筛选书帖";
   const count = dimensions.reduce(
-    (sum, key) => sum + props.filters[key].length,
+    (sum, key) => sum + filterGroups(key, props.filters[key]).length,
     props.search ? 1 : 0,
   );
   const button = (
@@ -83,12 +95,15 @@ export function CatalogFilters(props: FilterProps) {
       aria-expanded={open}
       onClick={() => setOpen(true)}
     >
-      <Icon name="filter" aria-hidden="true" />
+      <span className={styles.pill}>
+        <Icon name="filter" aria-hidden="true" />
+        筛选
+      </span>
     </button>
   );
   return (
     <>
-      {slot === undefined ? button : slot && createPortal(button, slot)}
+      {button}
       {open &&
         createPortal(
           <FilterSheet
@@ -124,6 +139,7 @@ function FilterSheet({
   ];
   const [draft, setDraft] = useState(filters);
   const [text, setText] = useState(search);
+  const [original, setOriginal] = useState(false);
   const [lookups, setLookups] = useState<Partial<Record<Dimension, string>>>(
     {},
   );
@@ -140,7 +156,7 @@ function FilterSheet({
   const panel = useRef<HTMLDivElement>(null);
   const start = useRef<number | null>(null);
   const selection = dimensions.flatMap((key) =>
-    draft[key].map((value) => ({ key, value })),
+    filterGroups(key, draft[key]).map((group) => ({ key, ...group })),
   );
   const query = text.trim();
   const isDirty =
@@ -152,15 +168,24 @@ function FilterSheet({
     );
   const update = (key: Dimension, values: string[]) =>
     setDraft((old) => ({ ...old, [key]: values }));
-  const remove = (key: Dimension, value: string) =>
+  const remove = (key: Dimension, values: string[]) =>
     update(
       key,
-      draft[key].filter((v) => v !== value),
+      draft[key].filter((v) => !values.includes(v)),
     );
   const clear = () =>
     section === "search" ? setText("") : update(section, []);
   const count = (key: Section) =>
-    key === "search" ? Number(!!query) : draft[key].length;
+    key === "search"
+      ? Number(!!query)
+      : selection.filter((s) => s.key === key).length;
+  const hasNotes =
+    section !== "search" &&
+    [...(options?.[section].values ?? []), ...draft[section]].some(
+      (v) =>
+        filterLabel(section, v) !== displayValue(v) ||
+        [...displayValue(v)].length > 6,
+    );
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -239,7 +264,10 @@ function FilterSheet({
                 key={key}
                 aria-pressed={section === key}
                 aria-label={labels[key]}
-                onClick={() => setSection(key)}
+                onClick={() => {
+                  setSection(key);
+                  setOriginal(false);
+                }}
               >
                 {labels[key]}
                 {count(key) > 0 && <span>{count(key)}</span>}
@@ -254,14 +282,24 @@ function FilterSheet({
           >
             <div className={styles.sectionTitle}>
               <strong>
-                {section === "search" ? "标题或别名" : labels[section]}
+                {section === "originalRegion" ? "原刻地区" : labels[section]}
               </strong>
+              {hasNotes && (
+                <button
+                  type="button"
+                  className={styles.original}
+                  aria-pressed={original}
+                  onClick={() => setOriginal(!original)}
+                >
+                  {original ? "简写" : "原文"}
+                </button>
+              )}
               {count(section) > 0 ? (
                 <button type="button" onClick={clear}>
                   清空
                 </button>
               ) : (
-                section !== "search" && <span>多选</span>
+                section !== "search" && !hasNotes && <span>多选</span>
               )}
             </div>
             {section === "search" ? (
@@ -289,6 +327,7 @@ function FilterSheet({
                 )}
                 <FilterGroup
                   dimension={section}
+                  original={original && hasNotes}
                   options={options?.[section]}
                   selected={draft[section]}
                   keyword={lookups[section] ?? ""}
@@ -308,16 +347,17 @@ function FilterSheet({
             role="group"
             data-local-horizontal=""
           >
-            {selection.map(({ key, value }) => (
+            {selection.map(({ key, id, label, tokens }) => (
               <button
-                key={key + ":" + value}
+                key={key + ":" + id}
                 type="button"
-                onClick={() => remove(key, value)}
-                aria-label={`移除${labels[key]}${displayValue(value)}`}
+                onClick={() => remove(key, tokens)}
+                aria-label={`移除${labels[key]}${label}`}
+                title={tokens.map(displayValue).join("、")}
               >
                 <span>
-                  {value.startsWith("@") ? labels[key] + " · " : ""}
-                  {displayValue(value)}
+                  {id.startsWith("@") ? labels[key] + "·" : ""}
+                  {label}
                 </span>
                 <Icon name="close" />
               </button>
@@ -404,6 +444,7 @@ function SearchField({
 
 function FilterGroup({
   dimension,
+  original,
   options,
   selected,
   keyword,
@@ -411,6 +452,7 @@ function FilterGroup({
   onChange,
 }: {
   dimension: Dimension;
+  original: boolean;
   options: InscriptionFilterOptions[Dimension] | undefined;
   selected: string[];
   keyword: string;
@@ -426,17 +468,22 @@ function FilterGroup({
     ]),
   );
   if (!options && !values.length) return null;
+  const choices = filterGroups(dimension, values, original);
   if (dimension === "dynasty")
-    values.sort(
+    choices.sort(
       (a, b) =>
-        (eraRank.get(a) ?? eras.length) - (eraRank.get(b) ?? eras.length),
+        (eraRank.get(filterLabel(dimension, a.tokens[0]!)) ?? eras.length) -
+        (eraRank.get(filterLabel(dimension, b.tokens[0]!)) ?? eras.length),
     );
   const searchable =
     dimension === "calligrapher" ||
     dimension === "textAuthor" ||
     values.length > 18;
-  const matches = values.filter((v) =>
-    displayValue(v).toLowerCase().includes(keyword.trim().toLowerCase()),
+  const query = keyword.trim().toLowerCase();
+  const matches = choices.filter(
+    ({ label, tokens }) =>
+      label.toLowerCase().includes(query) ||
+      tokens.some((token) => token.toLowerCase().includes(query)),
   );
   return (
     <>
@@ -454,30 +501,40 @@ function FilterGroup({
       )}
       <div
         className={styles.choices}
-        key={keyword}
+        key={String(original) + keyword}
+        data-original={original || undefined}
         data-names={
           dimension === "calligrapher" ||
           dimension === "textAuthor" ||
           undefined
         }
       >
-        {matches.map((value) => {
-          const active = selected.includes(value);
+        {matches.map(({ id, label, tokens }) => {
+          const remaining = tokens.filter((t) => !selected.includes(t));
+          const active = remaining.length !== tokens.length;
+          const fits = selected.length + remaining.length <= 25;
           return (
             <button
               type="button"
-              key={value}
-              aria-pressed={active}
-              disabled={!active && selected.length >= 25}
+              key={id}
+              title={tokens.map(displayValue).join("、")}
+              data-long={
+                [...label].length >
+                  (dimension === "calligrapher" || dimension === "textAuthor"
+                    ? 5
+                    : 3) || undefined
+              }
+              aria-pressed={active && remaining.length ? "mixed" : active}
+              disabled={!active && !fits}
               onClick={() =>
                 onChange(
-                  active
-                    ? selected.filter((v) => v !== value)
-                    : [...selected, value],
+                  !remaining.length || !fits
+                    ? selected.filter((v) => !tokens.includes(v))
+                    : [...selected, ...remaining],
                 )
               }
             >
-              {displayValue(value)}
+              <span>{label}</span>
             </button>
           );
         })}

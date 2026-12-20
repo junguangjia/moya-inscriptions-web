@@ -90,12 +90,10 @@
 
 .stack {
   position: relative;
-  padding-top: 14px;
 }
 
 .stack[data-desktop-drafts] {
   height: 100%;
-  padding-top: var(--yoyi-space-4);
 }
 .stack[data-desktop-drafts] > article {
   height: 100%;
@@ -113,30 +111,29 @@
   text-overflow: ellipsis;
 }
 
-/* Two sheets peeking above the card read as a stack of drafts. */
-.stackLayer {
+.stack > article,
+.draftGrid .draftCard {
+  box-shadow: none;
+}
+
+.landscape {
+  display: block;
+  width: min(88%, 206px);
+  max-height: 100%;
+  color: var(--yoyi-color-text-primary);
+}
+
+.recent {
+  position: relative;
+  margin-right: var(--yoyi-space-4);
+  font: 600 var(--yoyi-type-card-title-size)/1.5 var(--yoyi-font-editorial);
+  color: var(--yoyi-color-text-primary);
+}
+.recent svg {
   position: absolute;
-  height: 28px;
-  border: 1px solid var(--yoyi-color-border-subtle);
-  border-bottom: 0;
-  border-radius: 16px 16px 0 0;
-  pointer-events: none;
-}
-
-.stackLayer[data-layer="back"] {
-  top: 0;
-  right: 18px;
-  left: 18px;
-  background: var(--yoyi-color-background-muted);
-}
-
-.stackLayer[data-layer="middle"] {
-  top: 7px;
-  right: 9px;
-  left: 9px;
-  background: var(--yoyi-color-background-elevated);
-  border-color: var(--yoyi-color-border-default);
-  box-shadow: var(--yoyi-shadow-subtle);
+  inset: 100% 0 auto;
+  width: 100%;
+  fill: var(--yoyi-color-seal-red);
 }
 
 .cardCover {
@@ -667,7 +664,14 @@
 }
 .draftCard .rowBody {
   padding: var(--yoyi-space-4);
-  min-height: 180px;
+  min-height: 0;
+}
+.draftCard .rowBody[role="button"]:focus-visible {
+  outline: 2px solid var(--yoyi-color-seal-red);
+  outline-offset: -2px;
+}
+.draftCard:has(.selectionCheck):not(:has(.draftCover)) .rowBody {
+  padding-top: calc(44px + var(--yoyi-space-3));
 }
 .draftCard .button {
   padding-inline: var(--yoyi-space-3);
@@ -720,7 +724,6 @@
   cursor: pointer;
 }
 .articleCardBody {
-  min-height: 200px;
   display: flex;
   flex-direction: column;
   justify-content: center;

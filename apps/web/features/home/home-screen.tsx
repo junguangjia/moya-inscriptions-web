@@ -13,7 +13,6 @@ import {
 
 import { CatalogCard } from "./catalog-card";
 import { CatalogMasonry } from "./catalog-masonry";
-import { CatalogFilterSlot } from "./catalog-filter-slot";
 import { HomeFeedPager } from "./home-feed-pager";
 import { TimelineFeed } from "./timeline/timeline-feed";
 import { homeFeeds, parseHomeFeed } from "./home-feed";
@@ -165,7 +164,6 @@ export const HomeScreen = ({
 }: HomeScreenProps) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const pagerRef = useRef<HomeFeedPagerHandle>(null);
-  const [filterSlot, setFilterSlot] = useState<HTMLDivElement | null>(null);
   const tabMotion = useRef<HomeTabMotion>(null);
   const updateTabProgress = useCallback((progress: number) => {
     tabMotion.current?.setProgress(progress);
@@ -307,25 +305,22 @@ export const HomeScreen = ({
           desktop={desktop}
           onSelect={(feed) => pagerRef.current?.scrollToFeed(feed)}
         />
-        <div ref={setFilterSlot} className={styles.filterHost} />
         {headerEnd ?? (
           <span aria-hidden="true" className={styles.settingsClearance} />
         )}
         <AndroidOpenInApp className={styles.androidAppLink} feed={activeFeed} />
       </header>
-      <CatalogFilterSlot.Provider value={filterSlot}>
-        <HomeFeedPager
-          ref={pagerRef}
-          activeFeed={activeFeed}
-          onBeforeCommit={saveLeavingFeedScroll}
-          onCommit={commitFeed}
-          onProgress={updateTabProgress}
-          panels={panels}
-          platform={platform}
-          primaryVisible={activeDestination === "home"}
-          registerActiveScrollElement={registerActiveHomeScrollElement}
-        />
-      </CatalogFilterSlot.Provider>
+      <HomeFeedPager
+        ref={pagerRef}
+        activeFeed={activeFeed}
+        onBeforeCommit={saveLeavingFeedScroll}
+        onCommit={commitFeed}
+        onProgress={updateTabProgress}
+        panels={panels}
+        platform={platform}
+        primaryVisible={activeDestination === "home"}
+        registerActiveScrollElement={registerActiveHomeScrollElement}
+      />
     </div>
   );
 };

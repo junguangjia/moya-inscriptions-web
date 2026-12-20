@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
+import com.artvenn.app.R
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.shell.ShellReducer
@@ -104,12 +106,12 @@ class CatalogPanelsTest {
         rule.onNodeWithContentDescription("筛选书帖").assertDoesNotExist()
         tab("书帖").performClick()
         rule.onNodeWithContentDescription("打开合成书帖all").assertExists()
-        rule.onNodeWithText("筛选").assertDoesNotExist()
+        rule.onNodeWithText("筛选").assertIsDisplayed()
         rule.onNodeWithText("清除筛选").assertDoesNotExist()
         assertTrue(requests.isEmpty())
         rule.onNodeWithContentDescription("筛选书帖").performClick()
         rule.onNodeWithText("筛选书帖").assertExists()
-        tab("原刻地区").assertDoesNotExist()
+        tab("地区").assertDoesNotExist()
         rule.onNodeWithText("隋").performClick()
         rule.onNodeWithContentDescription("关闭筛选").performClick()
         rule.waitForIdle()
@@ -140,6 +142,48 @@ class CatalogPanelsTest {
     }
 
     @Test
+    fun labelsKeepMainScriptAndDisputedAttribution() {
+        val script = R.string.detail_fact_script_style
+        assertEquals("行·楷", CatalogFilterLabels.short(script, "行书、楷书"))
+        assertEquals("行楷", CatalogFilterLabels.short(script, "行楷"))
+        assertEquals("楷书", CatalogFilterLabels.short(script, "楷书（含行书）"))
+        assertEquals("汉代刻文未含隶书", CatalogFilterLabels.short(script, "汉代刻文未含隶书"))
+        assertEquals("隶书", CatalogFilterLabels.short(script, "汉代刻文含隶书；清代另题"))
+        assertEquals("传褚遂良", CatalogFilterLabels.short(R.string.detail_fact_calligrapher, "褚遂良（传）"))
+        assertEquals("拟东魏", CatalogFilterLabels.short(R.string.detail_fact_dynasty, "东魏(拟)"))
+    }
+
+    @Test
+    fun shortChoicesPreserveAllTokensAndOfferAnExactSelection() {
+        val sources = FakeListSources()
+        val empty = CatalogFilterDimension(emptyList(), 0, 0)
+        val variants = listOf("行书", "碑额篆书;碑文行书(另说)")
+        sources.filterOptions = {
+            CatalogFilterOptions(empty, empty, empty, empty.copy(values = listOf("甘肃", "甘肃省")), empty.copy(values = variants))
+        }
+        repeat(2) { sources.discoverAnswers += Answer.Value(discoveryPage(inscription("item$it"))) }
+        shellWith(sources)
+        tab("碑刻").performClick()
+        rule.onNodeWithContentDescription("筛选碑刻").performClick()
+        tab("撰者").assertExists()
+        tab("书体").performClick()
+        rule.onNodeWithText(variants.last()).assertDoesNotExist()
+        rule.onNodeWithText("行书").performClick()
+        rule.onNodeWithText("原文").performClick()
+        rule.onNodeWithText(variants.last()).assertIsOn().performClick()
+        rule.onNodeWithText("简写").performClick()
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Indeterminate))
+            .assertIsDisplayed()
+        tab("地区").performClick()
+        rule.onNodeWithText("甘肃省").assertDoesNotExist()
+        rule.onNodeWithText("甘肃").performClick()
+        rule.onNodeWithText("确定").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("行书"), sources.queries.last().filters?.script)
+        assertEquals(listOf("甘肃", "甘肃省"), sources.queries.last().filters?.originalRegion)
+    }
+
+    @Test
     fun theSheetKeepsCrossSectionSelectionsLocalUntilConfirmation() {
         val sources = FakeListSources()
         val empty = CatalogFilterDimension(emptyList(), 0, 0)
@@ -158,7 +202,7 @@ class CatalogPanelsTest {
         shellWith(sources)
         tab("碑刻").performClick()
         rule.onNodeWithContentDescription("筛选碑刻").performClick()
-        tab("原刻地区").assertExists()
+        tab("地区").assertExists()
         val tang = rule.onNodeWithText("唐").getUnclippedBoundsInRoot()
         val song = rule.onNodeWithText("宋").getUnclippedBoundsInRoot()
         assertTrue(tang.left < song.left)
@@ -170,7 +214,7 @@ class CatalogPanelsTest {
         rule.onNodeWithContentDescription("查找书者").performTextInput("褚")
         rule.onNodeWithText("欧阳询").assertDoesNotExist()
         rule.onNodeWithText("褚遂良").performClick()
-        tab("原刻地区").performClick()
+        tab("地区").performClick()
         rule.onNodeWithText("陕西").performClick()
         rule.onNodeWithText("清空").performClick()
         rule.onNodeWithText("陕西").assertIsOff()
