@@ -437,8 +437,9 @@ const ScopedDiscoveryFeed = ({ kind, active, children }: FeedProps) => {
   const rows: readonly (Card | typeof interestEntry)[] = showInterestCard
     ? [...snapshot.items.slice(0, 6), interestEntry, ...snapshot.items.slice(6)]
     : snapshot.items;
-  const controls = active && kind !== "all" && (
+  const controls = kind !== "all" && (
     <CatalogFilters
+      active={active}
       kind={kind}
       filters={snapshot.filters}
       search={snapshot.search}

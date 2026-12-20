@@ -28,7 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -99,7 +100,7 @@ import kotlinx.coroutines.launch
 private const val UNKNOWN = "@unknown"
 private const val UNSUPPLIED = "@unsupplied"
 
-/** The header and the pager use the same per-kind model in the current reader's store. */
+/** Keep each catalog selection in the current reader’s store. */
 @Composable
 private fun filterModel(sources: ListSources, kind: CatalogKind): CatalogFilterViewModel {
     val factory = remember(sources, kind) { viewModelFactory { initializer { CatalogFilterViewModel(sources, kind) } } }
@@ -107,43 +108,38 @@ private fun filterModel(sources: ListSources, kind: CatalogKind): CatalogFilterV
 }
 
 @Composable
-internal fun CatalogFilterAction(kind: CatalogKind, active: Boolean) {
-    val sources = LocalListSources.current?.value ?: return
-    val readOptions = sources.filterOptions ?: return
-    val model = filterModel(sources, kind)
-    val results by model.results.collectAsStateWithLifecycle()
-    val applied = results != null
+private fun CatalogFilterAction(kind: CatalogKind, applied: Boolean, onOpen: () -> Unit) {
     val title = stringResource(if (kind == CatalogKind.INSCRIPTION) R.string.filter_inscriptions else R.string.filter_calligraphy)
     val appliedLabel = stringResource(R.string.filter_active)
     val colors = ArtVennDesign.colors
-    val ink = colors.getValue("text-primary")
-    val red = colors.getValue("seal-red")
-    DisposableEffect(model, active) { onDispose { model.editing = false } }
+    val ink = colors.getValue(if (applied) "text-inverse" else "text-primary")
     Box(
-        Modifier.size(44.dp).clip(CircleShape)
-            .clickable(enabled = active, role = Role.Button) { model.editing = true }
+        Modifier.heightIn(min = 48.dp).clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onOpen)
             .semantics {
                 contentDescription = title
                 if (applied) stateDescription = appliedLabel
             },
         contentAlignment = Alignment.Center,
     ) {
-        // The three descending strokes of packages/ui/src/assets/icons/filter.svg.
-        Canvas(Modifier.size(24.dp)) {
-            val u = size.minDimension / 24f
-            for (i in 0..2) {
-                val x = (4 + 3 * i) * u
-                val y = (6 + 6 * i) * u
-                drawLine(if (applied) red else ink, Offset(x, y), Offset(size.width - x, y), 1.8f * u, StrokeCap.Round)
+        Row(
+            Modifier.background(colors.getValue(if (applied) "seal-red-hover" else "seal-red-muted"), CircleShape)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Same descending strokes as packages/ui/src/assets/icons/filter.svg.
+            Canvas(Modifier.size(19.dp)) {
+                val u = size.minDimension / 24f
+                for (i in 0..2) {
+                    val x = (4 + 3 * i) * u
+                    val y = (6 + 6 * i) * u
+                    drawLine(ink, Offset(x, y), Offset(size.width - x, y), 2f * u, StrokeCap.Round)
+                }
             }
+            Text(stringResource(R.string.filter_action), style = ArtVennDesign.type("body-small"), color = ink,
+                fontWeight = FontWeight.SemiBold)
         }
-        if (applied) Box(
-            Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 6.dp)
-                .size(6.dp).background(red, CircleShape),
-        )
-    }
-    if (active && model.editing) {
-        FilterSheet(kind, title, readOptions, results, onDismiss = { model.editing = false }, onApply = model::applyFilters)
     }
 }
 
@@ -158,14 +154,22 @@ internal fun CatalogFilterPanel(
     unfiltered: @Composable () -> Unit,
 ) {
     val sources = LocalListSources.current?.value
-    if (sources?.filterOptions == null) {
+    val readOptions = sources?.filterOptions
+    if (sources == null || readOptions == null) {
         Box(modifier.fillMaxSize()) { unfiltered() }
         return
     }
     val model = filterModel(sources, kind)
     val results by model.results.collectAsStateWithLifecycle()
     val current = results
-    Box(modifier.fillMaxSize()) {
+    DisposableEffect(model, active) { onDispose { model.editing = false } }
+    Column(modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 12.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            if (active) CatalogFilterAction(kind, current != null) { model.editing = true }
+        }
         if (current == null) {
             unfiltered()
         } else key(current) {
@@ -184,6 +188,10 @@ internal fun CatalogFilterPanel(
                 kind = kind,
             )
         }
+    }
+    if (active && model.editing) {
+        val title = stringResource(if (kind == CatalogKind.INSCRIPTION) R.string.filter_inscriptions else R.string.filter_calligraphy)
+        FilterSheet(kind, title, readOptions, current, onDismiss = { model.editing = false }, onApply = model::applyFilters)
     }
 }
 
@@ -208,6 +216,9 @@ private class FilterGroup(
 ) {
     val title get() = label == R.string.filter_title_name
 
+    fun short(value: String) = CatalogFilterLabels.short(label, value)
+    val selections = selected.groupBy(::short)
+
     fun choices(): List<String> {
         val data = options
         val tokens = buildSet {
@@ -223,7 +234,7 @@ private class FilterGroup(
             when (it) {
                 UNKNOWN -> Int.MAX_VALUE - 1
                 UNSUPPLIED -> Int.MAX_VALUE
-                else -> if (label == R.string.detail_fact_dynasty) dynastyOrder[it] ?: dynastyOrder.size else 0
+                else -> if (label == R.string.detail_fact_dynasty) dynastyOrder[short(it)] ?: dynastyOrder.size else 0
             }
         }
     }
@@ -258,7 +269,7 @@ private fun FilterSheet(
         FilterGroup(R.string.detail_fact_dynasty, options?.dynasty, draft.dynasty) { draft = draft.copy(dynasty = it) },
         FilterGroup(R.string.detail_fact_script_style, options?.script, draft.script) { draft = draft.copy(script = it) },
         FilterGroup(R.string.detail_fact_calligrapher, options?.calligrapher, draft.calligrapher) { draft = draft.copy(calligrapher = it) },
-        FilterGroup(R.string.detail_fact_text_author, options?.textAuthor, draft.textAuthor) { draft = draft.copy(textAuthor = it) },
+        FilterGroup(R.string.filter_text_author, options?.textAuthor, draft.textAuthor) { draft = draft.copy(textAuthor = it) },
         if (kind == CatalogKind.INSCRIPTION) {
             FilterGroup(R.string.filter_region, options?.originalRegion, draft.originalRegion) { draft = draft.copy(originalRegion = it) }
         } else null,
@@ -402,7 +413,7 @@ private fun FilterTab(group: FilterGroup, current: Boolean, onClick: () -> Unit)
             color = colors.getValue(if (current) "seal-red" else "text-secondary"),
         )
         if (group.selected.isNotEmpty()) {
-            Text(group.selected.size.toString(), color = red, style = ArtVennDesign.type("caption"))
+            Text(group.selections.size.toString(), color = red, style = ArtVennDesign.type("caption"))
         }
     }
 }
@@ -422,16 +433,20 @@ private fun FilterChoices(
     val colors = ArtVennDesign.colors
     val label = stringResource(group.label)
     val limit = group.selected.size >= CatalogFilters.MAX_SELECTIONS
-    val people = group.label == R.string.detail_fact_calligrapher || group.label == R.string.detail_fact_text_author
+    val people = group.label == R.string.detail_fact_calligrapher || group.label == R.string.filter_text_author
     val canFind = people || choices.size > 18
     val query = input.trim()
     val unknown = stringResource(R.string.filter_unknown)
     val unsupplied = stringResource(R.string.filter_unsupplied)
-    val shown = remember(choices, query, unknown, unsupplied) {
-        if (query.isEmpty()) choices else choices.filter {
-            val name = when (it) { UNKNOWN -> unknown; UNSUPPLIED -> unsupplied; else -> it }
-            name.contains(query, ignoreCase = true)
-        }
+    var original by remember { mutableStateOf(false) }
+    val abbreviated = remember(choices) { choices.groupBy(group::short) }
+    val hasNotes = choices.any { it != UNKNOWN && it != UNSUPPLIED && (it.length > 6 || group.short(it) != it) }
+    val shown = remember(abbreviated, original, query, unknown, unsupplied) {
+        val all = if (original) choices.associateWith { listOf(it) } else abbreviated
+        all.filter { (label, tokens) ->
+            val display = when (label) { UNKNOWN -> unknown; UNSUPPLIED -> unsupplied; else -> label }
+            display.contains(query, ignoreCase = true) || tokens.any { it.contains(query, ignoreCase = true) }
+        }.toList()
     }
     // Share one scrolling surface for the section title, query and choices so the
     // keyboard cannot squeeze the last grid down to zero on short displays. Stable
@@ -446,12 +461,19 @@ private fun FilterChoices(
         item(key = 0, span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (group.title) stringResource(R.string.filter_title) else label, style = ArtVennDesign.type("card-title"),
+                    if (group.label == R.string.filter_region) stringResource(R.string.filter_region_full) else label, style = ArtVennDesign.type("card-title"),
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
+                if (!group.title && hasNotes) {
+                    TextButton(onClick = { original = !original }, modifier = Modifier.width(52.dp),
+                        contentPadding = PaddingValues(0.dp)) {
+                        Text(stringResource(if (original) R.string.filter_short else R.string.filter_original),
+                            color = colors.getValue("text-secondary"), style = ArtVennDesign.type("label"))
+                    }
+                }
                 if (group.selected.isNotEmpty()) {
                     TextButton(onClick = { group.update(emptyList()) }) { Text(stringResource(R.string.filter_clear)) }
-                } else if (!group.title) {
+                } else if (!group.title && !hasNotes) {
                     Text(stringResource(R.string.filter_multiple), style = ArtVennDesign.type("caption"),
                         color = colors.getValue("text-secondary"))
                 }
@@ -482,28 +504,51 @@ private fun FilterChoices(
                 }
             }
             items(
-                shown, key = { it }, span = { GridItemSpan(if (it.length > 4 && it != UNKNOWN && it != UNSUPPLIED) maxLineSpan else 1) },
-            ) { value ->
-                val selected = value in group.selected
+                shown, key = { it.first }, span = {
+                    val name = it.first
+                    GridItemSpan(if (original || (name.length > (if (people) 5 else 3) && name != UNKNOWN && name != UNSUPPLIED)) maxLineSpan else 1)
+                },
+            ) { (value, tokens) ->
+                val remaining = tokens.filterNot { it in group.selected }
+                val selection = when (remaining.size) {
+                    0 -> ToggleableState.On
+                    tokens.size -> ToggleableState.Off
+                    else -> ToggleableState.Indeterminate
+                }
+                val selected = selection != ToggleableState.Off
+                val fits = group.selected.size + remaining.size <= CatalogFilters.MAX_SELECTIONS
+                val enabled = selected || fits
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 46.dp)
                         .clip(RoundedCornerShape(ArtVennDesign.radii.getValue("md")))
                         .background(colors.getValue(if (selected) "seal-red-muted" else "background-surface"))
-                        .toggleable(value = selected, enabled = selected || !limit, role = Role.Checkbox) {
-                            group.update(if (selected) group.selected - value else group.selected + value)
+                        .triStateToggleable(state = selection, enabled = enabled, role = Role.Checkbox) {
+                            group.update(
+                                if (remaining.isEmpty() || !fits) group.selected - tokens.toSet()
+                                else group.selected + remaining,
+                            )
                         },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        displayName(value), modifier = Modifier.padding(horizontal = 5.dp, vertical = spacing.getValue(3)),
+                        displayName(value), modifier = Modifier.padding(horizontal = 5.dp, vertical = spacing.getValue(3))
+                            .then(if (original) Modifier else Modifier.widthIn(max = 112.dp)),
                         textAlign = TextAlign.Center, style = ArtVennDesign.type("body-small"),
-                        color = colors.getValue(if (selected || !limit) "text-primary" else "text-disabled"),
+                        maxLines = if (original) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+                        color = colors.getValue(if (enabled) "text-primary" else "text-disabled"),
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     )
-                    if (selected) Icon(
-                        ArtVennSettingsIcons.Check, null, tint = colors.getValue("seal-red"),
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).size(12.dp),
-                    )
+                    if (selected) {
+                        val mark = Modifier.align(Alignment.BottomEnd).padding(3.dp).size(12.dp)
+                        val red = colors.getValue("seal-red")
+                        if (selection == ToggleableState.On) {
+                            Icon(ArtVennSettingsIcons.Check, null, tint = red, modifier = mark)
+                        } else {
+                            Box(mark, contentAlignment = Alignment.Center) {
+                                Box(Modifier.width(8.dp).height(2.dp).background(red, CircleShape))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -553,17 +598,17 @@ private fun SelectedFilters(groups: List<FilterGroup>) {
         horizontalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
     ) {
         for (group in groups) {
-            items(group.selected, key = { "${group.label}:$it" }) { value ->
+            items(group.selections.toList(), key = { "${group.label}:${it.first}" }) { (value, tokens) ->
                 val field = stringResource(group.label)
                 val name = if (group.title) value else displayName(value)
                 val remove = stringResource(R.string.filter_remove, field, name)
                 val label = when {
                     group.title -> "“$name”"
-                    value == UNKNOWN || value == UNSUPPLIED -> "$field · $name"
+                    value == UNKNOWN || value == UNSUPPLIED -> "$field·$name"
                     else -> name
                 }
                 Row(
-                    Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { group.update(group.selected - value) }
+                    Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { group.update(group.selected - tokens.toSet()) }
                         .clearAndSetSemantics { contentDescription = remove }
                         .padding(vertical = spacing.getValue(2))
                         .background(colors.getValue("background-page"), RoundedCornerShape(ArtVennDesign.radii.getValue("md")))
@@ -571,7 +616,7 @@ private fun SelectedFilters(groups: List<FilterGroup>) {
                     horizontalArrangement = Arrangement.spacedBy(spacing.getValue(2)),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(label, modifier = Modifier.widthIn(max = 180.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    Text(label, modifier = Modifier.widthIn(max = 108.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = ArtVennDesign.type("body-small"))
                     Icon(ArtVennIcons.Close, null, modifier = Modifier.size(14.dp), tint = colors.getValue("text-secondary"))
                 }

@@ -3,6 +3,8 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { filterLabel } from "./catalog-filter-labels";
+
 const mocks = vi.hoisted(() => {
   class AuthorRequestError extends Error {
     constructor(
@@ -498,9 +500,7 @@ describe("catalog filters", () => {
       "calligraphy",
       expect.any(AbortSignal),
     );
-    expect(document.querySelector("dialog")?.textContent).not.toContain(
-      "原刻地区",
-    );
+    expect(document.querySelector("dialog")?.textContent).not.toContain("地区");
     await click("唐");
     await click("关闭");
     expect(container.textContent).toContain("全部书帖");
@@ -543,13 +543,13 @@ describe("catalog filters", () => {
     expect(container.textContent).toContain("全部书帖");
     expect(mocks.client.discovery).toHaveBeenCalledTimes(2);
   });
-  it("leaves one icon, keeps changes local and discards a reset on dismissal", async () => {
+  it("labels the list action, keeps changes local and discards a reset on dismissal", async () => {
     mocks.client.discovery.mockResolvedValue(categoryPage(1, false));
     await act(async () =>
       root.render(<DiscoveryFeed active kind="inscription" />),
     );
     const trigger = named("筛选碑刻");
-    expect(trigger.textContent).toBe("");
+    expect(trigger.textContent).toBe("筛选");
     expect(trigger.querySelector('[data-icon="filter"]')).not.toBeNull();
     expect(container.querySelectorAll("[data-catalog-filter]")).toHaveLength(1);
     expect(container.textContent).not.toContain("朝代");
@@ -575,6 +575,60 @@ describe("catalog filters", () => {
     await click("行书");
     await click("确定");
     expect(mocks.client.discovery).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the main script and disputed attribution in compact mode", () => {
+    expect(filterLabel("script", "行书、楷书")).toBe("行·楷");
+    expect(filterLabel("script", "行楷")).toBe("行楷");
+    expect(filterLabel("script", "楷书（含行书）")).toBe("楷书");
+    expect(filterLabel("script", "汉代刻文未含隶书")).toBe("汉代刻文未含隶书");
+    expect(filterLabel("script", "汉代刻文含隶书；清代另题")).toBe("隶书");
+    expect(filterLabel("dynasty", "东魏(拟)")).toBe("拟东魏");
+    expect(filterLabel("dynasty", "北周原事；现存碑疑宋代重刻")).toBe(
+      "疑宋重刻",
+    );
+    expect(filterLabel("calligrapher", "褚遂良（传）")).toBe("传褚遂良");
+  });
+  it("shows short labels, applies original variants and allows narrowing them in 原文", async () => {
+    const variants = ["行书", "碑额篆书；碑文行书（部分资料称行楷）"];
+    mocks.client.filters.mockResolvedValue({
+      ...options,
+      originalRegion: { ...blank, values: ["甘肃", "甘肃省"] },
+      script: { ...blank, values: variants },
+      calligrapher: {
+        ...blank,
+        values: ["李邕", "李邕（据翁方纲传统归属，原石署名待核）"],
+      },
+    });
+    mocks.client.discovery.mockResolvedValue(categoryPage(1, false));
+    await act(async () =>
+      root.render(<DiscoveryFeed active kind="inscription" />),
+    );
+    await click("筛选碑刻");
+    await click("书者");
+    expect(named("李邕")).toBeDefined();
+    expect(named("传李邕")).toBeDefined();
+    await click("地区");
+    expect(named("甘肃省")).toBeUndefined();
+    await click("甘肃");
+    await click("书体");
+    expect(named(variants[1]!)).toBeUndefined();
+    await click("行书");
+    await click("确定");
+    expect(named("筛选碑刻").getAttribute("data-filter-count")).toBe("2");
+    expect(mocks.client.discovery.mock.calls[1]?.[0].filters).toMatchObject({
+      originalRegion: ["甘肃", "甘肃省"],
+      script: variants,
+    });
+    await click("筛选碑刻");
+    await click("原文");
+    await click(variants[1]!);
+    await click("简写");
+    expect(named("行书").getAttribute("aria-pressed")).toBe("mixed");
+    await click("确定");
+    expect(mocks.client.discovery.mock.calls[2]?.[0].filters.script).toEqual([
+      "行书",
+    ]);
   });
 
   it("sorts known eras, preserves extra options and caps selection at 25", async () => {
@@ -640,7 +694,7 @@ describe("catalog filters", () => {
     await click("筛选碑刻");
     expect(document.querySelector("dialog [role=alert]")).not.toBeNull();
     await click("重试");
-    await click("原刻地区");
+    await click("地区");
     await click("陕西");
     await click("书体");
     await click("未提供");

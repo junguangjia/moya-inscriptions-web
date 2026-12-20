@@ -238,7 +238,7 @@ test("Catalog filters keep separate selections across tabs and Detail", async ({
   const inscriptions = shell.locator('[data-home-feed-panel="inscriptions"]');
   const books = shell.locator('[data-home-feed-panel="calligraphy"]');
   const options = page.getByRole("dialog", { name: /^筛选/ });
-  const icon = shell.locator("header [data-catalog-filter]");
+  const icon = shell.locator("[data-home-feed-panel] [data-catalog-filter]");
   const choose = async (value: string) => {
     const choice = options.getByRole("button", { name: value, exact: true });
     await choice.click();
@@ -257,11 +257,14 @@ test("Catalog filters keep separate selections across tabs and Detail", async ({
   await expect(icon).toHaveCount(0);
   await selectHomeFeed(page, "碑刻", "inscriptions");
   await expect(icon).toHaveAccessibleName("筛选碑刻");
-  await expect(icon).toHaveText("");
-  await expect(inscriptions.locator("[data-catalog-filter]")).toHaveCount(0);
+  await expect(icon).toHaveText("筛选");
+  await expect(shell.locator("header [data-catalog-filter]")).toHaveCount(0);
+  await expect(inscriptions.locator("[data-catalog-filter]")).toHaveCount(1);
   await icon.click();
   await choose("唐");
-  await expect(options.getByText("原刻地区")).toBeVisible();
+  await expect(
+    options.getByRole("button", { name: "地区", exact: true }),
+  ).toBeVisible();
   await choose("书者");
   const nameLookup = options.getByRole("searchbox", { name: "查找书者" });
   await expect(nameLookup).toBeVisible();
@@ -293,7 +296,9 @@ test("Catalog filters keep separate selections across tabs and Detail", async ({
   await expect(icon).toHaveAttribute("data-filter-count", "0");
   await icon.click();
   await choose("宋");
-  await expect(options.getByText("原刻地区")).toHaveCount(0);
+  await expect(
+    options.getByRole("button", { name: "地区", exact: true }),
+  ).toHaveCount(0);
   await choose("标题");
   await options.getByRole("searchbox", { name: "标题或别名" }).fill("  册页  ");
   await apply();

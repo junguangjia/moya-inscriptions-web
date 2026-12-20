@@ -658,7 +658,7 @@ test("Formal and clean Development do not consume the QA chrome parameter", asyn
           "[data-inscription-filter]:has([data-filter-trigger]), [data-user-trigger], [data-open-settings]",
         ),
       ).toHaveCount(0);
-      // The header action is only present on the active live catalog lists.
+      // The filter action is only present on the active live catalog lists.
       await expect(page.locator("[data-catalog-filter]")).toHaveCount(0);
       // 我 mounts on first open, so its header trigger is not rendered yet.
       await expect(page.locator("[data-search-trigger]")).toHaveCount(
@@ -676,9 +676,9 @@ test("Formal and clean Development do not consume the QA chrome parameter", asyn
       const shell = page.locator("[data-product-shell]");
       await expect(shell).toHaveCount(1);
       await selectHomeFeed(shell, "碑刻", "inscriptions");
-      await expect(shell.locator("header [data-catalog-filter]")).toHaveCount(
-        path === "/" ? 1 : 0,
-      );
+      await expect(
+        shell.locator("[data-home-feed-panel] [data-catalog-filter]"),
+      ).toHaveCount(path === "/" ? 1 : 0);
       snapshots.push(await catalogSnapshot(shell));
     }
     expect(snapshots[1]).toEqual(snapshots[0]);
