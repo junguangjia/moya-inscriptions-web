@@ -60,7 +60,9 @@ import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.WorkAuthorshipKind
+import com.artvenn.reading.DetailReadingSection
 import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.readingSections
 import com.artvenn.reading.PostImage
 import com.artvenn.reading.WorkAuthorshipPresentation
 import com.artvenn.reading.WorkDetailPresentation
@@ -128,11 +130,11 @@ internal fun CalligraphyWorkDetail(
     val ids = remember(detail.media) { detail.media.map { it.id } }
     val pager = stagePager(ids, viewerMediaId)
     val label = workLabel(detail)
-    val blocks = workStripBlocks(detail)
     val hasMedia = detail.media.isNotEmpty()
     // The navigation's index in the list: after the media (when present) and the actions slot.
     val navigationItem = if (hasMedia) 2 else 1
-    val navigation = rememberCalligraphyReadingNavigation(list, strip, navigationItem, folio, openColophon) { approached = true }
+    val sections = remember(detail) { detail.readingSections() }
+    val navigation = rememberCalligraphyReadingNavigation(list, strip, navigationItem, folio, openColophon, sections) { approached = true }
     val sectionGap = ArtVennDesign.spacing.getValue(4)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -173,12 +175,12 @@ internal fun CalligraphyWorkDetail(
                 }
             }
             stickyHeader(key = "navigation", contentType = "navigation") {
-                ReadingNavigation(navigation.onInformation, navigation.onComments, navigation.commentsSelected)
+                StickyReadingNavigation(navigation)
             }
             item(key = "strip", contentType = "strip") {
                 Box {
                     if (detail.heading == WorkHeading.Untitled) UntitledHeading()
-                    VerticalReadingStrip(blocks, strip, colophon = folio,
+                    VerticalReadingStrip(workStripBlocks(detail), strip, colophon = folio, navigation = navigation,
                         onColophonAnchor = navigation.onAnchor, onColophonApproached = { approached = true })
                 }
             }
@@ -405,44 +407,37 @@ internal fun WorkAuthorRow(authorId: String, name: String, studioName: String?, 
     }
 }
 
-/**
- * The strip blocks of a work (DetailIdentity and DetailReadingFlow, vertical): the title, the body,
- * the publication line (not through VerticalText, as on the Web), then 作品性质 with its kind and
- * references (values through VerticalText). Gaps follow the strip's rules: headings
- * --yoyi-space-3, paragraphs and sections --yoyi-space-6, reference rows --yoyi-space-3.
- */
+/** The hidden heading stays outside the strip, so it never creates an empty column. */
 @Composable
 private fun workStripBlocks(detail: WorkDetailPresentation): List<StripBlock> {
-    val paragraphGap = ArtVennDesign.spacing.getValue(6)
-    val headingGap = ArtVennDesign.spacing.getValue(3)
+    val gap = ArtVennDesign.spacing.getValue(5)
     val publication = remember(detail.firstPublishedAt, detail.editedAt) { detail.publication(ZoneId.systemDefault()) }
     val day = publication?.let { publicationDay(it.day.year ?: 0, it.day.month, it.day.day) }
     val edited = stringResource(R.string.work_edited_on).takeIf { publication?.edited == true }
     val authorship = detail.authorship
     val authorshipTitle = stringResource(R.string.work_detail_authorship)
     val authorshipKind = authorship?.let { authorshipLabel(it.kind) }
-    val references = authorship?.references.orEmpty().map { referenceLabel(it.label) to it.value }
-    return remember(detail, day, edited, authorshipTitle, authorshipKind, references, paragraphGap, headingGap) {
+    val references = authorship?.references.orEmpty().filter { it.value.isNotBlank() }.map { referenceLabel(it.label) to it.value }
+    return remember(detail, day, edited, authorshipTitle, authorshipKind, references) {
         buildList {
-            fun block(key: String, style: StripStyle, gap: Dp, build: BlockBuilder.() -> Unit) {
-                add(BlockBuilder().apply(build).build(key, style, gap))
+            val body = DetailReadingSection.BODY
+            if (detail.title.isNotBlank()) {
+                add(StripBlock("title", body, StripStyle.TITLE, detail.title, ArtVennDesign.spacing.getValue(3)))
             }
-            (detail.heading as? WorkHeading.Titled)?.let { block("title", StripStyle.TITLE, headingGap) { run(it.title, vertical = true) } }
-            detail.body?.let { block("body", StripStyle.PARAGRAPH, paragraphGap) { run(it, vertical = true) } }
+            detail.body?.takeIf { it.isNotBlank() }?.let { add(StripBlock("body", body, StripStyle.PARAGRAPH, it, gap)) }
             if (day != null) {
-                block("publication", StripStyle.KIND, paragraphGap) {
+                add(BlockBuilder().apply {
                     if (edited != null) run(edited, vertical = false)
-                    run(day, vertical = false)
-                }
+                    run(day, vertical = true)
+                }.build("publication", StripStyle.PUBLICATION, gap, body))
             }
             if (authorshipKind != null) {
-                block("authorship", StripStyle.HEADING, headingGap) { run(authorshipTitle, vertical = false) }
-                block("authorship-kind", StripStyle.PARAGRAPH, paragraphGap) { run(authorshipKind, vertical = false) }
+                val section = DetailReadingSection.AUTHORSHIP
+                add(StripBlock("authorship", section, StripStyle.HEADING, authorshipTitle, 14.dp))
+                add(StripBlock("authorship-kind", section, StripStyle.AUTHORSHIP, authorshipKind, 14.dp))
                 references.forEachIndexed { index, (label, value) ->
-                    block("authorship-$index-label", StripStyle.TERM, 0.dp) { run(label, vertical = false) }
-                    block("authorship-$index", StripStyle.PARAGRAPH, if (index == references.lastIndex) paragraphGap else headingGap) {
-                        run(value, vertical = true)
-                    }
+                    add(StripBlock("authorship-$index", section, StripStyle.FACT, value, 0.dp,
+                        label = label, first = index == 0, last = index == references.lastIndex))
                 }
             }
         }

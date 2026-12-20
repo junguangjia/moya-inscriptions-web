@@ -11,6 +11,10 @@ import kotlin.test.assertTrue
  * Hero reading flow.
  */
 class VerticalTextTest {
+    // Baseline tests use one unit per em. Proportional-width tests below inject measured pixels.
+    private fun VerticalBlock.columns(capacity: Int) =
+        columns(capacity.toFloat(), 1f) { start, end -> (end - start).toFloat() }
+
     private fun upright(text: String) = VerticalText.uprightRuns(text).map { text.substring(it) }
 
     @Test
@@ -54,7 +58,7 @@ class VerticalTextTest {
         val text = "第12遍𠀋字"
         val block = VerticalBlock(text, VerticalText.uprightRuns(text))
         val column = block.columns(10).single()
-        assertEquals(listOf("第", "12", "遍", "𠀋", "字"), block.cells(column).map { text.substring(it) })
+        assertEquals(listOf("第", "12", "遍", "𠀋", "字"), column.cells.map { text.substring(it.start, it.end) })
         assertTrue(block.isCombined(1))
         assertEquals(listOf("第12", "遍𠀋", "字"), block.columns(2).map { text.substring(it.start, it.end) })
     }
@@ -66,6 +70,73 @@ class VerticalTextTest {
         val columns = block.columns(17)
         assertTrue(columns.all { it.end - it.start in 1..17 })
         assertEquals(text, columns.joinToString("") { text.substring(it.start, it.end) })
+    }
+
+    @Test
+    fun mixedWritingTurnsWholeWordsNumbersAndPunctuationButLeavesMonthAndDayUpright() {
+        val text = "第12幅2026年10月9日，ArtVenn’s A4 v2.5 9:30 1/2 2026-12-09 1,000.25「café」"
+        val block = VerticalBlock(text)
+        val cells = block.columns(100).single().cells
+        assertEquals(listOf("12", "10", "9"), upright(text))
+        assertEquals(
+            listOf("2026", "ArtVenn’s", "A4", "v2.5", "9:30", "1/2", "2026-12-09", "1,000.25", "café"),
+            cells.filter { it.sideways }.map { text.substring(it.start, it.end) }.filter { it.isNotBlank() },
+        )
+        assertEquals(text, cells.joinToString("") { text.substring(it.start, it.end) })
+    }
+
+    @Test
+    fun measuredWordsWrapWholeAndTheFollowingLinkUsesTheirRealAdvance() {
+        val block = VerticalBlock("甲乙ArtVenn查看来源")
+        val columns = block.columns(50f, 10f) { _, _ -> 32.5f }
+        assertEquals(listOf("甲乙", "ArtVenn查", "看来源"), columns.map { block.text.substring(it.start, it.end) })
+        val word = columns[1]
+        assertEquals(listOf(2 to 32.5f, 9 to 10f), word.cells.map { it.start to it.advance })
+        assertEquals(42.5f, word.height)
+    }
+
+    @Test
+    fun longRunsSplitOnlyAtGraphemeBoundariesAndResumeWithTheSameOrientation() {
+        val accent = "e\u0301"
+        val family = "👨‍👩‍👧‍👦"
+        val text = "𠀋$family" + accent.repeat(5000) + "甲\uFE00"
+        val block = VerticalBlock(text)
+        val cells = block.columns(17f, 10f) { start, end ->
+            assertTrue(end - start <= 32, "A long tail must never be measured all at once")
+            (end - start) * 2f
+        }.flatMap { it.cells }
+        assertEquals(family, text.substring(cells[1].start, cells[1].end))
+        assertEquals("甲\uFE00", text.substring(cells.last().start, cells.last().end))
+        assertTrue(cells.drop(2).dropLast(1).all { it.sideways && it.advance <= 17 && (it.end - it.start) % 2 == 0 })
+        assertEquals(text, cells.joinToString("") { text.substring(it.start, it.end) })
+    }
+
+    @Test
+    fun profilePreviewsStopAtTwoColumnsAndNeverMergeAnEmphasisIntoTheNextWord() {
+        val block = VerticalBlock("ArtVenn甲乙丙丁戊")
+        val columns = block.columns(20f, 10f, styleBreaks = setOf(3), maxColumns = 2) { _, _ -> 8f }
+        assertEquals(2, columns.size)
+        assertEquals(listOf("Art", "Venn"), columns.first().cells.map { block.text.substring(it.start, it.end) })
+        assertEquals(9, columns.last().end)
+    }
+
+    @Test
+    fun publicationAndParagraphDatesUseUprightMonthAndDayBesideASidewaysYear() {
+        for (text in listOf("编辑于2026年12月1日", "2026年12月1日")) {
+            val block = VerticalBlock(text)
+            val cells = block.columns(40).single().cells
+            assertEquals(listOf("2026"), cells.filter { it.sideways }.map { text.substring(it.start, it.end) })
+            assertEquals(listOf("12", "1"), cells.filter { block.isCombined(it.start) }.map { text.substring(it.start, it.end) })
+        }
+    }
+
+    @Test
+    fun aJoinerDoesNotHideANewlineOrMergeOrdinaryCharacters() {
+        val columns = VerticalBlock("甲\u200d\n乙").columns(4)
+        assertEquals(2, columns.size)
+        assertEquals(3, columns.last().start)
+        val plain = VerticalBlock("甲\u200d乙").columns(4).single()
+        assertTrue(plain.cells.none { it.start == 0 && it.end == 3 })
     }
 
     @Test
