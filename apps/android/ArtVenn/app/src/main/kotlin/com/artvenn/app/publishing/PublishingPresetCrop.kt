@@ -2,23 +2,11 @@ package com.artvenn.app.publishing
 
 import android.graphics.ImageDecoder
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
@@ -33,8 +21,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.artvenn.app.R
-import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.model.PublishingCrop
+import com.artvenn.model.PublishingEdit
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -53,6 +41,15 @@ internal enum class PublishingCropPreset(val label: Int, val width: Int, val hei
 
     fun supports(size: StandardPhotoSize, rotation: Int): Boolean =
         this == ORIGINAL || centeredCrop(size, rotation) != null
+
+    /** Phone Web keeps an intentional off-centre crop within one percent of the chosen shape. */
+    fun matches(size: StandardPhotoSize, edit: PublishingEdit): Boolean {
+        if (this == ORIGINAL) return edit.crop == null
+        val frame = size.rotated(edit.rotation)
+        val ratio = frame.width * (edit.crop?.width ?: 1.0) / (frame.height * (edit.crop?.height ?: 1.0))
+        val desired = width.toDouble() / height
+        return abs(ratio - desired) / desired < 0.01
+    }
 
     fun centeredCrop(size: StandardPhotoSize, rotation: Int): PublishingCrop? {
         if (this == ORIGINAL) return null
@@ -77,80 +74,12 @@ internal val LocalPublishingPhoto.sourceSize: StandardPhotoSize
 private fun StandardPhotoSize.rotated(rotation: Int): StandardPhotoSize =
     if (rotation % 180 == 0) this else StandardPhotoSize(height, width)
 
-@Composable
-internal fun PublishingCropPicker(
-    file: File?,
-    photo: LocalPublishingPhoto,
-    photos: List<LocalPublishingPhoto>,
-    onDismiss: () -> Unit,
-    onApply: (PublishingCropPreset?, Boolean, PublishingCrop?) -> Unit,
-) {
-    val shape = photo.sourceSize
-    val rotation = photo.edit.rotation
-    val current = photo.edit.crop
-    var selected by remember(photo.key, current, rotation) {
-        mutableStateOf(
-            if (current == null) PublishingCropPreset.ORIGINAL
-            else PublishingCropPreset.entries.firstOrNull {
-                val centered = it.centeredCrop(shape, rotation)
-                centered != null && abs(centered.width / centered.height - current.width / current.height) < 0.00001
-            },
-        )
+internal fun PublishingEdit.fixedPreset(size: StandardPhotoSize): PublishingCropPreset? {
+    val frame = crop ?: return null
+    return PublishingCropPreset.entries.firstOrNull {
+        val centered = it.centeredCrop(size, rotation)
+        centered != null && abs(centered.width / centered.height - frame.width / frame.height) < 0.0001
     }
-    var window by remember(photo.key, current, rotation) { mutableStateOf(current ?: fullPublishingCrop) }
-    val preview = rememberPublishingCropBitmap(file, photo.key, maxEdge = 512)
-    val chosen = selected
-    val appliedCrop = when {
-        chosen == PublishingCropPreset.ORIGINAL -> null
-        chosen == null && window == fullPublishingCrop -> null
-        else -> window
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.publishing_crop_photo)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                val image = preview
-                if (image != null) {
-                    if (chosen == PublishingCropPreset.ORIGINAL) {
-                        PublishingCropPreview(image, shape, rotation, null)
-                    } else {
-                        PublishingCropHandles(image, shape, rotation, window, fixedRatio = chosen != null) { window = it }
-                        PublishingCropPreview(image, shape, rotation, appliedCrop, height = 80.dp)
-                    }
-                }
-                for (row in (PublishingCropPreset.entries + listOf(null)).chunked(3)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(1))) {
-                        for (preset in row) {
-                            FilterChip(
-                                selected = chosen == preset,
-                                enabled = preset?.supports(shape, rotation) != false,
-                                onClick = {
-                                    selected = preset
-                                    if (preset != null) window = preset.centeredCrop(shape, rotation) ?: fullPublishingCrop
-                                },
-                                label = { Text(stringResource(preset?.label ?: R.string.publishing_crop_free)) },
-                            )
-                        }
-                    }
-                }
-                if (chosen != null && chosen != PublishingCropPreset.ORIGINAL && photos.size > 1) {
-                    TextButton(
-                        enabled = image != null && photos.all { chosen.supports(it.sourceSize, it.edit.rotation) },
-                        onClick = { onApply(chosen, true, appliedCrop) },
-                    ) { Text(stringResource(R.string.publishing_crop_apply_all)) }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = preview != null, onClick = { onApply(chosen, false, appliedCrop) }) {
-                Text(stringResource(R.string.publishing_crop_apply))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.dialog_cancel)) }
-        },
-    )
 }
 
 @Composable

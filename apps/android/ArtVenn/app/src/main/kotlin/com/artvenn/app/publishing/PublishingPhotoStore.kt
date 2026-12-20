@@ -101,6 +101,8 @@ internal data class PreparedLiveMotion(
 }
 
 internal interface PublishingPhotoStore {
+    suspend fun importPeak(uris: List<Uri>, original: Boolean, maximum: Long): ImportPeak? = null
+    suspend fun availableForImport(): Long = Long.MAX_VALUE
     suspend fun prepare(account: String, uri: Uri, maximumBytes: Long): PreparedPublishingPhoto
     suspend fun prepareOriginal(account: String, uri: Uri, maximumBytes: Long): PreparedPublishingPhoto =
         error("Original preparation is unavailable")
@@ -147,6 +149,13 @@ internal class PlatformPublishingPhotoStore(
     private var started = false
     private val standardMotion by lazy { StandardLiveMotionProcessor(Media3StandardLiveMotionCodec(appContext)) }
 
+    override suspend fun importPeak(uris: List<Uri>, original: Boolean, maximum: Long): ImportPeak = withContext(io) {
+        startCache()
+        appContext.importPeak(uris, original, maximum)
+    }
+
+    override suspend fun availableForImport(): Long = withContext(io) { appContext.importFreeSpace() }
+
     override fun file(account: String, key: String): File {
         require(accountPattern.matches(account) && RequestIdentity.isValid(key))
         return File(File(root, account), "$key.image")
@@ -175,7 +184,11 @@ internal class PlatformPublishingPhotoStore(
     suspend fun eraseAccount(account: String) = withContext(io) {
         require(accountPattern.matches(account))
         removedAccounts += account
-        val results = listOf(File(root, account), File(stagingRoot, account)).map { !it.exists() || it.deleteRecursively() }
+        val locations = listOfNotNull(
+            File(root, account), File(stagingRoot, account),
+            if (!temporary) File(appContext.cacheDir, "publishing-camera/$account") else null,
+        )
+        val results = locations.map { !it.exists() || it.deleteRecursively() }
         if (!results.all { it }) throw IOException("Unable to clear the photo cache")
     }
 
@@ -240,6 +253,8 @@ internal class PlatformPublishingPhotoStore(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: PublishingLiveCounterpartMissing) {
+                throw failure
+            } catch (failure: ImportSpaceLost) {
                 throw failure
             } catch (_: OutOfMemoryError) {
                 throw IOException("Original photo exceeded available memory")
@@ -391,6 +406,9 @@ internal class PlatformPublishingPhotoStore(
                                 null
                             }
                         }
+                        // Once converted, the staged original pair has no journal or upload owner.
+                        remove(account, original.key)
+                        stagedKeys.remove(original.key)
                         if (prepared != null) produced += prepared
                         else failed = true
                     }
@@ -451,6 +469,7 @@ internal class PlatformPublishingPhotoStore(
                 copyRange(source, video, requireNotNull(container.videoOffset), requireNotNull(container.videoLength))
             }
             prepared = prepareLocalStill(account, still, maximumBytes)
+            checkImportSpace(directory, minOf(maximumBytes, video.length()))
             val converted = standardMotion.preprocess(video, output)
             if (converted !is StandardLiveMotionProcessor.Result.Optimized || output.length() !in 1..maximumBytes) {
                 throw StandardMotionUnavailable()
@@ -486,6 +505,7 @@ internal class PlatformPublishingPhotoStore(
                 while (remaining > 0) {
                     scope.ensureActive()
                     val bytes = minOf(remaining, buffer.size.toLong()).toInt()
+                    if ((length - remaining) % (1024 * 1024L) == 0L) checkImportSpace(input, minOf(remaining, 1_048_576L))
                     source.readFully(buffer, 0, bytes)
                     target.write(buffer, 0, bytes)
                     remaining -= bytes
@@ -515,6 +535,8 @@ internal class PlatformPublishingPhotoStore(
     private suspend fun <T> importOrNull(read: suspend () -> T?): T? = try {
         read()
     } catch (failure: CancellationException) {
+        throw failure
+    } catch (failure: ImportSpaceLost) {
         throw failure
     } catch (_: Exception) {
         null
@@ -624,6 +646,8 @@ internal class PlatformPublishingPhotoStore(
                 LimitedOutput(optimized.outputStream().buffered(), maximumBytes).use {
                     decoded.compress(format, if (alpha) 100 else 92, it)
                 } && optimized.length() in 1..maximumBytes
+            } catch (failure: ImportSpaceLost) {
+                throw failure
             } catch (_: IOException) {
                 false
             }
@@ -639,6 +663,8 @@ internal class PlatformPublishingPhotoStore(
                     openSource().use { input ->
                         LimitedOutput(raw.outputStream().buffered(), maximumBytes).use { output -> input.copyTo(output) }
                     }
+                } catch (failure: ImportSpaceLost) {
+                    throw failure
                 } catch (_: IOException) {
                     null
                 }
@@ -667,6 +693,8 @@ internal class PlatformPublishingPhotoStore(
                 if (retain) StandardStillOutcome.RETAINED else StandardStillOutcome.OPTIMIZED, hash,
             )
         } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: ImportSpaceLost) {
             throw failure
         } catch (_: OutOfMemoryError) {
             throw IOException("Standard photo exceeded available memory")
@@ -743,17 +771,27 @@ internal class PlatformPublishingPhotoStore(
         return false
     }
 
-    private class LimitedOutput(out: OutputStream, private val limit: Long) : FilterOutputStream(out) {
+    private inner class LimitedOutput(out: OutputStream, private val limit: Long) : FilterOutputStream(out) {
         private var size = 0L
+        private var checked = 0L
+
+        private fun reserve(length: Int) {
+            if (size + length <= checked) return
+            val chunk = maxOf(length.toLong(), minOf(limit - size, 1_048_576L))
+            checkImportSpace(appContext.cacheDir, chunk)
+            checked = size + chunk
+        }
 
         override fun write(value: Int) {
             if (size == limit) throw IOException("Encoded photo exceeded its limit")
+            reserve(1)
             out.write(value)
             size++
         }
 
         override fun write(bytes: ByteArray, offset: Int, length: Int) {
             if (length > limit - size) throw IOException("Encoded photo exceeded its limit")
+            reserve(length)
             out.write(bytes, offset, length)
             size += length
         }

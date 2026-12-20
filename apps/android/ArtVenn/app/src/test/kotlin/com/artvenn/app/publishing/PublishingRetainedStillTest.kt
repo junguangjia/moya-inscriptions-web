@@ -28,6 +28,8 @@ class PublishingRetainedStillTest {
         assertEquals(actor.revision, request.revision)
         assertNull(retainedStillSource(actor, entry.copy(itemId = "media-item-${"c".repeat(32)}"), media, thumbnail = true))
         assertNull(retainedStillSource(actor, entry, media.copy(state = PublishingMediaState.PROCESSING), thumbnail = true))
+        assertNull(retainedStillSource(actor, entry, media.copy(kind = PublishingItemKind.LIVE), thumbnail = false))
+        assertNull(retainedStillSource(actor, entry, media.copy(qualityMode = PublishingQuality.ORIGINAL), thumbnail = false))
     }
 
     @Test fun rejectsExternalUrlsAndMismatchedRoles() {

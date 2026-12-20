@@ -1,0 +1,8 @@
+<resources>
+    <string name="publishing_queue_confirmation">图片将在后台上传和处理，完成后自动发布，可继续浏览</string>
+    <string name="publishing_queue_browsing">正在后台上传，完成后自动发布，可继续浏览</string>
+    <string name="publishing_queue_continue">继续浏览</string>
+    <string name="publishing_queue_cancel">取消自动发布，继续编辑</string>
+    <string name="publishing_edit_after_queue">上一件作品正在后台发布，完成后再编辑此作品。</string>
+    <string name="publishing_edit_after_failed_queue">上一件作品未能完成发布，请先处理它，再编辑此作品。</string>
+</resources>
