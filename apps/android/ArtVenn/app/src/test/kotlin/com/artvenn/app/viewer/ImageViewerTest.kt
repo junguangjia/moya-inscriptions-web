@@ -266,6 +266,50 @@ class ImageViewerTest {
     }
 
     @Test
+    fun anUnresolvableZoomCandidateFallsBackWithoutAnotherGesture() {
+        graph()
+        val item = image("a")
+        val media = item.media
+        val responsive = media.responsive.copy(
+            renditions = media.responsive.renditions!!.map {
+                if (it.width == FULL_WIDTH) it.copy(src = "unsupported-full.webp") else it
+            },
+        )
+        viewer(ViewerContent(listOf(item.copy(media = media.copy(responsive = responsive))), rightToLeft = false))
+        waitForImages(1)
+        assertTrue(shownWidth() < ANCHOR_WIDTH)
+
+        pinchOut()
+        rule.waitUntil(WAIT_MS) { shownWidth() == ANCHOR_WIDTH }
+        rule.waitForIdle()
+        assertEquals(0, fullRequests)
+        assertEquals(1, network.seen.count { it.path == "/a/1600x900.webp" })
+        rule.onAllNodesWithText("图像无法加载").assertCountEquals(0)
+    }
+
+    @Test
+    fun exhaustingTheWiderCandidatesKeepsTheFitImageWithoutRetrying() {
+        graph("/a/3200x1800.webp", "/a/1600x900.webp")
+        val item = image("a")
+        val media = item.media
+        val responsive = media.responsive.copy(
+            renditions = media.responsive.renditions!!.filter { it.width >= 1080 },
+        )
+        viewer(ViewerContent(listOf(item.copy(media = media.copy(responsive = responsive))), rightToLeft = false))
+        waitForImages(1)
+        assertEquals(1080, shownWidth())
+
+        pinchOut()
+        rule.waitWithMainLooper(WAIT_MS) { network.seen.any { it.path == "/a/1600x900.webp" } }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals(1080, shownWidth())
+        assertEquals(true, current().fetchSemanticsNode().config.getOrNull(ViewerDisplayedKey))
+        assertEquals(listOf("/a/1080x608.webp", "/a/3200x1800.webp", "/a/1600x900.webp"), network.seen.map { it.path })
+        rule.onAllNodesWithText("图像无法加载").assertCountEquals(0)
+    }
+
+    @Test
     fun aFailedFitCandidateShowsTheFailureText() {
         graph("/a/480x270.webp", "/a/1080x608.webp", "/a/1600x900.webp")
         viewer(ViewerContent(listOf(image("a")), rightToLeft = false))
