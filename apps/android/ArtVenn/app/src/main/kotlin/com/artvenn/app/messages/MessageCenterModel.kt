@@ -2,7 +2,17 @@ package com.artvenn.app.messages
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.artvenn.app.R
+import com.artvenn.app.discussion.DiscussionSources
+import com.artvenn.app.discussion.UnavailableDiscussionTarget
+import com.artvenn.app.discussion.discussionReader
+import com.artvenn.app.discussion.resolveDiscussion
+import com.artvenn.app.shell.DiscussionJump
+import com.artvenn.app.shell.ShellAction
 import com.artvenn.model.AuthorPeoplePage
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
+import com.artvenn.model.DiscussionTargetType
 import com.artvenn.model.DirectConversation
 import com.artvenn.model.DirectMessage
 import com.artvenn.model.DirectMessagePage
@@ -15,6 +25,7 @@ import com.artvenn.model.NotificationUnread
 import com.artvenn.model.RequestIdentity
 import com.artvenn.model.SendDirectMessageCommand
 import com.artvenn.network.PublicApiFailure
+import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -79,7 +90,23 @@ internal data class MessageCenterState(
     override fun toString(): String = "MessageCenterState"
 }
 
+internal fun NotificationItem.canOpenActivity(): Boolean = available && when (target?.type) {
+    DiscussionTargetType.CATALOG, DiscussionTargetType.WORK -> true
+    DiscussionTargetType.ARTICLE -> commentId != null
+    else -> false
+}
+
+internal fun NotificationItem.activityProfile(): String? =
+    actors.firstOrNull()?.id?.takeIf { canOpenActivity() && CommunityIdentifiers.isAuthorId(it) }
+
+internal fun NotificationItem.activityCountLabel(): Int? = when {
+    !canOpenActivity() || actorCount <= actors.size -> null
+    actors.isEmpty() -> R.string.activity_people
+    else -> R.string.activity_more_people
+}
+
 private const val INBOX_LIMIT = 200
+private const val MAX_REFRESH_PAGES = 10
 private const val REFRESH_MS = 10_000L
 private const val REFRESH_MAX_MS = 60_000L
 private const val UNDO_MS = 4_000L
@@ -107,6 +134,7 @@ internal class MessageCenterModel(
     private var initialEntryHandled = false
     private var badges: Job? = null
     private var notificationVisit: Job? = null
+    private var openingActivity: Job? = null
     private var visitObservation: NotificationObservation? = null
 
     init {
@@ -260,6 +288,70 @@ internal class MessageCenterModel(
                 draftRevision = revision + 1,
                 pendingSend = false,
             )
+        }
+    }
+
+    fun currentRow(actor: MessageActor, item: NotificationItem): Boolean =
+        owns(actor) && item.canOpenActivity() && item in mutable.value.notifications.orEmpty()
+
+    fun openActivity(
+        actor: MessageActor,
+        item: NotificationItem,
+        discussions: Lazy<DiscussionSources>? = null,
+        open: (ShellAction.OpenNotificationTarget) -> Unit,
+    ) {
+        if (!currentRow(actor, item) || openingActivity?.isActive == true) return
+        val target = item.target ?: return
+        val comment = item.commentId
+        val ticket = epoch
+        fun stillVisible() = valid(actor, ticket) && mutable.value.notifications.orEmpty().any {
+            it.id == item.id && it.target == target && it.commentId == comment && it.canOpenActivity()
+        }
+        openingActivity = work.launch {
+            val jump = try {
+                if (comment != null) {
+                    val reads = checkNotNull(discussions).value
+                    val reader = reads.identity.value.discussionReader()
+                    check(reader.confirmedAccountId == actor.accountId && reader.revision == actor.revision)
+                    val first = reads.read(target, reader, 1, null)
+                    if (!stillVisible()) return@launch
+                    val located = reads.resolveDiscussion(target, reader, comment, first)
+                    // Only the visible discussion acknowledges the observation after a successful location.
+                    DiscussionJump(comment, actor.accountId, actor.revision, item.observation.takeIf { item.unread })
+                        .withLocation(located)
+                } else {
+                    val type = when (target.type) {
+                        DiscussionTargetType.WORK -> ContentTargetType.WORK
+                        DiscussionTargetType.CATALOG -> ContentTargetType.CATALOG
+                        else -> return@launch
+                    }
+                    if (!source.confirmContent(actor, ContentTarget(type, target.id))) throw UnavailableDiscussionTarget()
+                    null
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (!stillVisible()) return@launch
+                if (error is UnavailableDiscussionTarget || (error as? PublicApiFailure)?.status in setOf(403, 404, 410)) {
+                    mutable.value = mutable.value.copy(notifications = mutable.value.notifications?.map {
+                        if (it.id == item.id) it.copy(available = false, actors = emptyList(), text = "", unread = false) else it
+                    })
+                } else {
+                    mutable.value = mutable.value.copy(issue = MessageIssue.LOAD)
+                }
+                return@launch
+            }
+            if (!stillVisible()) return@launch
+            if (jump == null && item.unread) {
+                try {
+                    source.markNotifications(actor, item.observation)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The inbox rechecks read state on return, without inferring success or replaying this write.
+                }
+            }
+            if (stillVisible()) open(ShellAction.OpenNotificationTarget(target, jump))
         }
     }
 
@@ -422,10 +514,23 @@ internal class MessageCenterModel(
                 val filter = current.filter
                 val changed = when {
                     filter != null -> {
-                        val next = source.notifications(actor, filter, current.notificationCursor.takeIf { more })
+                        var next = source.notifications(actor, filter, current.notificationCursor.takeIf { more })
                         if (!valid(actor, ticket)) return@launch
-                        val preceding = current.notifications.orEmpty().takeIf { more }.orEmpty()
-                        val combined = (preceding + next.items).distinctBy(NotificationItem::id)
+                        val loaded = current.notifications.orEmpty()
+                        val preceding = loaded.takeIf { more }.orEmpty()
+                        var combined = (preceding + next.items).distinctBy(NotificationItem::id)
+                        // Resume at the same keyed row, revalidating private excerpts with fresh cursors.
+                        val tail = loaded.lastOrNull()?.id
+                        var pages = 1
+                        while (!more && pages < MAX_REFRESH_PAGES && combined.size < INBOX_LIMIT && tail != null &&
+                            (combined.size < loaded.size || combined.none { it.id == tail })
+                        ) {
+                            val cursor = next.nextCursor ?: break
+                            next = source.notifications(actor, filter, cursor)
+                            if (!valid(actor, ticket)) return@launch
+                            combined = (combined + next.items).distinctBy(NotificationItem::id)
+                            pages++
+                        }
                         mutable.value.copy(
                             notifications = combined.take(INBOX_LIMIT),
                             notificationCursor = next.nextCursor.takeIf { combined.size < INBOX_LIMIT },
@@ -475,7 +580,10 @@ internal class MessageCenterModel(
                         } else {
                             MessageIssue.LOAD
                         }
-                        mutable.value = mutable.value.copy(loading = false, issue = issue)
+                        mutable.value = if (current.filter != null && (!more || issue == MessageIssue.ACCESS)) {
+                            mutable.value.copy(loading = false, issue = issue, notifications = null,
+                                notificationCursor = null, observation = null)
+                        } else mutable.value.copy(loading = false, issue = issue)
                     }
                 }
             }
@@ -503,8 +611,10 @@ internal class MessageCenterModel(
         val id = target.conversationId ?: found?.id
         if (!valid(actor, ticket) || mutable.value.target != target) return null
         if (id == null) return mutable.value.copy(history = emptyList())
+        check(target.recipientId == null || found?.participant?.id == target.recipientId)
         val next = source.history(actor, id, current.nextBefore.takeIf { more })
         if (!valid(actor, ticket) || mutable.value.target != target) return null
+        check(next.conversation.id == id && (target.recipientId == null || next.conversation.participant.id == target.recipientId))
         return mergeHistory(current, next, more)
     }
 
@@ -555,6 +665,8 @@ internal class MessageCenterModel(
         seenJob = null
         badges?.cancel()
         badges = null
+        openingActivity?.cancel()
+        openingActivity = null
         notificationVisit?.cancel()
         notificationVisit = null
         refreshRequested = false

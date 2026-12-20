@@ -336,7 +336,6 @@
          and the reference labels); apps/web/features/authors/work-detail.tsx (the non-owner notice). -->
     <string name="work_detail_untitled">未命名作品</string>
     <string name="work_detail_publication">%1$d年%2$d月%3$d日</string>
-    <string name="work_detail_edited">已编辑</string>
     <string name="work_detail_authorship">作品性质</string>
     <string name="work_authorship_original">原创</string>
     <string name="work_authorship_copy_practice">临摹或练习</string>
@@ -1012,7 +1011,6 @@
     <string name="discussion_delete_confirmation">删除这条评论？其下的所有回复也会一并删除，且无法恢复。</string>
     <string name="discussion_reply">回复</string>
     <string name="discussion_replying_to">回复 %1$s</string>
-    <string name="discussion_reply_author_to_author">%1$s 回复 %2$s</string>
     <string name="discussion_load_replies">加载更多回复</string>
     <!-- Live Threads, from the Web topic list and detail. -->
     <string name="thread_empty">暂无话题</string>
@@ -1158,7 +1156,6 @@
     <string name="messages_all">全部</string>
     <string name="messages_likes">赞和收藏</string>
     <string name="messages_comments">评论</string>
-    <string name="messages_mentions">提及</string>
     <string name="messages_reply">回复了你</string>
     <string name="messages_mark_read">标为已读</string>
     <string name="messages_empty">暂无消息</string>
@@ -1251,9 +1248,6 @@
     <string name="support_reason_impersonation">冒充他人</string>
     <string name="support_reason_copyright">侵犯版权</string>
     <string name="support_reason_other">其他</string>
-    <string name="support_status_open">已受理</string>
-    <string name="support_status_reviewing">处理中</string>
-    <string name="support_status_resolved">已处理</string>
     <string name="support_status_appealed">申诉处理中</string>
     <string name="support_status_unknown">状态暂不可用</string>
 

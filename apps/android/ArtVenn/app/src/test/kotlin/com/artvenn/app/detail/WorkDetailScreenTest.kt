@@ -43,6 +43,7 @@ import com.artvenn.model.UserWork
 import com.artvenn.model.WorkAuthorship
 import com.artvenn.model.WorkAuthorshipKind
 import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.LinkRouter
 import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.WorkDetailFailure
 import com.artvenn.reading.WorkDetailPresenter
@@ -57,7 +58,7 @@ import org.robolectric.annotation.Config
 
 /**
  * The work Detail layer's semantics tree and state (N05 to N07, N15), against the guest cases of
- * apps/web/features/detail/catalog-detail-screen.test.tsx ("marks a real content update as 已编辑…",
+ * apps/web/features/detail/catalog-detail-screen.test.tsx ("marks a real content update as 编辑于…",
  * "names an untitled work only for assistive technology", "presents a text-only work without a
  * missing-image block…", "shows a work's authorship to every reader…"),
  * calligraphy-detail-layout.test.tsx ("reads an untitled text-only work in the same strip…"),
@@ -175,9 +176,9 @@ class WorkDetailScreenTest {
         rule.onNodeWithTag(CALLIGRAPHY_WORK_DETAIL_TAG).performScrollToKey("strip")
         inStrip("春日临帖").assertExists()
         inStrip("临帖一通").assertExists()
-        // Long zh-CN form with the year, then 已编辑; the date is not passed through VerticalText.
+        // 编辑于 followed by the long zh-CN form with the year; the date is not passed through VerticalText.
         inStrip("2026年9月").assertExists()
-        inStrip("已编辑").assertExists()
+        inStrip("编辑于").assertExists()
         scrollStripTo("authorship:0")
         inStrip("作品性质", exact = true).assertExists()
         inStrip("临摹或练习", exact = true).assertExists()
@@ -196,11 +197,11 @@ class WorkDetailScreenTest {
         screen(loaded(detailWork()))
         rule.onNodeWithTag(CALLIGRAPHY_WORK_DETAIL_TAG).performScrollToKey("strip")
         inStrip("2026年9月").assertExists()
-        rule.onAllNodes(stripText("已编辑")).assertCountEquals(0)
+        rule.onAllNodes(stripText("编辑于")).assertCountEquals(0)
         rule.runOnUiThread { screenState = loaded(detailWork(firstPublishedAt = null, editedAt = "2026-09-12T08:00:00.000Z")) }
         rule.waitForIdle()
         rule.onAllNodes(stripText("2026年")).assertCountEquals(0)
-        rule.onAllNodes(stripText("已编辑")).assertCountEquals(0)
+        rule.onAllNodes(stripText("编辑于")).assertCountEquals(0)
         // No authorship declared: no section, never an invented 原创.
         rule.onAllNodes(stripText("作品性质")).assertCountEquals(0)
     }
@@ -248,7 +249,7 @@ class WorkDetailScreenTest {
         rule.onNodeWithText("春日临帖").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         rule.onNodeWithText("临帖一通").assertExists()
         rule.onNodeWithText("2026年9月", substring = true).assertExists()
-        rule.onNodeWithText("已编辑").assertExists()
+        rule.onNodeWithText("编辑于").assertExists()
         list.performScrollToKey("actions")
         rule.onNodeWithTag(WORK_AUTHOR_TAG).assertExists()
         list.performScrollToKey("authorship")
@@ -414,6 +415,37 @@ class WorkDetailScreenTest {
         rule.waitUntil(WAIT_MS) { rule.onAllNodesWithText("暂时无法加载资料").fetchSemanticsNodes().isEmpty() }
         rule.waitForIdle()
         assertEquals(2, sources.reads.size)
+    }
+
+    @Test
+    fun aSharedWorkPhotoWaitsForTheFreshRevisionAndReturnsToItsDetail() {
+        val sources = FakeWorkDetailSources(knownWork = detailWork(media = media.take(1)), layout = FeedLayout.DOUBLE).apply {
+            answers += WorkAnswer.Value(detailWork(media = media))
+            gate = CompletableDeferred()
+        }
+        shellWith(sources)
+        dispatch(ShellAction.ApplyLink(LinkRouter().route("https://example.test/?workId=$WORK_ID&image=${media[2].id}#viewer")))
+        assertEquals(viewer(media[2].id), shell.topLayer)
+        sources.gate!!.complete(Unit)
+        rule.waitWithMainLooper(WAIT_MS) { sources.recorded.isNotEmpty() }
+        rule.waitForIdle()
+        assertEquals(viewer(media[2].id), shell.topLayer)
+        pressBack()
+        assertEquals(ShellLayer.WorkDetail(WORK_ID), shell.topLayer)
+        rule.onNodeWithText("3 / 3").assertExists()
+        assertEquals(1, sources.reads.size)
+    }
+
+    @Test
+    fun missingSharedPhotoFallsBackToTheCachedWorkAfterAFailedRefresh() {
+        val sources = FakeWorkDetailSources(knownWork = detailWork(media = media)).apply {
+            answers += WorkAnswer.Failure(ReadingFailure.NETWORK)
+        }
+        shellWith(sources)
+        dispatch(ShellAction.ApplyLink(LinkRouter().route("https://example.test/?workId=$WORK_ID&image=gone#viewer")))
+        rule.waitWithMainLooper(WAIT_MS) { shell.layers.size == 1 }
+        assertEquals(ShellLayer.WorkDetail(WORK_ID), shell.topLayer)
+        assertEquals(1, sources.reads.size)
     }
 
     @Test

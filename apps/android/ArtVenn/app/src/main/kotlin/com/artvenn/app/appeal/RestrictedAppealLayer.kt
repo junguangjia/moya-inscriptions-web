@@ -39,7 +39,8 @@ import com.artvenn.app.evidence.PrivateEvidencePanel
 import com.artvenn.app.evidence.PrivateEvidencePicker
 import com.artvenn.app.evidence.canUploadPrivateEvidence
 import com.artvenn.app.evidence.rememberPrivateEvidencePicker
-import com.artvenn.app.messages.CommunityCaseCard
+import com.artvenn.app.messages.DecisionCard
+import com.artvenn.app.messages.caseMessageText
 import com.artvenn.app.messages.CommunityFormButton
 import com.artvenn.app.messages.CommunityFormNote
 import com.artvenn.app.messages.CommunityFormSelect
@@ -227,11 +228,7 @@ private fun RestrictedDecisions(state: RestrictedAppealState, model: RestrictedA
     for (item in state.decisions.orEmpty()) key(item.decision.id) {
         val selected = state.selected?.takeIf { it.decision.id == item.decision.id }
         val shown = selected ?: item
-        CommunityCaseCard(stringResource(R.string.support_decisions)) {
-            MessageStatus(shown.decision.reason)
-            CommunityFormNote(stringResource(R.string.support_case_number, shown.caseId))
-            messageTime(shown.decision.createdAt)?.let { CommunityFormNote(it) }
-            shown.appeal?.let { MessageStatus(it.text) }
+        DecisionCard(shown) {
             val ready = !state.busy && !state.uncertain
             CommunityFormButton(
                 stringResource(if (selected == null) R.string.support_expand_decision else R.string.support_collapse_case),
@@ -240,7 +237,7 @@ private fun RestrictedDecisions(state: RestrictedAppealState, model: RestrictedA
             )
             if (selected != null) {
                 selected.messages.forEach { message ->
-                    MessageStatus(message.text)
+                    MessageStatus(caseMessageText(message.kind, message.text))
                     messageTime(message.createdAt)?.let { CommunityFormNote(it) }
                 }
                 val form = state.form

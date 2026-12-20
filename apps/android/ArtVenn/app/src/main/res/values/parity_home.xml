@@ -1,0 +1,12 @@
+<resources>
+    <string name="work_edited_on">编辑于</string>
+    <string name="interest_selected_count">已选 %1$d 项</string>
+    <string name="interest_limit">最多可选 %1$d 项</string>
+    <string name="interest_unrestricted">未限定方向</string>
+    <string name="interest_all">全部内容</string>
+    <string name="interest_loading">正在读取兴趣方向…</string>
+    <string name="interest_read_failed">读取兴趣方向失败</string>
+    <string name="personalization_enabled">按所选兴趣优先排列发现页内容</string>
+    <string name="personalization_disabled">已关闭，不再发送兴趣偏好</string>
+    <string name="interest_saving">正在保存…</string>
+</resources>

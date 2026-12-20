@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import com.artvenn.app.discussion.LocalThreadSources
+import com.artvenn.app.messages.LocalSupportSources
 import com.artvenn.app.discussion.ThreadTopicPane
 import com.artvenn.app.editorial.EditorialIndex
 import com.artvenn.app.editorial.TimelinePanel
@@ -147,6 +148,7 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
     val openProfile: (String) -> Unit = remember { { authorId -> onAction(ShellAction.OpenProfile(authorId)) } }
     val openComments: (ContentTarget) -> Unit = remember { { target -> onAction(ShellAction.OpenContentComments(target)) } }
     val signInForColophon: () -> Unit = remember { { onAction(ShellAction.OpenSignIn()) } }
+    val reportLiveWork: (String) -> Unit = remember { { id -> onAction(ShellAction.OpenLiveWorkReport(id)) } }
     val reportColophon: (String) -> Unit = remember {
         { id -> if (isPublicUserId(id)) onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.COMMENT, id))) }
     }
@@ -186,6 +188,7 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
                         HomeFeed.DISCOVER -> DiscoverPanel(
                             active, padding, openDetail, openWorkDetail, openProfile, openFeedViewer, viewing = viewing,
                             onOpenComments = openComments, onSignInForColophon = signInForColophon, onReportColophon = reportColophon,
+                            onReportLiveWork = if (LocalSupportSources.current != null) reportLiveWork else null,
                         )
                         HomeFeed.TIMELINE -> TimelinePanel(active, padding, state.timelineYear) {
                             context.onAction(ShellAction.OpenTimelineEntry(it))

@@ -1,5 +1,7 @@
 package com.artvenn.app.publishing
 
+import com.artvenn.model.PublishingCrop
+import com.artvenn.model.PublishingEdit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +9,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PublishingPresetCropTest {
+    @Test
+    fun batchCropKeepsAnExistingOffCentreCropInTheRotatedFrame() {
+        val source = StandardPhotoSize(1600, 800)
+        val crop = PublishingCrop(0.1, 0.0, 0.5, 1.0)
+        assertTrue(PublishingCropPreset.SQUARE.matches(source, PublishingEdit(0, crop)))
+        assertFalse(PublishingCropPreset.SQUARE.matches(source, PublishingEdit(90, crop)))
+        assertTrue(PublishingCropPreset.SQUARE.matches(source, PublishingEdit(90, PublishingCrop(0.0, 0.4, 1.0, 0.5))))
+    }
+
     @Test
     fun originalAspectLeavesOriginalPixelsUnrestricted() {
         val size = StandardPhotoSize(1, 16_384)

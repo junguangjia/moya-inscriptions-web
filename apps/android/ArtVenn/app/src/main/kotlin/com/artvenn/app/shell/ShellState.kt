@@ -2,6 +2,7 @@ package com.artvenn.app.shell
 
 import androidx.compose.runtime.Immutable
 import com.artvenn.app.article.ArticleEditorEntry
+import com.artvenn.app.discussion.LocatedDiscussion
 import com.artvenn.model.CommunityReportTarget
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.NotificationObservation
@@ -24,7 +25,16 @@ enum class Destination {
 }
 
 /** A private/actor-bound notification request, held only in process. */
-data class DiscussionJump(val commentId: String, val accountId: String, val revision: Long, val observation: NotificationObservation? = null)
+data class DiscussionJump(val commentId: String, val accountId: String, val revision: Long, val observation: NotificationObservation? = null) {
+    // A one-use, process-only transfer. The layer's jump is transient, and neither the page
+    // contents nor an observation belongs in a saved navigation identity.
+    internal var located: LocatedDiscussion? = null
+        private set
+
+    internal fun withLocation(result: LocatedDiscussion) = apply { located = result }
+
+    internal fun takeLocation(): LocatedDiscussion? = located.also { located = null }
+}
 
 /** The 讨论 feeds in the Web's order (discussion-screen.tsx): 近闻, 话题, 专题. */
 @Serializable
@@ -152,8 +162,9 @@ sealed interface ShellLayer {
     data class Messages(
         @Transient val recipientId: String? = null,
         @Transient val recipientName: String? = null,
+        val scope: Int = 0,
     ) : ShellLayer {
-        override val identity: String get() = "messages"
+        override val identity: String get() = if (scope == 0) "messages" else "messages:$scope"
     }
 
     @Serializable
@@ -193,8 +204,13 @@ sealed interface ShellLayer {
         val authorId: String,
         val people: ProfilePeople? = null,
         val fromMessages: Boolean = false,
+        val discussionOrigin: String? = null,
     ) : ShellLayer {
-        override val identity: String get() = if (fromMessages) "profile:messages:$authorId" else "profile:$authorId"
+        override val identity: String get() = when {
+            discussionOrigin != null -> "profile:discussion:$discussionOrigin:$authorId"
+            fromMessages -> "profile:messages:$authorId"
+            else -> "profile:$authorId"
+        }
     }
 
     /** A published work's Detail (N05). */

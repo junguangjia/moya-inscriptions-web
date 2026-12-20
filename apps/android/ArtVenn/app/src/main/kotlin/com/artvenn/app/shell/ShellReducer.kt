@@ -55,6 +55,9 @@ sealed interface ShellAction {
 
     data class OpenReport(val target: CommunityReportTarget) : ShellAction
 
+    /** Only the LIVE work menu in the single-column feed emits this action. */
+    data class OpenLiveWorkReport(val workId: String) : ShellAction
+
     data object OpenSettings : ShellAction
 
     /** A Settings page one level below the page shown (a factor flow below 账号与安全). */
@@ -75,7 +78,7 @@ sealed interface ShellAction {
     data class OpenEditorialDetail(val id: String, val collection: Boolean = false) : ShellAction
 
     /** An author's profile (`openProfile`). */
-    data class OpenProfile(val authorId: String) : ShellAction
+    data class OpenProfile(val authorId: String, val fromComment: Boolean = false) : ShellAction
 
     /** The 关注 or 粉丝 list of the profile on top (N04). */
     data class OpenProfilePeople(val authorId: String, val people: ProfilePeople) : ShellAction
@@ -214,9 +217,10 @@ object ShellReducer {
         is ShellAction.OpenMessageWith -> {
             val top = state.topLayer as? ShellLayer.Profile
             if (top?.authorId == action.authorId && top.people == null && CommunityIdentifiers.isAuthorId(action.authorId)) {
-                val layer = ShellLayer.Messages(action.authorId, action.displayName)
-                val existing = state.layers.indexOfLast { it is ShellLayer.Messages }
-                if (existing < 0) state.push(layer) else state.copy(layers = state.layers.take(existing) + layer)
+                // A profile can sit above an inbox, a located comment and its live composer.
+                // Each opened conversation owns a separate store. Never unwind through those layers.
+                val scope = state.layers.count { it is ShellLayer.Messages }
+                state.push(ShellLayer.Messages(action.authorId, action.displayName, scope))
             } else state
         }
         is ShellAction.OpenSupport -> when {
@@ -230,6 +234,12 @@ object ShellReducer {
             else -> state
         }
         is ShellAction.OpenReport -> openReport(state, action.target)
+        is ShellAction.OpenLiveWorkReport -> {
+            if (!isBareDiscover(state) || !CommunityIdentifiers.isWorkId(action.workId)) state
+            else state.push(ShellLayer.Support(
+                SupportDestination.REPORT, CommunityReportTarget(CommunityReportTargetType.WORK, action.workId),
+            ))
+        }
         ShellAction.OpenSettings -> if (state.layers.isEmpty()) state.push(ShellLayer.Settings()) else state
         is ShellAction.OpenSettingsChild -> openSettingsChild(state, action.child)
         ShellAction.ShowSettingsRoot -> {
@@ -253,7 +263,7 @@ object ShellReducer {
                 else -> state
             }
         } else state
-        is ShellAction.OpenProfile -> openProfile(state, action.authorId)
+        is ShellAction.OpenProfile -> openProfile(state, action.authorId, action.fromComment)
         is ShellAction.OpenProfilePeople -> openProfilePeople(state, action.authorId, action.people)
         is ShellAction.CloseProfilePeople -> {
             val top = state.topLayer as? ShellLayer.Profile
@@ -403,11 +413,23 @@ object ShellReducer {
         return if (matches) state.push(ShellLayer.Support(SupportDestination.REPORT, target)) else state
     }
 
-    private fun openProfile(state: ShellState, authorId: String): ShellState {
+    private fun openProfile(state: ShellState, authorId: String, fromComment: Boolean): ShellState {
         if (!CommunityIdentifiers.isAuthorId(authorId)) return state
+        if (fromComment) {
+            val origin = state.topLayer ?: return state
+            if (origin !is ShellLayer.Detail && origin !is ShellLayer.WorkDetail &&
+                !(origin is ShellLayer.EditorialDetail && !origin.collection)
+            ) return state
+            // A previous copy of this profile may sit underneath a discussion with an unsent draft.
+            return state.pushOrReturn(ShellLayer.Profile(authorId, discussionOrigin = origin.identity))
+        }
         return when (state.topLayer) {
             null, is ShellLayer.Detail, is ShellLayer.WorkDetail -> state.pushOrReturn(ShellLayer.Profile(authorId))
-            is ShellLayer.Messages -> state.pushOrReturn(ShellLayer.Profile(authorId, fromMessages = true))
+            is ShellLayer.Messages -> {
+                val messages = state.topLayer as ShellLayer.Messages
+                state.pushOrReturn(ShellLayer.Profile(authorId, fromMessages = true,
+                    discussionOrigin = messages.identity.takeIf { messages.scope > 0 }))
+            }
             is ShellLayer.Profile -> state.withoutPeople().pushOrReturn(ShellLayer.Profile(authorId))
             else -> state
         }
@@ -498,7 +520,12 @@ object ShellReducer {
                 ShellLayer.Viewer(ViewerOwner.Detail(layer.catalogId), layer.mediaId),
             )
             is LinkLayer.Profile -> listOf(ShellLayer.Profile(layer.authorId))
-            is LinkLayer.WorkDetail -> listOf(ShellLayer.WorkDetail(layer.workId))
+            is LinkLayer.WorkDetail -> buildList {
+                add(ShellLayer.WorkDetail(layer.workId))
+                layer.mediaId?.takeIf { PlatformIdentity.isValid(it) }?.let {
+                    add(ShellLayer.Viewer(ViewerOwner.WorkDetail(layer.workId), it))
+                }
+            }
             is LinkLayer.Editorial -> listOf(ShellLayer.EditorialDetail(layer.id, layer.collection))
             is LinkLayer.Thread -> listOf(ShellLayer.ThreadDetail(layer.id))
         }
