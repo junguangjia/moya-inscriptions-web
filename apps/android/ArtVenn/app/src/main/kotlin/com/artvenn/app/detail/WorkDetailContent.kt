@@ -247,7 +247,7 @@ private fun bodyStyle(): TextStyle = ArtVennDesign.type("body").copy(lineHeight 
 
 /** DetailIdentity for a work: the title (or the hidden heading), the body and the publication line. */
 @Composable
-private fun WorkIdentityCard(detail: WorkDetailPresentation, modifier: Modifier = Modifier) {
+internal fun WorkIdentityCard(detail: WorkDetailPresentation, modifier: Modifier = Modifier) {
     val colors = ArtVennDesign.colors
     val primary = colors.getValue("text-primary")
     DetailCard(modifier) {
@@ -309,7 +309,7 @@ private fun referenceLabel(label: WorkReferenceLabel): String = stringResource(
 
 /** 作品性质 as a Hero card: the heading, the kind, then the references as label and value rows. */
 @Composable
-private fun AuthorshipCard(authorship: WorkAuthorshipPresentation, modifier: Modifier = Modifier) {
+internal fun AuthorshipCard(authorship: WorkAuthorshipPresentation, modifier: Modifier = Modifier) {
     val label = authorshipLabel(authorship.kind) ?: return
     val colors = ArtVennDesign.colors
     val primary = colors.getValue("text-primary")
@@ -372,7 +372,7 @@ private fun WorkActions(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun WorkAuthorRow(authorId: String, name: String, studioName: String?, onOpenProfile: () -> Unit, modifier: Modifier = Modifier) {
+internal fun WorkAuthorRow(authorId: String, name: String, studioName: String?, onOpenProfile: (() -> Unit)?, modifier: Modifier = Modifier) {
     val handle = LocalPostReads.current
     val avatar: ImageMedia? = if (handle == null) {
         null
@@ -386,7 +386,7 @@ internal fun WorkAuthorRow(authorId: String, name: String, studioName: String?, 
         modifier = modifier
             .testTag(WORK_AUTHOR_TAG)
             .heightIn(min = AuthorTarget)
-            .clickable(role = Role.Button, onClick = onOpenProfile)
+            .then(if (onOpenProfile == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onOpenProfile))
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)),

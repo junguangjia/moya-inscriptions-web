@@ -10,11 +10,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,6 +49,8 @@ import com.artvenn.app.detail.detailViewerResolution
 import com.artvenn.app.detail.workDetailViewerResolution
 import com.artvenn.app.discover.feedViewerResolution
 import com.artvenn.app.publishing.PublishingLayer
+import com.artvenn.app.publishing.QueuedPublication
+import com.artvenn.app.publishing.QueuedPublicationStatus
 import com.artvenn.app.discussion.ThreadProposalLayer
 import com.artvenn.app.discussion.ThreadDetailLayer
 import com.artvenn.app.messages.CommunitySupportLayer
@@ -76,7 +82,21 @@ internal fun LayerHost(
     val stores: LayerViewModelStores = viewModel()
     // The shell's own store, where the 发现 feed keeps its ViewModel (the feed Viewer reads it).
     val shellOwner = LocalViewModelStoreOwner.current
+    val queued = stores.queued
     ForgetClosedLayers(holder, stores, layers)
+    if (queued != null) {
+        QueuedPublicationStatus(
+            // An edit layer only shows a wait notice while a queue is held, never the queued model.
+            queued, visible = layers.isEmpty(), editorOpen = layers.any { it is ShellLayer.Publishing && it.editDraftId == null },
+            onOpen = { onAction(ShellAction.OpenPublishing()) },
+            onFinished = { if (stores.queued === queued) stores.queued = null },
+        )
+    }
+    // A held queue that stopped without a receipt failed and waits for its editor.
+    val queueFailed = queued?.let { held ->
+        val queue by held.model.state.collectAsStateWithLifecycle()
+        !queue.queued && queue.receipt == null
+    } == true
     // The Detail like and double tap of a guest open the sign-in layer over the Detail (A2b B01).
     val signIn = remember(onAction) { { onAction(ShellAction.OpenSignIn()) } }
     layers.forEachIndexed { index, layer ->
@@ -120,7 +140,10 @@ internal fun LayerHost(
                                 EditorialDetailLayer(layer, top, onAction, viewerOpen = viewer?.identity == layer.identity)
                             }
                             is ShellLayer.AvatarEditor -> AvatarEditorLayer(layer, onAction)
-                            is ShellLayer.Publishing -> PublishingLayer(layer, top, onAction, fromTimeline = fromHomeTimeline && index == 0)
+                            is ShellLayer.Publishing -> PublishingLayer(
+                                layer, top, onAction, fromTimeline = fromHomeTimeline && index == 0, queueActive = queued != null,
+                                queueFailed = queueFailed,
+                            ) { model, actor -> stores.queued = QueuedPublication(model, actor) }
                             ShellLayer.ThreadProposal -> ThreadProposalLayer(top, onAction)
                             is ShellLayer.ThreadDetail -> ThreadDetailLayer(layer, top, onAction)
                             ShellLayer.BackgroundEditor -> BackgroundEditorLayer(onAction)
@@ -158,7 +181,7 @@ private fun workViewerMediaId(layers: List<ShellLayer>, index: Int, detail: Shel
 private fun ForgetClosedLayers(holder: SaveableStateHolder, stores: LayerViewModelStores, layers: List<ShellLayer>) {
     val open = layers.map(ShellLayer::identity)
     val seen = remember { mutableSetOf<String>() }
-    LaunchedEffect(open) {
+    LaunchedEffect(open, stores.queued) {
         // Runs after the closed layers left composition and saved their state.
         val closed = seen - open.toSet()
         closed.forEach(holder::removeState)
@@ -172,6 +195,9 @@ private fun ForgetClosedLayers(holder: SaveableStateHolder, stores: LayerViewMod
 internal class LayerViewModelStores : ViewModel() {
     private val owners = HashMap<String, ViewModelStoreOwner>()
 
+    // Reopening the composer attaches to the same model while a confirmed upload runs.
+    var queued by mutableStateOf<QueuedPublication?>(null)
+
     /** The identities of the layers that have a store (the P5 startup test reads it: none at launch). */
     internal val storeIdentities: Set<String> get() = owners.keys.toSet()
 
@@ -184,7 +210,8 @@ internal class LayerViewModelStores : ViewModel() {
 
     /** Clears the stores of layers that are no longer open. */
     fun retain(open: Set<String>) {
-        val closed = owners.keys - open
+        val retained = if (queued != null) open + ShellLayer.Publishing().identity else open
+        val closed = owners.keys - retained
         closed.forEach { owners.remove(it)?.viewModelStore?.clear() }
     }
 

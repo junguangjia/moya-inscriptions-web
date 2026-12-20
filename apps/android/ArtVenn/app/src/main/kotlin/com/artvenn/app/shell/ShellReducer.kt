@@ -382,6 +382,8 @@ object ShellReducer {
                 entryId != null && entryId == opener.entryId && draftId == null && threadId == null &&
                     isPublishingTimelineEntryId(entryId)
             is ShellLayer.WorkDetail -> entryId == null && draftId != null && threadId == null && isPublishingDraftId(draftId)
+            is ShellLayer.Publishing -> return if (opener.editDraftId != null && entryId == null && draftId == null &&
+                threadId == null) state.pop().push(ShellLayer.Publishing()) else state
             is ShellLayer.ThreadDetail -> entryId == null && draftId == null && threadId == opener.id
             else -> false
         }

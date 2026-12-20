@@ -53,6 +53,7 @@ internal fun PublishingPhoneFrame(
     action: (@Composable () -> Unit)? = null,
     line: Boolean = false,
     footer: (@Composable () -> Unit)? = null,
+    backEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = ArtVennDesign.colors
@@ -63,7 +64,7 @@ internal fun PublishingPhoneFrame(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(space.getValue(2)),
         ) {
-            PublishingPhoneIcon(ArtVennIcons.Back, backLabel, onBack)
+            PublishingPhoneIcon(ArtVennIcons.Back, backLabel, onBack, enabled = backEnabled)
             Column(Modifier.weight(1f)) {
                 Text(
                     title, Modifier.semantics { heading() },
