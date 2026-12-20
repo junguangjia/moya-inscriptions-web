@@ -38,7 +38,11 @@ sealed interface WorkDetailUiState {
     data object Loading : WorkDetailUiState
 
     /** The work: provisional while shown from a kept copy, then from its own read. */
-    data class Loaded(val detail: WorkDetailPresentation, internal val ownerRevision: Long? = null) : WorkDetailUiState
+    data class Loaded(
+        val detail: WorkDetailPresentation,
+        internal val ownerRevision: Long? = null,
+        internal val refreshing: Boolean = detail.provisional,
+    ) : WorkDetailUiState
 
     /** 未找到这项资料, or 暂时无法加载资料 with 重试 (the Web offers no retry; M33 and N05 do). */
     data class Failed(val failure: WorkDetailFailure) : WorkDetailUiState {
@@ -186,7 +190,10 @@ class WorkDetailViewModel(
 
     private suspend fun settle(shown: Boolean, failure: WorkDetailFailure, forgets: Boolean) {
         if (forgets) sources.forget(workId)
-        if (shown && !forgets) return
+        if (shown && !forgets) {
+            mutableState.update { if (it is WorkDetailUiState.Loaded) it.copy(refreshing = false) else it }
+            return
+        }
         mutableState.value = WorkDetailUiState.Failed(failure)
     }
 }

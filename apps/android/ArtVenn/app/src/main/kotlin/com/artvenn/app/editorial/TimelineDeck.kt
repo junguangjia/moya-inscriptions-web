@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -68,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -291,12 +294,17 @@ internal fun TimelineMountedDeck(
             if (cards.isEmpty()) {
                 DeckBlank(entry, cardWidth, cardHeight, loading)
             } else {
+                // Use a viewport-wide stride so one finger drag cannot skip a card.
+                // Only the visual pose overlaps. Pager still handles flings and accessibility.
+                val stride = with(LocalDensity.current) { (cardWidth.roundToPx() + (edge * 2).roundToPx()).toFloat() }
+                val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
                 HorizontalPager(
                     state = pager,
+                    flingBehavior = PagerDefaults.flingBehavior(state = pager, snapPositionalThreshold = .2f),
                     modifier = Modifier.fillMaxWidth().height(cardHeight).testTag("timeline-deck"),
                     pageSize = PageSize.Fixed(cardWidth),
                     contentPadding = PaddingValues(horizontal = edge),
-                    pageSpacing = if (reduced) 0.dp else -(cardWidth * .68f),
+                    pageSpacing = edge * 2,
                     beyondViewportPageCount = DeckWindow,
                     key = { index -> mountedCards.value.getOrNull(index)?.key ?: "transition:$index" },
                     userScrollEnabled = active,
@@ -317,7 +325,9 @@ internal fun TimelineMountedDeck(
                         // MountedTimelineCard already clips all content to its bounds. Rasterize
                         // the moving card there so each pose can reuse the same texture size.
                         compositingStrategy = if (reduced) CompositingStrategy.Auto else CompositingStrategy.Offscreen
-                        val offset = (index - pager.currentPage - pager.currentPageOffsetFraction).coerceIn(-2f, 2f)
+                        val pageOffset = index - pager.currentPage - pager.currentPageOffsetFraction
+                        val offset = pageOffset.coerceIn(-2f, 2f)
+                        translationX = if (reduced) 0f else direction * (offset * size.width * .32f - pageOffset * stride)
                         val distance = abs(offset)
                         transformOrigin = TransformOrigin(.5f, 1.12f)
                         rotationZ = if (reduced) 0f else offset * 9f
@@ -469,8 +479,8 @@ private fun MountedTimelineCard(
     Column(
         modifier.fillMaxWidth().clip(shape).background(colors.getValue("background-elevated"))
             .border(1.dp, colors.getValue("border-subtle"), shape)
-            .clickable(role = Role.Button, onClick = onClick)
             .then(if (foreground) Modifier else Modifier.clearAndSetSemantics {})
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(start = mat, end = mat, top = mat),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

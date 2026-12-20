@@ -318,6 +318,24 @@ class ImageViewerTest {
     }
 
     @Test
+    fun theViewerUsesTheWholeSafeAreaAndTapsAtItsEdgeCloseIt() {
+        graph()
+        viewer(ViewerContent(listOf(image("a")), rightToLeft = false))
+        waitForImages(1)
+        val pager = rule.onNodeWithTag(VIEWER_PAGER_TAG)
+        val bounds = pager.fetchSemanticsNode().size
+        with(rule.density) {
+            assertEquals(STAGE_WIDTH.dp.roundToPx(), bounds.width)
+            assertEquals(STAGE_HEIGHT.dp.roundToPx(), bounds.height)
+        }
+        pager.performTouchInput {
+            down(Offset(4.dp.toPx(), center.y))
+            up()
+        }
+        rule.runOnIdle { assertEquals(1, closes) }
+    }
+
+    @Test
     fun aSingleUnmovedTapClosesButASwipeDoesNot() {
         graph()
         viewer(ViewerContent(listOf(image("a"), image("b")), rightToLeft = false))

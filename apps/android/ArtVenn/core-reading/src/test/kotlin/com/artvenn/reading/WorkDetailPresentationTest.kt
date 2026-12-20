@@ -23,7 +23,7 @@ import kotlin.test.assertTrue
  * "shows an original work's authorship to everyone…", "builds the Detail from the work record
  * alone…", "forgets the work when the account may not read it, and keeps it after a transport
  * failure") and the work cases of apps/web/features/detail/catalog-detail-screen.test.tsx
- * ("marks a real content update as 已编辑…", "names an untitled work only for assistive
+ * ("marks a real content update as 编辑于…", "names an untitled work only for assistive
  * technology"). Author-only fields (visibility) are not read by a signed-out reader.
  */
 class WorkDetailPresentationTest {
@@ -174,13 +174,21 @@ class WorkDetailPresentationTest {
         assertEquals(ResponsiveMedia(live.src, 800, 600, null), responsive)
     }
 
-    // catalog-detail-screen.test: the first publication (long zh-CN form, device time zone) with 已编辑; none never published.
+    // catalog-detail-screen.test: 编辑于 and the last valid edit date, only for published works.
     @Test
     fun presentsThePublicationLine() {
         val shanghai = ZoneId.of("Asia/Shanghai")
         assertEquals(
-            WorkPublication(PublicationDay(2026, 9, 10), edited = true),
+            WorkPublication(PublicationDay(2026, 9, 12), edited = true),
             WorkDetailPresenter.present(work(editedAt = "2026-09-12T08:00:00.000Z")).publication(shanghai),
+        )
+        assertEquals(
+            WorkPublication(PublicationDay(2026, 9, 10), edited = false),
+            WorkDetailPresenter.present(work(editedAt = "invalid")).publication(shanghai),
+        )
+        assertEquals(
+            WorkPublication(PublicationDay(2026, 9, 13), edited = true),
+            WorkDetailPresenter.present(work(editedAt = "2026-09-12T23:00:00Z")).publication(shanghai),
         )
         assertEquals(WorkPublication(PublicationDay(2026, 9, 10), edited = false), WorkDetailPresenter.present(work()).publication(shanghai))
         assertNull(WorkDetailPresenter.present(work(firstPublishedAt = null, editedAt = "2026-09-12T08:00:00.000Z")).publication(shanghai))

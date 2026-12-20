@@ -44,8 +44,8 @@ public sealed interface LinkLayer {
     /** An author's profile (N02, N14). */
     public data class Profile(public val authorId: String) : LinkLayer
 
-    /** Detail of a published work (N05, N14). */
-    public data class WorkDetail(public val workId: String) : LinkLayer
+    /** A published work's Detail, optionally with its Viewer above it. */
+    public data class WorkDetail(public val workId: String, public val mediaId: String? = null) : LinkLayer
 
     /** A published Article or collection reader. No editing state is encoded in these links. */
     public data class Editorial(public val id: String, public val collection: Boolean) : LinkLayer
@@ -76,9 +76,7 @@ public data class LinkDestination(
  *   over everything below;
  * - `/?catalogId=<id>` (normally with `#detail`) and `/catalog/<id>` open Detail;
  * - adding `image=<mediaId>` (normally with `#viewer`) opens the Viewer on it;
- * - `/?workId=<id>` (normally with `#detail`) opens the work's Detail (with `image` too:
- *   the Viewer over a work is not a link shape in A2a; and with `#editor`, as the Web
- *   does where its editor is not offered);
+ * - `/?workId=<id>` opens the work's Detail, with the same optional `image` as Catalog;
  * - `?feed=discover|timeline|inscriptions|calligraphy` (`nearby` = timeline) selects the feed;
  * - `#settings` opens 设置;
  * - `?topic=<id>` opens a published article, collection or discussion topic;
@@ -118,7 +116,9 @@ public class LinkRouter(
             if (query.has("workId")) {
                 // An invalid work id is no content: the hash decides below.
                 val workId = query.single("workId")
-                if (workId != null && WORK_ID.matches(workId)) return LinkLayer.WorkDetail(workId)
+                if (workId != null && WORK_ID.matches(workId)) {
+                    return LinkLayer.WorkDetail(workId, query.single("image")?.takeIf { PlatformIdentity.isValid(it) })
+                }
             } else {
                 val catalogId = query.single("catalogId")
                 if (PlatformIdentity.isValid(catalogId)) {

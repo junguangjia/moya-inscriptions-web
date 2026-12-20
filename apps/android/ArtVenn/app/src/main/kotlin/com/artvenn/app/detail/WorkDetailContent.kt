@@ -272,7 +272,7 @@ private fun WorkIdentityCard(detail: WorkDetailPresentation, modifier: Modifier 
     }
 }
 
-/** `WorkPublication`: the first publication day (long zh-CN form, device time zone) and 已编辑; none without a day. */
+/** `WorkPublication`: 编辑于 and the last valid edit day, falling back to the first publication day. */
 @Composable
 private fun WorkPublicationLine(detail: WorkDetailPresentation) {
     val publication = remember(detail.firstPublishedAt, detail.editedAt) { detail.publication(ZoneId.systemDefault()) } ?: return
@@ -282,8 +282,8 @@ private fun WorkPublicationLine(detail: WorkDetailPresentation) {
         modifier = Modifier.padding(top = PublicationTop),
         horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)),
     ) {
+        if (publication.edited) Text(stringResource(R.string.work_edited_on), color = secondary, style = style)
         Text(publicationDay(publication.day.year ?: 0, publication.day.month, publication.day.day), color = secondary, style = style)
-        if (publication.edited) Text(stringResource(R.string.work_detail_edited), color = secondary, style = style)
     }
 }
 
@@ -417,7 +417,7 @@ private fun workStripBlocks(detail: WorkDetailPresentation): List<StripBlock> {
     val headingGap = ArtVennDesign.spacing.getValue(3)
     val publication = remember(detail.firstPublishedAt, detail.editedAt) { detail.publication(ZoneId.systemDefault()) }
     val day = publication?.let { publicationDay(it.day.year ?: 0, it.day.month, it.day.day) }
-    val edited = stringResource(R.string.work_detail_edited).takeIf { publication?.edited == true }
+    val edited = stringResource(R.string.work_edited_on).takeIf { publication?.edited == true }
     val authorship = detail.authorship
     val authorshipTitle = stringResource(R.string.work_detail_authorship)
     val authorshipKind = authorship?.let { authorshipLabel(it.kind) }
@@ -431,8 +431,8 @@ private fun workStripBlocks(detail: WorkDetailPresentation): List<StripBlock> {
             detail.body?.let { block("body", StripStyle.PARAGRAPH, paragraphGap) { run(it, vertical = true) } }
             if (day != null) {
                 block("publication", StripStyle.KIND, paragraphGap) {
-                    run(day, vertical = false)
                     if (edited != null) run(edited, vertical = false)
+                    run(day, vertical = false)
                 }
             }
             if (authorshipKind != null) {

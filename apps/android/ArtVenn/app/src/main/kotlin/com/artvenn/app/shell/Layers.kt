@@ -107,7 +107,7 @@ internal fun LayerHost(
                             is ShellLayer.Detail -> DetailLayer(layer, viewerMediaId(layers, index, layer), onAction, top = top)
                             is ShellLayer.WorkDetail -> WorkDetailLayer(layer, workViewerMediaId(layers, index, layer), onAction, top = top)
                             is ShellLayer.Profile -> ProfileLayer(layer, top, onAction)
-                            is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer.owner, shellOwner, stores), onAction, top = top)
+                            is ShellLayer.Viewer -> ViewerLayer(layer, viewerResolution(layer, shellOwner, stores), onAction, top = top)
                             is ShellLayer.SignIn -> SignInLayer(layer, onAction)
                             is ShellLayer.TimelineEntry -> TimelineLayer(
                                 layer.entryId, top, { onAction(ShellAction.CloseLayer(layer.identity)) },
@@ -134,10 +134,10 @@ internal fun LayerHost(
 
 /** The owner's images: a Detail's from its Detail layer's store, a post's from the shell's. */
 @Composable
-private fun viewerResolution(owner: ViewerOwner, shellOwner: ViewModelStoreOwner?, stores: LayerViewModelStores): ViewerResolution =
-    when (owner) {
+private fun viewerResolution(layer: ShellLayer.Viewer, shellOwner: ViewModelStoreOwner?, stores: LayerViewModelStores): ViewerResolution =
+    when (val owner = layer.owner) {
         is ViewerOwner.Detail -> detailViewerResolution(owner.catalogId, stores.ownerFor(owner.identity))
-        is ViewerOwner.WorkDetail -> workDetailViewerResolution(owner.workId, stores.ownerFor(owner.identity))
+        is ViewerOwner.WorkDetail -> workDetailViewerResolution(owner.workId, stores.ownerFor(owner.identity), layer.mediaId)
         is ViewerOwner.EditorialArticle -> articleViewerResolution(owner, stores.ownerFor(owner.identity))
         is ViewerOwner.FeedPost -> feedViewerResolution(owner.target, shellOwner)
     }

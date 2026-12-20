@@ -16,6 +16,8 @@ import com.artvenn.reading.InterestDraft
 import com.artvenn.reading.ThemePreference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,14 +29,14 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The expanded 兴趣方向 editor: the options in groups (类别, 书体, 时代; a dimension without options
- * is left out), the draft, and whether the options failed to load (only 重试 is shown then).
- * While the options load the groups are empty and only 完成 and 清空 show, as on the Web.
+ * is left out), the draft, and distinct loading, failed and ready states.
  */
 @Immutable
 data class InterestEditorState(
     val groups: List<Pair<InterestDimension, List<DiscoverInterestOption>>>,
     val draft: InterestDraft,
     val failed: Boolean,
+    val loading: Boolean = false,
 )
 
 /** The immutable state of the Settings layer. [editor] is null while 兴趣方向 is collapsed. */
@@ -43,6 +45,7 @@ data class SettingsUiState(
     val preferences: DevicePreferences = DevicePreferences(),
     val editor: InterestEditorState? = null,
     val policyLinks: PolicyLinks? = null,
+    val savingInterests: Boolean = false,
 )
 
 /** What the Settings views ask of their ViewModel; tests supply their own. */
@@ -94,15 +97,21 @@ class SettingsViewModel(
 
     private val preferences = MutableStateFlow(sources.latestPreferences ?: DevicePreferences())
     private val editorOpen = MutableStateFlow(false)
-    private val load = MutableStateFlow(OptionsLoad(emptyList(), failed = false))
+    private val load = MutableStateFlow<OptionsLoad?>(null)
     private val draft = MutableStateFlow(InterestDraft(InterestChoices.EMPTY))
     private var optionsJob: Job? = null
+    private val pendingInterestWrites = MutableStateFlow(0)
 
-    val state: StateFlow<SettingsUiState> = combine(preferences, editorOpen, load, draft) { preferences, open, load, draft ->
+    val state: StateFlow<SettingsUiState> = combine(
+        preferences, editorOpen, load, draft, pendingInterestWrites,
+    ) { preferences, open, load, draft, pending ->
         SettingsUiState(
             preferences = preferences,
-            editor = if (open) InterestEditorState(InterestCardRules.groups(load.options), draft, load.failed) else null,
+            editor = if (open) InterestEditorState(
+                InterestCardRules.groups(load?.options.orEmpty()), draft, failed = load?.failed == true, loading = load == null,
+            ) else null,
             policyLinks = sources.policyLinks,
+            savingInterests = pending > 0,
         )
     }.stateIn(work, SharingStarted.Eagerly, SettingsUiState(preferences.value, policyLinks = sources.policyLinks))
 
@@ -137,23 +146,25 @@ class SettingsViewModel(
     }
 
     override fun toggleInterest(dimension: InterestDimension, value: String) {
-        if (editorOpen.value) draft.update { it.toggle(dimension, value) }
+        if (editorReady) draft.update { it.toggle(dimension, value) }
     }
 
     override fun completeInterests() {
-        if (!editorOpen.value) return
+        if (!editorReady) return
         applyDiscover(preferences.value.discover.completed(draft.value))
         collapseInterestEditor()
     }
 
     override fun clearInterests() {
-        if (!editorOpen.value) return
+        if (!editorReady) return
         draft.value = InterestDraft(InterestChoices.EMPTY)
         applyDiscover(preferences.value.discover.cleared())
     }
 
+    private val editorReady: Boolean get() = editorOpen.value && load.value?.failed == false
+
     override fun retryInterestOptions() {
-        if (editorOpen.value) requestOptions()
+        if (editorOpen.value && load.value?.failed == true) requestOptions()
     }
 
     private fun expandInterestEditor() {
@@ -164,6 +175,10 @@ class SettingsViewModel(
 
     private fun requestOptions() {
         optionsJob?.cancel()
+        if (load.value?.failed == true) {
+            load.value = null
+            draft.value = InterestDraft(preferences.value.discover.interests)
+        }
         optionsJob = work.launch {
             val options = try {
                 sources.interestOptions()
@@ -172,12 +187,11 @@ class SettingsViewModel(
             } catch (_: Exception) {
                 null
             }
+            currentCoroutineContext().ensureActive()
             if (options == null) {
                 load.value = OptionsLoad(emptyList(), failed = true)
                 return@launch
             }
-            // After a failure the Web mounts a fresh editor on the stored interests.
-            if (load.value.failed) draft.value = InterestDraft(preferences.value.discover.interests)
             load.value = OptionsLoad(options, failed = false)
         }
     }
@@ -185,6 +199,13 @@ class SettingsViewModel(
     /** In memory at once, then stored off the main thread. */
     private fun applyDiscover(next: DiscoverPreferences) {
         preferences.update { it.copy(discover = next) }
-        work.launch { sources.setDiscoverPreferences(next) }
+        pendingInterestWrites.update { it + 1 }
+        work.launch {
+            try {
+                sources.setDiscoverPreferences(next)
+            } finally {
+                pendingInterestWrites.update { it - 1 }
+            }
+        }
     }
 }
