@@ -243,6 +243,9 @@ class AppGraph(
                     backendOrigin = network.origin,
                     allowCleartext = network.allowCleartext,
                     httpClient = { networkStack.imageHttp },
+                    // Test interceptors and request observers must retain complete visibility.
+                    platformDisplay = network.interceptors.isEmpty() && network.observer == null &&
+                        network.transportObserver == null && imageDecoders.isEmpty(),
                     observation = networkStack.observation,
                     decoders = imageDecoders,
                     ownerWorkImageFetcher = OwnerWorkImageFetcherFactory(appContext.cacheDir) { sessionTransportHandle.value },
