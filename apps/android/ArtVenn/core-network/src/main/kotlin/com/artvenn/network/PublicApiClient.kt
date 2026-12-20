@@ -4,6 +4,17 @@ import com.artvenn.model.ApiError
 import com.artvenn.model.ApiErrorCode
 import com.artvenn.model.AppealCredential
 import com.artvenn.model.AppealSessionGrant
+import com.artvenn.model.ArticleCandidateCommand
+import com.artvenn.model.ArticleDraft
+import com.artvenn.model.ArticleDraftDeletionResult
+import com.artvenn.model.ArticleDraftPage
+import com.artvenn.model.ArticleOwnMediaPage
+import com.artvenn.model.ArticlePreview
+import com.artvenn.model.ArticlePublicationResult
+import com.artvenn.model.ArticleValidationResult
+import com.artvenn.model.CreateArticleDraftCommand
+import com.artvenn.model.DeleteArticleDraftCommand
+import com.artvenn.model.UpdateArticleDraftCommand
 import com.artvenn.model.ArticleCollectionPage
 import com.artvenn.model.ArticlePage
 import com.artvenn.model.ArticlePresentation
@@ -178,6 +189,7 @@ import com.artvenn.model.ResetPublishingComponent
 import com.artvenn.model.isPublishingMediaComponentId
 import com.artvenn.model.isPublishingMediaItemId
 import com.artvenn.model.MediaSources
+import kotlinx.serialization.json.Json
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngineFactory
@@ -1959,6 +1971,150 @@ public class PublicApiClient private constructor(
                 credential = credential,
             ),
         ).also { if (it.id != collectionId) throw InvalidPublicApiPayload() }
+    }
+
+    // Human authoring only. Every read and command carries the active account assertion.
+    // Request IDs are assigned by the caller so retries can replay exactly the same operation.
+    public suspend fun listOwnedArticleDrafts(
+        cursor: String? = null, credential: SessionCredential, authorAccount: String,
+    ): ArticleDraftPage {
+        require(cursor == null || cursor.length in 1..512)
+        val page = PublicApiDtoCodec.decodeWith(call(
+            PublicApiOperation.LIST_OWNED_ARTICLE_DRAFTS, query = mapOf("cursor" to cursor, "pageSize" to 20),
+            credential = credential, authorAccount = authorAccount,
+        ), ArticleDraftPage.serializer())
+        if (page.items.any { it.ownerId != authorAccount } || (cursor != null && cursor == page.nextCursor)) {
+            throw InvalidPublicApiPayload()
+        }
+        return page
+    }
+
+    public suspend fun listOwnReadyArticleMedia(
+        cursor: String? = null, credential: SessionCredential, authorAccount: String,
+    ): ArticleOwnMediaPage {
+        require(cursor == null || Regex("[A-Za-z0-9_-]{1,512}").matches(cursor))
+        val page = PublicApiDtoCodec.decodeWith(call(
+            PublicApiOperation.LIST_OWN_READY_ARTICLE_MEDIA, query = mapOf("cursor" to cursor, "pageSize" to 20),
+            credential = credential, authorAccount = authorAccount,
+        ), ArticleOwnMediaPage.serializer())
+        if (cursor != null && cursor == page.nextCursor) throw InvalidPublicApiPayload()
+        return page
+    }
+
+    public suspend fun readOwnedArticleDraft(
+        articleId: String, credential: SessionCredential, authorAccount: String,
+    ): ArticleDraft = PublicApiDtoCodec.decodeWith(call(
+        PublicApiOperation.READ_OWNED_ARTICLE_DRAFT, path = ownedArticlePath(articleId),
+        credential = credential, authorAccount = authorAccount,
+    ), ArticleDraft.serializer()).requireOwnedArticle(articleId, authorAccount)
+
+    public suspend fun createOwnedArticleDraft(
+        request: CreateArticleDraftCommand, credential: SessionCredential, authorAccount: String,
+    ): ArticleDraft {
+        val draft = PublicApiDtoCodec.decodeWith(call(
+            PublicApiOperation.CREATE_OWNED_ARTICLE_DRAFT,
+            body = Json.encodeToString(CreateArticleDraftCommand.serializer(), request),
+            credential = credential, authorAccount = authorAccount,
+        ), ArticleDraft.serializer())
+        if (draft.ownerId != authorAccount || draft.version != 1 || draft.status != "draft" ||
+            draft.title != request.title || draft.coverRefId != request.coverRefId
+        ) throw InvalidPublicApiPayload()
+        return draft
+    }
+
+    public suspend fun saveOwnedArticleDraft(
+        articleId: String, request: UpdateArticleDraftCommand, credential: SessionCredential, authorAccount: String,
+    ): ArticleDraft {
+        val draft = PublicApiDtoCodec.decodeWith(call(
+            PublicApiOperation.SAVE_OWNED_ARTICLE_DRAFT, path = ownedArticlePath(articleId),
+            body = Json.encodeToString(UpdateArticleDraftCommand.serializer(), request),
+            credential = credential, authorAccount = authorAccount,
+        ), ArticleDraft.serializer()).requireOwnedArticle(articleId, authorAccount)
+        if (draft.version != request.expectedVersion + 1 || draft.status != "draft" ||
+            draft.title != request.title || draft.coverRefId != request.coverRefId
+        ) throw InvalidPublicApiPayload()
+        return draft
+    }
+
+    public suspend fun deleteOwnedArticleDraft(
+        articleId: String, request: DeleteArticleDraftCommand, credential: SessionCredential, authorAccount: String,
+    ): ArticleDraftDeletionResult {
+        val result = PublicApiDtoCodec.decodeWith(call(
+            PublicApiOperation.DELETE_OWNED_ARTICLE_DRAFT, path = ownedArticlePath(articleId),
+            body = Json.encodeToString(DeleteArticleDraftCommand.serializer(), request),
+            credential = credential, authorAccount = authorAccount,
+        ), ArticleDraftDeletionResult.serializer())
+        if (result.id != articleId) throw InvalidPublicApiPayload()
+        return result
+    }
+
+    public suspend fun validateOwnedArticleCandidate(
+        articleId: String, request: ArticleCandidateCommand, credential: SessionCredential, authorAccount: String,
+    ): ArticleValidationResult {
+        val result = PublicApiDtoCodec.decodeWith(articleCandidate(
+            PublicApiOperation.VALIDATE_OWNED_ARTICLE_CANDIDATE, articleId, request, credential, authorAccount,
+        ), ArticleValidationResult.serializer())
+        if (result.id != articleId || result.version != request.expectedVersion || result.fingerprint != request.fingerprint) {
+            throw InvalidPublicApiPayload()
+        }
+        return result
+    }
+
+    public suspend fun previewOwnedArticleCandidate(
+        articleId: String, request: ArticleCandidateCommand, credential: SessionCredential, authorAccount: String,
+    ): ArticlePreview {
+        val result = PublicApiDtoCodec.decodeWith(articleCandidate(
+            PublicApiOperation.PREVIEW_OWNED_ARTICLE_CANDIDATE, articleId, request, credential, authorAccount,
+        ), ArticlePreview.serializer())
+        result.draft.requireOwnedArticle(articleId, authorAccount, request, advance = false)
+        return result
+    }
+
+    public suspend fun publishOwnedArticleCandidate(
+        articleId: String, request: ArticleCandidateCommand, credential: SessionCredential, authorAccount: String,
+    ): ArticlePublicationResult {
+        val result = PublicApiDtoCodec.decodeWith(articleCandidate(
+            PublicApiOperation.PUBLISH_OWNED_ARTICLE_CANDIDATE, articleId, request, credential, authorAccount,
+        ), ArticlePublicationResult.serializer())
+        result.draft.requireOwnedArticle(articleId, authorAccount, request, advance = true)
+        if (result.requestId != request.requestId ||
+            (result.status == "published" && result.draft.publicVersion != request.expectedVersion)
+        ) throw InvalidPublicApiPayload()
+        return result
+    }
+
+    public suspend fun withdrawOwnedArticle(
+        articleId: String, request: ArticleCandidateCommand, credential: SessionCredential, authorAccount: String,
+    ): ArticleDraft {
+        val draft = PublicApiDtoCodec.decodeWith(articleCandidate(
+            PublicApiOperation.WITHDRAW_OWNED_ARTICLE, articleId, request, credential, authorAccount,
+        ), ArticleDraft.serializer()).requireOwnedArticle(articleId, authorAccount, request, advance = true)
+        if (draft.status != "withdrawn" || draft.publicVersion != null) throw InvalidPublicApiPayload()
+        return draft
+    }
+
+    private suspend fun articleCandidate(
+        operation: PublicApiOperation, articleId: String, request: ArticleCandidateCommand,
+        credential: SessionCredential, authorAccount: String,
+    ): String = call(
+        operation, path = ownedArticlePath(articleId), body = Json.encodeToString(ArticleCandidateCommand.serializer(), request),
+        credential = credential, authorAccount = authorAccount,
+    )
+
+    private fun ownedArticlePath(articleId: String): Map<String, String> {
+        require(isPublishedArticleId(articleId))
+        return mapOf("articleId" to articleId)
+    }
+
+    private fun ArticleDraft.requireOwnedArticle(
+        articleId: String, authorAccount: String, request: ArticleCandidateCommand? = null, advance: Boolean = false,
+    ): ArticleDraft {
+        if (id != articleId || ownerId != authorAccount) throw InvalidPublicApiPayload()
+        if (request != null) {
+            val expected = if (advance) request.expectedVersion + 1 else request.expectedVersion
+            if (version != expected || fingerprint != request.fingerprint) throw InvalidPublicApiPayload()
+        }
+        return this
     }
 
     public suspend fun publishingLimits(credential: SessionCredential): PublishingLimits =

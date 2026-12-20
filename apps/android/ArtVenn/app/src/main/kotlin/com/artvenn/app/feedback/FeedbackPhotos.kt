@@ -22,6 +22,7 @@ import com.artvenn.model.RegisterStandardImage
 import com.artvenn.model.RequestIdentity
 import com.artvenn.model.ResetPublishingComponent
 import com.artvenn.network.PublicApiFailure
+import com.artvenn.reading.account.IdentityState
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -32,13 +33,21 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class StandardAttachmentUse(val purpose: PublishingMediaPurpose, val limit: Int) {
     FEEDBACK(PublishingMediaPurpose.FEEDBACK, 3),
     COMMENT(PublishingMediaPurpose.COMMENT, 6),
+    CONTENT(PublishingMediaPurpose.CONTENT, 1),
+    ;
+
+    // The article save can outlive the picker. Its temporary hold may expire naturally,
+    // but must never be actively discarded before a durable article reference exists.
+    val discardOnClose: Boolean get() = this != CONTENT
 }
 private const val STANDARD_ATTACHMENT_BYTES = 10L * 1024 * 1024
 
@@ -70,6 +79,20 @@ internal data class FeedbackPhotoState(
             row.remoteId ?: return null
         }
     }
+
+    /** Keep bytes, request identities and cancellation attempts available for an explicit retry. */
+    fun interrupted(): FeedbackPhotoState = copy(
+        busy = false, failed = true,
+        items = items.map { photo ->
+            if (photo.stage == FeedbackPhotoStage.TRANSFERRING) photo.copy(stage = FeedbackPhotoStage.RETRY) else photo
+        },
+    )
+}
+
+/** A picker result can precede foreground account confirmation. Never cross an owner revision. */
+private suspend fun StateFlow<IdentityState>.awaitAttachmentOwner(actor: PublishingActor) {
+    val settled = first { it.accountId != actor.id || it.revision != actor.revision || it.confirmedAccountId == actor.id }
+    if (settled.publishingActor() != actor) throw CancellationException("Attachment account changed")
 }
 
 /** Uses a dedicated temporary Standard lease for this attachment use. */
@@ -77,7 +100,9 @@ internal class FeedbackPhotos(
     private val sources: PublishingSources,
     private val actor: PublishingActor,
     val use: StandardAttachmentUse = StandardAttachmentUse.FEEDBACK,
+    contentLimit: Int = 1,
 ) : ViewModel() {
+    private val limit = if (use == StandardAttachmentUse.CONTENT) contentLimit.coerceIn(1, 20) else use.limit
     private val store = checkNotNull(sources.temporaryPhotos)
     private val mutable = MutableStateFlow(FeedbackPhotoState())
     val state = mutable.asStateFlow()
@@ -85,6 +110,10 @@ internal class FeedbackPhotos(
     private var createId = RequestIdentity.next()
     private var heartbeat: Job? = null
     private var work: Job? = null
+    private var picking = false
+    private var contentConsumed = false
+    private var confirmedContentKeys = emptyList<String>()
+    private val contentReady = mutableMapOf<String, PublishingMediaItem>()
     private var lastCommentReceipt = 0L
     @Volatile
     private var closed = false
@@ -97,17 +126,41 @@ internal class FeedbackPhotos(
         }
     }
 
-    fun add(uris: List<Uri>) {
-        val available = use.limit - mutable.value.items.size
+    /** Only a picker started by this exact layer may enqueue URI grants. Nothing is persisted. */
+    fun beginThreadPick(): Boolean {
+        if (!isCurrent() || mutable.value.busy || mutable.value.items.size >= limit) return false
+        if (use == StandardAttachmentUse.CONTENT && (contentConsumed || mutable.value.items.isNotEmpty())) return false
+        picking = true
+        mutable.value = mutable.value.copy(busy = true)
+        return true
+    }
+
+    fun finishThreadPick(uris: List<Uri>) {
+        if (!picking) return
+        picking = false
+        if (!ownsAccount()) return close()
+        mutable.value = mutable.value.copy(busy = false)
+        if (uris.isNotEmpty()) add(uris, awaitConfirmation = true)
+    }
+
+    fun add(uris: List<Uri>) = add(uris, awaitConfirmation = false)
+
+    private fun add(uris: List<Uri>, awaitConfirmation: Boolean) {
+        val available = limit - mutable.value.items.size
         if (available <= 0 || uris.isEmpty()) return
-        run {
+        run(awaitConfirmation) {
+            if (use == StandardAttachmentUse.CONTENT) {
+                prepareContent(uris, awaitConfirmation)
+                return@run
+            }
             var rejected = false
             var prepared = false
             for (uri in uris.distinct().take(available)) {
+                if (awaitConfirmation) sources.identity.awaitAttachmentOwner(actor)
                 val item = try {
                     withContext(NonCancellable) {
                         val local = store.preparePrivate(actor.id, uri, STANDARD_ATTACHMENT_BYTES)
-                        if (!isCurrent()) {
+                        if (!ownsAccount()) {
                             store.remove(actor.id, local.key)
                             throw CancellationException("Feedback account changed")
                         }
@@ -123,11 +176,68 @@ internal class FeedbackPhotos(
                 prepared = true
             }
             if (rejected) mutable.value = mutable.value.copy(failed = true)
-            if (prepared) transmitWaiting(leaseForWork())
+            if (prepared) {
+                if (awaitConfirmation) sources.identity.awaitAttachmentOwner(actor)
+                transmitWaiting(leaseForWork())
+            }
         }
     }
 
+    /** One picker result, all or nothing. No lease or uploads until the reviewed selection is confirmed. */
+    private suspend fun prepareContent(uris: List<Uri>, awaitConfirmation: Boolean) {
+        check(mutable.value.items.isEmpty() && uris.size <= limit && uris.distinct().size == uris.size)
+        if (awaitConfirmation) sources.identity.awaitAttachmentOwner(actor)
+        val limits = sources.limits(actor)
+        demandOwner()
+        check(uris.size <= limits.maxItems)
+        val staged = mutableListOf<FeedbackPhoto>()
+        try {
+            for (uri in uris) {
+                if (awaitConfirmation) sources.identity.awaitAttachmentOwner(actor)
+                demandOwner()
+                withContext(NonCancellable) {
+                    val local = store.preparePrivate(actor.id, uri, limits.standardComponentMaxBytes)
+                    staged.add(FeedbackPhoto(local))
+                }
+                demandOwner()
+            }
+            check(staged.distinctBy { it.local.key }.size == uris.size)
+            mutable.value = mutable.value.copy(items = staged.toList())
+        } catch (failure: Exception) {
+            withContext(NonCancellable) {
+                for (item in staged) runCatching { store.remove(actor.id, item.local.key) }
+            }
+            throw failure
+        }
+    }
+
+    fun confirmContentUpload() {
+        if (use != StandardAttachmentUse.CONTENT || contentConsumed || !isCurrent() || mutable.value.busy) return
+        val items = mutable.value.items
+        if (items.isEmpty() || items.any { it.cancel != null }) return
+        confirmedContentKeys = items.map { it.local.key }
+        retry((items.firstOrNull { it.stage != FeedbackPhotoStage.READY } ?: items.first()).local.key)
+    }
+
+    /** Consume the complete confirmed selection once, in picker order, while its lease is live. */
+    fun takeContentImages(): List<PublishingMediaItem>? {
+        if (use != StandardAttachmentUse.CONTENT || confirmedContentKeys.isEmpty()) return null
+        val ids = canSubmit() ?: return null
+        if (ids.size != confirmedContentKeys.size || ids.distinct().size != ids.size) return null
+        val media = confirmedContentKeys.map { contentReady[it] ?: return null }
+        if (media.map { it.id } != ids) return null
+        contentConsumed = true
+        contentReady.clear()
+        confirmedContentKeys = emptyList()
+        return media
+    }
+
+    fun takeContentImage(): PublishingMediaItem? =
+        if (mutable.value.items.size == 1) takeContentImages()?.singleOrNull() else null
+
     fun retry(key: String) {
+        if (use == StandardAttachmentUse.CONTENT && (key !in confirmedContentKeys ||
+            confirmedContentKeys != mutable.value.items.map { it.local.key })) return
         if (mutable.value.items.none { it.local.key == key && it.cancel == null }) return
         run {
             val active = leaseForWork()
@@ -139,6 +249,7 @@ internal class FeedbackPhotos(
     }
 
     fun renew() {
+        if (use == StandardAttachmentUse.CONTENT) return
         run {
             val active = leaseForWork(refresh = true)
             transmitWaiting(active)
@@ -151,10 +262,10 @@ internal class FeedbackPhotos(
         }
     }
 
-    suspend fun thumbnail(photo: FeedbackPhoto): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun thumbnail(photo: FeedbackPhoto, maxEdge: Int = 192): Bitmap? = withContext(Dispatchers.IO) {
         if (!isCurrent()) return@withContext null
         val file = store.file(actor.id, photo.local.key)
-        val sample = (maxOf(photo.local.width, photo.local.height) / 192).coerceAtLeast(1)
+        val sample = (maxOf(photo.local.width, photo.local.height) / maxEdge).coerceAtLeast(1)
         BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
             .takeIf { isCurrent() }
     }
@@ -201,7 +312,10 @@ internal class FeedbackPhotos(
         if (previous != null && previous.isLive()) {
             if (refresh || mutable.value.leaseProblem) {
                 return try {
-                    sources.renewSession(actor, previous.id).also(::setLease)
+                    sources.renewSession(actor, previous.id).also {
+                        if (use == StandardAttachmentUse.CONTENT) check(it.id == previous.id)
+                        setLease(it)
+                    }
                 } catch (failure: PublicApiFailure) {
                     if (failure.status !in listOf(404, 409, 410)) throw failure
                     recoverLease()
@@ -215,6 +329,7 @@ internal class FeedbackPhotos(
 
     private suspend fun recoverLease(): PublishingSession {
         detachLease()
+        contentReady.clear()
         // Register fresh IDs only after a lease is known unusable. The photo bytes stay immutable.
         val previous = mutable.value.items
         for (removed in previous.filter { it.cancel != null }) store.remove(actor.id, removed.local.key)
@@ -239,6 +354,7 @@ internal class FeedbackPhotos(
                         val renewed = sources.renewSession(actor, current.id)
                         if (isCurrent() && lease?.id == current.id) {
                             check(renewed.workId == null && renewed.isLive())
+                            if (use == StandardAttachmentUse.CONTENT) check(renewed.id == current.id)
                             lease = renewed
                             mutable.value = mutable.value.copy(leaseProblem = false)
                         }
@@ -260,6 +376,7 @@ internal class FeedbackPhotos(
             val local = photo.local
             var item = photo.remoteId?.let { sources.item(actor, it) }
                 ?: sources.registerImage(actor, photo.registerForAttachment(session.id, use))
+            if (use == StandardAttachmentUse.CONTENT && photo.remoteId != null) check(item.id == photo.remoteId)
             photo = photo.copy(remoteId = item.id)
             replace(photo)
             var still = item.still(local.length)
@@ -295,6 +412,13 @@ internal class FeedbackPhotos(
                 when (item.state) {
                     PublishingMediaState.READY -> {
                         check(item.still(local.length).state == PublishingComponentState.VERIFIED)
+                        if (use == StandardAttachmentUse.CONTENT) {
+                            check(item.id == photo.remoteId && item.media != null && item.presentation != null)
+                            demandOwner()
+                            check(lease?.id == session.id)
+                            check(contentReady.none { (other, media) -> other != key && media.id == item.id })
+                            contentReady[key] = item
+                        }
                         replace(photo.copy(stage = FeedbackPhotoStage.READY))
                         return
                     }
@@ -316,21 +440,22 @@ internal class FeedbackPhotos(
         }
     }
 
-    private fun run(task: suspend () -> Unit) {
-        if (closed || !isCurrent() || mutable.value.busy) return
+    private fun run(awaitConfirmation: Boolean = false, task: suspend () -> Unit) {
+        if (!ownsAccount() || (!awaitConfirmation && !isCurrent()) || mutable.value.busy) return
         mutable.value = mutable.value.copy(busy = true, failed = false)
         work = viewModelScope.launch {
             try {
                 task()
             } catch (cancelled: CancellationException) {
+                if (ownsAccount() && mutable.value.busy) mutable.value = mutable.value.interrupted()
                 throw cancelled
             } catch (failure: Exception) {
                 val status = (failure as? PublicApiFailure)?.status
-                if (isCurrent()) mutable.value = mutable.value.copy(
-                    failed = true, leaseProblem = mutable.value.leaseProblem || status == 410 || lease?.isLive() == false,
+                if (ownsAccount()) mutable.value = mutable.value.interrupted().copy(
+                    leaseProblem = mutable.value.leaseProblem || status == 410 || lease?.isLive() == false,
                 )
             } finally {
-                if (isCurrent()) mutable.value = mutable.value.copy(busy = false)
+                if (ownsAccount() && mutable.value.busy) mutable.value = mutable.value.copy(busy = false)
             }
         }
     }
@@ -341,7 +466,7 @@ internal class FeedbackPhotos(
         val previous = lease
         lease = null
         createId = RequestIdentity.next()
-        if (previous != null && isCurrent()) {
+        if (use.discardOnClose && previous != null && isCurrent()) {
             try {
                 sources.discardSession(actor, previous.id, RequestIdentity.next())
             } catch (cancelled: CancellationException) {
@@ -358,6 +483,9 @@ internal class FeedbackPhotos(
         if (closed) return
         val wasCurrent = isCurrent()
         if (stop) closed = true
+        picking = false
+        confirmedContentKeys = emptyList()
+        contentReady.clear()
         val running = work
         running?.cancel()
         heartbeat?.cancel()
@@ -370,7 +498,7 @@ internal class FeedbackPhotos(
         CoroutineScope(Dispatchers.IO).launch {
             running?.join()
             for (photo in cleanup) runCatching { store.remove(actor.id, photo.local.key) }
-            if (wasCurrent && detached != null && sources.identity.value.publishingActor() == actor) {
+            if (use.discardOnClose && wasCurrent && detached != null && sources.identity.value.publishingActor() == actor) {
                 runCatching { sources.discardSession(actor, detached.id, RequestIdentity.next()) }
             }
         }

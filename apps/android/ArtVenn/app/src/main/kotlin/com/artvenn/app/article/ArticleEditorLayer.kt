@@ -1,16 +1,11 @@
 package com.artvenn.app.article
 
-import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Process
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
-import android.webkit.ValueCallback
-import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -18,8 +13,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,10 +27,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artvenn.app.R
+import com.artvenn.app.publishing.PublishingActor
 import com.artvenn.app.data.LocalSessionIdentity
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.reading.account.CredentialStoreException
@@ -59,11 +51,10 @@ import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 internal class ArticleEditorAccess(
     val origin: ArticleEditorOrigin,
+    val native: ((PublishingActor) -> ArticleSources)? = null,
     val credential: suspend () -> Pair<String, SessionCredential>?,
 )
 
@@ -71,12 +62,6 @@ internal val LocalArticleEditorAccess = staticCompositionLocalOf<ArticleEditorAc
 
 private enum class ArticlePageStatus { CONNECTING, OPEN, FAILED }
 private data class ArticleEditorActor(val accountId: String, val revision: Long)
-private class ArticleFileRequest(
-    val browser: WebView,
-    val callback: ValueCallback<Array<Uri>>,
-    val mediaTypes: Set<String>,
-)
-
 private const val SESSION_COOKIE_NAME = "yoyi-session"
 private const val BACK_EVENT = "!window.dispatchEvent(new Event('moya-android-article-back', { cancelable: true }));"
 internal fun articleBrowserIntent(url: Uri): Intent =
@@ -93,7 +78,7 @@ private val articleCookies by lazy {
 }
 
 @Composable
-internal fun ArticleEditorLayer(entry: ArticleEditorEntry, top: Boolean, onClose: () -> Unit) {
+internal fun ArticleEditorLayer(entry: ArticleEditorEntry, top: Boolean, openPublic: (String) -> Unit, onClose: () -> Unit) {
     val access = LocalArticleEditorAccess.current
     val identities = LocalSessionIdentity.current
     val identity = identities?.collectAsStateWithLifecycle()?.value
@@ -103,81 +88,56 @@ internal fun ArticleEditorLayer(entry: ArticleEditorEntry, top: Boolean, onClose
         return
     }
     // Keep the renderer during a foreground recheck, but destroy it if the active actor changes.
-    var actor by remember { mutableStateOf<ArticleEditorActor?>(null) }
     val shown = identity?.accountId?.let { ArticleEditorActor(it, identity.revision) }
     val confirmed = shown.takeIf { identity?.confirmedAccountId != null }
+    var actor by remember { mutableStateOf(confirmed) }
     LaunchedEffect(confirmed, shown) {
         if (actor != null && shown != actor) close()
         else if (actor == null && confirmed != null) actor = confirmed
     }
-    var started by rememberSaveable { mutableStateOf(false) }
     val currentActor = actor
     if (currentActor == null || currentActor != shown) {
         ArticleEditorNotice(waiting = identity?.checking != false, retry = null, onClose = close)
+    } else if (entry != ArticleEditorEntry.CONNECTIONS) {
+        val native = access.native
+        if (native == null) {
+            ArticleEditorNotice(waiting = false, retry = null, onClose = close)
+            return
+        }
+        NativeArticleEditor(
+            entry, remember(access, currentActor) { native(PublishingActor(currentActor.accountId, currentActor.revision)) },
+            top, confirmed == currentActor, openPublic = openPublic, onClose = close,
+        )
     } else {
-        val initial = if (started && entry == ArticleEditorEntry.NEW) ArticleEditorEntry.DRAFTS else entry
-        ArticleEditorWebView(
+        ArticleConnectionsWebView(
             access = access,
             actor = currentActor,
-            entry = initial,
             top = top,
             credentialStillCurrent = {
                 val current = identities.value
                 current.accountId == currentActor.accountId && current.revision == currentActor.revision
             },
-            onStarted = { started = true },
             onClose = close,
         )
     }
 }
 
 @Composable
-private fun ArticleEditorWebView(
+private fun ArticleConnectionsWebView(
     access: ArticleEditorAccess,
     actor: ArticleEditorActor,
-    entry: ArticleEditorEntry,
     top: Boolean,
     credentialStillCurrent: () -> Boolean,
-    onStarted: () -> Unit,
     onClose: () -> Unit,
 ) {
     val origin = access.origin
     val checkActor by rememberUpdatedState(credentialStillCurrent)
     val close by rememberUpdatedState(onClose)
-    val started by rememberUpdatedState(onStarted)
-    val initialEntry = remember(actor) { entry }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var view by remember { mutableStateOf<WebView?>(null) }
     var cookieOwner by remember { mutableStateOf<ArticleCookieCoordinator.Owner?>(null) }
     var status by remember { mutableStateOf(ArticlePageStatus.CONNECTING) }
     var attempt by remember { mutableStateOf(0) }
-    var hasCommitted by remember { mutableStateOf(false) }
-    var pendingFile by remember { mutableStateOf<ArticleFileRequest?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val pending = pendingFile ?: return@rememberLauncherForActivityResult
-        val choices = if (result.resultCode == Activity.RESULT_OK) {
-            WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data).orEmpty()
-        } else emptyArray()
-        scope.launch {
-            val files = withContext(Dispatchers.IO) {
-                choices.filter { uri ->
-                    val authority = uri.authority
-                    uri.scheme == "content" && authority != null &&
-                        context.packageManager.resolveContentProvider(authority, 0)?.packageName?.let { it != context.packageName } == true &&
-                        context.checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED &&
-                        runCatching {
-                            context.contentResolver.getType(uri)?.substringBefore('/') in pending.mediaTypes
-                        }.getOrDefault(false)
-                }.takeIf { it.isNotEmpty() }?.toTypedArray()
-            }
-            if (pendingFile === pending) {
-                pendingFile = null
-                pending.callback.onReceiveValue(files.takeIf { view === pending.browser && checkActor() })
-            }
-        }
-    }
-
     BackHandler(enabled = top) {
         val browser = view
         if (browser != null && status == ArticlePageStatus.OPEN && origin.navigation(browser.url, false) == ArticleNavigation.EDITOR) {
@@ -210,7 +170,7 @@ private fun ArticleEditorWebView(
             status = ArticlePageStatus.FAILED
             return@LaunchedEffect
         }
-        browser.loadUrl(origin.url(if (hasCommitted && initialEntry == ArticleEditorEntry.NEW) ArticleEditorEntry.DRAFTS else initialEntry))
+        browser.loadUrl(origin.connectionsUrl)
     }
 
     Box(Modifier.fillMaxSize().imePadding()) {
@@ -254,8 +214,6 @@ private fun ArticleEditorWebView(
                                 status != ArticlePageStatus.FAILED && checkActor() &&
                                 cookieOwner?.let(articleCookies::owns) == true
                             ) {
-                                hasCommitted = true
-                                started()
                                 status = ArticlePageStatus.OPEN
                             } else {
                                 view.stopLoading()
@@ -272,38 +230,8 @@ private fun ArticleEditorWebView(
                         }
 
                         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                            // The WebView cannot be reused after its renderer dies. Saved drafts reopen from the list.
+                            // The WebView cannot be reused after its renderer dies.
                             close()
-                            return true
-                        }
-                    }
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onShowFileChooser(
-                            webView: WebView,
-                            filePathCallback: ValueCallback<Array<Uri>>,
-                            fileChooserParams: FileChooserParams,
-                        ): Boolean {
-                            if (!checkActor() || origin.navigation(webView.url, false) != ArticleNavigation.EDITOR) return false
-                            if (pendingFile != null) {
-                                filePathCallback.onReceiveValue(null)
-                                return true
-                            }
-                            val types = fileChooserParams.acceptTypes.map { it.substringBefore('/') }
-                                .filter { it == "image" || it == "video" }.toSet()
-                                .ifEmpty { setOf("image", "video") }
-                            pendingFile = ArticleFileRequest(webView, filePathCallback, types)
-                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                                addCategory(Intent.CATEGORY_OPENABLE)
-                                type = types.singleOrNull()?.let { "$it/*" } ?: "*/*"
-                                putExtra(Intent.EXTRA_MIME_TYPES, types.map { "$it/*" }.toTypedArray())
-                                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
-                            }
-                            try {
-                                picker.launch(intent)
-                            } catch (_: ActivityNotFoundException) {
-                                pendingFile = null
-                                filePathCallback.onReceiveValue(null)
-                            }
                             return true
                         }
                     }
@@ -317,8 +245,6 @@ private fun ArticleEditorWebView(
                     else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             },
             onRelease = { released ->
-                pendingFile?.callback?.onReceiveValue(null)
-                pendingFile = null
                 released.stopLoading()
                 released.clearHistory()
                 released.destroy()

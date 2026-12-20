@@ -68,7 +68,7 @@ class PublicApiOperationsTest {
                 ?: DirectMessageTestWire.response(operation) ?: threadOperationBody(operation)
                 ?: NotificationTestWire.response(operation) ?: accountActionBody(operation) ?: ownCommentOperationBody(operation)
                 ?: ReportingTestWire.response(operation) ?: ReportingCommandTestWire.response(operation)
-                ?: AppealTestWire.response(operation) ?: A5TestWire.response(operation)
+                ?: AppealTestWire.response(operation) ?: A5TestWire.response(operation) ?: ArticleTestWire.response(operation)
                     ?: PublishingTestWire.response(operation) ?: error("Non-JSON reads use their transport")
         }
         return operation to body
@@ -95,6 +95,7 @@ class PublicApiOperationsTest {
             ReportingCommandTestWire.invokeEveryJsonCommand(api)
             AppealTestWire.invokeEveryOperation(api)
             A5TestWire.invokeEveryOperation(api)
+            ArticleTestWire.invokeEveryOperation(api)
             PublishingTestWire.invokeEveryOperation(api)
             api.health()
             api.catalog(CatalogKind.CALLIGRAPHY, page = 1, pageSize = 24)

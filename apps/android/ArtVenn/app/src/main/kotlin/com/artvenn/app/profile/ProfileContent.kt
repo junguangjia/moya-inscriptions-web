@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ProfileListState
 
 /** The test tag of a profile tab's grid (either layout), for tests and the P2 benchmark. */
+private const val DRAFT_SLOT = "article-drafts"
 internal const val PROFILE_GRID_TAG = "profile-grid"
 
 private const val FOOTER_KEY = "footer"
@@ -104,8 +106,12 @@ internal fun ProfileTabContent(
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
     ownerWorkImages: OwnWorkGridImages? = null,
+    onOpenArticleDrafts: (() -> Unit)? = null,
 ) {
-    val items = state.items
+    val hasDrafts = onOpenArticleDrafts != null
+    val items: List<ContentCard?> = remember(state.items, hasDrafts) {
+        if (hasDrafts) listOf(null) + state.items else state.items
+    }
     val extra = if (header != null) 2 else 1
     val opener = { card: ContentCard ->
         when (card.target.type) {
@@ -138,9 +144,17 @@ internal fun ProfileTabContent(
                         .semantics { contentDescription = label },
                 ) {
                     if (header != null) item(key = HEADER_KEY, contentType = HEADER_KEY, span = StaggeredGridItemSpan.FullLine) { header() }
-                    itemsIndexed(items, key = { _, card -> "card:${cardKey(card)}" }, contentType = { _, _ -> READING_TYPE }) { index, card ->
-                        WithOwnWorkCover(ownerWorkImages, card) {
-                            ReadingCard(card, index + 1, cardHeight, slotWidthPx, windowHeight.value, opener(card))
+                    itemsIndexed(
+                        items,
+                        key = { _, card -> if (card == null) DRAFT_SLOT else "card:${cardKey(card)}" },
+                        contentType = { _, card -> if (card == null) DRAFT_SLOT else READING_TYPE },
+                    ) { index, card ->
+                        if (card == null) {
+                            onOpenArticleDrafts?.let { ArticleDraftsCard(it) }
+                        } else WithOwnWorkCover(ownerWorkImages, card) {
+                            ReadingCard(
+                                card, if (hasDrafts) index else index + 1, cardHeight, slotWidthPx, windowHeight.value, opener(card),
+                            )
                         }
                     }
                     item(key = FOOTER_KEY, contentType = FOOTER_KEY, span = StaggeredGridItemSpan.FullLine) { footer() }
@@ -149,9 +163,9 @@ internal fun ProfileTabContent(
         }
         FeedLayout.DOUBLE -> CatalogMasonry(
             items = items,
-            key = ::cardKey,
-            contentType = { if (CardText.textOnly(it)) "profile-text" else "profile-card" },
-            wantsSpan = { card -> card.media?.let { CardCover.isUltraWide(it.width, it.height) } == true },
+            key = { it?.let(::cardKey) ?: DRAFT_SLOT },
+            contentType = { if (it == null) DRAFT_SLOT else if (CardText.textOnly(it)) "profile-text" else "profile-card" },
+            wantsSpan = { card -> card?.media?.let { CardCover.isUltraWide(it.width, it.height) } == true },
             state = gridState,
             contentPadding = contentPadding,
             label = null,
@@ -159,7 +173,9 @@ internal fun ProfileTabContent(
             header = header,
             footer = footer,
         ) { card, slotWidthPx, span ->
-            WithOwnWorkCover(ownerWorkImages, card) {
+            if (card == null) {
+                onOpenArticleDrafts?.let { ArticleDraftsCard(it) }
+            } else WithOwnWorkCover(ownerWorkImages, card) {
                 InscriptionCard(card, slotWidthPx, span, opener(card))
             }
         }

@@ -40,11 +40,12 @@ object ShellStateCodec {
     }
 
     private fun ShellState.withoutArticleCreateIntent(): ShellState {
-        val editor = topLayer as? ShellLayer.ArticleAuthoring ?: return this
-        // A restored editor can reopen saved material. Creation takes a fresh user action.
-        return if (editor.entry == ArticleEditorEntry.NEW) {
-            copy(layers = layers.dropLast(1) + editor.copy(entry = ArticleEditorEntry.DRAFTS))
-        } else this
+        // A public edition or viewer may be above the editor. Never replay a create on Back.
+        if (layers.none { it is ShellLayer.ArticleAuthoring && it.entry == ArticleEditorEntry.NEW }) return this
+        return copy(layers = layers.map {
+            if (it is ShellLayer.ArticleAuthoring && it.entry == ArticleEditorEntry.NEW)
+                it.copy(entry = ArticleEditorEntry.DRAFTS) else it
+        })
     }
 }
 

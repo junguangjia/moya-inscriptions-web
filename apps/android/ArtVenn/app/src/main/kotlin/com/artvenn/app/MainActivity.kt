@@ -13,6 +13,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import com.artvenn.app.article.ArticleEditorAccess
 import com.artvenn.app.article.ArticleEditorOrigin
 import com.artvenn.app.article.LocalArticleEditorAccess
+import com.artvenn.app.article.ArticleLocalStore
+import com.artvenn.app.article.NativeArticleSources
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.withFrameNanos
@@ -195,7 +197,11 @@ class MainActivity : ComponentActivity() {
         val identity = graph.sessionTransportHandle.value.identity
         val articleEditor = if (BuildConfig.ARTICLE_EDITOR_ENABLED) {
             ArticleEditorOrigin.from(BuildConfig.WEB_ORIGIN, BuildConfig.LOOPBACK_CLEARTEXT)
-                ?.let { origin -> ArticleEditorAccess(origin) { graph.accountSessions.currentCredential() } }
+                ?.let { origin ->
+                    ArticleEditorAccess(origin, native = { actor ->
+                        NativeArticleSources(actor, graph.sessionTransportHandle.value, ArticleLocalStore(graph.articleDraftFiles))
+                    }) { graph.accountSessions.currentCredential() }
+                }
         } else null
         setContent {
             // The first frame is drawn once the frame clock ticks after the first composition;

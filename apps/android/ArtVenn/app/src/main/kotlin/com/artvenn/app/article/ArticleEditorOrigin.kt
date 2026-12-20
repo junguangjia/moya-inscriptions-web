@@ -5,7 +5,7 @@ import java.util.Locale
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** The three entry points of the same standalone Web workspace. */
+/** The shell persists entry points only. Only assistant authorization uses the Web route. */
 @Serializable
 enum class ArticleEditorEntry {
     @SerialName("new") NEW,
@@ -20,17 +20,13 @@ internal class ArticleEditorOrigin private constructor(private val origin: URI) 
     val baseUrl: String get() = origin.toASCIIString()
     val secure: Boolean get() = origin.scheme == "https"
 
-    fun url(entry: ArticleEditorEntry): String = baseUrl + EDITOR + when (entry) {
-        ArticleEditorEntry.NEW -> "?mode=new"
-        ArticleEditorEntry.DRAFTS -> ""
-        ArticleEditorEntry.CONNECTIONS -> "?mode=connections"
-    }
+    val connectionsUrl: String get() = "$baseUrl$EDITOR?mode=connections"
 
     fun navigation(url: String?, gesture: Boolean): ArticleNavigation {
         val target = parse(url) ?: return ArticleNavigation.BLOCK
         if (sameOrigin(target)) {
             return when {
-                target.rawPath == EDITOR && target.rawQuery in editorQueries && target.rawFragment == null -> ArticleNavigation.EDITOR
+                target.rawPath == EDITOR && target.rawQuery == "mode=connections" && target.rawFragment == null -> ArticleNavigation.EDITOR
                 target.rawPath == "$EDITOR/exit" && target.rawQuery == null && target.rawFragment == null -> ArticleNavigation.EXIT
                 target.rawPath == "/article-authoring/approval" || target.rawPath.startsWith("/article-authoring/consent/") ->
                     if (gesture) ArticleNavigation.BROWSER else ArticleNavigation.BLOCK
@@ -54,7 +50,6 @@ internal class ArticleEditorOrigin private constructor(private val origin: URI) 
 
     companion object {
         const val EDITOR = "/article-authoring/embedded"
-        private val editorQueries = setOf(null, "mode=new", "mode=drafts", "mode=connections")
 
         fun from(value: String, allowLoopback: Boolean): ArticleEditorOrigin? {
             val origin = parse(value.trim().trimEnd('/')) ?: return null

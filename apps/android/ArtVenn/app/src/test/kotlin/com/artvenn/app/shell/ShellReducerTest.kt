@@ -50,6 +50,19 @@ class ShellReducerTest {
     }
 
     @Test
+    fun publicArticleBackRestoresDraftsAndNeverReplaysCreation() {
+        val id = "article-" + "e".repeat(32)
+        val discussion = bare.then(ShellAction.SelectDestination(Destination.DISCUSSION))
+        val create = discussion.then(ShellAction.OpenArticleAuthoring(ArticleEditorEntry.NEW))
+        val opened = create.then(ShellAction.OpenEditorialDetail(id))
+        assertEquals(ShellLayer.EditorialDetail(id, false), opened.topLayer)
+        val restored = ShellStateCodec.decode(ShellStateCodec.encode(opened))
+        assertEquals(ShellLayer.ArticleAuthoring(ArticleEditorEntry.DRAFTS), restored.layers.first())
+        assertEquals(opened.topLayer, restored.topLayer)
+        assertEquals(create, opened.then(ShellAction.CloseLayer(requireNotNull(opened.topLayer).identity)))
+    }
+
+    @Test
     fun anArticleViewerOpensOnlyAboveThatArticleAndReturnsToIt() {
         val id = "article-" + "a".repeat(32)
         val article = bare.then(ShellAction.OpenEditorialDetail(id))

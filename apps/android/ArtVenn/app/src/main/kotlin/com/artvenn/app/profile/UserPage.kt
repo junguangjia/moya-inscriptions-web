@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -377,13 +376,9 @@ private fun UserPageFrame(
                         onLoadMore = { intents.loadMore(pageTab) },
                         onRetry = { intents.retry(pageTab) },
                         onOpen = onOpenContent,
+                        onOpenArticleDrafts = onOpenArticleDrafts.takeIf { pageTab == UserTab.WORKS },
                         header = when {
                             favoritesNote && pageTab == UserTab.FAVORITES -> ({ FavoritesNote() })
-                            onOpenArticleDrafts != null && layout == FeedLayout.SINGLE && pageTab == UserTab.WORKS -> ({
-                                TextButton(onClick = onOpenArticleDrafts, modifier = Modifier.testTag("article-drafts-entry")) {
-                                    Text(stringResource(R.string.article_editor_drafts))
-                                }
-                            })
                             else -> null
                         },
                         ownerWorkImages = ownerWorkImages.takeIf { pageTab == UserTab.WORKS },

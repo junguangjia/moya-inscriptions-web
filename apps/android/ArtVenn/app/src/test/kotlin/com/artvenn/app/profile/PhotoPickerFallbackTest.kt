@@ -104,11 +104,15 @@ class PhotoPickerFallbackTest {
         assertTrue(sources.size > 100)
         val launchers = sources.filter { it.readText().contains("rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia())") }
         assertEquals(
-            setOf("AvatarEditor.kt", "BackgroundEditor.kt", "UserPage.kt", "RegistrationAvatar.kt"),
+            setOf("AvatarEditor.kt", "BackgroundEditor.kt", "UserPage.kt", "RegistrationAvatar.kt", "ArticleMedia.kt"),
             launchers.map { it.name }.toSet(),
         )
         val multiPhoto = sources.filter { it.readText().contains("ActivityResultContracts.PickMultipleVisualMedia(") }
         assertEquals(1, multiPhoto.count { it.name == "PublishingLayer.kt" })
+        val article = multiPhoto.single { it.name == "ArticleMedia.kt" }.readText()
+        assertTrue(article.contains("PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)"))
+        assertTrue(article.contains("batchPicker.launch(request)"))
+        assertTrue(!article.contains("PickVisualMedia.ImageAndVideo"))
         for (file in launchers + multiPhoto) {
             val text = file.readText()
             val type = if (file.name == "PublishingLayer.kt") "ImageAndVideo" else "ImageOnly"
