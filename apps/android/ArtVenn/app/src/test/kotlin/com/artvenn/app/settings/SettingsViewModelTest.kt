@@ -97,7 +97,12 @@ class SettingsViewModelTest {
         advanceUntilIdle()
         model.toggleInterestEditor()
         val loading = state(model).editor!!
-        assertTrue("while loading only 完成 and 清空 show", loading.groups.isEmpty())
+        assertTrue(loading.loading)
+        assertTrue(loading.groups.isEmpty())
+        model.completeInterests()
+        model.clearInterests()
+        assertTrue(state(model).editor!!.loading)
+        assertTrue(sources.discoverWrites.isEmpty())
         assertFalse(loading.failed)
         gate.complete(Unit)
         advanceUntilIdle()
@@ -127,18 +132,38 @@ class SettingsViewModelTest {
         assertTrue(state(model).editor!!.failed)
         assertTrue(state(model).editor!!.groups.isEmpty())
 
-        // The failure stays shown while the retry runs.
+        // Retry replaces the error with a loading state.
         sources.options = options
         val gate = CompletableDeferred<Unit>()
         sources.gate = gate
         model.retryInterestOptions()
+        model.retryInterestOptions()
         advanceUntilIdle()
-        assertTrue(state(model).editor!!.failed)
+        assertTrue(state(model).editor!!.loading)
+        assertFalse(state(model).editor!!.failed)
         gate.complete(Unit)
         advanceUntilIdle()
         assertEquals(2, sources.optionRequests)
         assertFalse(state(model).editor!!.failed)
+        assertFalse(state(model).editor!!.loading)
         assertEquals(3, state(model).editor!!.groups.size)
+    }
+
+    @Test
+    fun theSummaryTracksAnOutstandingDeviceWriteAfterTheEditorCloses() = runTest {
+        sources.options = options
+        sources.saveGate = CompletableDeferred()
+        val model = model()
+        model.toggleInterestEditor()
+        advanceUntilIdle()
+        model.toggleInterest(InterestDimension.ERA, "唐")
+        model.completeInterests()
+        assertNull(state(model).editor)
+        assertTrue(state(model).savingInterests)
+        sources.saveGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(state(model).savingInterests)
+        assertEquals(1, state(model).preferences.discover.interests.count)
     }
 
     @Test

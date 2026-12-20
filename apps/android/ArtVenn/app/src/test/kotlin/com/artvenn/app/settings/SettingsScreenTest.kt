@@ -75,6 +75,7 @@ import com.artvenn.reading.InterestChoices
 import com.artvenn.reading.ThemePreference
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -227,9 +228,12 @@ class SettingsScreenTest {
         val switch = rule.onNodeWithText("个性化推荐")
         switch.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
         switch.assertIsOn()
+        rule.onNodeWithText("按所选兴趣优先排列发现页内容").assertExists()
+        rule.onNodeWithText("已选 1 项").assertExists()
         switch.performClick()
         rule.waitForIdle()
         switch.assertIsOff()
+        rule.onNodeWithText("已关闭，不再发送兴趣偏好").assertExists()
         assertTrue(!discover.preferenceFlow.value.discover.enabled)
         pressBack()
         assertEquals(emptyList<ShellLayer>(), shell.layers)
@@ -260,16 +264,23 @@ class SettingsScreenTest {
         rule.onNodeWithText("书体").assertExists()
         rule.onNodeWithText("时代").assertDoesNotExist()
 
-        rule.onNodeWithText("碑刻").performScrollTo().performClick()
-        for (index in 1..11) rule.onNodeWithText("体$index").performScrollTo().performClick()
+        // The vertical settings page and each horizontal choice row have separate scroll owners.
+        rule.onNodeWithText("类别").performScrollTo()
+        rule.onNodeWithText("碑刻").performScrollTo().performClick().assertIsOn()
+        rule.onNodeWithText("书体").performScrollTo()
+        for (index in 1..11) rule.onNodeWithText("体$index").performScrollTo().performClick().assertIsOn()
         rule.onNodeWithText("体1").assertIsOn()
         rule.onNodeWithText("体13").assertIsOff().assertIsNotEnabled()
+        rule.onNodeWithText("已选 12 项").assertExists()
+        rule.onNodeWithText("全部内容").assertExists()
         rule.onNodeWithText("体1").assertIsEnabled()
 
         rule.onNodeWithText("完成").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("类别").assertDoesNotExist()
         val stored = settings.preferenceFlow.value.discover
+        rule.onNodeWithText("已选 12 项").assertExists()
+        rule.onNodeWithText("全部内容").assertDoesNotExist()
         assertEquals(listOf("stele"), stored.interests.category)
         assertEquals((1..11).map { "体$it" }, stored.interests.script)
         assertTrue(stored.dismissed)
@@ -281,6 +292,8 @@ class SettingsScreenTest {
         rule.onNodeWithText("清空").performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(InterestChoices.EMPTY, settings.preferenceFlow.value.discover.interests)
+        rule.onNodeWithText("未限定方向").assertExists()
+        rule.onNodeWithText("全部内容").assertExists()
         rule.onNodeWithText("体1").assertIsOff()
         rule.onNodeWithText("完成").assertIsEnabled()
     }
@@ -293,8 +306,15 @@ class SettingsScreenTest {
         rule.onNodeWithText("兴趣方向").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("完成").assertDoesNotExist()
+        rule.onNodeWithText("读取兴趣方向失败").assertExists()
         settings.options = listOf(interestOption(InterestDimension.ERA, "唐"))
+        settings.gate = CompletableDeferred()
         rule.onNodeWithText("重试").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("正在读取兴趣方向…").assertExists()
+        rule.onNodeWithText("清空").assertDoesNotExist()
+        rule.onNodeWithText("重试").assertDoesNotExist()
+        settings.gate!!.complete(Unit)
         rule.waitForIdle()
         assertEquals(2, settings.optionRequests)
         rule.onNodeWithText("重试").assertDoesNotExist()

@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -550,6 +552,10 @@ class DiscoverPanelTest {
         rule.onNodeWithText("类别").assertExists()
         rule.onNodeWithText("书体").assertExists()
         rule.onNodeWithText("时代").assertExists()
+        val group = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
+        val cardAncestor = hasAnyAncestor(androidx.compose.ui.test.hasContentDescription("兴趣方向"))
+        rule.onAllNodes(group and cardAncestor).assertCountEquals(3)
+        rule.onNodeWithText("最多可选 12 项").assertExists()
         rule.onNodeWithText("完成").assertIsNotEnabled()
         rule.onNodeWithText("唐").assertIsOff()
         rule.onNodeWithText("唐").performClick()
@@ -557,6 +563,7 @@ class DiscoverPanelTest {
 
         content = content.copy(interestCard = card.copy(draft = InterestDraft(InterestChoices(era = listOf("唐")))))
         rule.waitForIdle()
+        rule.onNodeWithText("已选 1 项").assertExists()
         rule.onNodeWithText("唐").assertIsOn()
         rule.onNodeWithText("完成").assertIsEnabled().performClick()
         rule.onNodeWithText("跳过").performClick()

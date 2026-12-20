@@ -136,17 +136,24 @@ private fun WorkDetailUiState.Loaded.imageReader(): OwnerWorkImageReader? = owne
  * closes the Viewer.
  */
 @Composable
-internal fun workDetailViewerResolution(workId: String, owner: ViewModelStoreOwner): ViewerResolution {
+internal fun workDetailViewerResolution(
+    workId: String,
+    owner: ViewModelStoreOwner,
+    mediaId: String? = null,
+): ViewerResolution {
     val sources = LocalWorkDetailSources.current ?: return ViewerResolution.Pending
     val model = workDetailViewModel(workId, sources, owner)
     val state = model.visibleState()
     val layout by model.layout.collectAsStateWithLifecycle()
     val untitled = stringResource(R.string.card_untitled_work)
-    return remember(state, layout, untitled) {
+    return remember(state, layout, untitled, mediaId) {
         when (val current = state) {
             is WorkDetailUiState.Loaded -> {
                 val detail = current.detail
-                if (detail.media.isEmpty()) {
+                // A shared link can refer to a photo added after the cached revision.
+                if (current.refreshing && mediaId != null && detail.media.none { it.id == mediaId }) {
+                    ViewerResolution.Pending
+                } else if (detail.media.isEmpty()) {
                     ViewerResolution.Unavailable
                 } else {
                     val label = if (detail.untitled) untitled else detail.title

@@ -498,7 +498,12 @@ object ShellReducer {
                 ShellLayer.Viewer(ViewerOwner.Detail(layer.catalogId), layer.mediaId),
             )
             is LinkLayer.Profile -> listOf(ShellLayer.Profile(layer.authorId))
-            is LinkLayer.WorkDetail -> listOf(ShellLayer.WorkDetail(layer.workId))
+            is LinkLayer.WorkDetail -> buildList {
+                add(ShellLayer.WorkDetail(layer.workId))
+                layer.mediaId?.takeIf { PlatformIdentity.isValid(it) }?.let {
+                    add(ShellLayer.Viewer(ViewerOwner.WorkDetail(layer.workId), it))
+                }
+            }
             is LinkLayer.Editorial -> listOf(ShellLayer.EditorialDetail(layer.id, layer.collection))
             is LinkLayer.Thread -> listOf(ShellLayer.ThreadDetail(layer.id))
         }
