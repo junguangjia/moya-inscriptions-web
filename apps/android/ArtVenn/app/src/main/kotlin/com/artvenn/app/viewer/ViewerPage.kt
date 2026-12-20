@@ -349,11 +349,18 @@ private fun UpgradeOnRest(
     val scope = rememberCoroutineScope()
     val upgrade = remember { UpgradeSlot() }
     val accept by rememberUpdatedState(onUpgraded)
-    LaunchedEffect(image.media, held) {
-        snapshotFlow { Triple(demand(), displayed(), upgrade.running) }.collectLatest { (demandPx, shown, running) ->
-            if (!shown || running || demandPx <= 0.0) return@collectLatest
+    val refusedSources by remember(session) { derivedStateOf { session.refused } }
+    LaunchedEffect(image.media, held, session) {
+        // A bad source can fail before running changes, and a fast load may start and
+        // finish in one snapshot. Observe the refusal itself so either failure schedules
+        // the next candidate even when the zoom stays still.
+        snapshotFlow {
+            if (!displayed() || upgrade.running) null else demand() to refusedSources
+        }.collectLatest { request ->
+            val (demandPx, refused) = request ?: return@collectLatest
+            if (demandPx <= 0.0) return@collectLatest
             delay(RenditionSelection.VIEWER_UPGRADE_SETTLE_MS)
-            val next = ViewerProgression.dueUpgrade(image.media.responsive, held, demandPx, session.refused) ?: return@collectLatest
+            val next = ViewerProgression.dueUpgrade(image.media.responsive, held, demandPx, refused) ?: return@collectLatest
             val source: ImageSource = pipeline.viewerSource(image.media, next) ?: run {
                 session.refuse(next.src)
                 return@collectLatest
