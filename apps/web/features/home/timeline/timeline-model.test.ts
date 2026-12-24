@@ -310,6 +310,11 @@ describe("eras", () => {
     expect(eraOf("春秋", "吴")).toBe("春秋");
     expect(eraOf("五代十国", "吴")).toBe("十国");
     expect(eraOf("清", "宋")).toBe("清");
+    // Neighbours that share only the border year: a recut stays with its
+    // chapter, and 秦 the state is not 秦 the dynasty.
+    expect(eraOf("清", "明")).toBe("清");
+    expect(eraOf("明", "元")).toBe("明");
+    expect(eraOf("战国", "秦")).toBe("战国");
     expect(eraOf("南北朝", "宋")).toBe("南北朝");
     expect(eraOf("西汉", "汉")).toBe("西汉");
     expect(eraOf("东汉", "汉")).toBe("东汉");
@@ -327,13 +332,13 @@ describe("eras", () => {
     for (const { era, own, holds, rest, startYear, endYear } of TIMELINE_ERAS) {
       if (rest) continue;
       for (const chapter of TIMELINE_CHAPTERS) {
-        const meets =
-          chapter.startYear <= (endYear ?? 3000) &&
-          startYear <= (chapter.endYear ?? 3000);
+        const overlaps =
+          chapter.startYear < (endYear ?? 3000) &&
+          startYear < (chapter.endYear ?? 3000);
         // 汉 and 吴 name two dynasties each; the row's chapter tells which.
         for (const polity of [...own, ...holds])
           if (
-            meets &&
+            overlaps &&
             !["汉", "吴"].includes(polity) &&
             eraOf(chapter.chapter, polity) !== era
           )

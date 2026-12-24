@@ -567,6 +567,10 @@ describe("a wide tablet", () => {
     expect(panel.querySelector("[data-timeline-wide]")).toBe(chrome());
     // No hardware key to hint at.
     expect(chrome()?.querySelector("kbd")).toBeNull();
+    // An era's cell never gets smaller than a finger needs.
+    expect(
+      (chrome() as HTMLElement).style.getPropertyValue("--timeline-wide-era"),
+    ).toBe("28px");
     render(false);
     expect(chrome()).not.toBeNull();
   });

@@ -1345,6 +1345,26 @@ describe("the rail", () => {
     expect(shell.restoreActiveScrollTop).toHaveBeenCalledTimes(1);
   });
 
+  it("opens the first dynasty of a glyph that holds several", () => {
+    const targetOf = (glyph: string) => {
+      shell.restoreActiveScrollTop.mockClear();
+      click(railElement().querySelectorAll("button")[cellIndex(glyph)]);
+      return shell.restoreActiveScrollTop.mock.calls[0]![0] as number;
+    };
+    const north = (["北魏", "北齐", "北周"] as const).map((polity, at) =>
+      entry({
+        chapter: "南北朝",
+        polity,
+        startYear: 500 + at * 60,
+        endYear: 500 + at * 60,
+      }),
+    );
+    render(true, small(north.slice(0, 1)));
+    const wei = targetOf("北");
+    render(true, small(north));
+    expect(targetOf("北")).toBe(wei);
+  });
+
   it("does not stop scrolling before the long press fires", () => {
     vi.useFakeTimers();
     render(true, small(items));

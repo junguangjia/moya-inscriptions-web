@@ -307,9 +307,10 @@ periods share (吴 in 春秋, 三国 and 五代十国). The chapter follows a ro
 year, so a dynasty that crosses a chapter's border carries two of them: 辽 in
 942 is filed under 五代十国, and 北凉 in 高昌 under 南北朝. Such a row still
 stands under its dynasty, because a dynasty also claims a row of another chapter
-where their years meet. To move a row, correct its `polity` with
-`update-timeline-entry`. The contract, the table and the Admin keep the nineteen
-chapters, and the 总尺 strip, which carries no names, still shows them.
+where their years overlap. One shared border year is not enough: a 明 text recut
+under 清 stays with 清 and names 明 itself. To move a row, correct its `polity`
+with `update-timeline-entry`. The contract, the table and the Admin keep the
+nineteen chapters, and the 总尺 strip, which carries no names, still shows them.
 
 Dynasties overlap in time, so the address names the dynasty as `era` beside
 `year` where the year alone would open another one.

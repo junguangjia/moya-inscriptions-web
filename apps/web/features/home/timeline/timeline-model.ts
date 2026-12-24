@@ -248,9 +248,10 @@ const erasOfChapter = (chapter: TimelineChapter): readonly TimelineEraInfo[] =>
 
 type YearSpan = Pick<TimelineChapterInfo, "startYear" | "endYear">;
 
-const spansMeet = (a: YearSpan, b: YearSpan): boolean =>
-  a.startYear <= (b.endYear ?? Number.POSITIVE_INFINITY) &&
-  b.startYear <= (a.endYear ?? Number.POSITIVE_INFINITY);
+/** More than a shared border year: 秦 begins as 战国 ends, and 明 ends as 清 begins. */
+const spansOverlap = (a: YearSpan, b: YearSpan): boolean =>
+  a.startYear < (b.endYear ?? Number.POSITIVE_INFINITY) &&
+  b.startYear < (a.endYear ?? Number.POSITIVE_INFINITY);
 
 const chapterSpans = new Map(
   TIMELINE_CHAPTERS.map((info) => [info.chapter, info]),
@@ -261,8 +262,8 @@ const chapterSpans = new Map(
  * entry's chapter comes first, since two periods can share a name (吴, 汉).
  * A dynasty crosses a chapter's border, and the chapter follows a row's year
  * (辽 in 942 is filed under 五代十国, 北凉 in 高昌 under 南北朝), so a dynasty
- * of another chapter counts where its years meet the entry's chapter. Any
- * other entry stays under its chapter's own name.
+ * of another chapter counts where its years overlap the entry's chapter. Any
+ * other entry stays under its chapter's own name: a 明 text recut under 清.
  */
 export const timelineEraOf = ({
   chapter,
@@ -274,7 +275,7 @@ export const timelineEraOf = ({
   const found =
     erasOfChapter(chapter).find(named) ??
     TIMELINE_ERAS.find(
-      (info) => named(info) && spansMeet(info, chapterSpans.get(chapter)!),
+      (info) => named(info) && spansOverlap(info, chapterSpans.get(chapter)!),
     );
   return found?.era ?? chapter;
 };
