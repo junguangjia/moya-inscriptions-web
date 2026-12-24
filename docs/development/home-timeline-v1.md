@@ -278,13 +278,42 @@ carries the choice and the Web draws what it says, so moving a row is an
 rows with an approximate period were moved onto the axis through the Admin MCP
 on 2026-11-07; only dynasty- or polity-level rows stay off it.
 
-**年代不详.** Nothing is hidden behind a 「其他」 shelf any more. A chapter's
+**Dynasties.** Owner direction (2026-12-24, Issue #525):
+
+> 时间轴里面最好分的再清一点，金是金，宋是宋，辽是辽，不要把好几个这种东西给强行并到一起
+
+Five of the contract's chapters are periods that hold several dynasties,
+and 西汉 carries 新莽. The Web splits them by the row's `polity` and gives each
+dynasty its own heading, 纪年 cell, 时代尺 row and place on the rail
+(`timelineEraOf` and `SPLIT_CHAPTERS` in `timeline-model.ts`):
+
+| Chapter  | Headings                                                     |
+| -------- | ------------------------------------------------------------ |
+| 西汉     | 西汉, 新莽                                                   |
+| 三国     | 曹魏, 蜀汉, 孙吴                                             |
+| 两晋     | 西晋, 东晋, 十六国, 高句丽                                   |
+| 南北朝   | 北魏, 东魏, 西魏, 北齐, 北周, 南朝宋, 南朝齐, 南朝梁, 南朝陈 |
+| 五代十国 | 五代, 十国                                                   |
+| 宋辽金夏 | 辽, 宋, 西夏, 金                                             |
+
+A row whose regime the heading does not name says it first in its own
+line: 前秦 under 十六国, 后周 under 五代, 大理国 under 宋, 吐蕃 under 唐. A row
+whose `polity` is null or names none of these stands under the chapter's own
+name, which shows only when there is such a row. So `polity` decides the
+heading: to move a row, correct its `polity` with `update-timeline-entry`. The
+contract, the table and the Admin keep the nineteen chapters, and
+the 总尺 strip, which carries no names, still shows them.
+
+Dynasties overlap in time, so the address names the dynasty as `era` beside
+`year` where the year alone would open another one.
+
+**年代不详.** Nothing is hidden behind a 「其他」 shelf any more. A dynasty's
 off-axis rows close it under a small heading 「年代不详」, one row each, in the
 public read's order, and each opens like any row. They print no year and no
 mark, on a dotted spine, and name their entry by its short title, as the axis
 rows do (the 词条卡 and the deck give the full title). The position bar
 reads 「唐 · 年代不详」 and writes no year to the URL, and a year or reign jump
-never lands on them. A chapter with only off-axis rows shows its head, then the
+never lands on them. A dynasty with only off-axis rows shows its head, then the
 heading, with no empty row.
 
 **Folds.** No year folds: every row of a year shows, however many share it, and
@@ -297,6 +326,9 @@ id fold apart. Within a year the order stays: rows with an image, then groups,
 then text-only rows, each in position order.
 
 ## Behavior Matrix
+
+Issue #525 adds the rows for the dynasties inside a chapter; they replace every
+earlier row's 「chapter」 heading, 纪年 cell and rail glyph.
 
 The frozen Behavior Matrix is in Issue #384 and wins over tests. It covers rows
 present, linked, unpublished and unlinked rows, the unavailable message, old

@@ -195,16 +195,18 @@ describe("geometry", () => {
   });
 
   it("gives the 时代尺 the frame's 780 and shrinks cells only when short", () => {
-    expect(timelineRulerMetrics(900, 88, 24)).toEqual({
+    expect(timelineRulerMetrics(900, 88, 24, 19)).toEqual({
       height: 780,
       eraCell: 32,
     });
-    expect(timelineRulerMetrics(600, 88, 24)).toEqual({
+    expect(timelineRulerMetrics(600, 88, 24, 19)).toEqual({
       height: 480,
       eraCell: 25,
     });
-    expect(timelineRulerMetrics(400, 88, 24).eraCell).toBe(22);
-    expect(timelineRulerMetrics(40, 88, 24).height).toBe(0);
+    // Thirty-seven eras on the frame's height, and the least a cell takes.
+    expect(timelineRulerMetrics(900, 88, 24, 37).eraCell).toBe(21);
+    expect(timelineRulerMetrics(400, 88, 24, 19).eraCell).toBe(18);
+    expect(timelineRulerMetrics(40, 88, 24, 19).height).toBe(0);
   });
 });
 
@@ -371,7 +373,7 @@ describe("the PC chrome", () => {
     expect(undated?.textContent).toContain("虚构山房");
   });
 
-  it("lists every chapter and jumps from those that hold rows", () => {
+  it("lists every chapter without rows once and jumps from eras with rows", () => {
     render(true, small([entry({})]));
     const cells = eras();
     expect(cells).toHaveLength(19);
@@ -385,7 +387,7 @@ describe("the PC chrome", () => {
     expect(shell.restoreActiveScrollTop).toHaveBeenCalledTimes(1);
   });
 
-  it("marks the chapter under the sticky line", () => {
+  it("marks the era under the sticky line", () => {
     render(true, small([entry({})]));
     expect(
       surface.querySelector("[data-timeline-eras] [aria-current='true']")

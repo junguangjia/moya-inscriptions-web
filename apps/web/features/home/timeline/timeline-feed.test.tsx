@@ -8,7 +8,11 @@ import { createVisualCatalogItems } from "../../../qa/home-catalog-scenarios";
 import { createTimelineFixture } from "../../../qa/home/timeline-fixture";
 import { TimelineFeed, resolveTimelineLayout } from "./timeline-feed";
 import { formatPercent } from "./timeline-format";
-import { timelineChapterInfo, timelineYearFraction } from "./timeline-model";
+import {
+  TIMELINE_RAIL,
+  timelineEraInfo,
+  timelineYearFraction,
+} from "./timeline-model";
 // @ts-expect-error -- Vite serves the stylesheet's own text for a ?raw import.
 import timelineCss from "./timeline.module.css?raw";
 
@@ -255,7 +259,7 @@ describe("the windowed list", () => {
     const empty = rows().find((row) => row.dataset.timelineRow === "empty");
     expect(empty?.querySelector("button")).toBeNull();
     const rail = queryAll("[data-timeline-rail] button");
-    expect(rail).toHaveLength(18);
+    expect(rail).toHaveLength(22);
     expect((rail[0] as HTMLButtonElement).disabled).toBe(true);
     expect((rail[3] as HTMLButtonElement).disabled).toBe(false);
   });
@@ -1024,13 +1028,13 @@ describe("年代不详", () => {
         "晚商 · 年代不详",
       );
       expect(window.location.search).toBe("?keep=1");
-      // The 纪年 sheet's marker stays at the chapter's end (it has no axis
+      // The 纪年 sheet's marker stays at the era's end (it has no axis
       // row), not back at its start.
       click(query("[data-timeline-position]"));
       const marker = openedDialog()?.querySelector<HTMLElement>(
         "[class*='scaleCurrent']",
       );
-      const { endYear } = timelineChapterInfo("商");
+      const { endYear } = timelineEraInfo("商");
       expect(marker?.style.left).toBe(
         formatPercent(timelineYearFraction(endYear!)),
       );
@@ -1148,7 +1152,7 @@ describe("the 纪年 sheet", () => {
     expect(openedDialog()).not.toBeNull();
   });
 
-  it("jumps straight to a reign in one chapter", async () => {
+  it("jumps straight to a reign in one era", async () => {
     const dialog = openEra();
     type(input(dialog, "年号"), "开宁");
     submit(input(dialog, "年号"));
@@ -1156,7 +1160,7 @@ describe("the 纪年 sheet", () => {
     expect(shell.restoreActiveScrollTop).toHaveBeenCalledTimes(1);
   });
 
-  it("prompts a choice for a reign title across chapters", async () => {
+  it("prompts a choice for a reign title across eras", async () => {
     const dialog = openEra();
     type(input(dialog, "年号"), "太玄");
     submit(input(dialog, "年号"));
@@ -1169,11 +1173,14 @@ describe("the 纪年 sheet", () => {
     expect(shell.restoreActiveScrollTop).toHaveBeenCalledTimes(1);
   });
 
-  it("jumps to a chapter from the grid", async () => {
+  it("lists each dynasty of a mixed chapter and jumps to it", async () => {
     const dialog = openEra();
-    const cell = [...dialog.querySelectorAll("button")].find((button) =>
-      button.textContent?.startsWith("宋辽金夏"),
-    );
+    const cells = [...dialog.querySelectorAll("button")];
+    // The list's only row of 宋辽金夏 is 辽: neither the period nor 宋 shows.
+    expect(
+      cells.filter((button) => /^[宋辽金]/u.test(button.textContent ?? "")),
+    ).toHaveLength(1);
+    const cell = cells.find((button) => button.textContent === "辽1");
     click(cell);
     await waitForHistory(() => expect(openedDialog()).toBeNull());
     expect(shell.restoreActiveScrollTop).toHaveBeenCalledTimes(1);
@@ -1316,18 +1323,25 @@ describe("the rail", () => {
   const railElement = () => query("[data-timeline-rail]") as HTMLElement;
   const stubRailRect = () => {
     railElement().getBoundingClientRect = () =>
-      ({ top: 100, height: 576, left: 354, width: 36 }) as DOMRect;
+      ({
+        top: 100,
+        height: TIMELINE_RAIL.length * 32,
+        left: 354,
+        width: 36,
+      }) as DOMRect;
   };
-  const cellTop = (glyphIndex: number) => 100 + glyphIndex * 32;
+  const cellIndex = (glyph: string) =>
+    TIMELINE_RAIL.findIndex((cell) => cell.glyph === glyph);
+  const cellTop = (glyph: string) => 100 + cellIndex(glyph) * 32;
 
-  it("marks the current chapter and jumps on tap", () => {
+  it("marks the current era and jumps on tap", () => {
     render(true, small(items));
     expect(
       railElement().querySelector("[aria-current='true']")?.textContent,
     ).toBe("商");
     expect(railElement().hasAttribute("data-local-horizontal")).toBe(true);
     const cells = railElement().querySelectorAll("button");
-    click(cells[10]);
+    click(cells[cellIndex("唐")]);
     expect(shell.restoreActiveScrollTop).toHaveBeenCalledTimes(1);
   });
 
@@ -1335,16 +1349,16 @@ describe("the rail", () => {
     vi.useFakeTimers();
     render(true, small(items));
     stubRailRect();
-    touch(railElement(), "touchstart", cellTop(10));
-    const early = touch(railElement(), "touchmove", cellTop(10) + 20);
+    touch(railElement(), "touchstart", cellTop("唐"));
+    const early = touch(railElement(), "touchmove", cellTop("唐") + 20);
     expect(early.defaultPrevented).toBe(false);
     act(() => {
       vi.advanceTimersByTime(300);
     });
     expect(query("[data-timeline-bubble]")).toBeNull();
-    const later = touch(railElement(), "touchmove", cellTop(12));
+    const later = touch(railElement(), "touchmove", cellTop("宋"));
     expect(later.defaultPrevented).toBe(false);
-    touch(railElement(), "touchend", cellTop(12));
+    touch(railElement(), "touchend", cellTop("宋"));
     expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
   });
 
@@ -1352,7 +1366,7 @@ describe("the rail", () => {
     vi.useFakeTimers();
     render(true, small(items));
     stubRailRect();
-    touch(railElement(), "touchstart", cellTop(10) + 2);
+    touch(railElement(), "touchstart", cellTop("唐") + 2);
     act(() => {
       vi.advanceTimersByTime(149);
     });
@@ -1363,12 +1377,12 @@ describe("the rail", () => {
     const bubble = query("[data-timeline-bubble]");
     expect(bubble?.textContent).toBe("唐700");
     expect(railElement().hasAttribute("data-dragging")).toBe(true);
-    const moved = touch(railElement(), "touchmove", cellTop(10) + 16);
+    const moved = touch(railElement(), "touchmove", cellTop("唐") + 16);
     expect(moved.defaultPrevented).toBe(true);
     expect(query("[data-timeline-bubble]")?.textContent).toContain("700");
-    touch(railElement(), "touchmove", cellTop(14) + 16);
+    touch(railElement(), "touchmove", cellTop("明") + 16);
     expect(query("[data-timeline-bubble]")?.textContent).toContain("明");
-    const ended = touch(railElement(), "touchend", cellTop(14) + 16);
+    const ended = touch(railElement(), "touchend", cellTop("明") + 16);
     expect(ended.defaultPrevented).toBe(true);
     expect(query("[data-timeline-bubble]")).toBeNull();
     expect(railElement().hasAttribute("data-dragging")).toBe(false);
@@ -1397,13 +1411,13 @@ describe("the rail", () => {
       query("[data-timeline-media]")?.getAttribute("data-timeline-media"),
     ).toBe("image");
     stubRailRect();
-    touch(railElement(), "touchstart", cellTop(14) + 2);
+    touch(railElement(), "touchstart", cellTop("明") + 2);
     act(() => {
       vi.advanceTimersByTime(150);
     });
     // An image already on screen stays loaded through the drag.
     expect(query("[data-timeline-media] img")).not.toBeNull();
-    touch(railElement(), "touchend", cellTop(14) + 2);
+    touch(railElement(), "touchend", cellTop("明") + 2);
     act(() => {
       vi.advanceTimersByTime(120);
     });
@@ -1414,13 +1428,13 @@ describe("the rail", () => {
     vi.useFakeTimers();
     render(true, small(items));
     stubRailRect();
-    touch(railElement(), "touchstart", cellTop(4) + 16);
+    touch(railElement(), "touchstart", cellTop("秦") + 16);
     act(() => {
       vi.advanceTimersByTime(150);
     });
-    touch(railElement(), "touchend", cellTop(4) + 16);
+    touch(railElement(), "touchend", cellTop("秦") + 16);
     expect(query("[data-timeline-bubble]")).toBeNull();
-    // The press itself, then the jump to the chapter head.
+    // The press itself, then the jump to the era head.
     expect(shell.restoreActiveScrollTop).toHaveBeenCalled();
   });
 });
@@ -1452,6 +1466,52 @@ describe("the year in the URL", () => {
     });
     render(true, small([...list]));
     expect(shell.restoreActiveScrollTop).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the era where the year alone would open another one", () => {
+    vi.useFakeTimers();
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    let top = 0;
+    HTMLElement.prototype.getBoundingClientRect = function stub() {
+      return this.hasAttribute("data-timeline-list")
+        ? ({ top, width: 390 } as DOMRect)
+        : original.call(this);
+    };
+    const mixed = [
+      entry({
+        chapter: "宋辽金夏",
+        polity: "北宋",
+        startYear: 1120,
+        endYear: 1120,
+      }),
+      entry({
+        chapter: "宋辽金夏",
+        polity: "金",
+        startYear: 1120,
+        endYear: 1120,
+      }),
+    ];
+    try {
+      window.history.replaceState(null, "", "/?feed=timeline");
+      render(true, small(mixed));
+      const searchAt = (glyph: string) => {
+        const cells = queryAll("[data-timeline-rail] button");
+        shell.restoreActiveScrollTop.mockClear();
+        top = 0;
+        click(cells[TIMELINE_RAIL.findIndex((cell) => cell.glyph === glyph)]);
+        top = -(shell.restoreActiveScrollTop.mock.calls[0]![0] as number) - 60;
+        fireScrollAndSettle();
+        return new URLSearchParams(window.location.search);
+      };
+      const song = searchAt("宋");
+      expect([song.get("year"), song.get("era")]).toEqual(["1120", null]);
+      const jin = searchAt("金");
+      expect([jin.get("year"), jin.get("era")]).toEqual(["1120", "金"]);
+      render(false, small(mixed));
+      expect(window.location.search).toBe("");
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = original;
+    }
   });
 
   it("ignores an invalid year", () => {
