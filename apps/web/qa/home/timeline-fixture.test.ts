@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { authorClient } from "../../features/authors/author-data";
 import {
-  TIMELINE_CHAPTERS,
   buildTimelineIndex,
   buildTimelineRows,
 } from "../../features/home/timeline/timeline-model";
@@ -54,14 +53,14 @@ describe("timeline QA fixture", () => {
   });
 
   it("keeps the same empty chapters as the real list", () => {
-    const empty = TIMELINE_CHAPTERS.map(({ chapter }) => chapter).filter(
-      (chapter) => !index.counts.has(chapter),
+    const empty = rows.flatMap(({ kind, era }) =>
+      kind === "empty" ? [era] : [],
     );
     expect(empty).toEqual(["商", "西周", "春秋", "当代"]);
     expect(index.onAxis.get("战国")).toBeUndefined();
     expect(index.offAxis.get("战国")?.length).toBeGreaterThan(0);
     expect(
-      rows.filter(({ chapter }) => chapter === "战国").map(({ kind }) => kind),
+      rows.filter(({ era }) => era === "战国").map(({ kind }) => kind),
     ).toEqual(["head", "undated", ...Array.from({ length: 6 }, () => "entry")]);
   });
 
@@ -90,8 +89,8 @@ describe("timeline QA fixture", () => {
     );
     expect(undated).toEqual([
       expect.objectContaining({
-        chapter: "南北朝",
-        groupKey: "undated:南北朝:qa-tl-undated-caves",
+        era: "北魏",
+        groupKey: "undated:北魏:qa-tl-undated-caves",
         mark: "none",
         yearLines: null,
       }),
@@ -100,7 +99,7 @@ describe("timeline QA fixture", () => {
     expect(caves?.kind === "group" ? caves.entries.length : 0).toBe(5);
   });
 
-  it("shows every off-axis row at its chapter's end, under 年代不详", () => {
+  it("shows every off-axis row at its era's end, under 年代不详", () => {
     const offAxis = [...index.offAxis.values()].flat();
     const shown = rows.flatMap((row) =>
       row.kind === "entry" && row.year === null
@@ -111,8 +110,8 @@ describe("timeline QA fixture", () => {
     );
     expect(new Set(shown)).toEqual(new Set(offAxis));
     expect(shown).toHaveLength(offAxis.length);
-    for (const chapter of index.offAxis.keys()) {
-      const own = rows.filter((row) => row.chapter === chapter);
+    for (const era of index.offAxis.keys()) {
+      const own = rows.filter((row) => row.era === era);
       const heading = own.findIndex(({ kind }) => kind === "undated");
       expect(heading).toBeGreaterThan(0);
       expect(
@@ -138,7 +137,7 @@ describe("timeline QA fixture", () => {
 
   it("shows all nine rows of its crowded year", () => {
     const crowded = rows.filter(
-      (row) => row.kind === "entry" && row.chapter === "唐" && row.year === 720,
+      (row) => row.kind === "entry" && row.era === "唐" && row.year === 720,
     );
     expect(crowded).toHaveLength(9);
   });

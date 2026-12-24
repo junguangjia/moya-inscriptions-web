@@ -23,16 +23,18 @@ import {
   readTimelinePosts,
 } from "./timeline-posts-data";
 import {
+  TIMELINE_RAIL,
   TIMELINE_TEXT_SIZES,
   buildRailCells,
   buildTimelineIndex,
   buildTimelineRows,
   estimateRowHeight,
   estimateTextWidth,
-  railCellIndexOfChapter,
+  railCellIndexOfEra,
   railRowAt,
-  rowIndexForChapter,
+  rowIndexForEra,
   rowIndexForYear,
+  rowIndexInEra,
   timelineColumns,
   timelineMarkerYear,
   timelinePositionAt,
@@ -67,14 +69,14 @@ import type { TimelineRowActions } from "./timeline-rows";
 const MEDIA_RESUME_MS = 120;
 const POSITION_BAR_HEIGHT = 36;
 const TABLET_COLUMN_HEADS_HEIGHT = 28;
-const RAIL_CELLS = 18;
 const RAIL_TOP = { phone: 15, tablet: 13 } as const;
 const RAIL_CELL_MAX = { phone: 32, tablet: 40 } as const;
 /** Room the fixed bottom navigation takes from the rail's or ruler's column. */
 const DOCK_CLEARANCE = 76;
 /** Frame P1 leaves this much under the 时代尺 where no dock stands there. */
 const RULER_CLEARANCE = 24;
-const RAIL_CELL_MIN = 18;
+/** Twenty-two glyphs still end above the dock on a 320 by 480 page. */
+const RAIL_CELL_MIN = 14;
 const EMPTY_ENTRIES: readonly TimelineEntry[] = [];
 const EMPTY_ROWS: readonly TimelineRow[] = [];
 const NO_POST_COUNTS: ReadonlyMap<string, number> = new Map();
@@ -278,9 +280,10 @@ export const TimelineFeed = ({
   const latest = useRef({
     active,
     position: null as ReturnType<typeof timelinePositionAt>,
+    rows: EMPTY_ROWS,
   });
   const writeYearToUrl = useCallback(() => {
-    const { active: isActive, position } = latest.current;
+    const { active: isActive, position, rows: current } = latest.current;
     if (!isActive || position === null || position.year === null) return;
     // An inert root means Detail or another overlay owns the current entry; a
     // marked history state means one of the sheets does.
@@ -289,6 +292,11 @@ export const TimelineFeed = ({
     const url = new URL(window.location.href);
     url.searchParams.set("feed", "timeline");
     url.searchParams.set("year", String(position.year));
+    // Eras overlap (辽, 宋 and 金), so the era is named where the year alone
+    // would open another one.
+    if (current[rowIndexForYear(current, position.year)]?.era === position.era)
+      url.searchParams.delete("era");
+    else url.searchParams.set("era", position.era);
     window.history.replaceState(window.history.state, "", url);
   }, []);
 
@@ -310,7 +318,7 @@ export const TimelineFeed = ({
     () => timelinePositionAt(rows, view.topIndex),
     [rows, view.topIndex],
   );
-  latest.current = { active, position };
+  latest.current = { active, position, rows };
 
   // Past the feed, the URL no longer describes what the reader is looking at.
   const wasActive = useRef(active);
@@ -322,22 +330,29 @@ export const TimelineFeed = ({
       if (named || url.searchParams.has("year")) {
         if (named) url.searchParams.delete("feed");
         url.searchParams.delete("year");
+        url.searchParams.delete("era");
         window.history.replaceState(window.history.state, "", url);
       }
     }
     wasActive.current = active;
   }, [active]);
 
-  // `?year=` is read once, when the rows first exist.
+  // `?year=` and the era beside it are read once, when the rows first exist.
   const readUrlYear = useRef(false);
   useEffect(() => {
     if (!ready || !active || readUrlYear.current) return;
     readUrlYear.current = true;
-    const year = parseYearParam(
-      new URL(window.location.href).searchParams.get("year"),
+    const { searchParams } = new URL(window.location.href);
+    const year = parseYearParam(searchParams.get("year"));
+    if (year === null) return;
+    const named = searchParams.get("era");
+    const era = [...index.counts.keys()].find((held) => held === named);
+    scrollToIndex(
+      era === undefined
+        ? rowIndexForYear(rows, year)
+        : rowIndexInEra(rows, era, year),
     );
-    if (year !== null) scrollToIndex(rowIndexForYear(rows, year));
-  }, [active, ready, rows, scrollToIndex]);
+  }, [active, index, ready, rows, scrollToIndex]);
 
   // Closing a group the reader scrolled deep into returns to its fold row.
   const collapseAnchor = useRef<string | null>(null);
@@ -502,11 +517,10 @@ export const TimelineFeed = ({
     (cellIndex: number) => {
       const cell = cells[cellIndex];
       if (cell === undefined || cell.count === 0) return;
-      const chapter = cell.chapters.find(
+      const era = cell.eras.find(
         (candidate) => (index.counts.get(candidate) ?? 0) > 0,
       );
-      if (chapter !== undefined)
-        scrollToIndex(rowIndexForChapter(rows, chapter));
+      if (era !== undefined) scrollToIndex(rowIndexForEra(rows, era));
     },
     [cells, index, rows, scrollToIndex],
   );
@@ -545,12 +559,10 @@ export const TimelineFeed = ({
     [drag, rows],
   );
 
-  const currentCell =
-    drag !== null
-      ? drag.cellIndex
-      : position === null
-        ? null
-        : railCellIndexOfChapter(position.chapter);
+  // Under a finger the rail marks the era it shows: a glyph without rows
+  // passes the finger on to the next one.
+  const shown = drag === null ? position : dragPosition;
+  const currentCell = shown === null ? null : railCellIndexOfEra(shown.era);
   const railLayout = layout === "phone" ? "phone" : "tablet";
   const cellHeight = Math.max(
     RAIL_CELL_MIN,
@@ -561,7 +573,7 @@ export const TimelineFeed = ({
           stickyTop -
           RAIL_TOP[railLayout] -
           DOCK_CLEARANCE) /
-          RAIL_CELLS,
+          TIMELINE_RAIL.length,
       ),
     ),
   );
@@ -611,8 +623,7 @@ export const TimelineFeed = ({
       active={active}
       barLabel={barLabel}
       columns={columns}
-      counts={index.counts}
-      currentChapter={position?.chapter ?? null}
+      currentEra={position?.era ?? null}
       currentYear={currentYear}
       failed={failed}
       fixedFrame={fixedFrame}
@@ -620,9 +631,7 @@ export const TimelineFeed = ({
       onJumpToYear={(year) => scrollToIndex(rowIndexForYear(rows, year))}
       onOpenEra={(opener) => openSheet({ kind: "era", opener })}
       onOpenLegend={(opener) => openSheet({ kind: "legend", opener })}
-      onSelectChapter={(chapter) =>
-        scrollToIndex(rowIndexForChapter(rows, chapter))
-      }
+      onSelectEra={(era) => scrollToIndex(rowIndexForEra(rows, era))}
       pinnedGroup={pinnedGroup}
       ready={ready}
       rulerBottom={portaled || browseOnly ? RULER_CLEARANCE : DOCK_CLEARANCE}
@@ -740,7 +749,7 @@ export const TimelineFeed = ({
       {sheet?.kind === "era" ? (
         <TimelineEraSheet
           closeRequested={sheetClosing}
-          currentChapter={position?.chapter ?? null}
+          currentEra={position?.era ?? null}
           currentYear={currentYear}
           index={index}
           onClose={handleSheetClosed}

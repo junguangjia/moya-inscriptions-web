@@ -4,19 +4,20 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { formatPercent, formatYear, parseYearInput } from "./timeline-format";
 import {
-  TIMELINE_CHAPTERS,
+  TIMELINE_ERAS,
   TIMELINE_NOW_YEAR,
   buildChapterSegments,
   buildYearBars,
+  listedTimelineEras,
   timelineYearFraction,
 } from "./timeline-model";
 import { TimelineGroupToggle } from "./timeline-rows";
 import styles from "./timeline.module.css";
 
 import type { CSSProperties, FormEvent, RefObject } from "react";
-import type { TimelineChapter } from "@moya/contracts";
 import type {
   TimelineColumns,
+  TimelineEra,
   TimelineGroupRow,
   TimelineIndex,
 } from "./timeline-model";
@@ -37,7 +38,9 @@ import type { TimelineRowActions } from "./timeline-rows";
 export const WIDE_CHROME_HEIGHT = 76;
 const WIDE_CHROME_AIR = 8;
 const ERA_CELL_MAX = 32;
-const ERA_CELL_MIN = 22;
+const ERA_CELL_MIN = 18;
+/** A finger needs more; the list scrolls instead. */
+const ERA_CELL_TOUCH_MIN = 28;
 /** Frame P1's bars are this share of a 25-year step. */
 const SCALE_BAR_SHARE = 0.866;
 /** Frame P1's header, until the real one has been measured. */
@@ -180,18 +183,20 @@ export const shouldFocusTimelineJump = (
   return document.querySelector("dialog[open]") === null;
 };
 
-/** The height the 时代尺 gets and the cell its 19 chapters then fit. */
+/** The height the 时代尺 gets and the cell its eras then fit. */
 export const timelineRulerMetrics = (
   viewportHeight: number,
   top: number,
   bottom: number,
+  eraCount: number,
+  touch = false,
 ): { readonly height: number; readonly eraCell: number } => {
   const height = Math.max(0, viewportHeight - top - WIDE_CHROME_AIR - bottom);
   return {
     height,
     eraCell: Math.max(
-      ERA_CELL_MIN,
-      Math.min(ERA_CELL_MAX, Math.floor(height / TIMELINE_CHAPTERS.length)),
+      touch ? ERA_CELL_TOUCH_MIN : ERA_CELL_MIN,
+      Math.min(ERA_CELL_MAX, Math.floor(height / Math.max(1, eraCount))),
     ),
   };
 };
@@ -241,7 +246,7 @@ const TimelineWideScale = ({
         />
       )}
       <span className={styles.wideScaleLabel} style={{ top: 0 }}>
-        {formatYear(TIMELINE_CHAPTERS[0]!.startYear)}
+        {formatYear(TIMELINE_ERAS[0]!.startYear)}
       </span>
       <span className={styles.wideScaleLabel} style={{ bottom: 0 }}>
         {TIMELINE_NOW_YEAR}
@@ -313,8 +318,7 @@ export const TimelineWideChrome = ({
   active,
   barLabel,
   columns,
-  counts,
-  currentChapter,
+  currentEra,
   currentYear,
   failed,
   fixedFrame,
@@ -322,7 +326,7 @@ export const TimelineWideChrome = ({
   onJumpToYear,
   onOpenEra,
   onOpenLegend,
-  onSelectChapter,
+  onSelectEra,
   pinnedGroup,
   ready,
   rulerBottom,
@@ -332,8 +336,7 @@ export const TimelineWideChrome = ({
   readonly active: boolean;
   readonly barLabel: string;
   readonly columns: TimelineColumns;
-  readonly counts: ReadonlyMap<TimelineChapter, number>;
-  readonly currentChapter: TimelineChapter | null;
+  readonly currentEra: TimelineEra | null;
   readonly currentYear: number | null;
   readonly failed: boolean;
   /** Set on a PC, where the chrome is portaled and fixed to this box. */
@@ -342,17 +345,39 @@ export const TimelineWideChrome = ({
   readonly onJumpToYear: (year: number) => void;
   readonly onOpenEra: (opener: HTMLElement) => void;
   readonly onOpenLegend: (opener: HTMLElement) => void;
-  readonly onSelectChapter: (chapter: TimelineChapter) => void;
+  readonly onSelectEra: (era: TimelineEra) => void;
   readonly pinnedGroup: TimelineGroupRow | null;
   readonly ready: boolean;
   readonly rulerBottom: number;
   readonly viewportHeight: number;
 }) => {
+  // Before the rows arrive: every dynasty, so the list hardly moves with them.
+  const eras = useMemo(
+    () =>
+      ready
+        ? listedTimelineEras(index)
+        : TIMELINE_ERAS.filter(({ rest }) => !rest),
+    [index, ready],
+  );
   const ruler = timelineRulerMetrics(
     viewportHeight,
     fixedFrame?.top ?? 0,
     rulerBottom,
+    eras.length,
+    // Only a PC's chrome is fixed; a wide tablet is read with a finger.
+    fixedFrame === null,
   );
+  // A short window cannot show every era: keep the current one in sight.
+  const erasRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const list = erasRef.current;
+    const cell = list?.querySelector<HTMLElement>("[aria-current='true']");
+    if (list === null || !cell) return;
+    const end = cell.offsetTop + cell.offsetHeight;
+    if (cell.offsetTop < list.scrollTop) list.scrollTop = cell.offsetTop;
+    else if (end > list.scrollTop + list.clientHeight)
+      list.scrollTop = end - list.clientHeight;
+  }, [currentEra, ruler.eraCell, ruler.height]);
   const style = {
     "--timeline-col-place": `${columns.place}px`,
     "--timeline-col-holder": `${columns.holder}px`,
@@ -378,19 +403,20 @@ export const TimelineWideChrome = ({
             aria-label="朝代索引"
             className={styles.wideEras}
             data-timeline-eras=""
+            ref={erasRef}
           >
-            {TIMELINE_CHAPTERS.map(({ chapter, shortName }) => {
-              const count = counts.get(chapter) ?? 0;
+            {eras.map(({ era, name }) => {
+              const count = index.counts.get(era) ?? 0;
               return (
                 <button
-                  aria-current={chapter === currentChapter ? "true" : undefined}
+                  aria-current={era === currentEra ? "true" : undefined}
                   className={styles.wideEra}
                   disabled={count === 0}
-                  key={chapter}
-                  onClick={() => onSelectChapter(chapter)}
+                  key={era}
+                  onClick={() => onSelectEra(era)}
                   type="button"
                 >
-                  <span className={styles.wideEraName}>{shortName}</span>
+                  <span className={styles.wideEraName}>{name}</span>
                   {count === 0 ? null : (
                     <span className={styles.wideEraCount}>{count}</span>
                   )}

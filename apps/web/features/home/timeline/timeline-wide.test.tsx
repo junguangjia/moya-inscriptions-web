@@ -195,16 +195,20 @@ describe("geometry", () => {
   });
 
   it("gives the 时代尺 the frame's 780 and shrinks cells only when short", () => {
-    expect(timelineRulerMetrics(900, 88, 24)).toEqual({
+    expect(timelineRulerMetrics(900, 88, 24, 19)).toEqual({
       height: 780,
       eraCell: 32,
     });
-    expect(timelineRulerMetrics(600, 88, 24)).toEqual({
+    expect(timelineRulerMetrics(600, 88, 24, 19)).toEqual({
       height: 480,
       eraCell: 25,
     });
-    expect(timelineRulerMetrics(400, 88, 24).eraCell).toBe(22);
-    expect(timelineRulerMetrics(40, 88, 24).height).toBe(0);
+    // Thirty-seven eras on the frame's height, and the least a cell takes.
+    expect(timelineRulerMetrics(900, 88, 24, 37).eraCell).toBe(21);
+    // A wide tablet keeps a cell a finger can hit; its list scrolls.
+    expect(timelineRulerMetrics(820, 0, 76, 37, true).eraCell).toBe(28);
+    expect(timelineRulerMetrics(400, 88, 24, 19).eraCell).toBe(18);
+    expect(timelineRulerMetrics(40, 88, 24, 19).height).toBe(0);
   });
 });
 
@@ -371,7 +375,7 @@ describe("the PC chrome", () => {
     expect(undated?.textContent).toContain("虚构山房");
   });
 
-  it("lists every chapter and jumps from those that hold rows", () => {
+  it("lists every chapter without rows once and jumps from eras with rows", () => {
     render(true, small([entry({})]));
     const cells = eras();
     expect(cells).toHaveLength(19);
@@ -385,7 +389,7 @@ describe("the PC chrome", () => {
     expect(shell.restoreActiveScrollTop).toHaveBeenCalledTimes(1);
   });
 
-  it("marks the chapter under the sticky line", () => {
+  it("marks the era under the sticky line", () => {
     render(true, small([entry({})]));
     expect(
       surface.querySelector("[data-timeline-eras] [aria-current='true']")
@@ -431,6 +435,72 @@ describe("the PC chrome", () => {
     expect(surface.querySelector("[data-timeline-eras]")).toBeNull();
     expect(chrome()?.textContent).not.toContain("名称");
     expect(panel.textContent).toContain("时间轴暂时不可用");
+  });
+
+  it("keeps the current era in sight where the list is longer than its box", () => {
+    const stub = (name: "clientHeight" | "offsetHeight" | "offsetTop") => {
+      const before = Object.getOwnPropertyDescriptor(
+        HTMLElement.prototype,
+        name,
+      );
+      Object.defineProperty(HTMLElement.prototype, name, {
+        configurable: true,
+        get(this: HTMLElement) {
+          const list = this.closest("[data-timeline-eras]");
+          if (list === null) return 0;
+          if (name === "clientHeight") return this === list ? 100 : 20;
+          if (name === "offsetHeight") return 20;
+          return [...list.children].indexOf(this) * 20;
+        },
+      });
+      return () => {
+        if (before === undefined)
+          Reflect.deleteProperty(HTMLElement.prototype, name);
+        else Object.defineProperty(HTMLElement.prototype, name, before);
+      };
+    };
+    const restore = [
+      stub("clientHeight"),
+      stub("offsetHeight"),
+      stub("offsetTop"),
+    ];
+    try {
+      render(
+        true,
+        small([
+          entry({}),
+          entry({
+            chapter: "清",
+            polity: "清",
+            startYear: 1700,
+            endYear: 1700,
+          }),
+        ]),
+      );
+      const list = surface.querySelector<HTMLElement>("[data-timeline-eras]")!;
+      expect(list.scrollTop).toBe(0);
+      scrollListTo(-900);
+      const current = () =>
+        eras().findIndex((cell) => cell.ariaCurrent === "true");
+      // Further down, its cell ends at the box's lower edge.
+      const later = current();
+      expect(later).toBeGreaterThan(5);
+      expect(list.scrollTop).toBe((later + 1) * 20 - 100);
+      // Back up, its cell starts at the box's upper edge.
+      scrollListTo(0);
+      expect(current()).toBeLessThan(later - 5);
+      expect(list.scrollTop).toBe(current() * 20);
+    } finally {
+      restore.forEach((undo) => undo());
+    }
+  });
+
+  it("lists the dynasties, not the periods, before the rows arrive", () => {
+    render(true, { state: "loading" });
+    const names = eras().map((cell) => cell.textContent);
+    expect(names).toEqual(expect.arrayContaining(["辽", "宋", "西夏", "金"]));
+    expect(names).not.toContain("宋辽金夏");
+    expect(names).not.toContain("南北朝");
   });
 
   it("shows the 时代尺 with nothing to tap while loading", () => {
@@ -497,6 +567,10 @@ describe("a wide tablet", () => {
     expect(panel.querySelector("[data-timeline-wide]")).toBe(chrome());
     // No hardware key to hint at.
     expect(chrome()?.querySelector("kbd")).toBeNull();
+    // An era's cell never gets smaller than a finger needs.
+    expect(
+      (chrome() as HTMLElement).style.getPropertyValue("--timeline-wide-era"),
+    ).toBe("28px");
     render(false);
     expect(chrome()).not.toBeNull();
   });

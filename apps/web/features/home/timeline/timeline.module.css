@@ -283,6 +283,7 @@
 }
 
 .wideEras {
+  position: relative;
   display: flex;
   width: 152px;
   max-height: 100%;
@@ -334,7 +335,8 @@
 }
 
 .wideEraName {
-  font: 400 var(--yoyi-type-body-small-size) / 20px var(--yoyi-font-editorial);
+  font: 400 var(--yoyi-type-body-small-size) /
+    min(20px, var(--timeline-wide-era)) var(--yoyi-font-editorial);
   white-space: nowrap;
 }
 
@@ -1591,7 +1593,8 @@
 .eraGrid {
   display: grid;
   flex: none;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Four on a phone from 375 px, three on a narrower one. */
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
   gap: 6px;
 }
 
@@ -1599,11 +1602,11 @@
   display: flex;
   box-sizing: border-box;
   min-width: 0;
-  height: 40px;
+  height: 36px;
   align-items: center;
   justify-content: space-between;
   gap: var(--yoyi-space-1);
-  padding: 0 6px 0 var(--yoyi-space-3);
+  padding: 0 6px 0 10px;
   border: 0;
   border-radius: var(--yoyi-radius-md);
   background: var(--yoyi-color-background-surface);
