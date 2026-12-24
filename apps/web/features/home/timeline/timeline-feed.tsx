@@ -75,8 +75,8 @@ const RAIL_CELL_MAX = { phone: 32, tablet: 40 } as const;
 const DOCK_CLEARANCE = 76;
 /** Frame P1 leaves this much under the 时代尺 where no dock stands there. */
 const RULER_CLEARANCE = 24;
-/** Twenty-two glyphs still end above the dock on an iPhone SE. */
-const RAIL_CELL_MIN = 15;
+/** Twenty-two glyphs still end above the dock on a 320 by 480 page. */
+const RAIL_CELL_MIN = 14;
 const EMPTY_ENTRIES: readonly TimelineEntry[] = [];
 const EMPTY_ROWS: readonly TimelineRow[] = [];
 const NO_POST_COUNTS: ReadonlyMap<string, number> = new Map();
@@ -559,12 +559,10 @@ export const TimelineFeed = ({
     [drag, rows],
   );
 
-  const currentCell =
-    drag !== null
-      ? drag.cellIndex
-      : position === null
-        ? null
-        : railCellIndexOfEra(position.era);
+  // Under a finger the rail marks the era it shows: a glyph without rows
+  // passes the finger on to the next one.
+  const shown = drag === null ? position : dragPosition;
+  const currentCell = shown === null ? null : railCellIndexOfEra(shown.era);
   const railLayout = layout === "phone" ? "phone" : "tablet";
   const cellHeight = Math.max(
     RAIL_CELL_MIN,

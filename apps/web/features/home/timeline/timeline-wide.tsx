@@ -39,6 +39,8 @@ export const WIDE_CHROME_HEIGHT = 76;
 const WIDE_CHROME_AIR = 8;
 const ERA_CELL_MAX = 32;
 const ERA_CELL_MIN = 18;
+/** A finger needs more; the list scrolls instead. */
+const ERA_CELL_TOUCH_MIN = 28;
 /** Frame P1's bars are this share of a 25-year step. */
 const SCALE_BAR_SHARE = 0.866;
 /** Frame P1's header, until the real one has been measured. */
@@ -187,12 +189,13 @@ export const timelineRulerMetrics = (
   top: number,
   bottom: number,
   eraCount: number,
+  touch = false,
 ): { readonly height: number; readonly eraCell: number } => {
   const height = Math.max(0, viewportHeight - top - WIDE_CHROME_AIR - bottom);
   return {
     height,
     eraCell: Math.max(
-      ERA_CELL_MIN,
+      touch ? ERA_CELL_TOUCH_MIN : ERA_CELL_MIN,
       Math.min(ERA_CELL_MAX, Math.floor(height / Math.max(1, eraCount))),
     ),
   };
@@ -348,12 +351,21 @@ export const TimelineWideChrome = ({
   readonly rulerBottom: number;
   readonly viewportHeight: number;
 }) => {
-  const eras = useMemo(() => listedTimelineEras(index), [index]);
+  // Before the rows arrive: every dynasty, so the list hardly moves with them.
+  const eras = useMemo(
+    () =>
+      ready
+        ? listedTimelineEras(index)
+        : TIMELINE_ERAS.filter(({ rest }) => !rest),
+    [index, ready],
+  );
   const ruler = timelineRulerMetrics(
     viewportHeight,
     fixedFrame?.top ?? 0,
     rulerBottom,
     eras.length,
+    // Only a PC's chrome is fixed; a wide tablet is read with a finger.
+    fixedFrame === null,
   );
   // A short window cannot show every era: keep the current one in sight.
   const erasRef = useRef<HTMLElement>(null);

@@ -230,6 +230,7 @@ const DISPLAY_ERAS = [
   "五代十国",
   "辽",
   "宋",
+  "高丽",
   "宋辽金夏",
   "西夏",
   "金",
@@ -260,6 +261,10 @@ describe("chapter and era tables", () => {
       endYear: 23,
     });
     expect(timelineEraInfo("当代").endYear).toBeNull();
+    // The rests: a split chapter's own name, last resort for its rows.
+    expect(
+      TIMELINE_ERAS.filter(({ rest }) => rest).map(({ era }) => era),
+    ).toEqual(["三国", "两晋", "南北朝", "五代十国", "宋辽金夏"]);
   });
 
   it("maps the rail glyphs in order onto every era once", () => {
@@ -290,6 +295,7 @@ describe("eras", () => {
     expect(eraOf("宋辽金夏", "金")).toBe("金");
     expect(eraOf("宋辽金夏", "西夏")).toBe("西夏");
     expect(eraOf("宋辽金夏", "大理国")).toBe("宋");
+    expect(eraOf("宋辽金夏", "高丽")).toBe("高丽");
     expect(eraOf("南北朝", "北魏")).toBe("北魏");
     expect(eraOf("南北朝", "刘宋")).toBe("南朝宋");
     expect(eraOf("南北朝", "梁")).toBe("南朝梁");
@@ -302,9 +308,39 @@ describe("eras", () => {
   it("reads a name that two periods share by the row's chapter", () => {
     // 吴 of 春秋 is not 孙吴, and a 宋 text recut under 清 stays with 清.
     expect(eraOf("春秋", "吴")).toBe("春秋");
+    expect(eraOf("五代十国", "吴")).toBe("十国");
     expect(eraOf("清", "宋")).toBe("清");
-    // 北凉 went on in 高昌 after 439, where the row's chapter is 南北朝.
+    expect(eraOf("南北朝", "宋")).toBe("南北朝");
+    expect(eraOf("西汉", "汉")).toBe("西汉");
+    expect(eraOf("东汉", "汉")).toBe("东汉");
+  });
+
+  it("keeps a dynasty whole across a chapter's border", () => {
+    // The chapter follows a row's year, so one dynasty can carry two of them.
+    expect(eraOf("五代十国", "辽")).toBe("辽");
+    expect(eraOf("两晋", "北魏")).toBe("北魏");
     expect(eraOf("南北朝", "北凉")).toBe("十六国");
+    expect(eraOf("南北朝", "高句丽")).toBe("高句丽");
+    expect(eraOf("宋辽金夏", "蒙古")).toBe("元");
+    expect(eraOf("元", "南宋")).toBe("宋");
+    const splitOff: string[] = [];
+    for (const { era, own, holds, rest, startYear, endYear } of TIMELINE_ERAS) {
+      if (rest) continue;
+      for (const chapter of TIMELINE_CHAPTERS) {
+        const meets =
+          chapter.startYear <= (endYear ?? 3000) &&
+          startYear <= (chapter.endYear ?? 3000);
+        // 汉 and 吴 name two dynasties each; the row's chapter tells which.
+        for (const polity of [...own, ...holds])
+          if (
+            meets &&
+            !["汉", "吴"].includes(polity) &&
+            eraOf(chapter.chapter, polity) !== era
+          )
+            splitOff.push(`${polity} in ${chapter.chapter}`);
+      }
+    }
+    expect(splitOff).toEqual([]);
   });
 
   it("keeps a row whose dynasty is unknown under its chapter's name", () => {
@@ -847,7 +883,12 @@ describe("positions", () => {
         entry({ onAxis: false, startYear: 618, endYear: 907 }),
         entry({ onAxis: false, startYear: 618, endYear: 907 }),
         // A chapter with no axis row at all.
-        entry({ chapter: "五代十国", onAxis: false, startYear: 907 }),
+        entry({
+          chapter: "五代十国",
+          polity: null,
+          onAxis: false,
+          startYear: 907,
+        }),
       ]),
     );
     const marker = (at: number) =>
@@ -1053,6 +1094,21 @@ describe("row text", () => {
       "虚元八年 · 虚构碑林",
     );
     expect(timelineEntryMeta(entry(), "tablet")).toBe("虚元八年");
+  });
+
+  it("starts with the regime its heading does not name", () => {
+    const formerQin = entry({ chapter: "两晋", polity: "前秦" });
+    expect(timelineEntryMeta(formerQin, "phone")).toBe(
+      "前秦 · 虚元八年 · 虚构西州 · 虚构碑林",
+    );
+    expect(timelineEntryMeta(formerQin, "tablet")).toBe("前秦 · 虚元八年");
+    expect(timelineEntryMeta(formerQin, "wide")).toBe("前秦 · 虚元八年");
+    expect(
+      timelineEntryMeta(
+        entry({ chapter: "宋辽金夏", polity: "金", dateLabel: null }),
+        "tablet",
+      ),
+    ).toBe("");
   });
 
   it("tags a dispute over a multi-period entry", () => {

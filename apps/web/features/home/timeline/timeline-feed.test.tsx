@@ -1389,6 +1389,21 @@ describe("the rail", () => {
     expect(shell.restoreActiveScrollTop).toHaveBeenCalled();
   });
 
+  it("marks the dynasty it shows when the finger is on a glyph without rows", () => {
+    vi.useFakeTimers();
+    render(true, small(items));
+    stubRailRect();
+    // The list holds no 辽: the finger there shows the next heading.
+    touch(railElement(), "touchstart", cellTop("辽") + 16);
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    const marked = railElement().querySelector("[aria-current='true']");
+    expect(query("[data-timeline-bubble]")?.textContent).toContain("宋辽金夏");
+    expect(marked?.textContent).toBe("宋");
+    touch(railElement(), "touchend", cellTop("辽") + 16);
+  });
+
   it("holds a new row's image until 120 ms after the drag stops", () => {
     vi.useFakeTimers();
     const pictured = entry({
@@ -1466,6 +1481,35 @@ describe("the year in the URL", () => {
     });
     render(true, small([...list]));
     expect(shell.restoreActiveScrollTop).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the era the address names, else the year alone", () => {
+    const mixed = ["北宋", "金"].map((polity) =>
+      entry({
+        chapter: "宋辽金夏",
+        polity,
+        startYear: 1120,
+        endYear: 1120,
+      }),
+    );
+    const openedAt = (search: string) => {
+      window.history.replaceState(null, "", `/${search}`);
+      shell.restoreActiveScrollTop.mockClear();
+      act(() => root.render(null));
+      render(true, small(mixed));
+      expect(shell.restoreActiveScrollTop).toHaveBeenCalledTimes(1);
+      return shell.restoreActiveScrollTop.mock.calls[0]![0] as number;
+    };
+    const song = openedAt("?feed=timeline&year=1120");
+    const jin = openedAt(
+      `?feed=timeline&year=1120&era=${encodeURIComponent("金")}`,
+    );
+    expect(jin).toBeGreaterThan(song);
+    // A dynasty the list does not hold, or no dynasty at all.
+    for (const era of ["西夏", "没有", "constructor", ""])
+      expect(
+        openedAt(`?feed=timeline&year=1120&era=${encodeURIComponent(era)}`),
+      ).toBe(song);
   });
 
   it("names the era where the year alone would open another one", () => {

@@ -74,6 +74,7 @@ export type TimelineEra =
   | "十国"
   | "辽"
   | "宋"
+  | "高丽"
   | "西夏"
   | "金";
 
@@ -90,6 +91,8 @@ export interface TimelineEraInfo {
   readonly own: readonly string[];
   /** Regimes that stand under this heading and are named on their rows. */
   readonly holds: readonly string[];
+  /** A split chapter's own name: it takes the rows no dynasty of it claims. */
+  readonly rest: boolean;
 }
 
 const eraInfo = (
@@ -102,11 +105,13 @@ const eraInfo = (
     note = null,
     own = [],
     holds = [],
+    rest = false,
   }: {
     readonly name?: string;
     readonly note?: string | null;
     readonly own?: readonly string[];
     readonly holds?: readonly string[];
+    readonly rest?: boolean;
   } = {},
 ): TimelineEraInfo => ({
   era,
@@ -117,13 +122,14 @@ const eraInfo = (
   note,
   own: [era, ...own],
   holds,
+  rest,
 });
 
 /**
- * The chapters that hold several dynasties, in display order. The chapter's
- * own name stays in each list: it takes a row whose `polity` names none of the
- * others, and it shows only when there is such a row. Order and dates follow
- * the usual table of Chinese reigns, as the Catalog's 时代 filter does.
+ * The chapters that hold several dynasties, in display order, which is the
+ * Catalog's 时代 filter's; the years are the usual ones. Each list keeps the
+ * chapter's own name as a `rest`: it takes a row whose `polity` names no
+ * dynasty, and it shows only when there is such a row.
  */
 const SPLIT_CHAPTERS: Partial<
   Record<TimelineChapter, readonly TimelineEraInfo[]>
@@ -136,7 +142,7 @@ const SPLIT_CHAPTERS: Partial<
     eraInfo("三国", "曹魏", 220, 265, { own: ["魏", "三国魏"] }),
     eraInfo("三国", "蜀汉", 221, 263, { own: ["蜀", "三国蜀"] }),
     eraInfo("三国", "孙吴", 222, 280, { own: ["吴", "东吴", "三国吴"] }),
-    eraInfo("三国", "三国", 220, 280),
+    eraInfo("三国", "三国", 220, 280, { rest: true }),
   ],
   两晋: [
     eraInfo("两晋", "西晋", 265, 317),
@@ -164,7 +170,7 @@ const SPLIT_CHAPTERS: Partial<
       ],
     }),
     eraInfo("两晋", "高句丽", -37, 668),
-    eraInfo("两晋", "两晋", 265, 420, { own: ["晋"] }),
+    eraInfo("两晋", "两晋", 265, 420, { own: ["晋"], rest: true }),
   ],
   南北朝: [
     eraInfo("南北朝", "北魏", 386, 534),
@@ -176,7 +182,7 @@ const SPLIT_CHAPTERS: Partial<
     eraInfo("南北朝", "南朝齐", 479, 502, { own: ["南齐"] }),
     eraInfo("南北朝", "南朝梁", 502, 557, { own: ["梁", "南梁"] }),
     eraInfo("南北朝", "南朝陈", 557, 589, { own: ["陈", "南陈"] }),
-    eraInfo("南北朝", "南北朝", 420, 589),
+    eraInfo("南北朝", "南北朝", 420, 589, { rest: true }),
   ],
   五代十国: [
     eraInfo("五代十国", "五代", 907, 960, {
@@ -185,10 +191,12 @@ const SPLIT_CHAPTERS: Partial<
     eraInfo("五代十国", "十国", 902, 979, {
       holds: [
         "杨吴",
+        "吴",
         "前蜀",
         "吴越",
         "闽",
         "马楚",
+        "楚",
         "南汉",
         "荆南",
         "后蜀",
@@ -196,15 +204,16 @@ const SPLIT_CHAPTERS: Partial<
         "北汉",
       ],
     }),
-    eraInfo("五代十国", "五代十国", 907, 979),
+    eraInfo("五代十国", "五代十国", 907, 979, { rest: true }),
   ],
   宋辽金夏: [
     eraInfo("宋辽金夏", "辽", 907, 1125),
     eraInfo("宋辽金夏", "宋", 960, 1279, {
       own: ["北宋", "南宋"],
-      holds: ["大理国", "高丽"],
+      holds: ["大理国"],
     }),
-    eraInfo("宋辽金夏", "宋辽金夏", 960, 1279),
+    eraInfo("宋辽金夏", "高丽", 918, 1392),
+    eraInfo("宋辽金夏", "宋辽金夏", 960, 1279, { rest: true }),
     eraInfo("宋辽金夏", "西夏", 1038, 1227),
     eraInfo("宋辽金夏", "金", 1115, 1234),
   ],
@@ -217,6 +226,7 @@ const WHOLE_CHAPTERS: Partial<
   商: { name: "晚商", note: "甲骨文与金文并见" },
   西周: { note: "金文鼎盛" },
   东汉: { own: ["汉"] },
+  元: { holds: ["蒙古", "大蒙古国"] },
 };
 
 /** Every heading the page can show, in display order. */
@@ -236,21 +246,37 @@ export const timelineEraInfo = (era: TimelineEra): TimelineEraInfo =>
 const erasOfChapter = (chapter: TimelineChapter): readonly TimelineEraInfo[] =>
   SPLIT_CHAPTERS[chapter] ?? [timelineEraInfo(chapter)];
 
-/** 北凉 outlived the 十六国 in 高昌, so its late rows carry the next chapter. */
-const LATE_SIXTEEN_KINGDOMS = "北凉";
+type YearSpan = Pick<TimelineChapterInfo, "startYear" | "endYear">;
 
-/** The heading an entry stands under: its dynasty where the chapter has several. */
+const spansMeet = (a: YearSpan, b: YearSpan): boolean =>
+  a.startYear <= (b.endYear ?? Number.POSITIVE_INFINITY) &&
+  b.startYear <= (a.endYear ?? Number.POSITIVE_INFINITY);
+
+const chapterSpans = new Map(
+  TIMELINE_CHAPTERS.map((info) => [info.chapter, info]),
+);
+
+/**
+ * The heading an entry stands under: the dynasty its `polity` names. The
+ * entry's chapter comes first, since two periods can share a name (吴, 汉).
+ * A dynasty crosses a chapter's border, and the chapter follows a row's year
+ * (辽 in 942 is filed under 五代十国, 北凉 in 高昌 under 南北朝), so a dynasty
+ * of another chapter counts where its years meet the entry's chapter. Any
+ * other entry stays under its chapter's own name.
+ */
 export const timelineEraOf = ({
   chapter,
   polity,
 }: Pick<TimelineEntry, "chapter" | "polity">): TimelineEra => {
   if (polity === null) return chapter;
-  if (chapter === "南北朝" && polity === LATE_SIXTEEN_KINGDOMS) return "十六国";
-  return (
-    erasOfChapter(chapter).find(
-      ({ own, holds }) => own.includes(polity) || holds.includes(polity),
-    )?.era ?? chapter
-  );
+  const named = ({ own, holds }: TimelineEraInfo) =>
+    own.includes(polity) || holds.includes(polity);
+  const found =
+    erasOfChapter(chapter).find(named) ??
+    TIMELINE_ERAS.find(
+      (info) => named(info) && spansMeet(info, chapterSpans.get(chapter)!),
+    );
+  return found?.era ?? chapter;
 };
 
 /**
@@ -283,7 +309,7 @@ export const TIMELINE_RAIL: readonly {
   { glyph: "唐", eras: ["唐"] },
   { glyph: "五", eras: ["五代", "十国", "五代十国"] },
   { glyph: "辽", eras: ["辽"] },
-  { glyph: "宋", eras: ["宋", "宋辽金夏"] },
+  { glyph: "宋", eras: ["宋", "高丽", "宋辽金夏"] },
   { glyph: "夏", eras: ["西夏"] },
   { glyph: "金", eras: ["金"] },
   { glyph: "元", eras: ["元"] },

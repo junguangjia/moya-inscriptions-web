@@ -294,15 +294,22 @@ dynasty its own heading, 纪年 cell, 时代尺 row and place on the rail
 | 两晋     | 西晋, 东晋, 十六国, 高句丽                                   |
 | 南北朝   | 北魏, 东魏, 西魏, 北齐, 北周, 南朝宋, 南朝齐, 南朝梁, 南朝陈 |
 | 五代十国 | 五代, 十国                                                   |
-| 宋辽金夏 | 辽, 宋, 西夏, 金                                             |
+| 宋辽金夏 | 辽, 宋, 高丽, 西夏, 金                                       |
 
 A row whose regime the heading does not name says it first in its own
-line: 前秦 under 十六国, 后周 under 五代, 大理国 under 宋, 吐蕃 under 唐. A row
-whose `polity` is null or names none of these stands under the chapter's own
-name, which shows only when there is such a row. So `polity` decides the
-heading: to move a row, correct its `polity` with `update-timeline-entry`. The
-contract, the table and the Admin keep the nineteen chapters, and
-the 总尺 strip, which carries no names, still shows them.
+line: 前秦 under 十六国, 后周 under 五代, 大理国 under 宋, 吐蕃 under 唐. The
+line leaves it out when the date already says it (后燕建兴十年). A row whose
+`polity` is null or names none of these stands under the chapter's own name,
+which shows only when there is such a row.
+
+So `polity` decides the heading, and `chapter` only settles a name that two
+periods share (吴 in 春秋, 三国 and 五代十国). The chapter follows a row's start
+year, so a dynasty that crosses a chapter's border carries two of them: 辽 in
+942 is filed under 五代十国, and 北凉 in 高昌 under 南北朝. Such a row still
+stands under its dynasty, because a dynasty also claims a row of another chapter
+where their years meet. To move a row, correct its `polity` with
+`update-timeline-entry`. The contract, the table and the Admin keep the nineteen
+chapters, and the 总尺 strip, which carries no names, still shows them.
 
 Dynasties overlap in time, so the address names the dynasty as `era` beside
 `year` where the year alone would open another one.
@@ -322,8 +329,9 @@ A group is the rows that share a `groupId`, a curated set of one place and one
 kind such as 石鼓, 熹平石经 or 云峰山摩崖. Three or more members fold into one
 row where the first member stands, and a pair stays two plain rows;
 under 年代不详 a group folds the same way. On-axis and off-axis members of one
-id fold apart. Within a year the order stays: rows with an image, then groups,
-then text-only rows, each in position order.
+id fold apart, and so do members of different dynasties. Within a year the order
+stays: rows with an image, then groups, then text-only rows, each in position
+order.
 
 ## Behavior Matrix
 
