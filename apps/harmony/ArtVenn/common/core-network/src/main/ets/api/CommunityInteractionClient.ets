@@ -61,7 +61,7 @@ import {
   decodeFeedbackReceipt,
   decodeMentionLookup,
   decodeNotificationPage,
-  decodeNotificationReadCount,
+  decodeNotificationReadOk,
   decodeOwnCommentPage,
   decodeReportCase,
   decodeReportCasePage,
@@ -107,6 +107,7 @@ interface InteractionHeaderOptions {
   readonly commentImagesProtocol?: boolean;
   readonly explicitSession?: SessionCredential;
   readonly explicitAppeal?: AppealCredential;
+  readonly appealOnlyMode?: boolean;
   readonly accept?: string;
   readonly rangeHeader?: string;
 }
@@ -231,10 +232,13 @@ export class CommunityInteractionClient {
     }
 
     // Strict compile-time credential isolation:
-    // If an explicit `AppealCredential` is provided (ONLY accepted on approved appeal/case routes),
-    // present ONLY that appeal credential and NEVER attach a normal SessionCredential.
+    // If an explicit `AppealCredential` is provided OR `appealOnlyMode` is set,
+    // NEVER fall back to `this.sessionProvider()` (normal SessionCredential).
     if (opts.explicitAppeal !== undefined) {
       headers['Authorization'] = opts.explicitAppeal.authorizationHeaderValue();
+      return headers;
+    }
+    if (opts.appealOnlyMode === true) {
       return headers;
     }
 
@@ -741,33 +745,75 @@ export class CommunityInteractionClient {
   async markObservedNotificationsRead(
     observation: string,
     cancelToken?: HttpCancellationToken
-  ): Promise<ApiCallResult<number>> {
+  ): Promise<ApiCallResult<boolean>> {
     const payload: Record<string, string> = { 'observation': observation };
-    return this.runJson<number>({
+    return this.runJson<boolean>({
       method: 'POST',
       url: this.apiUrl('/v1/community/notifications/read'),
       headers: this.buildHeaders({ jsonBody: true, requireAuthorAccount: true }),
       body: JSON.stringify(payload),
       timeoutMs: this.config.timeoutMs
-    }, decodeNotificationReadCount, cancelToken);
+    }, decodeNotificationReadOk, cancelToken);
   }
 
+  /**
+   * Opens the live SSE refresh stream (`GET /v1/community/notifications/stream`),
+   * emitting complete `NotificationStreamEvent` frames incrementally via `onEvent`
+   * as the server flushes chunks (without blocking on response EOF).
+   */
   async streamNotificationRefresh(
+    onEvent?: (event: NotificationStreamEvent) => void,
     cancelToken?: HttpCancellationToken
   ): Promise<ApiCallResult<NotificationStreamEvent[]>> {
-    const res = await this.transport.send({
+    const spec: HttpRequestSpec = {
       method: 'GET',
       url: this.apiUrl('/v1/community/notifications/stream'),
       headers: this.buildHeaders({ requireAuthorAccount: true, accept: 'text/event-stream' }),
       body: undefined,
-      timeoutMs: Math.max(this.config.timeoutMs, 25000)
-    }, cancelToken);
+      timeoutMs: this.config.timeoutMs
+    };
+    const collected: NotificationStreamEvent[] = [];
+    let pendingBuffer = '';
+    const processChunk = (chunkText: string): void => {
+      pendingBuffer = (pendingBuffer + chunkText).replace(/\r\n/g, '\n');
+      let sepIdx = pendingBuffer.indexOf('\n\n');
+      while (sepIdx >= 0) {
+        const frame = pendingBuffer.slice(0, sepIdx + 2);
+        pendingBuffer = pendingBuffer.slice(sepIdx + 2);
+        const parsed = parseSseEvents(frame);
+        for (let i = 0; i < parsed.length; i++) {
+          collected.push(parsed[i]);
+          if (onEvent !== undefined) {
+            onEvent(parsed[i]);
+          }
+        }
+        sepIdx = pendingBuffer.indexOf('\n\n');
+      }
+    };
+
+    const res = this.transport.openEventStream !== undefined
+      ? await this.transport.openEventStream(spec, processChunk, cancelToken)
+      : await this.transport.send(spec, cancelToken);
+
+    if (this.transport.openEventStream === undefined && res.bodyText.length > 0) {
+      processChunk(res.bodyText);
+    }
+    if (pendingBuffer.trim().length > 0) {
+      const tail = parseSseEvents(pendingBuffer);
+      for (let i = 0; i < tail.length; i++) {
+        collected.push(tail[i]);
+        if (onEvent !== undefined) {
+          onEvent(tail[i]);
+        }
+      }
+    }
+
     if (res.cancelled) return failResult<NotificationStreamEvent[]>(0, 'CANCELLED', '流已关闭', false, true);
     if (res.isNetworkError) return failResult<NotificationStreamEvent[]>(0, 'NETWORK_FAILURE', '实时通知流连接中断。', true, false);
     if (res.statusCode < 200 || res.statusCode >= 300) {
       return failResult<NotificationStreamEvent[]>(res.statusCode, `HTTP_${res.statusCode}`, this.mapError(res.statusCode, `HTTP_${res.statusCode}`, undefined));
     }
-    return okResult<NotificationStreamEvent[]>(res.statusCode, parseSseEvents(res.bodyText));
+    return okResult<NotificationStreamEvent[]>(res.statusCode, collected);
   }
 
   // ---- 4. 1:1 Direct Messages (10 operations) ----
@@ -1078,18 +1124,18 @@ export class CommunityInteractionClient {
     return failResult<DiscussionImageProbeResult>(res.statusCode, `HTTP_${res.statusCode}`, this.mapError(res.statusCode, `HTTP_${res.statusCode}`, undefined));
   }
 
+  /** Supplements an own report case (`POST /v1/community/reports/{caseId}/materials`). Standard session only (not permitted for restricted appeal credentials). */
   async supplementOwnReport(
     caseId: string,
     text: string,
     requestId: string,
-    explicitAppeal?: AppealCredential,
     cancelToken?: HttpCancellationToken
   ): Promise<ApiCallResult<ReportCase>> {
     const payload: Record<string, string> = { 'text': text, 'requestId': requestId };
     return this.runJson<ReportCase>({
       method: 'POST',
       url: this.apiUrl(`/v1/community/reports/${encodeURIComponent(caseId)}/materials`),
-      headers: this.buildHeaders({ jsonBody: true, requireAuthorAccount: true, explicitAppeal }),
+      headers: this.buildHeaders({ jsonBody: true, requireAuthorAccount: true }),
       body: JSON.stringify(payload),
       timeoutMs: this.config.timeoutMs
     }, decodeReportCase, cancelToken);

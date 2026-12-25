@@ -97,11 +97,14 @@ export class DirectMessagesStore {
       return false;
     }
     this.activeConversation = res.data.conversation;
-    this.messages = res.data.items.slice();
+    // Backend `GET /v1/community/messages/{id}` returns newest-first (`ORDER BY sequence DESC`);
+    // normalize to oldest-first ascending chronological order for chat display & accurate maxSeq!
+    const chronological = res.data.items.slice().sort((a: DirectMessageItem, b: DirectMessageItem) => a.sequence - b.sequence);
+    this.messages = chronological;
     this.nextBefore = res.data.nextBefore;
 
-    if (this.messages.length > 0) {
-      const maxSeq = this.messages[this.messages.length - 1].sequence;
+    if (chronological.length > 0) {
+      const maxSeq = chronological[chronological.length - 1].sequence;
       if (maxSeq > res.data.conversation.readSequence) {
         const readRes = await this.client.readDirectMessagesUpTo(conversationId, maxSeq, generateRequestUuid());
         if (readRes.ok && readRes.data !== undefined) {
@@ -145,6 +148,10 @@ export class DirectMessagesStore {
   }
 
   async sendMessage(): Promise<boolean> {
+    if (this.activeConversation === undefined && this.pendingRecipientId.trim().length === 0) {
+      this.errorMessage = '缺少收件人或会话信息，无法发送私信。';
+      return false;
+    }
     if (this.activeConversation !== undefined && !this.activeConversation.canSend) {
       this.errorMessage = describeSendRefusal(this.activeConversation.sendRefusal);
       return false;

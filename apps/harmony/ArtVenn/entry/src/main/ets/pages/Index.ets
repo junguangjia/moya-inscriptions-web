@@ -1149,7 +1149,7 @@ struct Index {
       isDark: this.isDark,
       onSignedInForAppeal: () => {
         this.shell.appealSignInSheetOpen = false;
-        this.shell.openModerationCenter();
+        this.shell.openModerationCenter(true);
       }
     })
   }

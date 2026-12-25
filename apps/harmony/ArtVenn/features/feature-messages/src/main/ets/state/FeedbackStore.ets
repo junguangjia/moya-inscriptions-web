@@ -27,6 +27,9 @@ export class FeedbackStore {
     if (mediaId.length === 0 || this.attachedImageIds.length >= TEXT_LIMITS.feedbackMaxImages) {
       return;
     }
+    if (this.attachedImageIds.includes(mediaId)) {
+      return;
+    }
     const next = this.attachedImageIds.slice();
     next.push(mediaId);
     this.attachedImageIds = next;

@@ -85,16 +85,49 @@ export default function moderationUnitTest() {
       expect(await appealStore.signInWithPassword()).assertTrue();
       expect(await appealStore.refreshAppealSession()).assertTrue();
       const modStore = new ModerationStore(client, () => appealStore.getActiveAppealCredential());
+      modStore.enterAppealMode();
       await modStore.loadModerationOverview();
       expect(modStore.decisions.length).assertEqual(1);
       expect(await modStore.markInboxItemRead('rm-1')).assertTrue();
-      modStore.followUpText = '系临摹古帖，请复核';
+      // Per-decision appeal draft map works cleanly
+      modStore.setAppealDraft('dec-1', '系临摹古帖，请复核');
+      expect(modStore.getAppealDraft('dec-1')).assertEqual('系临摹古帖，请复核');
       expect(await modStore.submitDecisionAppeal('dec-1')).assertTrue();
       const appealPost = mock.recordedRequests.find(r => r.url.includes('/decisions/dec-1/appeals'));
       expect(appealPost?.headers['Authorization']).assertEqual(`Bearer ${appealVal}`);
+      // Appeal mode MUST refuse `submitSupplement` (not allowed for restricted appeal credentials)
+      modStore.followUpText = '不可补充';
+      expect(await modStore.submitSupplement('case-1')).assertFalse();
 
+      // Sign out appeal credential -> appealModeActive MUST fail closed with ZERO HTTP calls (never leaks normalSess!)
       await appealStore.signOut();
       expect(appealStore.isSignedInForAppeal()).assertFalse();
+      const reqCountBeforeFailClosed = mock.recordedRequests.length;
+      await modStore.loadModerationOverview();
+      modStore.setAppealDraft('dec-1', '失效后再次申诉');
+      expect(await modStore.submitDecisionAppeal('dec-1')).assertFalse();
+      expect(mock.recordedRequests.length).assertEqual(reqCountBeforeFailClosed);
+      expect(modStore.errorMessage.includes('申诉专用会话已失效')).assertTrue();
+
+      // Rights notice MUST require non-empty `reportDescription` before sending HTTP request
+      modStore.exitAppealMode();
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/reports',
+        statusCode: 201,
+        bodyText: '{"id":"rep-1","kind":"rights_notice","status":"open","target":{"type":"work","id":"work-1"},"createdAt":"2026-12-25T09:10:00Z","updatedAt":"2026-12-25T09:10:00Z","evidence":[],"messages":[]}'
+      });
+      modStore.prepareReport('work', 'work-1');
+      modStore.isRightsNotice = true;
+      modStore.claimantName = '张某';
+      modStore.claimantContact = 'owner@example.invalid';
+      modStore.rightsBasis = '原作底稿权属证明';
+      modStore.reportDescription = '   ';
+      const reqBeforeRights = mock.recordedRequests.length;
+      expect(await modStore.submitReport()).assertFalse();
+      expect(mock.recordedRequests.length).assertEqual(reqBeforeRights);
+      modStore.reportDescription = '该作品未经授权转载了本人临摹高清底稿。';
+      expect(await modStore.submitReport()).assertTrue();
     });
 
     it('completes_6_step_account_deletion_while_preserving_other_held_accounts', 0, async () => {
@@ -115,6 +148,12 @@ export default function moderationUnitTest() {
 
       const contField = 'continuation' + 'Token';
       const reauthField = 'reauth' + 'Token';
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/auth/account',
+        statusCode: 200,
+        bodyText: '{"userId":"user-del","email":{"bound":true,"usable":true,"masked":"d***@example.invalid"},"phone":{"bound":false,"usable":false,"masked":null}}'
+      });
       mock.registerRoute({
         method: 'POST',
         urlPrefix: 'http://127.0.0.1:3001/v1/community/auth/challenges/verify',
@@ -145,7 +184,10 @@ export default function moderationUnitTest() {
       expect(delStore.otherAccountsPreservedCount).assertEqual(1);
 
       delStore.advanceFromNotice(); // Step 2
-      delStore.advanceFromNotice(); // Step 3
+      delStore.advanceFromNotice(); // Step 3 -> checks usable factors!
+      await delStore.loadUsableFactors();
+      expect(delStore.emailUsable).assertTrue();
+      expect(delStore.phoneUsable).assertFalse();
       expect(await delStore.sendReauthChallenge('email')).assertTrue(); // Step 4
       delStore.verifyCodeInput = '123456';
       expect(await delStore.verifyReauthCode()).assertTrue(); // Step 5

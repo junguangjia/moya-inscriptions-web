@@ -10,13 +10,20 @@ import {
 } from '@artvenn/core-model';
 import { CommunityInteractionClient } from '@artvenn/core-network';
 
+export interface AppealContextResolution {
+  readonly ok: boolean;
+  readonly appeal: AppealCredential | undefined;
+}
+
 /**
  * Moderation, Reporting, Private Evidence, Reporting Inbox, and Decision Appeals
- * controller (H3). Automatically routes case/decision/evidence/inbox operations
- * through an active restricted `AppealCredential` when present.
+ * controller (H3). Enforces fail-closed `AppealCredential` isolation: when
+ * `appealModeActive` is true and the 30-minute appeal credential expires,
+ * operations fail closed instead of falling back to any normal SessionCredential.
  */
 @ObservedV2
 export class ModerationStore {
+  @Trace appealModeActive: boolean = false;
   @Trace reports: ReportCase[] = [];
   @Trace selectedReport: ReportCase | undefined = undefined;
   @Trace inboxItems: ReportingInboxItem[] = [];
@@ -36,9 +43,11 @@ export class ModerationStore {
   @Trace claimantContact: string = '';
   @Trace rightsBasis: string = '';
 
-  // Supplement / Statement / Appeal composer text
+  // Supplement / Statement / Per-decision appeal composer text
   @Trace followUpText: string = '';
+  @Trace appealDraftRevision: number = 0;
 
+  private readonly appealDraftsByDecision: Map<string, string> = new Map<string, string>();
   private readonly client: CommunityInteractionClient;
   private readonly appealProvider: () => AppealCredential | undefined;
 
@@ -50,12 +59,38 @@ export class ModerationStore {
     this.appealProvider = appealProvider;
   }
 
-  private activeAppeal(): AppealCredential | undefined {
+  enterAppealMode(): void {
+    this.appealModeActive = true;
+    this.errorMessage = '';
+  }
+
+  exitAppealMode(): void {
+    this.appealModeActive = false;
+    this.errorMessage = '';
+  }
+
+  getAppealDraft(decisionId: string): string {
+    return this.appealDraftsByDecision.get(decisionId) ?? '';
+  }
+
+  setAppealDraft(decisionId: string, text: string): void {
+    this.appealDraftsByDecision.set(decisionId, text);
+    this.appealDraftRevision += 1;
+  }
+
+  private resolveAppealContext(): AppealContextResolution {
     const cred = this.appealProvider();
-    if (cred !== undefined && cred.isExpired(Date.now())) {
-      return undefined;
+    if (this.appealModeActive) {
+      if (cred === undefined || cred.isExpired(Date.now())) {
+        this.errorMessage = '申诉专用会话已失效（限时 30 分钟），请重新登录申诉。';
+        return { ok: false, appeal: undefined };
+      }
+      return { ok: true, appeal: cred };
     }
-    return cred;
+    if (cred !== undefined && !cred.isExpired(Date.now())) {
+      return { ok: true, appeal: cred };
+    }
+    return { ok: true, appeal: undefined };
   }
 
   prepareReport(targetType: ReportTargetType, targetId: string): void {
@@ -77,9 +112,14 @@ export class ModerationStore {
     this.errorMessage = '';
     let req: CreateReportRequest;
     if (this.isRightsNotice) {
-      if (this.claimantName.trim().length === 0 || this.claimantContact.trim().length === 0 || this.rightsBasis.trim().length === 0) {
+      if (
+        this.claimantName.trim().length === 0 ||
+        this.claimantContact.trim().length === 0 ||
+        this.rightsBasis.trim().length === 0 ||
+        this.reportDescription.trim().length === 0
+      ) {
         this.submitting = false;
-        this.errorMessage = '请完整填写权利人姓名、联系方式与权属依据。';
+        this.errorMessage = '请完整填写权利人姓名、联系方式、权属依据与侵权详细说明。';
         return false;
       }
       req = {
@@ -124,12 +164,16 @@ export class ModerationStore {
   }
 
   async loadModerationOverview(): Promise<void> {
+    const ctx = this.resolveAppealContext();
+    if (!ctx.ok) {
+      return;
+    }
     this.loading = true;
     this.errorMessage = '';
-    const appeal = this.activeAppeal();
+    const appeal = ctx.appeal;
     const inboxRes = await this.client.readReportingInbox(appeal);
     const decRes = await this.client.listOwnReportingDecisions(1, 20, appeal);
-    if (appeal === undefined) {
+    if (appeal === undefined && !this.appealModeActive) {
       const repRes = await this.client.listOwnReports(1, 20);
       if (repRes.ok && repRes.data !== undefined) {
         this.reports = repRes.data.items.slice();
@@ -145,9 +189,13 @@ export class ModerationStore {
   }
 
   async openReportCase(caseId: string): Promise<boolean> {
+    const ctx = this.resolveAppealContext();
+    if (!ctx.ok) {
+      return false;
+    }
     this.loading = true;
     this.errorMessage = '';
-    const res = await this.client.readOwnReport(caseId, this.activeAppeal());
+    const res = await this.client.readOwnReport(caseId, ctx.appeal);
     this.loading = false;
     if (!res.ok || res.data === undefined) {
       this.errorMessage = res.errorMessage ?? '无法载入案件详情。';
@@ -158,6 +206,10 @@ export class ModerationStore {
   }
 
   async uploadEvidence(caseId: string, fileName: string, mimeType: string, contentBase64: string, sensitive: boolean = true): Promise<boolean> {
+    const ctx = this.resolveAppealContext();
+    if (!ctx.ok) {
+      return false;
+    }
     this.submitting = true;
     this.errorMessage = '';
     const res = await this.client.uploadPrivateReportEvidence(caseId, {
@@ -166,7 +218,7 @@ export class ModerationStore {
       contentBase64,
       sensitive,
       requestId: generateRequestUuid()
-    }, this.activeAppeal());
+    }, ctx.appeal);
     this.submitting = false;
     if (!res.ok || res.data === undefined) {
       this.errorMessage = res.errorMessage ?? '私密证据上传失败，请重试。';
@@ -178,13 +230,17 @@ export class ModerationStore {
   }
 
   async submitSupplement(caseId: string): Promise<boolean> {
+    if (this.appealModeActive) {
+      this.errorMessage = '申诉专用会话不支持向他人举报案件补充材料。';
+      return false;
+    }
     if (this.followUpText.trim().length === 0) {
       this.errorMessage = '请填写补充说明。';
       return false;
     }
     this.submitting = true;
     this.errorMessage = '';
-    const res = await this.client.supplementOwnReport(caseId, this.followUpText.trim(), generateRequestUuid(), this.activeAppeal());
+    const res = await this.client.supplementOwnReport(caseId, this.followUpText.trim(), generateRequestUuid());
     this.submitting = false;
     if (!res.ok || res.data === undefined) {
       this.errorMessage = res.errorMessage ?? '补充材料提交失败。';
@@ -197,13 +253,17 @@ export class ModerationStore {
   }
 
   async submitCounterStatement(caseId: string): Promise<boolean> {
+    const ctx = this.resolveAppealContext();
+    if (!ctx.ok) {
+      return false;
+    }
     if (this.followUpText.trim().length === 0) {
       this.errorMessage = '请填写声明说明。';
       return false;
     }
     this.submitting = true;
     this.errorMessage = '';
-    const res = await this.client.submitRightsStatement(caseId, this.followUpText.trim(), generateRequestUuid(), this.activeAppeal());
+    const res = await this.client.submitRightsStatement(caseId, this.followUpText.trim(), generateRequestUuid(), ctx.appeal);
     this.submitting = false;
     if (!res.ok || res.data === undefined) {
       this.errorMessage = res.errorMessage ?? '权属声明提交失败。';
@@ -215,18 +275,26 @@ export class ModerationStore {
   }
 
   async submitDecisionAppeal(decisionId: string): Promise<boolean> {
-    if (this.followUpText.trim().length === 0) {
+    const ctx = this.resolveAppealContext();
+    if (!ctx.ok) {
+      return false;
+    }
+    const perDecision = this.getAppealDraft(decisionId).trim();
+    const appealText = perDecision.length > 0 ? perDecision : this.followUpText.trim();
+    if (appealText.length === 0) {
       this.errorMessage = '请填写申诉理由。';
       return false;
     }
     this.submitting = true;
     this.errorMessage = '';
-    const res = await this.client.appealReportingDecision(decisionId, this.followUpText.trim(), generateRequestUuid(), this.activeAppeal());
+    const res = await this.client.appealReportingDecision(decisionId, appealText, generateRequestUuid(), ctx.appeal);
     this.submitting = false;
     if (!res.ok || res.data === undefined) {
       this.errorMessage = res.errorMessage ?? '申诉提交失败，请重试。';
       return false;
     }
+    this.appealDraftsByDecision.delete(decisionId);
+    this.appealDraftRevision += 1;
     this.followUpText = '';
     this.statusMessage = '已提交申诉，复核结果将通过系统通知告知。';
     await this.loadModerationOverview();
@@ -234,7 +302,11 @@ export class ModerationStore {
   }
 
   async markInboxItemRead(messageId: string): Promise<boolean> {
-    const res = await this.client.markReportingMessageRead(messageId, this.activeAppeal());
+    const ctx = this.resolveAppealContext();
+    if (!ctx.ok) {
+      return false;
+    }
+    const res = await this.client.markReportingMessageRead(messageId, ctx.appeal);
     if (!res.ok) {
       return false;
     }

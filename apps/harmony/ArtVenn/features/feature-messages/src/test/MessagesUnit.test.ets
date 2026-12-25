@@ -29,36 +29,44 @@ export default function messagesUnitTest() {
         method: 'POST',
         urlPrefix: 'http://127.0.0.1:3001/v1/community/notifications/read',
         statusCode: 200,
-        bodyText: '{"read":2}'
+        bodyText: '{"read":true}'
       });
       mock.registerRoute({
         method: 'GET',
         urlPrefix: 'http://127.0.0.1:3001/v1/community/notifications',
         statusCode: 200,
-        bodyText: '{"items":[{"id":"notification-0123456789abcdef0123456789abcdef","reason":"comment","available":true,"target":{"type":"catalog","id":"cat-1"},"commentId":"c-1","actors":[{"id":"user-2","handle":"friend","displayName":"墨友"}],"actorCount":1,"text":"佳作！","createdAt":"2026-12-25T08:00:00Z","unread":true,"observation":"obs-1"}],"nextCursor":null,"observation":"obs-1","unread":{"comments":1,"likes":1,"mentions":0,"total":2}}'
+        bodyText: '{"items":[{"id":"notification-0123456789abcdef0123456789abcdef","reason":"comment","available":true,"target":{"type":"catalog","id":"cat-1"},"commentId":"c-1","actors":[{"id":"user-2","handle":"friend","displayName":"墨友"}],"actorCount":1,"text":"佳作！","createdAt":"2026-12-25T08:00:00Z","unread":true,"observation":"obs-1"}],"nextCursor":null,"observation":"obs-1","unread":{"comments":1,"likes":3,"mentions":2,"total":6}}'
       });
 
       const inbox = new InboxStore(client);
       expect(FAVORITES_NO_NOTIFICATION_COPY).assertEqual('收藏不产生通知');
-      expect(await inbox.syncWithForegroundStream()).assertTrue();
+      await inbox.selectFilter('comments');
+      expect(await inbox.syncWithForegroundStream(false)).assertTrue();
+      expect(inbox.streamEventsReceived >= 1).assertTrue();
       expect(inbox.items.length).assertEqual(1);
-      expect(inbox.unread.total).assertEqual(2);
-      expect(await inbox.markObservedRead()).assertEqual(2);
-      expect(inbox.unread.total).assertEqual(0);
+      expect(inbox.unread.total).assertEqual(6);
+
+      // Marking `comments` observed read decodes `{"read":true}` and zeroes ONLY `comments` bucket!
+      expect(await inbox.markObservedRead()).assertTrue();
+      expect(inbox.unread.comments).assertEqual(0);
+      expect(inbox.unread.likes).assertEqual(3);
+      expect(inbox.unread.mentions).assertEqual(2);
+      expect(inbox.unread.total).assertEqual(5);
+      inbox.stopForegroundStream();
     });
 
-    it('enforces_dm_request_gate_quote_reply_mute_hide_and_idempotent_feedback', 0, async () => {
+    it('enforces_dm_request_gate_newest_first_ordering_quote_reply_mute_hide_and_idempotent_feedback', 0, async () => {
       const mock = new InMemoryMockTransport();
       const sess = new SessionCredential('user-0123456789abcdef0123456789abcdef', 'sess-m2');
       const client = new CommunityInteractionClient(DEFAULT_DEV_NETWORK_CONFIG, mock, () => sess);
 
       const dmId = 'dm-0123456789abcdef0123456789abcdef';
-      const convJson = `{"id":"${dmId}","state":"requested","canSend":false,"sendRefusal":"request_pending","hidden":false,"muted":false,"readSequence":0,"unreadCount":1,"createdAt":"2026-12-25T07:00:00Z","participant":{"id":"user-b","displayName":"书友乙","available":true},"lastMessage":{"senderId":"user-b","sequence":1,"text":"请问此碑何处？","removed":false,"createdAt":"2026-12-25T07:05:00Z"}}`;
+      const convJson = `{"id":"${dmId}","state":"requested","canSend":false,"sendRefusal":"request_pending","hidden":false,"muted":false,"readSequence":2,"unreadCount":3,"createdAt":"2026-12-25T07:00:00Z","participant":{"id":"user-b","displayName":"书友乙","available":true},"lastMessage":{"senderId":"user-b","sequence":5,"text":"请问此碑何处？","removed":false,"createdAt":"2026-12-25T07:05:00Z"}}`;
       mock.registerRoute({
         method: 'POST',
         urlPrefix: `http://127.0.0.1:3001/v1/community/messages/${dmId}/read`,
         statusCode: 200,
-        bodyText: convJson.replace('"unreadCount":1', '"unreadCount":0').replace('"readSequence":0', '"readSequence":1')
+        bodyText: convJson.replace('"unreadCount":3', '"unreadCount":0').replace('"readSequence":2', '"readSequence":5')
       });
       mock.registerRoute({
         method: 'POST',
@@ -72,16 +80,28 @@ export default function messagesUnitTest() {
         statusCode: 200,
         bodyText: '{"unreadConversations":1}'
       });
+      // Backend returns newest-first (`sequence: 5, 4, 3`)
       mock.registerRoute({
         method: 'GET',
         urlPrefix: `http://127.0.0.1:3001/v1/community/messages/${dmId}`,
         statusCode: 200,
-        bodyText: `{"conversation":${convJson},"items":[{"id":"msg-1","conversationId":"${dmId}","senderId":"user-b","sequence":1,"text":"请问此碑何处？","removed":false,"createdAt":"2026-12-25T07:05:00Z"}],"nextBefore":null}`
+        bodyText: `{"conversation":${convJson},"items":[{"id":"msg-5","conversationId":"${dmId}","senderId":"user-b","sequence":5,"text":"请问此碑何处？","removed":false,"createdAt":"2026-12-25T07:05:00Z"},{"id":"msg-4","conversationId":"${dmId}","senderId":"user-b","sequence":4,"text":"字口清晰","removed":false,"createdAt":"2026-12-25T07:04:00Z"},{"id":"msg-3","conversationId":"${dmId}","senderId":"user-b","sequence":3,"text":"见字如面","removed":false,"createdAt":"2026-12-25T07:03:00Z"}],"nextBefore":null}`
       });
 
       const dm = new DirectMessagesStore(client);
+      // Refuses send safely when neither activeConversation nor pendingRecipientId is set
+      dm.composerText = '无收件人消息';
+      expect(await dm.sendMessage()).assertFalse();
+      expect(dm.errorMessage.includes('缺少收件人')).assertTrue();
+
       expect(await dm.openConversation(dmId)).assertTrue();
-      expect(dm.messages.length).assertEqual(1);
+      // Normalized to oldest-first ascending order [3, 4, 5] and marks read up to maxSeq 5!
+      expect(dm.messages.length).assertEqual(3);
+      expect(dm.messages[0].sequence).assertEqual(3);
+      expect(dm.messages[1].sequence).assertEqual(4);
+      expect(dm.messages[2].sequence).assertEqual(5);
+      const readPost = mock.recordedRequests.find(r => r.url.includes(`/messages/${dmId}/read`));
+      expect((readPost?.body ?? '').includes('"sequence":5')).assertTrue();
 
       // Gate refuses send when `canSend === false` (`request_pending`)
       dm.composerText = '陕西汉中';
@@ -91,7 +111,7 @@ export default function messagesUnitTest() {
       expect(await dm.toggleMute(dmId, false)).assertTrue();
       expect(dm.activeConversation?.muted).assertTrue();
 
-      // Feedback preserves submissionId across network failure
+      // Feedback preserves submissionId across network failure & deduplicates/caps images at 3
       mock.registerRoute({
         method: 'POST',
         urlPrefix: 'http://127.0.0.1:3001/v1/community/feedback',
@@ -107,6 +127,12 @@ export default function messagesUnitTest() {
         bodyText: '{"id":"fb-1","createdAt":"2026-12-25T09:00:00Z"}'
       });
       const fb = new FeedbackStore(client);
+      fb.addImageId('img-1');
+      fb.addImageId('img-1'); // duplicate ignored
+      fb.addImageId('img-2');
+      fb.addImageId('img-3');
+      fb.addImageId('img-4'); // exceeds cap of 3
+      expect(fb.attachedImageIds.length).assertEqual(3);
       fb.messageInput = '竖排题跋非常顺滑';
       expect(await fb.submit()).assertFalse();
       const firstSubId = fb.getPendingSubmissionId();

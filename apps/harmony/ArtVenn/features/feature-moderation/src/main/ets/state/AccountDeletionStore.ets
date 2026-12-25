@@ -19,6 +19,9 @@ export type AccountDeletionStep = 1 | 2 | 3 | 4 | 5 | 6;
 export class AccountDeletionStore {
   @Trace step: AccountDeletionStep = 1;
   @Trace selectedChannel: AuthChannel = 'email';
+  @Trace emailUsable: boolean = true;
+  @Trace phoneUsable: boolean = true;
+  @Trace factorsChecked: boolean = false;
   @Trace challengeId: string = '';
   @Trace maskedTarget: string = '';
   @Trace verifyCodeInput: string = '';
@@ -66,11 +69,21 @@ export class AccountDeletionStore {
     this.otherAccountsPreservedCount = this.sessionStore.listAccounts().filter(s => s.accountId !== activeId).length;
   }
 
+  async loadUsableFactors(): Promise<void> {
+    const res = await this.authClient.getAuthAccountSecurity();
+    this.factorsChecked = true;
+    if (res.ok && res.data !== undefined) {
+      this.emailUsable = res.data.email.usable;
+      this.phoneUsable = res.data.phone.usable;
+    }
+  }
+
   advanceFromNotice(): void {
     if (this.step === 1) {
       this.step = 2;
     } else if (this.step === 2) {
       this.step = 3;
+      this.loadUsableFactors();
     }
   }
 

@@ -151,7 +151,8 @@ export struct ColophonScrollView {
                 this.onRequestSignIn();
                 return;
               }
-              this.store.beginInscribe(comment.id, comment.id, comment.author.displayName);
+              // Reply to a root comment MUST pass empty replyToId (`''`) so Backend omits `replyTo`.
+              this.store.beginInscribe(comment.id, '', comment.author.displayName);
             })
         }
 
@@ -190,16 +191,29 @@ export struct ColophonScrollView {
         ForEach(comment.replies.slice(), (reply: DiscussionReply) => {
           Row({ space: 8 }) {
             Column({ space: 6 }) {
-              Text(
-                reply.replyTo !== undefined
-                  ? `${reply.author.displayName} 回复 ${reply.replyTo.displayName}：`
-                  : reply.author.displayName
-              )
-                .fontSize(12)
-                .fontColor(reply.replyTo !== undefined ? this.palette.sealSmallText : this.palette.inkSecond)
-                .onClick(() => {
-                  this.onOpenAuthor(reply.author.id);
-                })
+              Row({ space: 6 }) {
+                Text(
+                  reply.replyTo !== undefined
+                    ? `${reply.author.displayName} 回复 ${reply.replyTo.displayName}：`
+                    : reply.author.displayName
+                )
+                  .fontSize(12)
+                  .fontColor(reply.replyTo !== undefined ? this.palette.sealSmallText : this.palette.inkSecond)
+                  .onClick(() => {
+                    this.onOpenAuthor(reply.author.id);
+                  })
+                Text('答')
+                  .fontSize(10)
+                  .fontColor(this.palette.seal)
+                  .onClick(() => {
+                    if (!this.isSignedIn) {
+                      this.onRequestSignIn();
+                      return;
+                    }
+                    // Sibling reply passes `reply.id` as `replyTo`.
+                    this.store.beginInscribe(comment.id, reply.id, reply.author.displayName);
+                  })
+              }
 
               VerticalTextView({
                 text: reply.deleted ? '（已删去）' : reply.text,
@@ -474,7 +488,7 @@ export struct ColophonScrollView {
                       this.onRequestSignIn();
                       return;
                     }
-                    this.store.beginInscribe(comment.id, comment.id, comment.author.displayName);
+                    this.store.beginInscribe(comment.id, '', comment.author.displayName);
                   })
                 Text('举报')
                   .fontSize(12)

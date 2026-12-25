@@ -34,7 +34,7 @@ export struct AccountDeletionSheet {
         }
 
         if (this.store.step === 1) {
-          Text('注销后，当前账号的个人资料、会话以及与该账号绑定的发现阅读顺序将被永久清除，无法恢复。')
+          Text('注销后，当前账号的个人资料、登录会话以及与该账号绑定的发现阅读顺序将被永久清除，无法恢复。您在社区发表的题跋与回复将以「已注销用户」身份保留，已发送的私信记录仍保留在对方会话中，您曾发起的公开话题标题、说明与他人作品不受影响。')
             .fontSize(14)
             .lineHeight(22)
             .fontColor(this.palette.inkSecond)
@@ -66,32 +66,44 @@ export struct AccountDeletionSheet {
               this.store.advanceFromNotice();
             })
         } else if (this.store.step === 3) {
-          Text('请选择一种已绑定的安全方式接收注销验证码：')
+          Text('请选择一种已绑定的可用安全方式接收注销验证码：')
             .fontSize(14)
             .fontColor(this.palette.inkSecond)
             .width('100%')
 
-          Row({ space: 12 }) {
-            Button('发送到绑定邮箱')
-              .type(ButtonType.Capsule)
-              .backgroundColor(this.palette.seal)
-              .fontColor(this.palette.onSeal)
-              .layoutWeight(1)
-              .height(44)
-              .onClick(async () => {
-                await this.store.sendReauthChallenge('email');
-              })
-            Button('发送到绑定手机')
-              .type(ButtonType.Capsule)
-              .backgroundColor(this.palette.slot)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-              .height(44)
-              .onClick(async () => {
-                await this.store.sendReauthChallenge('phone');
-              })
+          if (this.store.factorsChecked && !this.store.emailUsable && !this.store.phoneUsable) {
+            Text('当前账号暂未绑定可用的邮箱或手机验证方式，请先在「账户与安全」绑定可用安全方式后再申请注销。')
+              .fontSize(13)
+              .lineHeight(20)
+              .fontColor(this.palette.seal)
+              .width('100%')
+          } else {
+            Row({ space: 12 }) {
+              if (this.store.emailUsable) {
+                Button('发送到绑定邮箱')
+                  .type(ButtonType.Capsule)
+                  .backgroundColor(this.palette.seal)
+                  .fontColor(this.palette.onSeal)
+                  .layoutWeight(1)
+                  .height(44)
+                  .onClick(async () => {
+                    await this.store.sendReauthChallenge('email');
+                  })
+              }
+              if (this.store.phoneUsable) {
+                Button('发送到绑定手机')
+                  .type(ButtonType.Capsule)
+                  .backgroundColor(this.store.emailUsable ? this.palette.slot : this.palette.seal)
+                  .fontColor(this.store.emailUsable ? this.palette.ink : this.palette.onSeal)
+                  .layoutWeight(1)
+                  .height(44)
+                  .onClick(async () => {
+                    await this.store.sendReauthChallenge('phone');
+                  })
+              }
+            }
+            .width('100%')
           }
-          .width('100%')
         } else if (this.store.step === 4) {
           Text(`安全验证码已发送至 ${this.store.maskedTarget}`)
             .fontSize(13)

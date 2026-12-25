@@ -48,6 +48,11 @@ export class HttpCancellationToken {
 
 export interface HttpTransport {
   send(request: HttpRequestSpec, cancelToken?: HttpCancellationToken): Promise<HttpResponseData>;
+  openEventStream?(
+    request: HttpRequestSpec,
+    onChunk: (chunkText: string) => void,
+    cancelToken?: HttpCancellationToken
+  ): Promise<HttpResponseData>;
   close(): void;
 }
 
@@ -111,6 +116,18 @@ export class InMemoryMockTransport implements HttpTransport {
       cancelled: false,
       errorCategory: 'NOT_FOUND'
     };
+  }
+
+  async openEventStream(
+    request: HttpRequestSpec,
+    onChunk: (chunkText: string) => void,
+    cancelToken?: HttpCancellationToken
+  ): Promise<HttpResponseData> {
+    const res = await this.send(request, cancelToken);
+    if (!res.cancelled && !res.isNetworkError && res.statusCode >= 200 && res.statusCode < 300 && res.bodyText.length > 0) {
+      onChunk(res.bodyText);
+    }
+    return res;
   }
 
   close(): void {

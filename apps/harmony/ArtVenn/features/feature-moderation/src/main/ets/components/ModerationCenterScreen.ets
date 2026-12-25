@@ -123,12 +123,15 @@ export struct ModerationCenterScreen {
                     .fontColor(this.palette.inkSecond)
                     .width('100%')
                 } else {
-                  TextArea({ placeholder: '填写申诉理由…', text: this.store.followUpText })
+                  TextArea({
+                    placeholder: '填写申诉理由…',
+                    text: this.store.getAppealDraft(d.decision.id)
+                  })
                     .height(72)
                     .borderRadius(HARMONY_RADII.filterCellVp)
                     .backgroundColor(this.palette.slot)
                     .onChange((v: string) => {
-                      this.store.followUpText = v;
+                      this.store.setAppealDraft(d.decision.id, v);
                     })
                   Button('提交申诉')
                     .type(ButtonType.Capsule)

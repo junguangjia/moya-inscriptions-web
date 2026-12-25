@@ -118,7 +118,10 @@ export struct ReportSheet {
         }
 
         if (this.store.isRightsNotice || this.store.reportTargetType !== 'comment') {
-          TextArea({ placeholder: '补充详细说明（选填）', text: this.store.reportDescription })
+          TextArea({
+            placeholder: this.store.isRightsNotice ? '侵权与权属详细说明（必填）' : '补充详细说明（选填）',
+            text: this.store.reportDescription
+          })
             .height(100)
             .borderRadius(HARMONY_RADII.replyBannerVp)
             .backgroundColor(this.palette.slot)

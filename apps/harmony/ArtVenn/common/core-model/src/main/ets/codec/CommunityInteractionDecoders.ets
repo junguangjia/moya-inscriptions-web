@@ -557,12 +557,12 @@ export function decodeNotificationPage(rawJson: string): DecodeResult<Notificati
   });
 }
 
-export function decodeNotificationReadCount(rawJson: string): DecodeResult<number> {
+export function decodeNotificationReadOk(rawJson: string): DecodeResult<boolean> {
   const root = parseJsonRecord(rawJson);
   if (!root.ok || root.value === undefined) {
-    return decodeFail<number>(root.failureCategory ?? 'INVALID_JSON');
+    return decodeFail<boolean>(root.failureCategory ?? 'INVALID_JSON');
   }
-  return decodeOk<number>(readOptionalNumber(root.value, 'read') ?? 0);
+  return decodeOk<boolean>(readOptionalBoolean(root.value, 'read') === true);
 }
 
 // ---- Direct Messages ----

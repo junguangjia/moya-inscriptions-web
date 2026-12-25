@@ -441,9 +441,14 @@ export class AppShellState {
     this.feedbackSheetOpen = true;
   }
 
-  openModerationCenter(): void {
+  openModerationCenter(forAppealSession: boolean = false): void {
     this.settingsSheetOpen = false;
     this.messagesSheetOpen = false;
+    if (forAppealSession) {
+      this.moderationStore.enterAppealMode();
+    } else if (!this.appealSessionStore.isSignedInForAppeal()) {
+      this.moderationStore.exitAppealMode();
+    }
     this.moderationSheetOpen = true;
     this.moderationStore.loadModerationOverview();
   }
@@ -480,12 +485,18 @@ export class AppShellState {
 
   async openNotificationTarget(type: DiscussionTargetType, id: string, commentId?: string): Promise<void> {
     this.messagesSheetOpen = false;
-    if (type === 'catalog') {
-      this.openCatalogWorkPage(id, '', commentId !== undefined ? 'colophon' : 'none');
-    } else if (type === 'work') {
-      this.openPublishedWorkPage(id, '', commentId !== undefined ? 'colophon' : 'none');
+    if (type === 'article') {
+      this.statusBanner = '专题评论定位将在专题阅读器（H5）接入后提供。';
+      return;
     }
-    if (commentId !== undefined && commentId.length > 0) {
+    const locating = commentId !== undefined && commentId.length > 0;
+    if (type === 'catalog') {
+      // Skip initial page-1 openDiscussion when locating a specific comment so locateComment is sole owner!
+      this.openCatalogWorkPage(id, '', locating ? 'colophon' : 'none', undefined, locating);
+    } else if (type === 'work') {
+      this.openPublishedWorkPage(id, '', locating ? 'colophon' : 'none', locating);
+    }
+    if (locating && commentId !== undefined) {
       await this.colophonStore.locateComment(type, id, commentId);
     }
   }
@@ -579,11 +590,12 @@ export class AppShellState {
     catalogId: string,
     titleHint: string = '',
     initialSheet: WorkPageSheetMode = 'none',
-    initialMediaId: string | undefined = undefined
+    initialMediaId: string | undefined = undefined,
+    skipInitialColophonLoad: boolean = false
   ): void {
     this.workPageOpen = true;
     this.workPageStore.openCatalog(catalogId, titleHint, initialSheet, initialMediaId);
-    if (initialSheet === 'colophon') {
+    if (initialSheet === 'colophon' && !skipInitialColophonLoad) {
       this.colophonStore.openDiscussion('catalog', catalogId, titleHint);
     }
   }
@@ -591,11 +603,12 @@ export class AppShellState {
   openPublishedWorkPage(
     workId: string,
     titleHint: string = '',
-    initialSheet: WorkPageSheetMode = 'none'
+    initialSheet: WorkPageSheetMode = 'none',
+    skipInitialColophonLoad: boolean = false
   ): void {
     this.workPageOpen = true;
     this.workPageStore.openWork(workId, titleHint, initialSheet);
-    if (initialSheet === 'colophon') {
+    if (initialSheet === 'colophon' && !skipInitialColophonLoad) {
       this.colophonStore.openDiscussion('work', workId, titleHint);
     }
   }

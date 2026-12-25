@@ -305,7 +305,7 @@ export {
   decodeThreadPostsPage,
   decodeThreadReadResult,
   decodeNotificationPage,
-  decodeNotificationReadCount,
+  decodeNotificationReadOk,
   decodeDirectConversation,
   decodeDirectConversationLookup,
   decodeDirectConversationPage,

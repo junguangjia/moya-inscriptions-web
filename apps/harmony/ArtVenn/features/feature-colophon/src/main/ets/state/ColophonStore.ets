@@ -7,6 +7,7 @@ import {
   MentionCandidate,
   OwnCommentItem,
   generateRequestUuid,
+  normalizeLineBreaks,
   validateCommentBody,
   validateCommentImageOffset,
   validateMentionQuery
@@ -57,6 +58,7 @@ export class ColophonStore {
   @Trace ownComments: OwnCommentItem[] = [];
 
   private pinnedParam: string | undefined = undefined;
+  private loadGeneration: number = 0;
   private readonly client: CommunityInteractionClient;
 
   constructor(client: CommunityInteractionClient) {
@@ -88,6 +90,7 @@ export class ColophonStore {
     if (this.targetId.length === 0) {
       return;
     }
+    const gen = ++this.loadGeneration;
     this.loading = true;
     this.errorMessage = '';
     const res = await this.client.readDiscussion(this.targetType, this.targetId, {
@@ -95,6 +98,9 @@ export class ColophonStore {
       pageSize: 20,
       pinned: this.pinnedParam
     });
+    if (gen !== this.loadGeneration) {
+      return;
+    }
     this.loading = false;
     if (!res.ok || res.data === undefined) {
       this.errorMessage = res.errorMessage ?? '无法载入题跋。';
@@ -147,16 +153,21 @@ export class ColophonStore {
 
   /** Locates a notification's target comment with truthful unavailable feedback. */
   async locateComment(type: DiscussionTargetType, id: string, commentId: string, title: string = ''): Promise<boolean> {
+    const gen = ++this.loadGeneration;
     this.targetType = type;
     this.targetId = id;
     this.workTitle = title;
+    // Clear stale pinned IDs from any previously viewed discussion before locating.
+    this.pinnedParam = undefined;
     this.loading = true;
     this.errorMessage = '';
     const locRes = await this.client.locateOwnDiscussion(type, id, commentId, {
       page: 1,
-      pageSize: 20,
-      pinned: this.pinnedParam
+      pageSize: 20
     });
+    if (gen !== this.loadGeneration) {
+      return false;
+    }
     if (!locRes.ok || locRes.data === undefined) {
       this.loading = false;
       this.highlightedCommentId = '';
@@ -199,12 +210,21 @@ export class ColophonStore {
       this.errorMessage = `单条题跋最多附带 ${MAX_COMMENT_IMAGES} 张图片。`;
       return false;
     }
-    if (!validateCommentImageOffset(this.composerText, utf16Offset)) {
+    for (let i = 0; i < this.attachedImages.length; i++) {
+      if (this.attachedImages[i].itemId === itemId) {
+        this.errorMessage = '该图片已在当前题跋中附带。';
+        return false;
+      }
+    }
+    const trimmed = normalizeLineBreaks(this.composerText).trim();
+    if (!validateCommentImageOffset(trimmed, utf16Offset)) {
       this.errorMessage = '图片插入位置无效，请重新选择文字位置。';
       return false;
     }
     const next = this.attachedImages.slice();
     next.push({ itemId, offset: utf16Offset });
+    // Enforce Backend non-decreasing image offsets (`validCommentImageOffsets`).
+    next.sort((a: CommentImageInput, b: CommentImageInput) => a.offset - b.offset);
     this.attachedImages = next;
     this.errorMessage = '';
     return true;
@@ -241,14 +261,22 @@ export class ColophonStore {
       this.errorMessage = `单条题跋最多提及 ${MAX_COMMENT_MENTIONS} 位书友。`;
       return false;
     }
+    for (let i = 0; i < this.attachedMentions.length; i++) {
+      if (this.attachedMentions[i].userId === candidate.id) {
+        this.mentionCandidates = [];
+        this.mentionQuery = '';
+        return false;
+      }
+    }
     let baseText = this.composerText;
     if (this.mentionQuery.length > 0 && baseText.endsWith(`@${this.mentionQuery}`)) {
       baseText = baseText.slice(0, baseText.length - (this.mentionQuery.length + 1));
     }
-    const tokenText = `@${candidate.displayName} `;
+    // Backend `validMentionReferences` strictly matches `normalizeMentionText(text).slice(start, end) === '@' + handle`.
+    const tokenText = `@${candidate.handle} `;
     const start = baseText.length;
     this.composerText = `${baseText}${tokenText}`;
-    const end = start + tokenText.length - 1;
+    const end = start + candidate.handle.length + 1;
     const next = this.attachedMentions.slice();
     next.push({ userId: candidate.id, handle: candidate.handle, start, end });
     this.attachedMentions = next;
@@ -257,39 +285,79 @@ export class ColophonStore {
     return true;
   }
 
+  /**
+   * Recomputes ascending, non-overlapping, unique-userId mention offsets strictly
+   * matching Backend `validMentionReferences(trimmedText, mentions)`.
+   */
+  private resolveValidatedMentions(trimmedText: string): CommentMentionInput[] {
+    const resolved: CommentMentionInput[] = [];
+    const seenUserIds: Set<string> = new Set<string>();
+    let searchFrom = 0;
+    for (let i = 0; i < this.attachedMentions.length && resolved.length < MAX_COMMENT_MENTIONS; i++) {
+      const m = this.attachedMentions[i];
+      if (seenUserIds.has(m.userId)) {
+        continue;
+      }
+      const needle = `@${m.handle}`;
+      const idx = trimmedText.indexOf(needle, searchFrom);
+      if (idx < 0) {
+        continue;
+      }
+      seenUserIds.add(m.userId);
+      const end = idx + needle.length;
+      resolved.push({ userId: m.userId, handle: m.handle, start: idx, end });
+      searchFrom = end;
+    }
+    return resolved;
+  }
+
   async submitComposer(): Promise<boolean> {
     const bodyCheck = validateCommentBody(this.composerText);
     if (!bodyCheck.valid) {
       this.errorMessage = '题跋内容超长或包含非法控制字符。';
       return false;
     }
-    if (bodyCheck.normalized.trim().length === 0 && this.attachedImages.length === 0) {
+    // Backend `normalizeMentionText` trims leading/trailing whitespace before checking mention & image offsets.
+    const canonicalText = bodyCheck.normalized.trim();
+    if (canonicalText.length === 0 && this.attachedImages.length === 0) {
       this.errorMessage = '请输入题跋正文或附带图片后再落款。';
       return false;
     }
-    for (let i = 0; i < this.attachedImages.length; i++) {
-      if (!validateCommentImageOffset(bodyCheck.normalized, this.attachedImages[i].offset)) {
-        this.errorMessage = '内嵌图片位置超出当前正文边界，请调整后重试。';
+    const sortedImages = this.attachedImages.slice().sort((a: CommentImageInput, b: CommentImageInput) => a.offset - b.offset);
+    const seenImgIds: Set<string> = new Set<string>();
+    let prevOffset = 0;
+    for (let i = 0; i < sortedImages.length; i++) {
+      const img = sortedImages[i];
+      if (seenImgIds.has(img.itemId) || img.offset < prevOffset || !validateCommentImageOffset(canonicalText, img.offset)) {
+        this.errorMessage = '内嵌图片位置无效或存在重复图片，请调整后重试。';
         return false;
       }
+      seenImgIds.add(img.itemId);
+      prevOffset = img.offset;
     }
+    const validatedMentions = this.resolveValidatedMentions(canonicalText);
 
     this.submitting = true;
     this.errorMessage = '';
     const reqId = generateRequestUuid();
+    // Reply to a root comment MUST omit `replyTo`; only replying to a sibling DiscussionReply sets `replyTo`.
+    const siblingReplyTo =
+      this.replyingToCommentId.length > 0 && this.replyingToCommentId !== this.replyingToRootId
+        ? this.replyingToCommentId
+        : undefined;
     const res = this.replyingToRootId.length > 0
       ? await this.client.submitDiscussionReply(this.targetType, this.targetId, this.replyingToRootId, {
-          text: bodyCheck.normalized,
+          text: canonicalText,
           requestId: reqId,
-          replyTo: this.replyingToCommentId.length > 0 ? this.replyingToCommentId : undefined,
-          images: this.attachedImages.length > 0 ? this.attachedImages : undefined,
-          mentions: this.attachedMentions.length > 0 ? this.attachedMentions : undefined
+          replyTo: siblingReplyTo,
+          images: sortedImages.length > 0 ? sortedImages : undefined,
+          mentions: validatedMentions.length > 0 ? validatedMentions : undefined
         })
       : await this.client.submitDiscussion(this.targetType, this.targetId, {
-          text: bodyCheck.normalized,
+          text: canonicalText,
           requestId: reqId,
-          images: this.attachedImages.length > 0 ? this.attachedImages : undefined,
-          mentions: this.attachedMentions.length > 0 ? this.attachedMentions : undefined
+          images: sortedImages.length > 0 ? sortedImages : undefined,
+          mentions: validatedMentions.length > 0 ? validatedMentions : undefined
         });
 
     this.submitting = false;
