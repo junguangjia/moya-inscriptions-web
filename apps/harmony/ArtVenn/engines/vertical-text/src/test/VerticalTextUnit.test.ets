@@ -36,6 +36,19 @@ export default function verticalTextUnitTest() {
       expect(cols[0].tokens[3].text).assertEqual('。');
       expect(cols[1].tokens[0].text).assertEqual('丁');
 
+      // Consecutive closing punctuation (」。) at column end both hang so neither starts col 1.
+      const pairCols = layoutVerticalText('甲乙丙」。丁戊', {
+        fontSizeFp: 20,
+        columnWidthVp: 36,
+        maxColumnHeightVp: 72,
+        glyphStepVp: 24,
+        showColumnRules: true,
+        indentTopChars: 0
+      });
+      expect(pairCols.length).assertEqual(2);
+      expect(pairCols[0].tokens.length).assertEqual(5);
+      expect(pairCols[1].tokens[0].text).assertEqual('丁');
+
       // Opening bracket '「' at char 3 moves cleanly to top of col 1.
       const bracketCols = layoutVerticalText('甲乙「丙丁', {
         fontSizeFp: 20,

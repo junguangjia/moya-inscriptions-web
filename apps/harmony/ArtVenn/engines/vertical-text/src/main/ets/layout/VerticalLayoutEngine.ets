@@ -202,10 +202,18 @@ export function layoutVerticalText(
         continue;
       }
 
-      // Strict kinsoku 1: never start the next column with a closing/forbidden mark.
+      // Strict kinsoku 1: never start the next column with closing/forbidden marks (including consecutive pairs like 」。).
       if (glyph.text.length === 1 && LINE_HEAD_FORBIDDEN.includes(glyph.text)) {
-        // Hang the punctuation mark at the foot of the current column cleanly.
+        // Hang the punctuation mark (and any immediately following closing mark) at the foot of the current column.
         current.push(glyph);
+        while (
+          t + 1 < tokens.length &&
+          tokens[t + 1].text.length === 1 &&
+          LINE_HEAD_FORBIDDEN.includes(tokens[t + 1].text)
+        ) {
+          t += 1;
+          current.push(tokens[t]);
+        }
         columns.push({ index: columnIndex, indentTopChars: indent, tokens: current });
         columnIndex += 1;
         current = [];

@@ -72,10 +72,18 @@ export default function coreStorageUnitTest() {
       expect(cache.readDiscoverSnapshot()).assertUndefined();
 
       cache.recordPassedOrdinals([3, 1, 2]);
-      const merged = cache.recordPassedOrdinals([2, 5, 4]);
-      expect(merged.length).assertEqual(5);
-      expect(merged[0]).assertEqual(1);
-      expect(merged[4]).assertEqual(5);
+      const firstState = cache.readPassedState();
+      expect(firstState.passedPrefix).assertEqual(3);
+      expect(firstState.passed.length).assertEqual(0);
+
+      const sparseState = cache.recordPassedOrdinals([5, 6]);
+      expect(sparseState.passedPrefix).assertEqual(3);
+      expect(sparseState.passed.length).assertEqual(2);
+      expect(sparseState.passed[0]).assertEqual(5);
+
+      const foldedState = cache.recordPassedOrdinals([4]);
+      expect(foldedState.passedPrefix).assertEqual(6);
+      expect(foldedState.passed.length).assertEqual(0);
 
       for (let i = 1; i <= 65; i++) {
         cache.putCatalogDetail(makeDetail(`cat-${i}`));

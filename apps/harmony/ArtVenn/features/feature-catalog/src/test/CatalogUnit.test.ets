@@ -78,7 +78,7 @@ export default function catalogUnitTest() {
         method: 'GET',
         urlPrefix: 'http://127.0.0.1:3001/v1/catalog-search',
         statusCode: 200,
-        bodyText: '{"query":"石门","total":1,"page":1,"pageSize":24,"totalPages":1,"items":[{"id":"cat-shimen","kind":"inscription","title":"石门颂","matchKind":"title"}]}'
+        bodyText: '{"query":"石门","total":1,"page":1,"pageSize":24,"totalPages":1,"items":[{"id":"cat-shimen","kind":"inscription","title":"石门颂","matchKind":"title-exact"}]}'
       });
       mock.registerRoute({
         method: 'GET',
@@ -98,12 +98,17 @@ export default function catalogUnitTest() {
 
       store.searchOpen = true;
       store.searchInput = '石门';
+      await store.submitSearch();
+      expect(store.searchResults.length).assertEqual(1);
+      expect(store.searchResults[0].matchKind).assertEqual('title-exact');
+
+      // Mutating input immediately cancels an in-flight search token.
+      store.searchInput = '兰亭';
       const pendingSearch = store.submitSearch();
-      // Immediately mutate input before awaiting; prior token must cancel!
-      store.updateSearchInput('石门颂');
+      store.updateSearchInput('兰亭序');
       await pendingSearch;
-      expect(mock.recordedCancelTokens.length >= 1).assertTrue();
-      expect(mock.recordedCancelTokens[0]?.isCancelled()).assertTrue();
+      expect(mock.recordedCancelTokens.length >= 2).assertTrue();
+      expect(mock.recordedCancelTokens[1]?.isCancelled()).assertTrue();
 
       await store.loadFilterOptions();
       expect(store.filterOptions !== undefined).assertTrue();
@@ -112,6 +117,7 @@ export default function catalogUnitTest() {
 
       store.toggleFilterValue('dynasty', '汉');
       await store.loadCatalog(true);
+      expect(store.activeTab).assertEqual('inscription');
       expect(store.items.length).assertEqual(1);
       expect(store.items[0].id).assertEqual('cat-filtered-1');
     });

@@ -152,8 +152,12 @@ export class CatalogBrowseStore {
       const matched: CatalogSearchItem[] = [];
       for (let i = 0; i < qaItems.length; i++) {
         const it = qaItems[i];
-        if (it.title.includes(check.normalized) || (it.summary !== undefined && it.summary.includes(check.normalized))) {
-          matched.push({ summary: it, matchKind: it.title.includes(check.normalized) ? 'title' : 'summary' });
+        if (it.title === check.normalized) {
+          matched.push({ summary: it, matchKind: 'title-exact' });
+        } else if (it.title.includes(check.normalized)) {
+          matched.push({ summary: it, matchKind: 'title-alias-partial' });
+        } else if (it.summary !== undefined && it.summary.includes(check.normalized)) {
+          matched.push({ summary: it, matchKind: 'body' });
         }
       }
       this.searchResults = matched;
@@ -252,6 +256,10 @@ export class CatalogBrowseStore {
     // If word-cell filters are active, query scoped `/v1/community/discover` with filters.
     // OpenAPI only accepts non-empty `filters` on `inscription` or `calligraphy`.
     if (this.activeFilterCount() > 0) {
+      if (this.activeTab === 'all') {
+        // Keep the visible tab aligned with the inscription-scoped filter query.
+        this.activeTab = 'inscription';
+      }
       const scopedKind: 'inscription' | 'calligraphy' =
         this.activeTab === 'calligraphy' ? 'calligraphy' : 'inscription';
       if (reset) {

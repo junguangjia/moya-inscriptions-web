@@ -41,6 +41,7 @@ export struct WorkPageScreen {
   @Param isHalfFolded: boolean = false;
   @Param onBack: () => void = () => {};
   @Param onShare: (title: string, catalogId: string) => void = () => {};
+  @Param onOpenUrl: (url: string) => void = () => {};
 
   private readonly swiperController: SwiperController = new SwiperController();
   private pinchStartScale: number = 1.0;
@@ -299,6 +300,7 @@ export struct WorkPageScreen {
         .direction(Direction.Rtl)
         .loop(false)
         .indicator(false)
+        .disableSwipe(this.store.zoomScale > 1.05)
         .width('100%')
         .height('100%')
         .onChange((idx: number) => {
@@ -409,6 +411,11 @@ export struct WorkPageScreen {
               .fontSize(14)
               .fontColor(this.palette.inkSecond)
           }
+          if (detail.currentLocation !== undefined && detail.currentLocation.length > 0) {
+            Text(`现存：${detail.currentLocation}`)
+              .fontSize(14)
+              .fontColor(this.palette.inkSecond)
+          }
           if (detail.currentCustodian !== undefined && detail.currentCustodian.length > 0) {
             Text(`现藏：${detail.currentCustodian}`)
               .fontSize(14)
@@ -420,28 +427,27 @@ export struct WorkPageScreen {
         .padding({ bottom: 12 })
         .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
 
-        // 3. 简介与作品说明
+        // 3. 简介 (Constitution §5: description is primary 简介; fallback to summary when description absent)
         if (
-          (detail.summary !== undefined && detail.summary.length > 0) ||
-          (detail.description !== undefined && detail.description.length > 0)
+          (detail.description !== undefined && detail.description.length > 0) ||
+          (detail.summary !== undefined && detail.summary.length > 0)
         ) {
           Column({ space: 8 }) {
             Text('简介')
               .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
               .fontSize(17)
               .fontColor(this.palette.ink)
-            if (detail.summary !== undefined && detail.summary.length > 0) {
-              Text(detail.summary)
+            if (detail.description !== undefined && detail.description.length > 0) {
+              Text(detail.description)
                 .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                 .fontSize(HARMONY_TYPOGRAPHY.bodyFp)
                 .lineHeight(28)
                 .fontColor(this.palette.inkSecond)
-            }
-            if (detail.description !== undefined && detail.description.length > 0 && detail.description !== detail.summary) {
-              Text(detail.description)
+            } else if (detail.summary !== undefined && detail.summary.length > 0) {
+              Text(detail.summary)
                 .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(15)
-                .lineHeight(26)
+                .fontSize(HARMONY_TYPOGRAPHY.bodyFp)
+                .lineHeight(28)
                 .fontColor(this.palette.inkSecond)
             }
           }
@@ -541,6 +547,16 @@ export struct WorkPageScreen {
                   Text(cite.citation)
                     .fontSize(13)
                     .fontColor(this.palette.inkThird)
+                }
+                if (cite.url !== undefined && cite.url.length > 0) {
+                  Text('查看来源链接 ↗')
+                    .fontSize(12)
+                    .fontColor(this.palette.seal)
+                    .onClick(() => {
+                      if (cite.url !== undefined) {
+                        this.onOpenUrl(cite.url);
+                      }
+                    })
                 }
                 if (cite.appliesTo.length > 0) {
                   Flex({ wrap: FlexWrap.Wrap }) {

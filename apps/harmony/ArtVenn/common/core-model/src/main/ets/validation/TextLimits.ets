@@ -396,6 +396,13 @@ export function validateCatalogSearchQuery(raw: string): TextValidationResult {
   if (hasNulOrLoneSurrogate(raw)) {
     return failResult(count, trimmed, 'INVALID_CHARACTERS');
   }
+  // Mirror packages/contracts/src/schemas.ts: reject C0 (except \t, \n, \r) and C1 control chars.
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if ((code <= 0x1F && code !== 0x09 && code !== 0x0A && code !== 0x0D) || (code >= 0x7F && code <= 0x9F)) {
+      return failResult(count, trimmed, 'FORBIDDEN_CONTROL_CHAR');
+    }
+  }
   if (count < TEXT_LIMITS.catalogSearchMinUtf16Units) {
     return failResult(count, trimmed, 'SEARCH_QUERY_EMPTY');
   }

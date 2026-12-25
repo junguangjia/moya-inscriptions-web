@@ -11,5 +11,6 @@ export {
 
 export {
   CachedDiscoverSnapshot,
+  DiscoverPassedState,
   ReadingCacheStore
 } from './src/main/ets/cache/ReadingCacheStore';

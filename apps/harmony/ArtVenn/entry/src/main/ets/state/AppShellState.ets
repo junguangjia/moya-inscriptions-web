@@ -144,15 +144,31 @@ export class AppShellState {
     this.setFeedLayout(this.feedLayout === 'calligraphy' ? 'normal' : 'calligraphy');
   }
 
+  openSettings(): void {
+    this.settingsSheetOpen = true;
+    this.discoverStore.ensureInterestOptionsLoaded();
+  }
+
   setPersonalizationOff(off: boolean): void {
     this.personalizationOff = off;
     this.prefs.setPersonalizationOff(off);
     this.discoverStore.loadInitial(true);
   }
 
+  toggleDiscoverInterestAndRefresh(dimension: 'category' | 'era' | 'script', value: string): void {
+    this.discoverStore.toggleInterest(dimension, value);
+    if (!this.personalizationOff) {
+      this.discoverStore.loadInitial(true);
+    }
+  }
+
   clearDiscoverInterests(): void {
     this.discoverStore.clearInterests();
     this.discoverStore.loadInitial(true);
+  }
+
+  dismissStatusBanner(): void {
+    this.statusBanner = '';
   }
 
   applyQaScenario(scenario: QaScenarioId): void {
@@ -182,10 +198,11 @@ export class AppShellState {
   openCatalogWorkPage(
     catalogId: string,
     titleHint: string = '',
-    initialSheet: WorkPageSheetMode = 'none'
+    initialSheet: WorkPageSheetMode = 'none',
+    initialMediaId: string | undefined = undefined
   ): void {
     this.workPageOpen = true;
-    this.workPageStore.openCatalog(catalogId, titleHint, initialSheet);
+    this.workPageStore.openCatalog(catalogId, titleHint, initialSheet, initialMediaId);
   }
 
   closeWorkPage(): void {
@@ -217,8 +234,16 @@ export class AppShellState {
         break;
       case 'catalog_detail':
         if (route.targetId !== undefined) {
-          this.openCatalogWorkPage(route.targetId);
+          this.openCatalogWorkPage(route.targetId, '', 'none', route.mediaId);
         }
+        break;
+      case 'work_detail':
+        this.workPageOpen = false;
+        this.statusBanner = '个人作品页将在 H2 完整开放。';
+        break;
+      case 'settings':
+        this.workPageOpen = false;
+        this.openSettings();
         break;
       case 'search':
         this.workPageOpen = false;

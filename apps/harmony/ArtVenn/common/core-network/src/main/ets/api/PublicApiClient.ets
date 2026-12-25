@@ -267,22 +267,25 @@ export class PublicApiClient {
 
   /**
    * POST /v1/community/discover/queue (d1 ranked queue).
-   * `token` is placed strictly inside the JSON body — never in URL or logs.
+   * - `token` is placed strictly inside the JSON body — never in URL or logs.
+   * - Enforces backend schema invariant: when creating a new queue (`queue` absent),
+   *   `after` MUST be 0, `passed` MUST be empty, and `token` MUST be omitted to avoid 422.
    */
   async serveDiscoverQueue(
     request: DiscoverQueueRequest,
     cancelToken?: HttpCancellationToken
   ): Promise<ApiCallResult<DiscoverQueueResponse>> {
+    const hasQueue = request.queue !== undefined && request.queue.length > 0;
     const payload: Record<string, Object> = {
-      'after': Math.max(0, Math.floor(request.after)),
+      'after': hasQueue ? Math.max(0, Math.floor(request.after)) : 0,
       'pageSize': Math.max(1, Math.min(24, Math.floor(request.pageSize))),
-      'passed': request.passed.slice(0, 200)
+      'passed': hasQueue ? request.passed.slice(0, 200) : []
     };
-    if (request.queue !== undefined && request.queue.length > 0) {
+    if (hasQueue && request.queue !== undefined) {
       payload['queue'] = request.queue;
-    }
-    if (request.token !== undefined && request.token.length > 0) {
-      payload['token'] = request.token;
+      if (request.token !== undefined && request.token.length > 0) {
+        payload['token'] = request.token;
+      }
     }
     if (request.personalizationOff) {
       payload['personalization'] = 'off';

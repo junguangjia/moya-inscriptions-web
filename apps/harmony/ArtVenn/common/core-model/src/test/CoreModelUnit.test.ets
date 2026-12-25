@@ -13,8 +13,10 @@ import {
   countCodePoints,
   countUtf16CodeUnits,
   decodeCatalogDetail,
+  decodeDiscoverQueueResponse,
   findPublicApiOperation,
   formatCatalogPeriodLine,
+  formatSearchMatchBadge,
   isPresignedExternalUploadUrl,
   isQaSyntheticId,
   isSafeHttpUrl,
@@ -28,6 +30,7 @@ import {
   readRequiredString,
   resolveBackendMediaUrl,
   sanitizePngForCommunityMedia,
+  validateCatalogSearchQuery,
   validateCommentBody,
   validateCommentImageOffset,
   validateDirectMessageBody,
@@ -297,11 +300,58 @@ export default function coreModelUnitTest() {
     });
 
     it('parses_web_url_shapes_into_native_routes_and_deduplicates_catalog_periods', 0, () => {
+      // Path-based URLs and Web redirect rules
       expect(parseAppDeepLink('https://artvenn.example.invalid/catalog/cat-42').kind).assertEqual('catalog_detail');
       expect(parseAppDeepLink('https://artvenn.example.invalid/catalog/cat-42').targetId).assertEqual('cat-42');
+      expect(parseAppDeepLink('https://artvenn.example.invalid/catalog/cat-42?image=m1#viewer').mediaId).assertUndefined();
+      expect(parseAppDeepLink('https://artvenn.example.invalid/catalog/a/b').kind).assertEqual('discover');
       expect(parseAppDeepLink('https://artvenn.example.invalid/works/work-0001').kind).assertEqual('work_detail');
       expect(parseAppDeepLink('https://artvenn.example.invalid/search?q=%E5%85%B0%E4%BA%AD%E5%BA%8F').searchQuery).assertEqual('兰亭序');
       expect(parseAppDeepLink('artvenn://inscriptions').kind).assertEqual('catalog_inscriptions');
+
+      // Primary Web query-parameter and hash shapes (mirroring LinkRouterTest)
+      const qCat = parseAppDeepLink('https://artvenn.example.invalid/?catalogId=catalog-one');
+      expect(qCat.kind).assertEqual('catalog_detail');
+      expect(qCat.targetId).assertEqual('catalog-one');
+
+      const qViewer = parseAppDeepLink('https://artvenn.example.invalid/?catalogId=catalog-one&image=media-two#viewer');
+      expect(qViewer.kind).assertEqual('catalog_detail');
+      expect(qViewer.targetId).assertEqual('catalog-one');
+      expect(qViewer.mediaId).assertEqual('media-two');
+      expect(qViewer.openViewer).assertTrue();
+
+      expect(parseAppDeepLink('https://artvenn.example.invalid/?catalogId=a&catalogId=b').kind).assertEqual('discover');
+      expect(parseAppDeepLink('https://artvenn.example.invalid/?catalogId=invalid+id').kind).assertEqual('discover');
+      expect(parseAppDeepLink('https://artvenn.example.invalid/?feed=inscriptions').kind).assertEqual('catalog_inscriptions');
+      expect(parseAppDeepLink('https://artvenn.example.invalid/?feed=calligraphy').kind).assertEqual('catalog_calligraphy');
+      expect(parseAppDeepLink('https://artvenn.example.invalid/?feed=nearby').kind).assertEqual('timeline');
+      const qYear = parseAppDeepLink('https://artvenn.example.invalid/?feed=timeline&year=-1150');
+      expect(qYear.kind).assertEqual('timeline');
+      expect(qYear.timelineYear).assertEqual(-1150);
+      expect(parseAppDeepLink('https://artvenn.example.invalid/?feed=timeline&year=-0').timelineYear).assertUndefined();
+      expect(parseAppDeepLink('https://artvenn.example.invalid/#settings').kind).assertEqual('settings');
+
+      // OpenAPI 6-tier SearchMatchKind labels & C0/C1 search control validation
+      expect(formatSearchMatchBadge('title-exact')).assertEqual('标题精确匹配');
+      expect(formatSearchMatchBadge('alias-exact')).assertEqual('别名精确匹配');
+      expect(formatSearchMatchBadge('normalized-exact')).assertEqual('规范化精确匹配');
+      expect(formatSearchMatchBadge('title-alias-partial')).assertEqual('标题或别名匹配');
+      expect(formatSearchMatchBadge('structured')).assertEqual('基本资料匹配');
+      expect(formatSearchMatchBadge('body')).assertEqual('正文匹配');
+      expect(validateCatalogSearchQuery('石门\u0007颂').valid).assertFalse();
+      expect(validateCatalogSearchQuery('石门\u0085颂').valid).assertFalse();
+
+      // Discover continuation response omits token and keeps items[i] <-> ordinals[i] aligned when skipping unfamiliar targets
+      const cont = decodeDiscoverQueueResponse(
+        '{"queue":"00000000-0000-4000-8000-000000000001","rankingVersion":"d1","hasMore":false,"ordinals":[10,11,12],"items":[{"target":{"type":"catalog","id":"c10"},"title":"甲"},{"target":{"type":"future_kind","id":"c11"},"title":"Skip"},{"target":{"type":"work","id":"w12"},"title":"乙"}]}'
+      );
+      expect(cont.ok).assertTrue();
+      expect(cont.value?.token).assertUndefined();
+      expect(cont.value?.items.length).assertEqual(2);
+      expect(cont.value?.ordinals.length).assertEqual(2);
+      expect(cont.value?.ordinals[0]).assertEqual(10);
+      expect(cont.value?.ordinals[1]).assertEqual(12);
+
       expect(isQaSyntheticId('qa-synthetic-visual-1')).assertTrue();
       expect(isQaSyntheticId('cat-real-1')).assertFalse();
 

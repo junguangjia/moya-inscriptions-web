@@ -9,7 +9,7 @@ import {
   resolveGlassSurface,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
-import { DiscoverItem } from '@artvenn/core-model';
+import { DiscoverInterestOption, DiscoverItem, InterestDimension, isSafeHttpUrl } from '@artvenn/core-model';
 import { FeedLayoutPreference, ThemePreference } from '@artvenn/core-storage';
 import {
   QA_SCENARIO_OPTIONS,
@@ -85,21 +85,40 @@ struct Index {
     return false;
   }
 
-  private openExternalPolicy(relativePath: string): void {
-    const url = this.shell.api.buildPolicyUrl(relativePath);
+  private openExternalUrl(rawUrl: string): void {
+    if (!isSafeHttpUrl(rawUrl, this.shell.config.allowLoopbackHttp)) {
+      this.shell.statusBanner = '链接格式不受支持，已阻止打开。';
+      return;
+    }
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const want: Want = {
         action: 'ohos.want.action.viewData',
         entities: ['entity.system.browsable'],
-        uri: url
+        uri: rawUrl
       };
       ctx.startAbility(want).catch(() => {
-        this.shell.statusBanner = `请在浏览器打开：${url}`;
+        this.shell.statusBanner = `请在浏览器打开：${rawUrl}`;
       });
     } catch {
-      this.shell.statusBanner = `请在浏览器打开：${url}`;
+      this.shell.statusBanner = `请在浏览器打开：${rawUrl}`;
     }
+  }
+
+  private openExternalPolicy(relativePath: string): void {
+    const url = this.shell.api.buildPolicyUrl(relativePath);
+    this.openExternalUrl(url);
+  }
+
+  private isSettingsInterestSelected(opt: DiscoverInterestOption): boolean {
+    const sel = this.shell.discoverStore.selectedInterests;
+    if (opt.dimension === 'category') {
+      return sel.category.indexOf(opt.value) >= 0;
+    }
+    if (opt.dimension === 'era') {
+      return sel.era.indexOf(opt.value) >= 0;
+    }
+    return sel.script.indexOf(opt.value) >= 0;
   }
 
   private handleShareCatalog(title: string, catalogId: string): void {
@@ -243,7 +262,7 @@ struct Index {
           .backgroundColor(this.palette.slot)
           .onClick(() => {
             ArtVennHaptics.trigger('selection_tick');
-            this.shell.settingsSheetOpen = true;
+            this.shell.openSettings();
           })
       }
       .width('100%')
@@ -348,10 +367,10 @@ struct Index {
           this.shell.toggleFeedLayout();
         },
         onOpenSettings: () => {
-          this.shell.settingsSheetOpen = true;
+          this.shell.openSettings();
         },
         onOpenPrivacy: () => {
-          this.openExternalPolicy('/legal/privacy');
+          this.openExternalPolicy('/policies/privacy');
         }
       })
     } else if (this.shell.activeTab === 'catalog') {
@@ -516,7 +535,7 @@ struct Index {
           .width('100%')
 
           Row() {
-            Text('已选偏好仅保存在当前设备')
+            Text('已选偏好仅保存在当前设备（最多 12 项）')
               .fontSize(12)
               .fontColor(this.palette.inkThird)
               .layoutWeight(1)
@@ -532,20 +551,74 @@ struct Index {
               })
           }
           .width('100%')
+
+          if (this.shell.discoverStore.interestOptionsLoading) {
+            Row({ space: 8 }) {
+              LoadingProgress().width(16).height(16).color(this.palette.seal)
+              Text('正在读取推荐偏好项…')
+                .fontSize(12)
+                .fontColor(this.palette.inkThird)
+            }
+            .width('100%')
+          } else if (this.shell.discoverStore.interestOptions.length > 0) {
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach(this.shell.discoverStore.interestOptions, (opt: DiscoverInterestOption) => {
+                Text(opt.label)
+                  .fontSize(12)
+                  .fontColor(this.isSettingsInterestSelected(opt) ? this.palette.seal : this.palette.inkSecond)
+                  .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+                  .margin({ right: 8, bottom: 8 })
+                  .borderRadius(HARMONY_RADII.filterCellVp)
+                  .backgroundColor(this.isSettingsInterestSelected(opt) ? this.palette.sealWash : this.palette.grouped)
+                  .border({
+                    width: 0.7,
+                    color: this.isSettingsInterestSelected(opt) ? this.palette.seal : this.palette.borderRule
+                  })
+                  .onClick(() => {
+                    ArtVennHaptics.trigger('toggle_on');
+                    this.shell.toggleDiscoverInterestAndRefresh(opt.dimension as InterestDimension, opt.value);
+                  })
+              }, (opt: DiscoverInterestOption) => `set_int_${opt.dimension}:${opt.value}`)
+            }
+            .width('100%')
+          } else {
+            Row({ space: 10 }) {
+              Text(
+                this.shell.discoverStore.interestOptionsError.length > 0
+                  ? this.shell.discoverStore.interestOptionsError
+                  : '尚未载入推荐偏好项'
+              )
+                .fontSize(12)
+                .fontColor(this.palette.inkThird)
+                .layoutWeight(1)
+              Text('重试')
+                .fontSize(12)
+                .fontColor(this.palette.seal)
+                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                .borderRadius(HARMONY_RADII.capsuleVp)
+                .backgroundColor(this.palette.sealWash)
+                .onClick(() => {
+                  ArtVennHaptics.trigger('selection_tick');
+                  this.shell.discoverStore.ensureInterestOptionsLoaded(true);
+                })
+            }
+            .width('100%')
+          }
         }
         .width('100%')
         .padding({ top: 10, bottom: 10 })
         .border({ width: { top: 0.5, bottom: 0.5 }, color: this.palette.borderRule })
 
-        // Policy & rules (HD12 external browser links)
+        // Policy & rules (HD12 canonical hosted Web `/policies/*` routes)
         Column({ space: 10 }) {
           Text('帮助与规则')
             .fontSize(13)
             .fontColor(this.palette.inkThird)
             .width('100%')
-          this.PolicyRow('用户协议', '/legal/terms')
-          this.PolicyRow('隐私政策', '/legal/privacy')
-          this.PolicyRow('社区规范', '/legal/community-guidelines')
+          this.PolicyRow('服务条款', '/policies/terms')
+          this.PolicyRow('隐私政策', '/policies/privacy')
+          this.PolicyRow('社区规则', '/policies/community')
+          this.PolicyRow('举报、投诉与申诉', '/policies/reporting')
         }
         .width('100%')
 
@@ -659,12 +732,33 @@ struct Index {
           },
           onShare: (title: string, catalogId: string) => {
             this.handleShareCatalog(title, catalogId);
+          },
+          onOpenUrl: (url: string) => {
+            this.openExternalUrl(url);
           }
         })
       } else if (this.metrics.layoutMode === 'split-pane') {
         Row() {
           this.SideNavRail()
           Column() {
+            if (this.shell.statusBanner.length > 0) {
+              Row({ space: 10 }) {
+                Text(this.shell.statusBanner)
+                  .fontSize(12)
+                  .fontColor(this.palette.inkSecond)
+                  .layoutWeight(1)
+                Text('知道了')
+                  .fontSize(12)
+                  .fontColor(this.palette.seal)
+                  .onClick(() => {
+                    this.shell.dismissStatusBanner();
+                  })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+              .backgroundColor(this.palette.grouped)
+              .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+            }
             this.ActiveTabContent()
           }
           .layoutWeight(1)
@@ -674,6 +768,24 @@ struct Index {
         .height('100%')
       } else {
         Column() {
+          if (this.shell.statusBanner.length > 0) {
+            Row({ space: 10 }) {
+              Text(this.shell.statusBanner)
+                .fontSize(12)
+                .fontColor(this.palette.inkSecond)
+                .layoutWeight(1)
+              Text('知道了')
+                .fontSize(12)
+                .fontColor(this.palette.seal)
+                .onClick(() => {
+                  this.shell.dismissStatusBanner();
+                })
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+            .backgroundColor(this.palette.grouped)
+            .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+          }
           Column() {
             this.ActiveTabContent()
           }

@@ -115,14 +115,21 @@ export default function localUnitTest() {
       expect(shell.feedLayout).assertEqual('calligraphy');
       expect(shell.activeTab).assertEqual('discover');
 
-      // Deep-link routing covers catalog, search, timeline, discussion, and profile.
-      shell.handleDeepLink('https://artvenn.example.invalid/catalog/cat-99');
+      // Deep-link routing covers both path shapes and primary Web query-param shapes.
+      shell.handleDeepLink('https://artvenn.example.invalid/?catalogId=cat-99&image=m2#viewer');
       expect(shell.workPageOpen).assertTrue();
       expect(shell.workPageStore.catalogId).assertEqual('cat-99');
 
-      shell.handleDeepLink('https://artvenn.example.invalid/timeline');
+      shell.handleDeepLink('https://artvenn.example.invalid/?feed=inscriptions');
       expect(shell.workPageOpen).assertFalse();
+      expect(shell.activeTab).assertEqual('catalog');
+      expect(shell.catalogStore.activeTab).assertEqual('inscription');
+
+      shell.handleDeepLink('https://artvenn.example.invalid/?feed=nearby');
       expect(shell.activeTab).assertEqual('timeline');
+
+      shell.handleDeepLink('https://artvenn.example.invalid/#settings');
+      expect(shell.settingsSheetOpen).assertTrue();
 
       shell.handleDeepLink('https://artvenn.example.invalid/threads');
       expect(shell.activeTab).assertEqual('news');

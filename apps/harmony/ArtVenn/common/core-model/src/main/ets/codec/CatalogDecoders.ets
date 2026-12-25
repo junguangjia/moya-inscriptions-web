@@ -55,12 +55,12 @@ const EXCERPT_SOURCES: ReadonlyArray<ExcerptSource> = [
   'unknown'
 ];
 const SEARCH_MATCH_KINDS: ReadonlyArray<SearchMatchKind> = [
-  'title',
-  'alias',
-  'transcription',
-  'contributor',
-  'region',
-  'summary',
+  'title-exact',
+  'alias-exact',
+  'normalized-exact',
+  'title-alias-partial',
+  'structured',
+  'body',
   'unknown'
 ];
 const MEDIA_CONTENT_TYPES: ReadonlyArray<MediaContentType> = [
@@ -453,26 +453,29 @@ export function decodeDiscoverQueueResponse(rawJson: string): DecodeResult<Disco
   if (!queueRes.ok || queueRes.value === undefined) {
     return decodeFail<DiscoverQueueResponse>(queueRes.failureCategory ?? 'MISSING_REQUIRED_FIELD', 'queue');
   }
-  const tokenRes = readRequiredString(root.value, 'token');
-  if (!tokenRes.ok || tokenRes.value === undefined) {
-    return decodeFail<DiscoverQueueResponse>(tokenRes.failureCategory ?? 'MISSING_REQUIRED_FIELD', 'token');
-  }
+  // OpenAPI DiscoverQueuePage: `token` is emitted once on queue creation and omitted on continuation responses.
+  const resumeVal = readOptionalString(root.value, 'token');
   const rawItems = asArray(root.value['items']);
+  const rawOrdinals = readNumberArray(root.value, 'ordinals');
   const items: DiscoverItem[] = [];
+  const alignedOrdinals: number[] = [];
   for (let i = 0; i < rawItems.length; i++) {
     const rec = asRecord(rawItems[i]);
     if (rec !== undefined) {
       const decoded = decodeDiscoverItemRecord(rec);
       if (decoded !== undefined) {
         items.push(decoded);
+        if (i < rawOrdinals.length) {
+          alignedOrdinals.push(rawOrdinals[i]);
+        }
       }
     }
   }
   return decodeOk<DiscoverQueueResponse>({
     items,
-    ordinals: readNumberArray(root.value, 'ordinals'),
+    ordinals: alignedOrdinals,
     queue: queueRes.value,
-    token: tokenRes.value,
+    token: resumeVal,
     rankingVersion: readOptionalString(root.value, 'rankingVersion') ?? 'd1',
     hasMore: readOptionalBoolean(root.value, 'hasMore') ?? false
   });

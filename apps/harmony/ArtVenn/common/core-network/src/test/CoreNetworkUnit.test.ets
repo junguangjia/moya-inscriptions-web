@@ -48,10 +48,27 @@ export default function coreNetworkUnitTest() {
 
       expect(res.ok).assertTrue();
       expect(res.data?.items.length).assertEqual(1); // D24 omitted unfamiliar target kind
+      expect(res.data?.ordinals.length).assertEqual(1); // aligned ordinals
       expect(res.data?.items[0].title).assertEqual('石门颂');
       expect(mock.recordedRequests.length).assertEqual(1);
       expect(mock.recordedRequests[0].url.includes(resumeCursor)).assertFalse();
       expect((mock.recordedRequests[0].body ?? '').includes(resumeCursor)).assertTrue();
+
+      // Creating a brand-new queue (queue === undefined) MUST clear after=0, passed=[], and omit token to avoid HTTP 422.
+      const freshRes = await client.serveDiscoverQueue({
+        after: 15,
+        pageSize: 12,
+        passed: [1, 2, 3],
+        queue: undefined,
+        token: resumeCursor,
+        interests: EMPTY_INTEREST_SELECTION,
+        personalizationOff: false
+      });
+      expect(freshRes.ok).assertTrue();
+      const freshBody = mock.recordedRequests[1].body ?? '';
+      expect(freshBody.includes('"after":0')).assertTrue();
+      expect(freshBody.includes('"passed":[]')).assertTrue();
+      expect(freshBody.includes(resumeCursor)).assertFalse();
     });
 
     it('cancels_stale_search_requests_and_validates_search_query_bounds', 0, async () => {
@@ -96,7 +113,10 @@ export default function coreNetworkUnitTest() {
       expect(
         client.resolveMediaUrl('/api/community/publishing/media/item-1/display/base')
       ).assertEqual('http://127.0.0.1:3001/v1/community/publishing/media/item-1/display/base');
-      expect(client.buildPolicyUrl('/legal/privacy')).assertEqual('http://127.0.0.1:3000/legal/privacy');
+      expect(client.buildPolicyUrl('/policies/terms')).assertEqual('http://127.0.0.1:3000/policies/terms');
+      expect(client.buildPolicyUrl('/policies/privacy')).assertEqual('http://127.0.0.1:3000/policies/privacy');
+      expect(client.buildPolicyUrl('/policies/community')).assertEqual('http://127.0.0.1:3000/policies/community');
+      expect(client.buildPolicyUrl('/policies/reporting')).assertEqual('http://127.0.0.1:3000/policies/reporting');
     });
 
     it('lists_public_catalog_and_reads_content_card', 0, async () => {

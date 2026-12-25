@@ -429,6 +429,11 @@ export struct DiscoverScreen {
     })
     .width('100%')
     .layoutWeight(1)
+    .onScrollIndex((first: number) => {
+      if (first > 0) {
+        this.store.markCardPassed(first - 1);
+      }
+    })
     .onReachEnd(() => {
       this.store.loadNextPage();
     })
@@ -508,7 +513,20 @@ export struct DiscoverScreen {
                 Column({ space: 10 }) {
                   if (this.store.loadingMore) {
                     LoadingProgress().width(24).height(24).color(this.palette.seal)
-                  } else if (!this.store.hasMore) {
+                  } else if (this.store.queueRefusedInSession) {
+                    Text(this.store.errorMessage.length > 0 ? this.store.errorMessage : '当前发现顺序已更新')
+                      .fontSize(13)
+                      .fontColor(this.palette.inkSecond)
+                      .textAlign(TextAlign.Center)
+                    Button('再看一轮')
+                      .type(ButtonType.Capsule)
+                      .backgroundColor(this.palette.seal)
+                      .fontColor(this.palette.onSeal)
+                      .height(38)
+                      .onClick(() => {
+                        this.store.restartRound();
+                      })
+                  } else if (!this.store.hasMore && this.store.exhaustionConfirmed) {
                     Text('已览尽此卷')
                       .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                       .fontSize(14)
@@ -535,6 +553,11 @@ export struct DiscoverScreen {
             .width('100%')
             .height('100%')
             .scrollBar(BarState.Off)
+            .onScrollIndex((first: number) => {
+              if (first > 0) {
+                this.store.markCardPassed(first - 1);
+              }
+            })
             .onReachEnd(() => {
               this.store.loadNextPage();
             })

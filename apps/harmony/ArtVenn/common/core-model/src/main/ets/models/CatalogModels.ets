@@ -15,12 +15,12 @@ export type CitationScope =
   | 'unknown';
 export type ExcerptSource = 'summary' | 'description' | 'transcription' | 'unknown';
 export type SearchMatchKind =
-  | 'title'
-  | 'alias'
-  | 'transcription'
-  | 'contributor'
-  | 'region'
-  | 'summary'
+  | 'title-exact'
+  | 'alias-exact'
+  | 'normalized-exact'
+  | 'title-alias-partial'
+  | 'structured'
+  | 'body'
   | 'unknown';
 export type DiscoverTargetType = 'catalog' | 'work';
 export type InterestDimension = 'category' | 'script' | 'era';
@@ -234,7 +234,7 @@ export interface DiscoverQueueResponse {
   readonly items: ReadonlyArray<DiscoverItem>;
   readonly ordinals: ReadonlyArray<number>;
   readonly queue: string;
-  readonly token: string;
+  readonly token: string | undefined;
   readonly rankingVersion: string;
   readonly hasMore: boolean;
 }
@@ -304,18 +304,18 @@ export function formatCitationScopeLabel(scope: CitationScope): string {
 
 export function formatSearchMatchBadge(matchKind: SearchMatchKind): string {
   switch (matchKind) {
-    case 'title':
-      return '题名';
-    case 'alias':
-      return '别名';
-    case 'transcription':
-      return '释文';
-    case 'contributor':
-      return '书家';
-    case 'region':
-      return '地区';
-    case 'summary':
-      return '摘要';
+    case 'title-exact':
+      return '标题精确匹配';
+    case 'alias-exact':
+      return '别名精确匹配';
+    case 'normalized-exact':
+      return '规范化精确匹配';
+    case 'title-alias-partial':
+      return '标题或别名匹配';
+    case 'structured':
+      return '基本资料匹配';
+    case 'body':
+      return '正文匹配';
     default:
       return '匹配';
   }

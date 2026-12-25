@@ -79,10 +79,24 @@ export class WorkPageStateStore {
     return [];
   }
 
+  private selectInitialMediaId(mediaId: string | undefined): void {
+    if (mediaId === undefined || mediaId.length === 0) {
+      return;
+    }
+    const list = this.mediaList();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === mediaId) {
+        this.currentMediaIndex = i;
+        return;
+      }
+    }
+  }
+
   async openCatalog(
     catalogId: string,
     titleHint: string = '',
-    initialSheet: WorkPageSheetMode = 'none'
+    initialSheet: WorkPageSheetMode = 'none',
+    initialMediaId: string | undefined = undefined
   ): Promise<void> {
     this.catalogId = catalogId;
     this.titleHint = titleHint;
@@ -100,6 +114,7 @@ export class WorkPageStateStore {
       const qaDetail = buildQaCatalogDetail(catalogId);
       if (qaDetail !== undefined) {
         this.detail = qaDetail;
+        this.selectInitialMediaId(initialMediaId);
         this.loading = false;
         return;
       }
@@ -109,6 +124,7 @@ export class WorkPageStateStore {
     const cached = this.cache.getCatalogDetail(catalogId);
     if (cached !== undefined) {
       this.detail = cached;
+      this.selectInitialMediaId(initialMediaId);
       this.loading = false;
       return;
     }
@@ -122,6 +138,7 @@ export class WorkPageStateStore {
       return;
     }
     this.detail = res.data;
+    this.selectInitialMediaId(initialMediaId);
     this.cache.putCatalogDetail(res.data);
   }
 
