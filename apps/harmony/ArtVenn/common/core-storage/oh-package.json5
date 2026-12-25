@@ -1,0 +1,11 @@
+{
+  "name": "@artvenn/core-storage",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS local device preferences, cache-first Discover snapshots, monotonic passed ordinals, and LRU Catalog cache.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/core-model": "file:../core-model"
+  }
+}

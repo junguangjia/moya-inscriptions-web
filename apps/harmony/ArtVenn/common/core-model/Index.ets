@@ -83,3 +83,67 @@ export {
   AppealCredential,
   SessionEpochCounter
 } from './src/main/ets/security/OpaqueCredentials';
+
+export {
+  CatalogKind,
+  CalligraphySubCategory,
+  ContributorRole,
+  CitationScope,
+  ExcerptSource,
+  SearchMatchKind,
+  DiscoverTargetType,
+  InterestDimension,
+  MediaContentType,
+  MediaRendition,
+  MediaFeedFraming,
+  MediaZoomExtent,
+  CatalogMediaItem,
+  CatalogContributor,
+  CatalogSourceCitation,
+  CatalogSummaryItem,
+  CatalogDetail,
+  CatalogPageResult,
+  CatalogSearchItem,
+  CatalogSearchResult,
+  FilterDimensionBucket,
+  CatalogFilterOptions,
+  CatalogActiveFilters,
+  EMPTY_ACTIVE_FILTERS,
+  MAX_ACTIVE_FILTER_SELECTIONS,
+  MAX_DISCOVER_INTERESTS,
+  countActiveFilterSelections,
+  DiscoverTarget,
+  DiscoverItem,
+  DiscoverInterestOption,
+  DiscoverInterestSelection,
+  EMPTY_INTEREST_SELECTION,
+  countDiscoverInterests,
+  DiscoverQueueRequest,
+  DiscoverQueueResponse,
+  DiscoverScopedResponse,
+  QA_SYNTHETIC_ID_PREFIX,
+  isQaSyntheticId,
+  formatCatalogPeriodLine,
+  formatCatalogRegionLine,
+  formatCitationScopeLabel,
+  formatSearchMatchBadge
+} from './src/main/ets/models/CatalogModels';
+
+export {
+  decodeMediaItem,
+  decodeCatalogListResponse,
+  decodeCatalogDetail,
+  decodeCatalogSearchResponse,
+  decodeDiscoverItemRecord,
+  decodeDiscoverQueueResponse,
+  decodeDiscoverScopedResponse,
+  decodeContentCard,
+  decodeDiscoverInterestOptions,
+  decodeFilterOptions
+} from './src/main/ets/codec/CatalogDecoders';
+
+export {
+  AppDeepLinkKind,
+  AppDeepLinkRoute,
+  parseAppDeepLink
+} from './src/main/ets/router/AppLinkRouter';

@@ -1,6 +1,9 @@
 import { describe, it, expect } from '@ohos/hypium';
 import { HARMONY_LIGHT_PALETTE, HARMONY_SEAL_RED_SLOTS } from '@artvenn/design-system';
 import { OPENAPI_OPERATION_COUNT, resolveBackendMediaUrl } from '@artvenn/core-model';
+import { DEFAULT_DEV_NETWORK_CONFIG, InMemoryMockTransport } from '@artvenn/core-network';
+import { MemoryKeyValueDriver } from '@artvenn/core-storage';
+import { AppShellState } from '../main/ets/state/AppShellState';
 import {
   BOOTSTRAP_PROBES,
   classifyBreakpoint,
@@ -98,6 +101,39 @@ export default function localUnitTest() {
       expect(
         resolveBackendMediaUrl('/api/community/media/test/thumb', 'https://api.example.invalid')
       ).assertEqual('https://api.example.invalid/v1/community/media/test/thumb');
+    });
+
+    it('enforces_hp5_startup_isolation_and_routes_deep_links_across_5_tabs', 0, () => {
+      const mock = new InMemoryMockTransport();
+      const driver = new MemoryKeyValueDriver();
+      const shell = new AppShellState(DEFAULT_DEV_NETWORK_CONFIG, driver, mock);
+
+      // HP5: construction and first-frame hydration fire ZERO network requests and default to live backend (no QA).
+      expect(mock.recordedRequests.length).assertEqual(0);
+      expect(shell.qaScenario).assertEqual('live_backend');
+      expect(shell.themePreference).assertEqual('light');
+      expect(shell.feedLayout).assertEqual('calligraphy');
+      expect(shell.activeTab).assertEqual('discover');
+
+      // Deep-link routing covers both path shapes and primary Web query-param shapes.
+      shell.handleDeepLink('https://artvenn.example.invalid/?catalogId=cat-99&image=m2#viewer');
+      expect(shell.workPageOpen).assertTrue();
+      expect(shell.workPageStore.catalogId).assertEqual('cat-99');
+
+      shell.handleDeepLink('https://artvenn.example.invalid/?feed=inscriptions');
+      expect(shell.workPageOpen).assertFalse();
+      expect(shell.activeTab).assertEqual('catalog');
+      expect(shell.catalogStore.activeTab).assertEqual('inscription');
+
+      shell.handleDeepLink('https://artvenn.example.invalid/?feed=nearby');
+      expect(shell.activeTab).assertEqual('timeline');
+
+      shell.handleDeepLink('https://artvenn.example.invalid/#settings');
+      expect(shell.settingsSheetOpen).assertTrue();
+
+      shell.handleDeepLink('https://artvenn.example.invalid/threads');
+      expect(shell.activeTab).assertEqual('news');
+      expect(shell.discussionSubTab).assertEqual('threads');
     });
   });
 }

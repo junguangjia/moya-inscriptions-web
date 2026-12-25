@@ -1,0 +1,17 @@
+{
+  "name": "@artvenn/feature-workpage",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS 4-in-1 WorkPage (viewing, zoom, Content V1 bindSheet archive, vertical transcription, colophon preview).",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/design-system": "file:../../common/design-system",
+    "@artvenn/core-model": "file:../../common/core-model",
+    "@artvenn/core-network": "file:../../common/core-network",
+    "@artvenn/core-storage": "file:../../common/core-storage",
+    "@artvenn/core-media": "file:../../common/core-media",
+    "@artvenn/vertical-text": "file:../../engines/vertical-text",
+    "@artvenn/feature-qa": "file:../feature-qa"
+  }
+}
