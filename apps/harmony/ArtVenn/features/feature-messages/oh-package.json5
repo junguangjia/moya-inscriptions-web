@@ -1,0 +1,11 @@
+{
+  "name": "@artvenn/feature-messages",
+  "version": "1.0.0",
+  "description": "HarmonyOS native 4-bucket Inbox, SSE refresh, 1:1 DMs and Feedback HAR",
+  "main": "Index.ets",
+  "dependencies": {
+    "@artvenn/design-system": "file:../../common/design-system",
+    "@artvenn/core-model": "file:../../common/core-model",
+    "@artvenn/core-network": "file:../../common/core-network"
+  }
+}

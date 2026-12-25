@@ -1,0 +1,161 @@
+import { AuthChannel, generateRequestUuid } from '@artvenn/core-model';
+import { CommunityAuthProfileClient, CommunityInteractionClient } from '@artvenn/core-network';
+import { MultiAccountSessionStore } from '@artvenn/core-storage';
+
+export type AccountDeletionStep = 1 | 2 | 3 | 4 | 5 | 6;
+
+/**
+ * 6-Step Self-Service Account Deletion flow (H3 `behavior-delete-account`,
+ * `behavior-discover-account-queue-erasure`):
+ * - Step 1: Irreversible deletion notice (published works, profile, bound Discover queue).
+ * - Step 2: Explicit confirmation that other held accounts on device & guest data stay intact.
+ * - Step 3: Select re-authentication channel & send challenge (`purpose: 'reauthenticate'`).
+ * - Step 4: Verify code to obtain fresh `reauthToken`.
+ * - Step 5: Final irreversible confirmation checkbox + explicit trigger.
+ * - Step 6: Execute `POST /v1/community/auth/account/deletion` with stable `idempotencyKey`
+ *   and `x-author-account`, then erase ONLY the deleted account's session & bound Discover queue.
+ */
+@ObservedV2
+export class AccountDeletionStore {
+  @Trace step: AccountDeletionStep = 1;
+  @Trace selectedChannel: AuthChannel = 'email';
+  @Trace challengeId: string = '';
+  @Trace maskedTarget: string = '';
+  @Trace verifyCodeInput: string = '';
+  @Trace finalConfirmed: boolean = false;
+
+  @Trace loading: boolean = false;
+  @Trace errorMessage: string = '';
+  @Trace deletedAt: string = '';
+  @Trace otherAccountsPreservedCount: number = 0;
+
+  private continuationSecret: string = '';
+  private reauthSecret: string = '';
+  private deletionIdempotencyKey: string = '';
+
+  private readonly authClient: CommunityAuthProfileClient;
+  private readonly interactionClient: CommunityInteractionClient;
+  private readonly sessionStore: MultiAccountSessionStore;
+  private readonly onAccountDeleted: (deletedAccountId: string) => void;
+
+  constructor(
+    authClient: CommunityAuthProfileClient,
+    interactionClient: CommunityInteractionClient,
+    sessionStore: MultiAccountSessionStore,
+    onAccountDeleted: (deletedAccountId: string) => void = () => {}
+  ) {
+    this.authClient = authClient;
+    this.interactionClient = interactionClient;
+    this.sessionStore = sessionStore;
+    this.onAccountDeleted = onAccountDeleted;
+  }
+
+  reset(): void {
+    this.step = 1;
+    this.challengeId = '';
+    this.maskedTarget = '';
+    this.verifyCodeInput = '';
+    this.finalConfirmed = false;
+    this.loading = false;
+    this.errorMessage = '';
+    this.deletedAt = '';
+    this.continuationSecret = '';
+    this.reauthSecret = '';
+    this.deletionIdempotencyKey = '';
+    const activeId = this.sessionStore.activeAccountId();
+    this.otherAccountsPreservedCount = this.sessionStore.listAccounts().filter(s => s.accountId !== activeId).length;
+  }
+
+  advanceFromNotice(): void {
+    if (this.step === 1) {
+      this.step = 2;
+    } else if (this.step === 2) {
+      this.step = 3;
+    }
+  }
+
+  async sendReauthChallenge(channel: AuthChannel): Promise<boolean> {
+    this.selectedChannel = channel;
+    this.loading = true;
+    this.errorMessage = '';
+    const res = await this.authClient.createSignInChallenge({
+      channel,
+      purpose: 'reauthenticate',
+      idempotencyKey: generateRequestUuid()
+    });
+    this.loading = false;
+    if (!res.ok || res.data === undefined) {
+      this.errorMessage = res.errorMessage ?? '发送注销安全验证码失败。';
+      return false;
+    }
+    this.challengeId = res.data.challengeId;
+    this.maskedTarget = res.data.maskedTarget;
+    if (res.data.continuationCredential !== undefined && res.data.continuationCredential.length > 0) {
+      this.continuationSecret = res.data.continuationCredential;
+    }
+    this.step = 4;
+    return true;
+  }
+
+  async verifyReauthCode(): Promise<boolean> {
+    if (this.verifyCodeInput.trim().length === 0) {
+      this.errorMessage = '请输入收到的安全验证码。';
+      return false;
+    }
+    this.loading = true;
+    this.errorMessage = '';
+    const res = await this.authClient.verifySignInChallenge(
+      this.challengeId,
+      this.verifyCodeInput.trim(),
+      this.continuationSecret,
+      generateRequestUuid()
+    );
+    this.loading = false;
+    if (!res.ok || res.data === undefined || res.data.outcome !== 'reauthenticated' || res.data.reauthCredential === undefined) {
+      this.errorMessage = res.errorMessage ?? '安全验证未通过，请重试。';
+      return false;
+    }
+    this.reauthSecret = res.data.reauthCredential;
+    this.deletionIdempotencyKey = generateRequestUuid();
+    this.step = 5;
+    return true;
+  }
+
+  async executeAccountDeletion(): Promise<boolean> {
+    if (!this.finalConfirmed) {
+      this.errorMessage = '请勾选最终确认，明确知晓注销不可撤销。';
+      return false;
+    }
+    const targetSession = this.sessionStore.activeSessionCredential();
+    if (targetSession === undefined || this.reauthSecret.length === 0) {
+      this.errorMessage = '缺少有效会话或再验证凭证，请重新进入注销流程。';
+      return false;
+    }
+    if (this.deletionIdempotencyKey.length === 0) {
+      this.deletionIdempotencyKey = generateRequestUuid();
+    }
+
+    this.loading = true;
+    this.errorMessage = '';
+    const res = await this.interactionClient.deleteOwnAccount(
+      this.reauthSecret,
+      this.deletionIdempotencyKey,
+      targetSession
+    );
+    this.loading = false;
+    if (!res.ok || res.data === undefined) {
+      this.errorMessage = res.errorMessage ?? '注销账号未能完成，请稍后重试。';
+      return false;
+    }
+
+    const deletedId = targetSession.accountId;
+    this.deletedAt = res.data.deletedAt;
+    // Remove ONLY the deleted account from the local device vault; preserve all other held accounts!
+    this.sessionStore.removeAccount(deletedId);
+    this.otherAccountsPreservedCount = this.sessionStore.listAccounts().length;
+    this.reauthSecret = '';
+    this.step = 6;
+    this.onAccountDeleted(deletedId);
+    return true;
+  }
+}

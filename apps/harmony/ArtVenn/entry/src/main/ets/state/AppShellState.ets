@@ -5,11 +5,14 @@ import {
   AuthSessionPayload,
   ContentTargetRef,
   DiscoverItem,
+  DiscussionTargetType,
+  ReportTargetType,
   generateRequestUuid,
   parseAppDeepLink
 } from '@artvenn/core-model';
 import {
   CommunityAuthProfileClient,
+  CommunityInteractionClient,
   DEFAULT_DEV_NETWORK_CONFIG,
   HttpTransport,
   NetworkConfig,
@@ -40,6 +43,18 @@ import {
   CoverEditorStore,
   ProfileStore
 } from '@artvenn/feature-profile';
+import { ColophonStore } from '@artvenn/feature-colophon';
+import { ThreadsStore } from '@artvenn/feature-threads';
+import {
+  DirectMessagesStore,
+  FeedbackStore,
+  InboxStore
+} from '@artvenn/feature-messages';
+import {
+  AccountDeletionStore,
+  AppealSessionStore,
+  ModerationStore
+} from '@artvenn/feature-moderation';
 import { BreakpointName, sanitizeDimensionVp } from '../adaptive/LayoutMetrics';
 
 export type PrimaryTabId = 'discover' | 'news' | 'catalog' | 'timeline' | 'me';
@@ -80,11 +95,18 @@ export class AppShellState {
   @Trace accountSecuritySheetOpen: boolean = false;
   @Trace avatarEditorOpen: boolean = false;
   @Trace coverEditorOpen: boolean = false;
+  @Trace messagesSheetOpen: boolean = false;
+  @Trace feedbackSheetOpen: boolean = false;
+  @Trace moderationSheetOpen: boolean = false;
+  @Trace reportSheetOpen: boolean = false;
+  @Trace appealSignInSheetOpen: boolean = false;
+  @Trace accountDeletionSheetOpen: boolean = false;
   @Trace statusBanner: string = '';
 
   readonly config: NetworkConfig;
   readonly api: PublicApiClient;
   readonly communityClient: CommunityAuthProfileClient;
+  readonly interactionClient: CommunityInteractionClient;
   readonly prefs: DevicePreferencesStore;
   readonly cache: ReadingCacheStore;
   readonly sessionStore: MultiAccountSessionStore;
@@ -97,9 +119,18 @@ export class AppShellState {
   readonly viewedAuthorProfileStore: ProfileStore;
   readonly avatarEditorStore: AvatarEditorStore;
   readonly coverEditorStore: CoverEditorStore;
+  readonly colophonStore: ColophonStore;
+  readonly threadsStore: ThreadsStore;
+  readonly inboxStore: InboxStore;
+  readonly dmStore: DirectMessagesStore;
+  readonly feedbackStore: FeedbackStore;
+  readonly appealSessionStore: AppealSessionStore;
+  readonly moderationStore: ModerationStore;
+  readonly accountDeletionStore: AccountDeletionStore;
 
   private postFirstFrameStarted: boolean = false;
   private catalogLoadedOnce: boolean = false;
+  private threadsLoadedOnce: boolean = false;
   private ownProfileLoadedForAccount: string = '';
 
   constructor(
@@ -116,6 +147,7 @@ export class AppShellState {
     const sessionProvider = () => this.sessionStore.activeSessionCredential();
     this.api = new PublicApiClient(config, transport, sessionProvider);
     this.communityClient = new CommunityAuthProfileClient(config, transport, sessionProvider);
+    this.interactionClient = new CommunityInteractionClient(config, transport, sessionProvider);
 
     this.discoverStore = new DiscoverFeedStore(this.api, this.prefs, this.cache, (): boolean => {
       const activeId = this.sessionStore.activeAccountId();
@@ -152,6 +184,29 @@ export class AppShellState {
     this.viewedAuthorProfileStore = new ProfileStore(this.communityClient);
     this.avatarEditorStore = new AvatarEditorStore(this.communityClient);
     this.coverEditorStore = new CoverEditorStore(this.communityClient);
+    this.colophonStore = new ColophonStore(this.interactionClient);
+    this.threadsStore = new ThreadsStore(this.interactionClient);
+    this.inboxStore = new InboxStore(this.interactionClient);
+    this.dmStore = new DirectMessagesStore(this.interactionClient);
+    this.feedbackStore = new FeedbackStore(this.interactionClient);
+    this.appealSessionStore = new AppealSessionStore(this.interactionClient);
+    this.moderationStore = new ModerationStore(
+      this.interactionClient,
+      () => this.appealSessionStore.getActiveAppealCredential()
+    );
+    this.accountDeletionStore = new AccountDeletionStore(
+      this.communityClient,
+      this.interactionClient,
+      this.sessionStore,
+      (_deletedAccountId: string) => {
+        // Erase ONLY the deleted account's bound Discover queue & caches; preserve other accounts & guest favorites.
+        this.cache.clearAllAccountScopedCaches();
+        this.discoverStore.clearItemsAndResetForAccountChange();
+        this.syncAccountHeaderState();
+        this.ownProfileLoadedForAccount = '';
+        this.discoverStore.loadInitial(true);
+      }
+    );
 
     // HP5 synchronous cold-start hydration (zero network, zero QA).
     this.hydrateFirstFrame();
@@ -170,9 +225,10 @@ export class AppShellState {
     this.discoverStore.hydrateFromCache();
   }
 
-  private syncAccountHeaderState(): void {
+  syncAccountHeaderState(): void {
     this.activeAccount = this.sessionStore.activeAccountSlot();
     this.heldAccountCount = this.sessionStore.listAccounts().length;
+    this.colophonStore.setCurrentAccountId(this.activeAccount?.accountId);
     this.accountSecurityStore.syncFromVault();
   }
 
@@ -197,6 +253,10 @@ export class AppShellState {
     }
     if (this.sessionStore.listPendingSignOutAccountIds().length > 0) {
       this.accountSecurityStore.retryPendingSignOuts();
+    }
+    if (this.isSignedIn()) {
+      this.inboxStore.syncWithForegroundStream();
+      this.dmStore.refreshUnreadCount();
     }
   }
 
@@ -307,6 +367,9 @@ export class AppShellState {
     if (tab === 'catalog' && !this.catalogLoadedOnce) {
       this.catalogLoadedOnce = true;
       this.catalogStore.loadCatalog(true);
+    } else if (tab === 'news' && this.discussionSubTab === 'threads' && !this.threadsLoadedOnce) {
+      this.threadsLoadedOnce = true;
+      this.threadsStore.loadThreads(true);
     } else if (tab === 'me') {
       this.guestFavoriteKeys = this.prefs.getGuestFavorites();
       this.syncAccountHeaderState();
@@ -348,6 +411,83 @@ export class AppShellState {
     this.settingsSheetOpen = false;
     this.accountSecuritySheetOpen = true;
     this.accountSecurityStore.loadSecurityFactors();
+  }
+
+  selectDiscussionSubTab(sub: DiscussionSubTab): void {
+    this.discussionSubTab = sub;
+    if (sub === 'threads' && !this.threadsLoadedOnce) {
+      this.threadsLoadedOnce = true;
+      this.threadsStore.loadThreads(true);
+    }
+  }
+
+  openMessagesHub(): void {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    this.settingsSheetOpen = false;
+    this.messagesSheetOpen = true;
+    this.inboxStore.loadNotifications(true);
+    this.dmStore.loadConversations(true);
+  }
+
+  openFeedbackSheet(): void {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    this.settingsSheetOpen = false;
+    this.feedbackSheetOpen = true;
+  }
+
+  openModerationCenter(): void {
+    this.settingsSheetOpen = false;
+    this.messagesSheetOpen = false;
+    this.moderationSheetOpen = true;
+    this.moderationStore.loadModerationOverview();
+  }
+
+  openReportSheet(targetType: ReportTargetType, targetId: string): void {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    this.moderationStore.prepareReport(targetType, targetId);
+    this.reportSheetOpen = true;
+  }
+
+  openAppealSignIn(): void {
+    this.moderationSheetOpen = false;
+    this.settingsSheetOpen = false;
+    this.appealSignInSheetOpen = true;
+  }
+
+  openAccountDeletion(): void {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    this.settingsSheetOpen = false;
+    this.accountDeletionStore.reset();
+    this.accountDeletionSheetOpen = true;
+  }
+
+  openColophonForCurrentWork(): void {
+    const title = this.workPageStore.detail?.title ?? this.workPageStore.publishedWork?.title ?? this.workPageStore.titleHint;
+    this.colophonStore.openDiscussion(this.workPageStore.targetType, this.workPageStore.catalogId, title);
+  }
+
+  async openNotificationTarget(type: DiscussionTargetType, id: string, commentId?: string): Promise<void> {
+    this.messagesSheetOpen = false;
+    if (type === 'catalog') {
+      this.openCatalogWorkPage(id, '', commentId !== undefined ? 'colophon' : 'none');
+    } else if (type === 'work') {
+      this.openPublishedWorkPage(id, '', commentId !== undefined ? 'colophon' : 'none');
+    }
+    if (commentId !== undefined && commentId.length > 0) {
+      await this.colophonStore.locateComment(type, id, commentId);
+    }
   }
 
   openAuthorProfile(authorId: string): void {
@@ -443,6 +583,9 @@ export class AppShellState {
   ): void {
     this.workPageOpen = true;
     this.workPageStore.openCatalog(catalogId, titleHint, initialSheet, initialMediaId);
+    if (initialSheet === 'colophon') {
+      this.colophonStore.openDiscussion('catalog', catalogId, titleHint);
+    }
   }
 
   openPublishedWorkPage(
@@ -452,6 +595,9 @@ export class AppShellState {
   ): void {
     this.workPageOpen = true;
     this.workPageStore.openWork(workId, titleHint, initialSheet);
+    if (initialSheet === 'colophon') {
+      this.colophonStore.openDiscussion('work', workId, titleHint);
+    }
   }
 
   closeWorkPage(): void {

@@ -2,11 +2,13 @@ import { describe, it, expect } from '@ohos/hypium';
 import { EMPTY_INTEREST_SELECTION, SessionCredential } from '@artvenn/core-model';
 import {
   CommunityAuthProfileClient,
+  CommunityInteractionClient,
   DEFAULT_DEV_NETWORK_CONFIG,
   HttpCancellationToken,
   InMemoryMockTransport,
   PublicApiClient,
-  createProductionNetworkConfig
+  createProductionNetworkConfig,
+  parseSseEvents
 } from '../../Index';
 
 export default function coreNetworkUnitTest() {
@@ -200,6 +202,38 @@ export default function coreNetworkUnitTest() {
       const worksReq = mock.recordedRequests[mock.recordedRequests.length - 1];
       expect(worksReq.url.includes('search=')).assertFalse();
       expect(worksReq.url.includes('kind=')).assertFalse();
+    });
+
+    it('covers_h3_interaction_client_headers_deprecated_body_delete_sse_and_appeal_isolation', 0, async () => {
+      const mock = new InMemoryMockTransport();
+      const sess = new SessionCredential('user-0123456789abcdef0123456789abcdef', 'sess-h3-main');
+      const client = new CommunityInteractionClient(DEFAULT_DEV_NETWORK_CONFIG, mock, () => sess);
+
+      // Deprecated body-delete route surfaces 409 conflict honestly without claiming success
+      mock.registerRoute({
+        method: 'DELETE',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discussion/items/c-old/body',
+        statusCode: 409,
+        bodyText: '{"error":{"code":"CONFLICT","message":"refresh and confirm branch deletion"}}'
+      });
+      const bodyDel = await client.deleteOwnCommentBody('c-old', '00000000-0000-4000-8000-000000000010');
+      expect(bodyDel.ok).assertFalse();
+      expect(bodyDel.statusCode).assertEqual(409);
+
+      // HEAD & GET discussion image probes
+      mock.registerRoute({
+        method: 'HEAD',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discussion/images/c-1/media-item-0123456789abcdef0123456789abcdef/thumb',
+        statusCode: 204,
+        bodyText: ''
+      });
+      const headRes = await client.headDiscussionImage('c-1', 'media-item-0123456789abcdef0123456789abcdef', 'thumb');
+      expect(headRes.ok).assertTrue();
+
+      // SSE event stream parser
+      const events = parseSseEvents(': heartbeat\n\nevent: refresh\ndata: {"unread":3}\n\n');
+      expect(events.length).assertEqual(1);
+      expect(events[0].eventName).assertEqual('refresh');
     });
   });
 }

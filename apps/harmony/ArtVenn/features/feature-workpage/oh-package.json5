@@ -12,6 +12,7 @@
     "@artvenn/core-storage": "file:../../common/core-storage",
     "@artvenn/core-media": "file:../../common/core-media",
     "@artvenn/vertical-text": "file:../../engines/vertical-text",
-    "@artvenn/feature-qa": "file:../feature-qa"
+    "@artvenn/feature-qa": "file:../feature-qa",
+    "@artvenn/feature-colophon": "file:../feature-colophon"
   }
 }

@@ -23,6 +23,10 @@ import {
   DEFAULT_TRANSCRIPTION_VERTICAL_CONFIG,
   VerticalTextView
 } from '@artvenn/vertical-text';
+import {
+  ColophonScrollView,
+  ColophonStore
+} from '@artvenn/feature-colophon';
 import { WorkPageStateStore } from '../state/WorkPageStateStore';
 
 /**
@@ -38,13 +42,19 @@ import { WorkPageStateStore } from '../state/WorkPageStateStore';
 @ComponentV2
 export struct WorkPageScreen {
   @Param @Require store: WorkPageStateStore;
+  @Param colophonStore: ColophonStore | undefined = undefined;
+  @Param isCalligraphyMode: boolean = true;
+  @Param isSignedIn: boolean = false;
   @Param isDark: boolean = false;
   @Param isHalfFolded: boolean = false;
+  @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onBack: () => void = () => {};
   @Param onShare: (title: string, catalogId: string) => void = () => {};
   @Param onOpenUrl: (url: string) => void = () => {};
   @Param onOpenAuthor: (authorId: string) => void = () => {};
   @Param onRequireSignIn: () => void = () => {};
+  @Param onOpenColophonSheet: () => void = () => {};
+  @Param onReportComment: (commentId: string) => void = () => {};
 
   private readonly swiperController: SwiperController = new SwiperController();
   private pinchStartScale: number = 1.0;
@@ -179,12 +189,17 @@ export struct WorkPageScreen {
               }
             })
 
-          Text(this.store.commentCount > 0 ? `题跋 ${this.store.commentCount}` : '题跋')
+          Text(
+            this.isCalligraphyMode
+              ? (this.store.commentCount > 0 ? `题跋 ${this.store.commentCount}` : '题跋')
+              : (this.store.commentCount > 0 ? `评论 ${this.store.commentCount}` : '评论')
+          )
             .fontSize(14)
             .fontColor(this.palette.ink)
             .padding({ top: 10, bottom: 10 })
             .onClick(() => {
               ArtVennHaptics.trigger('selection_tick');
+              this.onOpenColophonSheet();
               this.store.openSheet('colophon');
             })
 
@@ -686,22 +701,43 @@ export struct WorkPageScreen {
   WorkSheetContent() {
     Column() {
       if (this.store.sheetMode === 'colophon') {
-        Column({ space: 14 }) {
-          Text('题 跋')
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(22)
-            .fontColor(this.palette.ink)
-          Text('「界栏」竖排题跋、内嵌插图与 @提及将在下一阶段（H3）完整开放。')
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(15)
-            .fontColor(this.palette.inkSecond)
-            .textAlign(TextAlign.Center)
-            .padding({ left: 24, right: 24 })
+        if (this.colophonStore !== undefined) {
+          Scroll() {
+            ColophonScrollView({
+              store: this.colophonStore,
+              isCalligraphyMode: this.isCalligraphyMode,
+              isDark: this.isDark,
+              isSignedIn: this.isSignedIn,
+              resolveMediaUrl: (rawSrc: string) => this.resolveMediaUrl(rawSrc),
+              onRequestSignIn: () => {
+                this.onRequireSignIn();
+              },
+              onOpenAuthor: (authorId: string) => {
+                this.store.closeSheet();
+                this.onOpenAuthor(authorId);
+              },
+              onReportComment: (commentId: string) => {
+                this.onReportComment(commentId);
+              }
+            })
+          }
+          .width('100%')
+          .height('100%')
+        } else {
+          Column({ space: 12 }) {
+            Text(this.isCalligraphyMode ? '题 跋' : '评 论')
+              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+              .fontSize(22)
+              .fontColor(this.palette.ink)
+            Text('暂未连接题跋服务。')
+              .fontSize(14)
+              .fontColor(this.palette.inkThird)
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
         }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
       } else if (this.store.detail !== undefined) {
         this.ArchiveContentBody(this.store.detail)
       } else if (this.store.publishedWork !== undefined) {
@@ -757,8 +793,8 @@ export struct WorkPageScreen {
         detents: [SheetSize.MEDIUM, SheetSize.LARGE],
         title: {
           title: this.store.sheetMode === 'colophon'
-            ? '题跋'
-            : (this.store.detail?.title ?? '释文与档案')
+            ? (this.isCalligraphyMode ? '题跋' : '评论')
+            : (this.store.detail?.title ?? this.store.publishedWork?.title ?? '释文与档案')
         },
         backgroundColor: this.palette.paper,
         dragBar: true,
