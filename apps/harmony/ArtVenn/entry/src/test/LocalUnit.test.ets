@@ -1,6 +1,10 @@
 import { describe, it, expect } from '@ohos/hypium';
 import { HARMONY_LIGHT_PALETTE, HARMONY_SEAL_RED_SLOTS } from '@artvenn/design-system';
-import { OPENAPI_OPERATION_COUNT, resolveBackendMediaUrl } from '@artvenn/core-model';
+import {
+  OPENAPI_OPERATION_COUNT,
+  createEmptyArticleDocument,
+  resolveBackendMediaUrl
+} from '@artvenn/core-model';
 import { DEFAULT_DEV_NETWORK_CONFIG, InMemoryMockTransport } from '@artvenn/core-network';
 import { MemoryCredentialVault, MemoryKeyValueDriver } from '@artvenn/core-storage';
 import { AppShellState } from '../main/ets/state/AppShellState';
@@ -356,6 +360,83 @@ export default function localUnitTest() {
       expect(shell.composerOpen).assertTrue();
       expect(shell.composerStore.contextThreadId).assertEqual('thread-0123456789abcdef0123456789abcdef');
       expect(shell.composerStore.contextThreadTitle).assertEqual('临帖打卡');
+    });
+
+    it('wipes_encrypted_article_drafts_on_non_active_account_removal_and_sign_out_all', 0, async () => {
+      const mock = new InMemoryMockTransport();
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/auth/sign-out',
+        statusCode: 204,
+        bodyText: ''
+      });
+      const shell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        new MemoryKeyValueDriver(),
+        mock,
+        new MemoryCredentialVault()
+      );
+      const acct1 = 'user-11111111111111111111111111111111';
+      const acct2 = 'user-22222222222222222222222222222222';
+      const acct3 = 'user-33333333333333333333333333333333';
+      shell.sessionStore.upsertSignedInSession({
+        credentialValue: 'sess-a1',
+        expiresAt: '2027-01-01T00:00:00Z',
+        profile: { id: acct1, handle: 'alpha_1', displayName: '书友一', studioName: '' }
+      });
+      shell.sessionStore.upsertSignedInSession({
+        credentialValue: 'sess-a2',
+        expiresAt: '2027-01-01T00:00:00Z',
+        profile: { id: acct2, handle: 'beta_2', displayName: '书友二', studioName: '' }
+      });
+      shell.sessionStore.upsertSignedInSession({
+        credentialValue: 'sess-a3',
+        expiresAt: '2027-01-01T00:00:00Z',
+        profile: { id: acct3, handle: 'gamma_3', displayName: '书友三', studioName: '' }
+      });
+      shell.syncAccountHeaderState();
+      // Active account is acct3; acct1 and acct2 are non-active held accounts.
+      await shell.articleDraftCryptoStore.saveEncryptedDraft({
+        accountId: acct1,
+        draftKey: 'd1',
+        articleId: null,
+        baseVersion: 0,
+        title: '一稿',
+        coverRefId: null,
+        document: createEmptyArticleDocument(),
+        savedAtMs: 1700000000001
+      });
+      await shell.articleDraftCryptoStore.saveEncryptedDraft({
+        accountId: acct2,
+        draftKey: 'd2',
+        articleId: null,
+        baseVersion: 0,
+        title: '二稿',
+        coverRefId: null,
+        document: createEmptyArticleDocument(),
+        savedAtMs: 1700000000002
+      });
+      await shell.articleDraftCryptoStore.saveEncryptedDraft({
+        accountId: acct3,
+        draftKey: 'd3',
+        articleId: null,
+        baseVersion: 0,
+        title: '三稿',
+        coverRefId: null,
+        document: createEmptyArticleDocument(),
+        savedAtMs: 1700000000003
+      });
+
+      // 1. Removing non-active held acct1 MUST wipe acct1's encrypted draft while keeping acct2 & acct3 intact
+      await shell.accountSecurityStore.removeHeldAccount(acct1);
+      expect(await shell.articleDraftCryptoStore.loadEncryptedDraft(acct1, 'd1') === undefined).assertTrue();
+      expect(await shell.articleDraftCryptoStore.loadEncryptedDraft(acct2, 'd2') !== undefined).assertTrue();
+      expect(await shell.articleDraftCryptoStore.loadEncryptedDraft(acct3, 'd3') !== undefined).assertTrue();
+
+      // 2. signOutAllAccounts() MUST wipe BOTH remaining held accounts (acct2 & acct3)
+      await shell.accountSecurityStore.signOutAllAccounts();
+      expect(await shell.articleDraftCryptoStore.loadEncryptedDraft(acct2, 'd2') === undefined).assertTrue();
+      expect(await shell.articleDraftCryptoStore.loadEncryptedDraft(acct3, 'd3') === undefined).assertTrue();
     });
   });
 }

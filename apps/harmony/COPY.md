@@ -85,3 +85,9 @@ and open in the system browser on the configured Web origin.
 - Timeline 9-degree mounted fan card deck: `查看馆藏档案`, `发布到此节点`, `节点帖子`, `← 上一条`, `下一条 →`, `继续加载`.
 - Native News, Articles & Collections: `编辑部近闻`, `研究专论`, `专题汇编`, `引据碑帖`, `展阅档案 →`, `关联图片暂不可见`, `参考与征引`, `查看外部出处 ↗`, `文章题跋`, `文章评论`.
 - WorkPage Deep-Zoom & Timeline badge: `高清瓦片 · {scale}×`, `收录于时间轴 · {title}`.
+
+## H6 Pure-Native BlockNote v1 Article Editor & Isolated Agent OAuth
+
+- Top bar & authoring lifecycle: `写专题`, `新草稿`, `草稿箱 ▾`, `保存`, `校验发布`, `确认公开发布`, `撤回公开发布`, `采用云端版本`, `已从本机硬件加密暂存恢复未提交草稿。`.
+- Dual cover preview & 6-icon keyboard bar: `近闻封面`, `专论封面`, `选封面`, `去封面`, `标 / 标题`, `式 / 样式`, `列 / 列表`, `图 / 插图`, `帖 / 引据`, `撤 / 重`, `调整宽度与裁剪`, `专题草稿箱`.
+- Isolated AI Agent OAuth & candidate approval: `AI 协作授权管理`, `已授权的写作协作连接`, `撤销此连接授权`, `协作客户端授权确认`, `批准授权`, `文章候选版本人工批准`, `批准该候选版本`, `安全回调完成中（隔离会话，关闭即清空）`, `已拦截非授信来源跳转，以保护账号安全。`.

@@ -48,15 +48,18 @@ export class AccountSecurityStore {
   private readonly client: CommunityAuthProfileClient;
   private readonly sessionStore: MultiAccountSessionStore;
   private readonly onAccountTopologyChanged: (reason: 'switch' | 'sign_out' | 'reauth') => void;
+  private readonly onAccountsRemoved: (removedAccountIds: ReadonlyArray<string>) => void;
 
   constructor(
     client: CommunityAuthProfileClient,
     sessionStore: MultiAccountSessionStore,
-    onAccountTopologyChanged: (reason: 'switch' | 'sign_out' | 'reauth') => void = () => {}
+    onAccountTopologyChanged: (reason: 'switch' | 'sign_out' | 'reauth') => void = () => {},
+    onAccountsRemoved: (removedAccountIds: ReadonlyArray<string>) => void = () => {}
   ) {
     this.client = client;
     this.sessionStore = sessionStore;
     this.onAccountTopologyChanged = onAccountTopologyChanged;
+    this.onAccountsRemoved = onAccountsRemoved;
     this.syncFromVault();
   }
 
@@ -142,6 +145,8 @@ export class AccountSecurityStore {
     this.statusMessage = remoteOk
       ? '已退出并移除该账户。'
       : '已从本机停用该账户，待网络恢复后自动重发远端撤销。';
+    // Always wipe account-scoped local encrypted drafts / recovery checkpoints for the signed-out account, even if non-active.
+    this.onAccountsRemoved([accountId]);
     if (wasActive) {
       this.onAccountTopologyChanged('sign_out');
     }
@@ -150,6 +155,10 @@ export class AccountSecurityStore {
 
   async signOutAllAccounts(): Promise<SignOutAllSummary> {
     const snapshot = this.sessionStore.listAccounts();
+    const removedIds: string[] = [];
+    for (let i = 0; i < snapshot.length; i++) {
+      removedIds.push(snapshot[i].accountId);
+    }
     this.loading = true;
     this.errorMessage = '';
     let revoked = 0;
@@ -178,6 +187,9 @@ export class AccountSecurityStore {
       this.statusMessage = '已退出此设备上的全部账户。';
     } else {
       this.errorMessage = `已停用本机全部账户，其中 ${failed.length} 个账户已保留待重试远端撤销。`;
+    }
+    if (removedIds.length > 0) {
+      this.onAccountsRemoved(removedIds);
     }
     this.onAccountTopologyChanged('sign_out');
     return {

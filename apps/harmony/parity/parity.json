@@ -114,144 +114,162 @@
     "kind": "api",
     "source": "GET /v1/community/article-authoring",
     "summary": "List Owned Article Drafts",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + listOwnedArticleDrafts (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "createOwnedArticleDraft",
     "kind": "api",
     "source": "POST /v1/community/article-authoring",
     "summary": "Create Owned Article Draft",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + createOwnedArticleDraft (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "deleteOwnedArticleDraft",
     "kind": "api",
     "source": "DELETE /v1/community/article-authoring/{articleId}",
     "summary": "Delete Owned Article Draft",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + deleteOwnedArticleDraft (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "readOwnedArticleDraft",
     "kind": "api",
     "source": "GET /v1/community/article-authoring/{articleId}",
     "summary": "Read Owned Article Draft",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + readOwnedArticleDraft (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "saveOwnedArticleDraft",
     "kind": "api",
     "source": "PUT /v1/community/article-authoring/{articleId}",
     "summary": "Save Owned Article Draft",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + saveOwnedArticleDraft (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "editOwnedArticleBlocks",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/{articleId}/blocks",
     "summary": "Edit Owned Article Blocks",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + editOwnedArticleBlocks (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "previewOwnedArticleCandidate",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/{articleId}/preview",
     "summary": "Preview Owned Article Candidate",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + previewOwnedArticleCandidate (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "publishOwnedArticleCandidate",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/{articleId}/publish",
     "summary": "Publish Owned Article Candidate",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + publishOwnedArticleCandidate (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "validateOwnedArticleCandidate",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/{articleId}/validate",
     "summary": "Validate Owned Article Candidate",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + validateOwnedArticleCandidate (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "withdrawOwnedArticle",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/{articleId}/withdraw",
     "summary": "Withdraw Owned Article",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + withdrawOwnedArticle (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "approveOwnArticleAgentCandidate",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/approvals",
     "summary": "Approve Own Article Agent Candidate",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + approveOwnArticleAgentCandidate (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "reviewOwnArticleAgentCandidate",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/approvals/review",
     "summary": "Review Own Article Agent Candidate",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + reviewOwnArticleAgentCandidate (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "listOwnArticleAgentConnections",
     "kind": "api",
     "source": "GET /v1/community/article-authoring/connections",
     "summary": "List Own Article Agent Connections",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + listOwnArticleAgentConnections (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "revokeOwnArticleAgentConnection",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/connections/{connectionId}/revoke",
     "summary": "Revoke Own Article Agent Connection",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + revokeOwnArticleAgentConnection (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "reviewOwnArticleAgentConsent",
     "kind": "api",
     "source": "GET /v1/community/article-authoring/consents/{uid}",
     "summary": "Review Own Article Agent Consent",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + reviewOwnArticleAgentConsent (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "approveOwnArticleAgentConsent",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/consents/{uid}/approve",
     "summary": "Approve Own Article Agent Consent",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + approveOwnArticleAgentConsent (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "denyOwnArticleAgentConsent",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/consents/{uid}/deny",
     "summary": "Deny Own Article Agent Consent",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + denyOwnArticleAgentConsent (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "listOwnReadyArticleMedia",
     "kind": "api",
     "source": "GET /v1/community/article-authoring/media",
     "summary": "List Own Ready Article Media",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + listOwnReadyArticleMedia (Bearer + x-author-account, tested in ArticleEditorUnit.test.ets)"
   },
   {
     "id": "getAuthAccountSecurity",
@@ -2470,34 +2488,38 @@
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#5-frozen-behavior-matrix-hm01hm15",
     "summary": "Author BlockNote v1 articles 100% natively in engines/article-editor (blank paper canvas + 6-icon keyboard toolbar); restrict ArkWeb strictly to isolated AI Agent OAuth consent and approval.",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · engines/article-editor/BlockNoteDocumentEngine.ets + features/feature-article-editor/ArticleEditorScreen.ets + AgentOAuthSheet.ets (100% pure-native BlockNote v1 authoring; ephemeral origin-locked ArkWeb strictly for OAuth resume)"
   },
   {
     "id": "behavior-article-draft-and-publish",
     "kind": "behavior",
     "source": "docs/community/special-article-editor-v1.md#behavior-matrix",
     "summary": "Preserve owned Article drafting, preview, validation, publishing and withdrawal.",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + ArticleAuthoringStore.ets + ArticleEditorScreen.ets (cloud drafts, block edits, 409 conflict recovery, validate -> preview -> publish -> withdraw)"
   },
   {
     "id": "behavior-article-image-editing",
     "kind": "behavior",
     "source": "docs/community/special-article-editor-v1.md#r10--precise-selection-popup-direct-crop-and-body-image-resizing",
     "summary": "Preserve Article body-image placement, resizing and crop interactions.",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · BlockNoteDocumentEngine.ets + ArticleEditorScreen.ets (ready owned media picker, managedImage displayWidth 15%-100%, crop framing, caption/alt, gallery builder)"
   },
   {
     "id": "behavior-article-agent-consent",
     "kind": "behavior",
     "source": "#531",
     "summary": "Present the Web Article agent connection consent, approval and revocation flows.",
-    "status": "pending",
+    "status": "native",
     "increment": "H6",
     "decision": "HD7",
-    "reason": "Isolated origin-locked ArkWeb for public-user AI Agent OAuth 2.1 consent and candidate approval."
+    "reason": "Isolated origin-locked ArkWeb for public-user AI Agent OAuth 2.1 consent and candidate approval.",
+    "evidence": "Issue #545 · ArticleAuthoringClient.ets + AgentOAuthStore.ets + AgentOAuthSheet.ets (native connections/consent/approval review + origin-locked ephemeral ArkWeb resume with cookie/storage wipe)"
   },
   {
     "id": "behavior-tablet-and-foldable-layout",
@@ -2636,7 +2658,8 @@
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#5-frozen-behavior-matrix-hm01hm15",
     "summary": "Deliver pure-native BlockNote v1 article editor on a blank paper sheet with 6-icon keyboard bar, 9 block types, 4-color palette, 20-step undo, HUKS encrypted local drafts, dual cover previews, and validate-preview-publish flow.",
-    "status": "pending",
-    "increment": "H6"
+    "status": "native",
+    "increment": "H6",
+    "evidence": "Issue #545 · engines/article-editor + features/feature-article-editor + HuksDraftCipherDriver.ets (blank Xuan-paper sheet, 6-icon keyboard bar, 9 block types, 4-color palette, 20-step undo, HUKS AES-256-GCM encrypted local drafts, dual news/academic cover previews)"
   }
 ]

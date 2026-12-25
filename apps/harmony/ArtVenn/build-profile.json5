@@ -66,6 +66,10 @@
       "srcPath": "./engines/photo-edit"
     },
     {
+      "name": "article_editor",
+      "srcPath": "./engines/article-editor"
+    },
+    {
       "name": "feature_qa",
       "srcPath": "./features/feature-qa"
     },
@@ -116,6 +120,10 @@
     {
       "name": "feature_news",
       "srcPath": "./features/feature-news"
+    },
+    {
+      "name": "feature_article_editor",
+      "srcPath": "./features/feature-article-editor"
     }
   ]
 }

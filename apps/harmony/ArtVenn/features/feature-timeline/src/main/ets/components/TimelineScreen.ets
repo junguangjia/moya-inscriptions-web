@@ -400,6 +400,28 @@ export struct TimelineScreen {
           bottom: 8
         })
 
+        // Inline partial-fallback retry banner when cached or part-0 entries are visible alongside an error
+        if (this.store.rows.length > 0 && this.store.errorMessage.length > 0) {
+          Row({ space: 8 }) {
+            Text(this.store.errorMessage)
+              .fontSize(12)
+              .fontColor(this.palette.inkSecond)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            Text('重试')
+              .fontSize(12)
+              .fontColor(this.palette.seal)
+              .onClick(() => {
+                this.store.loadTimeline(true);
+              })
+          }
+          .width('100%')
+          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 6, bottom: 6 })
+          .backgroundColor(this.palette.grouped)
+          .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+        }
+
         // Main chronological area
         Stack({ alignContent: Alignment.TopEnd }) {
           if (this.store.loading && this.store.rows.length === 0) {

@@ -34,3 +34,10 @@ export {
   CachedTimelinePartRecord,
   TimelinePartCacheStore
 } from './src/main/ets/cache/TimelinePartCacheStore';
+
+export {
+  DraftCipherDriver,
+  TestDraftCipherDriver,
+  PersistedLocalArticleDraft,
+  ArticleDraftCryptoStore
+} from './src/main/ets/cache/ArticleDraftCryptoStore';

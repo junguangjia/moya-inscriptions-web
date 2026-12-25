@@ -53,6 +53,10 @@ import {
   NewsArticlesListView
 } from '@artvenn/feature-news';
 import {
+  AgentOAuthSheet,
+  ArticleEditorScreen
+} from '@artvenn/feature-article-editor';
+import {
   pickMultiplePhotosForComposer,
   pickSinglePhotoAsRgba
 } from '../runtime/PhotoPickerBridge';
@@ -107,6 +111,33 @@ struct Index {
   }
 
   onBackPress(): boolean {
+    if (this.shell.agentOAuthSheetOpen) {
+      if (this.shell.agentOAuthStore.ephemeralResumeUrl.length > 0) {
+        this.shell.agentOAuthStore.closeEphemeralWeb();
+        return true;
+      }
+      this.shell.agentOAuthSheetOpen = false;
+      return true;
+    }
+    if (this.shell.articleEditorOpen) {
+      if (this.shell.articleAuthoringStore.imageEditBlockId.length > 0) {
+        this.shell.articleAuthoringStore.imageEditBlockId = '';
+        return true;
+      }
+      if (this.shell.articleAuthoringStore.publishSheetOpen) {
+        this.shell.articleAuthoringStore.publishSheetOpen = false;
+        return true;
+      }
+      if (this.shell.articleAuthoringStore.draftsDrawerOpen) {
+        this.shell.articleAuthoringStore.draftsDrawerOpen = false;
+        return true;
+      }
+      if (this.shell.articleAuthoringStore.dirty) {
+        this.shell.articleAuthoringStore.persistLocalEncryptedDraft();
+      }
+      this.shell.closeArticleEditor();
+      return true;
+    }
     if (this.shell.composerOpen) {
       if (this.shell.composerStore.photoEditOpen) {
         this.shell.composerStore.photoEditOpen = false;
@@ -321,6 +352,19 @@ struct Index {
           this.DiscussionTabPill('articles', '专题')
         }
         .layoutWeight(1)
+
+        if (this.shell.discussionSubTab !== 'threads') {
+          Text('写专题')
+            .fontSize(13)
+            .fontColor(this.palette.onSeal)
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .borderRadius(HARMONY_RADII.capsuleVp)
+            .backgroundColor(this.palette.seal)
+            .onClick(() => {
+              ArtVennHaptics.trigger('selection_tick');
+              this.shell.openArticleEditor();
+            })
+        }
       }
       .width('100%')
       .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 14, bottom: 12 })
@@ -939,7 +983,30 @@ struct Index {
 
         // Group 5: Community Inbox, Moderation, Feedback, Policy & Account Deletion
         Column({ space: 10 }) {
-          Text('消息、帮助与规则').fontSize(13).fontColor(this.palette.inkThird).width('100%')
+          Text('创作、协作与消息').fontSize(13).fontColor(this.palette.inkThird).width('100%')
+          if (this.shell.isSignedIn()) {
+            Row() {
+              Text('专题创作与草稿').fontSize(15).fontColor(this.palette.ink).layoutWeight(1)
+              Text('→').fontSize(14).fontColor(this.palette.inkThird)
+            }
+            .width('100%')
+            .padding({ top: 10, bottom: 10 })
+            .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+            .onClick(() => {
+              this.shell.openArticleEditor();
+            })
+
+            Row() {
+              Text('AI 协作授权管理').fontSize(15).fontColor(this.palette.ink).layoutWeight(1)
+              Text('→').fontSize(14).fontColor(this.palette.inkThird)
+            }
+            .width('100%')
+            .padding({ top: 10, bottom: 10 })
+            .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+            .onClick(() => {
+              this.shell.openAgentOAuthConnections();
+            })
+          }
           Row() {
             Text('消息中心（通知与私信）').fontSize(15).fontColor(this.palette.ink).layoutWeight(1)
             Text('→').fontSize(14).fontColor(this.palette.inkThird)
@@ -1214,11 +1281,32 @@ struct Index {
     })
   }
 
+  @Builder
+  AgentOAuthSheetBuilder() {
+    AgentOAuthSheet({
+      store: this.shell.agentOAuthStore,
+      isDark: this.isDark,
+      onClose: () => {
+        this.shell.agentOAuthSheetOpen = false;
+      }
+    })
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       this.PaperBackdrop()
 
-      if (this.shell.composerOpen) {
+      if (this.shell.articleEditorOpen) {
+        ArticleEditorScreen({
+          store: this.shell.articleAuthoringStore,
+          authorDisplayName: this.shell.activeAccount?.displayName ?? '作者',
+          isDark: this.isDark,
+          resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
+          onClose: () => {
+            this.shell.closeArticleEditor();
+          }
+        })
+      } else if (this.shell.composerOpen) {
         ComposerScreen({
           store: this.shell.composerStore,
           authorDisplayName: this.shell.activeAccount?.displayName ?? '书友',
@@ -1490,6 +1578,16 @@ struct Index {
       dragBar: true,
       onDisappear: () => {
         this.shell.accountDeletionSheetOpen = false;
+      }
+    })
+    .bindSheet(this.shell.agentOAuthSheetOpen, this.AgentOAuthSheetBuilder(), {
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      title: { title: 'AI 写作协作授权' },
+      backgroundColor: this.palette.paper,
+      dragBar: true,
+      onDisappear: () => {
+        this.shell.agentOAuthStore.closeEphemeralWeb();
+        this.shell.agentOAuthSheetOpen = false;
       }
     })
   }

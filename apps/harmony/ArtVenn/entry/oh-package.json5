@@ -13,6 +13,7 @@
     "@artvenn/core-media": "file:../common/core-media",
     "@artvenn/vertical-text": "file:../engines/vertical-text",
     "@artvenn/photo-edit": "file:../engines/photo-edit",
+    "@artvenn/article-editor": "file:../engines/article-editor",
     "@artvenn/feature-qa": "file:../features/feature-qa",
     "@artvenn/feature-discover": "file:../features/feature-discover",
     "@artvenn/feature-catalog": "file:../features/feature-catalog",
@@ -25,6 +26,7 @@
     "@artvenn/feature-moderation": "file:../features/feature-moderation",
     "@artvenn/feature-publish": "file:../features/feature-publish",
     "@artvenn/feature-timeline": "file:../features/feature-timeline",
-    "@artvenn/feature-news": "file:../features/feature-news"
+    "@artvenn/feature-news": "file:../features/feature-news",
+    "@artvenn/feature-article-editor": "file:../features/feature-article-editor"
   }
 }
