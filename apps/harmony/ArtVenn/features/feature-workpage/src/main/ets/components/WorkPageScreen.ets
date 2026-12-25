@@ -19,6 +19,7 @@ import {
   formatCatalogRegionLine,
   formatCitationScopeLabel
 } from '@artvenn/core-model';
+import { DeepZoomTileRect } from '@artvenn/core-media';
 import {
   DEFAULT_TRANSCRIPTION_VERTICAL_CONFIG,
   VerticalTextView
@@ -58,6 +59,7 @@ export struct WorkPageScreen {
   @Param onEditWork: (workId: string) => void = () => {};
   @Param onToggleWorkVisibility: (workId: string, nextVisibility: 'public' | 'self') => void = () => {};
   @Param onDeleteWork: (workId: string) => void = () => {};
+  @Param onOpenTimelineEntry: (entryId: string) => void = () => {};
 
   @Local private playingLiveMediaId: string = '';
   @Local private confirmDeleteWorkId: string = '';
@@ -309,7 +311,7 @@ export struct WorkPageScreen {
         .padding(32)
       } else {
         Swiper(this.swiperController) {
-          ForEach(this.store.mediaList().slice(), (media: CatalogMediaItem) => {
+          ForEach(this.store.mediaList().slice(), (media: CatalogMediaItem, mediaIdx: number) => {
             Stack({ alignContent: Alignment.Center }) {
               if (
                 this.playingLiveMediaId === media.id &&
@@ -324,13 +326,47 @@ export struct WorkPageScreen {
                   .width('100%')
                   .height('100%')
               } else if (this.store.selectMediaRendition(media, 1200) !== null) {
-                Image(this.store.selectMediaRendition(media, 1200)!.resolvedUrl)
-                  .width('100%')
-                  .height('100%')
-                  .objectFit(ImageFit.Contain)
-                  .scale({ x: this.store.zoomScale, y: this.store.zoomScale })
-                  .translate({ x: this.store.panOffsetX, y: this.store.panOffsetY })
-                  .animation({ duration: 220, curve: Curve.FastOutSlowIn })
+                Stack({ alignContent: Alignment.Center }) {
+                  Image(this.store.selectMediaRendition(media, 1200)!.resolvedUrl)
+                    .width('100%')
+                    .height('100%')
+                    .objectFit(ImageFit.Contain)
+
+                  // Bounded 1024 px Deep-Zoom tile overlay strictly on active slide aligned 1:1 with ImageFit.Contain box
+                  if (
+                    mediaIdx === this.store.currentMediaIndex &&
+                    this.store.deepZoomActive &&
+                    this.store.visibleZoomTiles.length > 0 &&
+                    media.zoom !== undefined
+                  ) {
+                    Stack({ alignContent: Alignment.TopStart }) {
+                      ForEach(this.store.visibleZoomTiles.slice(), (tile: DeepZoomTileRect) => {
+                        Image(tile.resolvedUrl)
+                          .width(`${(tile.normWidth * 100).toFixed(3)}%`)
+                          .height(`${(tile.normHeight * 100).toFixed(3)}%`)
+                          .position({
+                            x: `${(tile.normX * 100).toFixed(3)}%`,
+                            y: `${(tile.normY * 100).toFixed(3)}%`
+                          })
+                          .objectFit(ImageFit.Fill)
+                          .onComplete(() => {
+                            this.store.onDeepZoomTileLoaded(tile);
+                          })
+                          .onError(() => {
+                            this.store.onDeepZoomTileFailed(tile);
+                          })
+                      }, (tile: DeepZoomTileRect) => `dz_${media.id}_${tile.index}`)
+                    }
+                    .width(this.store.fittedMediaBox().fitWidth)
+                    .height(this.store.fittedMediaBox().fitHeight)
+                    .clip(true)
+                  }
+                }
+                .width('100%')
+                .height('100%')
+                .scale({ x: this.store.zoomScale, y: this.store.zoomScale })
+                .translate({ x: this.store.panOffsetX, y: this.store.panOffsetY })
+                .animation({ duration: 220, curve: Curve.FastOutSlowIn })
               } else {
                 Column({ space: 10 }) {
                   Text(media.alt.length > 0 ? media.alt : (this.store.detail?.title ?? ''))
@@ -348,6 +384,22 @@ export struct WorkPageScreen {
                 .backgroundColor(media.placeholderColor ?? this.palette.grouped)
                 .scale({ x: this.store.zoomScale, y: this.store.zoomScale })
                 .translate({ x: this.store.panOffsetX, y: this.store.panOffsetY })
+              }
+
+              // Deep-zoom tile status badge strictly on active slide
+              if (
+                mediaIdx === this.store.currentMediaIndex &&
+                this.store.deepZoomActive &&
+                this.store.visibleZoomTiles.length > 0
+              ) {
+                Text(`高清瓦片 · ${this.store.zoomScale.toFixed(1)}×`)
+                  .fontSize(11)
+                  .fontColor(this.palette.inkSecond)
+                  .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                  .borderRadius(HARMONY_RADII.capsuleVp)
+                  .backgroundColor(this.palette.raised)
+                  .opacity(0.88)
+                  .position({ x: 16, y: 118 })
               }
 
               // Live Photo motion toggle pill when work exposes motionSrc (`behavior-live-photo-playback`)
@@ -387,6 +439,13 @@ export struct WorkPageScreen {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.mat)
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      const h = Number(newArea.height);
+      if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+        this.store.updateStageMetrics(w, h);
+      }
+    })
     .gesture(
       GestureGroup(
         GestureMode.Exclusive,
@@ -437,6 +496,25 @@ export struct WorkPageScreen {
             Text(`又名：${detail.aliases.join('、')}`)
               .fontSize(13)
               .fontColor(this.palette.inkThird)
+          }
+          if (this.store.contentTimelineEntry !== null) {
+            Row({ space: 6 }) {
+              Text(`收录于时间轴 · ${this.store.contentTimelineEntry.title}`)
+                .fontSize(12)
+                .fontColor(this.palette.seal)
+              Text('→').fontSize(12).fontColor(this.palette.seal)
+            }
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .borderRadius(HARMONY_RADII.capsuleVp)
+            .backgroundColor(this.palette.sealWash)
+            .onClick(() => {
+              if (this.store.contentTimelineEntry !== null) {
+                const entryId = this.store.contentTimelineEntry.id;
+                ArtVennHaptics.trigger('selection_tick');
+                this.store.closeSheet();
+                this.onOpenTimelineEntry(entryId);
+              }
+            })
           }
         }
         .width('100%')
@@ -675,6 +753,26 @@ export struct WorkPageScreen {
           .fontSize(HARMONY_TYPOGRAPHY.workTitleFp)
           .fontColor(this.palette.ink)
           .width('100%')
+
+        if (this.store.contentTimelineEntry !== null) {
+          Row({ space: 6 }) {
+            Text(`收录于时间轴 · ${this.store.contentTimelineEntry.title}`)
+              .fontSize(12)
+              .fontColor(this.palette.seal)
+            Text('→').fontSize(12).fontColor(this.palette.seal)
+          }
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .borderRadius(HARMONY_RADII.capsuleVp)
+          .backgroundColor(this.palette.sealWash)
+          .onClick(() => {
+            if (this.store.contentTimelineEntry !== null) {
+              const entryId = this.store.contentTimelineEntry.id;
+              ArtVennHaptics.trigger('selection_tick');
+              this.store.closeSheet();
+              this.onOpenTimelineEntry(entryId);
+            }
+          })
+        }
 
         Row({ space: 8 }) {
           Text(work.authorName)

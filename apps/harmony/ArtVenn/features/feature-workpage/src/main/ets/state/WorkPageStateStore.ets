@@ -1,6 +1,7 @@
 import {
   CatalogDetail,
   CatalogMediaItem,
+  ContentTimelineEntryRef,
   DiscoverTargetType,
   PublishedWorkItem,
   generateRequestUuid,
@@ -8,15 +9,28 @@ import {
 } from '@artvenn/core-model';
 import {
   CommunityAuthProfileClient,
-  PublicApiClient
+  HttpCancellationToken,
+  PublicApiClient,
+  TimelineEditorialClient
 } from '@artvenn/core-network';
 import {
   DevicePreferencesStore,
   ReadingCacheStore
 } from '@artvenn/core-storage';
 import {
+  ContainedFitBox,
+  DEEP_ZOOM_ACTIVATION_SCALE,
+  DeepZoomGrid,
+  DeepZoomTileCoordinator,
+  DeepZoomTileRect,
+  MAX_ACTIVE_ZOOM_TILES,
   SelectedMediaRendition,
-  pickRenditionForSlot
+  ZOOM_BLOCK_SCALE_CAP,
+  buildDeepZoomGrid,
+  computeContainedFitBox,
+  computeZoomNormalizedViewport,
+  pickRenditionForSlot,
+  selectVisibleZoomTiles
 } from '@artvenn/core-media';
 import {
   buildQaCatalogDetail,
@@ -63,24 +77,42 @@ export class WorkPageStateStore {
   @Trace commentCount: number = 0;
   @Trace inlineNotice: string = '';
 
+  // H5 Timeline association & bounded 1024 px Deep-Zoom tiles
+  @Trace contentTimelineEntry: ContentTimelineEntryRef | null = null;
+  @Trace activeZoomGrid: DeepZoomGrid | undefined = undefined;
+  @Trace visibleZoomTiles: DeepZoomTileRect[] = [];
+  @Trace deepZoomActive: boolean = false;
+  @Trace deepZoomLoading: boolean = false;
+  @Trace deepZoomBrokenForSession: boolean = false;
+  @Trace stageWidthVp: number = 390;
+  @Trace stageHeightVp: number = 640;
+
   private readonly api: PublicApiClient;
   private readonly prefs: DevicePreferencesStore;
   private readonly cache: ReadingCacheStore;
   private communityClient: CommunityAuthProfileClient | undefined;
+  private timelineEditorialClient: TimelineEditorialClient | undefined;
   private isSignedInProvider: () => boolean;
+  private readonly zoomGridCache: Map<string, DeepZoomGrid> = new Map<string, DeepZoomGrid>();
+  private readonly zoomCoordinator: DeepZoomTileCoordinator = new DeepZoomTileCoordinator();
+  private zoomRequestToken: HttpCancellationToken | undefined = undefined;
+  private zoomInflightKey: string = '';
+  private zoomInflightPromise: Promise<boolean> | undefined = undefined;
 
   constructor(
     api: PublicApiClient,
     prefs: DevicePreferencesStore,
     cache: ReadingCacheStore,
     communityClient?: CommunityAuthProfileClient,
-    isSignedInProvider: () => boolean = () => false
+    isSignedInProvider: () => boolean = () => false,
+    timelineEditorialClient?: TimelineEditorialClient
   ) {
     this.api = api;
     this.prefs = prefs;
     this.cache = cache;
     this.communityClient = communityClient;
     this.isSignedInProvider = isSignedInProvider;
+    this.timelineEditorialClient = timelineEditorialClient;
   }
 
   attachCommunitySocial(
@@ -89,6 +121,18 @@ export class WorkPageStateStore {
   ): void {
     this.communityClient = communityClient;
     this.isSignedInProvider = isSignedInProvider;
+  }
+
+  attachTimelineEditorial(client: TimelineEditorialClient): void {
+    this.timelineEditorialClient = client;
+  }
+
+  updateStageMetrics(widthVp: number, heightVp: number): void {
+    if (widthVp > 0 && heightVp > 0) {
+      this.stageWidthVp = widthVp;
+      this.stageHeightVp = heightVp;
+      this.refreshDeepZoomViewport();
+    }
   }
 
   contentKey(): string {
@@ -162,6 +206,184 @@ export class WorkPageStateStore {
     this.favoriteCount = 0;
     this.commentCount = 0;
     this.favorited = this.prefs.isGuestFavorite(`${type}:${id}`);
+    this.contentTimelineEntry = null;
+    this.resetDeepZoomState();
+  }
+
+  private resetDeepZoomState(): void {
+    if (this.zoomRequestToken !== undefined) {
+      this.zoomRequestToken.cancel();
+      this.zoomRequestToken = undefined;
+    }
+    this.zoomInflightKey = '';
+    this.zoomInflightPromise = undefined;
+    this.zoomCoordinator.cancelPending();
+    this.activeZoomGrid = undefined;
+    this.visibleZoomTiles = [];
+    this.deepZoomActive = false;
+    this.deepZoomLoading = false;
+  }
+
+  private async refreshContentTimelineEntry(type: DiscoverTargetType, id: string): Promise<void> {
+    if (this.timelineEditorialClient === undefined || isQaSyntheticId(id)) {
+      return;
+    }
+    const res = await this.timelineEditorialClient.readContentTimelineEntry(type, id);
+    if (res.ok && res.data !== undefined && this.catalogId === id && this.targetType === type) {
+      this.contentTimelineEntry = res.data.entry;
+    }
+  }
+
+  private currentMedia(): CatalogMediaItem | undefined {
+    const list = this.mediaList();
+    if (this.currentMediaIndex < 0 || this.currentMediaIndex >= list.length) {
+      return undefined;
+    }
+    return list[this.currentMediaIndex];
+  }
+
+  /** Computes the exact `ImageFit.Contain` fitted box of the active media in the stage. */
+  fittedMediaBox(): ContainedFitBox {
+    const media = this.currentMedia();
+    if (media === undefined) {
+      return { fitWidth: this.stageWidthVp, fitHeight: this.stageHeightVp };
+    }
+    const w = media.zoom !== undefined ? media.zoom.width : media.width;
+    const h = media.zoom !== undefined ? media.zoom.height : media.height;
+    return computeContainedFitBox(w, h, this.stageWidthVp, this.stageHeightVp);
+  }
+
+  effectiveMaxZoom(): number {
+    const media = this.currentMedia();
+    if (this.targetType === 'catalog' && media !== undefined && media.zoom !== undefined && !this.deepZoomBrokenForSession) {
+      return ZOOM_BLOCK_SCALE_CAP;
+    }
+    return WORKPAGE_MAX_ZOOM;
+  }
+
+  onDeepZoomTileLoaded(tile: DeepZoomTileRect): void {
+    this.zoomCoordinator.markTileLoaded(tile);
+    this.refreshDeepZoomViewport();
+  }
+
+  onDeepZoomTileFailed(tile: DeepZoomTileRect): void {
+    const broken = this.zoomCoordinator.markTileFailed(tile);
+    if (broken) {
+      this.deepZoomBrokenForSession = true;
+      this.zoomCoordinator.cancelPending();
+      this.deepZoomActive = false;
+      this.visibleZoomTiles = [];
+      if (this.zoomScale > WORKPAGE_MAX_ZOOM) {
+        this.zoomScale = WORKPAGE_MAX_ZOOM;
+        this.updatePanOffset(this.panOffsetX, this.panOffsetY);
+      }
+    } else {
+      this.refreshDeepZoomViewport();
+    }
+  }
+
+  private refreshDeepZoomViewport(): void {
+    if (
+      this.targetType !== 'catalog' ||
+      this.deepZoomBrokenForSession ||
+      this.zoomCoordinator.isSessionBroken() ||
+      this.zoomScale < DEEP_ZOOM_ACTIVATION_SCALE
+    ) {
+      if (this.deepZoomActive || this.visibleZoomTiles.length > 0 || this.zoomCoordinator.activeFetchCount() > 0) {
+        this.zoomCoordinator.cancelPending();
+      }
+      this.deepZoomActive = false;
+      this.visibleZoomTiles = [];
+      return;
+    }
+    const media = this.currentMedia();
+    if (media === undefined || media.zoom === undefined) {
+      if (this.deepZoomActive || this.visibleZoomTiles.length > 0 || this.zoomCoordinator.activeFetchCount() > 0) {
+        this.zoomCoordinator.cancelPending();
+      }
+      this.deepZoomActive = false;
+      this.visibleZoomTiles = [];
+      return;
+    }
+    const key = `${this.catalogId}:${media.id}`;
+    const cachedGrid = this.zoomGridCache.get(key);
+    if (cachedGrid !== undefined) {
+      this.activeZoomGrid = cachedGrid;
+      const fitBox = this.fittedMediaBox();
+      const vp = computeZoomNormalizedViewport(
+        this.zoomScale,
+        this.panOffsetX,
+        this.panOffsetY,
+        this.stageWidthVp,
+        this.stageHeightVp,
+        fitBox.fitWidth,
+        fitBox.fitHeight
+      );
+      const selected = selectVisibleZoomTiles(cachedGrid, vp, MAX_ACTIVE_ZOOM_TILES);
+      this.visibleZoomTiles = this.zoomCoordinator.admitVisibleTiles(selected);
+      this.deepZoomActive = this.visibleZoomTiles.length > 0;
+      return;
+    }
+    this.ensureDeepZoomBlocksLoaded(this.catalogId, media.id);
+  }
+
+  async ensureDeepZoomBlocksLoaded(catalogId: string, mediaId: string): Promise<boolean> {
+    if (this.timelineEditorialClient === undefined || isQaSyntheticId(catalogId) || this.deepZoomBrokenForSession) {
+      return false;
+    }
+    const key = `${catalogId}:${mediaId}`;
+    if (this.zoomGridCache.has(key)) {
+      this.refreshDeepZoomViewport();
+      return true;
+    }
+    if (this.zoomInflightPromise !== undefined && this.zoomInflightKey === key) {
+      return this.zoomInflightPromise;
+    }
+    if (this.zoomRequestToken !== undefined) {
+      this.zoomRequestToken.cancel();
+    }
+    const cancelSignal = new HttpCancellationToken();
+    this.zoomRequestToken = cancelSignal;
+    this.zoomInflightKey = key;
+    this.deepZoomLoading = true;
+    const task = this.executeDeepZoomLoad(catalogId, mediaId, key, cancelSignal);
+    this.zoomInflightPromise = task;
+    return task;
+  }
+
+  private async executeDeepZoomLoad(
+    catalogId: string,
+    mediaId: string,
+    key: string,
+    cancelSignal: HttpCancellationToken
+  ): Promise<boolean> {
+    const client = this.timelineEditorialClient;
+    if (client === undefined) {
+      if (this.zoomRequestToken === cancelSignal) {
+        this.deepZoomLoading = false;
+      }
+      return false;
+    }
+    const res = await client.getCatalogMediaZoomBlocks(catalogId, mediaId, cancelSignal);
+    const isCurrentToken = this.zoomRequestToken === cancelSignal;
+    if (isCurrentToken) {
+      this.zoomRequestToken = undefined;
+      this.deepZoomLoading = false;
+    }
+    if (this.zoomInflightKey === key) {
+      this.zoomInflightKey = '';
+      this.zoomInflightPromise = undefined;
+    }
+    if (!res.ok || res.data === undefined || cancelSignal.isCancelled()) {
+      return false;
+    }
+    const cfg = this.api.getConfig();
+    const grid = buildDeepZoomGrid(res.data, cfg.backendOrigin, cfg.allowLoopbackHttp);
+    this.zoomGridCache.set(key, grid);
+    if (this.catalogId === catalogId && this.currentMedia()?.id === mediaId) {
+      this.refreshDeepZoomViewport();
+    }
+    return true;
   }
 
   private async refreshSocialState(type: DiscoverTargetType, id: string): Promise<void> {
@@ -206,6 +428,7 @@ export class WorkPageStateStore {
       this.selectInitialMediaId(initialMediaId);
       this.loading = false;
       this.refreshSocialState('catalog', catalogId);
+      this.refreshContentTimelineEntry('catalog', catalogId);
       return;
     }
 
@@ -220,6 +443,7 @@ export class WorkPageStateStore {
     this.detail = res.data;
     this.selectInitialMediaId(initialMediaId);
     this.cache.putCatalogDetail(res.data);
+    this.refreshContentTimelineEntry('catalog', catalogId);
     await this.refreshSocialState('catalog', catalogId);
   }
 
@@ -246,6 +470,7 @@ export class WorkPageStateStore {
     }
     this.publishedWork = res.data;
     this.titleHint = res.data.title;
+    this.refreshContentTimelineEntry('work', workId);
     await this.refreshSocialState('work', workId);
   }
 
@@ -263,15 +488,17 @@ export class WorkPageStateStore {
     this.zoomScale = 1.0;
     this.panOffsetX = 0;
     this.panOffsetY = 0;
+    this.resetDeepZoomState();
   }
 
   updateZoomScale(nextScale: number): void {
-    const clamped = Math.max(WORKPAGE_MIN_ZOOM, Math.min(WORKPAGE_MAX_ZOOM, nextScale));
+    const clamped = Math.max(WORKPAGE_MIN_ZOOM, Math.min(this.effectiveMaxZoom(), nextScale));
     this.zoomScale = Math.round(clamped * 100) / 100;
     if (this.zoomScale <= 1.05) {
       this.panOffsetX = 0;
       this.panOffsetY = 0;
     }
+    this.refreshDeepZoomViewport();
   }
 
   updatePanOffset(nextX: number, nextY: number): void {
@@ -280,15 +507,19 @@ export class WorkPageStateStore {
       this.panOffsetY = 0;
       return;
     }
-    const maxOffset = Math.round((this.zoomScale - 1.0) * 260);
-    this.panOffsetX = Math.max(-maxOffset, Math.min(maxOffset, Math.round(nextX)));
-    this.panOffsetY = Math.max(-maxOffset, Math.min(maxOffset, Math.round(nextY)));
+    const fitBox = this.fittedMediaBox();
+    const maxOffsetX = Math.max(0, Math.round((fitBox.fitWidth * this.zoomScale - this.stageWidthVp) / 2 + 120));
+    const maxOffsetY = Math.max(0, Math.round((fitBox.fitHeight * this.zoomScale - this.stageHeightVp) / 2 + 120));
+    this.panOffsetX = Math.max(-maxOffsetX, Math.min(maxOffsetX, Math.round(nextX)));
+    this.panOffsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, Math.round(nextY)));
+    this.refreshDeepZoomViewport();
   }
 
   toggleDoubleTapZoom(): void {
     this.zoomScale = this.zoomScale > 1.2 ? 1.0 : 2.5;
     this.panOffsetX = 0;
     this.panOffsetY = 0;
+    this.refreshDeepZoomViewport();
   }
 
   /** HP4: promotes to `viewer_zoom` (full) ONLY when zoom exceeds 1.15x. */

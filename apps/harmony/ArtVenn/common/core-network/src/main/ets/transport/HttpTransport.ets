@@ -15,6 +15,7 @@ export interface HttpResponseData {
   readonly isNetworkError: boolean;
   readonly cancelled: boolean;
   readonly errorCategory: string | undefined;
+  readonly etag?: string;
 }
 
 export class HttpCancellationToken {
@@ -63,6 +64,7 @@ export interface MockTransportRoute {
   readonly bodyText: string;
   readonly isNetworkError?: boolean;
   readonly once?: boolean;
+  readonly etag?: string;
 }
 
 /** Deterministic in-memory transport for Hypium unit tests (zero sockets). */
@@ -105,7 +107,8 @@ export class InMemoryMockTransport implements HttpTransport {
           bodyText: route.bodyText,
           isNetworkError: route.isNetworkError === true,
           cancelled: false,
-          errorCategory: route.isNetworkError === true ? 'NETWORK_UNREACHABLE' : undefined
+          errorCategory: route.isNetworkError === true ? 'NETWORK_UNAVAILABLE' : undefined,
+          etag: route.etag
         };
       }
     }

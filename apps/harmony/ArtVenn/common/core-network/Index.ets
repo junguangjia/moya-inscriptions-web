@@ -40,3 +40,8 @@ export {
 export {
   PublishingClient
 } from './src/main/ets/api/PublishingClient';
+
+export {
+  ConditionalReadResult,
+  TimelineEditorialClient
+} from './src/main/ets/api/TimelineEditorialClient';

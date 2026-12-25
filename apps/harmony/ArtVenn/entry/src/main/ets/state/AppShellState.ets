@@ -20,7 +20,8 @@ import {
   NetworkConfig,
   PublicApiClient,
   PublishingClient,
-  RcpHttpTransport
+  RcpHttpTransport,
+  TimelineEditorialClient
 } from '@artvenn/core-network';
 import {
   DevicePreferencesStore,
@@ -32,7 +33,8 @@ import {
   PublishingRecoveryStore,
   ReadingCacheStore,
   SecureCredentialVault,
-  ThemePreference
+  ThemePreference,
+  TimelinePartCacheStore
 } from '@artvenn/core-storage';
 import {
   QaScenarioId,
@@ -60,6 +62,8 @@ import {
   ModerationStore
 } from '@artvenn/feature-moderation';
 import { ComposerStore } from '@artvenn/feature-publish';
+import { TimelineStore } from '@artvenn/feature-timeline';
+import { NewsStore } from '@artvenn/feature-news';
 import { BreakpointName, sanitizeDimensionVp } from '../adaptive/LayoutMetrics';
 
 export type PrimaryTabId = 'discover' | 'news' | 'catalog' | 'timeline' | 'me';
@@ -114,8 +118,10 @@ export class AppShellState {
   readonly communityClient: CommunityAuthProfileClient;
   readonly interactionClient: CommunityInteractionClient;
   readonly publishingClient: PublishingClient;
+  readonly timelineEditorialClient: TimelineEditorialClient;
   readonly prefs: DevicePreferencesStore;
   readonly cache: ReadingCacheStore;
+  readonly timelineCache: TimelinePartCacheStore;
   readonly publishingRecovery: PublishingRecoveryStore;
   readonly sessionStore: MultiAccountSessionStore;
   readonly discoverStore: DiscoverFeedStore;
@@ -136,10 +142,15 @@ export class AppShellState {
   readonly moderationStore: ModerationStore;
   readonly accountDeletionStore: AccountDeletionStore;
   readonly composerStore: ComposerStore;
+  readonly timelineStore: TimelineStore;
+  readonly newsStore: NewsStore;
 
   private postFirstFrameStarted: boolean = false;
   private catalogLoadedOnce: boolean = false;
   private threadsLoadedOnce: boolean = false;
+  private timelineLoadedOnce: boolean = false;
+  private newsArticlesLoadedOnce: boolean = false;
+  private collectionsLoadedOnce: boolean = false;
   private ownProfileLoadedForAccount: string = '';
 
   constructor(
@@ -151,6 +162,7 @@ export class AppShellState {
     this.config = config;
     this.prefs = new DevicePreferencesStore(driver);
     this.cache = new ReadingCacheStore(driver);
+    this.timelineCache = new TimelinePartCacheStore(driver);
     this.publishingRecovery = new PublishingRecoveryStore(driver);
     this.sessionStore = new MultiAccountSessionStore(driver, vault);
 
@@ -159,6 +171,7 @@ export class AppShellState {
     this.communityClient = new CommunityAuthProfileClient(config, transport, sessionProvider);
     this.interactionClient = new CommunityInteractionClient(config, transport, sessionProvider);
     this.publishingClient = new PublishingClient(config, transport, sessionProvider);
+    this.timelineEditorialClient = new TimelineEditorialClient(config, transport, sessionProvider);
 
     this.discoverStore = new DiscoverFeedStore(this.api, this.prefs, this.cache, (): boolean => {
       const activeId = this.sessionStore.activeAccountId();
@@ -175,7 +188,8 @@ export class AppShellState {
       this.prefs,
       this.cache,
       this.communityClient,
-      () => this.isSignedIn()
+      () => this.isSignedIn(),
+      this.timelineEditorialClient
     );
     this.authFlowStore = new AuthFlowStore(
       this.communityClient,
@@ -225,6 +239,8 @@ export class AppShellState {
       this.interactionClient,
       this.publishingRecovery
     );
+    this.timelineStore = new TimelineStore(this.timelineEditorialClient, this.timelineCache);
+    this.newsStore = new NewsStore(this.timelineEditorialClient);
 
     // HP5 synchronous cold-start hydration (zero network, zero QA).
     this.hydrateFirstFrame();
@@ -241,6 +257,7 @@ export class AppShellState {
     this.guestFavoriteKeys = this.prefs.getGuestFavorites();
     this.syncAccountHeaderState();
     this.discoverStore.hydrateFromCache();
+    this.timelineStore.hydrateFromCache();
   }
 
   syncAccountHeaderState(): void {
@@ -302,6 +319,7 @@ export class AppShellState {
     }
     this.ownProfileLoadedForAccount = payload.profile.id;
     this.ownProfileStore.openAuthor(payload.profile.id);
+    this.timelineStore.refreshPostCounts();
     this.statusBanner = `已登录：${payload.profile.displayName}`;
   }
 
@@ -347,6 +365,7 @@ export class AppShellState {
     this.syncAccountHeaderState();
     // HM07 / behavior-account-bounded-media-cache: clear account-scoped caches on switch or sign-out.
     this.cache.clearAllAccountScopedCaches();
+    this.closeEditorialOverlays();
     this.workPageOpen = false;
     this.ownProfileLoadedForAccount = '';
     this.viewingAuthorProfileId = '';
@@ -357,6 +376,7 @@ export class AppShellState {
     }
     this.discoverStore.clearItemsAndResetForAccountChange();
     this.discoverStore.loadInitial(true);
+    this.timelineStore.refreshPostCounts();
     const nextAcct = this.sessionStore.activeAccountSlot();
     if (nextAcct !== undefined && nextAcct.status === 'active') {
       this.ownProfileLoadedForAccount = nextAcct.accountId;
@@ -392,9 +412,20 @@ export class AppShellState {
     if (tab === 'catalog' && !this.catalogLoadedOnce) {
       this.catalogLoadedOnce = true;
       this.catalogStore.loadCatalog(true);
-    } else if (tab === 'news' && this.discussionSubTab === 'threads' && !this.threadsLoadedOnce) {
-      this.threadsLoadedOnce = true;
-      this.threadsStore.loadThreads(true);
+    } else if (tab === 'timeline' && !this.timelineLoadedOnce) {
+      this.timelineLoadedOnce = true;
+      this.timelineStore.loadTimeline(false);
+    } else if (tab === 'news') {
+      if (this.discussionSubTab === 'news' && !this.newsArticlesLoadedOnce) {
+        this.newsArticlesLoadedOnce = true;
+        this.newsStore.loadArticles(true);
+      } else if (this.discussionSubTab === 'threads' && !this.threadsLoadedOnce) {
+        this.threadsLoadedOnce = true;
+        this.threadsStore.loadThreads(true);
+      } else if (this.discussionSubTab === 'articles' && !this.collectionsLoadedOnce) {
+        this.collectionsLoadedOnce = true;
+        this.newsStore.loadCollections(true);
+      }
     } else if (tab === 'me') {
       this.guestFavoriteKeys = this.prefs.getGuestFavorites();
       this.syncAccountHeaderState();
@@ -440,9 +471,36 @@ export class AppShellState {
 
   selectDiscussionSubTab(sub: DiscussionSubTab): void {
     this.discussionSubTab = sub;
-    if (sub === 'threads' && !this.threadsLoadedOnce) {
+    if (sub === 'news' && !this.newsArticlesLoadedOnce) {
+      this.newsArticlesLoadedOnce = true;
+      this.newsStore.loadArticles(true);
+    } else if (sub === 'threads' && !this.threadsLoadedOnce) {
       this.threadsLoadedOnce = true;
       this.threadsStore.loadThreads(true);
+    } else if (sub === 'articles' && !this.collectionsLoadedOnce) {
+      this.collectionsLoadedOnce = true;
+      this.newsStore.loadCollections(true);
+    }
+  }
+
+  closeEditorialOverlays(): void {
+    this.newsStore.closeArticleReader();
+    this.newsStore.closeCollectionDetail();
+  }
+
+  openArticleColophon(articleId: string, title: string): void {
+    this.colophonStore.openDiscussion('article', articleId, title);
+  }
+
+  async openTimelineEntryFromContent(entryId: string): Promise<void> {
+    this.workPageOpen = false;
+    this.closeEditorialOverlays();
+    this.activeTab = 'timeline';
+    this.viewingAuthorProfileId = '';
+    if (!this.timelineLoadedOnce || this.timelineStore.entries.length === 0 || !this.timelineStore.openCardDeckForEntry(entryId)) {
+      this.timelineLoadedOnce = true;
+      await this.timelineStore.loadTimeline(false);
+      this.timelineStore.openCardDeckForEntry(entryId);
     }
   }
 
@@ -578,11 +636,17 @@ export class AppShellState {
 
   async openNotificationTarget(type: DiscussionTargetType, id: string, commentId?: string): Promise<void> {
     this.messagesSheetOpen = false;
+    const locating = commentId !== undefined && commentId.length > 0;
     if (type === 'article') {
-      this.statusBanner = '专题评论定位将在专题阅读器（H5）接入后提供。';
+      this.workPageOpen = false;
+      this.newsStore.closeCollectionDetail();
+      this.newsStore.openArticle(id, locating);
+      if (locating && commentId !== undefined) {
+        await this.colophonStore.locateComment('article', id, commentId);
+      }
       return;
     }
-    const locating = commentId !== undefined && commentId.length > 0;
+    this.closeEditorialOverlays();
     if (type === 'catalog') {
       // Skip initial page-1 openDiscussion when locating a specific comment so locateComment is sole owner!
       this.openCatalogWorkPage(id, '', locating ? 'colophon' : 'none', undefined, locating);
@@ -595,6 +659,7 @@ export class AppShellState {
   }
 
   openAuthorProfile(authorId: string): void {
+    this.closeEditorialOverlays();
     if (this.activeAccount !== undefined && this.activeAccount.accountId === authorId) {
       this.selectTab('me');
       return;
@@ -686,6 +751,7 @@ export class AppShellState {
     initialMediaId: string | undefined = undefined,
     skipInitialColophonLoad: boolean = false
   ): void {
+    this.closeEditorialOverlays();
     this.workPageOpen = true;
     this.workPageStore.openCatalog(catalogId, titleHint, initialSheet, initialMediaId);
     if (initialSheet === 'colophon' && !skipInitialColophonLoad) {
@@ -699,6 +765,7 @@ export class AppShellState {
     initialSheet: WorkPageSheetMode = 'none',
     skipInitialColophonLoad: boolean = false
   ): void {
+    this.closeEditorialOverlays();
     this.workPageOpen = true;
     this.workPageStore.openWork(workId, titleHint, initialSheet);
     if (initialSheet === 'colophon' && !skipInitialColophonLoad) {
@@ -713,6 +780,9 @@ export class AppShellState {
 
   handleDeepLink(rawUrl: string): AppDeepLinkRoute {
     const route: AppDeepLinkRoute = parseAppDeepLink(rawUrl);
+    if (route.kind !== 'unknown') {
+      this.closeEditorialOverlays();
+    }
     switch (route.kind) {
       case 'discover':
         this.workPageOpen = false;

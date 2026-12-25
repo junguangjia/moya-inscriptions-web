@@ -261,6 +261,32 @@ function decodePrivacySettings(raw: Object | null | undefined): AuthorPrivacySet
   };
 }
 
+export function decodeWorkMediaRecord(raw: Object | null | undefined): WorkMediaItem | undefined {
+  const mRec = asRec(raw);
+  if (mRec === undefined) {
+    return undefined;
+  }
+  const mId = readOptionalString(mRec, 'id');
+  const src = readOptionalString(mRec, 'src');
+  const width = readOptionalNumber(mRec, 'width');
+  const height = readOptionalNumber(mRec, 'height');
+  if (mId === undefined || src === undefined || width === undefined || height === undefined) {
+    return undefined;
+  }
+  return {
+    id: mId,
+    kind: readOptionalString(mRec, 'kind') ?? 'image',
+    src,
+    motionSrc: readOptionalString(mRec, 'motionSrc'),
+    width,
+    height,
+    hasAudio: readOptionalBoolean(mRec, 'hasAudio') ?? false,
+    placeholderColor: readOptionalString(mRec, 'placeholderColor'),
+    renditions: decodeRenditionList(mRec['renditions']),
+    feed: decodeFeedFramingObj(mRec['feed'])
+  };
+}
+
 function decodeWorkItemRecord(rec: JsonRecord): PublishedWorkItem | undefined {
   const id = readOptionalString(rec, 'id');
   const authorId = readOptionalString(rec, 'authorId');
@@ -271,29 +297,10 @@ function decodeWorkItemRecord(rec: JsonRecord): PublishedWorkItem | undefined {
   const rawMedia = asArr(rec['media']);
   const media: WorkMediaItem[] = [];
   for (let i = 0; i < rawMedia.length; i++) {
-    const mRec = asRec(rawMedia[i]);
-    if (mRec === undefined) {
-      continue;
+    const decoded = decodeWorkMediaRecord(rawMedia[i]);
+    if (decoded !== undefined) {
+      media.push(decoded);
     }
-    const mId = readOptionalString(mRec, 'id');
-    const src = readOptionalString(mRec, 'src');
-    const width = readOptionalNumber(mRec, 'width');
-    const height = readOptionalNumber(mRec, 'height');
-    if (mId === undefined || src === undefined || width === undefined || height === undefined) {
-      continue;
-    }
-    media.push({
-      id: mId,
-      kind: readOptionalString(mRec, 'kind') ?? 'image',
-      src,
-      motionSrc: readOptionalString(mRec, 'motionSrc'),
-      width,
-      height,
-      hasAudio: readOptionalBoolean(mRec, 'hasAudio') ?? false,
-      placeholderColor: readOptionalString(mRec, 'placeholderColor'),
-      renditions: decodeRenditionList(mRec['renditions']),
-      feed: decodeFeedFramingObj(mRec['feed'])
-    });
   }
 
   let authorship: WorkAuthorship | undefined = undefined;

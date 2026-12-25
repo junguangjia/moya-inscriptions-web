@@ -289,8 +289,36 @@ export default function localUnitTest() {
       expect(discussionGets[1].url.includes('page=2')).assertTrue();
       expect(shell.colophonStore.highlightedCommentId).assertEqual('c-42');
 
-      await shell.openNotificationTarget('article', 'article-1', 'c-99');
-      expect(shell.statusBanner.includes('H5')).assertTrue();
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/editorial/articles/article-0123456789abcdef0123456789abcdef',
+        statusCode: 200,
+        bodyText: '{"id":"article-0123456789abcdef0123456789abcdef","presentation":"news","title":"初唐楷法","subtitle":null,"summary":null,"section":null,"issue":null,"byline":"编辑部","cover":null,"firstPublishedAt":"2026-12-01T00:00:00Z","publishedAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T00:00:00Z","intro":null,"sections":[{"heading":null,"paragraphs":["正文"],"image":null,"imageCaption":null}],"citations":[]}'
+      });
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discussion/article/article-0123456789abcdef0123456789abcdef/locate/c-99',
+        statusCode: 200,
+        bodyText: '{"page":1,"rootId":"c-99"}'
+      });
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discussion/article/article-0123456789abcdef0123456789abcdef',
+        statusCode: 200,
+        bodyText: '{"hot":[],"items":[{"id":"c-99","author":{"id":"user-2","displayName":"书友乙"},"text":"专题题跋","createdAt":"2026-12-25T09:00:00Z","deleted":false,"liked":false,"likeCount":0,"replyTotal":0,"replyPageTotal":1,"target":{"type":"article","id":"article-0123456789abcdef0123456789abcdef"},"replies":[]}],"page":1,"pageSize":20,"total":1,"totalPages":1,"visibleTotal":1}'
+      });
+
+      await shell.openNotificationTarget('article', 'article-0123456789abcdef0123456789abcdef', 'c-99');
+      expect(shell.newsStore.articleReaderOpen).assertTrue();
+      expect(shell.newsStore.articleColophonOpen).assertTrue();
+      expect(shell.colophonStore.highlightedCommentId).assertEqual('c-99');
+
+      // Opening a Catalog work while Collection & Article are open MUST close both editorial overlays!
+      shell.newsStore.collectionDetailOpen = true;
+      shell.openCatalogWorkPage('cat-1', '九成宫');
+      expect(shell.newsStore.articleReaderOpen).assertFalse();
+      expect(shell.newsStore.collectionDetailOpen).assertFalse();
+      expect(shell.workPageOpen).assertTrue();
     });
 
     it('gates_composer_entry_on_sign_in_and_carries_thread_context', 0, () => {

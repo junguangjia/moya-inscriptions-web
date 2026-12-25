@@ -16,7 +16,7 @@ import {
   InterestDimension,
   PrivacyVisibility,
   ThreadSummary,
-  isSafeHttpUrl
+  isSafeExternalLinkUrl
 } from '@artvenn/core-model';
 import { FeedLayoutPreference, ThemePreference } from '@artvenn/core-storage';
 import {
@@ -45,6 +45,13 @@ import {
   ReportSheet
 } from '@artvenn/feature-moderation';
 import { ComposerScreen } from '@artvenn/feature-publish';
+import { TimelineScreen } from '@artvenn/feature-timeline';
+import {
+  ArticleReaderScreen,
+  CollectionDetailScreen,
+  CollectionsListView,
+  NewsArticlesListView
+} from '@artvenn/feature-news';
 import {
   pickMultiplePhotosForComposer,
   pickSinglePhotoAsRgba
@@ -157,6 +164,26 @@ struct Index {
       this.shell.settingsSheetOpen = false;
       return true;
     }
+    if (this.shell.newsStore.articleReaderOpen) {
+      if (this.shell.newsStore.articleColophonOpen) {
+        this.shell.newsStore.articleColophonOpen = false;
+        return true;
+      }
+      this.shell.newsStore.closeArticleReader();
+      return true;
+    }
+    if (this.shell.newsStore.collectionDetailOpen) {
+      this.shell.newsStore.closeCollectionDetail();
+      return true;
+    }
+    if (this.shell.timelineStore.deckOpen) {
+      this.shell.timelineStore.closeCardDeck();
+      return true;
+    }
+    if (this.shell.timelineStore.yearSheetOpen) {
+      this.shell.timelineStore.closeYearSheet();
+      return true;
+    }
     if (this.shell.workPageOpen) {
       this.shell.closeWorkPage();
       return true;
@@ -173,7 +200,7 @@ struct Index {
   }
 
   private openExternalUrl(rawUrl: string): void {
-    if (!isSafeHttpUrl(rawUrl, this.shell.config.allowLoopbackHttp)) {
+    if (!isSafeExternalLinkUrl(rawUrl)) {
       this.shell.statusBanner = '链接格式不受支持，已阻止打开。';
       return;
     }
@@ -320,29 +347,32 @@ struct Index {
         }
         .width('100%')
         .layoutWeight(1)
-      } else {
-        Column({ space: 10 }) {
-          Text('尚未开放')
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(22)
-            .fontColor(this.palette.ink)
-          Text('这部分内容将在后续版本中提供。')
-            .fontSize(14)
-            .fontColor(this.palette.inkSecond)
-          Text(
-            this.shell.discussionSubTab === 'articles'
-              ? '原生 BlockNote v1 专题阅读与写作将在 H5 / H6 开放。'
-              : '编辑部近闻阅读流将在 H5 开放。'
-          )
-            .fontSize(12)
-            .fontColor(this.palette.inkThird)
-            .textAlign(TextAlign.Center)
-            .padding({ left: 32, right: 32 })
+      } else if (this.shell.discussionSubTab === 'articles') {
+        Column() {
+          CollectionsListView({
+            store: this.shell.newsStore,
+            isDark: this.isDark,
+            resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
+            onOpenCollection: (collectionId: string) => {
+              this.shell.newsStore.openCollection(collectionId);
+            }
+          })
         }
         .width('100%')
         .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
+      } else {
+        Column() {
+          NewsArticlesListView({
+            store: this.shell.newsStore,
+            isDark: this.isDark,
+            resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
+            onOpenArticle: (articleId: string) => {
+              this.shell.newsStore.openArticle(articleId, false);
+            }
+          })
+        }
+        .width('100%')
+        .layoutWeight(1)
       }
     }
     .width('100%')
@@ -370,38 +400,21 @@ struct Index {
   }
 
   @Builder
-  TimelineInterimSurface() {
-    Column() {
-      Row() {
-        Text('时间轴')
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(HARMONY_TYPOGRAPHY.pageTitleFp)
-          .fontColor(this.palette.ink)
+  TimelineSurface() {
+    TimelineScreen({
+      store: this.shell.timelineStore,
+      isDark: this.isDark,
+      resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
+      onOpenCatalog: (catalogId: string, titleHint: string) => {
+        this.shell.openCatalogWorkPage(catalogId, titleHint);
+      },
+      onOpenWork: (workId: string, titleHint: string) => {
+        this.shell.openPublishedWorkPage(workId, titleHint);
+      },
+      onPostToTimelineEntry: (entryId: string, entryTitle: string) => {
+        this.shell.openComposerForTimelineEntry(entryId, entryTitle);
       }
-      .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 10, bottom: HARMONY_SPACING.underBarVp })
-
-      Column({ space: 10 }) {
-        Text('尚未开放')
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(22)
-          .fontColor(this.palette.ink)
-        Text('这部分内容将在后续版本中提供。')
-          .fontSize(14)
-          .fontColor(this.palette.inkSecond)
-        Text('22 独立朝代编年轴、新版纪年页与全屏 9° 装裱卡堆将在 H5 完整呈现。')
-          .fontSize(12)
-          .fontColor(this.palette.inkThird)
-          .textAlign(TextAlign.Center)
-          .padding({ left: 32, right: 32 })
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Center)
-    }
-    .width('100%')
-    .height('100%')
+    })
   }
 
   @Builder
@@ -606,7 +619,7 @@ struct Index {
     } else if (this.shell.activeTab === 'news') {
       this.DiscussionInterimSurface()
     } else if (this.shell.activeTab === 'timeline') {
-      this.TimelineInterimSurface()
+      this.TimelineSurface()
     } else {
       this.MeSurface()
     }
@@ -1224,6 +1237,54 @@ struct Index {
             this.shell.openPublishedWorkPage(workId);
           }
         })
+      } else if (this.shell.newsStore.articleReaderOpen) {
+        ArticleReaderScreen({
+          store: this.shell.newsStore,
+          colophonStore: this.shell.colophonStore,
+          isCalligraphyMode: this.shell.feedLayout === 'calligraphy',
+          isSignedIn: this.shell.isSignedIn(),
+          isDark: this.isDark,
+          resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
+          onBack: () => {
+            this.shell.newsStore.closeArticleReader();
+          },
+          onOpenUrl: (url: string) => {
+            this.openExternalUrl(url);
+          },
+          onOpenCatalog: (catalogId: string, titleHint: string) => {
+            this.shell.closeEditorialOverlays();
+            this.shell.openCatalogWorkPage(catalogId, titleHint);
+          },
+          onOpenColophon: (articleId: string, title: string) => {
+            this.shell.openArticleColophon(articleId, title);
+          },
+          onOpenAuthor: (authorId: string) => {
+            this.shell.closeEditorialOverlays();
+            this.shell.openAuthorProfile(authorId);
+          },
+          onRequireSignIn: () => {
+            this.shell.openAuthFlow();
+          },
+          onReportComment: (commentId: string) => {
+            this.shell.openReportSheet('comment', commentId);
+          }
+        })
+      } else if (this.shell.newsStore.collectionDetailOpen) {
+        CollectionDetailScreen({
+          store: this.shell.newsStore,
+          isDark: this.isDark,
+          resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
+          onBack: () => {
+            this.shell.newsStore.closeCollectionDetail();
+          },
+          onOpenArticle: (articleId: string) => {
+            this.shell.newsStore.openArticle(articleId, false);
+          },
+          onOpenCatalog: (catalogId: string, titleHint: string) => {
+            this.shell.newsStore.closeCollectionDetail();
+            this.shell.openCatalogWorkPage(catalogId, titleHint);
+          }
+        })
       } else if (this.shell.workPageOpen) {
         WorkPageScreen({
           store: this.shell.workPageStore,
@@ -1262,6 +1323,9 @@ struct Index {
           },
           onDeleteWork: (workId: string) => {
             this.shell.deleteOwnedWork(workId);
+          },
+          onOpenTimelineEntry: (entryId: string) => {
+            this.shell.openTimelineEntryFromContent(entryId);
           }
         })
       } else if (this.shell.viewingAuthorProfileId.length > 0) {

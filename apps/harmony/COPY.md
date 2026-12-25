@@ -78,3 +78,10 @@ and open in the system browser on the configured Web origin.
 - PhotoEdit studio tabs & paper/rubbing looks: `裁剪`, `透视`, `光影`, `纸拓`, `呈现`; `原图`, `素宣`, `清墨`, `乌金拓`, `蝉翼拓`, `朱拓`; `完整留白（长卷推荐）`, `裁切充满画框`, `取景重心`.
 - Authorship & visibility: `暂不声明`, `原创`, `临摹习作`, `资料分享`, `公开`, `仅自己`, `作者管理`, `转为公开`, `仅自己可见`, `永久删除此作品`, `确认永久删除`.
 - Draft conflict & recovery: `草稿版本冲突`, `保留本机版本`, `采用云端版本`, `该草稿已在其他设备更新或存在未解决冲突，请重新打开核对后再删除。`.
+
+## H5 22-Dynasty Timeline, Native News/Collections & 1024 px Deep-Zoom
+
+- Timeline top bar & YearSheet: `历代碑帖总尺`, `按纪年或年号直达`, `公元前`, `公元`, `前往`, `诸代分目`, `纪年与朝代`, `续载全卷`, `今 · 续书未已`, `年代不详`.
+- Timeline 9-degree mounted fan card deck: `查看馆藏档案`, `发布到此节点`, `节点帖子`, `← 上一条`, `下一条 →`, `继续加载`.
+- Native News, Articles & Collections: `编辑部近闻`, `研究专论`, `专题汇编`, `引据碑帖`, `展阅档案 →`, `关联图片暂不可见`, `参考与征引`, `查看外部出处 ↗`, `文章题跋`, `文章评论`.
+- WorkPage Deep-Zoom & Timeline badge: `高清瓦片 · {scale}×`, `收录于时间轴 · {title}`.

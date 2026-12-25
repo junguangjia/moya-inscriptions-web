@@ -4,7 +4,8 @@ import {
   CommunityAuthProfileClient,
   DEFAULT_DEV_NETWORK_CONFIG,
   InMemoryMockTransport,
-  PublicApiClient
+  PublicApiClient,
+  TimelineEditorialClient
 } from '@artvenn/core-network';
 import {
   DevicePreferencesStore,
@@ -122,6 +123,77 @@ export default function workPageUnitTest() {
       expect(await store.toggleFavorite()).assertFalse();
       expect(store.favorited).assertFalse();
       expect(store.favoriteCount).assertEqual(1);
+    });
+
+    it('loads_content_timeline_entry_and_activates_bounded_1024px_deep_zoom_tiles', 0, async () => {
+      const mock = new InMemoryMockTransport();
+      const origin = DEFAULT_DEV_NETWORK_CONFIG.backendOrigin;
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: `${origin}/v1/catalog/cat-dz-1/media/m-dz/zoom-blocks`,
+        statusCode: 200,
+        bodyText: '{"width":2048,"height":2048,"edge":1024,"overlap":2,"srcs":["https://cdn.example.invalid/dz/0.webp","https://cdn.example.invalid/dz/1.webp","https://cdn.example.invalid/dz/2.webp","https://cdn.example.invalid/dz/3.webp"]}'
+      });
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: `${origin}/v1/catalog/cat-dz-1`,
+        statusCode: 200,
+        bodyText: '{"id":"cat-dz-1","kind":"inscription","title":"九成宫醴泉铭","media":[{"id":"m-dz","kind":"image","src":"https://cdn.example.invalid/jcg.jpg","alt":"九成宫","width":2048,"height":2048,"zoom":{"width":2048,"height":2048}}]}'
+      });
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: `${origin}/v1/community/content/catalog/cat-dz-1/timeline-entry`,
+        statusCode: 200,
+        bodyText: '{"entry":{"id":"tang-jcg","title":"九成宫醴泉铭","fullTitle":"唐九成宫醴泉铭"}}'
+      });
+
+      const driver = new MemoryKeyValueDriver();
+      const api = new PublicApiClient(DEFAULT_DEV_NETWORK_CONFIG, mock);
+      const tlClient = new TimelineEditorialClient(DEFAULT_DEV_NETWORK_CONFIG, mock);
+      const store = new WorkPageStateStore(
+        api,
+        new DevicePreferencesStore(driver),
+        new ReadingCacheStore(driver),
+        undefined,
+        () => false,
+        tlClient
+      );
+
+      await store.openCatalog('cat-dz-1', '九成宫醴泉铭');
+      // Wait one microtask tick for content timeline entry resolution
+      await Promise.resolve();
+      expect(store.contentTimelineEntry?.id).assertEqual('tang-jcg');
+      expect(store.deepZoomActive).assertFalse();
+
+      // Zoom past 1.8x triggers 1024px zoom-block manifest load & tile activation
+      store.updateStageMetrics(390, 640);
+      expect(store.effectiveMaxZoom()).assertEqual(40);
+      store.updateZoomScale(2.4);
+      expect(await store.ensureDeepZoomBlocksLoaded('cat-dz-1', 'm-dz')).assertTrue();
+      expect(store.deepZoomActive).assertTrue();
+      expect(store.visibleZoomTiles.length > 0 && store.visibleZoomTiles.length <= 4).assertTrue();
+
+      // Zooming out cancels active tile slots so re-zooming never deadlocks!
+      const staleTile = store.visibleZoomTiles[0];
+      store.updateZoomScale(1.0);
+      expect(store.deepZoomActive).assertFalse();
+      store.onDeepZoomTileFailed(staleTile);
+      store.onDeepZoomTileFailed(staleTile);
+      store.onDeepZoomTileFailed(staleTile);
+      expect(store.deepZoomBrokenForSession).assertFalse();
+
+      // Re-zooming admits fresh tiles cleanly, and 3 real active tile failures trip session breaker
+      store.updateZoomScale(2.4);
+      expect(store.deepZoomActive).assertTrue();
+      expect(store.visibleZoomTiles.length > 0).assertTrue();
+      const firstTile = store.visibleZoomTiles[0];
+      store.onDeepZoomTileFailed(firstTile);
+      store.onDeepZoomTileFailed(firstTile);
+      expect(store.deepZoomBrokenForSession).assertFalse();
+      store.onDeepZoomTileFailed(firstTile);
+      expect(store.deepZoomBrokenForSession).assertTrue();
+      expect(store.deepZoomActive).assertFalse();
+      expect(store.visibleZoomTiles.length).assertEqual(0);
     });
   });
 }
