@@ -298,6 +298,18 @@ export struct ProfileScreen {
             })
         }
         .width('100%')
+
+        if (this.store.errorMessage.length > 0) {
+          Text(this.store.errorMessage)
+            .fontSize(12)
+            .fontColor(this.palette.seal)
+            .width('100%')
+        } else if (this.store.statusMessage.length > 0) {
+          Text(this.store.statusMessage)
+            .fontSize(12)
+            .fontColor(this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.inkSecond)
+            .width('100%')
+        }
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
@@ -328,6 +340,20 @@ export struct ProfileScreen {
       }
       .width('100%')
       .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 14, bottom: 12 })
+
+      if (this.store.errorMessage.length > 0) {
+        Text(this.store.errorMessage)
+          .fontSize(12)
+          .fontColor(this.palette.seal)
+          .width('100%')
+          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 8 })
+      } else if (this.store.statusMessage.length > 0) {
+        Text(this.store.statusMessage)
+          .fontSize(12)
+          .fontColor(this.palette.inkSecond)
+          .width('100%')
+          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 8 })
+      }
 
       if (this.store.shelfLoading) {
         Column() {

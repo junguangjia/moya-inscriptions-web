@@ -164,6 +164,17 @@ export struct AccountSecurityScreen {
                 this.onRequestAddAccount();
               })
 
+            if (this.store.activeAccountId.length > 0) {
+              Button('退出当前账户')
+                .type(ButtonType.Capsule)
+                .backgroundColor(this.palette.slot)
+                .fontColor(this.palette.ink)
+                .height(40)
+                .onClick(async () => {
+                  await this.store.signOutCurrentAccount();
+                })
+            }
+
             if (this.store.accounts.length > 0) {
               Button('退出全部')
                 .type(ButtonType.Capsule)
@@ -177,6 +188,25 @@ export struct AccountSecurityScreen {
           }
           .width('100%')
           .padding({ top: 6 })
+
+          if (this.store.pendingSignOutCount > 0) {
+            Row({ space: 10 }) {
+              Text(`有 ${this.store.pendingSignOutCount} 个账户待确认远端退出`)
+                .fontSize(12)
+                .fontColor(this.palette.seal)
+                .layoutWeight(1)
+              Text('立即重试')
+                .fontSize(12)
+                .fontColor(this.palette.seal)
+                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                .borderRadius(HARMONY_RADII.capsuleVp)
+                .backgroundColor(this.palette.sealWash)
+                .onClick(async () => {
+                  await this.store.retryPendingSignOuts();
+                })
+            }
+            .width('100%')
+          }
         }
         .width('100%')
 

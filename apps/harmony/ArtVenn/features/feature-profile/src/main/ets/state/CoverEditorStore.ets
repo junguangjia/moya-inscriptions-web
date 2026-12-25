@@ -139,59 +139,65 @@ export class CoverEditorStore {
     this.saving = true;
     this.errorMessage = '';
     this.fallbackDisplayNotice = '';
+    try {
+      // Step 1: Validate & strip metadata
+      this.receiptStep = 1;
+      this.receiptLabel = '1 / 4 校验构图与清理隐私元数据…';
+      const src = this.sourceBitmap ?? buildXuanSampleBitmap(80, 60);
 
-    // Step 1: Validate & strip metadata
-    this.receiptStep = 1;
-    this.receiptLabel = '1 / 4 校验构图与清理隐私元数据…';
-    const src = this.sourceBitmap ?? buildXuanSampleBitmap(80, 60);
+      // Step 2: Stepped 4:3 PNG export (bounded strictly <= 4 MiB backend hard cap)
+      this.receiptStep = 2;
+      this.receiptLabel = '2 / 4 按 4:3 阶梯规格导出洁净画布…';
+      const exported = exportSteppedCoverPng(src, this.currentAdjustments(), this.maxBytes, this.steppedDimensions);
+      if (!exported.ok || exported.pngBytes === undefined) {
+        this.errorMessage = exported.errorMessage;
+        return false;
+      }
+      this.lastExportWidth = exported.width;
+      this.lastExportHeight = exported.height;
 
-    // Step 2: Stepped 4:3 PNG export
-    this.receiptStep = 2;
-    this.receiptLabel = '2 / 4 按 4:3 阶梯规格导出洁净画布…';
-    const exported = exportSteppedCoverPng(src, this.currentAdjustments(), this.maxBytes, this.steppedDimensions);
-    if (!exported.ok || exported.pngBytes === undefined) {
+      // Step 3: Upload owned PNG media
+      this.receiptStep = 3;
+      this.receiptLabel = '3 / 4 上传主页背景图…';
+      const uploadRes = await this.client.uploadOwnedMedia(exported.pngBytes, generateRequestUuid());
+      if (!uploadRes.ok || uploadRes.data === undefined) {
+        this.errorMessage = uploadRes.errorMessage ?? '主页背景上传失败，请重试。';
+        return false;
+      }
+
+      // Step 4: Bind to profile background
+      this.receiptStep = 4;
+      this.receiptLabel = '4 / 4 应用至个人主页…';
+      const bindRes = await this.client.changeOwnBackground(uploadRes.data.id, generateRequestUuid());
+      if (!bindRes.ok || bindRes.data !== true) {
+        this.errorMessage = bindRes.errorMessage ?? '背景应用失败，请重试。';
+        return false;
+      }
+      this.savedAtMs = Date.now();
+      this.receiptLabel = `主页背景已保存（${exported.width} × ${exported.height}）`;
+      return true;
+    } catch {
+      this.errorMessage = '背景导出失败，请调整构图或更换照片后重试。';
+      return false;
+    } finally {
       this.saving = false;
-      this.errorMessage = exported.errorMessage;
-      return false;
     }
-    this.lastExportWidth = exported.width;
-    this.lastExportHeight = exported.height;
-
-    // Step 3: Upload owned PNG media
-    this.receiptStep = 3;
-    this.receiptLabel = '3 / 4 上传主页背景图…';
-    const uploadRes = await this.client.uploadOwnedMedia(exported.pngBytes, generateRequestUuid());
-    if (!uploadRes.ok || uploadRes.data === undefined) {
-      this.saving = false;
-      this.errorMessage = uploadRes.errorMessage ?? '主页背景上传失败，请重试。';
-      return false;
-    }
-
-    // Step 4: Bind to profile background
-    this.receiptStep = 4;
-    this.receiptLabel = '4 / 4 应用至个人主页…';
-    const bindRes = await this.client.changeOwnBackground(uploadRes.data.id, generateRequestUuid());
-    this.saving = false;
-    if (!bindRes.ok || bindRes.data !== true) {
-      this.errorMessage = bindRes.errorMessage ?? '背景应用失败，请重试。';
-      return false;
-    }
-    this.savedAtMs = Date.now();
-    this.receiptLabel = `主页背景已保存（${exported.width} × ${exported.height}）`;
-    return true;
   }
 
   async removeCover(): Promise<boolean> {
     this.saving = true;
     this.errorMessage = '';
-    const res = await this.client.changeOwnBackground(null, generateRequestUuid());
-    this.saving = false;
-    if (!res.ok || res.data !== true) {
-      this.errorMessage = res.errorMessage ?? '移除背景失败，请重试。';
-      return false;
+    try {
+      const res = await this.client.changeOwnBackground(null, generateRequestUuid());
+      if (!res.ok || res.data !== true) {
+        this.errorMessage = res.errorMessage ?? '移除背景失败，请重试。';
+        return false;
+      }
+      this.receiptStep = 0;
+      this.receiptLabel = '已移除主页背景。';
+      return true;
+    } finally {
+      this.saving = false;
     }
-    this.receiptStep = 0;
-    this.receiptLabel = '已移除主页背景。';
-    return true;
   }
 }

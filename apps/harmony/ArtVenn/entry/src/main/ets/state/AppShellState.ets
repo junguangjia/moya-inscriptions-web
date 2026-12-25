@@ -117,7 +117,13 @@ export class AppShellState {
     this.api = new PublicApiClient(config, transport, sessionProvider);
     this.communityClient = new CommunityAuthProfileClient(config, transport, sessionProvider);
 
-    this.discoverStore = new DiscoverFeedStore(this.api, this.prefs, this.cache);
+    this.discoverStore = new DiscoverFeedStore(this.api, this.prefs, this.cache, () => {
+      const activeId = this.sessionStore.activeAccountId();
+      if (activeId !== undefined) {
+        this.sessionStore.markReauthRequired(activeId);
+        this.onAccountTopologyChanged('reauth');
+      }
+    });
     this.catalogStore = new CatalogBrowseStore(this.api);
     this.workPageStore = new WorkPageStateStore(
       this.api,
@@ -178,7 +184,7 @@ export class AppShellState {
     this.discoverStore.ensureInterestOptionsLoaded();
   }
 
-  /** Resumes any pending background avatar save when returning to foreground (HM09). */
+  /** Resumes any pending background avatar save and pending sign-out revocations on foreground (HM09 / HD4). */
   onForegroundResume(): void {
     if (this.avatarEditorStore.hasPendingResumableSave()) {
       this.avatarEditorStore.resumePendingSave().then((ok: boolean) => {
@@ -186,6 +192,9 @@ export class AppShellState {
           this.refreshOwnProfile();
         }
       });
+    }
+    if (this.sessionStore.listPendingSignOutAccountIds().length > 0) {
+      this.accountSecurityStore.retryPendingSignOuts();
     }
   }
 
@@ -406,8 +415,14 @@ export class AppShellState {
       return;
     }
     const targetRef: ContentTargetRef = { type: item.target.type, id: item.target.id };
-    const res = await this.communityClient.setContentFavorite(targetRef, true, generateRequestUuid());
-    this.statusBanner = res.ok ? `已收藏「${item.title}」` : (res.errorMessage ?? '收藏操作失败');
+    const stateRes = await this.communityClient.readOwnContentState(item.target.type, item.target.id);
+    const nextEnabled = stateRes.ok && stateRes.data !== undefined ? !stateRes.data.favorite : true;
+    const res = await this.communityClient.setContentFavorite(targetRef, nextEnabled, generateRequestUuid());
+    if (res.ok) {
+      this.statusBanner = nextEnabled ? `已收藏「${item.title}」` : `已取消收藏「${item.title}」`;
+    } else {
+      this.statusBanner = res.errorMessage ?? '收藏操作失败';
+    }
   }
 
   shareContentItem(type: 'catalog' | 'work', id: string, title: string): void {

@@ -38,6 +38,14 @@ export default function profileUnitTest() {
       mock.registerRoute({
         method: 'POST',
         urlPrefix: 'http://127.0.0.1:3001/v1/community/me/avatar',
+        statusCode: 0,
+        bodyText: '',
+        isNetworkError: true,
+        once: true
+      });
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/me/avatar',
         statusCode: 200,
         bodyText: '{"nextChangeAt":"2027-01-10T00:00:00Z"}'
       });
@@ -55,32 +63,40 @@ export default function profileUnitTest() {
       editor.rotate90();
       editor.tonePreset = 'xuan_paper';
 
-      // Attempt 1 hits network drop -> waiting_network with exact copy and stable x-request-id.
+      // Attempt 1 hits upload network drop -> waiting_network with exact copy and stable x-request-id.
       expect(await editor.saveAvatar()).assertFalse();
       expect(editor.savePhase).assertEqual('waiting_network');
       expect(editor.statusCopy).assertEqual('头像保存等待网络恢复，回到应用后会自动继续。');
       const firstReqId = editor.getPendingUploadRequestId();
+      const firstCommitId = editor.getPendingCommitRequestId();
       expect(firstReqId !== undefined && firstReqId.length > 0).assertTrue();
+      expect(firstCommitId !== undefined && firstCommitId.length > 0).assertTrue();
 
-      // Resume reuses the exact same x-request-id header & valid sanitized PNG bytes.
+      // Attempt 2 uploads cleanly, then hits Step 2 commit network drop -> keeps stable commit requestId!
+      expect(await editor.resumePendingSave()).assertFalse();
+      expect(editor.savePhase).assertEqual('waiting_network');
+      expect(mock.recordedRequests[0].headers['x-request-id']).assertEqual(mock.recordedRequests[1].headers['x-request-id']);
+      expect(mock.recordedRequests[1].headers['x-author-account']).assertEqual('user-p1');
+
+      // Attempt 3 skips already-uploaded Step 1 and replays Step 2 with the EXACT SAME requestId!
       expect(await editor.resumePendingSave()).assertTrue();
       expect(editor.savePhase).assertEqual('saved');
       expect(editor.nextAvatarChangeAt).assertEqual('2027-01-10T00:00:00Z');
-      expect(mock.recordedRequests[0].headers['x-request-id']).assertEqual(mock.recordedRequests[1].headers['x-request-id']);
-      expect(mock.recordedRequests[1].headers['x-author-account']).assertEqual('user-p1');
+      expect(mock.recordedRequests.length).assertEqual(4);
+      expect(mock.recordedRequests[2].body).assertEqual(mock.recordedRequests[3].body);
       expect(mock.recordedRequests[1].bodyBytes !== undefined).assertTrue();
       if (mock.recordedRequests[1].bodyBytes !== undefined) {
         expect(sanitizePngForCommunityMedia(mock.recordedRequests[1].bodyBytes).ok).assertTrue();
       }
     });
 
-    it('steps_down_cover_dimensions_records_4_step_receipt_and_triggers_15s_display_fallback', 0, async () => {
+    it('steps_down_default_cover_dimensions_under_4mib_cap_and_triggers_15s_display_fallback', 0, async () => {
       const mock = new InMemoryMockTransport();
       mock.registerRoute({
         method: 'POST',
         urlPrefix: 'http://127.0.0.1:3001/v1/community/media',
         statusCode: 201,
-        bodyText: '{"id":"med-cv-1","src":"/api/community/media/med-cv-1/bg-1600","width":32,"height":24}'
+        bodyText: '{"id":"med-cv-1","src":"/api/community/media/med-cv-1/bg-1280","width":1280,"height":960}'
       });
       mock.registerRoute({
         method: 'POST',
@@ -91,21 +107,24 @@ export default function profileUnitTest() {
 
       const sess = new SessionCredential('user-p2', 'sess-p2');
       const client = new CommunityAuthProfileClient(DEFAULT_DEV_NETWORK_CONFIG, mock, () => sess);
-      // Force first step (64x48 raw ~9KB) over cap=4000 so exporter steps cleanly to 32x24 (~2.4KB).
-      const cover = new CoverEditorStore(
-        client,
-        [{ width: 64, height: 48 }, { width: 32, height: 24 }],
-        4000
-      );
+      // Uses PRODUCTION default COVER_STEPPED_DIMENSIONS (1600x1200 -> 1440x1080 -> 1280x960 -> 1024x768)
+      // and default 4 MiB backend hard cap: must step cleanly to 1280x960 without throwing or sticking `saving=true`!
+      const cover = new CoverEditorStore(client);
       cover.selectSourceBitmap(buildXuanSampleBitmap(64, 48));
       cover.previewViewport = 'desktop';
       cover.toggleGuides();
       expect(cover.showGuides).assertFalse();
 
       expect(await cover.saveCover()).assertTrue();
+      expect(cover.saving).assertFalse();
       expect(cover.receiptStep).assertEqual(4);
-      expect(cover.lastExportWidth).assertEqual(32);
-      expect(cover.lastExportHeight).assertEqual(24);
+      expect(cover.lastExportWidth).assertEqual(1280);
+      expect(cover.lastExportHeight).assertEqual(960);
+      expect(mock.recordedRequests[0].bodyBytes !== undefined).assertTrue();
+      if (mock.recordedRequests[0].bodyBytes !== undefined) {
+        expect(mock.recordedRequests[0].bodyBytes.length <= 4 * 1024 * 1024).assertTrue();
+        expect(sanitizePngForCommunityMedia(mock.recordedRequests[0].bodyBytes).ok).assertTrue();
+      }
 
       cover.evaluateDisplayFallback(cover.savedAtMs + COVER_DISPLAY_FALLBACK_TIMEOUT_MS, false);
       expect(cover.fallbackDisplayNotice).assertEqual(COVER_DISPLAY_FALLBACK_COPY);
@@ -156,6 +175,22 @@ export default function profileUnitTest() {
       expect(await store.toggleFollow()).assertFalse();
       expect(store.profile?.following).assertFalse();
       expect(store.profile?.totals.followers).assertEqual(12);
+
+      // Clearing studio name sends explicit empty strings `""` so Backend clears prior studio name.
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/me/profile',
+        statusCode: 200,
+        bodyText: '{"saved":true}'
+      });
+      store.editDisplayName = '墨客';
+      store.editStudioBase = '';
+      store.editStudioSuffix = '';
+      expect(await store.saveOwnProfileEdits()).assertTrue();
+      const profileUpdateReq = mock.recordedRequests.find(r => r.url.endsWith('/v1/community/me/profile'));
+      expect(profileUpdateReq !== undefined).assertTrue();
+      expect((profileUpdateReq?.body ?? '').includes('"studioName":""')).assertTrue();
+      expect((profileUpdateReq?.body ?? '').includes('"studioNameSuffix":""')).assertTrue();
     });
   });
 }

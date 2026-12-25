@@ -12,7 +12,6 @@ import { SecureCredentialVault } from '@artvenn/core-storage';
 export class AssetStoreVaultDriver implements SecureCredentialVault {
   private readonly encoder: util.TextEncoder = new util.TextEncoder();
   private readonly decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
-  private readonly fallback: Map<string, string> = new Map<string, string>();
 
   private toBytes(text: string): Uint8Array {
     return this.encoder.encodeInto(text);
@@ -26,11 +25,10 @@ export class AssetStoreVaultDriver implements SecureCredentialVault {
     attr.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE);
     try {
       asset.addSync(attr);
-      this.fallback.delete(alias);
       return true;
     } catch {
-      this.fallback.set(alias, secretValue);
-      return true;
+      // Never mask hardware vault failure with an ephemeral in-memory map on device.
+      return false;
     }
   }
 
@@ -47,13 +45,12 @@ export class AssetStoreVaultDriver implements SecureCredentialVault {
         }
       }
     } catch {
-      // Asset not found or service unavailable; check fallback map.
+      // Asset not found or service unavailable.
     }
-    return this.fallback.get(alias);
+    return undefined;
   }
 
   deleteSecret(alias: string): void {
-    this.fallback.delete(alias);
     const query: asset.AssetMap = new Map<asset.Tag, asset.Value>();
     query.set(asset.Tag.ALIAS, this.toBytes(alias));
     try {

@@ -75,7 +75,7 @@ export default function workPageUnitTest() {
         method: 'GET',
         urlPrefix: 'http://127.0.0.1:3001/v1/community/works/work-1',
         statusCode: 200,
-        bodyText: '{"id":"work-1","authorId":"user-a","authorName":"书生","authorStudioName":"半山堂","title":"临圣教序","text":"秋夜试笔","available":true,"canEdit":false,"version":1,"firstPublishedAt":"2026-12-22T00:00:00Z","authorship":{"kind":"copy","originalAuthor":"王羲之","referenceTitle":"怀仁集圣教序"},"media":[{"id":"wm1","kind":"image","src":"https://cdn.example.invalid/w1.jpg","width":1200,"height":1600}]}'
+        bodyText: '{"id":"work-1","authorId":"user-a","authorName":"书生","authorStudioName":"半山堂","title":"临圣教序","text":"秋夜试笔","available":true,"canEdit":false,"version":1,"firstPublishedAt":"2026-12-22T00:00:00Z","authorship":{"kind":"copy_practice","originalAuthor":"王羲之","referenceTitle":"怀仁集圣教序"},"media":[{"id":"wm1","kind":"image","src":"https://cdn.example.invalid/w1.jpg","width":1200,"height":1600}]}'
       });
       mock.registerRoute({
         method: 'GET',
@@ -110,6 +110,7 @@ export default function workPageUnitTest() {
 
       await store.openWork('work-1', '临圣教序');
       expect(store.publishedWork?.authorName).assertEqual('书生');
+      expect(store.publishedWork?.authorship?.kind).assertEqual('copy_practice');
       expect(store.likeCount).assertEqual(3);
       expect(store.commentCount).assertEqual(2);
 

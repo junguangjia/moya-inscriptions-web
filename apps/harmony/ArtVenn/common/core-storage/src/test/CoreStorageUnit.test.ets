@@ -148,11 +148,24 @@ export default function coreStorageUnitTest() {
       expect(store.activeSessionCredential()).assertUndefined();
 
       store.removeAccount('user-1');
-      expect(store.activeAccountId()).assertEqual('user-2');
-
-      store.enterGuestMode();
+      // Removing the active account returns to guest (undefined), never auto-switching to user-2!
       expect(store.activeAccountId()).assertUndefined();
       expect(store.listAccounts().length).assertEqual(2);
+
+      // Pending sign-out retains vaulted secret until confirmed.
+      store.switchAccount('user-2');
+      store.markPendingSignOut('user-2');
+      expect(store.activeAccountId()).assertUndefined();
+      expect(store.listPendingSignOutAccountIds().length).assertEqual(1);
+      expect(store.readSessionCredential('user-2') !== undefined).assertTrue();
+      store.confirmPendingSignOut('user-2');
+      expect(store.listPendingSignOutAccountIds().length).assertEqual(0);
+      expect(store.readSessionCredential('user-2')).assertUndefined();
+
+      store.switchAccount('user-3');
+      store.enterGuestMode();
+      expect(store.activeAccountId()).assertUndefined();
+      expect(store.listAccounts().length).assertEqual(1);
 
       store.clearAllAccounts();
       expect(store.listAccounts().length).assertEqual(0);

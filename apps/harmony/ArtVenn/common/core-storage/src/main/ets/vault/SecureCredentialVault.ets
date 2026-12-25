@@ -47,6 +47,7 @@ export interface AddAccountOutcome {
 
 const KEY_ACCOUNT_SLOTS: string = 'artvenn.auth.account_slots_v1';
 const KEY_ACTIVE_ACCOUNT_ID: string = 'artvenn.auth.active_account_id_v1';
+const KEY_PENDING_SIGN_OUTS: string = 'artvenn.auth.pending_sign_outs_v1';
 const VAULT_PREFIX: string = 'artvenn_acct_sess_';
 
 /**
@@ -208,6 +209,7 @@ export class MultiAccountSessionStore {
     }
 
     this.persistAccounts(slots);
+    this.removeFromPendingSignOuts(targetId);
     this.prefsDriver.putString(KEY_ACTIVE_ACCOUNT_ID, targetId);
     this.epoch.advance();
 
@@ -254,7 +256,85 @@ export class MultiAccountSessionStore {
     }
   }
 
-  /** Removes a single held account; switches active to next healthy account or guest. */
+  listPendingSignOutAccountIds(): string[] {
+    const raw = this.prefsDriver.getString(KEY_PENDING_SIGN_OUTS);
+    if (raw === undefined || raw.length === 0) {
+      return [];
+    }
+    try {
+      const parsed = JSON.parse(raw) as Object;
+      if (!Array.isArray(parsed)) {
+        return [];
+      }
+      const arr = parsed as Object[];
+      const out: string[] = [];
+      for (let i = 0; i < arr.length; i++) {
+        const item: Object = arr[i];
+        if (typeof item === 'string' && item.length > 0 && !out.includes(item)) {
+          out.push(item);
+        }
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  private persistPendingSignOuts(ids: string[]): void {
+    if (ids.length === 0) {
+      this.prefsDriver.deleteKey(KEY_PENDING_SIGN_OUTS);
+    } else {
+      this.prefsDriver.putString(KEY_PENDING_SIGN_OUTS, JSON.stringify(ids));
+    }
+  }
+
+  private addPendingSignOut(accountId: string): void {
+    const list = this.listPendingSignOutAccountIds();
+    if (!list.includes(accountId)) {
+      list.push(accountId);
+      this.persistPendingSignOuts(list);
+    }
+  }
+
+  private removeFromPendingSignOuts(accountId: string): void {
+    const list = this.listPendingSignOutAccountIds().filter((id: string) => id !== accountId);
+    this.persistPendingSignOuts(list);
+  }
+
+  /**
+   * Moves an account whose remote `POST /v1/community/auth/sign-out` failed into
+   * the `PENDING_SIGN_OUT` retry queue (HD4 / HM14): removes it from active
+   * switchable slots while RETAINING its vaulted secret until the server confirms
+   * revocation (`204` or `401`). Never auto-switches into another held account.
+   */
+  markPendingSignOut(accountId: string): void {
+    const slots = this.listAccounts();
+    const remaining: AccountSessionSlot[] = [];
+    for (let i = 0; i < slots.length; i++) {
+      if (slots[i].accountId !== accountId) {
+        remaining.push(slots[i]);
+      }
+    }
+    this.persistAccounts(remaining);
+    this.addPendingSignOut(accountId);
+    if (this.prefsDriver.getString(KEY_ACTIVE_ACCOUNT_ID) === accountId) {
+      this.prefsDriver.deleteKey(KEY_ACTIVE_ACCOUNT_ID);
+    }
+    this.epoch.advance();
+  }
+
+  /** Completes a pending sign-out after server confirmation, erasing the vaulted secret. */
+  confirmPendingSignOut(accountId: string): void {
+    this.vault.deleteSecret(`${VAULT_PREFIX}${accountId}`);
+    this.removeFromPendingSignOuts(accountId);
+  }
+
+  /**
+   * Removes a confirmed signed-out account and deletes its vaulted secret.
+   * When the removed account was active, returns to signed-out/guest state
+   * (`activeAccountId = undefined`) while keeping remaining held accounts listed
+   * (never silently auto-switches into another account).
+   */
   removeAccount(accountId: string): AccountSessionSlot | undefined {
     const slots = this.listAccounts();
     const remaining: AccountSessionSlot[] = [];
@@ -264,32 +344,32 @@ export class MultiAccountSessionStore {
       }
     }
     this.vault.deleteSecret(`${VAULT_PREFIX}${accountId}`);
+    this.removeFromPendingSignOuts(accountId);
     this.persistAccounts(remaining);
 
     const currentActive = this.prefsDriver.getString(KEY_ACTIVE_ACCOUNT_ID);
     if (currentActive === accountId) {
-      let nextActive: AccountSessionSlot | undefined = undefined;
-      for (let i = 0; i < remaining.length; i++) {
-        if (remaining[i].status === 'active') {
-          nextActive = remaining[i];
-          break;
-        }
-      }
-      if (nextActive !== undefined) {
-        this.prefsDriver.putString(KEY_ACTIVE_ACCOUNT_ID, nextActive.accountId);
-      } else {
-        this.prefsDriver.deleteKey(KEY_ACTIVE_ACCOUNT_ID);
-      }
+      this.prefsDriver.deleteKey(KEY_ACTIVE_ACCOUNT_ID);
     }
     this.epoch.advance();
     return this.activeAccountSlot();
   }
 
-  /** Signs out all held accounts locally and removes every vaulted secret. */
-  clearAllAccounts(): void {
+  /**
+   * Clears all held switchable accounts on this device. Vaulted secrets for
+   * `retainPendingAccountIds` are preserved in the `PENDING_SIGN_OUT` retry queue
+   * until remote revocation succeeds; all other secrets are erased immediately.
+   */
+  clearAllAccounts(retainPendingAccountIds: ReadonlyArray<string> = []): void {
     const slots = this.listAccounts();
     for (let i = 0; i < slots.length; i++) {
-      this.vault.deleteSecret(`${VAULT_PREFIX}${slots[i].accountId}`);
+      const id = slots[i].accountId;
+      if (retainPendingAccountIds.includes(id)) {
+        this.addPendingSignOut(id);
+      } else {
+        this.vault.deleteSecret(`${VAULT_PREFIX}${id}`);
+        this.removeFromPendingSignOuts(id);
+      }
     }
     this.prefsDriver.deleteKey(KEY_ACCOUNT_SLOTS);
     this.prefsDriver.deleteKey(KEY_ACTIVE_ACCOUNT_ID);

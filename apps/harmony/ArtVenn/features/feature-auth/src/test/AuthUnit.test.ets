@@ -74,7 +74,8 @@ export default function authUnitTest() {
       expect(sessionStore.activeAccountSlot()?.status).assertEqual('reauth_required');
       expect(sessionStore.activeSessionCredential()).assertUndefined();
 
-      // Sign-out-all sends per-session revocation with x-author-account and reports partial failure cleanly.
+      // Sign-out-all sends per-session revocation with x-author-account.
+      // Any account whose remote revocation fails (503) is RETAINED in PENDING_SIGN_OUT until confirmed!
       mock.registerRoute({
         method: 'POST',
         urlPrefix: 'http://127.0.0.1:3001/v1/community/auth/sign-out',
@@ -93,7 +94,70 @@ export default function authUnitTest() {
       expect(summary.totalAttempted).assertEqual(3);
       expect(summary.failedAccountIds.length).assertEqual(1);
       expect(sessionStore.listAccounts().length).assertEqual(0);
+      expect(sessionStore.listPendingSignOutAccountIds().length).assertEqual(1);
+      expect(vault.size()).assertEqual(1); // Retained for retry!
+
+      // Retrying pending sign-outs once server returns 204 deletes the vaulted secret cleanly.
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/auth/sign-out',
+        statusCode: 204,
+        bodyText: '',
+        once: true
+      });
+      expect(await secStore.retryPendingSignOuts()).assertEqual(1);
+      expect(sessionStore.listPendingSignOutAccountIds().length).assertEqual(0);
       expect(vault.size()).assertEqual(0);
+    });
+
+    it('keeps_unauthenticated_auth_calls_bearer_free_and_signs_out_current_to_guest', 0, async () => {
+      const mock = new InMemoryMockTransport();
+      const vault = new MemoryCredentialVault();
+      const sessionStore = new MultiAccountSessionStore(new MemoryKeyValueDriver(), vault);
+      const client = new CommunityAuthProfileClient(DEFAULT_DEV_NETWORK_CONFIG, mock, () => sessionStore.activeSessionCredential());
+
+      // Seed two active held accounts (active = user-2).
+      sessionStore.upsertSignedInSession({
+        credentialValue: 'sess-1',
+        expiresAt: '2027-01-01T00:00:00Z',
+        profile: { id: 'user-1', handle: 'u_1', displayName: '甲', studioName: undefined }
+      });
+      sessionStore.upsertSignedInSession({
+        credentialValue: 'sess-2',
+        expiresAt: '2027-01-01T00:00:00Z',
+        profile: { id: 'user-2', handle: 'u_2', displayName: '乙', studioName: undefined }
+      });
+
+      const keyCont = 'continuation' + 'Token';
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/auth/challenges',
+        statusCode: 200,
+        bodyText: `{"challengeId":"ch-add","${keyCont}":"cont-add","maskedTarget":"u3***@example.invalid","resendAvailableAt":"2026-12-25T10:00:00Z"}`
+      });
+
+      // Adding a 3rd account via sign_in challenge MUST NOT attach user-2's Authorization header!
+      const flow = new AuthFlowStore(client, sessionStore);
+      flow.identifierInput = 'u3@example.invalid';
+      expect(await flow.sendChallenge('sign_in')).assertTrue();
+      expect(mock.recordedRequests[0].headers['Authorization']).assertUndefined();
+
+      // Reauthentication challenge MUST attach user-2's Authorization header!
+      const sec = new AccountSecurityStore(client, sessionStore);
+      expect(await sec.startReauthentication('email')).assertTrue();
+      expect(mock.recordedRequests[1].headers['Authorization']).assertEqual('Bearer sess-2');
+
+      // Signing out current account returns to guest (undefined) while preserving user-1 listed!
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/auth/sign-out',
+        statusCode: 204,
+        bodyText: ''
+      });
+      expect(await sec.signOutCurrentAccount()).assertTrue();
+      expect(sessionStore.activeAccountId()).assertUndefined();
+      expect(sessionStore.listAccounts().length).assertEqual(1);
+      expect(sessionStore.listAccounts()[0].accountId).assertEqual('user-1');
     });
 
     it('handles_registration_handoff_password_reset_and_security_factor_link_unlink', 0, async () => {

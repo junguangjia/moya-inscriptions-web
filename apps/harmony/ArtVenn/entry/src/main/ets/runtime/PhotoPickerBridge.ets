@@ -61,7 +61,10 @@ export async function pickSinglePhotoAsRgba(maxEdgePx: number = 1024): Promise<P
       desiredSize: { width: targetW, height: targetH }
     };
     pixelMap = await imgSource.createPixelMap(decodeOpts);
-    const byteLen = targetW * targetH * 4;
+    const actualSize = pixelMap.getImageInfoSync().size;
+    const decodedW = Math.max(1, actualSize.width);
+    const decodedH = Math.max(1, actualSize.height);
+    const byteLen = decodedW * decodedH * 4;
     const buf = new ArrayBuffer(byteLen);
     pixelMap.readPixelsToBufferSync(buf);
     const rgba = new Uint8Array(buf);
@@ -69,8 +72,8 @@ export async function pickSinglePhotoAsRgba(maxEdgePx: number = 1024): Promise<P
       ok: true,
       cancelled: false,
       bitmap: {
-        width: targetW,
-        height: targetH,
+        width: decodedW,
+        height: decodedH,
         rgba,
         sourceUri: selectedUri
       },

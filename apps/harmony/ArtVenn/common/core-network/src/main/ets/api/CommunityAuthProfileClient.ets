@@ -68,6 +68,7 @@ export interface AuthorListQuery {
 
 interface HeaderBuildOptions {
   readonly jsonBody?: boolean;
+  readonly attachSession?: boolean;
   readonly requireAuthorAccount?: boolean;
   readonly explicitSession?: SessionCredential;
   readonly contentType?: string;
@@ -158,7 +159,8 @@ export class CommunityAuthProfileClient {
     } else if (options.jsonBody === true) {
       headers['Content-Type'] = 'application/json';
     }
-    const session = this.activeSession(options.explicitSession);
+    const shouldAttachSession = options.attachSession !== false;
+    const session = shouldAttachSession ? this.activeSession(options.explicitSession) : undefined;
     if (session !== undefined) {
       headers['Authorization'] = session.authorizationHeaderValue();
       if (options.requireAuthorAccount === true) {
@@ -292,10 +294,15 @@ export class CommunityAuthProfileClient {
     if (req.reauthCredential !== undefined && req.reauthCredential.length > 0) {
       payload['reauthToken'] = req.reauthCredential;
     }
+    // Only account-security challenge purposes (`reauthenticate`, `link`, `replace`)
+    // bind to the active account's Bearer session; `sign_in`, `register`, and
+    // `password_reset` MUST run unauthenticated to preserve multi-account isolation.
+    const needsActiveSession =
+      req.purpose === 'reauthenticate' || req.purpose === 'link' || req.purpose === 'replace';
     return this.runJson<ChallengeCreateResponse>({
       method: 'POST',
       url: this.apiUrl('/v1/community/auth/challenges'),
-      headers: this.buildHeaders({ jsonBody: true }),
+      headers: this.buildHeaders({ jsonBody: true, attachSession: needsActiveSession }),
       body: JSON.stringify(payload),
       timeoutMs: this.config.timeoutMs
     }, decodeChallengeCreateResponse, cancelToken);
@@ -317,7 +324,7 @@ export class CommunityAuthProfileClient {
     return this.runJson<ChallengeVerifyResult>({
       method: 'POST',
       url: this.apiUrl('/v1/community/auth/challenges/verify'),
-      headers: this.buildHeaders({ jsonBody: true }),
+      headers: this.buildHeaders({ jsonBody: true, attachSession: false }),
       body: JSON.stringify(payload),
       timeoutMs: this.config.timeoutMs
     }, decodeChallengeVerifyResult, cancelToken);
@@ -336,7 +343,7 @@ export class CommunityAuthProfileClient {
     return this.runJson<AuthSessionPayload>({
       method: 'POST',
       url: this.apiUrl('/v1/community/auth/passwords/login'),
-      headers: this.buildHeaders({ jsonBody: true }),
+      headers: this.buildHeaders({ jsonBody: true, attachSession: false }),
       body: JSON.stringify(payload),
       timeoutMs: this.config.timeoutMs
     }, decodeAuthSessionEnvelope, cancelToken);
@@ -354,7 +361,7 @@ export class CommunityAuthProfileClient {
     return this.runJson<boolean>({
       method: 'POST',
       url: this.apiUrl('/v1/community/auth/passwords/reset'),
-      headers: this.buildHeaders({ jsonBody: true }),
+      headers: this.buildHeaders({ jsonBody: true, attachSession: false }),
       body: JSON.stringify(payload),
       timeoutMs: this.config.timeoutMs
     }, decodePasswordResetResponse, cancelToken);
@@ -385,7 +392,7 @@ export class CommunityAuthProfileClient {
     return this.runJson<AuthSessionPayload>({
       method: 'POST',
       url: this.apiUrl('/v1/community/auth/registrations'),
-      headers: this.buildHeaders({ jsonBody: true }),
+      headers: this.buildHeaders({ jsonBody: true, attachSession: false }),
       body: JSON.stringify(payload),
       timeoutMs: this.config.timeoutMs
     }, decodeAuthSessionEnvelope, cancelToken);
@@ -499,9 +506,17 @@ export class CommunityAuthProfileClient {
     query: AuthorListQuery = {},
     cancelToken?: HttpCancellationToken
   ): Promise<ApiCallResult<AuthorWorksPage>> {
+    // OpenAPI `readAuthorWorks` accepts strictly `page` and `pageSize` (rejects `search`/`kind`).
+    const params: string[][] = [];
+    if (query.page !== undefined) {
+      params.push(['page', `${Math.max(1, Math.floor(query.page))}`]);
+    }
+    if (query.pageSize !== undefined) {
+      params.push(['pageSize', `${Math.max(1, Math.min(50, Math.floor(query.pageSize)))}`]);
+    }
     return this.runJson<AuthorWorksPage>({
       method: 'GET',
-      url: this.apiUrl(`/v1/community/authors/${encodeURIComponent(authorId)}/works`, this.authorListParams(query)),
+      url: this.apiUrl(`/v1/community/authors/${encodeURIComponent(authorId)}/works`, params),
       headers: this.buildHeaders({}),
       body: undefined,
       timeoutMs: this.config.timeoutMs

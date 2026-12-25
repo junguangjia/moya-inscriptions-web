@@ -188,6 +188,18 @@ export default function coreNetworkUnitTest() {
 
       expect(client.resolveProfileMediaRenditionUrl('med-1', 'avatar-512'))
         .assertEqual('http://127.0.0.1:3001/v1/community/media/med-1/avatar-512');
+
+      // readAuthorWorks sends strictly page & pageSize (never search/kind).
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/authors/user-1/works',
+        statusCode: 200,
+        bodyText: '{"items":[],"page":1,"pageSize":24,"total":0}'
+      });
+      await client.readAuthorWorks('user-1', { page: 1, pageSize: 24, search: 'ignored', kind: 'work' });
+      const worksReq = mock.recordedRequests[mock.recordedRequests.length - 1];
+      expect(worksReq.url.includes('search=')).assertFalse();
+      expect(worksReq.url.includes('kind=')).assertFalse();
     });
   });
 }

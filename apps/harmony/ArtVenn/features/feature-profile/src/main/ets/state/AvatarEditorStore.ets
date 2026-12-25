@@ -8,9 +8,9 @@ import {
   ProfileTonePreset,
   RgbaSourceBitmap,
   buildXuanSampleBitmap,
-  encodeRgbaToSanitizedPng,
   isUnsupportedHeicPathOrError,
-  renderAdjustedRgba
+  renderAdjustedRgba,
+  tryEncodeRgbaToSanitizedPng
 } from '../editors/ProfileMediaPipeline';
 
 export type AvatarSavePhase =
@@ -49,6 +49,7 @@ export class AvatarEditorStore {
 
   private sourceBitmap: RgbaSourceBitmap | undefined = undefined;
   private pendingUploadRequestId: string | undefined = undefined;
+  private pendingCommitRequestId: string | undefined = undefined;
   private pendingPngBytes: Uint8Array | undefined = undefined;
   private pendingUploadedMediaId: string | undefined = undefined;
 
@@ -120,12 +121,17 @@ export class AvatarEditorStore {
     return this.pendingUploadRequestId;
   }
 
+  getPendingCommitRequestId(): string | undefined {
+    return this.pendingCommitRequestId;
+  }
+
   hasPendingResumableSave(): boolean {
     return this.pendingUploadRequestId !== undefined && this.pendingPngBytes !== undefined;
   }
 
   private clearPendingUpload(): void {
     this.pendingUploadRequestId = undefined;
+    this.pendingCommitRequestId = undefined;
     this.pendingPngBytes = undefined;
     this.pendingUploadedMediaId = undefined;
   }
@@ -133,7 +139,7 @@ export class AvatarEditorStore {
   /**
    * Exports sanitized 512px PNG and executes resumable two-step save:
    * 1. `POST /v1/community/media` (stable `x-request-id` UUID)
-   * 2. `POST /v1/community/me/avatar`
+   * 2. `POST /v1/community/me/avatar` (stable `requestId` UUID across retries)
    */
   async saveAvatar(): Promise<boolean> {
     this.errorMessage = '';
@@ -142,8 +148,13 @@ export class AvatarEditorStore {
       this.statusCopy = '正在保存头像，回到应用后会继续。';
       const src = this.sourceBitmap ?? buildXuanSampleBitmap(64, 64);
       const rgba = renderAdjustedRgba(src, this.exportSizePx, this.exportSizePx, this.currentAdjustments());
-      const cleanPng = encodeRgbaToSanitizedPng(this.exportSizePx, this.exportSizePx, rgba);
-      const check = sanitizePngForCommunityMedia(cleanPng);
+      const encoded = tryEncodeRgbaToSanitizedPng(this.exportSizePx, this.exportSizePx, rgba);
+      if (!encoded.ok || encoded.bytes === undefined) {
+        this.savePhase = 'error';
+        this.errorMessage = '头像导出校验失败，请重试。';
+        return false;
+      }
+      const check = sanitizePngForCommunityMedia(encoded.bytes);
       if (!check.ok || check.sanitizedBytes === undefined) {
         this.savePhase = 'error';
         this.errorMessage = '头像导出校验失败，请重试。';
@@ -151,6 +162,7 @@ export class AvatarEditorStore {
       }
       this.pendingPngBytes = check.sanitizedBytes;
       this.pendingUploadRequestId = generateRequestUuid();
+      this.pendingCommitRequestId = generateRequestUuid();
     }
 
     return this.resumePendingSave();
@@ -180,8 +192,11 @@ export class AvatarEditorStore {
       this.pendingUploadedMediaId = uploadRes.data.id;
     }
 
+    if (this.pendingCommitRequestId === undefined) {
+      this.pendingCommitRequestId = generateRequestUuid();
+    }
     this.savePhase = 'applying';
-    const commitRes = await this.client.changeOwnAvatar(this.pendingUploadedMediaId, generateRequestUuid());
+    const commitRes = await this.client.changeOwnAvatar(this.pendingUploadedMediaId, this.pendingCommitRequestId);
     if (commitRes.isNetworkError) {
       this.savePhase = 'waiting_network';
       this.statusCopy = '头像保存等待网络恢复，回到应用后会自动继续。';

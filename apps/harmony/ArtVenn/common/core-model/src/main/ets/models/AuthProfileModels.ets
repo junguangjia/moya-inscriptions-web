@@ -229,7 +229,7 @@ export interface AuthorRelationshipPage {
   readonly total: number;
 }
 
-export type WorkAuthorshipKind = 'original' | 'copy' | 'attribution' | 'unknown';
+export type WorkAuthorshipKind = 'original' | 'copy_practice' | 'material_sharing' | 'unknown';
 
 export interface WorkAuthorship {
   readonly kind: WorkAuthorshipKind;

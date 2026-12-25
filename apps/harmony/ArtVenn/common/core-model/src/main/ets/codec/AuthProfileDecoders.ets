@@ -76,7 +76,7 @@ const VERIFY_OUTCOMES: ReadonlyArray<ChallengeVerifyOutcome> = [
 ];
 const MEDIA_TYPES: ReadonlyArray<MediaContentType> = ['image/webp', 'image/jpeg', 'unknown'];
 const WORK_VISIBILITIES: ReadonlyArray<WorkVisibility> = ['public', 'self', 'unknown'];
-const AUTHORSHIP_KINDS: ReadonlyArray<WorkAuthorshipKind> = ['original', 'copy', 'attribution', 'unknown'];
+const AUTHORSHIP_KINDS: ReadonlyArray<WorkAuthorshipKind> = ['original', 'copy_practice', 'material_sharing', 'unknown'];
 
 function asRec(value: Object | null | undefined): JsonRecord | undefined {
   if (value === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) {

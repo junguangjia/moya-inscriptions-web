@@ -25,6 +25,7 @@ export interface SignOutAllSummary {
 export class AccountSecurityStore {
   @Trace accounts: AccountSessionSlot[] = [];
   @Trace activeAccountId: string = '';
+  @Trace pendingSignOutCount: number = 0;
   @Trace security: AuthAccountSecurity | undefined = undefined;
   @Trace loading: boolean = false;
   @Trace statusMessage: string = '';
@@ -62,6 +63,7 @@ export class AccountSecurityStore {
   syncFromVault(): void {
     this.accounts = this.sessionStore.listAccounts();
     this.activeAccountId = this.sessionStore.activeAccountId() ?? '';
+    this.pendingSignOutCount = this.sessionStore.listPendingSignOutAccountIds().length;
   }
 
   async loadSecurityFactors(): Promise<void> {
@@ -102,6 +104,12 @@ export class AccountSecurityStore {
     return false;
   }
 
+  /**
+   * Signs out ONLY the currently active account and returns to signed-out/guest
+   * state (`activeAccountId = ''`) while keeping all other held accounts listed
+   * (never auto-switches into another account). Unconfirmed remote revocations
+   * are retained in the `PENDING_SIGN_OUT` retry queue (HD4 / HM14).
+   */
   async signOutCurrentAccount(): Promise<boolean> {
     const active = this.sessionStore.activeAccountSlot();
     if (active === undefined) {
@@ -119,13 +127,18 @@ export class AccountSecurityStore {
       const res = await this.client.signOutPublicSession(cred);
       remoteOk = res.ok || res.statusCode === 401;
     }
-    this.sessionStore.removeAccount(accountId);
+    if (remoteOk) {
+      this.sessionStore.removeAccount(accountId);
+    } else {
+      // HD4 / HM14: keep vaulted secret in PENDING_SIGN_OUT until server confirms revocation.
+      this.sessionStore.markPendingSignOut(accountId);
+    }
     this.syncFromVault();
     this.security = undefined;
     this.loading = false;
     this.statusMessage = remoteOk
       ? '已退出并移除该账户。'
-      : '已从本机移除该账户，但远端撤销未获确认（网络异常）。';
+      : '已从本机停用该账户，待网络恢复后自动重发远端撤销。';
     this.onAccountTopologyChanged('sign_out');
     return remoteOk;
   }
@@ -152,14 +165,14 @@ export class AccountSecurityStore {
       }
     }
 
-    this.sessionStore.clearAllAccounts();
+    this.sessionStore.clearAllAccounts(failed);
     this.syncFromVault();
     this.security = undefined;
     this.loading = false;
     if (failed.length === 0) {
       this.statusMessage = '已退出此设备上的全部账户。';
     } else {
-      this.errorMessage = `已清理本机全部账户，其中 ${failed.length} 个账户远端撤销未确认。`;
+      this.errorMessage = `已停用本机全部账户，其中 ${failed.length} 个账户已保留待重试远端撤销。`;
     }
     this.onAccountTopologyChanged('sign_out');
     return {
@@ -167,6 +180,32 @@ export class AccountSecurityStore {
       remoteRevoked: revoked,
       failedAccountIds: failed
     };
+  }
+
+  /** Replays all `PENDING_SIGN_OUT` sessions and erases vaulted secrets once server confirms `204`/`401`. */
+  async retryPendingSignOuts(): Promise<number> {
+    const pendingIds = this.sessionStore.listPendingSignOutAccountIds();
+    let confirmed = 0;
+    for (let i = 0; i < pendingIds.length; i++) {
+      const acctId = pendingIds[i];
+      const cred = this.sessionStore.readSessionCredential(acctId);
+      if (cred === undefined) {
+        this.sessionStore.confirmPendingSignOut(acctId);
+        confirmed += 1;
+        continue;
+      }
+      const res = await this.client.signOutPublicSession(cred);
+      if (res.ok || res.statusCode === 401) {
+        this.sessionStore.confirmPendingSignOut(acctId);
+        confirmed += 1;
+      }
+    }
+    this.syncFromVault();
+    if (confirmed > 0 && this.pendingSignOutCount === 0) {
+      this.statusMessage = '待确认的远端退出已全部完成。';
+      this.errorMessage = '';
+    }
+    return confirmed;
   }
 
   async startReauthentication(channel: AuthChannel): Promise<boolean> {
@@ -183,7 +222,9 @@ export class AccountSecurityStore {
       return false;
     }
     this.activeReauthChallengeId = res.data.challengeId;
-    this.reauthContinuation = res.data.continuationCredential ?? '';
+    if (res.data.continuationCredential !== undefined && res.data.continuationCredential.length > 0) {
+      this.reauthContinuation = res.data.continuationCredential;
+    }
     this.statusMessage = `安全验证码已发送至 ${res.data.maskedTarget}`;
     return true;
   }
@@ -238,7 +279,9 @@ export class AccountSecurityStore {
       return false;
     }
     this.factorChallengeId = res.data.challengeId;
-    this.factorContinuation = res.data.continuationCredential ?? '';
+    if (res.data.continuationCredential !== undefined && res.data.continuationCredential.length > 0) {
+      this.factorContinuation = res.data.continuationCredential;
+    }
     this.statusMessage = `验证码已发送至 ${res.data.maskedTarget}`;
     return true;
   }

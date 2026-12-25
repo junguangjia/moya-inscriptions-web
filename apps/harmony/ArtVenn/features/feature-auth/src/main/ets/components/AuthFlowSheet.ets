@@ -68,7 +68,15 @@ export struct AuthFlowSheet {
   build() {
     Scroll() {
       Column({ space: 20 }) {
-        if (this.store.productAccess?.mode === 'closed_beta') {
+        if (this.store.productAccess?.access === 'restricted') {
+          Text('当前账号暂未开放访问。')
+            .fontSize(12)
+            .fontColor(this.palette.seal)
+            .padding(12)
+            .width('100%')
+            .backgroundColor(this.palette.sealWash)
+            .border({ width: 0.6, color: this.palette.seal })
+        } else if (this.store.productAccess?.mode === 'closed_beta') {
           Text('当前处于内测阶段，部分功能需登录后访问。')
             .fontSize(12)
             .fontColor(this.palette.inkSecond)

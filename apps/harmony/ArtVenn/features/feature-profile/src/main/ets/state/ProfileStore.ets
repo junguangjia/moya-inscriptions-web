@@ -226,8 +226,10 @@ export class ProfileStore {
     }
     const base = this.editStudioBase.trim();
     const suffix = this.editStudioSuffix.trim();
-    let studioName: string | undefined = undefined;
-    let studioSuffix: string | undefined = undefined;
+    // Explicitly send empty strings (`""`) when both studio inputs are cleared so the
+    // Backend clears an existing studio name instead of preserving it when omitted.
+    let studioName: string = '';
+    let studioSuffix: string = '';
     if (base.length > 0 || suffix.length > 0) {
       const combined = `${base}${suffix}`;
       const pairCheck = validateStudioNamePair(combined, suffix);

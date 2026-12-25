@@ -252,7 +252,11 @@ export struct WorkPageScreen {
             .fontColor(this.palette.onSeal)
             .height(40)
             .onClick(() => {
-              this.store.openCatalog(this.store.catalogId, this.store.titleHint);
+              if (this.store.targetType === 'work') {
+                this.store.openWork(this.store.catalogId, this.store.titleHint);
+              } else {
+                this.store.openCatalog(this.store.catalogId, this.store.titleHint);
+              }
             })
         }
         .padding(32)
@@ -641,9 +645,11 @@ export struct WorkPageScreen {
             Text(
               work.authorship.kind === 'original'
                 ? '创作方式：原创'
-                : work.authorship.kind === 'copy'
-                  ? '创作方式：临摹 / 仿作'
-                  : '创作方式：录文 / 署名说明'
+                : work.authorship.kind === 'copy_practice'
+                  ? '创作方式：临摹 / 习作'
+                  : work.authorship.kind === 'material_sharing'
+                    ? '创作方式：资料分享'
+                    : '创作方式：署名说明'
             )
               .fontSize(13)
               .fontColor(this.palette.inkSecond)

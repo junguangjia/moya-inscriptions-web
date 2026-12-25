@@ -1,4 +1,4 @@
-import { computeCrc32, sanitizePngForCommunityMedia } from '@artvenn/core-model';
+import { PNG_MAX_BYTES, computeCrc32, sanitizePngForCommunityMedia } from '@artvenn/core-model';
 
 export type ProfileTonePreset = 'original' | 'xuan_paper' | 'clear_ink' | 'warm_scroll';
 
@@ -49,7 +49,7 @@ export interface CoverDimensionStep {
 }
 
 export const AVATAR_CANONICAL_SIZE_PX: number = 512;
-export const MAX_COMMUNITY_MEDIA_BYTES: number = 5 * 1024 * 1024; // 5 MiB
+export const MAX_COMMUNITY_MEDIA_BYTES: number = PNG_MAX_BYTES; // 4 MiB backend hard cap
 
 /** Stepped 4:3 cover export dimensions from highest fidelity down to guaranteed-safe byte cap. */
 export const COVER_STEPPED_DIMENSIONS: ReadonlyArray<CoverDimensionStep> = [
@@ -138,12 +138,18 @@ function zlibStoreCompress(raw: Uint8Array): Uint8Array {
   return out;
 }
 
+export interface PngEncodeAttempt {
+  readonly ok: boolean;
+  readonly bytes: Uint8Array | undefined;
+  readonly errorCode: string | undefined;
+}
+
 /**
- * Pure ArkTS lossless PNG encoder (RGBA -> RGB 24-bit clean PNG).
+ * Non-throwing pure ArkTS lossless PNG encoder (RGBA -> RGB 24-bit clean PNG).
  * Output contains ONLY `IHDR`, `sRGB`, single contiguous `IDAT`, and empty `IEND`
  * (zero EXIF/GPS/iCCP/tEXt metadata) and is validated through `sanitizePngForCommunityMedia`.
  */
-export function encodeRgbaToSanitizedPng(width: number, height: number, rgba: Uint8Array): Uint8Array {
+export function tryEncodeRgbaToSanitizedPng(width: number, height: number, rgba: Uint8Array): PngEncodeAttempt {
   const safeW = Math.max(1, Math.min(8192, Math.floor(width)));
   const safeH = Math.max(1, Math.min(8192, Math.floor(height)));
   const stride = safeW * 3 + 1;
@@ -194,9 +200,17 @@ export function encodeRgbaToSanitizedPng(width: number, height: number, rgba: Ui
 
   const sanitized = sanitizePngForCommunityMedia(combined);
   if (!sanitized.ok || sanitized.sanitizedBytes === undefined) {
-    throw new Error(`PNG_EXPORT_FAILED:${sanitized.errorCode ?? 'UNKNOWN'}`);
+    return { ok: false, bytes: undefined, errorCode: sanitized.errorCode ?? 'UNKNOWN' };
   }
-  return sanitized.sanitizedBytes;
+  return { ok: true, bytes: sanitized.sanitizedBytes, errorCode: undefined };
+}
+
+export function encodeRgbaToSanitizedPng(width: number, height: number, rgba: Uint8Array): Uint8Array {
+  const res = tryEncodeRgbaToSanitizedPng(width, height, rgba);
+  if (!res.ok || res.bytes === undefined) {
+    throw new Error(`PNG_EXPORT_FAILED:${res.errorCode ?? 'UNKNOWN'}`);
+  }
+  return res.bytes;
 }
 
 function clampByte(v: number): number {
@@ -297,7 +311,8 @@ export interface SteppedCoverExportResult {
 
 /**
  * Exports a 4:3 profile cover PNG using stepped dimensions until sanitized bytes
- * satisfy `maxBytes` (default 5 MiB). Accepts custom `steps` for fast unit tests.
+ * satisfy `min(maxBytes, PNG_MAX_BYTES)` (4 MiB backend hard cap). Steps cleanly
+ * down on `SIZE_EXCEEDED` without throwing uncaught exceptions.
  */
 export function exportSteppedCoverPng(
   source: RgbaSourceBitmap,
@@ -305,14 +320,19 @@ export function exportSteppedCoverPng(
   maxBytes: number = MAX_COMMUNITY_MEDIA_BYTES,
   steps: ReadonlyArray<CoverDimensionStep> = COVER_STEPPED_DIMENSIONS
 ): SteppedCoverExportResult {
+  const effectiveCap = Math.min(maxBytes, PNG_MAX_BYTES);
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
+    // Fast lower-bound guard: stored-zlib 24-bit RGB scanlines are always > width * height * 3 bytes.
+    if (step.width * step.height * 3 + step.height + 64 > effectiveCap) {
+      continue;
+    }
     const rgba = renderAdjustedRgba(source, step.width, step.height, adj);
-    const pngBytes = encodeRgbaToSanitizedPng(step.width, step.height, rgba);
-    if (pngBytes.length <= maxBytes) {
+    const attempt = tryEncodeRgbaToSanitizedPng(step.width, step.height, rgba);
+    if (attempt.ok && attempt.bytes !== undefined && attempt.bytes.length <= effectiveCap) {
       return {
         ok: true,
-        pngBytes,
+        pngBytes: attempt.bytes,
         width: step.width,
         height: step.height,
         stepIndex: i,

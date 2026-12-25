@@ -128,9 +128,9 @@ export class AuthFlowStore {
       this.errorMessage = '请输入登录账号。';
       return false;
     }
-    const pwdCheck = validatePassword(this.passwordInput);
-    if (!pwdCheck.valid) {
-      this.errorMessage = '请输入合法密码（至少 6 位，包含字母与数字）。';
+    // authPasswordLoginRequestSchema accepts any 1..80 char password so login never leaks composition rules.
+    if (this.passwordInput.length === 0 || this.passwordInput.length > 80) {
+      this.errorMessage = '请输入密码。';
       return false;
     }
     this.loading = true;
@@ -181,7 +181,9 @@ export class AuthFlowStore {
     this.activeChallengeId = res.data.challengeId;
     this.maskedTarget = res.data.maskedTarget;
     this.resendAvailableAt = res.data.resendAvailableAt;
-    this.continuationSecret = res.data.continuationCredential ?? '';
+    if (res.data.continuationCredential !== undefined && res.data.continuationCredential.length > 0) {
+      this.continuationSecret = res.data.continuationCredential;
+    }
     this.verifyCodeInput = '';
     this.step = 'verify_code';
     this.infoMessage = `验证码已发送至 ${res.data.maskedTarget}`;

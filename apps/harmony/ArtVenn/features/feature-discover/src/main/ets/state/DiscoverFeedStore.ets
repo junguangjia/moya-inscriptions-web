@@ -67,15 +67,18 @@ export class DiscoverFeedStore {
   private readonly api: PublicApiClient;
   private readonly prefs: DevicePreferencesStore;
   private readonly cache: ReadingCacheStore;
+  private readonly onSessionUnauthorized: (() => void) | undefined;
 
   constructor(
     api: PublicApiClient,
     prefs: DevicePreferencesStore,
-    cache: ReadingCacheStore
+    cache: ReadingCacheStore,
+    onSessionUnauthorized?: () => void
   ) {
     this.api = api;
     this.prefs = prefs;
     this.cache = cache;
+    this.onSessionUnauthorized = onSessionUnauthorized;
     this.selectedInterests = prefs.getDiscoverInterests();
   }
 
@@ -181,6 +184,12 @@ export class DiscoverFeedStore {
     });
 
     this.refreshing = false;
+    if (res.statusCode === 401 && this.onSessionUnauthorized !== undefined) {
+      // behavior-discover-account-queue: mark active session reauth_required and recover as guest.
+      this.resetQueueStateForFreshStart();
+      this.onSessionUnauthorized();
+      return;
+    }
     if (res.statusCode === 409) {
       // Silent 409 stale-queue rebuild once at load: MUST reset queue, token, after=0, passed=[] (no 422).
       this.resetQueueStateForFreshStart();
