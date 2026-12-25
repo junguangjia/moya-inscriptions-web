@@ -1,8 +1,11 @@
 # Owner Amendment — The Home timeline without ceilings
 
-- Status: Awaiting the Owner's signature, asked for at the merge of the
-  `timeline-fast-load-v1` PR. It has no effect before that merge.
-- Effective date: at that merge, once signed.
+- Status: Signed by the Owner on 2026-12-25 (「都同意」: the signature, the
+  merge of PR #537 and the release of the Backend, the Admin, the Web and the
+  compression of the public lists, answered together). The question named the
+  two changes a reader or operator can notice: how soon the public list follows
+  a change, and what a device may keep (section 2, items 4 and 5).
+- Effective date: at the merge of PR #537.
 - Authority: the Owner's instructions of 2026-12-24, quoted in section 1 and
   recorded as Issue #530 r2 (`timeline-fast-load-v1`).
 - Applies to: the public contract, the Backend, Admin with its MCP, and the
