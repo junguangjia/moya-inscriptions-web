@@ -36,3 +36,7 @@ export {
   parseSseEvents,
   CommunityInteractionClient
 } from './src/main/ets/api/CommunityInteractionClient';
+
+export {
+  PublishingClient
+} from './src/main/ets/api/PublishingClient';

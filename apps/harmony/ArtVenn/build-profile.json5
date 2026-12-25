@@ -62,6 +62,10 @@
       "srcPath": "./engines/vertical-text"
     },
     {
+      "name": "photo_edit",
+      "srcPath": "./engines/photo-edit"
+    },
+    {
       "name": "feature_qa",
       "srcPath": "./features/feature-qa"
     },
@@ -100,6 +104,10 @@
     {
       "name": "feature_moderation",
       "srcPath": "./features/feature-moderation"
+    },
+    {
+      "name": "feature_publish",
+      "srcPath": "./features/feature-publish"
     }
   ]
 }

@@ -7,6 +7,8 @@ import {
   DiscoverItem,
   DiscussionTargetType,
   ReportTargetType,
+  ThreadSummary,
+  WorkVisibility,
   generateRequestUuid,
   parseAppDeepLink
 } from '@artvenn/core-model';
@@ -17,6 +19,7 @@ import {
   HttpTransport,
   NetworkConfig,
   PublicApiClient,
+  PublishingClient,
   RcpHttpTransport
 } from '@artvenn/core-network';
 import {
@@ -26,6 +29,7 @@ import {
   MemoryCredentialVault,
   MemoryKeyValueDriver,
   MultiAccountSessionStore,
+  PublishingRecoveryStore,
   ReadingCacheStore,
   SecureCredentialVault,
   ThemePreference
@@ -55,6 +59,7 @@ import {
   AppealSessionStore,
   ModerationStore
 } from '@artvenn/feature-moderation';
+import { ComposerStore } from '@artvenn/feature-publish';
 import { BreakpointName, sanitizeDimensionVp } from '../adaptive/LayoutMetrics';
 
 export type PrimaryTabId = 'discover' | 'news' | 'catalog' | 'timeline' | 'me';
@@ -101,14 +106,17 @@ export class AppShellState {
   @Trace reportSheetOpen: boolean = false;
   @Trace appealSignInSheetOpen: boolean = false;
   @Trace accountDeletionSheetOpen: boolean = false;
+  @Trace composerOpen: boolean = false;
   @Trace statusBanner: string = '';
 
   readonly config: NetworkConfig;
   readonly api: PublicApiClient;
   readonly communityClient: CommunityAuthProfileClient;
   readonly interactionClient: CommunityInteractionClient;
+  readonly publishingClient: PublishingClient;
   readonly prefs: DevicePreferencesStore;
   readonly cache: ReadingCacheStore;
+  readonly publishingRecovery: PublishingRecoveryStore;
   readonly sessionStore: MultiAccountSessionStore;
   readonly discoverStore: DiscoverFeedStore;
   readonly catalogStore: CatalogBrowseStore;
@@ -127,6 +135,7 @@ export class AppShellState {
   readonly appealSessionStore: AppealSessionStore;
   readonly moderationStore: ModerationStore;
   readonly accountDeletionStore: AccountDeletionStore;
+  readonly composerStore: ComposerStore;
 
   private postFirstFrameStarted: boolean = false;
   private catalogLoadedOnce: boolean = false;
@@ -142,12 +151,14 @@ export class AppShellState {
     this.config = config;
     this.prefs = new DevicePreferencesStore(driver);
     this.cache = new ReadingCacheStore(driver);
+    this.publishingRecovery = new PublishingRecoveryStore(driver);
     this.sessionStore = new MultiAccountSessionStore(driver, vault);
 
     const sessionProvider = () => this.sessionStore.activeSessionCredential();
     this.api = new PublicApiClient(config, transport, sessionProvider);
     this.communityClient = new CommunityAuthProfileClient(config, transport, sessionProvider);
     this.interactionClient = new CommunityInteractionClient(config, transport, sessionProvider);
+    this.publishingClient = new PublishingClient(config, transport, sessionProvider);
 
     this.discoverStore = new DiscoverFeedStore(this.api, this.prefs, this.cache, (): boolean => {
       const activeId = this.sessionStore.activeAccountId();
@@ -198,15 +209,21 @@ export class AppShellState {
       this.communityClient,
       this.interactionClient,
       this.sessionStore,
-      (_deletedAccountId: string) => {
-        // Stop foreground SSE stream and erase ONLY the deleted account's bound Discover queue & caches.
+      (deletedAccountId: string) => {
+        // Stop foreground SSE stream and erase ONLY the deleted account's bound Discover queue, caches & upload checkpoints.
         this.inboxStore.stopForegroundStream();
+        this.publishingRecovery.clearAccountRecovery(deletedAccountId);
         this.cache.clearAllAccountScopedCaches();
         this.discoverStore.clearItemsAndResetForAccountChange();
         this.syncAccountHeaderState();
         this.ownProfileLoadedForAccount = '';
         this.discoverStore.loadInitial(true);
       }
+    );
+    this.composerStore = new ComposerStore(
+      this.publishingClient,
+      this.interactionClient,
+      this.publishingRecovery
     );
 
     // HP5 synchronous cold-start hydration (zero network, zero QA).
@@ -277,6 +294,7 @@ export class AppShellState {
     // HM07 / behavior-discover-account-queue:
     // Continue eligible guest queue on guest -> signed-in; start fresh on account owner change.
     if (prevAccount !== undefined && prevAccount !== payload.profile.id) {
+      this.inboxStore.stopForegroundStream();
       this.cache.clearAllAccountScopedCaches();
       this.discoverStore.loadInitial(true);
     } else {
@@ -483,6 +501,74 @@ export class AppShellState {
     this.settingsSheetOpen = false;
     this.accountDeletionStore.reset();
     this.accountDeletionSheetOpen = true;
+  }
+
+  openComposerNew(): void {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    const acctId = this.activeAccount?.accountId ?? '';
+    this.composerStore.openNew(acctId, false);
+    this.composerOpen = true;
+  }
+
+  openComposerForThread(thread: ThreadSummary): void {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    const acctId = this.activeAccount?.accountId ?? '';
+    this.composerStore.openForThread(acctId, thread.id, thread.title);
+    this.composerOpen = true;
+  }
+
+  openComposerForTimelineEntry(entryId: string, entryTitle: string): void {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    const acctId = this.activeAccount?.accountId ?? '';
+    this.composerStore.openForTimelineEntry(acctId, entryId, entryTitle);
+    this.composerOpen = true;
+  }
+
+  async openComposerToEditWork(workId: string): Promise<void> {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    const acctId = this.activeAccount?.accountId ?? '';
+    this.workPageOpen = false;
+    this.composerOpen = true;
+    await this.composerStore.openForEditingWork(acctId, workId, true);
+  }
+
+  async toggleOwnedWorkVisibility(workId: string, nextVisibility: WorkVisibility): Promise<void> {
+    const ok = await this.composerStore.changeWorkVisibility(workId, nextVisibility);
+    if (ok) {
+      this.statusBanner = nextVisibility === 'public' ? '作品已转为公开可见' : '作品已设为仅自己可见';
+      this.workPageStore.openWork(workId, this.workPageStore.titleHint);
+      this.refreshOwnProfile();
+    } else if (this.composerStore.errorMessage.length > 0) {
+      this.statusBanner = this.composerStore.errorMessage;
+    }
+  }
+
+  async deleteOwnedWork(workId: string): Promise<void> {
+    const ok = await this.composerStore.permanentlyDeleteWork(workId);
+    if (ok) {
+      this.workPageOpen = false;
+      this.statusBanner = '作品已永久删除';
+      this.refreshOwnProfile();
+      this.discoverStore.loadInitial(true);
+    } else if (this.composerStore.errorMessage.length > 0) {
+      this.statusBanner = this.composerStore.errorMessage;
+    }
+  }
+
+  closeComposer(): void {
+    this.composerOpen = false;
   }
 
   openColophonForCurrentWork(): void {

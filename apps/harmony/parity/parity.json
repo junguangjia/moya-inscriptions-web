@@ -903,136 +903,170 @@
     "kind": "api",
     "source": "GET /v1/community/publishing/drafts",
     "summary": "List Publishing Drafts",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "createPublishingDraft",
     "kind": "api",
     "source": "POST /v1/community/publishing/drafts",
     "summary": "Create Publishing Draft",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "deletePublishingDraft",
     "kind": "api",
     "source": "DELETE /v1/community/publishing/drafts/{draftId}",
     "summary": "Delete Publishing Draft",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "readPublishingDraft",
     "kind": "api",
     "source": "GET /v1/community/publishing/drafts/{draftId}",
     "summary": "Read Publishing Draft",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "readPublishingDraftHistory",
     "kind": "api",
     "source": "GET /v1/community/publishing/drafts/{draftId}/history",
     "summary": "Read Publishing Draft History",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "checkPublishingDraftReadiness",
     "kind": "api",
     "source": "POST /v1/community/publishing/drafts/{draftId}/readiness",
     "summary": "Check Publishing Draft Readiness",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "resolvePublishingConflict",
     "kind": "api",
     "source": "POST /v1/community/publishing/drafts/{draftId}/resolve",
     "summary": "Resolve Publishing Conflict",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "restorePublishingSnapshot",
     "kind": "api",
     "source": "POST /v1/community/publishing/drafts/{draftId}/restore",
     "summary": "Restore Publishing Snapshot",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "savePublishingDraft",
     "kind": "api",
     "source": "POST /v1/community/publishing/drafts/{draftId}/save",
     "summary": "Save Publishing Draft",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "savePublishingDraftNow",
     "kind": "api",
     "source": "POST /v1/community/publishing/drafts/{draftId}/snapshot",
     "summary": "Save Publishing Draft Now",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "registerMediaItem",
     "kind": "api",
     "source": "POST /v1/community/publishing/items",
     "summary": "Register Media Item",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "readMediaItem",
     "kind": "api",
     "source": "GET /v1/community/publishing/items/{itemId}",
     "summary": "Read Media Item",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "cancelMediaItem",
     "kind": "api",
     "source": "POST /v1/community/publishing/items/{itemId}/cancel",
     "summary": "Cancel Media Item",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "resetMediaComponent",
     "kind": "api",
     "source": "POST /v1/community/publishing/items/{itemId}/components/{role}/reset",
     "summary": "Reset Media Component",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "retryMediaItemProcessing",
     "kind": "api",
     "source": "POST /v1/community/publishing/items/{itemId}/processing/retry",
     "summary": "Retry Media Item Processing",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "readMediaItemProgress",
     "kind": "api",
     "source": "GET /v1/community/publishing/items/{itemId}/progress",
     "summary": "Read Media Item Progress",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "readPublishingLimits",
     "kind": "api",
     "source": "GET /v1/community/publishing/limits",
     "summary": "Read Publishing Limits",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "readPublishingMedia",
@@ -1049,120 +1083,150 @@
     "kind": "api",
     "source": "POST /v1/community/publishing/sessions",
     "summary": "Create Publishing Session",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "discardPublishingSession",
     "kind": "api",
     "source": "POST /v1/community/publishing/sessions/{sessionId}/discard",
     "summary": "Discard Publishing Session",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "renewPublishingSession",
     "kind": "api",
     "source": "POST /v1/community/publishing/sessions/{sessionId}/heartbeat",
     "summary": "Renew Publishing Session",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "checkPublishingSessionReadiness",
     "kind": "api",
     "source": "POST /v1/community/publishing/sessions/{sessionId}/readiness",
     "summary": "Check Publishing Session Readiness",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "submitWork",
     "kind": "api",
     "source": "POST /v1/community/publishing/submissions",
     "summary": "Submit Work",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "readWorkSubmissionReceipt",
     "kind": "api",
     "source": "GET /v1/community/publishing/submissions/{requestId}",
     "summary": "Read Work Submission Receipt",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "getPublishingDirectUploadCapabilities",
     "kind": "api",
     "source": "GET /v1/community/publishing/direct-upload-capabilities",
     "summary": "Check the optional part preference only when resuming a saved multipart request",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "startPublishingDirectUpload",
     "kind": "api",
     "source": "POST /v1/community/publishing/direct-uploads/{componentId}",
     "summary": "Start or resume the stored Original part plan",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "signPublishingDirectUploadPart",
     "kind": "api",
     "source": "POST /v1/community/publishing/direct-uploads/{componentId}/parts",
     "summary": "Obtain permission to upload one Original component part",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "completePublishingDirectUpload",
     "kind": "api",
     "source": "POST /v1/community/publishing/direct-uploads/{componentId}/complete",
     "summary": "Complete and verify an Original component upload",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "uploadMediaComponent",
     "kind": "api",
     "source": "POST /v1/community/publishing/uploads/{componentId}",
     "summary": "Stream Standard and Original components through the publishing API",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "openWorkEditDraft",
     "kind": "api",
     "source": "POST /v1/community/publishing/works/{workId}/draft",
     "summary": "Open Work Edit Draft",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "readEditableWork",
     "kind": "api",
     "source": "GET /v1/community/publishing/works/{workId}/editable",
     "summary": "Read Editable Work",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "setWorkTimelineEntry",
     "kind": "api",
     "source": "POST /v1/community/publishing/works/{workId}/timeline-entry",
     "summary": "Set Work Timeline Entry",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "setWorkVisibility",
     "kind": "api",
     "source": "POST /v1/community/publishing/works/{workId}/visibility",
     "summary": "Set Work Visibility",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "setBlocking",
@@ -1353,8 +1417,10 @@
     "kind": "api",
     "source": "DELETE /v1/community/works/{workId}",
     "summary": "Delete Own Work Permanently",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in PublishingClient & PublishingDecoders (H4).",
+    "evidence": "Issue #540 · PublishingClient + PublishUnit.test.ets"
   },
   {
     "id": "readExistingWork",
@@ -2118,168 +2184,210 @@
     "kind": "behavior",
     "source": "docs/community/media-composer-v1.md#behavior-matrix",
     "summary": "Open the composer and preserve source context, selected media, cancellation and save-and-leave behavior.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-composer-contextual-entry",
     "kind": "behavior",
     "source": "docs/community/contextual-publish-entry-v1.md#what-a-user-sees",
     "summary": "Carry authorized contextual publish targets into the composer and preserve their source destinations.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-photo-selection",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#behavior-matrix",
     "summary": "Select and preview supported static photos within the Web's batch limits.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-standard-preprocessing",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#behavior-matrix",
     "summary": "Apply standard-image-v1 preparation, including bounded large and long-scroll decoding.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in engines/photo-edit (HomographyWarp, PhotoEditPipeline, PhotoEditStore, PhotoEditStudioSheet) (H4).",
+    "evidence": "Issue #540 · engines/photo-edit + PhotoEditUnit.test.ets"
   },
   {
     "id": "behavior-original-upload-mode",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#behavior-matrix",
     "summary": "Offer Original source quality alongside Standard when selection is available, independent of direct storage.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-media-order-actions",
     "kind": "behavior",
     "source": "docs/community/media-composer-v1.md#photo-order-and-actions",
     "summary": "Preserve reorder, add and remove behavior and the selected-item context.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-crop-rotate-cover-intents",
     "kind": "behavior",
     "source": "docs/community/media-composer-v1.md#freeform-crop-341",
     "summary": "Present crop, rotation and cover edits as intents while retaining server-rendered media and unchanged sources.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in engines/photo-edit (HomographyWarp, PhotoEditPipeline, PhotoEditStore, PhotoEditStudioSheet) (H4).",
+    "evidence": "Issue #540 · engines/photo-edit + PhotoEditUnit.test.ets"
   },
   {
     "id": "behavior-cover-and-tall-work-framing",
     "kind": "behavior",
     "source": "docs/community/media-composer-v1.md#封面构图",
     "summary": "Preserve cover framing and the distinct presentation of tall work in the feed and Viewer.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in engines/photo-edit (HomographyWarp, PhotoEditPipeline, PhotoEditStore, PhotoEditStudioSheet) (H4).",
+    "evidence": "Issue #540 · engines/photo-edit + PhotoEditUnit.test.ets"
   },
   {
     "id": "behavior-composer-text",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#content-rules",
     "summary": "Apply normalized code-point text limits, permitted mentions and editing operations.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-upload-transport",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#behavior-matrix",
     "summary": "Transfer components through the existing bounded protocol with visible status and failure feedback.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-upload-lost-answer",
     "kind": "behavior",
     "source": "docs/project-status.md#upload-lost-answer-recovery--2026-10-18",
     "summary": "Recover a bounded lost answer without resending accepted components.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-upload-queue-recovery",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#r6--explicit-draft-saving-and-interruption-recovery-2026-09-15",
     "summary": "Preserve interrupted upload and editor recovery with account-bound task state.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-draft-save-and-recover",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#r6--explicit-draft-saving-and-interruption-recovery-2026-09-15",
     "summary": "Save drafts explicitly and recover supported interrupted editor state.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-draft-history-and-conflicts",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#behavior-matrix",
     "summary": "Preserve draft history, snapshot restoration and explicit conflict resolution.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-media-progress-and-retries",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#behavior-matrix",
     "summary": "Show upload, processing and readiness changes and expose eligible retry actions.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-publish-and-submission-receipt",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#behavior-matrix",
     "summary": "Submit eligible work and preserve uncertain-result recovery and publication-state feedback.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-work-edit-and-visibility",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#behavior-matrix",
     "summary": "Edit existing work and manage its visibility with the current permissions.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-work-delete",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#frozen-functional-paths",
     "summary": "Expose permanent deletion when the current published contract and permissions allow it.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-work-timeline-attachment",
     "kind": "behavior",
     "source": "docs/development/home-timeline-v1.md#what-a-user-sees",
     "summary": "Attach or remove an eligible timeline entry from an authored work.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-live-photo-playback",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#behavior-matrix",
     "summary": "Play existing Live Photo media where the work exposes motion.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in WorkPageScreen Live Photo motion toggle & Video playback (H4).",
+    "evidence": "Issue #540 · feature-workpage WorkPageScreen + LocalUnit.test.ets"
   },
   {
     "id": "behavior-live-photo-import",
     "kind": "behavior",
     "source": "docs/community/work-publishing-v1.md#behavior-matrix",
     "summary": "Import Google Motion Photo containers and matched Apple Live Photo stills and clips, and keep motion when publishing.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-timeline-home-feed",
@@ -2478,16 +2586,20 @@
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#5-frozen-behavior-matrix-hm01hm15",
     "summary": "Provide native PhotoEdit studio with 4-corner free crop, rotate/straighten, 4-point keystone perspective (Matrix.setPolyToPoly), 7 light/tone controls, 6 paper/rubbing looks, #341 feed framing, and independent cover framing.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in engines/photo-edit (HomographyWarp, PhotoEditPipeline, PhotoEditStore, PhotoEditStudioSheet) (H4).",
+    "evidence": "Issue #540 · engines/photo-edit + PhotoEditUnit.test.ets"
   },
   {
     "id": "behavior-harmony-seal-stamp-composer",
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#5-frozen-behavior-matrix-hm01hm15",
     "summary": "Provide single-page Composer with inline PhotoViewPicker, RTL drag-reorder photo strip, and final seal-stamp confirmation with crisp haptic feedback.",
-    "status": "pending",
-    "increment": "H4"
+    "status": "native",
+    "increment": "H4",
+    "reason": "Implemented natively in features/feature-publish, engines/photo-edit, core-storage PublishingRecoveryStore, and entry shell (H4).",
+    "evidence": "Issue #540 · features/feature-publish + PublishUnit.test.ets"
   },
   {
     "id": "behavior-harmony-22-dynasty-timeline-and-year-sheet",

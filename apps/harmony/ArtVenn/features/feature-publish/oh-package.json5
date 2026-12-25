@@ -1,0 +1,15 @@
+{
+  "name": "@artvenn/feature-publish",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS native single-page Composer, RTL photo strip, draft/snapshot/conflict manager, 1 MiB resumable multipart direct upload, Live Photo pairing, and seal-stamp publishing.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/design-system": "file:../../common/design-system",
+    "@artvenn/core-model": "file:../../common/core-model",
+    "@artvenn/core-network": "file:../../common/core-network",
+    "@artvenn/core-storage": "file:../../common/core-storage",
+    "@artvenn/photo-edit": "file:../../engines/photo-edit"
+  }
+}

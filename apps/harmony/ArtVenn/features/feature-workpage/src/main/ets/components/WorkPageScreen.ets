@@ -55,7 +55,12 @@ export struct WorkPageScreen {
   @Param onRequireSignIn: () => void = () => {};
   @Param onOpenColophonSheet: () => void = () => {};
   @Param onReportComment: (commentId: string) => void = () => {};
+  @Param onEditWork: (workId: string) => void = () => {};
+  @Param onToggleWorkVisibility: (workId: string, nextVisibility: 'public' | 'self') => void = () => {};
+  @Param onDeleteWork: (workId: string) => void = () => {};
 
+  @Local private playingLiveMediaId: string = '';
+  @Local private confirmDeleteWorkId: string = '';
   private readonly swiperController: SwiperController = new SwiperController();
   private pinchStartScale: number = 1.0;
   private panStartX: number = 0;
@@ -90,6 +95,20 @@ export struct WorkPageScreen {
       return this.store.detail?.title ?? this.store.titleHint;
     }
     return `图 ${this.store.currentMediaIndex + 1} / ${total} ▾`;
+  }
+
+  private resolveLiveMotionUrl(mediaId: string): string {
+    const work = this.store.publishedWork;
+    if (work === undefined) {
+      return '';
+    }
+    for (let i = 0; i < work.media.length; i++) {
+      const m = work.media[i];
+      if (m.id === mediaId && m.kind === 'live' && m.motionSrc !== undefined && m.motionSrc.length > 0) {
+        return this.resolveMediaUrl(m.motionSrc);
+      }
+    }
+    return '';
   }
 
   @Builder
@@ -292,7 +311,19 @@ export struct WorkPageScreen {
         Swiper(this.swiperController) {
           ForEach(this.store.mediaList().slice(), (media: CatalogMediaItem) => {
             Stack({ alignContent: Alignment.Center }) {
-              if (this.store.selectMediaRendition(media, 1200) !== null) {
+              if (
+                this.playingLiveMediaId === media.id &&
+                this.resolveLiveMotionUrl(media.id).length > 0
+              ) {
+                Video({ src: this.resolveLiveMotionUrl(media.id) })
+                  .autoPlay(true)
+                  .loop(true)
+                  .muted(false)
+                  .controls(false)
+                  .objectFit(ImageFit.Contain)
+                  .width('100%')
+                  .height('100%')
+              } else if (this.store.selectMediaRendition(media, 1200) !== null) {
                 Image(this.store.selectMediaRendition(media, 1200)!.resolvedUrl)
                   .width('100%')
                   .height('100%')
@@ -318,10 +349,25 @@ export struct WorkPageScreen {
                 .scale({ x: this.store.zoomScale, y: this.store.zoomScale })
                 .translate({ x: this.store.panOffsetX, y: this.store.panOffsetY })
               }
+
+              // Live Photo motion toggle pill when work exposes motionSrc (`behavior-live-photo-playback`)
+              if (this.resolveLiveMotionUrl(media.id).length > 0) {
+                Text(this.playingLiveMediaId === media.id ? '实况播放中 · 停' : '实况 · 播')
+                  .fontSize(12)
+                  .fontColor(this.playingLiveMediaId === media.id ? this.palette.onSeal : this.palette.ink)
+                  .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                  .borderRadius(HARMONY_RADII.capsuleVp)
+                  .backgroundColor(this.playingLiveMediaId === media.id ? this.palette.seal : this.palette.raised)
+                  .position({ x: 16, y: 76 })
+                  .onClick(() => {
+                    ArtVennHaptics.trigger('toggle_on');
+                    this.playingLiveMediaId = this.playingLiveMediaId === media.id ? '' : media.id;
+                  })
+              }
             }
             .width('100%')
             .height('100%')
-          }, (media: CatalogMediaItem) => `wp_${media.id}`)
+          }, (media: CatalogMediaItem) => `wp_${media.id}_${this.playingLiveMediaId === media.id ? 'live' : 'still'}`)
         }
         .index(this.store.currentMediaIndex)
         .direction(Direction.Rtl)
@@ -331,6 +377,7 @@ export struct WorkPageScreen {
         .width('100%')
         .height('100%')
         .onChange((idx: number) => {
+          this.playingLiveMediaId = '';
           ArtVennHaptics.trigger('selection_tick');
           this.store.jumpToMedia(idx);
         })
@@ -689,6 +736,75 @@ export struct WorkPageScreen {
             .lineHeight(28)
             .fontColor(this.palette.ink)
             .width('100%')
+        }
+
+        // Authored work management (H4 `behavior-work-edit-and-visibility`, `behavior-work-delete`)
+        if (work.canEdit) {
+          Column({ space: 10 }) {
+            Divider().color(this.palette.borderRule)
+            Text('作者管理').fontSize(13).fontColor(this.palette.inkSecond).width('100%')
+            Row({ space: 10 }) {
+              Button('编辑作品')
+                .type(ButtonType.Capsule)
+                .backgroundColor(this.palette.slot)
+                .fontColor(this.palette.ink)
+                .height(38)
+                .fontSize(13)
+                .layoutWeight(1)
+                .onClick(() => {
+                  this.store.closeSheet();
+                  this.onEditWork(work.id);
+                })
+
+              Button(work.visibility === 'self' ? '转为公开' : '仅自己可见')
+                .type(ButtonType.Capsule)
+                .backgroundColor(this.palette.slot)
+                .fontColor(this.palette.ink)
+                .height(38)
+                .fontSize(13)
+                .layoutWeight(1)
+                .onClick(() => {
+                  const nextVis: 'public' | 'self' = work.visibility === 'self' ? 'public' : 'self';
+                  this.onToggleWorkVisibility(work.id, nextVis);
+                })
+            }
+            .width('100%')
+
+            if (this.confirmDeleteWorkId === work.id) {
+              Row({ space: 10 }) {
+                Button('取消')
+                  .type(ButtonType.Capsule)
+                  .backgroundColor(this.palette.slot)
+                  .fontColor(this.palette.ink)
+                  .height(38)
+                  .layoutWeight(1)
+                  .onClick(() => {
+                    this.confirmDeleteWorkId = '';
+                  })
+                Button('确认永久删除')
+                  .type(ButtonType.Capsule)
+                  .backgroundColor(this.palette.seal)
+                  .fontColor(this.palette.onSeal)
+                  .height(38)
+                  .layoutWeight(1)
+                  .onClick(() => {
+                    this.confirmDeleteWorkId = '';
+                    this.store.closeSheet();
+                    this.onDeleteWork(work.id);
+                  })
+              }
+              .width('100%')
+            } else {
+              Text('永久删除此作品')
+                .fontSize(13)
+                .fontColor(this.palette.seal)
+                .padding({ top: 4, bottom: 4 })
+                .onClick(() => {
+                  this.confirmDeleteWorkId = work.id;
+                })
+            }
+          }
+          .width('100%')
         }
       }
       .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 12, bottom: 36 })

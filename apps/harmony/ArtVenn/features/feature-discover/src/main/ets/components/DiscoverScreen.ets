@@ -43,6 +43,7 @@ export struct DiscoverScreen {
   @Param onToggleLayout: () => void = () => {};
   @Param onOpenSettings: () => void = () => {};
   @Param onOpenPrivacy: () => void = () => {};
+  @Param onOpenComposer: () => void = () => {};
 
   @Computed
   get palette(): HarmonyPalette {
@@ -118,6 +119,21 @@ export struct DiscoverScreen {
       .layoutWeight(1)
 
       Row({ space: 12 }) {
+        Text('＋')
+          .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
+          .fontSize(16)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.onSeal)
+          .width(34)
+          .height(34)
+          .textAlign(TextAlign.Center)
+          .borderRadius(HARMONY_RADII.capsuleVp)
+          .backgroundColor(this.palette.seal)
+          .onClick(() => {
+            ArtVennHaptics.trigger('selection_tick');
+            this.onOpenComposer();
+          })
+
         Text(this.feedLayout === 'calligraphy' ? '双列' : '书法')
           .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
           .fontSize(13)

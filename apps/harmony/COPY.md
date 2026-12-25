@@ -69,3 +69,12 @@ recorded below for Owner review at acceptance (HD2, HD12).
 
 Policy, terms, community rules, and privacy pages remain hosted Web documents
 and open in the system browser on the configured Web origin.
+
+
+## H4 Publishing Composer & PhotoEdit Studio
+
+- Top-bar actions: `发布作品`, `编辑作品`, `草稿`, `发布`, `历史快照`, `落款用印`, `落款发布`, `再改改`, `核对发布状态`.
+- Photo strip & quality controls: `选图`, `修图`, `标清`, `原图`, `封面`, `实况`, `实况 · 播`, `实况播放中 · 停`, `失败·重试`.
+- PhotoEdit studio tabs & paper/rubbing looks: `裁剪`, `透视`, `光影`, `纸拓`, `呈现`; `原图`, `素宣`, `清墨`, `乌金拓`, `蝉翼拓`, `朱拓`; `完整留白（长卷推荐）`, `裁切充满画框`, `取景重心`.
+- Authorship & visibility: `暂不声明`, `原创`, `临摹习作`, `资料分享`, `公开`, `仅自己`, `作者管理`, `转为公开`, `仅自己可见`, `永久删除此作品`, `确认永久删除`.
+- Draft conflict & recovery: `草稿版本冲突`, `保留本机版本`, `采用云端版本`, `该草稿已在其他设备更新或存在未解决冲突，请重新打开核对后再删除。`.
