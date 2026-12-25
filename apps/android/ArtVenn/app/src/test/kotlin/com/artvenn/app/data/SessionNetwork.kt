@@ -48,6 +48,7 @@ class SeenCall(
     val authorization: String?,
     val assertion: String?,
     val body: String?,
+    val validator: String? = null,
 )
 
 class ScriptedBackend : Interceptor {
@@ -84,6 +85,7 @@ class ScriptedBackend : Interceptor {
             request.header("Authorization"),
             request.header("x-author-account"),
             body,
+            request.header("If-None-Match"),
         )
         heldResponses.remove(path)?.let {
             check(it.await(10, TimeUnit.SECONDS)) { "Scripted response was not released" }
@@ -96,6 +98,7 @@ class ScriptedBackend : Interceptor {
             else -> queue.poll()!!
         }
         return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status).message("synthetic")
+            .apply { if (path.endsWith("/timeline/manifest")) header("ETag", "\"synthetic\"") }
             .body(text.toResponseBody("application/json".toMediaType())).build()
     }
 }

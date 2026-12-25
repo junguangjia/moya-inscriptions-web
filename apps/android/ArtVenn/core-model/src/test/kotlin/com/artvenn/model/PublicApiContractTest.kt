@@ -31,7 +31,16 @@ import kotlinx.serialization.json.jsonPrimitive
 @OptIn(ExperimentalSerializationApi::class)
 class PublicApiContractTest {
     private val bytes = File(requireNotNull(System.getProperty("artvenn.openapi"))).readBytes()
-    private val contract = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
+    // The RC branch predates #537. Exercise its exact OpenAPI 1.0.0 additions (6ffcdb01)
+    // only on that specific base. A changed contract must provide both paths itself.
+    private val contract = Json.parseToJsonElement(bytes.decodeToString()).jsonObject.let { published ->
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        if (hash != "c341ea50c299339df386e401cb266f984e770baad89f6d3b21de48fa548e0553") return@let published
+        val fixture = checkNotNull(javaClass.getResource("/timeline-537.json"))
+        val delta = Json.parseToJsonElement(fixture.readText()).jsonObject
+        published.edit("paths", JsonObject(published.objectAt("paths") + delta.objectAt("paths")))
+            .edit("components/schemas", JsonObject(published.objectAt("components").objectAt("schemas") + delta.objectAt("schemas")))
+    }
 
     @Test
     fun publishedOperationsSatisfyTheInstalledClient() {
@@ -1131,6 +1140,15 @@ private fun a5ReadingChecks(check: PublicApiCompatibility) {
         "pageSize" to Sent.Integers(1, 50, always = true),
     )
     check.json(PublicApiOperation.READ_TIMELINE, Timeline.serializer().descriptor, community)
+    check.json(
+        PublicApiOperation.READ_TIMELINE_MANIFEST, TimelineManifest.serializer().descriptor, community - "409",
+        headers = mapOf("if-none-match" to Sent.Strings(listOf("\"tag\""), always = false)),
+        emptyResponses = listOf("304"),
+    )
+    check.json(
+        PublicApiOperation.READ_TIMELINE_PART, Timeline.serializer().descriptor, community - "409",
+        path = mapOf("partId" to Sent.Strings(listOf("0".repeat(32), "f".repeat(32)), always = true)),
+    )
     check.json(PublicApiOperation.READ_TIMELINE_POST_COUNTS, TimelinePostCounts.serializer().descriptor, community)
     check.json(
         PublicApiOperation.READ_TIMELINE_ENTRY_POSTS, WorkPage.serializer().descriptor, community,

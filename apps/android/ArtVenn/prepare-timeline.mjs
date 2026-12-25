@@ -10,8 +10,6 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
-const MAX_RESPONSE = 4_000_000;
-const MAX_DIRECTORY = 1024 * 1024;
 const id = /^[a-z0-9-]{1,64}$/;
 
 function check(condition) {
@@ -34,7 +32,7 @@ function text(value) {
 // Match TimelineDirectory.from, additionally dropping all publishing links.
 // Never copy a row or media object wholesale, even after shape validation.
 export function project(entries, savedAt) {
-  check(Array.isArray(entries) && entries.length > 0 && entries.length <= 5000);
+  check(Array.isArray(entries) && entries.length > 0);
   check(Number.isSafeInteger(savedAt) && savedAt > 0);
   const ids = new Set();
   const portraits = Object.create(null);
@@ -94,7 +92,6 @@ export function project(entries, savedAt) {
   const bytes = Buffer.from(
     JSON.stringify({ savedAt, timeline: { entries: rows }, portraits }),
   );
-  check(bytes.length <= MAX_DIRECTORY);
   return bytes;
 }
 
@@ -122,10 +119,7 @@ export async function download(properties, request = fetch) {
       ),
   );
   const chunks = [];
-  let size = 0;
   for await (const chunk of response.body) {
-    size += chunk.length;
-    check(size <= MAX_RESPONSE);
     chunks.push(chunk);
   }
   const decoded = new TextDecoder("utf-8", { fatal: true }).decode(

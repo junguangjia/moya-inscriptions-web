@@ -25,7 +25,6 @@ internal class TimelineDirectory private constructor(
 
     companion object {
         const val ASSET = "timeline-v1.json"
-        const val MAX_BYTES = 1024 * 1024
 
         fun from(timeline: Timeline, savedAt: Long): TimelineDirectory {
             val portraits = mutableMapOf<String, Boolean>()
@@ -36,19 +35,10 @@ internal class TimelineDirectory private constructor(
             return TimelineDirectory(savedAt, Timeline(text), portraits)
         }
 
-        /** Bound even a compressed or malformed asset, and do not expose decoder messages. */
+        /** Never expose decoder messages. */
         fun read(open: () -> InputStream): TimelineDirectory? = try {
             open().buffered().use { input ->
-                val bytes = ByteArray(MAX_BYTES + 1)
-                var size = 0
-                while (size < bytes.size) {
-                    val count = input.read(bytes, size, bytes.size - size)
-                    if (count < 0) break
-                    if (count == 0) return null
-                    size += count
-                }
-                if (size !in 1..MAX_BYTES) return null
-                val text = bytes.decodeToString(0, size, throwOnInvalidSequence = true)
+                val text = input.readBytes().decodeToString(throwOnInvalidSequence = true)
                 if ("://" in text) null else Json.decodeFromString(serializer(), text)
             }
         } catch (_: IOException) {

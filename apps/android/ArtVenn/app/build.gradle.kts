@@ -53,7 +53,7 @@ val releaseVersionCodeInput = providers.gradleProperty("artvenn.releaseVersionCo
 val timelineRequired = releaseVersionCodeInput != null && releaseBackend.isNotEmpty()
 if (timelineRequired) {
     val directory = layout.projectDirectory.file("src/release/assets/timeline-v1.json")
-    require(directory.asFile.isFile && directory.asFile.length() in 1L..1_048_576L) {
+    require(directory.asFile.isFile && directory.asFile.length() > 0) {
         "Run prepare-timeline.mjs in a fresh private release export before packaging"
     }
 }

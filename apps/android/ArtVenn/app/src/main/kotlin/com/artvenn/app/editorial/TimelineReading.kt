@@ -110,6 +110,16 @@ internal fun TimelinePanel(active: Boolean, padding: PaddingValues, linkedYear: 
             }
         }
     }
+    // Also expire a page left mounted offline, without waiting for the next tab switch.
+    LaunchedEffect(page, active) {
+        val visible = page ?: return@LaunchedEffect
+        if (!active || visible.index.projected) return@LaunchedEffect
+        kotlinx.coroutines.delay(visible.mediaRemaining(android.os.SystemClock.elapsedRealtime()))
+        if (page === visible) {
+            page = sources.restoreTimeline(reader, revision)
+            counts = sources.cachedCounts(reader, revision)
+        }
+    }
     val requestRefresh: () -> Unit = {
         if (active && refresh != TimelineRefresh.INITIAL && refresh != TimelineRefresh.LOADING) {
             refresh = TimelineRefresh.LOADING

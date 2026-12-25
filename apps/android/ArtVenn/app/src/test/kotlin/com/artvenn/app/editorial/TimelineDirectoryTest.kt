@@ -56,7 +56,7 @@ class TimelineDirectoryTest {
     }
 
     @Test
-    fun invalidationAndSizeBoundProtectTheOtherReadersAndOtherSnapshotFiles() = runTest {
+    fun invalidationAndCorruptionProtectTheOtherReadersAndOtherSnapshotFiles() = runTest {
         val io = StandardTestDispatcher(testScheduler)
         val one = ReaderSnapshotStore({ File(directory.root, "one") }, io)
         val two = ReaderSnapshotStore({ File(directory.root, "two") }, io)
@@ -93,5 +93,20 @@ class TimelineDirectoryTest {
         // A cold start reads only the disk: the withdrawn row must not come back.
         val cold = ReaderSnapshotStore({ File(directory.root, "one") }, Dispatchers.Unconfined)
         assertEquals(listOf("first"), checkNotNull(cold.readTimelineDirectory()).timeline.entries.map { it.id })
+    }
+
+    @Test
+    fun largeDirectorySurvivesRestartAndRejectedReplacement() = runTest {
+        val store = ReaderSnapshotStore({ directory.root }, Dispatchers.Unconfined)
+        val rows = List(5_001) { entry("entry-$it") }
+        val large = TimelineDirectory.from(Timeline(rows), 1L)
+        assertTrue(store.saveTimelineDirectory(large) { true })
+        assertTrue(directory.root.listFiles().orEmpty().single().length() > 1024 * 1024)
+        val invalid = TimelineDirectory.from(Timeline(listOf(entry("x").copy(title = "https://example.invalid"))), 2L)
+        assertFalse(store.saveTimelineDirectory(invalid) { true })
+        val cold = ReaderSnapshotStore({ directory.root }, Dispatchers.Unconfined)
+        assertEquals(rows, cold.readTimelineDirectory()?.timeline?.entries)
+        val counts = com.artvenn.model.TimelinePostCounts(rows.associate { it.id to 1L })
+        assertEquals(rows.size, counts.counts.size)
     }
 }
