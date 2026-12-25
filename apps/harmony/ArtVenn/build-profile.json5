@@ -36,6 +36,14 @@
           ]
         }
       ]
+    },
+    {
+      "name": "design_system",
+      "srcPath": "./common/design-system"
+    },
+    {
+      "name": "core_model",
+      "srcPath": "./common/core-model"
     }
   ]
 }

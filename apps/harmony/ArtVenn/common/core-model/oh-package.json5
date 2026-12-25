@@ -1,0 +1,9 @@
+{
+  "name": "@artvenn/core-model",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS pure ArkTS domain contracts, OpenAPI pin, D24 codecs, dual text limits, D25 URL boundary, PNG chunk sanitizer, and opaque credentials.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {}
+}
