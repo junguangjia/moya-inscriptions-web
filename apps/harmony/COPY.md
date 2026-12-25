@@ -54,6 +54,17 @@ recorded below for Owner review at acceptance (HD2, HD12).
 | 1. 准备裁切图 / 2. 导出安全 PNG / 3. 上传原图 / 4. 更新主页背景 | Cover Editor 4-step receipt | Transparent upload & apply progress steps without modal alerts (HM09). |
 | 此列表仅自己可见 | Public Profile private shelf | Honest visibility state when viewing another author's private shelf (HM08). |
 
+## H3 Colophons, Threads, Messages, Moderation & Account Deletion strings
+
+| String | Location | Reason |
+| --- | --- | --- |
+| 题跋 / 落款 / 题写一则 / 答 | Layout A 「界栏」 Vertical Colophon | Classical calligraphy-mode colophon labels; switches to `评论 / 发送 / 写评论 / 回复` in normal mode. |
+| 确认删除此条题跋及其全部回复？删除后无法恢复。 | Colophon branch deletion bar | Explicit confirmation before calling `deleteOwnCommentBranch`. |
+| 该条题跋已不可见或已被作者删除。 | Notification comment locator | Truthful unavailable message when `locateOwnDiscussion` returns 404. |
+| 已发出私信请求，等待对方回复后可继续发送。 | 1:1 Direct Message gate | Canonical request-pending gate copy (`sendRefusal: request_pending`). |
+| 当前处于受限账号申诉专用会话（仅限查看通知、处理决定与提交申诉，30 分钟有效）。 | Moderation Center (Appeal Session) | Clarifies strict 30-minute isolated `AppealCredential` scope. |
+| 注销账号（第 {n} / 6 步） / 确认永久注销 | 6-Step Account Deletion sheet | Transparent multi-step confirmation preserving other held accounts and guest data. |
+
 ## Policy & rule documents (HD12)
 
 Policy, terms, community rules, and privacy pages remain hosted Web documents

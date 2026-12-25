@@ -84,6 +84,22 @@
     {
       "name": "feature_profile",
       "srcPath": "./features/feature-profile"
+    },
+    {
+      "name": "feature_colophon",
+      "srcPath": "./features/feature-colophon"
+    },
+    {
+      "name": "feature_threads",
+      "srcPath": "./features/feature-threads"
+    },
+    {
+      "name": "feature_messages",
+      "srcPath": "./features/feature-messages"
+    },
+    {
+      "name": "feature_moderation",
+      "srcPath": "./features/feature-moderation"
     }
   ]
 }

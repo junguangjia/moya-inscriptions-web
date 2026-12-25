@@ -17,6 +17,10 @@
     "@artvenn/feature-catalog": "file:../features/feature-catalog",
     "@artvenn/feature-workpage": "file:../features/feature-workpage",
     "@artvenn/feature-auth": "file:../features/feature-auth",
-    "@artvenn/feature-profile": "file:../features/feature-profile"
+    "@artvenn/feature-profile": "file:../features/feature-profile",
+    "@artvenn/feature-colophon": "file:../features/feature-colophon",
+    "@artvenn/feature-threads": "file:../features/feature-threads",
+    "@artvenn/feature-messages": "file:../features/feature-messages",
+    "@artvenn/feature-moderation": "file:../features/feature-moderation"
   }
 }

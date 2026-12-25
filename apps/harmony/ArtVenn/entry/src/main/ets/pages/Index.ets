@@ -12,8 +12,10 @@ import {
 import {
   DiscoverInterestOption,
   DiscoverItem,
+  DiscussionTargetType,
   InterestDimension,
   PrivacyVisibility,
+  ThreadSummary,
   isSafeHttpUrl
 } from '@artvenn/core-model';
 import { FeedLayoutPreference, ThemePreference } from '@artvenn/core-storage';
@@ -31,6 +33,17 @@ import {
   CoverEditorSheet,
   ProfileScreen
 } from '@artvenn/feature-profile';
+import { ThreadsScreen } from '@artvenn/feature-threads';
+import {
+  FeedbackSheet,
+  MessagesHubScreen
+} from '@artvenn/feature-messages';
+import {
+  AccountDeletionSheet,
+  AppealSignInSheet,
+  ModerationCenterScreen,
+  ReportSheet
+} from '@artvenn/feature-moderation';
 import { pickSinglePhotoAsRgba } from '../runtime/PhotoPickerBridge';
 import {
   ShellMetrics,
@@ -83,6 +96,30 @@ struct Index {
   }
 
   onBackPress(): boolean {
+    if (this.shell.reportSheetOpen) {
+      this.shell.reportSheetOpen = false;
+      return true;
+    }
+    if (this.shell.appealSignInSheetOpen) {
+      this.shell.appealSignInSheetOpen = false;
+      return true;
+    }
+    if (this.shell.accountDeletionSheetOpen) {
+      this.shell.accountDeletionSheetOpen = false;
+      return true;
+    }
+    if (this.shell.moderationSheetOpen) {
+      this.shell.moderationSheetOpen = false;
+      return true;
+    }
+    if (this.shell.feedbackSheetOpen) {
+      this.shell.feedbackSheetOpen = false;
+      return true;
+    }
+    if (this.shell.messagesSheetOpen) {
+      this.shell.messagesSheetOpen = false;
+      return true;
+    }
     if (this.shell.avatarEditorOpen) {
       this.shell.avatarEditorOpen = false;
       return true;
@@ -228,30 +265,52 @@ struct Index {
       .width('100%')
       .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 14, bottom: 12 })
 
-      Column({ space: 10 }) {
-        Text('尚未开放')
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(22)
-          .fontColor(this.palette.ink)
-        Text('这部分内容将在后续版本中提供。')
-          .fontSize(14)
-          .fontColor(this.palette.inkSecond)
-        Text(
-          this.shell.discussionSubTab === 'threads'
-            ? '话题热度榜、提出话题与参与话题将在 H3 开放。'
-            : this.shell.discussionSubTab === 'articles'
+      if (this.shell.discussionSubTab === 'threads') {
+        Column() {
+          ThreadsScreen({
+            store: this.shell.threadsStore,
+            isDark: this.isDark,
+            isSignedIn: this.shell.isSignedIn(),
+            onRequestSignIn: () => {
+              this.shell.openAuthFlow();
+            },
+            onOpenWork: (workId: string, titleHint: string) => {
+              this.shell.openPublishedWorkPage(workId, titleHint);
+            },
+            onParticipateThread: (thread: ThreadSummary) => {
+              this.shell.statusBanner = `已选定参与话题「${thread.title}」（作品发布器将在 H4 接入）`;
+            },
+            onReportThread: (threadId: string) => {
+              this.shell.openReportSheet('thread', threadId);
+            }
+          })
+        }
+        .width('100%')
+        .layoutWeight(1)
+      } else {
+        Column({ space: 10 }) {
+          Text('尚未开放')
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(22)
+            .fontColor(this.palette.ink)
+          Text('这部分内容将在后续版本中提供。')
+            .fontSize(14)
+            .fontColor(this.palette.inkSecond)
+          Text(
+            this.shell.discussionSubTab === 'articles'
               ? '原生 BlockNote v1 专题阅读与写作将在 H5 / H6 开放。'
               : '编辑部近闻阅读流将在 H5 开放。'
-        )
-          .fontSize(12)
-          .fontColor(this.palette.inkThird)
-          .textAlign(TextAlign.Center)
-          .padding({ left: 32, right: 32 })
+          )
+            .fontSize(12)
+            .fontColor(this.palette.inkThird)
+            .textAlign(TextAlign.Center)
+            .padding({ left: 32, right: 32 })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
       }
-      .width('100%')
-      .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Center)
     }
     .width('100%')
     .height('100%')
@@ -273,7 +332,7 @@ struct Index {
     }
     .onClick(() => {
       ArtVennHaptics.trigger('selection_tick');
-      this.shell.discussionSubTab = sub;
+      this.shell.selectDiscussionSubTab(sub);
     })
   }
 
@@ -829,9 +888,55 @@ struct Index {
         .padding({ top: 10, bottom: 10 })
         .border({ width: { top: 0.5, bottom: 0.5 }, color: this.palette.borderRule })
 
-        // Group 5: Policy & Rules + Dev-Only QA Switcher
+        // Group 5: Community Inbox, Moderation, Feedback, Policy & Account Deletion
         Column({ space: 10 }) {
-          Text('帮助与规则').fontSize(13).fontColor(this.palette.inkThird).width('100%')
+          Text('消息、帮助与规则').fontSize(13).fontColor(this.palette.inkThird).width('100%')
+          Row() {
+            Text('消息中心（通知与私信）').fontSize(15).fontColor(this.palette.ink).layoutWeight(1)
+            Text('→').fontSize(14).fontColor(this.palette.inkThird)
+          }
+          .width('100%')
+          .padding({ top: 10, bottom: 10 })
+          .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+          .onClick(() => {
+            this.shell.openMessagesHub();
+          })
+
+          Row() {
+            Text('我的举报与申诉').fontSize(15).fontColor(this.palette.ink).layoutWeight(1)
+            Text('→').fontSize(14).fontColor(this.palette.inkThird)
+          }
+          .width('100%')
+          .padding({ top: 10, bottom: 10 })
+          .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+          .onClick(() => {
+            this.shell.openModerationCenter();
+          })
+
+          Row() {
+            Text('意见反馈').fontSize(15).fontColor(this.palette.ink).layoutWeight(1)
+            Text('→').fontSize(14).fontColor(this.palette.inkThird)
+          }
+          .width('100%')
+          .padding({ top: 10, bottom: 10 })
+          .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+          .onClick(() => {
+            this.shell.openFeedbackSheet();
+          })
+
+          if (this.shell.isSignedIn()) {
+            Row() {
+              Text('注销当前账号').fontSize(15).fontColor(this.palette.seal).layoutWeight(1)
+              Text('→').fontSize(14).fontColor(this.palette.seal)
+            }
+            .width('100%')
+            .padding({ top: 10, bottom: 10 })
+            .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+            .onClick(() => {
+              this.shell.openAccountDeletion();
+            })
+          }
+
           this.PolicyRow('服务条款', '/policies/terms')
           this.PolicyRow('隐私政策', '/policies/privacy')
           this.PolicyRow('社区规则', '/policies/community')
@@ -985,6 +1090,81 @@ struct Index {
     })
   }
 
+  @Builder
+  MessagesSheetBuilder() {
+    MessagesHubScreen({
+      inboxStore: this.shell.inboxStore,
+      dmStore: this.shell.dmStore,
+      currentAccountId: this.shell.activeAccount?.accountId ?? '',
+      isDark: this.isDark,
+      onOpenNotificationTarget: (type: DiscussionTargetType, id: string, commentId?: string) => {
+        this.shell.openNotificationTarget(type, id, commentId);
+      },
+      onOpenReportingInbox: () => {
+        this.shell.openModerationCenter();
+      }
+    })
+  }
+
+  @Builder
+  FeedbackSheetBuilder() {
+    FeedbackSheet({
+      store: this.shell.feedbackStore,
+      isDark: this.isDark,
+      onSubmitted: () => {
+        this.shell.feedbackSheetOpen = false;
+        this.shell.statusBanner = '感谢反馈，我们已收到您的建议。';
+      }
+    })
+  }
+
+  @Builder
+  ModerationSheetBuilder() {
+    ModerationCenterScreen({
+      store: this.shell.moderationStore,
+      isAppealSessionActive: this.shell.appealSessionStore.isSignedInForAppeal(),
+      isDark: this.isDark,
+      onOpenAppealSignIn: () => {
+        this.shell.openAppealSignIn();
+      }
+    })
+  }
+
+  @Builder
+  ReportSheetBuilder() {
+    ReportSheet({
+      store: this.shell.moderationStore,
+      isDark: this.isDark,
+      onSubmitted: () => {
+        this.shell.reportSheetOpen = false;
+        this.shell.statusBanner = '举报已提交，可在「我的举报与申诉」查看进展。';
+      }
+    })
+  }
+
+  @Builder
+  AppealSignInSheetBuilder() {
+    AppealSignInSheet({
+      store: this.shell.appealSessionStore,
+      isDark: this.isDark,
+      onSignedInForAppeal: () => {
+        this.shell.appealSignInSheetOpen = false;
+        this.shell.openModerationCenter(true);
+      }
+    })
+  }
+
+  @Builder
+  AccountDeletionSheetBuilder() {
+    AccountDeletionSheet({
+      store: this.shell.accountDeletionStore,
+      isDark: this.isDark,
+      onFinished: () => {
+        this.shell.accountDeletionSheetOpen = false;
+      }
+    })
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       this.PaperBackdrop()
@@ -992,8 +1172,12 @@ struct Index {
       if (this.shell.workPageOpen) {
         WorkPageScreen({
           store: this.shell.workPageStore,
+          colophonStore: this.shell.colophonStore,
+          isCalligraphyMode: this.shell.feedLayout === 'calligraphy',
+          isSignedIn: this.shell.isSignedIn(),
           isDark: this.isDark,
           isHalfFolded: this.shell.isHalfFolded(),
+          resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onBack: () => {
             this.shell.closeWorkPage();
           },
@@ -1008,6 +1192,12 @@ struct Index {
           },
           onRequireSignIn: () => {
             this.shell.openAuthFlow();
+          },
+          onOpenColophonSheet: () => {
+            this.shell.openColophonForCurrentWork();
+          },
+          onReportComment: (commentId: string) => {
+            this.shell.openReportSheet('comment', commentId);
           }
         })
       } else if (this.shell.viewingAuthorProfileId.length > 0) {
@@ -1099,6 +1289,7 @@ struct Index {
       dragBar: true,
       onDisappear: () => {
         this.shell.accountSecuritySheetOpen = false;
+        this.shell.syncAccountHeaderState();
       }
     })
     .bindSheet(this.shell.avatarEditorOpen, this.AvatarEditorSheetBuilder(), {
@@ -1117,6 +1308,61 @@ struct Index {
       dragBar: true,
       onDisappear: () => {
         this.shell.coverEditorOpen = false;
+      }
+    })
+    .bindSheet(this.shell.messagesSheetOpen, this.MessagesSheetBuilder(), {
+      detents: [SheetSize.LARGE],
+      title: { title: '消息中心' },
+      backgroundColor: this.palette.paper,
+      dragBar: true,
+      onDisappear: () => {
+        this.shell.messagesSheetOpen = false;
+        this.shell.inboxStore.stopForegroundStream();
+      }
+    })
+    .bindSheet(this.shell.feedbackSheetOpen, this.FeedbackSheetBuilder(), {
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      title: { title: '意见反馈' },
+      backgroundColor: this.palette.paper,
+      dragBar: true,
+      onDisappear: () => {
+        this.shell.feedbackSheetOpen = false;
+      }
+    })
+    .bindSheet(this.shell.moderationSheetOpen, this.ModerationSheetBuilder(), {
+      detents: [SheetSize.LARGE],
+      title: { title: '我的举报与申诉' },
+      backgroundColor: this.palette.paper,
+      dragBar: true,
+      onDisappear: () => {
+        this.shell.moderationSheetOpen = false;
+      }
+    })
+    .bindSheet(this.shell.reportSheetOpen, this.ReportSheetBuilder(), {
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      title: { title: '举报与投诉' },
+      backgroundColor: this.palette.paper,
+      dragBar: true,
+      onDisappear: () => {
+        this.shell.reportSheetOpen = false;
+      }
+    })
+    .bindSheet(this.shell.appealSignInSheetOpen, this.AppealSignInSheetBuilder(), {
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      title: { title: '受限账号申诉登录' },
+      backgroundColor: this.palette.paper,
+      dragBar: true,
+      onDisappear: () => {
+        this.shell.appealSignInSheetOpen = false;
+      }
+    })
+    .bindSheet(this.shell.accountDeletionSheetOpen, this.AccountDeletionSheetBuilder(), {
+      detents: [SheetSize.LARGE],
+      title: { title: '注销账号' },
+      backgroundColor: this.palette.paper,
+      dragBar: true,
+      onDisappear: () => {
+        this.shell.accountDeletionSheetOpen = false;
       }
     })
   }

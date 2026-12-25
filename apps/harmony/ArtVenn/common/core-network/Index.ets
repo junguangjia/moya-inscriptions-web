@@ -29,3 +29,10 @@ export {
   AuthorListQuery,
   CommunityAuthProfileClient
 } from './src/main/ets/api/CommunityAuthProfileClient';
+
+export {
+  DiscussionListQuery,
+  DiscussionImageProbeResult,
+  parseSseEvents,
+  CommunityInteractionClient
+} from './src/main/ets/api/CommunityInteractionClient';

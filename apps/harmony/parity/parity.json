@@ -51,32 +51,36 @@
     "kind": "api",
     "source": "GET /v1/catalog/{catalogId}/comments",
     "summary": "List visible comments on one Catalog record",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest + CoreNetworkUnitTest"
   },
   {
     "id": "createCatalogComment",
     "kind": "api",
     "source": "POST /v1/catalog/{catalogId}/comments",
     "summary": "Create a comment on one Catalog record",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest + CoreNetworkUnitTest"
   },
   {
     "id": "listCatalogCommentReplies",
     "kind": "api",
     "source": "GET /v1/catalog/{catalogId}/comments/{commentId}/replies",
     "summary": "List visible replies under one root comment",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest + CoreNetworkUnitTest"
   },
   {
     "id": "createCatalogCommentReply",
     "kind": "api",
     "source": "POST /v1/catalog/{catalogId}/comments/{commentId}/replies",
     "summary": "Reply to one root comment",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest + CoreNetworkUnitTest"
   },
   {
     "id": "getCatalogMediaZoomBlocks",
@@ -262,48 +266,54 @@
     "kind": "api",
     "source": "POST /v1/community/auth/account/deletion",
     "summary": "Permanently delete the signed-in public account",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "createAppealSignInChallenge",
     "kind": "api",
     "source": "POST /v1/community/auth/appeals/challenges",
     "summary": "Send an existing-account sign-in challenge without an ordinary session",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "signInForAppeal",
     "kind": "api",
     "source": "POST /v1/community/auth/appeals/login",
     "summary": "Verify a password for restricted case access",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "readOwnAppealSession",
     "kind": "api",
     "source": "GET /v1/community/auth/appeals/session",
     "summary": "Read the verified appeal session owner",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "signOutAppealSession",
     "kind": "api",
     "source": "POST /v1/community/auth/appeals/sign-out",
     "summary": "Revoke the restricted session without changing ordinary login",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "verifyAppealSignInChallenge",
     "kind": "api",
     "source": "POST /v1/community/auth/appeals/verify",
     "summary": "Verify a sign-in challenge for restricted case access",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "getAuthCapabilities",
@@ -489,16 +499,18 @@
     "kind": "api",
     "source": "GET /v1/community/decisions",
     "summary": "List Own Reporting Decisions",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "appealReportingDecision",
     "kind": "api",
     "source": "POST /v1/community/decisions/{decisionId}/appeals",
     "summary": "Appeal Reporting Decision",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "discoverContent",
@@ -532,82 +544,91 @@
     "kind": "api",
     "source": "GET /v1/community/discussion/{type}/{id}",
     "summary": "Read Discussion",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "submitDiscussion",
     "kind": "api",
     "source": "POST /v1/community/discussion/{type}/{id}",
     "summary": "Submit Discussion",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "locateOwnDiscussion",
     "kind": "api",
     "source": "GET /v1/community/discussion/{type}/{id}/locate/{commentId}",
     "summary": "Locate Own Discussion",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "readDiscussionReplies",
     "kind": "api",
     "source": "GET /v1/community/discussion/{type}/{id}/replies/{rootId}",
     "summary": "Read Discussion Replies",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "submitDiscussionReply",
     "kind": "api",
     "source": "POST /v1/community/discussion/{type}/{id}/replies/{rootId}",
     "summary": "Submit Discussion Reply",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "readDiscussionImage",
     "kind": "api",
     "source": "GET /v1/community/discussion/images/{commentId}/{itemId}/{variant}",
     "summary": "Read Discussion Image",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; CoreNetworkUnitTest"
   },
   {
     "id": "headDiscussionImage",
     "kind": "api",
     "source": "HEAD /v1/community/discussion/images/{commentId}/{itemId}/{variant}",
     "summary": "Head Discussion Image",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; CoreNetworkUnitTest"
   },
   {
     "id": "deleteOwnCommentBody",
     "kind": "api",
     "source": "DELETE /v1/community/discussion/items/{commentId}/body",
     "summary": "Legacy Comment Body Deletion",
-    "status": "pending",
+    "status": "native",
     "increment": "H3",
     "decision": "HD2",
-    "reason": "The retired route refuses mutation. HarmonyOS uses the branch endpoint after explicit subtree confirmation."
+    "evidence": "#538; CoreNetworkUnitTest"
   },
   {
     "id": "deleteOwnCommentBranch",
     "kind": "api",
     "source": "DELETE /v1/community/discussion/items/{commentId}/branch",
     "summary": "Delete Own Comment Branch",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "setCommentLike",
     "kind": "api",
     "source": "POST /v1/community/discussion/items/{commentId}/like",
     "summary": "Set Comment Like",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "listPublishedArticles",
@@ -655,8 +676,9 @@
     "kind": "api",
     "source": "POST /v1/community/feedback",
     "summary": "Submit private feedback from settings",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "readInscriptionFilterOptions",
@@ -699,8 +721,9 @@
     "kind": "api",
     "source": "GET /v1/community/me/comments",
     "summary": "Read Own Comments",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "updateOwnPrivacy",
@@ -754,112 +777,126 @@
     "kind": "api",
     "source": "GET /v1/community/mentions",
     "summary": "Lookup Mention People",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "listDirectConversations",
     "kind": "api",
     "source": "GET /v1/community/messages",
     "summary": "List Direct Conversations",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "sendDirectMessage",
     "kind": "api",
     "source": "POST /v1/community/messages",
     "summary": "Send Direct Message",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "readDirectConversation",
     "kind": "api",
     "source": "GET /v1/community/messages/{conversationId}",
     "summary": "Read Direct Conversation",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "hideDirectConversation",
     "kind": "api",
     "source": "POST /v1/community/messages/{conversationId}/hide",
     "summary": "Hide Direct Conversation",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "muteDirectConversation",
     "kind": "api",
     "source": "POST /v1/community/messages/{conversationId}/mute",
     "summary": "Mute Direct Conversation",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "readDirectMessagesUpTo",
     "kind": "api",
     "source": "POST /v1/community/messages/{conversationId}/read",
     "summary": "Read Direct Messages Up To",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "unhideDirectConversation",
     "kind": "api",
     "source": "POST /v1/community/messages/{conversationId}/unhide",
     "summary": "Unhide Direct Conversation",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "unmuteDirectConversation",
     "kind": "api",
     "source": "POST /v1/community/messages/{conversationId}/unmute",
     "summary": "Unmute Direct Conversation",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "readDirectMessageUnread",
     "kind": "api",
     "source": "GET /v1/community/messages/unread",
     "summary": "Read Direct Message Unread",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "findDirectConversationWith",
     "kind": "api",
     "source": "GET /v1/community/messages/with/{authorId}",
     "summary": "Find Direct Conversation With",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "readNotifications",
     "kind": "api",
     "source": "GET /v1/community/notifications",
     "summary": "Read Notifications",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "markObservedNotificationsRead",
     "kind": "api",
     "source": "POST /v1/community/notifications/read",
     "summary": "Mark Observed Notifications Read",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest"
   },
   {
     "id": "streamNotificationRefresh",
     "kind": "api",
     "source": "GET /v1/community/notifications/stream",
     "summary": "Stream Notification Refresh",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest + CoreNetworkUnitTest"
   },
   {
     "id": "listPublishingDrafts",
@@ -1150,112 +1187,126 @@
     "kind": "api",
     "source": "GET /v1/community/reporting-inbox",
     "summary": "Read Reporting Inbox",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "markReportingMessageRead",
     "kind": "api",
     "source": "POST /v1/community/reporting-inbox/{messageId}/read",
     "summary": "Mark Reporting Message Read",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "listOwnReports",
     "kind": "api",
     "source": "GET /v1/community/reports",
     "summary": "List Own Reports",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "createReport",
     "kind": "api",
     "source": "POST /v1/community/reports",
     "summary": "Create Report",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "readOwnReport",
     "kind": "api",
     "source": "GET /v1/community/reports/{caseId}",
     "summary": "Read Own Report",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "uploadPrivateReportEvidence",
     "kind": "api",
     "source": "POST /v1/community/reports/{caseId}/evidence",
     "summary": "Upload Private Report Evidence",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "readPrivateReportEvidence",
     "kind": "api",
     "source": "GET /v1/community/reports/{caseId}/evidence/{evidenceId}",
     "summary": "Read Private Report Evidence",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "supplementOwnReport",
     "kind": "api",
     "source": "POST /v1/community/reports/{caseId}/materials",
     "summary": "Supplement Own Report",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "submitRightsStatement",
     "kind": "api",
     "source": "POST /v1/community/reports/{caseId}/statements",
     "summary": "Submit Rights Statement",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest"
   },
   {
     "id": "listThreads",
     "kind": "api",
     "source": "GET /v1/community/threads",
     "summary": "List Threads",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureThreadsTest"
   },
   {
     "id": "proposeThread",
     "kind": "api",
     "source": "POST /v1/community/threads",
     "summary": "Propose Thread",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureThreadsTest"
   },
   {
     "id": "readThread",
     "kind": "api",
     "source": "GET /v1/community/threads/{threadId}",
     "summary": "Read Thread",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureThreadsTest"
   },
   {
     "id": "listThreadPosts",
     "kind": "api",
     "source": "GET /v1/community/threads/{threadId}/posts",
     "summary": "List Thread Posts",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureThreadsTest"
   },
   {
     "id": "markThreadRead",
     "kind": "api",
     "source": "POST /v1/community/threads/{threadId}/read",
     "summary": "Mark Thread Read",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureThreadsTest"
   },
   {
     "id": "readTimeline",
@@ -1437,8 +1488,9 @@
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#5-frozen-behavior-matrix-hm01hm15",
     "summary": "Render Layout A 「界栏」 vertical colophons (22 fp/42 vp cols, replies 2 chars lower, side like/flag/wood plaque/date, in-place vertical writing) in calligraphy mode and horizontal comments in normal mode.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest + ColophonScrollView"
   },
   {
     "id": "behavior-card-quick-actions",
@@ -1895,152 +1947,171 @@
     "kind": "behavior",
     "source": "docs/community/mission-2c-formal-comments.md#behavior-matrix-frozen-for-the-owners-acceptance-of-this-mission",
     "summary": "Read and write Catalog comments and replies with the current guest, signed-in and failure states.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "behavior-community-discussions",
     "kind": "behavior",
     "source": "docs/community/discussion-frontend-v1.md#september-21-visual-and-chapter-navigation-follow-up",
     "summary": "Show comment trees under supported Catalog, work and editorial targets with existing permissions and pagination.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "behavior-discussion-mode-and-composer",
     "kind": "behavior",
     "source": "docs/community/discussion-frontend-v1.md#september-21-visual-and-chapter-navigation-follow-up",
     "summary": "Preserve the current Discussion reading and composition surfaces and their return context.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest + ColophonScrollView"
   },
   {
     "id": "behavior-comment-images",
     "kind": "behavior",
     "source": "docs/community/content-community-completion-v1.md#3-behavior-matrix",
     "summary": "Compose and read permitted inline images with the shared upload rules and authorized renditions.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest + CoreNetworkUnitTest"
   },
   {
     "id": "behavior-mentions",
     "kind": "behavior",
     "source": "docs/community/messaging-notification-foundation-v1.md#mentions",
     "summary": "Resolve mention suggestions and render author identity references in supported comments and messages.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "behavior-comment-likes-and-deletion",
     "kind": "behavior",
     "source": "docs/community/content-community-completion-v1.md#3-behavior-matrix",
     "summary": "Apply comment action permissions, own-content deletion behavior and like state.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest + CoreNetworkUnitTest"
   },
   {
     "id": "behavior-locate-comment",
     "kind": "behavior",
     "source": "docs/community/message-center-frontend-v1.md#september-21-comment-location-follow-up",
     "summary": "Open a notification's exact readable comment or reply with truthful unavailable behavior.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureColophonTest"
   },
   {
     "id": "behavior-message-center",
     "kind": "behavior",
     "source": "docs/community/message-center-frontend-v1.md#september-21-comment-location-follow-up",
     "summary": "Expose the message center, category entries, pagination and the current read-state rules.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest + MessagesHubScreen"
   },
   {
     "id": "behavior-notification-refresh",
     "kind": "behavior",
     "source": "docs/community/messaging-notification-foundation-v1.md#worker-stream-and-recovery",
     "summary": "Use the existing foreground notification stream and refresh on resume.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest + CoreNetworkUnitTest"
   },
   {
     "id": "behavior-direct-conversation-gate",
     "kind": "behavior",
     "source": "docs/community/content-community-completion-v1.md#3-behavior-matrix",
     "summary": "Preserve the one-to-one message request gate, channel permissions and failure feedback.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest + DirectChatScreen"
   },
   {
     "id": "behavior-direct-messages",
     "kind": "behavior",
     "source": "docs/community/content-community-completion-v1.md#3-behavior-matrix",
     "summary": "Compose text messages and preserve conversation paging, unread state, and hide and mute actions.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest + DirectChatScreen"
   },
   {
     "id": "behavior-thread-list-and-detail",
     "kind": "behavior",
     "source": "docs/community/content-community-completion-v1.md#12-later-change-threads-proposed-by-users-issue-390-r2",
     "summary": "Read Threads, their posts and current unread and read state.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureThreadsTest + ThreadsScreen"
   },
   {
     "id": "behavior-thread-proposal",
     "kind": "behavior",
     "source": "docs/community/contextual-publish-entry-v1.md#提出话题",
     "summary": "Allow eligible users to propose a Thread using the current review and lifecycle rules.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureThreadsTest + ThreadsScreen"
   },
   {
     "id": "behavior-moderation-and-reporting",
     "kind": "behavior",
     "source": "docs/community/community-reporting-appeals-v1.md#approved-behavior",
     "summary": "Submit reports with authorized private evidence and track eligible cases, supplements and statements.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest + ReportSheet"
   },
   {
     "id": "behavior-reporting-inbox-and-decisions",
     "kind": "behavior",
     "source": "docs/community/community-reporting-appeals-v1.md#approved-behavior",
     "summary": "Read reporting inbox entries and decisions and mark eligible messages read.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest + ModerationCenterScreen"
   },
   {
     "id": "behavior-appeals",
     "kind": "behavior",
     "source": "docs/community/community-reporting-appeals-v1.md#approved-behavior",
     "summary": "Submit eligible appeals and preserve the separate, purpose-bound appeal sign-in and session.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest + AppealSignInSheet"
   },
   {
     "id": "behavior-settings-feedback",
     "kind": "behavior",
     "source": "docs/community/settings-feedback-v1.md#owner-change-r2-optional-private-images",
     "summary": "Submit optional private feedback images and text through the settings form and preserve error recovery.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureMessagesTest + FeedbackSheet"
   },
   {
     "id": "behavior-delete-account",
     "kind": "behavior",
     "source": "docs/community/account-deletion-v1.md#behavior-matrix",
     "summary": "Show the account deletion flow, truthful result and preserved other-account state.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest + AccountDeletionSheet"
   },
   {
     "id": "behavior-discover-account-queue-erasure",
     "kind": "behavior",
     "source": "docs/community/account-deletion-v1.md#discover-queue-erasure",
     "summary": "Preserve account deletion of bound Discover queues and their rows. Respect the existing lifetimes of guest and other-account queues.",
-    "status": "pending",
-    "increment": "H3"
+    "status": "native",
+    "increment": "H3",
+    "evidence": "#538; FeatureModerationAndDeletionTest + AppShellState"
   },
   {
     "id": "behavior-composer-entry",

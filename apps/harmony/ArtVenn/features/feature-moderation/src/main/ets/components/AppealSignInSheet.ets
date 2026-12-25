@@ -1,0 +1,145 @@
+import {
+  ArtVennFontRegistry,
+  ArtVennHaptics,
+  HARMONY_RADII,
+  HARMONY_SPACING,
+  HarmonyPalette,
+  resolveHarmonyPalette
+} from '@artvenn/design-system';
+import { AppealSessionStore } from '../state/AppealSessionStore';
+
+/** Restricted-account 30-minute Appeal Sign-In sheet (HD4 / H3). */
+@ComponentV2
+export struct AppealSignInSheet {
+  @Param @Require store: AppealSessionStore;
+  @Param isDark: boolean = false;
+  @Param onSignedInForAppeal: () => void = () => {};
+
+  @Local usePasswordMode: boolean = false;
+
+  @Computed
+  get palette(): HarmonyPalette {
+    return resolveHarmonyPalette(this.isDark);
+  }
+
+  build() {
+    Scroll() {
+      Column({ space: 16 }) {
+        Text('受限账号申诉专用登录')
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(22)
+          .fontColor(this.palette.ink)
+          .width('100%')
+
+        Text('申诉专用会话限时 30 分钟，仅用于查看处置通知与提交申诉，不会加入本机多账号切换器。')
+          .fontSize(12)
+          .lineHeight(18)
+          .fontColor(this.palette.inkThird)
+          .width('100%')
+
+        if (this.store.errorMessage.length > 0) {
+          Text(this.store.errorMessage).fontSize(13).fontColor(this.palette.seal).width('100%')
+        } else if (this.store.statusMessage.length > 0) {
+          Text(this.store.statusMessage).fontSize(13).fontColor(this.palette.inkSecond).width('100%')
+        }
+
+        if (this.store.activeProfile !== undefined) {
+          Text(`当前申诉账号：${this.store.activeProfile.displayName}（@${this.store.activeProfile.handle}）`)
+            .fontSize(14)
+            .fontColor(this.palette.ink)
+            .width('100%')
+
+          Button('退出申诉专用会话')
+            .type(ButtonType.Capsule)
+            .backgroundColor(this.palette.slot)
+            .fontColor(this.palette.ink)
+            .width('100%')
+            .height(44)
+            .onClick(async () => {
+              await this.store.signOut();
+            })
+        } else {
+          TextInput({ placeholder: '输入受限账号的邮箱 / 手机号', text: this.store.identifierInput })
+            .height(46)
+            .borderRadius(HARMONY_RADII.inputFieldVp)
+            .backgroundColor(this.palette.slot)
+            .padding({ left: 16, right: 16 })
+            .onChange((v: string) => {
+              this.store.identifierInput = v;
+            })
+
+          if (this.usePasswordMode) {
+            TextInput({ placeholder: '输入密码', text: this.store.passwordInput })
+              .type(InputType.Password)
+              .height(46)
+              .borderRadius(HARMONY_RADII.inputFieldVp)
+              .backgroundColor(this.palette.slot)
+              .padding({ left: 16, right: 16 })
+              .onChange((v: string) => {
+                this.store.passwordInput = v;
+              })
+
+            Button(this.store.loading ? '正在验证…' : '进入申诉会话')
+              .type(ButtonType.Capsule)
+              .backgroundColor(this.palette.seal)
+              .fontColor(this.palette.onSeal)
+              .width('100%')
+              .height(46)
+              .onClick(async () => {
+                const ok = await this.store.signInWithPassword();
+                if (ok) {
+                  ArtVennHaptics.trigger('success');
+                  this.onSignedInForAppeal();
+                }
+              })
+          } else if (this.store.challengeId.length === 0) {
+            Button(this.store.loading ? '正在发送…' : '获取申诉验证码')
+              .type(ButtonType.Capsule)
+              .backgroundColor(this.palette.seal)
+              .fontColor(this.palette.onSeal)
+              .width('100%')
+              .height(46)
+              .onClick(async () => {
+                await this.store.sendChallenge();
+              })
+          } else {
+            TextInput({ placeholder: '输入 6 位申诉验证码', text: this.store.verifyCodeInput })
+              .height(46)
+              .borderRadius(HARMONY_RADII.inputFieldVp)
+              .backgroundColor(this.palette.slot)
+              .padding({ left: 16, right: 16 })
+              .onChange((v: string) => {
+                this.store.verifyCodeInput = v;
+              })
+
+            Button(this.store.loading ? '正在进入…' : '确认进入申诉会话')
+              .type(ButtonType.Capsule)
+              .backgroundColor(this.palette.seal)
+              .fontColor(this.palette.onSeal)
+              .width('100%')
+              .height(46)
+              .onClick(async () => {
+                const ok = await this.store.verifyChallenge();
+                if (ok) {
+                  ArtVennHaptics.trigger('success');
+                  this.onSignedInForAppeal();
+                }
+              })
+          }
+
+          Text(this.usePasswordMode ? '改用验证码验证' : '改用密码进入申诉')
+            .fontSize(13)
+            .fontColor(this.palette.inkSecond)
+            .onClick(() => {
+              this.usePasswordMode = !this.usePasswordMode;
+              this.store.errorMessage = '';
+            })
+        }
+      }
+      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 28 })
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.paper)
+  }
+}
