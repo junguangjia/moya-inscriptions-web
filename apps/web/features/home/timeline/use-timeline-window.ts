@@ -29,6 +29,11 @@ import type { RefCallback, RefObject } from "react";
 const OVERSCAN_PX = 600;
 /** Re-window before a scroll can reach the edge of what is rendered. */
 const REWINDOW_MARGIN_PX = 240;
+/**
+ * How far under the chrome a row may begin and still be the one the reader is at:
+ * far down a long list Firefox puts the row of a jump a fraction of a pixel lower.
+ */
+const LINE_TOLERANCE_PX = 0.5;
 const SCROLL_SETTLE_MS = 300;
 /**
  * `restoreActiveScrollTop` applies two frames after it is called and cancels
@@ -200,9 +205,12 @@ export const useTimelineWindow = <Row extends TimelineWindowRow>({
         setMeasuredWidth(listWidth);
       }
       const top = viewTopOf(list, scroller);
-      // Half a pixel further: far down a long list Firefox puts the row of a jump
-      // a fraction of a pixel under the chrome, and the row above would be named.
-      setTopIndex(rowIndexAtOffset(state.offsets, top + state.stickyTop + 0.5));
+      setTopIndex(
+        rowIndexAtOffset(
+          state.offsets,
+          top + state.stickyTop + LINE_TOLERANCE_PX,
+        ),
+      );
       const { start, end } = state.range;
       const rowCount = state.offsets.length - 1;
       const startEdge = state.offsets[start] ?? 0;
@@ -326,7 +334,8 @@ export const useTimelineWindow = <Row extends TimelineWindowRow>({
       if (list === null) return;
       const state = latest.current;
       const scroller = scrollerOf(list);
-      const line = viewTopOf(list, scroller) + state.stickyTop;
+      const line =
+        viewTopOf(list, scroller) + state.stickyTop + LINE_TOLERANCE_PX;
       let next: Map<string, number> | null = null;
       let delta = 0;
       for (const { target } of entries) {

@@ -255,6 +255,16 @@ describe("useTimelineWindow", () => {
     expect(scroller().scrollTop).toBe(2_030);
   });
 
+  it("holds it for the row right above, though the reader's stands a fraction lower", () => {
+    render();
+    listTop = 53 - (2_000 - 36) + 0.1;
+    fireScroll();
+    expect(current.topIndex).toBe(20);
+    scroller().scrollTop = 1_963.9;
+    report("row-19", 130);
+    expect(scroller().scrollTop).toBeCloseTo(1_993.9);
+  });
+
   it("does not move the reader for a row at or below the line", () => {
     render();
     listTop = 53 - 2_000;

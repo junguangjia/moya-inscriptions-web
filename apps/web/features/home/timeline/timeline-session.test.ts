@@ -5,11 +5,7 @@ import {
   cutTimeline,
 } from "../../../qa/home/timeline-fixture";
 
-import type {
-  TimelineEntry,
-  TimelineManifest,
-  TimelinePart,
-} from "@moya/contracts";
+import type { TimelineManifest, TimelinePart } from "@moya/contracts";
 
 const client = vi.hoisted(() => ({
   accountEpoch: vi.fn(() => 0),
@@ -57,10 +53,7 @@ const serve = (cut: Cut, { status }: Session) => {
 };
 const askedParts = () =>
   client.timelinePart.mock.calls.map(([id]) => id as string);
-const startOf = (cut: Cut, entries: readonly TimelineEntry[] = []) => ({
-  manifest: cut.manifest,
-  entries,
-});
+const startOf = ({ manifest }: Cut) => ({ manifest, entries: [] });
 const settle = async () => {
   for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
 };
