@@ -233,16 +233,13 @@ goes to that year and never shows those rows first.
 it does not hold, all at once, through two routes that hand on the Backend's
 bytes, tag, lifetime and compression unopened
 (`apps/web/lib/public-api/timeline-relay.ts`; the community relay unpacks an
-answer and stores none). A page that opens on the timeline, as a reload of it
-does, names every part in its head, so the browser asks for them before the
-page's scripts run; the feed then asks in the same mode, or WebKit downloads
-each part twice. The parts stay in the browser's own HTTP cache, so a later
-visit asks for the small manifest and fetches only the parts that changed. The
-list is put together only when all parts are here, and takes the place of the
-first rows, or of an older list, in one step and without moving a row. A part
-that fails is asked for once more, past the browser's copy. When one was just
-replaced the page reads the manifest again and goes through three manifests at
-most. When the rest does not come, the first rows stay and the message stands
+answer and stores none). The parts stay in the browser's own HTTP cache, so a
+later visit asks for the small manifest and fetches only the parts that changed.
+The list is put together only when all parts are here, and takes the place of
+the first rows, or of an older list, in one step and without moving a row. A
+part that fails is asked for once more, past the browser's copy. When one was
+just replaced the page reads the manifest again and goes through three manifests
+at most. When the rest does not come, the first rows stay and the message stands
 under them.
 
 **An older list.** After 60 seconds a feed that comes back asks for the manifest

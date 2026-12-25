@@ -585,16 +585,11 @@ describe("the timeline in parts (timeline-fast-load-v1)", () => {
       part,
     );
     expect(
-      fetch.mock.calls.map(([url, init]) => [
-        String(url),
-        init?.cache,
-        init?.mode,
-      ]),
+      fetch.mock.calls.map(([url, init]) => [String(url), init?.cache]),
     ).toEqual([
-      // The mode is that of the page's own links, see TimelinePartLinks.
-      [`/api/community/timeline/parts/${partId}`, "default", "no-cors"],
+      [`/api/community/timeline/parts/${partId}`, "default"],
       // Past a stored copy that did not read.
-      [`/api/community/timeline/parts/${partId}`, "reload", "no-cors"],
+      [`/api/community/timeline/parts/${partId}`, "reload"],
     ]);
     // Everything else still stays out of the cache.
     fetch = answer({ counts: {} });

@@ -184,6 +184,17 @@ describe("useTimelineWindow", () => {
     expect(current.topIndex).toBe(30);
   });
 
+  it("names the row a jump put under the bar, though it stands a fraction lower", () => {
+    render();
+    // Row 30 begins at 3,000 px, under a bar of 36.
+    listTop = 53 - (3_000 - 36) + 0.1;
+    fireScroll();
+    expect(current.topIndex).toBe(30);
+    listTop += 1;
+    fireScroll();
+    expect(current.topIndex).toBe(29);
+  });
+
   it("keeps the window while the scroll stays well inside it", () => {
     render();
     listTop = 53 - 3_000;

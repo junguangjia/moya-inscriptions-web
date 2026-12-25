@@ -200,7 +200,9 @@ export const useTimelineWindow = <Row extends TimelineWindowRow>({
         setMeasuredWidth(listWidth);
       }
       const top = viewTopOf(list, scroller);
-      setTopIndex(rowIndexAtOffset(state.offsets, top + state.stickyTop));
+      // Half a pixel further: far down a long list Firefox puts the row of a jump
+      // a fraction of a pixel under the chrome, and the row above would be named.
+      setTopIndex(rowIndexAtOffset(state.offsets, top + state.stickyTop + 0.5));
       const { start, end } = state.range;
       const rowCount = state.offsets.length - 1;
       const startEdge = state.offsets[start] ?? 0;

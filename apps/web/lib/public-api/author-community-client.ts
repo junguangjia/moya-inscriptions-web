@@ -156,8 +156,6 @@ const request = async <T>(
     everyAccount?: boolean;
     /** Only an answer for every account may stay in the browser's cache. */
     cache?: "default" | "no-cache" | "reload";
-    /** As the page's own links ask, so that the browser hands their answer on. */
-    mode?: "no-cors";
     timeoutMs?: number;
   } = {},
 ): Promise<T> => {
@@ -192,7 +190,6 @@ const request = async <T>(
       method: options.method ?? "GET",
       cache: options.cache ?? "no-store",
       credentials: "same-origin",
-      ...(options.mode === undefined ? {} : { mode: options.mode }),
       redirect: "error",
       signal,
       headers: options.upload
@@ -412,7 +409,6 @@ export const authorClient = {
     request(`timeline/parts/${encodeURIComponent(id)}`, timelinePartSchema, {
       everyAccount: true,
       cache: again ? "reload" : "default",
-      mode: "no-cors",
       timeoutMs: 45000,
     }),
   // timeline-posts-v1: posts attached to timeline rows, read per viewer (the
