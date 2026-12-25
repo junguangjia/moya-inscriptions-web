@@ -61,7 +61,7 @@ export function git(args, options = {}) {
       cwd: options.cwd,
       input: options.input,
       maxBuffer: MAX_BYTES,
-      timeout: remaining(),
+      timeout: remaining() + (process.platform === "win32" ? 250 : 0),
       killSignal: "SIGKILL",
       env: {
         ...process.env,
@@ -617,7 +617,11 @@ export function health() {
     const p = path.join(directory, f);
     if (digest(regularBytes(p)) !== manifest.files[f])
       throw new Stop("INSTALLED_FILE_CHANGED");
-    if (f !== "confidentiality-scan.mjs" && !(lstatSync(p).mode & 0o111))
+    if (
+      process.platform !== "win32" &&
+      f !== "confidentiality-scan.mjs" &&
+      !(lstatSync(p).mode & 0o111)
+    )
       throw new Stop("HOOK_NOT_EXECUTABLE");
   }
   if (manifest.files["confidentiality-scan.mjs"] !== RULE_VERSION)
@@ -1160,6 +1164,7 @@ export async function main(args = process.argv.slice(2)) {
       if (digest(regularBytes(installed)) !== manifest.files[file])
         throw new Stop("INSTALLED_FILE_CHANGED");
       if (
+        process.platform !== "win32" &&
         file !== "confidentiality-scan.mjs" &&
         !(lstatSync(installed).mode & 0o111)
       )
@@ -1189,11 +1194,21 @@ export async function main(args = process.argv.slice(2)) {
         resolve(value);
       };
       const terminate = () => {
+        if (!child.pid) return;
         try {
-          process.kill(
-            process.platform === "win32" ? child.pid : -child.pid,
-            "SIGKILL",
-          );
+          if (process.platform === "win32") {
+            if (child.exitCode !== null || child.signalCode !== null) return;
+            const killed = spawnSync(
+              "taskkill",
+              ["/pid", String(child.pid), "/T", "/F"],
+              {
+                stdio: "ignore",
+                timeout: 5000,
+              },
+            );
+            if (killed.error || killed.status !== 0)
+              process.kill(child.pid, "SIGKILL");
+          } else process.kill(-child.pid, "SIGKILL");
         } catch {
           /* Already exited. */
         }
