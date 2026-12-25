@@ -21,3 +21,9 @@ export {
   AddAccountOutcome,
   MultiAccountSessionStore
 } from './src/main/ets/vault/SecureCredentialVault';
+
+export {
+  PersistedUploadTaskCheckpoint,
+  PersistedComposerRecoveryRecord,
+  PublishingRecoveryStore
+} from './src/main/ets/cache/PublishingRecoveryStore';

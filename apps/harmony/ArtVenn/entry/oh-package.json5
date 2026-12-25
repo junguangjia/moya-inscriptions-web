@@ -12,6 +12,7 @@
     "@artvenn/core-storage": "file:../common/core-storage",
     "@artvenn/core-media": "file:../common/core-media",
     "@artvenn/vertical-text": "file:../engines/vertical-text",
+    "@artvenn/photo-edit": "file:../engines/photo-edit",
     "@artvenn/feature-qa": "file:../features/feature-qa",
     "@artvenn/feature-discover": "file:../features/feature-discover",
     "@artvenn/feature-catalog": "file:../features/feature-catalog",
@@ -21,6 +22,7 @@
     "@artvenn/feature-colophon": "file:../features/feature-colophon",
     "@artvenn/feature-threads": "file:../features/feature-threads",
     "@artvenn/feature-messages": "file:../features/feature-messages",
-    "@artvenn/feature-moderation": "file:../features/feature-moderation"
+    "@artvenn/feature-moderation": "file:../features/feature-moderation",
+    "@artvenn/feature-publish": "file:../features/feature-publish"
   }
 }

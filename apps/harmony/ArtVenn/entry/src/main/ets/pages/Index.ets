@@ -44,7 +44,11 @@ import {
   ModerationCenterScreen,
   ReportSheet
 } from '@artvenn/feature-moderation';
-import { pickSinglePhotoAsRgba } from '../runtime/PhotoPickerBridge';
+import { ComposerScreen } from '@artvenn/feature-publish';
+import {
+  pickMultiplePhotosForComposer,
+  pickSinglePhotoAsRgba
+} from '../runtime/PhotoPickerBridge';
 import {
   ShellMetrics,
   computeShellMetrics,
@@ -96,6 +100,19 @@ struct Index {
   }
 
   onBackPress(): boolean {
+    if (this.shell.composerOpen) {
+      if (this.shell.composerStore.photoEditOpen) {
+        this.shell.composerStore.photoEditOpen = false;
+        return true;
+      }
+      if (this.shell.composerStore.sealConfirmOpen) {
+        this.shell.composerStore.sealConfirmOpen = false;
+        return true;
+      }
+      this.shell.composerStore.leaveComposerCleanly();
+      this.shell.closeComposer();
+      return true;
+    }
     if (this.shell.reportSheetOpen) {
       this.shell.reportSheetOpen = false;
       return true;
@@ -208,6 +225,22 @@ struct Index {
     }
   }
 
+  private async pickPhotosForComposer(): Promise<void> {
+    const remaining = Math.max(1, this.shell.composerStore.effectiveMaxItems() - this.shell.composerStore.photos.length);
+    const res = await pickMultiplePhotosForComposer(remaining);
+    if (res.cancelled) {
+      return;
+    }
+    if (res.errorMessage.length > 0 && res.items.length === 0) {
+      this.shell.composerStore.errorMessage = res.errorMessage;
+      return;
+    }
+    for (let i = 0; i < res.items.length; i++) {
+      const it = res.items[i];
+      this.shell.composerStore.addStaticPhoto(it.frame, it.rawBytes, it.mime);
+    }
+  }
+
   private isSettingsInterestSelected(opt: DiscoverInterestOption): boolean {
     const sel = this.shell.discoverStore.selectedInterests;
     if (opt.dimension === 'category') {
@@ -278,7 +311,7 @@ struct Index {
               this.shell.openPublishedWorkPage(workId, titleHint);
             },
             onParticipateThread: (thread: ThreadSummary) => {
-              this.shell.statusBanner = `已选定参与话题「${thread.title}」（作品发布器将在 H4 接入）`;
+              this.shell.openComposerForThread(thread);
             },
             onReportThread: (threadId: string) => {
               this.shell.openReportSheet('thread', threadId);
@@ -552,6 +585,9 @@ struct Index {
         },
         onOpenPrivacy: () => {
           this.openExternalPolicy('/policies/privacy');
+        },
+        onOpenComposer: () => {
+          this.shell.openComposerNew();
         }
       })
     } else if (this.shell.activeTab === 'catalog') {
@@ -1169,7 +1205,25 @@ struct Index {
     Stack({ alignContent: Alignment.Center }) {
       this.PaperBackdrop()
 
-      if (this.shell.workPageOpen) {
+      if (this.shell.composerOpen) {
+        ComposerScreen({
+          store: this.shell.composerStore,
+          authorDisplayName: this.shell.activeAccount?.displayName ?? '书友',
+          authorStudioName: this.shell.activeAccount?.studioName ?? '',
+          isDark: this.isDark,
+          onPickPhotos: () => {
+            this.pickPhotosForComposer();
+          },
+          onClose: () => {
+            this.shell.closeComposer();
+          },
+          onPublished: (workId: string) => {
+            this.shell.closeComposer();
+            this.shell.refreshOwnProfile();
+            this.shell.openPublishedWorkPage(workId);
+          }
+        })
+      } else if (this.shell.workPageOpen) {
         WorkPageScreen({
           store: this.shell.workPageStore,
           colophonStore: this.shell.colophonStore,
@@ -1198,6 +1252,15 @@ struct Index {
           },
           onReportComment: (commentId: string) => {
             this.shell.openReportSheet('comment', commentId);
+          },
+          onEditWork: (workId: string) => {
+            this.shell.openComposerToEditWork(workId);
+          },
+          onToggleWorkVisibility: (workId: string, nextVis: 'public' | 'self') => {
+            this.shell.toggleOwnedWorkVisibility(workId, nextVis);
+          },
+          onDeleteWork: (workId: string) => {
+            this.shell.deleteOwnedWork(workId);
           }
         })
       } else if (this.shell.viewingAuthorProfileId.length > 0) {
@@ -1317,7 +1380,6 @@ struct Index {
       dragBar: true,
       onDisappear: () => {
         this.shell.messagesSheetOpen = false;
-        this.shell.inboxStore.stopForegroundStream();
       }
     })
     .bindSheet(this.shell.feedbackSheetOpen, this.FeedbackSheetBuilder(), {

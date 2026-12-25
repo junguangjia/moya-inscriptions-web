@@ -292,5 +292,42 @@ export default function localUnitTest() {
       await shell.openNotificationTarget('article', 'article-1', 'c-99');
       expect(shell.statusBanner.includes('H5')).assertTrue();
     });
+
+    it('gates_composer_entry_on_sign_in_and_carries_thread_context', 0, () => {
+      const mock = new InMemoryMockTransport();
+      const shell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        new MemoryKeyValueDriver(),
+        mock,
+        new MemoryCredentialVault()
+      );
+      // Guest tapping `+` routes to auth sheet cleanly instead of opening composer
+      shell.openComposerNew();
+      expect(shell.composerOpen).assertFalse();
+      expect(shell.authSheetOpen).assertTrue();
+
+      // Signed-in author opening composer from a Thread carries Thread context!
+      shell.sessionStore.upsertSignedInSession({
+        credentialValue: 'sess-pub',
+        expiresAt: '2027-01-01T00:00:00Z',
+        profile: { id: 'user-dddddddddddddddddddddddddddddddd', handle: 'writer_d', displayName: '书家丁', studioName: '清风斋' }
+      });
+      shell.syncAccountHeaderState();
+      shell.openComposerForThread({
+        id: 'thread-0123456789abcdef0123456789abcdef',
+        title: '临帖打卡',
+        description: '',
+        heat: 10,
+        postCount: 2,
+        status: 'open',
+        tags: [],
+        createdAt: '2026-12-25T08:00:00Z',
+        latestActivityAt: undefined,
+        unread: false
+      });
+      expect(shell.composerOpen).assertTrue();
+      expect(shell.composerStore.contextThreadId).assertEqual('thread-0123456789abcdef0123456789abcdef');
+      expect(shell.composerStore.contextThreadTitle).assertEqual('临帖打卡');
+    });
   });
 }

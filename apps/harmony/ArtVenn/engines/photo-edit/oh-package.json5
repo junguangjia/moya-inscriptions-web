@@ -1,0 +1,12 @@
+{
+  "name": "@artvenn/photo-edit",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS native PhotoEdit studio: 4-corner crop, perspective keystone warp, 7 light/tone controls, 6 paper/rubbing looks, #341 feed framing, standard-image-v1 encoder, and Live Photo pairing detector.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/design-system": "file:../../common/design-system",
+    "@artvenn/core-model": "file:../../common/core-model"
+  }
+}

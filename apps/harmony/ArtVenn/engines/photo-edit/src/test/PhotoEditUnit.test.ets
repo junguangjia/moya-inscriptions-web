@@ -1,0 +1,125 @@
+import { describe, it, expect } from '@ohos/hypium';
+import {
+  DEFAULT_PHOTO_EDIT_RECIPE,
+  PHOTO_LOOK_OPTIONS,
+  PhotoEditStore,
+  applyHomography,
+  buildAppleLivePhotoPairing,
+  buildEffectiveSourceQuad,
+  buildSampleCalligraphyFrame,
+  computeBoundedStandardDimensions,
+  detectMotionPhotoContainer,
+  exportStandardImageV1,
+  hasPixelLevelEdits,
+  renderEditedPhotoFrame,
+  solveUnitSquareToQuadHomography,
+  toBackendMediaEdit
+} from '../../Index';
+
+export default function photoEditUnitTest() {
+  describe('PhotoEditStudioEngineTest', () => {
+    it('solves_perspective_homography_and_applies_rubbing_looks_and_7_light_controls', 0, () => {
+      expect(PHOTO_LOOK_OPTIONS.length).assertEqual(6);
+      const quad = buildEffectiveSourceQuad({
+        topLeft: { x: 0, y: 0 },
+        topRight: { x: 1, y: 0 },
+        bottomRight: { x: 1, y: 1 },
+        bottomLeft: { x: 0, y: 1 },
+        verticalKeystoneDeg: 20,
+        horizontalKeystoneDeg: 0
+      });
+      const H = solveUnitSquareToQuadHomography(quad);
+      const mappedTL = applyHomography(H, 0, 0);
+      const mappedBR = applyHomography(H, 1, 1);
+      expect(Math.abs(mappedTL.x - quad[0].x) < 1e-5).assertTrue();
+      expect(Math.abs(mappedBR.x - quad[2].x) < 1e-5).assertTrue();
+
+      const sample = buildSampleCalligraphyFrame(32, 48);
+      const store = new PhotoEditStore();
+      store.openForItem('k1', sample, DEFAULT_PHOTO_EDIT_RECIPE);
+      store.setLook('vermilion_rubbing');
+      store.setLightValue('exposure', 0.2);
+      store.setLightValue('contrast', 0.3);
+      expect(store.canUndo()).assertTrue();
+      expect(hasPixelLevelEdits(store.recipe)).assertTrue();
+
+      const rendered = renderEditedPhotoFrame(sample, store.recipe, 32, 48);
+      // Center ink pixel in 朱拓 (`vermilion_rubbing`) MUST have strong cinnabar red > blue!
+      const centerIdx = (24 * 32 + 16) * 4;
+      expect(rendered.rgba[centerIdx] > rendered.rgba[centerIdx + 2] + 60).assertTrue();
+
+      // Undo/redo stack works cleanly
+      expect(store.undo()).assertTrue();
+      expect(store.recipe.light.contrast).assertEqual(0);
+      expect(store.redo()).assertTrue();
+      expect(store.recipe.light.contrast).assertEqual(0.3);
+    });
+
+    it('canonicalizes_341_feed_framing_bounds_long_scrolls_and_exports_standard_image_v1', 0, () => {
+      const sample = buildSampleCalligraphyFrame(40, 60);
+      const store = new PhotoEditStore();
+      store.openForItem('k2', sample, DEFAULT_PHOTO_EDIT_RECIPE);
+
+      // Uncropped explicit `contain` equals default -> MUST omit `feed` in Backend MediaEdit!
+      store.setFeedFraming({ fit: 'contain' });
+      const uncroppedEdit = toBackendMediaEdit(store.recipe);
+      expect(uncroppedEdit.feed).assertUndefined();
+
+      // Uncropped explicit `cover` with y=0.25 -> preserved in Backend MediaEdit!
+      store.setFeedFraming({ fit: 'cover', y: 0.25 });
+      const coverEdit = toBackendMediaEdit(store.recipe);
+      expect(coverEdit.feed?.fit).assertEqual('cover');
+      expect(coverEdit.feed?.y).assertEqual(0.25);
+
+      // Cropped centred cover (y=0.5) equals cropped default -> MUST omit `feed`!
+      store.setAspectPreset('1:1');
+      store.setFeedFraming({ fit: 'cover', y: 0.5 });
+      const croppedCentred = toBackendMediaEdit(store.recipe);
+      expect(croppedCentred.crop !== null).assertTrue();
+      expect(croppedCentred.feed).assertUndefined();
+
+      // Long-scroll bounding preserves aspect while staying within pixel budget
+      const scrollDims = computeBoundedStandardDimensions(1200, 12000);
+      expect(scrollDims[0] * scrollDims[1] <= 4800000 + 2000).assertTrue();
+      expect(scrollDims[1] > scrollDims[0] * 5).assertTrue();
+
+      // standard-image-v1 export produces valid PNG header & 64-hex SHA-256
+      const exported = exportStandardImageV1(sample, store.recipe);
+      expect(exported.ok).assertTrue();
+      expect(exported.pngBytes !== undefined && exported.pngBytes.length > 64).assertTrue();
+      expect(exported.sha256.length).assertEqual(64);
+      expect(exported.standardOutcome).assertEqual('optimized');
+    });
+
+    it('detects_motion_photo_containers_and_validates_apple_live_photo_pairing', 0, () => {
+      // Synthesize a JPEG + XMP MotionPhoto="1" + appended MP4 `ftyp` container
+      const headerStr = 'MotionPhoto="1" MotionPhotoPresentationTimestampUs="250000"';
+      const mp4Str = '    ftypisom00000000mp41';
+      const container = new Uint8Array(2 + headerStr.length + mp4Str.length);
+      container[0] = 0xff;
+      container[1] = 0xd8;
+      for (let i = 0; i < headerStr.length; i++) {
+        container[2 + i] = headerStr.charCodeAt(i);
+      }
+      for (let i = 0; i < mp4Str.length; i++) {
+        container[2 + headerStr.length + i] = mp4Str.charCodeAt(i);
+      }
+      const det = detectMotionPhotoContainer(container);
+      expect(det.isMotionPhoto).assertTrue();
+      expect(det.pairing?.method).assertEqual('motion-photo-container');
+      expect(det.stillTimeMs).assertEqual(250);
+      expect(det.motionBytes !== undefined && det.motionBytes.length === mp4Str.length).assertTrue();
+
+      // Apple Live Photo pairing rejects mismatch and hashes matched ID to 64-hex SHA-256
+      const mismatch = buildAppleLivePhotoPairing('ID-A', 'ID-B', 'video/quicktime', 100);
+      expect(mismatch.ok).assertFalse();
+      expect(mismatch.errorCode).assertEqual('pairing_mismatch');
+
+      const matched = buildAppleLivePhotoPairing('ASSET-123', 'ASSET-123', 'video/quicktime', 300);
+      expect(matched.ok).assertTrue();
+      expect(matched.pairing?.method).assertEqual('apple-content-identifier');
+      expect(matched.pairing?.identifierSha256?.length).assertEqual(64);
+      expect(matched.pairing?.stillTimeMs).assertEqual(300);
+    });
+  });
+}
