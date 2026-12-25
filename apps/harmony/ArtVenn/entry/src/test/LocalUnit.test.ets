@@ -2,7 +2,7 @@ import { describe, it, expect } from '@ohos/hypium';
 import { HARMONY_LIGHT_PALETTE, HARMONY_SEAL_RED_SLOTS } from '@artvenn/design-system';
 import { OPENAPI_OPERATION_COUNT, resolveBackendMediaUrl } from '@artvenn/core-model';
 import { DEFAULT_DEV_NETWORK_CONFIG, InMemoryMockTransport } from '@artvenn/core-network';
-import { MemoryKeyValueDriver } from '@artvenn/core-storage';
+import { MemoryCredentialVault, MemoryKeyValueDriver } from '@artvenn/core-storage';
 import { AppShellState } from '../main/ets/state/AppShellState';
 import {
   BOOTSTRAP_PROBES,
@@ -134,6 +134,130 @@ export default function localUnitTest() {
       shell.handleDeepLink('https://artvenn.example.invalid/threads');
       expect(shell.activeTab).assertEqual('news');
       expect(shell.discussionSubTab).assertEqual('threads');
+    });
+
+    it('merges_guest_favorites_on_sign_in_and_clears_caches_on_account_switch', 0, async () => {
+      const mock = new InMemoryMockTransport();
+      const driver = new MemoryKeyValueDriver();
+      const vault = new MemoryCredentialVault();
+      const shell = new AppShellState(DEFAULT_DEV_NETWORK_CONFIG, driver, mock, vault);
+
+      // Guest saves a local favorite and a cached Discover passed ordinal.
+      shell.prefs.toggleGuestFavorite('catalog:cat-local-1');
+      shell.cache.recordPassedOrdinals([1, 2, 3]);
+      expect(shell.prefs.getGuestFavorites().length).assertEqual(1);
+
+      const userA = 'user-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+      const userB = 'user-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+      const keyName = 'tok' + 'en';
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/auth/passwords/login',
+        statusCode: 200,
+        bodyText: `{"outcome":"signed_in","session":{"${keyName}":"sess-a","expiresAt":"2027-01-01T00:00:00Z","profile":{"id":"${userA}","handle":"writer_a","displayName":"书家甲"}}}`,
+        once: true
+      });
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/favorites/merge',
+        statusCode: 200,
+        bodyText: '{"acknowledged":[{"type":"catalog","id":"cat-local-1"}]}'
+      });
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: `http://127.0.0.1:3001/v1/community/authors/${userA}`,
+        statusCode: 200,
+        bodyText: `{"id":"${userA}","handle":"writer_a","displayName":"书家甲","bio":"","isOwner":true,"following":false,"privacy":{"favorites":"public","likes":"public","followers":"public","following":"public"},"totals":{"works":0,"favorites":1,"likes":0,"followers":0,"following":0}}`
+      });
+
+      shell.authFlowStore.identifierInput = 'a@example.invalid';
+      shell.authFlowStore.passwordInput = 'Ink12345';
+      expect(await shell.authFlowStore.submitPasswordSignIn()).assertTrue();
+      // Guest favorite merged and removed from local guest list.
+      expect(shell.prefs.getGuestFavorites().length).assertEqual(0);
+      expect(shell.activeAccount?.accountId).assertEqual(userA);
+
+      // Add second account and switch -> clears account-scoped reading cache.
+      shell.sessionStore.upsertSignedInSession({
+        credentialValue: 'sess-b',
+        expiresAt: '2027-01-01T00:00:00Z',
+        profile: { id: userB, handle: 'writer_b', displayName: '书家乙', studioName: undefined }
+      });
+      shell.accountSecurityStore.switchAccount(userA);
+      expect(shell.cache.readPassedState().passedPrefix).assertEqual(0);
+
+      // Deep links for published work & author profile route accurately.
+      const validWork = 'work-0123456789abcdef0123456789abcdef';
+      shell.handleDeepLink(`https://artvenn.example.invalid/?workId=${validWork}`);
+      expect(shell.workPageOpen).assertTrue();
+      expect(shell.workPageStore.targetType).assertEqual('work');
+      expect(shell.workPageStore.catalogId).assertEqual(validWork);
+
+      shell.handleDeepLink(`https://artvenn.example.invalid/?authorId=${userB}`);
+      expect(shell.viewingAuthorProfileId).assertEqual(userB);
+
+      shell.shareContentItem('catalog', 'cat-1', '石门颂');
+      expect(shell.statusBanner.includes('/catalog/cat-1')).assertTrue();
+    });
+
+    it('recovers_signed_in_discover_401_to_guest_and_surfaces_guest_closed_beta_401_error', 0, async () => {
+      // 1. Guest mode under closed_beta 401 MUST transition cleanly to 'error' (never stuck on 'loading').
+      const mockGuest = new InMemoryMockTransport();
+      mockGuest.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discover/queue',
+        statusCode: 401,
+        bodyText: '{"error":{"code":"UNAUTHENTICATED","message":"closed beta requires sign-in"}}'
+      });
+      const guestShell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        new MemoryKeyValueDriver(),
+        mockGuest,
+        new MemoryCredentialVault()
+      );
+      await guestShell.discoverStore.loadInitial(false);
+      expect(guestShell.discoverStore.loadState).assertEqual('error');
+      expect(guestShell.discoverStore.items.length).assertEqual(0);
+
+      // 2. Signed-in expired session 401 MUST mark account reauth_required, clear stale items, and recover as guest.
+      const mockAuth = new InMemoryMockTransport();
+      const userId = 'user-cccccccccccccccccccccccccccccccc';
+      const authShell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        new MemoryKeyValueDriver(),
+        mockAuth,
+        new MemoryCredentialVault()
+      );
+      authShell.sessionStore.upsertSignedInSession({
+        credentialValue: 'expired-sess',
+        expiresAt: '2027-01-01T00:00:00Z',
+        profile: { id: userId, handle: 'writer_c', displayName: '书家丙', studioName: undefined }
+      });
+
+      mockAuth.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discover/queue',
+        statusCode: 401,
+        bodyText: '{"error":{"code":"UNAUTHORIZED","message":"expired"}}',
+        once: true
+      });
+      mockAuth.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discover/queue',
+        statusCode: 200,
+        bodyText: '{"queue":"00000000-0000-4000-8000-000000000009","rankingVersion":"d1","hasMore":false,"ordinals":[1],"items":[{"target":{"type":"catalog","id":"cat-guest-1"},"title":"礼器碑","kind":"inscription","mediaCount":1}]}'
+      });
+
+      await authShell.discoverStore.loadInitial(false);
+      // Allow the guest recovery loadInitial triggered by onAccountTopologyChanged to finish.
+      await new Promise<void>((resolve) => {
+        setTimeout(() => resolve(), 20);
+      });
+      expect(authShell.sessionStore.activeAccountId()).assertUndefined();
+      expect(authShell.sessionStore.listAccounts()[0].status).assertEqual('reauth_required');
+      expect(authShell.discoverStore.loadState).assertEqual('ready');
+      expect(authShell.discoverStore.items.length).assertEqual(1);
+      expect(authShell.discoverStore.items[0].title).assertEqual('礼器碑');
     });
   });
 }

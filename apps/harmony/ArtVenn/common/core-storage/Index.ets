@@ -14,3 +14,10 @@ export {
   DiscoverPassedState,
   ReadingCacheStore
 } from './src/main/ets/cache/ReadingCacheStore';
+
+export {
+  SecureCredentialVault,
+  MemoryCredentialVault,
+  AddAccountOutcome,
+  MultiAccountSessionStore
+} from './src/main/ets/vault/SecureCredentialVault';

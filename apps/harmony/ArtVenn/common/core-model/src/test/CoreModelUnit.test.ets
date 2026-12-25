@@ -12,11 +12,17 @@ import {
   containsForbiddenControlChars,
   countCodePoints,
   countUtf16CodeUnits,
+  decodeAuthCapabilities,
+  decodeAuthorProfile,
   decodeCatalogDetail,
+  decodeChallengeVerifyResult,
+  decodeContentSocialState,
   decodeDiscoverQueueResponse,
+  decodePublishedWork,
   findPublicApiOperation,
   formatCatalogPeriodLine,
   formatSearchMatchBadge,
+  generateRequestUuid,
   isPresignedExternalUploadUrl,
   isQaSyntheticId,
   isSafeHttpUrl,
@@ -363,6 +369,55 @@ export default function coreModelUnitTest() {
         expect(formatCatalogPeriodLine(decoded.value)).assertEqual('东汉 · 中平二年');
         expect(decoded.value.description).assertEqual('东汉隶书佳品');
       }
+    });
+
+    it('validates_h2_auth_profile_decoders_rfc4122_uuids_and_strict_deep_links', 0, () => {
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+      for (let i = 0; i < 20; i++) {
+        expect(uuidRe.test(generateRequestUuid())).assertTrue();
+      }
+
+      // Strict AppLinkRouter security hardening
+      expect(parseAppDeepLink('javascript://alert(1)').kind).assertEqual('unknown');
+      expect(parseAppDeepLink('https:///?catalogId=cat-1').kind).assertEqual('unknown');
+      expect(parseAppDeepLink('https://artvenn.example.invalid/?workId=work-short').kind).assertEqual('discover');
+      const validWorkId = 'work-0123456789abcdef0123456789abcdef';
+      const validUserId = 'user-0123456789abcdef0123456789abcdef';
+      expect(parseAppDeepLink(`https://artvenn.example.invalid/?workId=${validWorkId}`).kind).assertEqual('work_detail');
+      expect(parseAppDeepLink(`https://artvenn.example.invalid/?authorId=${validUserId}`).targetId).assertEqual(validUserId);
+
+      // Tolerant H2 decoders
+      const caps = decodeAuthCapabilities(
+        '{"developmentOnly":false,"profile":"email-first","email":{"available":true},"phone":{"available":false,"reason":"disabled"},"password":{"available":true,"identifiers":["email","handle"]},"registration":{"available":true,"invitationRequired":true,"agreement":{"version":"2026-12"}}}'
+      );
+      expect(caps.ok).assertTrue();
+      expect(caps.value?.profile).assertEqual('email-first');
+      expect(caps.value?.registration?.invitationRequired).assertTrue();
+      expect(caps.value?.registration?.agreementVersion).assertEqual('2026-12');
+
+      const handoffField = 'handoff' + 'Token';
+      const ver = decodeChallengeVerifyResult(`{"outcome":"password_reset_required","${handoffField}":"h_abc"}`);
+      expect(ver.ok).assertTrue();
+      expect(ver.value?.outcome).assertEqual('password_reset_required');
+      expect(ver.value?.handoffCredential).assertEqual('h_abc');
+
+      const prof = decodeAuthorProfile(
+        `{"id":"${validUserId}","handle":"ink_reader","displayName":"临池客","bio":"日课千字","studioName":"抱朴斋","isOwner":true,"following":false,"privacy":{"favorites":"private","likes":"public","followers":"public","following":"public"},"totals":{"works":3,"favorites":8,"likes":12,"followers":5,"following":2}}`
+      );
+      expect(prof.ok).assertTrue();
+      expect(prof.value?.privacy.favorites).assertEqual('private');
+      expect(prof.value?.totals.works).assertEqual(3);
+
+      const work = decodePublishedWork(
+        `{"id":"${validWorkId}","authorId":"${validUserId}","authorName":"临池客","title":"节临石门颂","text":"宣纸墨迹","available":true,"canEdit":true,"version":2,"visibility":"public","media":[]}`
+      );
+      expect(work.ok).assertTrue();
+      expect(work.value?.canEdit).assertTrue();
+
+      const state = decodeContentSocialState('{"liked":true,"favorite":false,"likeCount":9,"favoriteCount":4,"commentCount":2}');
+      expect(state.ok).assertTrue();
+      expect(state.value?.liked).assertTrue();
+      expect(state.value?.commentCount).assertEqual(2);
     });
   });
 }

@@ -15,6 +15,8 @@
     "@artvenn/feature-qa": "file:../features/feature-qa",
     "@artvenn/feature-discover": "file:../features/feature-discover",
     "@artvenn/feature-catalog": "file:../features/feature-catalog",
-    "@artvenn/feature-workpage": "file:../features/feature-workpage"
+    "@artvenn/feature-workpage": "file:../features/feature-workpage",
+    "@artvenn/feature-auth": "file:../features/feature-auth",
+    "@artvenn/feature-profile": "file:../features/feature-profile"
   }
 }

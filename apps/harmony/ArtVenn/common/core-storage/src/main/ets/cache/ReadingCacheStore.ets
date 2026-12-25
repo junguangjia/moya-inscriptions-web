@@ -127,11 +127,16 @@ export class ReadingCacheStore {
       sparse.push(n);
     });
     sparse.sort((a: number, b: number) => a - b);
-    const bounded = sparse.length > MAX_PASSED_ORDINALS
-      ? sparse.slice(0, MAX_PASSED_ORDINALS)
-      : sparse;
+    // Per docs/community/discover-personal-feed-v1.md §4.7: if sparse exceeds 200,
+    // fold oldest entries into `passedPrefix` so progress stays strictly monotonic.
+    while (sparse.length > MAX_PASSED_ORDINALS) {
+      const oldest = sparse.shift();
+      if (oldest !== undefined && oldest > prefix) {
+        prefix = oldest;
+      }
+    }
 
-    const nextState: DiscoverPassedState = { passedPrefix: prefix, passed: bounded };
+    const nextState: DiscoverPassedState = { passedPrefix: prefix, passed: sparse };
     this.driver.putString(KEY_DISCOVER_PASSED, JSON.stringify(nextState));
     return nextState;
   }
@@ -172,5 +177,13 @@ export class ReadingCacheStore {
 
   readScrollAnchor(destinationKey: string): number {
     return this.scrollAnchors.get(destinationKey) ?? 0;
+  }
+
+  /** Clears account-scoped caches upon account switch or sign-out (HM07). */
+  clearAllAccountScopedCaches(): void {
+    this.clearDiscoverSnapshot();
+    this.resetPassedOrdinals();
+    this.detailLru.clear();
+    this.scrollAnchors.clear();
   }
 }

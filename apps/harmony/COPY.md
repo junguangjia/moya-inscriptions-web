@@ -43,6 +43,17 @@ recorded below for Owner review at acceptance (HD2, HD12).
 | 个性化发现推荐 / 清除偏好 | Settings › 发现推荐 | Device-local recommendation toggle and explicit preference reset (HM04). |
 | 尚未开放 / 这部分内容将在后续版本中提供。 | Interim `近闻` & `时间轴` surfaces (H1) | Honest placeholder copy before H3/H5 feeds land. |
 
+## H2 Auth, multi-account, profile & media editor strings
+
+| String | Location | Reason |
+| --- | --- | --- |
+| 需重新登录 / 已退出当前账户 / 已退出所有账户 | Settings › 切换账号 & 账号安全 | Clear in-place multi-account and re-authentication state labels (HM07). |
+| 当前处于内测阶段，需要登录后继续。 / 当前账号暂未开放访问。 | Closed-beta & restricted access gate | Honest access-gate copy matching `GET /v1/community/access` (HM07). |
+| 更换头像 / 更换背景 / 移去背景 / 编辑资料 / 隐私设置 | Two-screen Profile & Settings | Restrained Profile owner action verbs (HM08, HM09). |
+| 轻触照片旋转或缩放 · 调整完成后保存 / 已生成安全 PNG（512 × 512） | Avatar Editor (`feature-profile`) | Inline canvas & sanitized export feedback (HM09). |
+| 1. 准备裁切图 / 2. 导出安全 PNG / 3. 上传原图 / 4. 更新主页背景 | Cover Editor 4-step receipt | Transparent upload & apply progress steps without modal alerts (HM09). |
+| 此列表仅自己可见 | Public Profile private shelf | Honest visibility state when viewing another author's private shelf (HM08). |
+
 ## Policy & rule documents (HD12)
 
 Policy, terms, community rules, and privacy pages remain hosted Web documents

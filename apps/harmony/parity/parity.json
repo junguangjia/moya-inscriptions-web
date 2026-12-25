@@ -100,8 +100,9 @@
     "kind": "api",
     "source": "GET /v1/community/access",
     "summary": "Product access for the presented session",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest + CoreModelUnitTest"
   },
   {
     "id": "listOwnedArticleDrafts",
@@ -252,8 +253,9 @@
     "kind": "api",
     "source": "GET /v1/community/auth/account",
     "summary": "Masked login factors for the current account",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest + CoreModelUnitTest"
   },
   {
     "id": "deleteOwnAccount",
@@ -308,120 +310,135 @@
     "kind": "api",
     "source": "GET /v1/community/auth/capabilities",
     "summary": "Authentication channel capabilities",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest + CoreModelUnitTest"
   },
   {
     "id": "createSignInChallenge",
     "kind": "api",
     "source": "POST /v1/community/auth/challenges",
     "summary": "Start an authentication challenge",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "verifySignInChallenge",
     "kind": "api",
     "source": "POST /v1/community/auth/challenges/verify",
     "summary": "Verify the code for a purpose-bound challenge",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest + CoreModelUnitTest"
   },
   {
     "id": "completeAuthFactor",
     "kind": "api",
     "source": "POST /v1/community/auth/factors/complete",
     "summary": "Finish linking or replacing a login factor",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "unlinkAuthFactor",
     "kind": "api",
     "source": "POST /v1/community/auth/factors/unlink",
     "summary": "Remove a login factor after reauthentication",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "passwordSignIn",
     "kind": "api",
     "source": "POST /v1/community/auth/passwords/login",
     "summary": "Password sign-in for an existing public account",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest + LayoutMetricsBootstrapTest"
   },
   {
     "id": "resetPublicAccountPassword",
     "kind": "api",
     "source": "POST /v1/community/auth/passwords/reset",
     "summary": "Consume a password_reset proof and replace an existing account's password",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "registerPublicAccount",
     "kind": "api",
     "source": "POST /v1/community/auth/registrations",
     "summary": "Finish registration with the verified handoff",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "signOutPublicSession",
     "kind": "api",
     "source": "POST /v1/community/auth/sign-out",
     "summary": "Revoke the presented public session",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest + CoreNetworkUnitTest"
   },
   {
     "id": "readAuthor",
     "kind": "api",
     "source": "GET /v1/community/authors/{authorId}",
     "summary": "Read Author",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest + CoreModelUnitTest"
   },
   {
     "id": "readAuthorFavorites",
     "kind": "api",
     "source": "GET /v1/community/authors/{authorId}/favorites",
     "summary": "Read Author Favorites",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "readFollowers",
     "kind": "api",
     "source": "GET /v1/community/authors/{authorId}/followers",
     "summary": "Read Followers",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "readFollowing",
     "kind": "api",
     "source": "GET /v1/community/authors/{authorId}/following",
     "summary": "Read Following",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "readAuthorLikes",
     "kind": "api",
     "source": "GET /v1/community/authors/{authorId}/likes",
     "summary": "Read Author Likes",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "readAuthorWorks",
     "kind": "api",
     "source": "GET /v1/community/authors/{authorId}/works",
     "summary": "Read Author Works",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "readContentCard",
@@ -437,8 +454,9 @@
     "kind": "api",
     "source": "GET /v1/community/content/{type}/{id}/state",
     "summary": "Read Own Content State",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureWorkPageTest + CoreModelUnitTest"
   },
   {
     "id": "readContentTimelineEntry",
@@ -453,16 +471,18 @@
     "kind": "api",
     "source": "POST /v1/community/content/favorite",
     "summary": "Set Content Favorite",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureWorkPageTest"
   },
   {
     "id": "setContentLike",
     "kind": "api",
     "source": "POST /v1/community/content/like",
     "summary": "Set Content Like",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureWorkPageTest"
   },
   {
     "id": "listOwnReportingDecisions",
@@ -626,8 +646,9 @@
     "kind": "api",
     "source": "POST /v1/community/favorites/merge",
     "summary": "Merge Guest Favorites",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; LayoutMetricsBootstrapTest"
   },
   {
     "id": "submitFeedback",
@@ -651,24 +672,27 @@
     "kind": "api",
     "source": "POST /v1/community/me/avatar",
     "summary": "Change Own Avatar",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "changeOwnBackground",
     "kind": "api",
     "source": "POST /v1/community/me/background",
     "summary": "Change Own Background",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "readOwnBlocks",
     "kind": "api",
     "source": "GET /v1/community/me/blocks",
     "summary": "Read Own Blocks",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "readOwnComments",
@@ -683,24 +707,27 @@
     "kind": "api",
     "source": "POST /v1/community/me/privacy",
     "summary": "Update Own Privacy",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "updateOwnProfile",
     "kind": "api",
     "source": "POST /v1/community/me/profile",
     "summary": "Update Own Profile",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "uploadOwnedMedia",
     "kind": "api",
     "source": "POST /v1/community/media",
     "summary": "Upload Owned Media",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest + CoreNetworkUnitTest"
   },
   {
     "id": "readEligibleOwnedMedia",
@@ -717,10 +744,10 @@
     "kind": "api",
     "source": "GET /v1/community/media/{mediaId}/{rendition}",
     "summary": "Read Profile Media Rendition",
-    "status": "pending",
+    "status": "native",
     "increment": "H2",
     "decision": "HD6",
-    "reason": "Same-origin relay sources are fetched from the published operation on the Backend origin."
+    "evidence": "#535; CoreNetworkUnitTest"
   },
   {
     "id": "lookupMentionPeople",
@@ -1105,16 +1132,18 @@
     "kind": "api",
     "source": "POST /v1/community/relationships/block",
     "summary": "Set Blocking",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "setFollowing",
     "kind": "api",
     "source": "POST /v1/community/relationships/follow",
     "summary": "Set Following",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "readReportingInbox",
@@ -1265,16 +1294,18 @@
     "kind": "api",
     "source": "GET /v1/community/works/{workId}",
     "summary": "Read Existing Work",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureWorkPageTest + CoreModelUnitTest"
   },
   {
     "id": "getCurrentUser",
     "kind": "api",
     "source": "GET /v1/me",
     "summary": "Current public user",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; CoreNetworkUnitTest"
   },
   {
     "id": "behavior-shell-bottom-navigation",
@@ -1381,8 +1412,9 @@
     "kind": "behavior",
     "source": "#531",
     "summary": "Show the author header on feed posts and open the author's profile from it.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureDiscoverTest + DiscoverScreen"
   },
   {
     "id": "behavior-feed-colophons",
@@ -1397,24 +1429,27 @@
     "kind": "behavior",
     "source": "#531",
     "summary": "Offer the long-press quick actions on feed cards and posts.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; LayoutMetricsBootstrapTest + DiscoverScreen"
   },
   {
     "id": "behavior-content-share",
     "kind": "behavior",
     "source": "#531",
     "summary": "Share a Catalog record or a work from its post or Detail actions.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; LayoutMetricsBootstrapTest"
   },
   {
     "id": "behavior-work-detail-reading",
     "kind": "behavior",
     "source": "#531",
     "summary": "Open a published work's Detail from a feed card and read its media, text and authorship.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureWorkPageTest + LayoutMetricsBootstrapTest"
   },
   {
     "id": "behavior-discover-scoped-feed",
@@ -1583,9 +1618,9 @@
     "kind": "behavior",
     "source": "#531",
     "summary": "Use stable rendition cache identities and clear account-scoped caches on sign-out or switch.",
-    "status": "pending",
+    "status": "native",
     "increment": "H1",
-    "reason": "H1 (#533) delivered stable URL cache identity and single-flight cache; multi-account sign-out/switch cache clearing completes in H2."
+    "evidence": "#535; CoreStorageUnitTest + LayoutMetricsBootstrapTest"
   },
   {
     "id": "behavior-primary-feed-cache",
@@ -1646,176 +1681,198 @@
     "kind": "behavior",
     "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
     "summary": "Preserve closed-beta access, signed-out browse access and truthful locked actions.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "behavior-supported-sign-in",
     "kind": "behavior",
     "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
     "summary": "Render the sign-in methods offered by the Backend with server limits and concise recovery states.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "behavior-password-sign-in",
     "kind": "behavior",
     "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
     "summary": "Support the published password login and reset behavior with its existing validation.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "behavior-sign-in-challenge-start",
     "kind": "behavior",
     "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
     "summary": "Send and resend the ordinary sign-in and registration challenge.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "behavior-sign-in-challenge-verify",
     "kind": "behavior",
     "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
     "summary": "Verify an ordinary sign-in or registration challenge and honor the server's next step.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "behavior-registration",
     "kind": "behavior",
     "source": "docs/development/auth-ui-redesign-v1.md#action-mapping",
     "summary": "Complete explicit registration with studio name, agreement and the server-issued continuation.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "behavior-secure-session-and-account-isolation",
     "kind": "behavior",
     "source": "docs/community/account-switching-v1.md#session-storage",
     "summary": "Keep opaque sessions protected per account and preserve active-account isolation.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; CoreStorageUnitTest + FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "behavior-switch-and-add-account",
     "kind": "behavior",
     "source": "docs/community/account-switching-v1.md#behavior-matrix",
     "summary": "Switch among up to three held accounts, preserving account isolation and refusal of a fourth account.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; CoreStorageUnitTest + FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "behavior-reauthentication-required",
     "kind": "behavior",
     "source": "docs/community/account-switching-v1.md#behavior-matrix",
     "summary": "Show 需重新登录 for expired, revoked or deleted held sessions without false success.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; CoreStorageUnitTest + FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "behavior-discover-account-queue",
     "kind": "behavior",
     "source": "docs/community/discover-personal-feed-v1.md#48-ownership-lifetime-and-cleanup",
     "summary": "Continue and restore an eligible guest queue after sign-in, start a fresh queue on sign-out or owner change, and recover as a guest on an expired session.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; LayoutMetricsBootstrapTest"
   },
   {
     "id": "behavior-sign-out-current",
     "kind": "behavior",
     "source": "docs/community/account-switching-v1.md#behavior-matrix",
     "summary": "Sign out and revoke the active session while keeping other held accounts available.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest + CoreNetworkUnitTest"
   },
   {
     "id": "behavior-remove-account-and-sign-out-all",
     "kind": "behavior",
     "source": "docs/community/account-switching-v1.md#behavior-matrix",
     "summary": "Remove one held account or sign out all held accounts with per-session revocation and partial-failure handling.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest + CoreStorageUnitTest"
   },
   {
     "id": "behavior-account-security-factor-display",
     "kind": "behavior",
     "source": "docs/community/settings-ui-redesign-v1.md#behavior-matrix",
     "summary": "Show the account security factors, their masked states and channel availability.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "behavior-account-security-factor-change",
     "kind": "behavior",
     "source": "docs/community/settings-ui-redesign-v1.md#behavior-matrix",
     "summary": "Link or replace security factors with verified challenges and secure session reissue.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "behavior-account-security-factor-unlink",
     "kind": "behavior",
     "source": "docs/community/settings-ui-redesign-v1.md#behavior-matrix",
     "summary": "Unlink an eligible security factor after reauthentication.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureAuthAndMultiAccountTest"
   },
   {
     "id": "behavior-author-profile-and-grids",
     "kind": "behavior",
     "source": "docs/community/profile-hero-layout-v1.md#behavior-matrix",
     "summary": "Show public author profile, authored works, favorites, likes and relationship lists subject to visibility.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "behavior-profile-edit",
     "kind": "behavior",
     "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
     "summary": "Edit the current profile with the published constraints and feedback.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "behavior-profile-avatar-and-background",
     "kind": "behavior",
     "source": "docs/community/profile-cover-upload-redesign-v1.md#behavior-matrix",
     "summary": "Select, crop, save and display avatar or profile background with the correct framing, privacy and fallback.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "behavior-profile-privacy",
     "kind": "behavior",
     "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
     "summary": "Apply account privacy choices and honor their effects on exposed profile content and relationships.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "behavior-favorites-including-guest-merge",
     "kind": "behavior",
     "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
     "summary": "Support favorites in signed-out and signed-in states and the existing guest-to-account merge behavior.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; LayoutMetricsBootstrapTest + FeatureWorkPageTest"
   },
   {
     "id": "behavior-likes",
     "kind": "behavior",
     "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
     "summary": "Show like state and counts and apply the existing action and failure behavior.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureWorkPageTest"
   },
   {
     "id": "behavior-follow-and-block",
     "kind": "behavior",
     "source": "docs/community/phase4-author-community-v1.md#approved-behavior-matrix",
     "summary": "Follow, unfollow, block and unblock with the existing relationship and privacy constraints.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest"
   },
   {
     "id": "behavior-catalog-comments",
@@ -2316,16 +2373,18 @@
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#5-frozen-behavior-matrix-hm01hm15",
     "summary": "Present the pure two-screen Profile (full-screen cover + compact lower-left identity group without frosted card or oversized name; pull down on shelves returns to photo).",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest + ProfileScreen"
   },
   {
     "id": "behavior-harmony-profile-media-editors",
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#5-frozen-behavior-matrix-hm01hm15",
     "summary": "Provide full Avatar (1:1 circle crop, zoom, rotate, tone, 512 px clean PNG, resumable save) and Profile Cover (4:3 framing, phone/desktop dual preview, safe-area guides, stepped PNG export, 4-step receipt) editors.",
-    "status": "pending",
-    "increment": "H2"
+    "status": "native",
+    "increment": "H2",
+    "evidence": "#535; FeatureProfileAndMediaEditorsTest + AvatarEditorSheet + CoverEditorSheet"
   },
   {
     "id": "behavior-harmony-photo-edit-studio",

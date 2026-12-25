@@ -72,7 +72,17 @@ function isValidBoundedId(value: string | undefined): boolean {
   return true;
 }
 
+const PREFIXED_ENTITY_RE: RegExp = /^(work|user|article|collection)-[0-9a-f]{32}$/;
+
+function isValidPrefixedId(value: string | undefined, prefix: string): boolean {
+  if (value === undefined || !isValidBoundedId(value)) {
+    return false;
+  }
+  return value.startsWith(`${prefix}-`) && PREFIXED_ENTITY_RE.test(value);
+}
+
 interface ParsedUrlParts {
+  readonly supported: boolean;
   readonly path: string;
   readonly query: string;
   readonly hash: string;
@@ -81,7 +91,7 @@ interface ParsedUrlParts {
 function extractUrlParts(rawUrl: string): ParsedUrlParts {
   const trimmed = rawUrl.trim();
   if (trimmed.length === 0) {
-    return { path: '', query: '', hash: '' };
+    return { supported: false, path: '', query: '', hash: '' };
   }
   let working = trimmed;
   let hash = '';
@@ -98,19 +108,31 @@ function extractUrlParts(rawUrl: string): ParsedUrlParts {
     const queryIdx = afterScheme.indexOf('?');
     if (lowerScheme === 'artvenn' || lowerScheme === 'artvenn-dev') {
       working = '/' + afterScheme;
-    } else if (firstSlash >= 0) {
-      working = afterScheme.slice(firstSlash);
-    } else if (queryIdx >= 0) {
-      working = '/' + afterScheme.slice(queryIdx);
+    } else if (lowerScheme === 'http' || lowerScheme === 'https') {
+      // Reject empty web authority (e.g. `https:///?catalogId=x`).
+      const authorityEnd = firstSlash >= 0 ? firstSlash : (queryIdx >= 0 ? queryIdx : afterScheme.length);
+      const authority = afterScheme.slice(0, authorityEnd);
+      if (authority.length === 0 || authority.includes(' ')) {
+        return { supported: false, path: '', query: '', hash: '' };
+      }
+      if (firstSlash >= 0) {
+        working = afterScheme.slice(firstSlash);
+      } else if (queryIdx >= 0) {
+        working = '/' + afterScheme.slice(queryIdx);
+      } else {
+        working = '/';
+      }
     } else {
-      working = '/';
+      return { supported: false, path: '', query: '', hash: '' };
     }
+  } else if (!working.startsWith('/')) {
+    return { supported: false, path: '', query: '', hash: '' };
   }
   const qIdx = working.indexOf('?');
   if (qIdx >= 0) {
-    return { path: working.slice(0, qIdx), query: working.slice(qIdx + 1), hash };
+    return { supported: true, path: working.slice(0, qIdx), query: working.slice(qIdx + 1), hash };
   }
-  return { path: working, query: '', hash };
+  return { supported: true, path: working, query: '', hash };
 }
 
 interface QueryLookupResult {
@@ -182,7 +204,7 @@ function parseRootQueryRoute(query: string, hash: string): AppDeepLinkRoute {
   // 2. Direct WorkId (?workId=<id>)
   const workParam = readSingleQueryParam(query, 'workId');
   if (workParam.present) {
-    if (workParam.duplicate || !isValidBoundedId(workParam.value)) {
+    if (workParam.duplicate || !isValidPrefixedId(workParam.value, 'work')) {
       return makeRoute('discover');
     }
     return makeRoute('work_detail', workParam.value);
@@ -195,13 +217,13 @@ function parseRootQueryRoute(query: string, hash: string): AppDeepLinkRoute {
     return makeRoute('discover');
   }
   if (articleParam.present) {
-    if (articleParam.duplicate || !isValidBoundedId(articleParam.value)) {
+    if (articleParam.duplicate || !isValidPrefixedId(articleParam.value, 'article')) {
       return makeRoute('discover');
     }
     return makeRoute('articles', articleParam.value);
   }
   if (collectionParam.present) {
-    if (collectionParam.duplicate || !isValidBoundedId(collectionParam.value)) {
+    if (collectionParam.duplicate || !isValidPrefixedId(collectionParam.value, 'collection')) {
       return makeRoute('discover');
     }
     return makeRoute('articles', collectionParam.value);
@@ -210,7 +232,7 @@ function parseRootQueryRoute(query: string, hash: string): AppDeepLinkRoute {
   // 4. Direct Author Profile (?authorId=<id>)
   const authorParam = readSingleQueryParam(query, 'authorId');
   if (authorParam.present) {
-    if (authorParam.duplicate || !isValidBoundedId(authorParam.value)) {
+    if (authorParam.duplicate || !isValidPrefixedId(authorParam.value, 'user')) {
       return makeRoute('discover');
     }
     return makeRoute('profile', authorParam.value);
@@ -248,6 +270,9 @@ function parseRootQueryRoute(query: string, hash: string): AppDeepLinkRoute {
 
 export function parseAppDeepLink(rawUrl: string): AppDeepLinkRoute {
   const parts = extractUrlParts(rawUrl);
+  if (!parts.supported) {
+    return makeRoute('unknown');
+  }
   const rawSegments = parts.path.split('/');
   const segments: string[] = [];
   for (let i = 0; i < rawSegments.length; i++) {
