@@ -32,11 +32,21 @@ export struct AgentOAuthSheet {
 
   private wipeEphemeralWebSession(): void {
     try {
-      webview.WebCookieManager.clearAllCookiesSync();
+      webview.WebCookieManager.clearAllCookiesSync(true);
+      webview.WebCookieManager.clearAllCookiesSync(false);
       webview.WebStorage.deleteAllData(true);
+      webview.WebStorage.deleteAllData(false);
     } catch {
       // Ignore if ArkWeb runtime is not initialized in headless preview/unit mode.
     }
+  }
+
+  aboutToAppear(): void {
+    this.wipeEphemeralWebSession();
+  }
+
+  aboutToDisappear(): void {
+    this.wipeEphemeralWebSession();
   }
 
   @Builder
@@ -158,16 +168,16 @@ export struct AgentOAuthSheet {
             .fontColor(this.palette.ink)
             .width('100%')
 
-          if (this.store.consentReview.scopes.indexOf('artvenn:article:publish') >= 0) {
+          if (this.store.requiresPublishConfirmation()) {
             Row() {
-              Text('允许提交已批准版本发布（artvenn:article:publish）')
+              Text('我确认允许该协作客户端提交我人工批准的版本发布（artvenn:article:publish）')
                 .fontSize(13)
                 .fontColor(this.palette.ink)
                 .layoutWeight(1)
-              Toggle({ type: ToggleType.Switch, isOn: this.store.grantPublishScope })
+              Toggle({ type: ToggleType.Switch, isOn: this.store.publishScopeConfirmed })
                 .selectedColor(this.palette.seal)
                 .onChange((isOn: boolean) => {
-                  this.store.grantPublishScope = isOn;
+                  this.store.publishScopeConfirmed = isOn;
                 })
             }
             .width('100%')
@@ -185,6 +195,7 @@ export struct AgentOAuthSheet {
             .enabled(!this.store.submitting)
             .onClick(() => {
               ArtVennHaptics.trigger('selection_tick');
+              this.wipeEphemeralWebSession();
               this.store.submitConsentDecision(false);
             })
 
@@ -194,9 +205,10 @@ export struct AgentOAuthSheet {
             .fontColor(this.palette.onSeal)
             .height(42)
             .layoutWeight(1)
-            .enabled(!this.store.submitting)
+            .enabled(this.store.canSubmitApprove())
             .onClick(() => {
               ArtVennHaptics.trigger('toggle_on');
+              this.wipeEphemeralWebSession();
               this.store.submitConsentDecision(true);
             })
         }
@@ -297,7 +309,11 @@ export struct AgentOAuthSheet {
           .padding({ left: 16, right: 16, top: 10, bottom: 10 })
           .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
 
-          Web({ src: this.store.ephemeralResumeUrl, controller: this.webController })
+          Web({
+            src: this.store.ephemeralResumeUrl,
+            controller: this.webController,
+            incognitoMode: true
+          })
             .cacheMode(CacheMode.None)
             .domStorageAccess(false)
             .databaseAccess(false)
@@ -313,9 +329,6 @@ export struct AgentOAuthSheet {
                 return true;
               }
               return false;
-            })
-            .onAppear(() => {
-              this.wipeEphemeralWebSession();
             })
             .onDisAppear(() => {
               this.wipeEphemeralWebSession();

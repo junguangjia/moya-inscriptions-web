@@ -275,10 +275,22 @@ export default function articleEditorUnitTest(): void {
       expect(oauth.connections.length).assertEqual(1);
       expect(await oauth.revokeConnection(oauth.connections[0])).assertTrue();
 
-      // Consent review + approve + deny + origin-locked ArkWeb verification
+      // Consent review + explicit publish-scope opt-in + exact scope preservation on approve & deny + origin-locked ArkWeb
       expect(await oauth.openConsentReview('uid-42')).assertTrue();
       expect(oauth.consentReview?.clientLabel).assertEqual('金石协作助手');
+      expect(oauth.requiresPublishConfirmation()).assertTrue();
+      expect(oauth.publishScopeConfirmed).assertFalse();
+      expect(oauth.canSubmitApprove()).assertFalse();
+      // Approve must fail until publish scope is explicitly confirmed
+      expect(await oauth.submitConsentDecision(true)).assertFalse();
+
+      // Explicit opt-in enables approve and sends exact requested scopes verbatim
+      oauth.publishScopeConfirmed = true;
+      expect(oauth.canSubmitApprove()).assertTrue();
       expect(await oauth.submitConsentDecision(true)).assertTrue();
+      const approveReq = transport.recordedRequests[transport.recordedRequests.length - 1];
+      expect((approveReq.body ?? '').indexOf('"artvenn:article:publish"') >= 0).assertTrue();
+      expect(oauth.consentReview === undefined).assertTrue();
       expect(oauth.ephemeralResumeUrl.indexOf('/oauth/resume') >= 0).assertTrue();
       expect(oauth.isAllowedEphemeralNavigation(`${web}/oauth/resume?uid=uid-42`)).assertTrue();
       expect(oauth.isAllowedEphemeralNavigation('https://agent.example/cb?code=123')).assertTrue();
@@ -287,11 +299,16 @@ export default function articleEditorUnitTest(): void {
       oauth.closeEphemeralWeb();
       expect(oauth.ephemeralResumeUrl).assertEqual('');
 
+      // Re-open consent review and deny WITHOUT toggling publishScopeConfirmed: must still send exact scopes verbatim!
+      expect(await oauth.openConsentReview('uid-42')).assertTrue();
+      expect(oauth.publishScopeConfirmed).assertFalse();
       expect(await oauth.submitConsentDecision(false)).assertTrue();
+      const denyReq = transport.recordedRequests[transport.recordedRequests.length - 1];
+      expect((denyReq.body ?? '').indexOf('"artvenn:article:publish"') >= 0).assertTrue();
 
-      // Candidate approval deep link + review + approve
+      // Candidate approval deep link (real singular path & query keys: connection, article, version, fingerprint)
       const approvalLink = parseAppDeepLink(
-        `${web}/article-authoring/approvals?connectionId=${CONN_ID}&articleId=${ART_ID}&expectedVersion=2&fingerprint=${FP_V2}`
+        `${web}/article-authoring/approval?connection=${CONN_ID}&article=${ART_ID}&version=2&fingerprint=${FP_V2}`
       );
       expect(approvalLink.kind).assertEqual('article_agent_approval');
       const candidate: ArticleApprovalCandidate = approvalLink.approvalCandidate!;
@@ -299,10 +316,12 @@ export default function articleEditorUnitTest(): void {
       expect(await oauth.approveActiveCandidate()).assertTrue();
       expect(oauth.approvalResult?.expectedVersion).assertEqual(2);
 
-      // Consent deep link shape
-      const consentLink = parseAppDeepLink(`${web}/article-authoring/consents/uid-42`);
+      // Consent deep link shape (real singular path /article-authoring/consent/<uid>)
+      const consentLink = parseAppDeepLink(`${web}/article-authoring/consent/uid-42`);
       expect(consentLink.kind).assertEqual('article_agent_consent');
       expect(consentLink.targetId).assertEqual('uid-42');
+      // Plural non-contract paths must not falsely match
+      expect(parseAppDeepLink(`${web}/article-authoring/consents/uid-42`).kind).assertEqual('unknown');
 
       // Verify all OAuth requests also carried Authorization: Bearer + x-author-account
       expect(transport.recordedRequests.length >= 7).assertTrue();

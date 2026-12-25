@@ -341,23 +341,28 @@ export function parseAppDeepLink(rawUrl: string): AppDeepLinkRoute {
     return makeRoute('articles', segments.length === 2 ? segments[1] : undefined);
   }
   if (head === 'article-authoring') {
-    if (segments.length === 3 && segments[1] === 'consents' && isValidBoundedId(segments[2])) {
+    if (
+      segments.length === 3 &&
+      segments[1] === 'consent' &&
+      /^[A-Za-z0-9_-]{1,256}$/.test(segments[2])
+    ) {
       return makeRoute('article_agent_consent', segments[2]);
     }
-    if (segments.length === 2 && segments[1] === 'approvals') {
-      const conn = readSingleQueryParam(parts.query, 'connectionId');
-      const art = readSingleQueryParam(parts.query, 'articleId');
-      const ver = readSingleQueryParam(parts.query, 'expectedVersion');
+    if (segments.length === 2 && segments[1] === 'approval') {
+      const conn = readSingleQueryParam(parts.query, 'connection');
+      const art = readSingleQueryParam(parts.query, 'article');
+      const ver = readSingleQueryParam(parts.query, 'version');
       const fp = readSingleQueryParam(parts.query, 'fingerprint');
-      const verNum = ver.value !== undefined ? Number(ver.value) : NaN;
+      const verOk = ver.present && !ver.duplicate && ver.value !== undefined && /^[1-9][0-9]{0,9}$/.test(ver.value);
+      const verNum = verOk ? Number(ver.value!) : NaN;
       if (
-        conn.present && !conn.duplicate && isValidBoundedId(conn.value) &&
+        conn.present && !conn.duplicate && conn.value !== undefined && /^article-connection-[0-9a-f]{32}$/.test(conn.value) &&
         art.present && !art.duplicate && isValidPrefixedId(art.value, 'article') &&
-        ver.present && !ver.duplicate && Number.isInteger(verNum) && verNum >= 1 &&
+        verOk && Number.isInteger(verNum) && verNum >= 1 && verNum <= 2147483647 &&
         fp.present && !fp.duplicate && fp.value !== undefined && /^[0-9a-f]{64}$/.test(fp.value)
       ) {
         const cand: ArticleApprovalCandidate = {
-          connectionId: conn.value!,
+          connectionId: conn.value,
           articleId: art.value!,
           expectedVersion: verNum,
           fingerprint: fp.value

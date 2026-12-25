@@ -378,14 +378,20 @@ export function validateArticleDraftLocal(
           (b.props.cropWidth !== undefined ? 1 : 0) +
           (b.props.cropHeight !== undefined ? 1 : 0);
         if (cropPresentCount > 0) {
+          const cx = b.props.cropX;
+          const cy = b.props.cropY;
+          const cw = b.props.cropWidth;
+          const ch = b.props.cropHeight;
           if (
             cropPresentCount !== 4 ||
-            b.props.cropX! < 0 ||
-            b.props.cropY! < 0 ||
-            b.props.cropWidth! < MEDIA_CROP_MINIMUM ||
-            b.props.cropHeight! < MEDIA_CROP_MINIMUM ||
-            b.props.cropX! + b.props.cropWidth! > 1.0001 ||
-            b.props.cropY! + b.props.cropHeight! > 1.0001
+            cx === undefined || cy === undefined || cw === undefined || ch === undefined ||
+            !Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(cw) || !Number.isFinite(ch) ||
+            cx < 0 || cx > 1 ||
+            cy < 0 || cy > 1 ||
+            cw < MEDIA_CROP_MINIMUM || cw > 1 ||
+            ch < MEDIA_CROP_MINIMUM || ch > 1 ||
+            cx + cw > 1 + 1e-9 ||
+            cy + ch > 1 + 1e-9
           ) {
             issues.push('图片裁剪区域不合法。');
           }
@@ -567,7 +573,7 @@ export function applyLocalBlockEdits(
   return check.ok ? doc : undefined;
 }
 
-/** Updates a textual block's plain text while preserving primary style of first run if present. */
+/** Updates a textual block's plain text while preserving primary style and any existing inline link runs. */
 export function updateBlockTextPreservingStyle(
   doc: ArticleDocument,
   blockId: string,
@@ -579,12 +585,24 @@ export function updateBlockTextPreservingStyle(
     return cloned;
   }
   let baseStyles: ArticleTextStyles = {};
-  if (slot.block.content !== undefined && slot.block.content.length > 0 && slot.block.content[0].type === 'text') {
-    baseStyles = cloneStyles(slot.block.content[0].styles);
+  const preservedLinks: ArticleInlineContent[] = [];
+  if (slot.block.content !== undefined) {
+    for (let i = 0; i < slot.block.content.length; i++) {
+      const part = slot.block.content[i];
+      if (part.type === 'text' && Object.keys(baseStyles).length === 0) {
+        baseStyles = cloneStyles(part.styles);
+      } else if (part.type === 'link') {
+        preservedLinks.push(part);
+      }
+    }
   }
-  const nextContent: ArticleInlineContent[] = nextText.length > 0
-    ? [{ type: 'text', text: nextText, styles: baseStyles }]
-    : [];
+  const nextContent: ArticleInlineContent[] = [];
+  if (nextText.length > 0) {
+    nextContent.push({ type: 'text', text: nextText, styles: baseStyles });
+  }
+  for (let i = 0; i < preservedLinks.length; i++) {
+    nextContent.push(preservedLinks[i]);
+  }
   const nextBlock: ArticleBlock = {
     id: slot.block.id,
     type: slot.block.type,

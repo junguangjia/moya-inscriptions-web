@@ -6,6 +6,7 @@ import { DraftCipherDriver } from '@artvenn/core-storage';
 const KEY_ALIAS_PREFIX: string = 'artvenn_huks_article_draft_v1_';
 const FORMAT_PREFIX: string = 'huksgcm:v1:';
 const GCM_NONCE_BYTES: number = 12;
+const HUKS_STREAM_CHUNK_BYTES: number = 65536;
 
 function toHex(bytes: Uint8Array): string {
   const digits = '0123456789abcdef';
@@ -32,11 +33,27 @@ function fromHex(hex: string): Uint8Array | undefined {
   return out;
 }
 
+function concatUint8Arrays(chunks: ReadonlyArray<Uint8Array>): Uint8Array {
+  let total = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    total += chunks[i].length;
+  }
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    combined.set(chunks[i], offset);
+    offset += chunks[i].length;
+  }
+  return combined;
+}
+
 /**
  * Hardware-backed `@kit.UniversalKeystoreKit` (HUKS) AES-256-GCM local draft
  * encryption driver (HD4 / H6):
  * - Generates a dedicated non-exportable AES-256-GCM key per account inside HUKS.
  * - Uses fresh 12-byte cryptographic nonces and binds AAD to `accountId`.
+ * - Streams drafts up to 1 MiB through 64 KiB `huks.updateSession` segments before
+ *   `huks.finishSession` and always aborts leaked handles via `huks.abortSession` on failure.
  * - Fails closed (returns `undefined`, never writes unencrypted plaintext) if HUKS
  *   or CSPRNG is unavailable on device.
  * - Permanently destroys the account's HUKS key on sign-out or account deletion.
@@ -87,6 +104,51 @@ export class HuksDraftCipherDriver implements DraftCipherDriver {
     }
   }
 
+  private async runStreamingSession(
+    alias: string,
+    props: Array<huks.HuksParam>,
+    inputBytes: Uint8Array
+  ): Promise<Uint8Array | undefined> {
+    let sessionHandle: number | undefined = undefined;
+    try {
+      const initRes = await huks.initSession(alias, { properties: props });
+      sessionHandle = initRes.handle;
+      const outputs: Uint8Array[] = [];
+      let offset = 0;
+      while (offset + HUKS_STREAM_CHUNK_BYTES < inputBytes.length) {
+        const chunk = inputBytes.slice(offset, offset + HUKS_STREAM_CHUNK_BYTES);
+        const updRes = await huks.updateSession(sessionHandle, {
+          properties: props,
+          inData: chunk
+        });
+        if (updRes.outData !== undefined && updRes.outData.length > 0) {
+          outputs.push(updRes.outData);
+        }
+        offset += HUKS_STREAM_CHUNK_BYTES;
+      }
+      const tail = inputBytes.slice(offset);
+      const finishRes = await huks.finishSession(sessionHandle, {
+        properties: props,
+        inData: tail
+      });
+      // Session handle is finalized on finishSession success; clear before post-processing.
+      sessionHandle = undefined;
+      if (finishRes.outData !== undefined && finishRes.outData.length > 0) {
+        outputs.push(finishRes.outData);
+      }
+      return concatUint8Arrays(outputs);
+    } catch {
+      if (sessionHandle !== undefined) {
+        try {
+          await huks.abortSession(sessionHandle, { properties: [] });
+        } catch {
+          // Best-effort HUKS session handle release.
+        }
+      }
+      return undefined;
+    }
+  }
+
   async encryptForAccount(accountId: string, plaintext: string): Promise<string | undefined> {
     if (accountId.length === 0) {
       return undefined;
@@ -111,19 +173,11 @@ export class HuksDraftCipherDriver implements DraftCipherDriver {
       { tag: huks.HuksTag.HUKS_TAG_NONCE, value: nonce },
       { tag: huks.HuksTag.HUKS_TAG_ASSOCIATED_DATA, value: aad }
     ];
-    try {
-      const initRes = await huks.initSession(alias, { properties: props });
-      const finishRes = await huks.finishSession(initRes.handle, {
-        properties: props,
-        inData: plainBytes
-      });
-      if (finishRes.outData === undefined || finishRes.outData.length <= 16) {
-        return undefined;
-      }
-      return `${FORMAT_PREFIX}${toHex(nonce)}:${toHex(finishRes.outData)}`;
-    } catch {
+    const outData = await this.runStreamingSession(alias, props, plainBytes);
+    if (outData === undefined || outData.length <= 16) {
       return undefined;
     }
+    return `${FORMAT_PREFIX}${toHex(nonce)}:${toHex(outData)}`;
   }
 
   async decryptForAccount(accountId: string, ciphertext: string): Promise<string | undefined> {
@@ -154,19 +208,11 @@ export class HuksDraftCipherDriver implements DraftCipherDriver {
       { tag: huks.HuksTag.HUKS_TAG_ASSOCIATED_DATA, value: aad },
       { tag: huks.HuksTag.HUKS_TAG_AE_TAG, value: gcmTag }
     ];
-    try {
-      const initRes = await huks.initSession(alias, { properties: props });
-      const finishRes = await huks.finishSession(initRes.handle, {
-        properties: props,
-        inData: cipherPayload
-      });
-      if (finishRes.outData === undefined) {
-        return undefined;
-      }
-      return this.decoder.decodeToString(finishRes.outData);
-    } catch {
+    const outData = await this.runStreamingSession(alias, props, cipherPayload);
+    if (outData === undefined) {
       return undefined;
     }
+    return this.decoder.decodeToString(outData);
   }
 
   async destroyAccountKey(accountId: string): Promise<void> {

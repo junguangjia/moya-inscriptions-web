@@ -19,8 +19,7 @@ import {
   countCodePoints
 } from '@artvenn/core-model';
 import {
-  ManagedImageFrameUpdate,
-  extractBlockPlainText
+  ManagedImageFrameUpdate
 } from '@artvenn/article-editor';
 import {
   ArticleAuthoringStore,
@@ -266,6 +265,38 @@ export struct ArticleEditorScreen {
       return 15;
     }
     return 16;
+  }
+
+  private extractEditableTextOnly(block: ArticleBlock): string {
+    if (block.content === undefined) {
+      return '';
+    }
+    let out = '';
+    for (let i = 0; i < block.content.length; i++) {
+      const part = block.content[i];
+      if (part.type === 'text') {
+        out += part.text;
+      }
+    }
+    return out;
+  }
+
+  private extractInlineLinks(block: ArticleBlock): string[] {
+    const out: string[] = [];
+    if (block.content === undefined) {
+      return out;
+    }
+    for (let i = 0; i < block.content.length; i++) {
+      const part = block.content[i];
+      if (part.type === 'link') {
+        let label = '';
+        for (let j = 0; j < part.content.length; j++) {
+          label += part.content[j].text;
+        }
+        out.push(`${label || part.href} (${part.href})`);
+      }
+    }
+    return out;
   }
 
   private mapTextAlign(align: ArticleTextAlignment | undefined): TextAlign {
@@ -635,7 +666,7 @@ export struct ArticleEditorScreen {
           }
 
           TextArea({
-            text: extractBlockPlainText(row.block),
+            text: this.extractEditableTextOnly(row.block),
             placeholder: row.block.type === 'heading' ? '小节标题…' : '落笔成文…'
           })
             .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
@@ -652,7 +683,7 @@ export struct ArticleEditorScreen {
               this.store.selectBlock(row.block.id);
             })
             .onChange((val: string) => {
-              if (val !== extractBlockPlainText(row.block)) {
+              if (val !== this.extractEditableTextOnly(row.block)) {
                 this.store.updateBlockText(row.block.id, val);
               }
             })
@@ -660,6 +691,22 @@ export struct ArticleEditorScreen {
         .width('100%')
         .alignItems(VerticalAlign.Top)
         .padding({ left: row.depth * 18 })
+
+        if (this.extractInlineLinks(row.block).length > 0) {
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach(this.extractInlineLinks(row.block), (linkDesc: string, idx: number) => {
+              Text(`🔗 ${linkDesc}`)
+                .fontSize(11)
+                .fontColor(this.palette.seal)
+                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                .margin({ right: 6, top: 4 })
+                .borderRadius(HARMONY_RADII.capsuleVp)
+                .backgroundColor(this.palette.sealWash)
+            }, (linkDesc: string, idx: number) => `lnk_${row.block.id}_${idx}_${linkDesc}`)
+          }
+          .width('100%')
+          .padding({ left: row.depth * 18 + 8 })
+        }
       }
 
       if (this.store.activeBlockId === row.block.id) {
@@ -1467,7 +1514,7 @@ export struct ArticleEditorScreen {
           Column({ space: 8 }) {
             ForEach(this.store.flattenedBlocks.slice(), (row: EditableBlockRow) => {
               this.BlockRowView(row)
-            }, (row: EditableBlockRow) => `eb_${row.block.id}_${row.block.type}_${row.depth}_${row.ordinal}`)
+            }, (row: EditableBlockRow) => `eb_${row.block.id}_${row.block.type}_${row.depth}_${row.ordinal}_${row.renderSignature}`)
           }
           .width('100%')
         }

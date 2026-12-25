@@ -221,6 +221,13 @@ export class AppShellState {
       this.sessionStore,
       (reason: 'switch' | 'sign_out' | 'reauth') => {
         this.onAccountTopologyChanged(reason);
+      },
+      (removedAccountIds: ReadonlyArray<string>) => {
+        for (let i = 0; i < removedAccountIds.length; i++) {
+          const removedId = removedAccountIds[i];
+          this.publishingRecovery.clearAccountRecovery(removedId);
+          this.articleDraftCryptoStore.clearAccountDrafts(removedId);
+        }
       }
     );
     this.ownProfileStore = new ProfileStore(this.communityClient);

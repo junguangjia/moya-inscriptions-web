@@ -64,7 +64,8 @@ export class AgentOAuthStore {
   // Consent flow
   @Trace activeConsentUid: string = '';
   @Trace consentReview: ArticleConsentReview | undefined = undefined;
-  @Trace grantPublishScope: boolean = false;
+  @Trace publishScopeConfirmed: boolean = false;
+  private pendingConsentRequestId: string = '';
 
   // Candidate approval flow
   @Trace approvalReview: ArticleApprovalReview | undefined = undefined;
@@ -98,7 +99,8 @@ export class AgentOAuthStore {
     this.connections = [];
     this.activeConsentUid = '';
     this.consentReview = undefined;
-    this.grantPublishScope = false;
+    this.publishScopeConfirmed = false;
+    this.pendingConsentRequestId = '';
     this.approvalReview = undefined;
     this.approvalResult = undefined;
     this.ephemeralResumeUrl = '';
@@ -169,10 +171,23 @@ export class AgentOAuthStore {
     return true;
   }
 
+  requiresPublishConfirmation(): boolean {
+    return this.consentReview !== undefined && this.consentReview.scopes.indexOf('artvenn:article:publish') >= 0;
+  }
+
+  canSubmitApprove(): boolean {
+    if (this.submitting || this.consentReview === undefined) {
+      return false;
+    }
+    return !this.requiresPublishConfirmation() || this.publishScopeConfirmed;
+  }
+
   async openConsentReview(uid: string): Promise<boolean> {
     this.viewMode = 'consent';
     this.activeConsentUid = uid;
     this.consentReview = undefined;
+    this.publishScopeConfirmed = false;
+    this.pendingConsentRequestId = '';
     this.ephemeralResumeUrl = '';
     this.loading = true;
     this.errorMessage = '';
@@ -184,7 +199,8 @@ export class AgentOAuthStore {
       return false;
     }
     this.consentReview = res.data;
-    this.grantPublishScope = res.data.scopes.indexOf('artvenn:article:publish') >= 0;
+    // Always default publish confirmation to false so the user explicitly opts in.
+    this.publishScopeConfirmed = false;
     return true;
   }
 
@@ -192,14 +208,19 @@ export class AgentOAuthStore {
     if (this.consentReview === undefined) {
       return false;
     }
-    const scopes: ArticleAuthoringScope[] = ['artvenn:article:draft'];
-    if (approve && this.grantPublishScope && this.consentReview.scopes.indexOf('artvenn:article:publish') >= 0) {
-      scopes.push('artvenn:article:publish');
+    if (approve && !this.canSubmitApprove()) {
+      this.errorMessage = '请先确认允许提交已批准版本发布，或选择拒绝。';
+      return false;
     }
+    if (this.pendingConsentRequestId.length === 0) {
+      this.pendingConsentRequestId = generateRequestUuid();
+    }
+    // Backend enforces exact requested-scope equality on both approve and deny.
+    const scopes: ArticleAuthoringScope[] = this.consentReview.scopes.slice();
     this.submitting = true;
     this.errorMessage = '';
     const cmd: CreateArticleAuthoringGrantCommand = {
-      requestId: generateRequestUuid(),
+      requestId: this.pendingConsentRequestId,
       interactionUid: this.consentReview.interactionUid,
       consentTicket: this.consentReview.consentTicket,
       scopes
@@ -209,14 +230,18 @@ export class AgentOAuthStore {
       : await this.client.denyOwnArticleAgentConsent(this.consentReview.interactionUid, cmd);
     this.submitting = false;
     if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '提交授权决定失败。';
+      this.errorMessage = res.errorMessage ?? '提交授权决定失败，请重试。';
       return false;
     }
+    this.pendingConsentRequestId = '';
     this.statusMessage = res.data.decision === 'approve' ? '已批准授权，正在完成安全回调。' : '已拒绝此次授权请求。';
     if (isSafeExternalLinkUrl(res.data.resumeUrl)) {
       this.allowedWebOrigins = this.buildAllowedOrigins(res.data.resumeUrl);
       this.ephemeralResumeUrl = res.data.resumeUrl;
     }
+    // Clear one-use consent review once consumed so stale tickets cannot be resubmitted.
+    this.consentReview = undefined;
+    this.publishScopeConfirmed = false;
     return true;
   }
 

@@ -37,6 +37,7 @@ import {
   moveBlockSibling,
   outdentListItemBlock,
   removeBlockById,
+  sanitizeBlockForWire,
   updateBlockInlineStyle,
   updateBlockTextPreservingStyle,
   updateManagedImageBlockFrame,
@@ -49,6 +50,25 @@ export interface EditableBlockRow {
   readonly block: ArticleBlock;
   readonly depth: number;
   readonly ordinal: number;
+  readonly renderSignature: string;
+}
+
+function buildBlockRenderSignature(b: ArticleBlock): string {
+  const p = b.props;
+  let styleTag = '';
+  let linkCount = 0;
+  if (b.content !== undefined) {
+    for (let i = 0; i < b.content.length; i++) {
+      const part = b.content[i];
+      if (part.type === 'text' && styleTag.length === 0) {
+        const s = part.styles;
+        styleTag = `${s.bold ? 'b' : ''}${s.italic ? 'i' : ''}${s.underline ? 'u' : ''}_${s.textColor ?? ''}_${s.backgroundColor ?? ''}`;
+      } else if (part.type === 'link') {
+        linkCount += 1;
+      }
+    }
+  }
+  return `${p.level ?? ''}|${p.textAlignment ?? ''}|${p.lineSpacing ?? ''}|${p.displayWidth ?? ''}|${p.cropX ?? ''},${p.cropY ?? ''},${p.cropWidth ?? ''},${p.cropHeight ?? ''}|${p.caption ?? ''}|${styleTag}|L${linkCount}`;
 }
 
 function flattenForEditor(blocks: ReadonlyArray<ArticleBlock>, depth: number = 0): EditableBlockRow[] {
@@ -66,7 +86,7 @@ function flattenForEditor(blocks: ReadonlyArray<ArticleBlock>, depth: number = 0
     } else {
       num = 1;
     }
-    out.push({ block: b, depth, ordinal: ord });
+    out.push({ block: b, depth, ordinal: ord, renderSignature: buildBlockRenderSignature(b) });
     if (b.children.length > 0 && depth < 2) {
       const sub = flattenForEditor(b.children, depth + 1);
       for (let j = 0; j < sub.length; j++) {
@@ -716,12 +736,26 @@ export class ArticleAuthoringStore {
     if (this.articleId === null || edits.length === 0) {
       return false;
     }
+    const sanitizedEdits: ArticleBlockEdit[] = [];
+    for (let i = 0; i < edits.length; i++) {
+      const e = edits[i];
+      if ((e.type === 'insert' || e.type === 'replace') && e.block !== undefined) {
+        sanitizedEdits.push({
+          type: e.type,
+          afterBlockId: e.afterBlockId,
+          blockId: e.blockId,
+          block: sanitizeBlockForWire(e.block)
+        });
+      } else {
+        sanitizedEdits.push(e);
+      }
+    }
     this.saving = true;
     this.errorMessage = '';
     const res = await this.client.editOwnedArticleBlocks(this.articleId, {
       requestId: generateRequestUuid(),
       expectedVersion: this.version,
-      edits
+      edits: sanitizedEdits
     });
     this.saving = false;
     if (!res.ok || res.data === undefined) {
@@ -755,8 +789,8 @@ export class ArticleAuthoringStore {
       return false;
     }
     this.cryptoStore.deleteDraft(this.accountId, this.draftKey);
-    this.statusMessage = '草稿已删除';
     await this.openNewDraft(this.accountId);
+    this.statusMessage = '草稿已删除';
     return true;
   }
 
