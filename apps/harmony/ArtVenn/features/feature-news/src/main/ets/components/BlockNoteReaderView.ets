@@ -27,7 +27,61 @@ export interface FlattenedInlineRun {
   readonly italic: boolean;
   readonly underline: boolean;
   readonly textColor: ArticleInlineColor;
+  readonly backgroundColor: ArticleInlineColor;
   readonly href: string | undefined;
+}
+
+export interface ArticleCropPlacement {
+  readonly aspectRatio: number;
+  readonly hasCrop: boolean;
+  readonly imageWidthPercent: number;
+  readonly imageHeightPercent: number;
+  readonly offsetXPercent: number;
+  readonly offsetYPercent: number;
+}
+
+/**
+ * Computes clipped-frame crop placement matching Web `previewPlacement`
+ * (`apps/web/features/editorial-content/article-authoring/article-image.tsx`):
+ * renders the full image scaled by `(1/cropWidth, 1/cropHeight)` and offset by
+ * `(-cropX/cropWidth, -cropY/cropHeight)` inside a clipped box of cropped aspect ratio.
+ */
+export function computeArticleCropPlacement(
+  naturalAspect: number,
+  cropX?: number,
+  cropY?: number,
+  cropWidth?: number,
+  cropHeight?: number
+): ArticleCropPlacement {
+  const safeAspect = naturalAspect > 0 ? Math.max(0.25, Math.min(4.0, naturalAspect)) : 1.5;
+  if (
+    cropX !== undefined &&
+    cropY !== undefined &&
+    cropWidth !== undefined &&
+    cropHeight !== undefined &&
+    cropWidth > 0 &&
+    cropHeight > 0 &&
+    cropWidth <= 1 &&
+    cropHeight <= 1
+  ) {
+    const croppedAspect = Math.max(0.25, Math.min(4.0, (safeAspect * cropWidth) / cropHeight));
+    return {
+      aspectRatio: croppedAspect,
+      hasCrop: true,
+      imageWidthPercent: (1 / cropWidth) * 100,
+      imageHeightPercent: (1 / cropHeight) * 100,
+      offsetXPercent: (-cropX / cropWidth) * 100,
+      offsetYPercent: (-cropY / cropHeight) * 100
+    };
+  }
+  return {
+    aspectRatio: safeAspect,
+    hasCrop: false,
+    imageWidthPercent: 100,
+    imageHeightPercent: 100,
+    offsetXPercent: 0,
+    offsetYPercent: 0
+  };
 }
 
 export interface NumberedBlockRow {
@@ -59,6 +113,7 @@ export function flattenArticleInlineContent(
         italic: part.styles.italic === true,
         underline: part.styles.underline === true,
         textColor: part.styles.textColor ?? 'default',
+        backgroundColor: part.styles.backgroundColor ?? 'default',
         href: undefined
       });
     } else if (part.type === 'link') {
@@ -71,6 +126,7 @@ export function flattenArticleInlineContent(
           italic: sub.styles.italic === true,
           underline: true,
           textColor: sub.styles.textColor ?? 'red',
+          backgroundColor: sub.styles.backgroundColor ?? 'default',
           href: part.href
         });
       }
@@ -145,6 +201,19 @@ export struct BlockNoteReaderView {
     return this.palette.ink;
   }
 
+  private resolveHighlightBackground(colorName: ArticleInlineColor): string {
+    if (colorName === 'red') {
+      return this.palette.sealWash;
+    }
+    if (colorName === 'gray') {
+      return this.palette.slot;
+    }
+    if (colorName === 'brown') {
+      return this.isDark ? '#3F3328' : '#ECE2D4';
+    }
+    return '#00000000';
+  }
+
   private resolveAlignment(alignment: ArticleTextAlignment | undefined): TextAlign {
     if (alignment === 'center') {
       return TextAlign.Center;
@@ -160,12 +229,12 @@ export struct BlockNoteReaderView {
 
   private resolveLineHeight(spacing: ArticleLineSpacing | undefined, base: number): number {
     if (spacing === 'compact') {
-      return Math.round(base * 1.45);
+      return Math.round(base * 1.5);
     }
     if (spacing === 'relaxed') {
-      return Math.round(base * 2.05);
+      return Math.round(base * 2.2);
     }
-    return Math.round(base * 1.75);
+    return Math.round(base * 1.9);
   }
 
   private resolveRefMediaSrc(
@@ -242,6 +311,10 @@ export struct BlockNoteReaderView {
             color: run.href !== undefined ? this.palette.seal : defaultColor
           })
           .fontColor(run.textColor === 'default' && run.href === undefined ? defaultColor : this.resolveColor(run.textColor))
+          .textBackgroundStyle({
+            color: this.resolveHighlightBackground(run.backgroundColor),
+            radius: 3
+          })
           .onClick(() => {
             if (run.href !== undefined) {
               ArtVennHaptics.trigger('selection_tick');
@@ -269,22 +342,78 @@ export struct BlockNoteReaderView {
           .border({ width: 0.6, color: this.palette.borderRule })
       } else {
         Column() {
-          Image(this.resolveRefMediaSrc(block.props.refId, this.article.resolvedReferences))
-            .width(`${Math.round(Math.max(15, Math.min(100, (block.props.displayWidth ?? 1) * 100)))}%`)
-            .aspectRatio(
-              block.props.cropWidth !== undefined && block.props.cropHeight !== undefined && block.props.cropHeight > 0
-                ? Math.max(0.5, Math.min(2.4, (this.resolveRefAspect(block.props.refId, this.article.resolvedReferences) * block.props.cropWidth) / block.props.cropHeight))
-                : this.resolveRefAspect(block.props.refId, this.article.resolvedReferences)
-            )
-            .objectFit(block.props.cropWidth !== undefined ? ImageFit.Cover : ImageFit.Contain)
-            .backgroundColor(this.palette.mat)
-            .onClick(() => {
-              const catId = this.refCatalogId(doc, block.props.refId);
-              if (catId !== undefined) {
-                ArtVennHaptics.trigger('selection_tick');
-                this.onOpenCatalog(catId, block.props.caption ?? '');
-              }
-            })
+          Stack({ alignContent: Alignment.TopStart }) {
+            if (
+              computeArticleCropPlacement(
+                this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
+                block.props.cropX,
+                block.props.cropY,
+                block.props.cropWidth,
+                block.props.cropHeight
+              ).hasCrop
+            ) {
+              Image(this.resolveRefMediaSrc(block.props.refId, this.article.resolvedReferences))
+                .width(
+                  `${computeArticleCropPlacement(
+                    this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
+                    block.props.cropX,
+                    block.props.cropY,
+                    block.props.cropWidth,
+                    block.props.cropHeight
+                  ).imageWidthPercent.toFixed(3)}%`
+                )
+                .height(
+                  `${computeArticleCropPlacement(
+                    this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
+                    block.props.cropX,
+                    block.props.cropY,
+                    block.props.cropWidth,
+                    block.props.cropHeight
+                  ).imageHeightPercent.toFixed(3)}%`
+                )
+                .position({
+                  x: `${computeArticleCropPlacement(
+                    this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
+                    block.props.cropX,
+                    block.props.cropY,
+                    block.props.cropWidth,
+                    block.props.cropHeight
+                  ).offsetXPercent.toFixed(3)}%`,
+                  y: `${computeArticleCropPlacement(
+                    this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
+                    block.props.cropX,
+                    block.props.cropY,
+                    block.props.cropWidth,
+                    block.props.cropHeight
+                  ).offsetYPercent.toFixed(3)}%`
+                })
+                .objectFit(ImageFit.Fill)
+            } else {
+              Image(this.resolveRefMediaSrc(block.props.refId, this.article.resolvedReferences))
+                .width('100%')
+                .height('100%')
+                .objectFit(ImageFit.Contain)
+            }
+          }
+          .width(`${Math.round(Math.max(15, Math.min(100, (block.props.displayWidth ?? 1) * 100)))}%`)
+          .aspectRatio(
+            computeArticleCropPlacement(
+              this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
+              block.props.cropX,
+              block.props.cropY,
+              block.props.cropWidth,
+              block.props.cropHeight
+            ).aspectRatio
+          )
+          .clip(true)
+          .backgroundColor(this.palette.mat)
+          .onClick(() => {
+            const catId = this.refCatalogId(doc, block.props.refId);
+            if (catId !== undefined) {
+              ArtVennHaptics.trigger('selection_tick');
+              this.onOpenCatalog(catId, block.props.caption ?? '');
+            }
+          })
         }
         .width('100%')
         .alignItems(HorizontalAlign.Center)
@@ -338,6 +467,15 @@ export struct BlockNoteReaderView {
       .scrollBar(BarState.Off)
       .width('100%')
       .padding({ top: 6, bottom: 6 })
+    } else {
+      Text('图集暂不可见')
+        .fontSize(13)
+        .fontColor(this.palette.inkThird)
+        .width('100%')
+        .padding(14)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.palette.grouped)
+        .border({ width: 0.6, color: this.palette.borderRule })
     }
   }
 
@@ -402,10 +540,10 @@ export struct BlockNoteReaderView {
     } else if (row.block.type === 'catalogReference' && row.block.props.catalogId !== undefined) {
       Row({ space: 10 }) {
         Column({ space: 3 }) {
-          Text('引据碑帖')
+          Text('引据碑帖档案')
             .fontSize(11)
             .fontColor(this.palette.seal)
-          Text(row.block.props.catalogId)
+          Text('查看关联碑帖与释文')
             .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
             .fontSize(15)
             .fontColor(this.palette.ink)

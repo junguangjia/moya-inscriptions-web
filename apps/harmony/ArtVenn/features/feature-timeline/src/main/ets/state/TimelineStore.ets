@@ -25,6 +25,7 @@ import {
   rowIndexForYear,
   rowIndexInEra,
   timelineEraInfo,
+  timelineEraOf,
   timelinePositionAt
 } from '../model/TimelineDynastyModel';
 
@@ -111,13 +112,38 @@ export class TimelineStore {
     if (firstPart !== undefined && firstPart.length > 0) {
       const closed = closedTimelineEras(cachedManifest.manifest);
       if (closed.size > 0) {
-        this.manifestVersion = cachedManifest.manifest.version;
-        this.usingCachedBaseline = true;
-        this.applyEntries(firstPart.slice(), closed);
-        return true;
+        const closedEntries = this.filterEntriesByClosedEras(firstPart, closed);
+        if (closedEntries.length > 0) {
+          this.manifestVersion = cachedManifest.manifest.version;
+          this.usingCachedBaseline = true;
+          this.applyEntries(closedEntries, closed);
+          return true;
+        }
       }
     }
     return false;
+  }
+
+  private filterEntriesByClosedEras(
+    source: ReadonlyArray<TimelineEntry>,
+    closed: Set<TimelineEra>
+  ): TimelineEntry[] {
+    const out: TimelineEntry[] = [];
+    for (let i = 0; i < source.length; i++) {
+      const e = source[i];
+      if (closed.has(timelineEraOf(e.chapter, e.polity))) {
+        out.push(e);
+      }
+    }
+    return out;
+  }
+
+  private formatQuotedEtag(etagOrVersion: string): string {
+    const trimmed = etagOrVersion.trim();
+    if (trimmed.startsWith('"') || trimmed.startsWith('W/"')) {
+      return trimmed;
+    }
+    return `"${trimmed}"`;
   }
 
   /**
@@ -144,7 +170,9 @@ export class TimelineStore {
     // Fetch viewer post counts in parallel without blocking timeline paint.
     this.refreshPostCounts();
 
-    const ifNoneMatch = !forceRefresh && hasCompleteCache ? (cachedManifest?.etag ?? cachedManifest?.manifest.version) : undefined;
+    const ifNoneMatch = !forceRefresh && hasCompleteCache && cachedManifest !== undefined
+      ? this.formatQuotedEtag(cachedManifest.etag ?? cachedManifest.manifest.version)
+      : undefined;
     const manifestRes = await this.client.readTimelineManifest(ifNoneMatch);
     if (gen !== this.loadGeneration) {
       return;
@@ -165,13 +193,13 @@ export class TimelineStore {
 
       const manifest: TimelineManifest | undefined = manifestRes.data.payload;
       if (manifest !== undefined) {
-        this.cache.saveManifest(manifest, manifestRes.data.etag ?? manifest.version, nowMs);
-        this.manifestVersion = manifest.version;
-        const ok = await this.loadManifestParts(manifest, gen, nowMs);
+        const resolvedEtag = this.formatQuotedEtag(manifestRes.data.etag ?? manifest.version);
+        const ok = await this.loadManifestParts(manifest, resolvedEtag, gen, nowMs);
         if (gen !== this.loadGeneration) {
           return;
         }
         if (ok) {
+          this.manifestVersion = manifest.version;
           this.usingCachedBaseline = false;
           this.loading = false;
           this.loadingRemainder = false;
@@ -197,8 +225,14 @@ export class TimelineStore {
     }
   }
 
-  private async loadManifestParts(manifest: TimelineManifest, gen: number, nowMs: number): Promise<boolean> {
+  private async loadManifestParts(
+    manifest: TimelineManifest,
+    resolvedEtag: string,
+    gen: number,
+    nowMs: number
+  ): Promise<boolean> {
     if (manifest.parts.length === 0) {
+      this.cache.saveManifest(manifest, resolvedEtag, nowMs);
       this.applyEntries([], undefined);
       return true;
     }
@@ -206,6 +240,7 @@ export class TimelineStore {
     // Fast path: every part already cached within 30-day TTL!
     const completeCached = this.cache.assembleCompleteManifestEntries(manifest, nowMs);
     if (completeCached !== undefined) {
+      this.cache.saveManifest(manifest, resolvedEtag, nowMs);
       this.applyEntries(completeCached, undefined);
       this.pruneUnreferencedParts(manifest, nowMs);
       return true;
@@ -230,17 +265,20 @@ export class TimelineStore {
       this.cache.savePart(manifest.parts[0].id, p0Res.data.payload.entries, nowMs);
     }
 
-    // Paint closed early eras while remaining parts stream in (if no fuller cached baseline is already painted).
+    // Paint ONLY closed early eras from part 0 (matching Web `timelineStartOf`) while remaining parts stream in.
     if (this.entries.length === 0 && partData[0] !== undefined) {
       const closed = closedTimelineEras(manifest);
       if (closed.size > 0) {
-        this.applyEntries(partData[0].slice(), closed);
-        this.loading = false;
+        const closedEntries = this.filterEntriesByClosedEras(partData[0], closed);
+        if (closedEntries.length > 0) {
+          this.applyEntries(closedEntries, closed);
+          this.loading = false;
+        }
       }
     }
 
     this.loadingRemainder = manifest.parts.length > 1;
-    // Fetch remaining uncached parts sequentially/in small batches without imposing any ceiling.
+    // Fetch remaining uncached parts without imposing any ceiling.
     for (let i = 1; i < manifest.parts.length; i++) {
       if (partData[i] !== undefined) {
         continue;
@@ -256,7 +294,7 @@ export class TimelineStore {
       this.cache.savePart(manifest.parts[i].id, pRes.data.payload.entries, nowMs);
     }
 
-    // Atomically swap complete list once every part is present.
+    // Atomically persist new manifest and swap complete list ONLY once every part succeeded!
     const assembled: TimelineEntry[] = [];
     for (let i = 0; i < partData.length; i++) {
       const chunk = partData[i];
@@ -267,6 +305,7 @@ export class TimelineStore {
         assembled.push(chunk[j]);
       }
     }
+    this.cache.saveManifest(manifest, resolvedEtag, nowMs);
     this.applyEntries(assembled, undefined);
     this.pruneUnreferencedParts(manifest, nowMs);
     return true;
@@ -405,10 +444,10 @@ export class TimelineStore {
   // Full-Window 9-Degree Mounted Fan Card Deck & Entry Posts
   // ---------------------------------------------------------------------------
 
-  openCardDeckForEntry(entryId: string): void {
+  openCardDeckForEntry(entryId: string): boolean {
     // Build deck ordered along timeline entries (preserving chronological reading).
     const ordered: TimelineEntry[] = [];
-    let targetIdx = 0;
+    let targetIdx = -1;
     for (let i = 0; i < this.rows.length; i++) {
       const row = this.rows[i];
       if (row.kind === 'entry' && row.entry !== undefined) {
@@ -425,13 +464,14 @@ export class TimelineStore {
         }
       }
     }
-    if (ordered.length === 0) {
-      return;
+    if (ordered.length === 0 || targetIdx < 0) {
+      return false;
     }
     this.deckEntries = ordered;
     this.deckIndex = targetIdx;
     this.deckOpen = true;
     this.loadDeckEntryPosts(ordered[targetIdx].id, true);
+    return true;
   }
 
   closeCardDeck(): void {

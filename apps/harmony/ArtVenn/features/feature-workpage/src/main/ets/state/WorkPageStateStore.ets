@@ -18,13 +18,16 @@ import {
   ReadingCacheStore
 } from '@artvenn/core-storage';
 import {
+  ContainedFitBox,
   DEEP_ZOOM_ACTIVATION_SCALE,
   DeepZoomGrid,
   DeepZoomTileCoordinator,
   DeepZoomTileRect,
   MAX_ACTIVE_ZOOM_TILES,
   SelectedMediaRendition,
+  ZOOM_BLOCK_SCALE_CAP,
   buildDeepZoomGrid,
+  computeContainedFitBox,
   computeZoomNormalizedViewport,
   pickRenditionForSlot,
   selectVisibleZoomTiles
@@ -80,6 +83,7 @@ export class WorkPageStateStore {
   @Trace visibleZoomTiles: DeepZoomTileRect[] = [];
   @Trace deepZoomActive: boolean = false;
   @Trace deepZoomLoading: boolean = false;
+  @Trace deepZoomBrokenForSession: boolean = false;
   @Trace stageWidthVp: number = 390;
   @Trace stageHeightVp: number = 640;
 
@@ -238,8 +242,51 @@ export class WorkPageStateStore {
     return list[this.currentMediaIndex];
   }
 
+  /** Computes the exact `ImageFit.Contain` fitted box of the active media in the stage. */
+  fittedMediaBox(): ContainedFitBox {
+    const media = this.currentMedia();
+    if (media === undefined) {
+      return { fitWidth: this.stageWidthVp, fitHeight: this.stageHeightVp };
+    }
+    const w = media.zoom !== undefined ? media.zoom.width : media.width;
+    const h = media.zoom !== undefined ? media.zoom.height : media.height;
+    return computeContainedFitBox(w, h, this.stageWidthVp, this.stageHeightVp);
+  }
+
+  effectiveMaxZoom(): number {
+    const media = this.currentMedia();
+    if (this.targetType === 'catalog' && media !== undefined && media.zoom !== undefined && !this.deepZoomBrokenForSession) {
+      return ZOOM_BLOCK_SCALE_CAP;
+    }
+    return WORKPAGE_MAX_ZOOM;
+  }
+
+  onDeepZoomTileLoaded(tile: DeepZoomTileRect): void {
+    this.zoomCoordinator.markTileLoaded(tile);
+    this.refreshDeepZoomViewport();
+  }
+
+  onDeepZoomTileFailed(tile: DeepZoomTileRect): void {
+    const broken = this.zoomCoordinator.markTileFailed(tile);
+    if (broken) {
+      this.deepZoomBrokenForSession = true;
+      this.deepZoomActive = false;
+      this.visibleZoomTiles = [];
+      if (this.zoomScale > WORKPAGE_MAX_ZOOM) {
+        this.zoomScale = WORKPAGE_MAX_ZOOM;
+      }
+    } else {
+      this.refreshDeepZoomViewport();
+    }
+  }
+
   private refreshDeepZoomViewport(): void {
-    if (this.targetType !== 'catalog' || this.zoomScale < DEEP_ZOOM_ACTIVATION_SCALE) {
+    if (
+      this.targetType !== 'catalog' ||
+      this.deepZoomBrokenForSession ||
+      this.zoomCoordinator.isSessionBroken() ||
+      this.zoomScale < DEEP_ZOOM_ACTIVATION_SCALE
+    ) {
       this.deepZoomActive = false;
       this.visibleZoomTiles = [];
       return;
@@ -254,14 +301,18 @@ export class WorkPageStateStore {
     const cachedGrid = this.zoomGridCache.get(key);
     if (cachedGrid !== undefined) {
       this.activeZoomGrid = cachedGrid;
+      const fitBox = this.fittedMediaBox();
       const vp = computeZoomNormalizedViewport(
         this.zoomScale,
         this.panOffsetX,
         this.panOffsetY,
         this.stageWidthVp,
-        this.stageHeightVp
+        this.stageHeightVp,
+        fitBox.fitWidth,
+        fitBox.fitHeight
       );
-      this.visibleZoomTiles = selectVisibleZoomTiles(cachedGrid, vp, MAX_ACTIVE_ZOOM_TILES);
+      const selected = selectVisibleZoomTiles(cachedGrid, vp, MAX_ACTIVE_ZOOM_TILES);
+      this.visibleZoomTiles = this.zoomCoordinator.admitVisibleTiles(selected);
       this.deepZoomActive = this.visibleZoomTiles.length > 0;
       return;
     }
@@ -269,7 +320,7 @@ export class WorkPageStateStore {
   }
 
   async ensureDeepZoomBlocksLoaded(catalogId: string, mediaId: string): Promise<boolean> {
-    if (this.timelineEditorialClient === undefined || isQaSyntheticId(catalogId)) {
+    if (this.timelineEditorialClient === undefined || isQaSyntheticId(catalogId) || this.deepZoomBrokenForSession) {
       return false;
     }
     const key = `${catalogId}:${mediaId}`;
@@ -300,18 +351,21 @@ export class WorkPageStateStore {
   ): Promise<boolean> {
     const client = this.timelineEditorialClient;
     if (client === undefined) {
-      this.deepZoomLoading = false;
+      if (this.zoomRequestToken === cancelSignal) {
+        this.deepZoomLoading = false;
+      }
       return false;
     }
     const res = await client.getCatalogMediaZoomBlocks(catalogId, mediaId, cancelSignal);
-    if (this.zoomRequestToken === cancelSignal) {
+    const isCurrentToken = this.zoomRequestToken === cancelSignal;
+    if (isCurrentToken) {
       this.zoomRequestToken = undefined;
+      this.deepZoomLoading = false;
     }
     if (this.zoomInflightKey === key) {
       this.zoomInflightKey = '';
       this.zoomInflightPromise = undefined;
     }
-    this.deepZoomLoading = false;
     if (!res.ok || res.data === undefined || cancelSignal.isCancelled()) {
       return false;
     }
@@ -430,7 +484,7 @@ export class WorkPageStateStore {
   }
 
   updateZoomScale(nextScale: number): void {
-    const clamped = Math.max(WORKPAGE_MIN_ZOOM, Math.min(WORKPAGE_MAX_ZOOM, nextScale));
+    const clamped = Math.max(WORKPAGE_MIN_ZOOM, Math.min(this.effectiveMaxZoom(), nextScale));
     this.zoomScale = Math.round(clamped * 100) / 100;
     if (this.zoomScale <= 1.05) {
       this.panOffsetX = 0;
@@ -445,9 +499,11 @@ export class WorkPageStateStore {
       this.panOffsetY = 0;
       return;
     }
-    const maxOffset = Math.round((this.zoomScale - 1.0) * 260);
-    this.panOffsetX = Math.max(-maxOffset, Math.min(maxOffset, Math.round(nextX)));
-    this.panOffsetY = Math.max(-maxOffset, Math.min(maxOffset, Math.round(nextY)));
+    const fitBox = this.fittedMediaBox();
+    const maxOffsetX = Math.max(0, Math.round((fitBox.fitWidth * this.zoomScale - this.stageWidthVp) / 2 + 120));
+    const maxOffsetY = Math.max(0, Math.round((fitBox.fitHeight * this.zoomScale - this.stageHeightVp) / 2 + 120));
+    this.panOffsetX = Math.max(-maxOffsetX, Math.min(maxOffsetX, Math.round(nextX)));
+    this.panOffsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, Math.round(nextY)));
     this.refreshDeepZoomViewport();
   }
 

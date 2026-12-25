@@ -332,7 +332,7 @@ export struct WorkPageScreen {
                     .height('100%')
                     .objectFit(ImageFit.Contain)
 
-                  // Bounded 1024 px Deep-Zoom tile overlay (`behavior-catalog-deep-zoom`)
+                  // Bounded 1024 px Deep-Zoom tile overlay aligned 1:1 with ImageFit.Contain box (`behavior-catalog-deep-zoom`)
                   if (this.store.deepZoomActive && this.store.visibleZoomTiles.length > 0 && media.zoom !== undefined) {
                     Stack({ alignContent: Alignment.TopStart }) {
                       ForEach(this.store.visibleZoomTiles.slice(), (tile: DeepZoomTileRect) => {
@@ -344,10 +344,17 @@ export struct WorkPageScreen {
                             y: `${(tile.normY * 100).toFixed(3)}%`
                           })
                           .objectFit(ImageFit.Fill)
+                          .onComplete(() => {
+                            this.store.onDeepZoomTileLoaded(tile);
+                          })
+                          .onError(() => {
+                            this.store.onDeepZoomTileFailed(tile);
+                          })
                       }, (tile: DeepZoomTileRect) => `dz_${media.id}_${tile.index}`)
                     }
-                    .width('100%')
-                    .aspectRatio(media.zoom.height > 0 ? media.zoom.width / media.zoom.height : 1)
+                    .width(this.store.fittedMediaBox().fitWidth)
+                    .height(this.store.fittedMediaBox().fitHeight)
+                    .clip(true)
                   }
                 }
                 .width('100%')

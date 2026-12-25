@@ -451,6 +451,9 @@ export struct TimelineScreen {
               .onScrollIndex((firstIndex: number) => {
                 this.store.updateVisibleRow(firstIndex);
               })
+              .onScrollStop(() => {
+                this.store.updateVisibleRow(this.store.activeRowIndex, Date.now(), true);
+              })
 
               // Pinned fading dynasty header on Xuan paper
               if (this.store.rows.length > 0) {

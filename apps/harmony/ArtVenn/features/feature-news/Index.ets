@@ -5,7 +5,9 @@ export {
 
 export {
   FlattenedInlineRun,
+  ArticleCropPlacement,
   NumberedBlockRow,
+  computeArticleCropPlacement,
   flattenArticleInlineContent,
   flattenArticleBlocks,
   BlockNoteReaderView

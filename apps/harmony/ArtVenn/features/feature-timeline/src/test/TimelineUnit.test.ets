@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@ohos/hypium';
 import {
+  SessionCredential,
   TimelineChapter,
   TimelineEntry,
   TimelineManifest,
@@ -109,7 +110,8 @@ export default function timelineUnitTest(): void {
       const transport = new InMemoryMockTransport();
       const driver = new MemoryKeyValueDriver();
       const cache = new TimelinePartCacheStore(driver);
-      const client = new TimelineEditorialClient(DEFAULT_DEV_NETWORK_CONFIG, transport);
+      const sess = new SessionCredential('u-timeline', 'sess-tl-1');
+      const client = new TimelineEditorialClient(DEFAULT_DEV_NETWORK_CONFIG, transport, () => sess);
       const store = new TimelineStore(client, cache);
 
       const manifest: TimelineManifest = {
@@ -164,8 +166,11 @@ export default function timelineUnitTest(): void {
       await store.loadTimeline(false, t0);
       expect(store.entries.length).assertEqual(4);
       expect(store.postCountFor('p1-2')).assertEqual(5);
+      // Verify Authorization: Bearer attached on closed_beta timeline manifest/parts!
+      const manifestReq = transport.recordedRequests.find((r) => r.url.indexOf('/timeline/manifest') >= 0);
+      expect(manifestReq !== undefined && manifestReq.headers['Authorization'] === sess.authorizationHeaderValue()).assertEqual(true);
 
-      // Re-open 10 days later with 304 manifest: zero part refetches!
+      // Re-open 10 days later with 304 manifest: quoted If-None-Match sent & zero part refetches!
       transport.clearRoutes();
       transport.recordedRequests.length = 0;
       transport.registerRoute({
@@ -173,7 +178,7 @@ export default function timelineUnitTest(): void {
         urlPrefix: 'http://127.0.0.1:3001/v1/community/timeline/manifest',
         statusCode: 304,
         bodyText: '',
-        etag: manifest.version
+        etag: `"${manifest.version}"`
       });
       transport.registerRoute({
         method: 'GET',
@@ -187,8 +192,40 @@ export default function timelineUnitTest(): void {
       expect(store2.entries.length).assertEqual(4);
       await store2.loadTimeline(false, t0 + 10 * 24 * 3600 * 1000);
       expect(store2.entries.length).assertEqual(4);
+      const condReq = transport.recordedRequests.find((r) => r.url.indexOf('/timeline/manifest') >= 0);
+      expect(condReq?.headers['If-None-Match']).assertEqual(`"${manifest.version}"`);
       const fetchedParts = transport.recordedRequests.filter((r) => r.url.indexOf('/timeline/parts/') >= 0);
       expect(fetchedParts.length).assertEqual(0);
+
+      // Atomic persistent cache guard: mid-fetch failure on v2 MUST preserve v1 manifest intact!
+      const manifestV2: TimelineManifest = {
+        version: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        parts: [
+          { id: '11111111111111111111111111111111', fromYear: -1250 },
+          { id: '33333333333333333333333333333333', fromYear: 618 }
+        ]
+      };
+      transport.clearRoutes();
+      transport.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/timeline/manifest',
+        statusCode: 200,
+        bodyText: JSON.stringify(manifestV2)
+      });
+      transport.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/timeline/parts/33333333333333333333333333333333',
+        statusCode: 404,
+        bodyText: '{"error":{"code":"NOT_FOUND","message":"rotated"}}'
+      });
+      transport.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/timeline',
+        statusCode: 503,
+        bodyText: '{"error":{"code":"UNAVAILABLE","message":"down"}}'
+      });
+      await store2.loadTimeline(true, t0 + 11 * 24 * 3600 * 1000);
+      expect(cache.readManifest(t0 + 11 * 24 * 3600 * 1000)?.manifest.version).assertEqual(manifest.version);
 
       // Expired past 30 days should not return stale cache
       expect(cache.readManifest(t0 + TIMELINE_PART_CACHE_TTL_MS + 1000)).assertEqual(undefined);
@@ -251,8 +288,9 @@ export default function timelineUnitTest(): void {
       store.updateVisibleRow(tangRow, 1000 + BAR_YEAR_THROTTLE_MS + 10, false);
       expect(store.barYearLabel.indexOf('632') >= 0).assertEqual(true);
 
-      // Open 9-degree card deck & verify pagination
-      store.openCardDeckForEntry('e-tang');
+      // Open 9-degree card deck: absent entry returns false, present opens & paginates
+      expect(store.openCardDeckForEntry('missing-id')).assertEqual(false);
+      expect(store.openCardDeckForEntry('e-tang')).assertEqual(true);
       expect(store.deckOpen).assertEqual(true);
       await store.loadDeckEntryPosts('e-tang', true);
       expect(store.deckPosts.length).assertEqual(1);

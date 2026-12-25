@@ -16,7 +16,7 @@ import {
   InterestDimension,
   PrivacyVisibility,
   ThreadSummary,
-  isSafeHttpUrl
+  isSafeExternalLinkUrl
 } from '@artvenn/core-model';
 import { FeedLayoutPreference, ThemePreference } from '@artvenn/core-storage';
 import {
@@ -200,7 +200,7 @@ struct Index {
   }
 
   private openExternalUrl(rawUrl: string): void {
-    if (!isSafeHttpUrl(rawUrl, this.shell.config.allowLoopbackHttp)) {
+    if (!isSafeExternalLinkUrl(rawUrl)) {
       this.shell.statusBanner = '链接格式不受支持，已阻止打开。';
       return;
     }
@@ -1252,14 +1252,14 @@ struct Index {
             this.openExternalUrl(url);
           },
           onOpenCatalog: (catalogId: string, titleHint: string) => {
-            this.shell.newsStore.closeArticleReader();
+            this.shell.closeEditorialOverlays();
             this.shell.openCatalogWorkPage(catalogId, titleHint);
           },
           onOpenColophon: (articleId: string, title: string) => {
             this.shell.openArticleColophon(articleId, title);
           },
           onOpenAuthor: (authorId: string) => {
-            this.shell.newsStore.closeArticleReader();
+            this.shell.closeEditorialOverlays();
             this.shell.openAuthorProfile(authorId);
           },
           onRequireSignIn: () => {

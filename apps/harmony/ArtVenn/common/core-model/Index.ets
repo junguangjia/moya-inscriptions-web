@@ -59,6 +59,7 @@ export {
 
 export {
   isSafeHttpUrl,
+  isSafeExternalLinkUrl,
   resolveBackendMediaUrl,
   mediaCacheIdentity,
   isPresignedExternalUploadUrl

@@ -482,17 +482,25 @@ export class AppShellState {
     }
   }
 
+  closeEditorialOverlays(): void {
+    this.newsStore.closeArticleReader();
+    this.newsStore.closeCollectionDetail();
+  }
+
   openArticleColophon(articleId: string, title: string): void {
     this.colophonStore.openDiscussion('article', articleId, title);
   }
 
   async openTimelineEntryFromContent(entryId: string): Promise<void> {
     this.workPageOpen = false;
-    this.selectTab('timeline');
-    if (this.timelineStore.entries.length === 0) {
+    this.closeEditorialOverlays();
+    this.activeTab = 'timeline';
+    this.viewingAuthorProfileId = '';
+    if (!this.timelineLoadedOnce || this.timelineStore.entries.length === 0 || !this.timelineStore.openCardDeckForEntry(entryId)) {
+      this.timelineLoadedOnce = true;
       await this.timelineStore.loadTimeline(false);
+      this.timelineStore.openCardDeckForEntry(entryId);
     }
-    this.timelineStore.openCardDeckForEntry(entryId);
   }
 
   openMessagesHub(): void {
@@ -629,12 +637,15 @@ export class AppShellState {
     this.messagesSheetOpen = false;
     const locating = commentId !== undefined && commentId.length > 0;
     if (type === 'article') {
+      this.workPageOpen = false;
+      this.newsStore.closeCollectionDetail();
       this.newsStore.openArticle(id, locating);
       if (locating && commentId !== undefined) {
         await this.colophonStore.locateComment('article', id, commentId);
       }
       return;
     }
+    this.closeEditorialOverlays();
     if (type === 'catalog') {
       // Skip initial page-1 openDiscussion when locating a specific comment so locateComment is sole owner!
       this.openCatalogWorkPage(id, '', locating ? 'colophon' : 'none', undefined, locating);
@@ -647,6 +658,7 @@ export class AppShellState {
   }
 
   openAuthorProfile(authorId: string): void {
+    this.closeEditorialOverlays();
     if (this.activeAccount !== undefined && this.activeAccount.accountId === authorId) {
       this.selectTab('me');
       return;
@@ -738,6 +750,7 @@ export class AppShellState {
     initialMediaId: string | undefined = undefined,
     skipInitialColophonLoad: boolean = false
   ): void {
+    this.closeEditorialOverlays();
     this.workPageOpen = true;
     this.workPageStore.openCatalog(catalogId, titleHint, initialSheet, initialMediaId);
     if (initialSheet === 'colophon' && !skipInitialColophonLoad) {
@@ -751,6 +764,7 @@ export class AppShellState {
     initialSheet: WorkPageSheetMode = 'none',
     skipInitialColophonLoad: boolean = false
   ): void {
+    this.closeEditorialOverlays();
     this.workPageOpen = true;
     this.workPageStore.openWork(workId, titleHint, initialSheet);
     if (initialSheet === 'colophon' && !skipInitialColophonLoad) {
@@ -765,6 +779,9 @@ export class AppShellState {
 
   handleDeepLink(rawUrl: string): AppDeepLinkRoute {
     const route: AppDeepLinkRoute = parseAppDeepLink(rawUrl);
+    if (route.kind !== 'unknown') {
+      this.closeEditorialOverlays();
+    }
     switch (route.kind) {
       case 'discover':
         this.workPageOpen = false;

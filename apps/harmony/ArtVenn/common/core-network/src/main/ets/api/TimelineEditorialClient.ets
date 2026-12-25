@@ -154,7 +154,7 @@ export class TimelineEditorialClient {
     const req: HttpRequestSpec = {
       method: 'GET',
       url: `${this.config.backendOrigin}${path}`,
-      headers: this.buildHeaders(false, ifNoneMatch),
+      headers: this.buildHeaders(true, ifNoneMatch),
       body: undefined,
       timeoutMs: this.config.timeoutMs
     };
@@ -272,7 +272,7 @@ export class TimelineEditorialClient {
     if (presentation !== undefined) {
       query += `&presentation=${encodeURIComponent(presentation)}`;
     }
-    return this.getJson(`/v1/community/editorial/articles?${query}`, false, decodeArticlePage, cancelToken);
+    return this.getJson(`/v1/community/editorial/articles?${query}`, true, decodeArticlePage, cancelToken);
   }
 
   // 8. GET /v1/community/editorial/articles/{articleId}
@@ -282,7 +282,7 @@ export class TimelineEditorialClient {
   ): Promise<ApiCallResult<ArticleDetail>> {
     return this.getJson(
       `/v1/community/editorial/articles/${encodeURIComponent(articleId)}`,
-      false,
+      true,
       decodeArticleDetail,
       cancelToken
     );
@@ -298,7 +298,7 @@ export class TimelineEditorialClient {
     const safeSize = Math.max(1, Math.min(50, Math.floor(pageSize)));
     return this.getJson(
       `/v1/community/editorial/collections?page=${safePage}&pageSize=${safeSize}`,
-      false,
+      true,
       decodeArticleCollectionPage,
       cancelToken
     );
@@ -311,7 +311,7 @@ export class TimelineEditorialClient {
   ): Promise<ApiCallResult<ArticleCollectionDetail>> {
     return this.getJson(
       `/v1/community/editorial/collections/${encodeURIComponent(collectionId)}`,
-      false,
+      true,
       decodeArticleCollectionDetail,
       cancelToken
     );
@@ -325,7 +325,7 @@ export class TimelineEditorialClient {
   ): Promise<ApiCallResult<CatalogZoomBlocks>> {
     return this.getJson(
       `/v1/catalog/${encodeURIComponent(catalogId)}/media/${encodeURIComponent(mediaId)}/zoom-blocks`,
-      false,
+      true,
       decodeCatalogZoomBlocks,
       cancelToken
     );

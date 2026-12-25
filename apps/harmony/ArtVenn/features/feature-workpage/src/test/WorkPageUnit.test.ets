@@ -166,13 +166,20 @@ export default function workPageUnitTest() {
       expect(store.deepZoomActive).assertFalse();
 
       // Zoom past 1.8x triggers 1024px zoom-block manifest load & tile activation
+      store.updateStageMetrics(390, 640);
+      expect(store.effectiveMaxZoom()).assertEqual(40);
       store.updateZoomScale(2.4);
       expect(await store.ensureDeepZoomBlocksLoaded('cat-dz-1', 'm-dz')).assertTrue();
       expect(store.deepZoomActive).assertTrue();
       expect(store.visibleZoomTiles.length > 0 && store.visibleZoomTiles.length <= 4).assertTrue();
 
-      // Zooming back out deactivates deep-zoom tiles
-      store.updateZoomScale(1.0);
+      // 3 tile failures switch deep-zoom off for the session cleanly
+      const firstTile = store.visibleZoomTiles[0];
+      store.onDeepZoomTileFailed(firstTile);
+      store.onDeepZoomTileFailed(firstTile);
+      expect(store.deepZoomBrokenForSession).assertFalse();
+      store.onDeepZoomTileFailed(firstTile);
+      expect(store.deepZoomBrokenForSession).assertTrue();
       expect(store.deepZoomActive).assertFalse();
       expect(store.visibleZoomTiles.length).assertEqual(0);
     });

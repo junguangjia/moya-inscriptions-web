@@ -312,6 +312,13 @@ export default function localUnitTest() {
       expect(shell.newsStore.articleReaderOpen).assertTrue();
       expect(shell.newsStore.articleColophonOpen).assertTrue();
       expect(shell.colophonStore.highlightedCommentId).assertEqual('c-99');
+
+      // Opening a Catalog work while Collection & Article are open MUST close both editorial overlays!
+      shell.newsStore.collectionDetailOpen = true;
+      shell.openCatalogWorkPage('cat-1', '九成宫');
+      expect(shell.newsStore.articleReaderOpen).assertFalse();
+      expect(shell.newsStore.collectionDetailOpen).assertFalse();
+      expect(shell.workPageOpen).assertTrue();
     });
 
     it('gates_composer_entry_on_sign_in_and_carries_thread_context', 0, () => {

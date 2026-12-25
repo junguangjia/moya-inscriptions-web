@@ -13,7 +13,7 @@ import {
   decodeMediaItem
 } from './CatalogDecoders';
 import { decodeWorkMediaRecord } from './AuthProfileDecoders';
-import { isSafeHttpUrl } from '../url/UrlBoundary';
+import { isSafeExternalLinkUrl, isSafeHttpUrl } from '../url/UrlBoundary';
 import {
   ARTICLE_DOCUMENT_LIMITS,
   ArticleBlock,
@@ -442,7 +442,7 @@ function decodeInlineContentList(raw: Object | null | undefined): ArticleInlineC
       }
     } else if (kind === 'link') {
       const href = readOptionalString(rec, 'href');
-      if (href === undefined || !isSafeHttpUrl(href, true)) {
+      if (href === undefined || !isSafeExternalLinkUrl(href)) {
         continue;
       }
       const rawChildren = asArray(rec['content']);
@@ -753,7 +753,7 @@ export function decodeArticleDetail(rawJson: string): DecodeResult<ArticleDetail
       continue;
     }
     const rawUrl = readNullableString(cRec, 'url');
-    const url = rawUrl !== null && isSafeHttpUrl(rawUrl, true) ? rawUrl : null;
+    const url = rawUrl !== null && isSafeExternalLinkUrl(rawUrl) ? rawUrl : null;
     citations.push({ text, url });
   }
 

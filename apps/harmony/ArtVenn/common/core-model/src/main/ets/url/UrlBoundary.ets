@@ -101,6 +101,22 @@ export function isSafeHttpUrl(rawUrl: string, allowLoopbackHttp: boolean = false
   return allowLoopbackHttp && isLoopbackAuthority(parsed.authority);
 }
 
+/**
+ * Matches `articleSafeLinkSchema` (`packages/contracts/src/article-authoring.ts`):
+ * allows external `http://` and `https://` URLs with valid authority, no userinfo,
+ * no whitespace/control characters (`<= 0x20` or `0x7F`), and length <= 2048.
+ */
+export function isSafeExternalLinkUrl(rawUrl: string): boolean {
+  if (rawUrl.length === 0 || rawUrl.length > 2048 || rawUrl !== rawUrl.trim()) {
+    return false;
+  }
+  if (/[\u0000-\u0020\u007F]/.test(rawUrl)) {
+    return false;
+  }
+  const parsed = parseHttpOrigin(rawUrl);
+  return parsed !== null && (parsed.scheme === 'http' || parsed.scheme === 'https');
+}
+
 export function resolveBackendMediaUrl(
   rawUrl: string,
   backendOrigin: string,
