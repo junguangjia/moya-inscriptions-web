@@ -231,7 +231,7 @@ class BundledTimelineTest {
     }
 
     @Test
-    fun coldRestoreThen304AndOneChangedPartNeverFetchTheWholeList() = runBlocking {
+    fun noStoreColdRestoreThen304AndOneChangedPartNeverFetchTheWholeList() = runBlocking {
         val backend = ScriptedBackend()
         val graph = sessionGraph(backend)
         val first = reader(graph)
@@ -276,6 +276,33 @@ class BundledTimelineTest {
         assertEquals(2, backend.calls("$path/manifest").size)
         assertTrue(runCatching { source.timelinePage(who, rev, force = true) }.isFailure)
         assertEquals("second", reader(graph).restoreTimeline(who, rev)?.index?.timeline?.entries?.single()?.id)
+        assertTrue(backend.calls(path).isEmpty())
+    }
+
+    @Test
+    fun gateway404PreservesInstalledPartsAndStopsAfterOneManifestRetry() = runBlocking {
+        val backend = ScriptedBackend()
+        val graph = sessionGraph(backend)
+        val source = reader(graph)
+        val who = source.identity.value.discussionReader()
+        val rev = graph.revisions.contentRevision.value
+        val list = "$path/manifest"
+        val missing = "$path/parts/${fingerprint(replacement)}"
+        backend.answer(list, 200, manifest(data))
+        backend.answer(list, 404)
+        backend.answer(list, 200, manifest(data, replacement))
+        backend.answer("$path/parts/${fingerprint(data)}", 200, data)
+        backend.answer(missing, 404)
+        source.timelinePage(who, rev)
+        for (expected in listOf(2, 4)) {
+            assertTrue(runCatching { source.timelinePage(who, rev, force = true) }.isFailure)
+            assertEquals(expected, backend.calls(list).size)
+            val restored = checkNotNull(reader(graph).restoreTimeline(who, rev))
+            assertFalse(restored.index.projected)
+            assertEquals("row", restored.index.timeline.entries.single().id)
+        }
+        assertNull(backend.calls(list).last().validator)
+        assertEquals(2, backend.calls(missing).size)
         assertTrue(backend.calls(path).isEmpty())
     }
 }
