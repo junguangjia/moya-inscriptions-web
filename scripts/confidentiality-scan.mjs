@@ -1194,13 +1194,21 @@ export async function main(args = process.argv.slice(2)) {
         resolve(value);
       };
       const terminate = () => {
+        if (!child.pid) return;
         try {
-          if (process.platform === "win32")
-            spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-              stdio: "ignore",
-              timeout: 5000,
-            });
-          else process.kill(-child.pid, "SIGKILL");
+          if (process.platform === "win32") {
+            if (child.exitCode !== null || child.signalCode !== null) return;
+            const killed = spawnSync(
+              "taskkill",
+              ["/pid", String(child.pid), "/T", "/F"],
+              {
+                stdio: "ignore",
+                timeout: 5000,
+              },
+            );
+            if (killed.error || killed.status !== 0)
+              process.kill(child.pid, "SIGKILL");
+          } else process.kill(-child.pid, "SIGKILL");
         } catch {
           /* Already exited. */
         }

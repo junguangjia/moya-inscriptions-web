@@ -1,7 +1,13 @@
 import process from "node:process";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  realpathSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
@@ -638,7 +644,9 @@ it("refuses sensitive auth feedback and retains ordinary author presentation fee
 });
 
 it("accepts a sibling private --output outside the worktree and rejects paths inside it", (t) => {
-  const parent = mkdtempSync(join(tmpdir(), "verify-task-output-"));
+  const parent = realpathSync(
+    mkdtempSync(join(tmpdir(), "verify-task-output-")),
+  );
   t.after(() => rmSync(parent, { recursive: true, force: true }));
   const worktree = join(parent, "worktree");
   const artifacts = join(parent, "artifacts");
