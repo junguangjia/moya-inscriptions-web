@@ -85,7 +85,7 @@ test("invalid or ambiguous configuration cannot reach the network", async () => 
   assert.equal(calls, 0);
 });
 
-test("incomplete, invalid and oversized inputs produce no asset", async () => {
+test("incomplete and invalid inputs produce no asset", async () => {
   for (const response of [
     new Response(null, { status: 403 }),
     new Response("html"),
@@ -105,10 +105,13 @@ test("incomplete, invalid and oversized inputs produce no asset", async () => {
   ])
     assert.throws(() => project([{ ...entry, ...invalid }], 1));
   assert.throws(() => project([entry, entry], 1));
-  assert.throws(() =>
+});
+
+test("large directories remain available offline", () => {
+  assert.ok(
     project(
-      Array.from({ length: 5000 }, (_, i) => ({ ...entry, id: String(i) })),
+      Array.from({ length: 5001 }, (_, i) => ({ ...entry, id: String(i) })),
       1,
-    ),
+    ).length > 1024 * 1024,
   );
 });

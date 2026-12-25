@@ -430,6 +430,7 @@ public object PublicApiDtoCodec {
     }
 
 
+    public fun decodeTimelineManifest(body: String): TimelineManifest = decode(body, TimelineManifest.serializer())
     public fun decodeTimeline(body: String): Timeline = decode(body, Timeline.serializer())
     public fun decodeTimelinePostCounts(body: String): TimelinePostCounts =
         decode(body, TimelinePostCounts.serializer())

@@ -119,7 +119,7 @@ class BundledTimelineTest {
     }
 
     @Test
-    fun emptyOrDeniedRetiresEvenAValidBundleAcrossRecreation() = runBlocking {
+    fun onlyExplicitDenialRetiresTheBundleAcrossRecreation() = runBlocking {
         for (status in listOf(200, 403, 404)) {
             val backend = ScriptedBackend()
             val graph = sessionGraph(backend)
@@ -130,7 +130,7 @@ class BundledTimelineTest {
             assertTrue(source.restoreTimeline(identity, revision) != null)
             assertTrue(backend.calls(path).isEmpty())
             assertEquals(status == 200, runCatching { source.timelinePage(identity, revision) }.isSuccess)
-            assertNull(reader(graph).restoreTimeline(identity, revision))
+            assertEquals(status == 403, reader(graph).restoreTimeline(identity, revision) == null)
         }
     }
 
@@ -149,7 +149,7 @@ class BundledTimelineTest {
         backend.answer(path, 200, replacement)
         assertFalse(source.timelinePage(identity, revision).index.projected)
         assertEquals(1L, store.readTimelineDirectory()?.savedAt)
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(5))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofHours(25))
         assertNull(source.cachedTimeline(identity, revision))
         source.timelinePage(identity, revision)
         assertEquals(1L, store.readTimelineDirectory()?.savedAt)
@@ -167,7 +167,7 @@ class BundledTimelineTest {
         backend.answer(counts, 200, """{"counts":{"second":2}}""")
         render(reader(graph))
         await("2 篇帖子")
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(5))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofHours(25))
         rule.onNodeWithTag("timeline-feed").performTouchInput { swipeDown(startY = height * .2f, endY = height * .9f) }
         await("正在显示本地目录，更新未完成")
         rule.onNodeWithText("更新条目").assertExists()
@@ -214,11 +214,118 @@ class BundledTimelineTest {
         val current = graph.sessionTransportHandle.value.identity.value.discussionReader()
         val revision = graph.revisions.contentRevision.value
         for (bad in listOf("", "broken", asset.replace("内置条目", "https://example.invalid/test"),
-            asset.replace("\"catalogId\":null", "\"catalogId\":\"catalog-1\""), "x".repeat(TimelineDirectory.MAX_BYTES + 1))) {
+            asset.replace("\"catalogId\":null", "\"catalogId\":\"catalog-1\""), "x".repeat(1024 * 1024 + 1))) {
             assertNull(reader(graph, bad).restoreTimeline(current, revision))
         }
         backend.answer(path, 200, replacement)
         val recovered = reader(graph, "broken").timelinePage(current, revision)
         assertEquals("second", recovered.index.timeline.entries.single().id)
+    }
+
+    private fun fingerprint(body: String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(body.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+
+    private fun manifest(vararg bodies: String): String {
+        val parts = bodies.joinToString(",") { """{"id":"${fingerprint(it)}","fromYear":-1200}""" }
+        return """{"version":"${fingerprint(parts)}","parts":[$parts]}"""
+    }
+
+    @Test
+    fun noStoreColdRestoreThen304AndOneChangedPartNeverFetchTheWholeList() = runBlocking {
+        val backend = ScriptedBackend()
+        val graph = sessionGraph(backend)
+        val first = reader(graph)
+        val who = first.identity.value.discussionReader()
+        val rev = graph.revisions.contentRevision.value
+        val linked = data.replace(""""catalogId":null""", """"catalogId":"catalog-1"""")
+        val third = replacement.replace("second", "third")
+        backend.answer("$path/manifest", 200, manifest(linked, replacement))
+        backend.answer("$path/manifest", 304, "")
+        backend.answer("$path/manifest", 200, manifest(linked, third))
+        for (part in listOf(linked, replacement, third)) backend.answer("$path/parts/${fingerprint(part)}", 200, part)
+        first.timelinePage(who, rev)
+        val cold = reader(graph)
+        val restored = checkNotNull(cold.restoreTimeline(who, rev))
+        assertEquals("catalog-1", restored.index.timeline.entries.first().catalogId)
+        assertFalse(restored.index.projected)
+        cold.timelinePage(who, rev)
+        assertEquals("\"synthetic\"", backend.calls("$path/manifest").last().validator)
+        val updated = cold.timelinePage(who, rev, force = true)
+        assertEquals(listOf("row", "third"), updated.index.timeline.entries.map { it.id })
+        assertEquals(3, backend.seen.count { it.path.startsWith("$path/parts/") })
+        assertTrue(backend.calls(path).isEmpty())
+        val disk = checkNotNull(graph.publicDirectoryStore.readTimelineParts())
+        assertFalse(disk.visibleTo("another", disk.head.confirmedAt))
+        assertFalse(disk.visibleTo(disk.head.owner, disk.head.confirmedAt + 86_400_000L))
+    }
+
+    @Test
+    fun replacedPartRetriesManifestOnceAndCorruptionKeepsLastCompleteGeneration() = runBlocking {
+        val backend = ScriptedBackend()
+        val graph = sessionGraph(backend)
+        val source = reader(graph)
+        val who = source.identity.value.discussionReader()
+        val rev = graph.revisions.contentRevision.value
+        backend.answer("$path/manifest", 200, manifest(data))
+        backend.answer("$path/manifest", 200, manifest(replacement))
+        backend.answer("$path/manifest", 200, manifest(replacement, data))
+        backend.answer("$path/parts/${fingerprint(data)}", 404)
+        backend.answer("$path/parts/${fingerprint(data)}", 200, replacement)
+        backend.answer("$path/parts/${fingerprint(replacement)}", 200, replacement)
+        assertEquals("second", source.timelinePage(who, rev).index.timeline.entries.single().id)
+        assertEquals(2, backend.calls("$path/manifest").size)
+        assertTrue(runCatching { source.timelinePage(who, rev, force = true) }.isFailure)
+        assertEquals("second", reader(graph).restoreTimeline(who, rev)?.index?.timeline?.entries?.single()?.id)
+        assertTrue(backend.calls(path).isEmpty())
+    }
+
+    @Test
+    fun gateway404PreservesInstalledPartsAndStopsAfterOneManifestRetry() = runBlocking {
+        val backend = ScriptedBackend()
+        val graph = sessionGraph(backend)
+        val source = reader(graph)
+        val who = source.identity.value.discussionReader()
+        val rev = graph.revisions.contentRevision.value
+        val list = "$path/manifest"
+        val missing = "$path/parts/${fingerprint(replacement)}"
+        backend.answer(list, 200, manifest(data))
+        backend.answer(list, 404)
+        backend.answer(list, 200, manifest(data, replacement))
+        backend.answer("$path/parts/${fingerprint(data)}", 200, data)
+        backend.answer(missing, 404)
+        source.timelinePage(who, rev)
+        for (expected in listOf(2, 4)) {
+            assertTrue(runCatching { source.timelinePage(who, rev, force = true) }.isFailure)
+            assertEquals(expected, backend.calls(list).size)
+            val restored = checkNotNull(reader(graph).restoreTimeline(who, rev))
+            assertFalse(restored.index.projected)
+            assertEquals("row", restored.index.timeline.entries.single().id)
+        }
+        assertNull(backend.calls(list).last().validator)
+        assertEquals(2, backend.calls(missing).size)
+        assertTrue(backend.calls(path).isEmpty())
+    }
+
+    @Test
+    fun latePostCountDoesNotMoveFollowingEntry() {
+        val backend = ScriptedBackend()
+        val graph = sessionGraph(backend)
+        val second = replacement.substringAfter('[').substringBeforeLast(']')
+        val both = data.replace("]}", ",$second]}")
+        backend.answer("$path/manifest", 200, manifest(both))
+        backend.answer("$path/parts/${fingerprint(both)}", 200, both)
+        backend.answer(counts, 200, """{"counts":{"row":2}}""")
+        val held = backend.holdNextResponse(counts)
+        fun nextTop() = rule.onNodeWithText("更新条目").fetchSemanticsNode().boundsInRoot.top
+        val top = try {
+            render(reader(graph, ""))
+            await("更新条目")
+            rule.waitUntil(5_000) { backend.calls(counts).isNotEmpty() }
+            nextTop()
+        } finally {
+            held.countDown()
+        }
+        await("2 篇帖子")
+        assertEquals(top, nextTop())
     }
 }

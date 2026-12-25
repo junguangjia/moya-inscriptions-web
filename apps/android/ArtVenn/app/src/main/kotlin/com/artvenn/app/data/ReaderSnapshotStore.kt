@@ -102,6 +102,48 @@ class ReaderSnapshotStore(
         writeAtomically(target, bytes)
     }
 
+    fun timelineOwner(reader: String): String = hashedName("timeline:$reader")
+
+    // Track only verified file names. Do not retain raw responses after a reader change.
+    private var installedChunks: Set<String> = emptySet()
+
+    private fun chunkFile(id: String) = File(root(), "parts/$id")
+
+    internal suspend fun readTimelineParts(): TimelineParts? = locked {
+        val file = File(root(), TIMELINE_FILE)
+        try {
+            if (!file.isFile || file.inputStream().use { it.read() } != PARTS_MARKER) return@locked null
+            val head = writer.decodeFromString(TimelineHead.serializer(), file.readText().drop(1))
+            installedChunks = emptySet()
+            TimelineParts(head, head.manifest.parts.associate {
+                it.id to TimelineChunk.verified(it.id, chunkFile(it.id).readBytes())
+            }).also { installedChunks = it.chunks.keys.toSet() }
+        } catch (_: IOException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    // Commit a small pointer last. A crash or full disk leaves the previous generation readable.
+    internal suspend fun installTimeline(parts: TimelineParts, current: () -> Boolean): Boolean = locked {
+        if (!current()) return@locked false
+        for ((id, chunk) in parts.chunks) {
+            val target = chunkFile(id)
+            if (id in installedChunks && target.length() == chunk.bytes.size.toLong()) continue
+            if (!writeAtomically(target, chunk.bytes, timeline = true)) return@locked false
+        }
+        val pointer = "@" + writer.encodeToString(TimelineHead.serializer(), parts.head)
+        if (!current() || !writeAtomically(File(root(), TIMELINE_FILE), pointer.encodeToByteArray())) return@locked false
+        pruneTimeline(parts.chunks.keys)
+        true
+    }
+
+    private fun pruneTimeline(keep: Set<String>) {
+        installedChunks = keep.toSet()
+        File(root(), "parts").listFiles()?.forEach { if (it.name !in keep) it.delete() }
+    }
+
     /**
      * An installed update always wins over the APK. An empty file is an intentional withdrawal.
      * Even a corrupt update must never silently resurrect a previously withdrawn package row.
@@ -111,7 +153,7 @@ class ReaderSnapshotStore(
     ): TimelineDirectory? = locked {
         val file = File(root(), TIMELINE_FILE)
         when {
-            file.exists() -> if (file.length() in 1L..TimelineDirectory.MAX_BYTES.toLong()) {
+            file.exists() -> if (file.length() > 0) {
                 TimelineDirectory.read { file.inputStream() }
             } else null
             bundled != null -> TimelineDirectory.read(bundled)
@@ -123,15 +165,21 @@ class ReaderSnapshotStore(
     internal suspend fun saveTimelineDirectory(value: TimelineDirectory?, current: () -> Boolean): Boolean = withContext(io) {
         val bytes = value?.let {
             val text = writer.encodeToString(TimelineDirectory.serializer(), it)
-            if ("://" in text) null else text.toByteArray(Charsets.UTF_8).takeIf { data -> data.size <= TimelineDirectory.MAX_BYTES }
+            if ("://" in text) return@withContext false
+            text.toByteArray(Charsets.UTF_8)
         } ?: byteArrayOf()
         locked {
             if (!current()) return@locked false
             val target = File(root(), TIMELINE_FILE)
-            if (writeAtomically(target, bytes)) return@locked true
+            if (writeAtomically(target, bytes)) {
+                pruneTimeline(emptySet())
+                return@locked true
+            }
+            if (value != null) return@locked false
             // A full disk cannot leave a previously allowed version visible.
             try {
                 FileOutputStream(target).use { it.fd.sync() }
+                pruneTimeline(emptySet())
             } catch (_: IOException) {
                 // The in-memory state stays authoritative even when storage is unavailable.
             }
@@ -606,11 +654,11 @@ class ReaderSnapshotStore(
         return (complete && meter.complete && held <= READING_BYTES - 16 * MIB).also { admitted = it }
     }
 
-    private fun writeAtomically(target: File, bytes: ByteArray): Boolean {
-        val content = target.name != HISTORY_FILE && target.name != FAVORITES_FILE && target.name != TIMELINE_FILE
+    private fun writeAtomically(target: File, bytes: ByteArray, timeline: Boolean = false): Boolean {
+        val content = !timeline && target.name != HISTORY_FILE && target.name != FAVORITES_FILE && target.name != TIMELINE_FILE
         if (content && !canCache(root(), bytes.size)) return false
         val parent = target.parentFile ?: return false
-        // The timeline directory (at most 1 MiB, measured, never evicted) is outside the pool, so
+        // The timeline directory (never evicted) is outside the pool, so
         // a refused reservation can never keep a withdrawn row on disk; only the disk can refuse it.
         val pool = pressure.takeIf { content }
         val peak = bytes.size + 16_384L
@@ -664,6 +712,7 @@ class ReaderSnapshotStore(
     }
 
     companion object {
+        private val PARTS_MARKER = '@'.code
         private const val TIMELINE_FILE = "timeline-text.v1.json"
         const val DISCOVER_FILE: String = "discover.v1.json"
         const val INSCRIPTIONS_FILE: String = "inscriptions-first-page.v1.json"
