@@ -58,6 +58,8 @@ const routes: Readonly<Record<string, string>> = {
   "api/community/publishing/media/[itemId]/[variant]/[editKey]/route.ts":
     "session",
   "api/community/publishing/uploads/[componentId]/route.ts": "session",
+  "api/community/timeline/manifest/route.ts": "session",
+  "api/community/timeline/parts/[partId]/route.ts": "session",
   "api/community/auth/[...path]/route.ts": "bootstrap",
   "api/community/me/route.ts": "bootstrap",
   // account-switching-v1: the held accounts and the switch between them.
@@ -99,7 +101,7 @@ const proof: Readonly<Record<string, RegExp>> = {
   // Either the handler hands the session cookie on itself, or it uses a relay
   // from the server module, each of which does.
   session:
-    /\breadCommunitySessionToken\(|\brelay(?:ServerAuthorCommunity|NotificationStream|ServerPublishingMedia|ServerPublishingUpload|ServerProfileMedia|ServerDiscussionImage)\b/u,
+    /\breadCommunitySessionToken\(|\brelay(?:ServerAuthorCommunity|NotificationStream|ServerPublishingMedia|ServerPublishingUpload|ServerProfileMedia|ServerDiscussionImage|ServerTimelineManifest|ServerTimelinePart)\b/u,
   bootstrap:
     /\brelayServerCommunity(?:Auth|Accounts)\b|\bfetchServerCurrentUser\b|<AuthPage\b|<AppealLogin\b/u,
   operator: /\bfetchServerEditorialPreview\(/u,

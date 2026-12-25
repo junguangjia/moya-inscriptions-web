@@ -5,12 +5,21 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createVisualCatalogItems } from "../../../qa/home-catalog-scenarios";
-import { createTimelineFixture } from "../../../qa/home/timeline-fixture";
-import { TimelineFeed, resolveTimelineLayout } from "./timeline-feed";
+import {
+  createTimelineFixture,
+  cutTimeline,
+} from "../../../qa/home/timeline-fixture";
+import {
+  TimelineFeed,
+  createTextMeasure,
+  resolveTimelineLayout,
+} from "./timeline-feed";
 import { formatPercent } from "./timeline-format";
 import {
   TIMELINE_RAIL,
+  estimateTextWidth,
   timelineEraInfo,
+  timelineStartOf,
   timelineYearFraction,
 } from "./timeline-model";
 // @ts-expect-error -- Vite serves the stylesheet's own text for a ?raw import.
@@ -19,6 +28,7 @@ import timelineCss from "./timeline.module.css?raw";
 import type { TimelineEntry } from "@moya/contracts";
 import type { Root } from "react-dom/client";
 import type { HomeFeedState } from "../home-feed";
+import type { TimelineStart } from "./timeline-model";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -72,9 +82,12 @@ let root: Root;
 const render = (
   active: boolean,
   state: HomeFeedState<TimelineEntry> = populated,
+  beginning?: TimelineStart,
 ) => {
   act(() => {
-    root.render(<TimelineFeed active={active} state={state} />);
+    root.render(
+      <TimelineFeed active={active} beginning={beginning} state={state} />,
+    );
   });
 };
 const query = (selector: string) => container.querySelector(selector);
@@ -1642,5 +1655,496 @@ describe("the year in the URL", () => {
     render(true, small(list));
     render(false, small(list));
     expect(window.location.search).toBe("?feed=discover&keep=1");
+  });
+});
+
+describe("the list's beginning (timeline-fast-load-v1)", () => {
+  const loading: HomeFeedState<TimelineEntry> = { state: "loading" };
+  const cut = cutTimeline(fixture);
+  /** 晚商 to 秦 of the QA list, as the home page brings them: its own copies. */
+  const beginning = structuredClone(
+    timelineStartOf(
+      cut.manifest,
+      cut.parts.get(cut.manifest.parts[0]!.id)!.entries,
+    ),
+  );
+  const more = () => query("[data-timeline-more]");
+  const position = () => query("[data-timeline-position]")!;
+  const rail = () => queryAll("[data-timeline-rail] button");
+  const cellIndex = (glyph: string) =>
+    TIMELINE_RAIL.findIndex((cell) => cell.glyph === glyph);
+  const railCell = (glyph: string) =>
+    rail()[cellIndex(glyph)] as HTMLButtonElement;
+  const eras = () =>
+    queryAll("[data-timeline-row='head'], [data-timeline-row='empty']").map(
+      (row) => row.dataset.timelineRowSize,
+    );
+  /** Where a loaded list scrolls to for the same act. */
+  const loadedTarget = (act: () => void) => {
+    render(true);
+    shell.restoreActiveScrollTop.mockClear();
+    act();
+    const target = shell.restoreActiveScrollTop.mock.calls.at(-1)?.[0];
+    shell.restoreActiveScrollTop.mockClear();
+    remount();
+    return target as number;
+  };
+  const remount = () => {
+    act(() => root.unmount());
+    window.history.replaceState(null, "", "/");
+    root = createRoot(container);
+  };
+  /** The reader scrolls this far into the list; `scrollBy` moves on from there. */
+  const scrollInto = (px: number) => {
+    vi.stubGlobal("scrollY", px);
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function mock(this: HTMLElement) {
+        return this.hasAttribute("data-timeline-list")
+          ? ({ top: -window.scrollY, width: 390 } as DOMRect)
+          : original.call(this);
+      },
+    );
+    const scrollBy = vi.fn((_x: number, y: number) => {
+      vi.stubGlobal("scrollY", window.scrollY + y);
+    });
+    vi.stubGlobal("scrollBy", scrollBy);
+    act(() => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    return scrollBy;
+  };
+  afterEach(() => vi.restoreAllMocks());
+  const longPress = (from: string, to: string | null) => {
+    const element = query("[data-timeline-rail]") as HTMLElement;
+    element.getBoundingClientRect = () =>
+      ({ top: 100, height: TIMELINE_RAIL.length * 32 }) as DOMRect;
+    const touch = (type: string, glyph: string) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "touches", {
+        value:
+          type === "touchend"
+            ? []
+            : [{ clientX: 370, clientY: 100 + cellIndex(glyph) * 32 + 16 }],
+      });
+      act(() => {
+        element.dispatchEvent(event);
+      });
+    };
+    touch("touchstart", from);
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    if (to !== null) touch("touchmove", to);
+    return () => touch("touchend", to ?? from);
+  };
+
+  it("stands there at once, and says under its last heading that more is coming", () => {
+    render(false, loading, beginning);
+    expect(rows()).toHaveLength(0);
+    render(true, loading, beginning);
+    expect(eras()).toEqual([
+      "empty:商",
+      "empty:西周",
+      "empty:春秋",
+      "head:战国",
+      "head:秦",
+    ]);
+    // No heading stands for what is not here, and 今 does not end the list.
+    expect(rows()).toHaveLength(3 + (2 + 6) + (1 + 3));
+    expect(query("[data-timeline-row='marker']")).toBeNull();
+    expect(more()?.textContent).toBe("正在载入");
+    expect(
+      query("[data-timeline-list]")!.compareDocumentPosition(more()!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(rows()[0]?.getAttribute("aria-setsize")).toBe("-1");
+    expect(position().textContent).toBe("约前1250 · 晚商");
+    expect(
+      query("[data-timeline-feed]")?.getAttribute("data-timeline-state"),
+    ).toBe("loading");
+  });
+
+  it.each(["phone", "tablet", "pc"] as const)(
+    "gives way to the whole list on %s without moving a row",
+    (platform) => {
+      shell.platform = platform;
+      vi.stubGlobal("innerWidth", platform === "tablet" ? 834 : 1280);
+      render(true, loading, beginning);
+      const scrollBy = scrollInto(260);
+      const before = rows().map((row) => ({
+        row,
+        size: row.dataset.timelineRowSize,
+        top: row.style.top,
+        text: row.textContent,
+      }));
+      expect(before.length).toBe(15);
+      // A PC's chrome is drawn outside the feed (timeline-wide.test.tsx).
+      const reading = () => query("[data-timeline-position]")?.textContent;
+      const read = reading();
+      if (platform !== "pc") expect(read).toContain("战国");
+      const next = fixture[beginning.entries.length]!;
+      expect(text()).not.toContain(next.title);
+
+      render(true);
+      const after = rows();
+      expect(after.length).toBeGreaterThan(before.length);
+      before.forEach(({ row, size, top, text: words }, at) => {
+        // The very same element, where it was.
+        expect(after[at]).toBe(row);
+        expect(after[at]!.dataset.timelineRowSize).toBe(size);
+        expect(after[at]!.style.top).toBe(top);
+        expect(after[at]!.textContent).toBe(words);
+      });
+      expect(more()).toBeNull();
+      expect(reading()).toBe(read);
+      expect(scrollBy).not.toHaveBeenCalled();
+      expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not move the reader when the post counts come right after the list", () => {
+    // Without a date, a place or a holder, a count is the row's only small line.
+    const items = Array.from({ length: 6 }, (_, at) =>
+      entry({
+        id: `bare-${at}`,
+        startYear: 700 + at,
+        endYear: 700 + at,
+        dateLabel: null,
+        province: null,
+        holder: null,
+      }),
+    );
+    const withCounts = (counts: ReadonlyMap<string, number>) =>
+      act(() => {
+        root.render(
+          <TimelineFeed
+            active
+            postCounts={counts}
+            postCountsLoaded
+            state={small(items)}
+          />,
+        );
+      });
+    render(true, small(items));
+    const scrollBy = scrollInto(700);
+    expect(position().textContent).toBe("703 · 唐");
+    withCounts(new Map());
+    expect(scrollBy).not.toHaveBeenCalled();
+    // A line more above the reader takes the scroll along, by that line.
+    withCounts(
+      new Map([
+        ["bare-0", 2],
+        ["bare-5", 1],
+      ]),
+    );
+    expect(scrollBy.mock.calls).toEqual([[0, 20]]);
+    expect(position().textContent).toBe("703 · 唐");
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+  });
+
+  it("keeps a group the reader opened open", () => {
+    const qin = (at: number) =>
+      entry({
+        id: `qin-${at}`,
+        chapter: "秦",
+        polity: "秦",
+        startYear: -210,
+        endYear: -210,
+        groupId: "qin",
+        groupTitle: "虚构秦刻",
+      });
+    const items = [qin(0), qin(1), qin(2), entry({ startYear: 700 })];
+    const { manifest } = cutTimeline(items, 3);
+    render(true, loading, timelineStartOf(manifest, items.slice(0, 3)));
+    click(query("[data-timeline-group]"));
+    render(true, small(items));
+    expect(query("[data-timeline-group]")?.getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+  });
+
+  it("has the loaded rail, and takes a waiting tap there once the list is whole", () => {
+    vi.useFakeTimers();
+    const target = loadedTarget(() => click(railCell("唐")));
+    expect(target).toBeGreaterThan(1000);
+    render(true, loading, beginning);
+    expect(
+      query("[data-timeline-rail]")?.getAttribute("data-timeline-rail"),
+    ).toBe("ready");
+    expect(
+      query("[data-timeline-rail] [aria-current='true']")?.textContent,
+    ).toBe("商");
+    // What the beginning knows to be empty is; the rest looks as it will.
+    expect(
+      rail()
+        .filter((cell) => (cell as HTMLButtonElement).disabled)
+        .map((cell) => cell.textContent),
+    ).toEqual(["商", "周", "春"]);
+    expect(railCell("唐").hasAttribute("data-has-count")).toBe(true);
+    click(railCell("唐"));
+    act(() => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+    render(true);
+    expect(shell.restoreActiveScrollTop.mock.calls).toEqual([[target]]);
+    // It is done: once the jump has settled, a later list does not repeat it.
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    shell.restoreActiveScrollTop.mockClear();
+    render(true, { state: "populated", items: [...fixture] });
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+  });
+
+  it("lets even a jump within the beginning wait, and does the last one asked for", () => {
+    const target = loadedTarget(() => click(railCell("秦")));
+    render(true, loading, beginning);
+    click(railCell("明"));
+    click(railCell("唐"));
+    click(railCell("秦"));
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+    render(true);
+    expect(shell.restoreActiveScrollTop.mock.calls).toEqual([[target]]);
+  });
+
+  it("goes nowhere for a dynasty that turns out to have no rows", () => {
+    render(true, loading, beginning);
+    // 当代 is empty in the QA list; its cell could not know.
+    click(railCell("今"));
+    render(true);
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+    expect(railCell("今").disabled).toBe(true);
+  });
+
+  it("carries out a drag that ended before the list was whole", () => {
+    vi.useFakeTimers();
+    render(true);
+    longPress("唐", "明")();
+    // A drag's scrolls are rate-limited; its last place lands at the end.
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    const target = shell.restoreActiveScrollTop.mock.calls.at(-1)?.[0];
+    expect(target).toBeGreaterThan(1000);
+    remount();
+    shell.restoreActiveScrollTop.mockClear();
+
+    render(true, loading, beginning);
+    const release = longPress("唐", "明");
+    expect(query("[data-timeline-bubble]")).toBeNull();
+    release();
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+    render(true);
+    expect(shell.restoreActiveScrollTop.mock.calls.at(-1)).toEqual([target]);
+    // The finger has gone: nothing of the drag is drawn.
+    expect(query("[data-timeline-bubble]")).toBeNull();
+    expect(query("[data-timeline-rail]")?.hasAttribute("data-dragging")).toBe(
+      false,
+    );
+  });
+
+  it("goes on with a drag that is still under way when the list is whole", () => {
+    vi.useFakeTimers();
+    render(true, loading, beginning);
+    const release = longPress("唐", "明");
+    render(true);
+    expect(query("[data-timeline-bubble]")?.textContent).toContain("明");
+    expect(shell.restoreActiveScrollTop).toHaveBeenCalled();
+    release();
+    expect(query("[data-timeline-bubble]")).toBeNull();
+  });
+
+  it("opens 纪年 over the whole list, not over its beginning", async () => {
+    render(true, loading, beginning);
+    expect((position() as HTMLButtonElement).disabled).toBe(false);
+    click(position());
+    expect(openedDialog()).toBeNull();
+    render(true);
+    expect(openedDialog()?.querySelector("[data-timeline-era]")).not.toBeNull();
+    expect(openedDialog()?.textContent).toContain("唐");
+    window.history.back();
+    await settlePop();
+    await waitForHistory(() => expect(openedDialog()).toBeNull());
+  });
+
+  it("forgets what waits when the reader leaves, or opens an entry instead", async () => {
+    render(true, loading, beginning);
+    click(railCell("唐"));
+    render(false, loading, beginning);
+    render(true, loading, beginning);
+    render(true);
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+
+    remount();
+    render(true, loading, beginning);
+    click(position());
+    click(queryAll("[data-timeline-row='entry'] button")[0]);
+    await settleReads();
+    const card = openedDialog();
+    expect(card?.querySelector("[data-timeline-card]")).not.toBeNull();
+    render(true);
+    expect(openedDialog()).toBe(card);
+    expect(card?.querySelector("[data-timeline-card]")).not.toBeNull();
+    window.history.back();
+    await settlePop();
+    await waitForHistory(() => expect(openedDialog()).toBeNull());
+    expect(query("[data-timeline-era]")).toBeNull();
+  });
+
+  it("forgets what waits at the tap on an entry, before its count is read", () => {
+    posts.readTimelinePosts.mockReturnValue(new Promise(() => undefined));
+    render(true, loading, beginning);
+    click(railCell("唐"));
+    click(queryAll("[data-timeline-row='entry'] button")[0]);
+    expect(openedDialog()).toBeNull();
+    render(true);
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+  });
+
+  it("does nothing behind a layer that opened meanwhile", () => {
+    render(true, loading, beginning);
+    click(railCell("唐"));
+    container.setAttribute("inert", "");
+    render(true);
+    container.removeAttribute("inert");
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+  });
+
+  it("is not shown before a year the address asks for", () => {
+    window.history.replaceState(null, "", "/?feed=timeline&year=720");
+    render(true, loading, beginning);
+    expect(rows()).toHaveLength(0);
+    expect(more()).toBeNull();
+    expect(position().textContent).toBe("正在载入");
+    expect(
+      query("[data-timeline-rail]")?.getAttribute("data-timeline-rail"),
+    ).toBe("idle");
+    render(true);
+    expect(shell.restoreActiveScrollTop).toHaveBeenCalledTimes(1);
+    expect(
+      shell.restoreActiveScrollTop.mock.calls[0]![0] as number,
+    ).toBeGreaterThan(1000);
+  });
+
+  it("is shown over an address whose year says nothing, and after the year was left", () => {
+    window.history.replaceState(null, "", "/?feed=timeline&year=abc");
+    render(true, loading, beginning);
+    expect(rows().length).toBeGreaterThan(0);
+
+    remount();
+    window.history.replaceState(null, "", "/?feed=timeline&year=720");
+    render(true, loading, beginning);
+    expect(rows()).toHaveLength(0);
+    // Leaving takes the year off the address, so the feed opens at its start.
+    render(false, loading, beginning);
+    render(true, loading, beginning);
+    expect(rows().length).toBeGreaterThan(0);
+    render(true);
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+  });
+
+  it("does not take the year its own scroll wrote for one that was asked", () => {
+    vi.useFakeTimers();
+    render(true, loading, beginning);
+    scrollInto(700);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(window.location.search).toMatch(/year=-2\d\d/u);
+    const written = window.location.href;
+    // Back to this entry before the list is whole: its rows still stand.
+    render(false, loading, beginning);
+    window.history.replaceState(null, "", written);
+    render(true, loading, beginning);
+    expect(rows().length).toBeGreaterThan(0);
+    render(true);
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+  });
+
+  it("keeps its rows when the rest cannot come, and says so under them", () => {
+    render(true, loading, beginning);
+    const shown = rows();
+    click(railCell("唐"));
+    render(true, { state: "unavailable" }, beginning);
+    expect(rows()).toEqual(shown);
+    expect(text()).toContain("时间轴暂时不可用");
+    expect(text()).toContain("请稍后再试。");
+    expect(more()).toBeNull();
+    // Nothing invites a jump that cannot be made.
+    expect(rail().every((cell) => (cell as HTMLButtonElement).disabled)).toBe(
+      true,
+    );
+    expect((position() as HTMLButtonElement).disabled).toBe(true);
+    // Tried again, it is as before.
+    render(false, { state: "unavailable" }, beginning);
+    render(true, loading, beginning);
+    expect(more()).not.toBeNull();
+    expect(text()).not.toContain("时间轴暂时不可用");
+    expect(railCell("唐").disabled).toBe(false);
+  });
+
+  it("is the plain loading state when no heading is surely whole", () => {
+    render(true, loading, { manifest: cut.manifest, entries: [] });
+    expect(rows()).toHaveLength(0);
+    expect(more()).toBeNull();
+    expect(position().textContent).toBe("正在载入");
+  });
+});
+
+describe("measuring the titles (timeline-fast-load-v1)", () => {
+  const context = { font: "", measureText: vi.fn() };
+  const { measureText } = context;
+
+  beforeEach(() => {
+    // Han characters as wide as the font is high, every other one 7 wide.
+    measureText.mockReset().mockImplementation((text: string) => ({
+      width:
+        text === "永"
+          ? Number(/(\d+)px/u.exec(context.font)![1])
+          : text.length * 7,
+    }));
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        getContext() {
+          return context;
+        }
+      },
+    );
+    const tokens = document.documentElement.style;
+    tokens.setProperty("--yoyi-font-editorial", "Synthetic Serif");
+    tokens.setProperty("--yoyi-font-interface", "Synthetic Sans");
+    tokens.setProperty("--yoyi-type-list-title-size", "17px");
+    tokens.setProperty("--yoyi-type-metadata-size", "13px");
+  });
+  afterEach(() => document.documentElement.removeAttribute("style"));
+
+  it("measures each style in its own font, at the layout's own sizes", () => {
+    const measure = createTextMeasure();
+    for (const [style, size, font] of [
+      ["title", 17, "500 17px Synthetic Serif"],
+      ["groupTitle", 15, "500 15px Synthetic Serif"],
+      ["meta", 13, "400 13px Synthetic Sans"],
+      ["column", 13, "400 13px Synthetic Sans"],
+    ] as const) {
+      expect(measure("《虚构碑》 · 甲", style)).toBe(6 * size + 21);
+      expect(context.font).toBe(font);
+    }
+  });
+
+  it("estimates every text where no canvas can measure", () => {
+    vi.stubGlobal("OffscreenCanvas", undefined);
+    expect(createTextMeasure()).toBe(estimateTextWidth);
+  });
+
+  it("opens the QA list with a few canvas calls", () => {
+    render(true);
+    expect(rows().length).toBeGreaterThan(0);
+    const titles = new Set(fixture.map(({ title }) => title));
+    expect(titles.size).toBeGreaterThan(200);
+    // One Han character and the runs between them, in each style.
+    expect(measureText.mock.calls.length).toBeLessThan(titles.size / 10);
   });
 });

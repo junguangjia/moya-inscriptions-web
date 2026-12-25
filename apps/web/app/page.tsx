@@ -4,6 +4,7 @@ import {
   CatalogSearchProvider,
 } from "../features/search/catalog-search";
 import { parseHomeFeed } from "../features/home/home-feed";
+import { TimelinePartLinks } from "../features/home/timeline/timeline-part-links";
 import { resolveCommunityCommentSurface } from "../features/product-application/community-comment-surface";
 import { ProductAccessWatcher } from "../features/product-access/product-access-actions";
 import { ProductAccessNotice } from "../features/product-access/product-access-notice";
@@ -41,6 +42,9 @@ export default async function FormalPage({
 
   const application = (
     <CatalogSearchProvider>
+      {initialHomeFeed === "timeline" && (
+        <TimelinePartLinks start={states.home.timelineStart} />
+      )}
       {access.closedBeta && <ProductAccessWatcher expected="granted" />}
       <ProductApplication
         {...(resolveCommunityCommentSurface() !== null

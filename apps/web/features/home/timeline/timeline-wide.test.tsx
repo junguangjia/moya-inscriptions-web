@@ -4,8 +4,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createVisualCatalogItems } from "../../../qa/home-catalog-scenarios";
-import { createTimelineFixture } from "../../../qa/home/timeline-fixture";
+import {
+  createTimelineFixture,
+  cutTimeline,
+} from "../../../qa/home/timeline-fixture";
 import { TimelineFeed } from "./timeline-feed";
+import { timelineStartOf } from "./timeline-model";
 import {
   shouldFocusTimelineJump,
   timelineRulerMetrics,
@@ -15,6 +19,7 @@ import {
 import type { TimelineEntry } from "@moya/contracts";
 import type { Root } from "react-dom/client";
 import type { HomeFeedState } from "../home-feed";
+import type { TimelineStart } from "./timeline-model";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -73,9 +78,12 @@ let root: Root;
 const render = (
   active: boolean,
   state: HomeFeedState<TimelineEntry> = populated,
+  beginning?: TimelineStart,
 ) => {
   act(() => {
-    root.render(<TimelineFeed active={active} state={state} />);
+    root.render(
+      <TimelineFeed active={active} beginning={beginning} state={state} />,
+    );
   });
 };
 const chrome = () => surface.querySelector("[data-timeline-wide]");
@@ -552,6 +560,87 @@ describe("the PC chrome", () => {
     expect(firstRow()).toBe(start);
     render(true);
     expect(firstRow()).not.toBe(start);
+  });
+});
+
+describe("the 时代尺 over the list's beginning (timeline-fast-load-v1)", () => {
+  const items = [
+    entry({ chapter: "秦", polity: "秦", startYear: -210, endYear: -210 }),
+    entry({ chapter: "唐", startYear: 700, endYear: 700 }),
+    entry({ chapter: "唐", startYear: 710, endYear: 710 }),
+    entry({
+      chapter: "宋辽金夏",
+      polity: "金",
+      startYear: 1150,
+      endYear: 1150,
+    }),
+  ];
+  const { manifest, parts } = cutTimeline(items, 2);
+  const beginning = timelineStartOf(
+    manifest,
+    parts.get(manifest.parts[0]!.id)!.entries,
+  );
+  const loading: HomeFeedState<TimelineEntry> = { state: "loading" };
+  const era = (name: string) =>
+    eras().find((cell) => cell.textContent?.replace(/\d+$/u, "") === name);
+
+  it("offers every dynasty, counting those it knows", () => {
+    render(true, loading, beginning);
+    expect(beginning.entries).toEqual(items.slice(0, 1));
+    expect(era("秦")?.textContent).toBe("秦1");
+    // Known to be empty, as in the whole list.
+    expect(era("晚商")?.disabled).toBe(true);
+    for (const name of ["唐", "辽", "宋", "金", "清"]) {
+      expect(era(name)?.disabled).toBe(false);
+      expect(era(name)?.textContent).toBe(name);
+    }
+    // The periods stand for no dynasty, and the bars compare the whole list.
+    expect(era("宋辽金夏")).toBeUndefined();
+    expect(surface.querySelector("[data-timeline-scale] rect")).toBeNull();
+    expect(jumpInput()).not.toBeNull();
+    expect(chrome()?.textContent).toContain("凡例");
+    render(true, small(items));
+    expect(surface.querySelector("[data-timeline-scale] rect")).not.toBeNull();
+    expect(era("唐")?.textContent).toBe("唐2");
+    expect(era("清")?.disabled).toBe(true);
+  });
+
+  it("lets a dynasty, a typed year and 纪年 wait; the last one is done", () => {
+    render(true, small(items));
+    click(era("金"));
+    const target = shell.restoreActiveScrollTop.mock.calls.at(-1)?.[0];
+    act(() => root.unmount());
+    root = createRoot(panel);
+    shell.restoreActiveScrollTop.mockClear();
+
+    render(true, loading, beginning);
+    typeIntoJump("700");
+    submitJump();
+    expect(jumpInput()?.value).toBe("");
+    click(surface.querySelector("[data-timeline-position]"));
+    click(era("金"));
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+    expect(panel.querySelector("dialog")).toBeNull();
+    render(true, small(items));
+    expect(shell.restoreActiveScrollTop.mock.calls).toEqual([[target]]);
+    expect(panel.querySelector("dialog")).toBeNull();
+  });
+
+  it("goes nowhere, not to the top, for a dynasty without rows", () => {
+    render(true, loading, beginning);
+    click(era("清"));
+    render(true, small(items));
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+  });
+
+  it("goes idle when the rest cannot come, and keeps its heads over the rows", () => {
+    render(true, loading, beginning);
+    render(true, { state: "unavailable" }, beginning);
+    expect(rows().length).toBeGreaterThan(0);
+    expect(chrome()?.textContent).toContain("名称");
+    expect(eras().every((cell) => cell.disabled)).toBe(true);
+    expect(jumpInput()).toBeNull();
+    expect(panel.textContent).toContain("时间轴暂时不可用");
   });
 });
 

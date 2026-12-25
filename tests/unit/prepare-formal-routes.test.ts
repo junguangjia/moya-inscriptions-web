@@ -12,22 +12,35 @@ const { prepareFormalRoutes } =
   await import("../e2e/support/prepare-formal-routes");
 const { readPagingWebPort } = await import("../e2e/support/e2e-ports");
 
+/** A compiled route's answer: the part asked for exists nowhere. */
+const compiledStatus = (url: string) =>
+  url.endsWith("/timeline/parts/none") ? 404 : 200;
+
 describe("owned Formal route preparation", () => {
   it("reuses only successful compilation and checks the anonymous identity on every call", async () => {
     const get = vi.fn(async (url: string, options: { timeout: number }) => {
       expect(options).toEqual({ timeout: 0 });
-      return { status: () => (url.endsWith("/me") ? 401 : 200) };
+      return {
+        status: () => (url.endsWith("/me") ? 401 : compiledStatus(url)),
+      };
     });
     const request = { get } as unknown as APIRequestContext;
     await prepareFormalRoutes(request, "http://127.0.0.1:39801");
-    expect(get).toHaveBeenCalledTimes(8);
+    expect(get).toHaveBeenCalledTimes(10);
+    // Both routes of the timeline's reads, whichever the page then needs.
+    expect(get.mock.calls.map(([url]) => url)).toEqual(
+      expect.arrayContaining([
+        "http://127.0.0.1:39801/api/community/timeline/manifest",
+        "http://127.0.0.1:39801/api/community/timeline/parts/none",
+      ]),
+    );
     await prepareFormalRoutes(request, "http://127.0.0.1:39801");
-    expect(get).toHaveBeenCalledTimes(9);
+    expect(get).toHaveBeenCalledTimes(11);
     expect(get.mock.calls.at(-1)![0]).toBe(
       "http://127.0.0.1:39801/api/community/me",
     );
     await prepareFormalRoutes(request, "http://127.0.0.1:39802");
-    expect(get).toHaveBeenCalledTimes(17);
+    expect(get).toHaveBeenCalledTimes(21);
   });
 
   it("does not retain a failed preparation or conceal a later non-guest response", async () => {
@@ -35,7 +48,13 @@ describe("owned Formal route preparation", () => {
     let guest = true;
     const get = vi.fn(async (url: string) => ({
       status: () =>
-        url.endsWith("/me") ? (guest ? 401 : 200) : compiled ? 200 : 503,
+        url.endsWith("/me")
+          ? guest
+            ? 401
+            : 200
+          : compiled
+            ? compiledStatus(url)
+            : 503,
     }));
     const request = { get } as unknown as APIRequestContext;
     await expect(
@@ -43,7 +62,7 @@ describe("owned Formal route preparation", () => {
     ).rejects.toThrow();
     compiled = true;
     await prepareFormalRoutes(request, "http://127.0.0.1:39803");
-    expect(get).toHaveBeenCalledTimes(15);
+    expect(get).toHaveBeenCalledTimes(19);
     guest = false;
     await expect(
       prepareFormalRoutes(request, "http://127.0.0.1:39803"),

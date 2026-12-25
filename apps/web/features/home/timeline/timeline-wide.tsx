@@ -7,6 +7,7 @@ import {
   TIMELINE_ERAS,
   TIMELINE_NOW_YEAR,
   buildChapterSegments,
+  buildTimelineIndex,
   buildYearBars,
   listedTimelineEras,
   timelineYearFraction,
@@ -46,6 +47,7 @@ const SCALE_BAR_SHARE = 0.866;
 /** Frame P1's header, until the real one has been measured. */
 const FALLBACK_HEADER_HEIGHT = 88;
 const FALLBACK_PANEL_TOP = 8;
+const EMPTY_INDEX = buildTimelineIndex([]);
 
 export interface TimelineWideFrameBox {
   /** Under the sticky page header: where the fixed chrome starts. */
@@ -317,6 +319,7 @@ export const TimelineWideChrome = ({
   actions,
   active,
   barLabel,
+  closed,
   columns,
   currentEra,
   currentYear,
@@ -335,6 +338,8 @@ export const TimelineWideChrome = ({
   readonly actions: TimelineRowActions;
   readonly active: boolean;
   readonly barLabel: string;
+  /** Set while only the list's beginning is here: the headings it holds. */
+  readonly closed: ReadonlySet<TimelineEra> | undefined;
   readonly columns: TimelineColumns;
   readonly currentEra: TimelineEra | null;
   readonly currentYear: number | null;
@@ -352,13 +357,15 @@ export const TimelineWideChrome = ({
   readonly viewportHeight: number;
 }) => {
   // Before the rows arrive: every dynasty, so the list hardly moves with them.
-  const eras = useMemo(
-    () =>
-      ready
-        ? listedTimelineEras(index)
-        : TIMELINE_ERAS.filter(({ rest }) => !rest),
-    [index, ready],
-  );
+  // The beginning's own headings are known; the others wait and answer a tap.
+  const eras = useMemo(() => {
+    const every = TIMELINE_ERAS.filter(({ rest }) => !rest);
+    if (!ready) return every;
+    const listed = listedTimelineEras(index, closed);
+    return closed === undefined
+      ? listed
+      : [...listed, ...every.filter(({ era }) => !closed.has(era))];
+  }, [closed, index, ready]);
   const ruler = timelineRulerMetrics(
     viewportHeight,
     fixedFrame?.top ?? 0,
@@ -407,11 +414,12 @@ export const TimelineWideChrome = ({
           >
             {eras.map(({ era, name }) => {
               const count = index.counts.get(era) ?? 0;
+              const waits = closed !== undefined && !closed.has(era);
               return (
                 <button
                   aria-current={era === currentEra ? "true" : undefined}
                   className={styles.wideEra}
-                  disabled={count === 0}
+                  disabled={!ready || (count === 0 && !waits)}
                   key={era}
                   onClick={() => onSelectEra(era)}
                   type="button"
@@ -424,7 +432,11 @@ export const TimelineWideChrome = ({
               );
             })}
           </nav>
-          <TimelineWideScale currentYear={currentYear} index={index} />
+          {/* Its bars compare the years of the whole list. */}
+          <TimelineWideScale
+            currentYear={currentYear}
+            index={closed === undefined ? index : EMPTY_INDEX}
+          />
         </div>
       )}
       <div className={styles.wideTop}>

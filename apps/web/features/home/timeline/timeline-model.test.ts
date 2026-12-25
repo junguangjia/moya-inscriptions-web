@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  createTimelineFixture,
+  cutTimeline,
+} from "../../../qa/home/timeline-fixture";
 import { MEDIA_SIZES } from "../../media/responsive-media";
 import {
   TIMELINE_CHAPTERS,
@@ -10,11 +14,13 @@ import {
   buildTimelineIndex,
   buildTimelineRows,
   buildYearBars,
+  closedTimelineEras,
   estimateRowHeight,
   estimateTextWidth,
   foldTimelineGroups,
   listedTimelineEras,
   lookupReign,
+  measureByRuns,
   prefixOffsets,
   railCellIndexOfEra,
   railRowAt,
@@ -35,13 +41,14 @@ import {
   timelineMediaBox,
   timelinePositionAt,
   timelinePostCountText,
+  timelineStartOf,
   timelineTitleWidth,
   TIMELINE_TITLE_COUNT_GAP,
   timelineWindowRange,
   timelineYearFraction,
 } from "./timeline-model";
 
-import type { MediaId, TimelineEntry } from "@moya/contracts";
+import type { MediaId, TimelineEntry, TimelineManifest } from "@moya/contracts";
 import type { TimelineEra, TimelineRow } from "./timeline-model";
 
 const media = (width: number, height: number) => ({
@@ -1033,6 +1040,198 @@ describe("positions", () => {
   });
 });
 
+describe("the list's beginning (timeline-fast-load-v1)", () => {
+  /** A manifest whose parts begin at these years; only the second one counts. */
+  const manifestOf = (...fromYears: readonly number[]): TimelineManifest => ({
+    version: "f".repeat(32),
+    parts: fromYears.map((fromYear, at) => ({
+      id: String(at).repeat(32),
+      fromYear,
+      entries: 1,
+    })),
+  });
+  const closedBefore = (year: number) => [
+    ...closedTimelineEras(manifestOf(-4096, year, 4000)),
+  ];
+  const upTo = (era: TimelineEra) =>
+    DISPLAY_ERAS.slice(0, DISPLAY_ERAS.indexOf(era) + 1);
+
+  it("takes the headings that end before the second part, and stops at the first that may grow", () => {
+    expect(closedBefore(-4000)).toEqual([]);
+    expect(closedBefore(-1046)).toEqual([]);
+    expect(closedBefore(-1045)).toEqual(upTo("商"));
+    expect(closedBefore(-256)).toEqual(upTo("春秋"));
+    // A row of 秦 can still start in its last year, -207.
+    expect(closedBefore(-207)).toEqual(upTo("战国"));
+    expect(closedBefore(-206)).toEqual(upTo("秦"));
+    expect(closedBefore(0)).toEqual(upTo("秦"));
+    // 西汉 and 新莽 are one chapter, which ends in 23.
+    expect(closedBefore(9)).toEqual(upTo("秦"));
+    expect(closedBefore(24)).toEqual(upTo("新莽"));
+    expect(closedBefore(256)).toEqual(upTo("东汉"));
+    // A row filed under 两晋 can still stand under 孙吴.
+    expect(closedBefore(300)).toEqual(upTo("蜀汉"));
+    // 当代 has no end.
+    expect(closedBefore(3000)).toEqual(upTo("民国"));
+  });
+
+  it("closes every heading when there is one part, or none", () => {
+    expect([...closedTimelineEras(manifestOf(-4096))]).toEqual(DISPLAY_ERAS);
+    expect([...closedTimelineEras(manifestOf())]).toEqual(DISPLAY_ERAS);
+  });
+
+  it("never closes a heading that a row of a later part can stand under", () => {
+    const polities = [
+      null,
+      "无名之国",
+      ...TIMELINE_ERAS.flatMap(({ own, holds }) => [...own, ...holds]),
+    ];
+    // Every heading a chapter's rows can stand under. No year decides it, so
+    // each is looked up once and not again in each of the 3,301 years.
+    const chapters = TIMELINE_CHAPTERS.map(({ chapter, endYear }) => ({
+      chapter,
+      endYear,
+      eras: new Set(
+        polities.map((polity) => timelineEraOf({ chapter, polity })),
+      ),
+    }));
+    const late: string[] = [];
+    for (let year = -1300; year <= 2000; year += 1) {
+      const closed = closedTimelineEras(manifestOf(-4096, year));
+      for (const { chapter, endYear, eras } of chapters) {
+        if (endYear !== null && endYear < year) continue;
+        for (const era of eras)
+          if (closed.has(era)) late.push(`${year}: ${era} in ${chapter}`);
+      }
+    }
+    expect(late).toEqual([]);
+  });
+
+  it("brings the rows of those headings only, and all of them with one part", () => {
+    const qin = entry({ chapter: "秦", polity: "秦", startYear: -210 });
+    const han = entry({ chapter: "西汉", polity: "西汉", startYear: -100 });
+    const manifest = manifestOf(-4096, 0);
+    expect(timelineStartOf(manifest, [qin, han])).toEqual({
+      manifest,
+      entries: [qin],
+    });
+    expect(timelineStartOf(manifestOf(-4096, -300), [qin]).entries).toEqual([]);
+    expect(timelineStartOf(manifestOf(-4096), [qin, han]).entries).toEqual([
+      qin,
+      han,
+    ]);
+  });
+
+  const lists = [
+    ["the generated archive", largeDataset()],
+    ["the QA list", createTimelineFixture("http://localhost:3100")],
+  ] as const;
+  const layouts = [
+    ["phone", 390],
+    ["phone", 320],
+    ["tablet", 834],
+    ["wide", 996],
+    ["wide", 520],
+  ] as const;
+  it.each(lists)(
+    "is row for row the start of %s, at the same offsets on every layout",
+    (_, unsorted) => {
+      const all = [...unsorted].sort((a, b) => a.startYear - b.startYear);
+      const whole = buildTimelineIndex(all);
+      const sizes = new Set<number>();
+      const cuts = [
+        // As the Backend cuts it, and at years that end the beginning at one
+        // heading after another.
+        ...[20, 300, 5000].map((most) => cutTimeline(all, most).manifest),
+        ...[-1000, -400, -206, 24, 256, 282, 600, 908, 1300, 1912, 2010].map(
+          (year) => manifestOf(-4096, year),
+        ),
+      ];
+      for (const manifest of cuts) {
+        const next = manifest.parts[1]?.fromYear ?? Number.POSITIVE_INFINITY;
+        const start = timelineStartOf(
+          manifest,
+          all.filter(({ startYear }) => startYear < next),
+        );
+        const closed = closedTimelineEras(manifest);
+        const index = buildTimelineIndex(start.entries);
+        const opened = new Set(
+          buildTimelineRows(whole).flatMap((row) =>
+            row.kind === "group" ? [row.groupKey] : [],
+          ),
+        );
+        for (const expanded of [new Set<string>(), opened]) {
+          const first = buildTimelineRows(index, expanded, closed);
+          const rows = buildTimelineRows(whole, expanded);
+          sizes.add(first.length);
+          expect(first).toEqual(rows.slice(0, first.length));
+          for (const [layout, listWidth] of layouts) {
+            const offsets = (list: readonly TimelineRow[]) => [
+              ...prefixOffsets(
+                list.map((row) =>
+                  estimateRowHeight(row, { ...metrics, layout, listWidth }),
+                ),
+              ),
+            ];
+            expect(offsets(first)).toEqual(
+              offsets(rows).slice(0, first.length + 1),
+            );
+          }
+        }
+      }
+      // The cuts did end it in different places.
+      expect(sizes.size).toBeGreaterThan(8);
+    },
+  );
+
+  it("draws no heading that is not here yet, not even an empty one", () => {
+    const manifest = manifestOf(-4096, 0);
+    const closed = closedTimelineEras(manifest);
+    const rows = buildTimelineRows(
+      buildTimelineIndex([entry({ chapter: "秦", polity: "秦" })]),
+      new Set(),
+      closed,
+    );
+    expect(rows.map(({ key }) => key)).toEqual([
+      "empty:商",
+      "empty:西周",
+      "empty:春秋",
+      "empty:战国",
+      "head:秦",
+      expect.stringMatching(/^entry:/u),
+    ]);
+  });
+
+  it("lets a rail cell wait while its headings are not all here", () => {
+    const closed = closedTimelineEras(manifestOf(-4096, 24));
+    const index = buildTimelineIndex([
+      entry({ chapter: "秦", polity: "秦", startYear: -210 }),
+    ]);
+    const cells = buildRailCells(
+      index,
+      buildTimelineRows(index, new Set(), closed),
+      closed,
+    );
+    const waits = cells.filter((cell) => cell.waits).map(({ glyph }) => glyph);
+    // 西汉 and 新莽 are here and empty, but 东汉 may still fill 汉.
+    expect(waits.join("")).toBe("汉三晋北南隋唐五辽宋夏金元明清民今");
+    expect(cells.find(({ glyph }) => glyph === "秦")).toMatchObject({
+      count: 1,
+      waits: false,
+    });
+    expect(cells.find(({ glyph }) => glyph === "商")).toMatchObject({
+      count: 0,
+      waits: false,
+    });
+    // The whole list knows: nothing waits.
+    expect(
+      buildRailCells(index, buildTimelineRows(index)).some(
+        (cell) => cell.waits,
+      ),
+    ).toBe(false);
+  });
+});
+
 describe("reign lookup", () => {
   const index = buildTimelineIndex([
     entry({
@@ -1451,6 +1650,55 @@ describe("row heights", () => {
   it("estimates text by character class", () => {
     expect(estimateTextWidth("碑碑", "title")).toBe(32);
     expect(estimateTextWidth("ab", "meta")).toBeCloseTo(13.2);
+  });
+
+  describe("measureByRuns (timeline-fast-load-v1)", () => {
+    // A font whose Han characters are 11.9 wide; every other one is 4.
+    const widthOf = vi.fn((text: string) =>
+      text === "永" ? 11.9 : text.length * 4,
+    );
+    const asked = () => widthOf.mock.calls.map(([text]) => text);
+    beforeEach(() => {
+      widthOf.mockClear();
+    });
+
+    it("takes every full-width character as wide as one Han character", () => {
+      const measure = measureByRuns(widthOf);
+      for (const text of [
+        "虚构南寺碑",
+        "《虚构碑》（甲）、乙",
+        "々〇碑",
+        "虚构\u3000碑",
+        "カナ碑",
+        "虚构\u{20000}碑",
+        "",
+      ])
+        // Astral characters are one character too.
+        expect(measure(text, "title")).toBeCloseTo([...text].length * 11.9);
+      expect(asked()).toEqual(["永"]);
+    });
+
+    it("adds the runs of other characters, each asked for once in a style", () => {
+      const measure = measureByRuns(widthOf);
+      expect(measure("虚元八年 · 虚构西州 · 碑林", "meta")).toBeCloseTo(
+        10 * 11.9 + 2 * 12,
+      );
+      expect(measure("虚构 · 甲“乙”1890年", "meta")).toBeCloseTo(
+        5 * 11.9 + 12 + 4 + 20,
+      );
+      expect(measure("碑·A", "title")).toBeCloseTo(11.9 + 8);
+      // Half-width kana and marks are not one em wide.
+      expect(measure("虚构\uff76碑", "title")).toBeCloseTo(3 * 11.9 + 4);
+      expect(widthOf.mock.calls).toEqual([
+        ["永", "meta"],
+        [" · ", "meta"],
+        ["“", "meta"],
+        ["”1890", "meta"],
+        ["永", "title"],
+        ["·A", "title"],
+        ["\uff76", "title"],
+      ]);
+    });
   });
 });
 

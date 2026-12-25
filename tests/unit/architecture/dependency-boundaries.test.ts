@@ -1369,3 +1369,74 @@ it("confines auth source crypto and protected forwarding configuration to its ex
     "COMMUNITY_OPERATOR_TOKEN is not authorized for the Web Public API boundary",
   );
 });
+
+it("confines the timeline relay's raw HTTP client to its exact server-only module", () => {
+  const file = path.join(
+    repositoryRoot,
+    "apps/web/lib/public-api/timeline-relay.ts",
+  );
+  const source =
+    'import "server-only";\nimport { request } from "node:http";\nimport { request as secure } from "node:https";\nimport { Readable } from "node:stream";\nimport { parsePublicApiBaseUrl } from "./server";';
+  expect(frontendBoundaryViolations(file, source)).toEqual([]);
+  for (const [other, text] of [
+    [file.replace("timeline-relay", "arbitrary-helper"), source],
+    [file, '"use client";\n' + source],
+    [file, source.replace('import "server-only";', "")],
+    [file, source + '\nimport { readFile } from "node:fs/promises";'],
+    [
+      file,
+      source.replace(
+        "{ parsePublicApiBaseUrl }",
+        "{ parsePublicApiBaseUrl, fetchServerCurrentUser }",
+      ),
+    ],
+  ] as const)
+    expect(frontendBoundaryViolations(other, text)).not.toEqual([]);
+});
+
+it("lets the timeline's part route hand its one other path to the community relay, and nothing else", () => {
+  const route = path.join(
+    repositoryRoot,
+    "apps/web/app/api/community/timeline/parts/[partId]/route.ts",
+  );
+  const specifier = "../../../../../../lib/public-api/server";
+  const source = `import { relayServerAuthorCommunity } from "${specifier}";`;
+  const boundary = `${specifier} crosses the frontend boundary`;
+  expect(frontendBoundaryViolations(route, source)).toEqual([]);
+  expect(
+    frontendBoundaryViolations(
+      route,
+      source.replace("relayServerAuthorCommunity", "fetchServerCurrentUser"),
+    ),
+  ).toContain(boundary);
+  expect(
+    frontendBoundaryViolations(
+      route.replace("parts/[partId]", "parts/[other]"),
+      source,
+    ),
+  ).toContain(boundary);
+});
+
+it("lets only the timeline's page loader read its manifest and first part", () => {
+  const loader = path.join(
+    repositoryRoot,
+    "apps/web/features/home/timeline/load-timeline-start.ts",
+  );
+  const source =
+    'import {\n  fetchServerTimelineManifest,\n  fetchServerTimelinePart,\n} from "../../../lib/public-api/server";';
+  const boundary =
+    "../../../lib/public-api/server crosses the frontend boundary";
+  expect(frontendBoundaryViolations(loader, source)).toEqual([]);
+  expect(
+    frontendBoundaryViolations(
+      loader.replace("load-timeline-start", "timeline-session"),
+      source,
+    ),
+  ).toContain(boundary);
+  expect(
+    frontendBoundaryViolations(
+      loader,
+      source.replace("fetchServerTimelinePart", "fetchServerCurrentUser"),
+    ),
+  ).toContain(boundary);
+});

@@ -1,5 +1,6 @@
 import type { CatalogSummary, TimelineEntry } from "@moya/contracts";
 import type { Topic } from "../topics/topic";
+import type { TimelineStart } from "./timeline/timeline-model";
 
 export const homeFeeds = [
   "discover",
@@ -20,6 +21,8 @@ export type HomeFeedState<T> =
 export interface HomeSurfaceData {
   readonly discover: HomeFeedState<CatalogSummary>;
   readonly timeline: HomeFeedState<TimelineEntry>;
+  /** What the page brings of a timeline that loads in the client, if it can. */
+  readonly timelineStart?: TimelineStart;
   readonly topics: HomeFeedState<Topic>;
 }
 

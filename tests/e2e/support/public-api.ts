@@ -1,5 +1,7 @@
 import { fixtureQueuePage } from "./discover-queue.ts";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
 
 import sharp from "sharp";
 
@@ -16,8 +18,10 @@ import type {
   PublicMedia,
   ThreadPage,
   TimelineEntry,
+  TimelineManifest,
+  TimelinePart,
 } from "@moya/contracts";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 
 const host = "127.0.0.1";
 const port = Number(process.env.MOYA_E2E_PUBLIC_API_PORT ?? "3101");
@@ -349,6 +353,34 @@ const timelineEntries: readonly TimelineEntry[] = [
   }),
 ];
 
+/**
+ * timeline-fast-load-v1: the same rows as a longer list travels, a manifest
+ * and parts named by their content. Cut once, at year 0, so that the home page
+ * brings the first part's rows and the browser asks for the parts itself.
+ */
+const contentId = (text: string) =>
+  createHash("sha256").update(text).digest("hex").slice(0, 32);
+const timelineParts = [
+  { fromYear: -4096, toYear: 0 },
+  { fromYear: 0, toYear: 4096 },
+].map(({ fromYear, toYear }) => {
+  const part: TimelinePart = {
+    entries: timelineEntries.filter(
+      ({ startYear }) => startYear >= fromYear && startYear < toYear,
+    ),
+  };
+  const json = JSON.stringify(part);
+  return { id: contentId(json), fromYear, entries: part.entries.length, json };
+});
+const timelineManifest: TimelineManifest = {
+  version: contentId(timelineParts.map(({ id }) => id).join("")),
+  parts: timelineParts.map(({ id, fromYear, entries }) => ({
+    id,
+    fromYear,
+    entries,
+  })),
+};
+
 const pagingSummary = (
   kind: "calligraphy" | "inscription",
   number: number,
@@ -563,6 +595,31 @@ const sendJson = (response: ServerResponse, status: number, body: unknown) => {
   response.end(JSON.stringify(body));
 };
 
+/** An answer the browser keeps under its tag, compressed when accepted. */
+const sendTagged = (
+  request: IncomingMessage,
+  response: ServerResponse,
+  answer: { json: string; lifetime: string; tag: string },
+) => {
+  const headers = {
+    "Cache-Control": `private, ${answer.lifetime}`,
+    ETag: `"${answer.tag}"`,
+    Vary: "Accept-Encoding",
+  };
+  if (request.headers["if-none-match"] === headers.ETag) {
+    response.writeHead(304, headers);
+    response.end();
+    return;
+  }
+  const gzip = /\bgzip\b/u.test(String(request.headers["accept-encoding"]));
+  response.writeHead(200, {
+    ...headers,
+    "Content-Type": "application/json",
+    ...(gzip ? { "Content-Encoding": "gzip" } : {}),
+  });
+  response.end(gzip ? gzipSync(answer.json) : answer.json);
+};
+
 const sendSvg = (response: ServerResponse, color: string) => {
   response.writeHead(200, { "Content-Type": "image/svg+xml" });
   response.end(
@@ -730,6 +787,25 @@ const server = createServer(async (request, response) => {
   }
   if (communityPath === "/v1/community/timeline") {
     sendJson(response, 200, { entries: timelineEntries });
+    return;
+  }
+  if (communityPath === "/v1/community/timeline/manifest") {
+    sendTagged(request, response, {
+      json: JSON.stringify(timelineManifest),
+      lifetime: "no-cache",
+      tag: timelineManifest.version,
+    });
+    return;
+  }
+  const timelinePart = timelineParts.find(
+    ({ id }) => communityPath === `/v1/community/timeline/parts/${id}`,
+  );
+  if (timelinePart) {
+    sendTagged(request, response, {
+      json: timelinePart.json,
+      lifetime: "max-age=2592000, immutable",
+      tag: timelinePart.id,
+    });
     return;
   }
   if (communityPath === "/v1/community/filter-options") {

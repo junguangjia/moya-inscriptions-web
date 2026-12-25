@@ -3,7 +3,9 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { TimelineEntry } from "@moya/contracts";
+import { cutTimeline } from "../../../qa/home/timeline-fixture";
+
+import type { TimelineEntry, TimelineManifest } from "@moya/contracts";
 import type { Root } from "react-dom/client";
 
 (
@@ -31,7 +33,8 @@ vi.mock("../../authors/author-context", () => ({
 }));
 const client = vi.hoisted(() => ({
   accountEpoch: vi.fn(() => 0),
-  timeline: vi.fn(),
+  timelineManifest: vi.fn(),
+  timelinePart: vi.fn(),
 }));
 // The deck's post cards use the works grid's helpers from the same module.
 vi.mock("../../authors/author-data", async (importOriginal) => ({
@@ -71,6 +74,13 @@ const fullEntry = {
   media: null,
 } as unknown as TimelineEntry;
 
+/** A Backend that holds these rows (timeline-fast-load-v1). */
+const serveTimeline = (rows: readonly TimelineEntry[]) => {
+  const { manifest, parts } = cutTimeline(rows);
+  client.timelineManifest.mockResolvedValue(manifest);
+  client.timelinePart.mockImplementation(async (id: string) => parts.get(id));
+};
+
 /** The session list and learned names live in modules: import them afresh. */
 const load = async () => {
   vi.resetModules();
@@ -84,7 +94,7 @@ let container: HTMLDivElement;
 let root: Root;
 const flush = async () => {
   await act(async () => {
-    for (let at = 0; at < 6; at += 1) await Promise.resolve();
+    for (let at = 0; at < 14; at += 1) await Promise.resolve();
   });
 };
 const click = (element: Element | null | undefined) => {
@@ -102,7 +112,8 @@ beforeEach(() => {
     shell.openContent,
     shell.openEditor,
     shell.openProfile,
-    client.timeline,
+    client.timelineManifest,
+    client.timelinePart,
     ...Object.values(data),
   ])
     mock.mockReset();
@@ -231,7 +242,7 @@ describe("Catalog Detail's 帖子 section (D1-A)", () => {
     act(() => root.render(<Probe />));
     await flush();
     expect(named!.name).toEqual({ state: "named", name: "北魏虚构永平碑" });
-    expect(client.timeline).not.toHaveBeenCalled();
+    expect(client.timelineManifest).not.toHaveBeenCalled();
   });
 
   it("is not there at all for an entry with no posts, nor while they load", async () => {
@@ -389,7 +400,7 @@ describe("a work's 收录于", () => {
       viewer: { id: `user-${"a".repeat(32)}` },
     };
     const { detail } = await load();
-    client.timeline.mockResolvedValue({ entries: [fullEntry] });
+    serveTimeline([fullEntry]);
     data.readTimelinePosts.mockResolvedValue({
       items: [post],
       total: 1,
@@ -400,10 +411,10 @@ describe("a work's 收录于", () => {
       "[data-work-timeline-entry]",
     );
     expect(line?.textContent).toBe("收录于 · 北魏虚构永平碑");
-    expect(client.timeline).not.toHaveBeenCalled();
+    expect(client.timelineManifest).not.toHaveBeenCalled();
     click(line);
     await flush();
-    expect(client.timeline).toHaveBeenCalledOnce();
+    expect(client.timelineManifest).toHaveBeenCalledOnce();
     // The line's work is one of the entry's posts, so no count is read.
     const deck = container.querySelector("dialog [data-timeline-deck]");
     expect(deck?.getAttribute("data-timeline-deck")).toBe("row-yongping");
@@ -427,9 +438,7 @@ describe("a work's 收录于", () => {
 
   it("opens a card's Detail from the line, the Catalog card first", async () => {
     const { detail } = await load();
-    client.timeline.mockResolvedValue({
-      entries: [{ ...fullEntry, catalogId: "catalog-yongping" }],
-    });
+    serveTimeline([{ ...fullEntry, catalogId: "catalog-yongping" as never }]);
     data.readTimelinePosts.mockResolvedValue({
       items: [post],
       total: 1,
@@ -504,7 +513,7 @@ describe("a work's 关联词条 sheet", () => {
 
   it("closes first, then hands over the choice", async () => {
     const { detail } = await load();
-    client.timeline.mockResolvedValue({ entries: [fullEntry] });
+    serveTimeline([fullEntry]);
     const order: string[] = [];
     const onClose = vi.fn(() => order.push("close"));
     const onChoose = vi.fn((entry: TimelineEntry | null) =>
@@ -540,7 +549,7 @@ describe("a work's 关联词条 sheet", () => {
 
   it("only closes on 取消", async () => {
     const { detail } = await load();
-    client.timeline.mockResolvedValue({ entries: [fullEntry] });
+    serveTimeline([fullEntry]);
     const onClose = vi.fn();
     const onChoose = vi.fn();
     act(() =>
@@ -570,8 +579,9 @@ describe("a work's 关联词条 sheet", () => {
 describe("a late 收录于 answer", () => {
   it("does not stack the deck on a modal opened while the timeline was read", async () => {
     const { detail } = await load();
-    let answer: (value: { entries: TimelineEntry[] }) => void = () => {};
-    client.timeline.mockReturnValue(
+    serveTimeline([fullEntry]);
+    let answer: (value: TimelineManifest) => void = () => {};
+    client.timelineManifest.mockReturnValue(
       new Promise((resolve) => {
         answer = resolve;
       }),
@@ -582,7 +592,7 @@ describe("a late 收录于 answer", () => {
     const other = document.createElement("dialog");
     other.setAttribute("open", "");
     document.body.append(other);
-    await act(async () => answer({ entries: [fullEntry] }));
+    await act(async () => answer(cutTimeline([fullEntry]).manifest));
     await flush();
     expect(container.querySelector("[data-timeline-deck]")).toBeNull();
     other.remove();
@@ -596,7 +606,7 @@ describe("a late 收录于 answer", () => {
 describe("useTimelineEntryName", () => {
   it("names an entry by its full title from the session's list", async () => {
     const { session } = await load();
-    client.timeline.mockResolvedValue({ entries: [fullEntry] });
+    serveTimeline([fullEntry]);
     await act(async () => {
       await session.loadTimeline();
     });
@@ -607,7 +617,7 @@ describe("useTimelineEntryName", () => {
     };
     act(() => root.render(<Probe />));
     expect(named!.name).toEqual({ state: "named", name: "北魏虚构永平碑" });
-    expect(client.timeline).toHaveBeenCalledOnce();
+    expect(client.timelineManifest).toHaveBeenCalledOnce();
   });
 });
 

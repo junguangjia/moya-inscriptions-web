@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { cutTimeline } from "../../../qa/home/timeline-fixture";
+
 import type { TimelineEntry } from "@moya/contracts";
 import type { Root } from "react-dom/client";
 
@@ -12,9 +14,13 @@ import type { Root } from "react-dom/client";
 
 const client = vi.hoisted(() => ({
   accountEpoch: vi.fn(() => 0),
-  timeline: vi.fn(),
+  timelineManifest: vi.fn(),
+  timelinePart: vi.fn(),
 }));
-vi.mock("../../authors/author-data", () => ({ authorClient: client }));
+vi.mock("../../authors/author-data", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../authors/author-data")>()),
+  authorClient: client,
+}));
 
 const entry = (overrides: Partial<TimelineEntry>): TimelineEntry =>
   ({
@@ -59,6 +65,13 @@ const entries = [
   }),
 ];
 
+/** A Backend that holds these rows (timeline-fast-load-v1). */
+const serveTimeline = (rows: readonly TimelineEntry[]) => {
+  const { manifest, parts } = cutTimeline(rows);
+  client.timelineManifest.mockResolvedValue(manifest);
+  client.timelinePart.mockImplementation(async (id: string) => parts.get(id));
+};
+
 /** The session list lives in a module, so each case imports it afresh. */
 const load = async () => {
   vi.resetModules();
@@ -70,7 +83,7 @@ let root: Root;
 
 const flush = async () => {
   await act(async () => {
-    for (let at = 0; at < 4; at += 1) await Promise.resolve();
+    for (let at = 0; at < 12; at += 1) await Promise.resolve();
   });
 };
 const type = (value: string) => {
@@ -92,7 +105,8 @@ const options = () =>
 
 beforeEach(() => {
   client.accountEpoch.mockReturnValue(0);
-  client.timeline.mockReset();
+  client.timelineManifest.mockReset();
+  client.timelinePart.mockReset();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -135,7 +149,7 @@ describe("searchTimelineEntries", () => {
 
 describe("TimelineEntryPicker", () => {
   it("reads the timeline on first use, then searches it locally", async () => {
-    client.timeline.mockResolvedValue({ entries });
+    serveTimeline(entries);
     const { TimelineEntryPicker } = await load();
     const onChoose = vi.fn();
     act(() =>
@@ -145,7 +159,7 @@ describe("TimelineEntryPicker", () => {
     );
     expect(container.textContent).toContain("正在载入词条");
     await flush();
-    expect(client.timeline).toHaveBeenCalledOnce();
+    expect(client.timelineManifest).toHaveBeenCalledOnce();
     expect(container.textContent).toContain("输入题名、年代或地点查找词条。");
     expect(options()).toEqual([]);
     type("永平");
@@ -162,7 +176,7 @@ describe("TimelineEntryPicker", () => {
   });
 
   it("lists the chosen entry first and offers to clear it", async () => {
-    client.timeline.mockResolvedValue({ entries });
+    serveTimeline(entries);
     const { TimelineEntryPicker } = await load();
     const onChoose = vi.fn();
     act(() =>
@@ -186,21 +200,21 @@ describe("TimelineEntryPicker", () => {
   });
 
   it("says a failed read and reads again on 重试", async () => {
-    client.timeline.mockRejectedValueOnce(new Error("offline"));
+    client.timelineManifest.mockRejectedValueOnce(new Error("offline"));
     const { TimelineEntryPicker } = await load();
     act(() =>
       root.render(<TimelineEntryPicker onChoose={vi.fn()} selectedId={null} />),
     );
     await flush();
     expect(container.textContent).toContain("词条载入失败");
-    client.timeline.mockResolvedValue({ entries });
+    serveTimeline(entries);
     act(() => {
       [...container.querySelectorAll("button")]
         .find((button) => button.textContent === "重试")!
         .dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     await flush();
-    expect(client.timeline).toHaveBeenCalledTimes(2);
+    expect(client.timelineManifest).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain("输入题名、年代或地点查找词条。");
   });
 });

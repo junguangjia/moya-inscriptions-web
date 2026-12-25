@@ -40,7 +40,7 @@ import {
   CatalogSearchNavigationAction,
 } from "../features/search/catalog-search";
 
-const states = { identity: "production-states" };
+const states = { identity: "production-states", home: {} };
 const productUtility = expect.objectContaining({
   type: Fragment,
   props: expect.objectContaining({
@@ -178,6 +178,34 @@ describe("FormalPage", () => {
         initialHomeFeed: "discover",
         initialTopicId: null,
       });
+    },
+  );
+
+  it.each([
+    [{ feed: "timeline" }, true],
+    [{ feed: "timeline", year: "720" }, true],
+    [{ feed: "nearby" }, true],
+    [{ feed: "discover" }, false],
+    [{}, false],
+  ])(
+    "has the browser ask early for the timeline's parts when it opens on them: %j %s",
+    async (query, early) => {
+      const ids = ["a", "b"].map((digit) => digit.repeat(32));
+      const parts = ids.map((id) => ({ id, fromYear: 0, entries: 1 }));
+      loadProductionProductStatesMock.mockResolvedValue({
+        home: { timelineStart: { manifest: { parts }, entries: [] } },
+      });
+      const markup = renderToStaticMarkup(
+        await FormalPage({ searchParams: Promise.resolve(query) }),
+      );
+      expect(markup.match(/<link[^>]*rel="preload"[^>]*>/gu) ?? []).toEqual(
+        early
+          ? ids.map(
+              (id) =>
+                `<link as="fetch" crossorigin="anonymous" fetchPriority="low" href="/api/community/timeline/parts/${id}" rel="preload"/>`,
+            )
+          : [],
+      );
     },
   );
 

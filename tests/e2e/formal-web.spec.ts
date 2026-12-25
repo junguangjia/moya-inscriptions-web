@@ -495,7 +495,7 @@ test("Formal timeline keeps the policy notice readable and closable", async ({
 test("Formal timeline says it is unavailable when its rows cannot load", async ({
   page,
 }) => {
-  await page.route("**/api/community/timeline", (route) =>
+  await page.route(/\/api\/community\/timeline(?:\/|$)/u, (route) =>
     route.fulfill({ status: 503 }),
   );
   const { shell } = await openFormalRoot(page);
@@ -503,6 +503,9 @@ test("Formal timeline says it is unavailable when its rows cannot load", async (
   const timeline = shell.locator('[data-home-feed-panel="timeline"]');
   await expect(timeline).toContainText("时间轴暂时不可用");
   await expect(timeline).toContainText("请稍后再试。");
+  // The page may have brought the first rows, or gone out without them when
+  // they were late (timeline-fast-load-v1); nothing of the rest is shown.
+  await expect(timeline).not.toContainText("运行时多图碑刻");
   await selectHomeFeed(page, "发现", "discover");
   await expect(
     shell.locator(

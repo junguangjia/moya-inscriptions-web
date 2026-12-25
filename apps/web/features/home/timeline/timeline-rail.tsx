@@ -160,13 +160,14 @@ export const TimelineRail = ({
     >
       {cells.map((cell, cellIndex) => {
         const current = cellIndex === currentCell;
+        const answers = ready && (cell.count > 0 || cell.waits);
         return (
           <button
             aria-current={current ? "true" : undefined}
             aria-label={cell.label}
             className={styles.railCell}
-            data-has-count={cell.count > 0 ? "" : undefined}
-            disabled={!ready || cell.count === 0}
+            data-has-count={answers ? "" : undefined}
+            disabled={!answers}
             key={cell.glyph}
             onClick={() => onSelect(cellIndex)}
             type="button"

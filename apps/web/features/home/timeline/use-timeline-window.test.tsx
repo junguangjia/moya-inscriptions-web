@@ -13,7 +13,7 @@ import type { TimelineWindow } from "./use-timeline-window";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const ROW_HEIGHT = 100;
-const rows = Array.from({ length: 100 }, (_, at) => ({ key: `row-${at}` }));
+const allRows = Array.from({ length: 100 }, (_, at) => ({ key: `row-${at}` }));
 
 let observed: { callback: ResizeObserverCallback; elements: Set<Element> }[];
 let container: HTMLDivElement;
@@ -33,6 +33,7 @@ interface HarnessProps {
   readonly rowHeight?: number;
   /** A PC: no scroll surface around the list, so the document scrolls. */
   readonly documentScroller?: boolean;
+  readonly rows?: readonly { readonly key: string }[];
 }
 
 const Harness = ({
@@ -41,6 +42,7 @@ const Harness = ({
   enabled = true,
   resetKey = "phone",
   rowHeight = ROW_HEIGHT,
+  rows = allRows,
 }: HarnessProps) => {
   const listRef = useRef<HTMLDivElement>(null);
   const estimateRow = useCallback(() => rowHeight, [rowHeight]);
@@ -441,28 +443,113 @@ describe("useTimelineWindow", () => {
     render({ rowHeight: 100 });
     listTop = -983;
     fireScroll();
-    const reading = current.topIndex;
-    expect(reading).toBeGreaterThan(0);
-    const before = current.scrollTopForIndex(reading);
+    // The chrome ends inside row 10.
+    expect(current.topIndex).toBe(10);
+    scroller().scrollTop = 1_036;
     scrollTo.mockClear();
     // Same layout and width: only the estimate changed.
     render({ rowHeight: 120 });
-    expect(current.scrollTopForIndex(reading)).toBeGreaterThan(before);
-    expect(scrollTo.mock.calls.at(-1)?.[0]).toBe(
-      current.scrollTopForIndex(reading),
-    );
+    expect(current.offsets[10]).toBe(1_200);
+    // The row stays exactly where the reader has it.
+    expect(scroller().scrollTop).toBe(1_236);
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 
   it("does not hold a row for new estimates at the top or off screen", () => {
     render({ rowHeight: 100 });
     scrollTo.mockClear();
     render({ rowHeight: 120 });
-    expect(scrollTo).not.toHaveBeenCalled();
+    expect(scroller().scrollTop).toBe(0);
     render({ active: false, rowHeight: 120 });
     listTop = -983;
     fireScroll();
-    scrollTo.mockClear();
+    scroller().scrollTop = 1_036;
     render({ active: false, rowHeight: 140 });
+    expect(scroller().scrollTop).toBe(1_036);
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  describe("when the list is replaced (timeline-fast-load-v1)", () => {
+    const added = (count: number) =>
+      Array.from({ length: count }, (_, at) => ({ key: `new-${at}` }));
+    /** The reader is at row 20: the line is the sticky 36 under the top. */
+    const readRow20 = (props: HarnessProps = {}) => {
+      render(props);
+      listTop = 53 - 2_000;
+      fireScroll();
+      scroller().scrollTop = 2_000;
+      expect(current.topIndex).toBe(20);
+      scrollTo.mockClear();
+    };
+
+    it.each([
+      ["came", [...added(3), ...allRows], 2_300],
+      ["went", allRows.slice(4), 1_600],
+    ])(
+      "keeps the reader's row where it is when rows above it %s",
+      (_, rows, scrollTop) => {
+        readRow20();
+        render({ rows });
+        expect(scroller().scrollTop).toBe(scrollTop);
+        expect(scrollTo).not.toHaveBeenCalled();
+      },
+    );
+
+    it("moves nothing for rows below the reader, or for the same rows again", () => {
+      readRow20();
+      render({ rows: [...allRows.slice(0, 30), ...added(5)] });
+      render({ rows: [...allRows] });
+      expect(scroller().scrollTop).toBe(2_000);
+      expect(current.totalHeight).toBe(10_000);
+    });
+
+    it("holds the next row when the reader's own has left the list", () => {
+      readRow20();
+      // Row 21 now stands two rows higher, and stays where it was on screen.
+      render({
+        rows: allRows.filter((_, at) => at !== 3 && at !== 20),
+      });
+      expect(scroller().scrollTop).toBe(1_800);
+    });
+
+    it("lands a jump on the row it was made for", () => {
+      render();
+      listTop = 89;
+      current.scrollToIndex(40);
+      expect(scrollTo).toHaveBeenLastCalledWith(4_000);
+      render({ rows: [...added(2), ...allRows] });
+      expect(scrollTo).toHaveBeenLastCalledWith(4_200);
+    });
+
+    it("leaves the scroll alone at the top, and while another feed is shown", () => {
+      render();
+      render({ rows: [...added(3), ...allRows] });
+      expect(scroller().scrollTop).toBe(0);
+      render();
+      readRow20({ active: false });
+      render({ active: false, rows: [...added(3), ...allRows] });
+      expect(scroller().scrollTop).toBe(2_000);
+    });
+
+    it.each([
+      ["on a PC", 9_000, []],
+      // The pager sets the page's height, and does so some frames later.
+      ["on a PC whose page is as short as the old list yet", 2_100, [[2_300]]],
+    ])("holds the row through the window %s", (_, end, landed) => {
+      vi.stubGlobal("scrollY", 2_000);
+      const scrollBy = vi.fn((_left: number, by: number) => {
+        vi.stubGlobal("scrollY", Math.min(end, window.scrollY + by));
+      });
+      vi.stubGlobal("scrollBy", scrollBy);
+      render({ documentScroller: true });
+      listTop = 164 - 2_000;
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      render({ documentScroller: true, rows: [...added(3), ...allRows] });
+      expect(scrollBy.mock.calls).toEqual([[0, 300]]);
+      // The shell goes the rest of the way as soon as there is room.
+      expect(scrollTo.mock.calls).toEqual(landed);
+    });
   });
 });

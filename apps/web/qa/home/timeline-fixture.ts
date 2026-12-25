@@ -4,6 +4,8 @@ import type {
   PublicMedia,
   TimelineChapter,
   TimelineEntry,
+  TimelineManifest,
+  TimelinePart,
   TimelinePrecision,
 } from "@moya/contracts";
 
@@ -437,4 +439,69 @@ export const createTimelineFixture = (
   linkCatalogRecords(rows, records);
   // The API's order: start year first, then the order within the year.
   return rows.sort((a, b) => a.startYear - b.startYear);
+};
+
+/** Thirty-two hex digits that follow the text, as a content hash does. */
+const contentId = (text: string): string => {
+  let id = "";
+  for (let seed = 0; seed < 4; seed += 1) {
+    let hash = 0x811c9dc5 ^ seed;
+    for (let at = 0; at < text.length; at += 1)
+      hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193);
+    id += (hash >>> 0).toString(16).padStart(8, "0");
+  }
+  return id;
+};
+
+/**
+ * timeline-fast-load-v1: a list as the Backend cuts it for transport. A part
+ * takes a fixed range of start years, a range of more than `most` rows is
+ * halved, and an id follows the content.
+ */
+export const cutTimeline = (
+  entries: readonly TimelineEntry[],
+  most = 300,
+): {
+  readonly manifest: TimelineManifest;
+  readonly parts: ReadonlyMap<string, TimelinePart>;
+} => {
+  const cut = (
+    rows: readonly TimelineEntry[],
+    from: number,
+    to: number,
+  ): readonly { fromYear: number; entries: TimelineEntry[] }[] => {
+    if (rows.length === 0) return [];
+    if (rows.length <= most || to - from <= 1)
+      return [{ fromYear: from, entries: [...rows] }];
+    const middle = (from + to) / 2;
+    return [
+      ...cut(
+        rows.filter(({ startYear }) => startYear < middle),
+        from,
+        middle,
+      ),
+      ...cut(
+        rows.filter(({ startYear }) => startYear >= middle),
+        middle,
+        to,
+      ),
+    ];
+  };
+  const parts = cut(entries, -4096, 4096).map((part) => ({
+    ...part,
+    id: contentId(JSON.stringify(part.entries)),
+  }));
+  return {
+    manifest: {
+      version: contentId(parts.map(({ id }) => id).join()),
+      parts: parts.map(({ id, fromYear, entries: rows }) => ({
+        id,
+        fromYear,
+        entries: rows.length,
+      })),
+    },
+    parts: new Map(
+      parts.map(({ id, entries: rows }) => [id, { entries: rows }]),
+    ),
+  };
 };

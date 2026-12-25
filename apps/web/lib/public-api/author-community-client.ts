@@ -28,6 +28,8 @@ import {
   contentCollectionPageSchema,
   inscriptionFilterOptionsSchema,
   timelineSchema,
+  timelineManifestSchema,
+  timelinePartSchema,
   timelinePostCountsSchema,
   contentTimelineEntrySchema,
   contentStateSchema,
@@ -140,6 +142,28 @@ export class AuthorRequestError extends Error {
     super(message);
   }
 }
+/**
+ * timeline-fast-load-v1: an answer that is named by its content. The Backend
+ * checks a part of the timeline before it names it, so bytes that carry the name
+ * are not checked again: over thousands of rows that takes a phone longer than
+ * all else it does with them. Other bytes are checked here, and so are all in a
+ * browser that gives this page no digest.
+ */
+const readNamed = async <T>(
+  response: Response,
+  name: string,
+  schema: Parser<T>,
+): Promise<T> => {
+  const bytes = await response.arrayBuffer();
+  const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
+  const digest = await globalThis.crypto?.subtle?.digest("SHA-256", bytes);
+  const carried = Array.from(new Uint8Array(digest ?? []), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return digest !== undefined && carried.startsWith(name)
+    ? (value as T)
+    : schema.parse(value);
+};
 const request = async <T>(
   path: string,
   schema: Parser<T>,
@@ -150,6 +174,13 @@ const request = async <T>(
     signal?: AbortSignal;
     upload?: Blob;
     requestId?: string;
+    /** The answer is the same for every account: a change of it refuses nothing. */
+    everyAccount?: boolean;
+    /** Only an answer for every account may stay in the browser's cache. */
+    cache?: "default" | "no-cache" | "reload";
+    /** The content name the answer was asked for by, see readNamed. */
+    named?: string;
+    timeoutMs?: number;
   } = {},
 ): Promise<T> => {
   const epoch = accountEpoch;
@@ -165,7 +196,7 @@ const request = async <T>(
     queueRead || (method === "GET" && !options.accountScoped)
       ? {}
       : { "x-author-account": expectedAccount! };
-  const signals = [AbortSignal.timeout(15000)];
+  const signals = [AbortSignal.timeout(options.timeoutMs ?? 15000)];
   if (options.signal) signals.push(options.signal);
   if (method === "GET" || queueRead) {
     const documentSignal = documentReadSignal();
@@ -181,7 +212,7 @@ const request = async <T>(
     signal.throwIfAborted();
     const response = await fetch(`/api/community/${path}`, {
       method: options.method ?? "GET",
-      cache: "no-store",
+      cache: options.cache ?? "no-store",
       credentials: "same-origin",
       redirect: "error",
       signal,
@@ -246,10 +277,11 @@ const request = async <T>(
         );
       throw new AuthorRequestError(response.status, message, reason);
     }
-    const result = schema.parse(
-      response.status === 204 ? null : await response.json(),
-    );
-    if (epoch !== accountEpoch)
+    const result =
+      options.named === undefined
+        ? schema.parse(response.status === 204 ? null : await response.json())
+        : await readNamed(response, options.named, schema);
+    if (!options.everyAccount && epoch !== accountEpoch)
       throw new AuthorRequestError(
         401,
         "账户状态已变化，请重试读取",
@@ -386,6 +418,26 @@ export const authorClient = {
     ),
   timeline: (signal?: AbortSignal) =>
     request("timeline", timelineSchema, { ...(signal ? { signal } : {}) }),
+  /**
+   * timeline-fast-load-v1: the list's manifest. It is asked for every time,
+   * and an unchanged one costs no body (304).
+   */
+  timelineManifest: () =>
+    request("timeline/manifest", timelineManifestSchema, {
+      everyAccount: true,
+      cache: "no-cache",
+    }),
+  /**
+   * One part of the list. Its id names its content, so the browser keeps it
+   * and a later visit takes it from there. `again` reads past a kept copy.
+   */
+  timelinePart: (id: string, again = false) =>
+    request(`timeline/parts/${encodeURIComponent(id)}`, timelinePartSchema, {
+      everyAccount: true,
+      cache: again ? "reload" : "default",
+      named: id,
+      timeoutMs: 45000,
+    }),
   // timeline-posts-v1: posts attached to timeline rows, read per viewer (the
   // viewer's own self-only posts count for them alone), so the answers of one
   // account never stand for another's.
