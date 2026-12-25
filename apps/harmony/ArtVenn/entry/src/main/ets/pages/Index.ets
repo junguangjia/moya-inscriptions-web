@@ -7,6 +7,8 @@ import {
   sanitizeDimensionVp
 } from '../adaptive/LayoutMetrics';
 import { BootstrapShellState, connectBootstrapShellState } from '../adaptive/BootstrapShellState';
+import { HARMONY_TYPOGRAPHY } from '@artvenn/design-system';
+import { OPENAPI_OPERATION_COUNT } from '@artvenn/core-model';
 
 @Entry
 @ComponentV2
@@ -65,8 +67,8 @@ struct Index {
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.ink_primary'))
 
-      Text('单应用 · ArkUI V2 · Phone / Tablet / Foldable 容器宽度自适应基线')
-        .fontSize(13)
+      Text(`单应用 · ArkUI V2 · Phone / Tablet / Foldable · ${OPENAPI_OPERATION_COUNT} API 契约已锁`)
+        .fontSize(HARMONY_TYPOGRAPHY.captionFp + 1)
         .lineHeight(19)
         .fontColor($r('app.color.ink_muted'))
     }

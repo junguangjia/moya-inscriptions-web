@@ -5,6 +5,7 @@
 /.sign
 sign-config.json5
 **/build
+**/BuildProfile.ets
 /.hvigor
 .cxx
 /.clangd
