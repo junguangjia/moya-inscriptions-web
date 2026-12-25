@@ -1,31 +1,28 @@
 package com.artvenn.app.publishing
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import com.artvenn.app.R
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.model.PublishingCrop
@@ -119,12 +116,13 @@ internal fun PublishingCoverFramingScreen(
     onBack: () -> Unit,
     onApply: (PublishingCrop?) -> Unit,
     unavailable: Boolean = false,
+    editable: Boolean = true,
 ) {
     val editedRatio = source?.let { publishingEditedHeightRatio(it, edit) }
     fun coverWindow(preset: PublishingCropPreset, offset: Double) =
         editedRatio?.let { publishingCoverWindow(it, preset, offset) }
     val presets = PublishingCropPreset.entries.filterNot { it == PublishingCropPreset.PORTRAIT_FOUR_FIVE }
-    var preset by remember(key, current, editedRatio) {
+    var preset by rememberSaveable(key, current, editedRatio) {
         mutableStateOf(
             if (current == null) PublishingCropPreset.ORIGINAL
             else presets.firstOrNull {
@@ -134,7 +132,7 @@ internal fun PublishingCoverFramingScreen(
             },
         )
     }
-    var offset by remember(key, current, editedRatio) {
+    var offset by rememberSaveable(key, current, editedRatio) {
         mutableStateOf(
             when {
                 current == null -> 0.5f
@@ -145,45 +143,32 @@ internal fun PublishingCoverFramingScreen(
         )
     }
     val selected = preset
-    val window = if (selected == null) current else coverWindow(selected, offset.toDouble())
-    var confirmLeave by remember(key) { mutableStateOf(false) }
+    var changed by rememberSaveable(key, current, editedRatio) { mutableStateOf(false) }
+    val window = if (!changed || selected == null) current else coverWindow(selected, offset.toDouble())
+    var confirmLeave by rememberSaveable(key) { mutableStateOf(false) }
     val close: () -> Unit = { if (window == current) onBack() else confirmLeave = true }
     BackHandler(onBack = close)
-    val colors = ArtVennDesign.colors
-    val space = ArtVennDesign.spacing
-    PublishingPhoneFrame(
+    val adjustable = selected != null && window != null && (window.width < 0.99999 || window.height < 0.99999)
+    val ready = editable && preview != null && source != null
+    PublishingPhotoEditor(
         title = stringResource(R.string.publishing_cover_framing),
-        backLabel = stringResource(R.string.publishing_back),
-        onBack = close,
-        action = {
-            PublishingPhoneAction(stringResource(R.string.publishing_web_done), { onApply(window) },
-                enabled = preview != null, style = PublishingActionStyle.OUTLINE)
+        onBack = close, onDone = { onApply(window) }, enabled = ready,
+        stage = { height ->
+            if (preview != null && source != null) {
+                PublishingFramingPreview(
+                    preview, source, edit, window, height, offset, adjustable && ready,
+                ) { offset = it; changed = true }
+            } else Text(
+                stringResource(if (unavailable) R.string.publishing_retained_image_unavailable else R.string.publishing_web_photo_loading),
+                color = ArtVennDesign.colors.getValue("paper-light"),
+            )
         },
     ) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(colors.getValue("paper-dark"))) {
-            if (preview != null && source != null) PublishingCropPreview(
-                preview, source, edit.rotation, composePublishingCrop(edit.crop, window),
-                height = maxHeight,
-            ) else Text(
-                stringResource(if (unavailable) R.string.publishing_retained_image_unavailable else R.string.publishing_web_photo_loading),
-                color = colors.getValue("paper-light"), modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
-            )
-        }
-        PublishingRule()
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = space.getValue(4)),
-            horizontalArrangement = Arrangement.spacedBy(space.getValue(1)),
-        ) {
-            for (option in presets) PublishingPhoneAction(
-                stringResource(option.label), { preset = option; offset = .5f },
-                enabled = option == PublishingCropPreset.ORIGINAL || coverWindow(option, 0.5) != null,
-                style = if (selected == option) PublishingActionStyle.OUTLINE else PublishingActionStyle.TEXT,
-            )
-        }
-        if (window != null && selected != null && (window.width < 0.99999 || window.height < 0.99999)) {
-            val label = stringResource(R.string.publishing_framing_move)
-            Slider(offset, { offset = it }, Modifier.padding(horizontal = space.getValue(5)).semantics { contentDescription = label })
-        }
+        PublishingRatioBar(
+            selected = selected, enabled = ready, cover = true,
+            supported = { it == PublishingCropPreset.ORIGINAL || coverWindow(it, 0.5) != null },
+        ) { preset = it; offset = .5f; changed = true }
+        if (adjustable) PublishingPositionSlider(offset, ready) { offset = it; changed = true }
     }
     if (confirmLeave) PublishingConfirmation(R.string.publishing_web_discard_cover, { confirmLeave = false }, onBack)
 }
@@ -194,38 +179,87 @@ internal fun PublishingFeedPicker(
     photo: PublishingAlbumPhoto,
     source: StandardPhotoSize,
     stageRatio: Double,
+    editable: Boolean,
     onDismiss: () -> Unit,
     onApply: (PublishingFeed) -> Unit,
 ) {
     val current = photo.edit.effectivePublishingFeed()
-    var whole by remember(photo.key, current) { mutableStateOf(current.fit != PublishingFeedFit.COVER) }
-    var offset by remember(photo.key, current) { mutableStateOf((current.y ?: 0.5).toFloat()) }
+    var whole by rememberSaveable(photo.key, current) { mutableStateOf(current.fit != PublishingFeedFit.COVER) }
+    var offset by rememberSaveable(photo.key, current) { mutableStateOf((current.y ?: 0.5).toFloat()) }
     val chosen = if (whole) wholeFeed else PublishingFeed(PublishingFeedFit.COVER, offset.toDouble())
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.publishing_feed_framing)) },
-        text = {
-            Column {
-                PublishingCropPreview(
-                    preview, source, photo.edit.rotation,
-                    retainedPreviewCrop(source, photo.edit.withPublishingFeed(chosen), stageRatio),
-                    stageRatio = stageRatio,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(1))) {
-                    FilterChip(selected = whole, onClick = { whole = true }, label = { Text(stringResource(R.string.publishing_feed_whole)) })
-                    FilterChip(selected = !whole, onClick = { whole = false }, label = { Text(stringResource(R.string.publishing_feed_window)) })
-                }
-                if (!whole) {
-                    val label = stringResource(R.string.publishing_framing_move)
-                    Slider(offset, { offset = it }, Modifier.semantics { contentDescription = label })
-                }
-            }
+    val fraction = (stageRatio / publishingEditedHeightRatio(source, photo.edit)).coerceIn(0.0, 1.0)
+    val window = if (whole) null else PublishingCrop(0.0, (1 - fraction) * offset, 1.0, fraction)
+    BackHandler(onBack = onDismiss)
+    PublishingPhotoEditor(
+        title = stringResource(R.string.publishing_feed_framing),
+        onBack = onDismiss, onDone = { onApply(chosen) }, enabled = editable,
+        stage = { height ->
+            PublishingFramingPreview(
+                preview, source, photo.edit, window, height, offset, !whole && editable, stageRatio,
+            ) { offset = it }
         },
-        confirmButton = {
-            TextButton(onClick = { onApply(chosen) }) {
-                Text(stringResource(R.string.publishing_crop_apply))
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.dialog_cancel)) } },
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = ArtVennDesign.spacing.getValue(2)),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            PublishingTool(
+                PublishingGlyph.FEED, stringResource(R.string.publishing_feed_window), { whole = false },
+                enabled = editable, selected = !whole,
+            )
+            PublishingTool(
+                PublishingGlyph.PHOTO, stringResource(R.string.publishing_feed_whole), { whole = true },
+                enabled = editable, selected = whole,
+            )
+        }
+        if (!whole) PublishingPositionSlider(offset, editable) { offset = it }
+    }
+}
+
+@Composable
+private fun PublishingPositionSlider(offset: Float, editable: Boolean, update: (Float) -> Unit) {
+    val label = stringResource(R.string.publishing_framing_move)
+    Slider(
+        offset, update, Modifier.padding(horizontal = ArtVennDesign.spacing.getValue(5)).semantics { contentDescription = label },
+        enabled = editable,
     )
+}
+
+/** Offsets are fractions of the part outside the frame, not fractions of the screen. */
+@Composable
+private fun PublishingFramingPreview(
+    image: ImageBitmap,
+    source: StandardPhotoSize,
+    edit: PublishingEdit,
+    window: PublishingCrop?,
+    height: Dp,
+    offset: Float,
+    adjustable: Boolean,
+    stageRatio: Double? = null,
+    update: (Float) -> Unit,
+) {
+    val position by rememberUpdatedState(offset)
+    val apply by rememberUpdatedState(update)
+    val ratio = publishingEditedHeightRatio(source, edit)
+    Box(
+        Modifier.fillMaxSize().pointerInput(adjustable, window?.width, window?.height, ratio) {
+            if (window == null || !adjustable) return@pointerInput
+            val across = window.width < 0.99999
+            val displayRatio = ratio * window.height / window.width
+            val distance = if (across) {
+                minOf(size.width.toDouble(), size.height / displayRatio) * (1 - window.width) / window.width
+            } else {
+                minOf(size.height.toDouble(), size.width * displayRatio) * (1 - window.height) / window.height
+            }
+            if (distance < 1.0) return@pointerInput
+            var next = position
+            detectDragGestures(onDragStart = { next = position }) { change, delta ->
+                change.consume()
+                next = (next - (if (across) delta.x else delta.y) / distance.toFloat()).coerceIn(0f, 1f)
+                apply(next)
+            }
+        },
+    ) {
+        PublishingCropPreview(image, source, edit.rotation, composePublishingCrop(edit.crop, window), height, stageRatio)
+    }
 }

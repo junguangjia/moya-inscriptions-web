@@ -6,6 +6,7 @@ import {
   copyFileSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
   chmodSync,
@@ -138,12 +139,10 @@ function add(f, content, filename = "fixture.txt") {
   f.good("add", "--", filename);
 }
 function ledgerFile(f) {
-  const common = f.good(
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-common-dir",
+  const common = realpathSync(
+    f.good("rev-parse", "--path-format=absolute", "--git-common-dir"),
   );
-  const admin = f.good("rev-parse", "--absolute-git-dir");
+  const admin = realpathSync(f.good("rev-parse", "--absolute-git-dir"));
   return path.join(
     common,
     "confidentiality-check-state",
@@ -856,17 +855,7 @@ test("one delivery allowance spans stages and a real deadline kills child proces
   const f = fixture(t);
   add(f, "Safe budget bytes\n");
   assert.equal(f.scan("staged").status, 0);
-  const common = f.good(
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-common-dir",
-  );
-  const admin = f.good("rev-parse", "--absolute-git-dir");
-  const stateFile = path.join(
-    common,
-    "confidentiality-check-state",
-    digest(Buffer.from(admin)) + ".json",
-  );
+  const stateFile = ledgerFile(f);
   const state = JSON.parse(readFileSync(stateFile));
   // The cycle ledger is authoritative; the top-level fields mirror it for
   // older readers.
@@ -878,12 +867,14 @@ test("one delivery allowance spans stages and a real deadline kills child proces
   const helper = path.join(f.dir, "slow-transport");
   const marker = path.join(f.dir, "should-not-complete");
   const pidFile = path.join(f.dir, "helper.pid");
+  const toPosix = (p) =>
+    process.platform === "win32" ? p.replace(/\\/g, "/") : p;
   writeFileSync(
     helper,
     '#!/bin/sh\nprintf "%s" "$$" > "' +
-      pidFile +
+      toPosix(pidFile) +
       '"\nsleep 2\nprintf done > "' +
-      marker +
+      toPosix(marker) +
       '"\n',
   );
   chmodSync(helper, 0o700);
@@ -896,7 +887,7 @@ test("one delivery allowance spans stages and a real deadline kills child proces
       path.join(source, "confidentiality-scan.mjs"),
       "push",
       "example",
-      "ext::" + helper,
+      "ext::" + toPosix(helper),
     ],
     {
       cwd: f.repo,
@@ -1633,7 +1624,9 @@ test("controlled update preserves shared directory and requires explicit update"
 });
 
 test("stdin module import never runs CLI or emits a raw filesystem error", () => {
-  const moduleFile = path.join(source, "confidentiality-scan.mjs");
+  const moduleFile = pathToFileURL(
+    path.join(source, "confidentiality-scan.mjs"),
+  ).href;
   const result = run(process.execPath, ["--input-type=module", "-"], {
     input:
       "await import(" +
@@ -1645,23 +1638,45 @@ test("stdin module import never runs CLI or emits a raw filesystem error", () =>
   assert.equal(result.stderr, "");
 });
 
-test("installer refuses nonexecutable hooks for idempotent and update operations", (t) => {
-  const f = fixture(t);
-  const hooks = f.good("config", "--local", "--get", "core.hooksPath");
-  for (const file of ["pre-commit", "commit-msg", "pre-push"])
-    chmodSync(path.join(hooks, file), 0o600);
-  blocked(f.install(), "HOOK_NOT_EXECUTABLE");
-  blocked(f.install("--update"), "HOOK_NOT_EXECUTABLE");
-  blocked(f.scan("health"), "HOOK_NOT_EXECUTABLE");
-});
+test(
+  "installer refuses nonexecutable hooks for idempotent and update operations",
+  { skip: process.platform === "win32" },
+  (t) => {
+    const f = fixture(t);
+    const hooks = f.good("config", "--local", "--get", "core.hooksPath");
+    for (const file of ["pre-commit", "commit-msg", "pre-push"])
+      chmodSync(path.join(hooks, file), 0o600);
+    blocked(f.install(), "HOOK_NOT_EXECUTABLE");
+    blocked(f.install("--update"), "HOOK_NOT_EXECUTABLE");
+    blocked(f.scan("health"), "HOOK_NOT_EXECUTABLE");
+  },
+);
 
 test("all hooks fail safely when PATH contains no runtime utilities", (t) => {
   const f = fixture(t);
   const hooks = f.good("config", "--local", "--get", "core.hooksPath");
   const emptyPath = path.join(f.dir, "empty-bin");
   mkdirSync(emptyPath);
+  const shBin =
+    process.platform === "win32"
+      ? (() => {
+          const execPath = f.good("--exec-path");
+          for (const candidate of [
+            path.resolve(execPath, "../../../usr/bin/sh.exe"),
+            path.resolve(execPath, "../../../bin/sh.exe"),
+            path.resolve(execPath, "../../usr/bin/sh.exe"),
+            path.resolve(execPath, "../../bin/sh.exe"),
+          ])
+            if (existsSync(candidate)) return candidate;
+          return "sh";
+        })()
+      : "/bin/sh";
   for (const file of ["pre-commit", "commit-msg", "pre-push"]) {
-    const result = run("/bin/sh", [path.join(hooks, file)], {
+    const hookScript =
+      process.platform === "win32"
+        ? path.join(hooks, file).replace(/\\/g, "/")
+        : path.join(hooks, file);
+    const result = run(shBin, [hookScript], {
       cwd: f.repo,
       env: { ...f.env, PATH: emptyPath },
     });
@@ -1702,7 +1717,9 @@ test("missing promisor blob remains missing and inspection cannot lazy fetch", (
   assert.equal(present(), false, "synthetic blob must initially be missing");
   const program =
     "const {git}=await import(" +
-    JSON.stringify(path.join(source, "confidentiality-scan.mjs")) +
+    JSON.stringify(
+      pathToFileURL(path.join(source, "confidentiality-scan.mjs")).href,
+    ) +
     "); try {git(['cat-file','-s'," +
     JSON.stringify(oid) +
     "]); console.log('UNEXPECTED_PASS');} catch {console.log('EXPECTED_STOP');process.exitCode=1;}";

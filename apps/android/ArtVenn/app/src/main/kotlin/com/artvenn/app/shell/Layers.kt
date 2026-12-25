@@ -116,7 +116,9 @@ internal fun LayerHost(
                     val timelineFrosted = top && layer is ShellLayer.TimelineEntry && backdrop != null
                     LayerSurface(layer, top, capture, timelineFrosted) {
                         when (layer) {
-                            is ShellLayer.ArticleAuthoring -> ArticleEditorLayer(layer.entry, top) {
+                            is ShellLayer.ArticleAuthoring -> ArticleEditorLayer(
+                                layer.entry, top, openPublic = { onAction(ShellAction.OpenEditorialDetail(it)) },
+                            ) {
                                 onAction(ShellAction.CloseLayer(layer.identity))
                             }
                             // Search keeps its model in the shell's store: closing keeps its results.

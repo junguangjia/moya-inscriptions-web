@@ -988,6 +988,35 @@ describe("current repository truth and local configuration", () => {
     );
   });
 
+  // timeline-fast-load-v1: JSON left the site uncompressed.
+  it("compresses the public JSON lists alone, and changes nothing else for them", async () => {
+    const nginx = await readFile(
+      path.join(repositoryRoot, "infra/production/nginx/yoyi.conf.template"),
+      "utf8",
+    );
+    const blocks = [
+      ...nginx.matchAll(/^ {4}location (.+) \{\n([\s\S]*?)^ {4}\}$/gmu),
+    ].filter(([, , body]) => body!.includes("gzip"));
+    expect(blocks.map(([, match]) => match)).toEqual([
+      "^~ /admin/analytics-workspace",
+      "= /api/catalog",
+      "^~ /api/catalog/",
+      "= /api/catalog-search",
+      "= /api/community/timeline",
+      "^~ /api/community/timeline/",
+      "= /api/community/discover",
+      "^~ /api/community/discover/",
+    ]);
+    // Nowhere for a whole server: sign-in, messages and MCP stay as they are.
+    expect(nginx.match(/\bgzip on;/gu)).toHaveLength(blocks.length);
+    // A directive of its own would replace the server's headers or limits.
+    for (const [, match, body] of blocks.slice(1))
+      expect(body!.trim().split(/\n\s*/u), match).toEqual([
+        "gzip on; gzip_comp_level 5; gzip_proxied any; gzip_types application/json; gzip_vary on;",
+        "proxy_pass http://yoyi_web;",
+      ]);
+  });
+
   it("routes Community V1 same-origin paths to Web, never to Payload", async () => {
     const nginx = await readFile(
       path.join(repositoryRoot, "infra/production/nginx/yoyi.conf.template"),

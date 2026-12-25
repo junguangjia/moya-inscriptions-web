@@ -20,6 +20,7 @@ import type {
   AuthorListQuery,
   CatalogContributor,
   CatalogId,
+  CatalogKind,
   ContentIdentity,
   DiscoveryQuery,
   DiscoverQueueRequest,
@@ -28,10 +29,7 @@ import type {
   MediaId,
   TimelineEntry,
 } from "@moya/contracts";
-import {
-  CARD_GALLERY_MAXIMUM,
-  TIMELINE_ENTRIES_MAXIMUM,
-} from "@moya/contracts/schemas";
+import { CARD_GALLERY_MAXIMUM } from "@moya/contracts/schemas";
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
 import { visibleDiscussionCountSql } from "./discussion-visibility.js";
@@ -97,11 +95,11 @@ const eligibleItem = `LATERAL (${eligibleBranches(false, true)}\n) e`;
  */
 export const DISCOVERY_CLEANUP_ITEM_BUDGET = 20_000;
 const filter = `($2='all' OR e.kind=$2) AND ($3='' OR position(lower($3) IN lower(e.title||' '||array_to_string(e.aliases,' ')))>0)
- AND NOT EXISTS(SELECT 1 FROM jsonb_each($4::jsonb) f WHERE jsonb_array_length(f.value)>0 AND NOT (
+ AND NOT EXISTS(SELECT 1 FROM jsonb_each($4::jsonb) f WHERE jsonb_array_length(f.value)>0 AND (
  (e.filter_metadata->f.key->'values') ?| ARRAY(SELECT jsonb_array_elements_text(f.value))
  OR (f.value ? '@unknown' AND e.filter_metadata->f.key->>'state'='UNKNOWN')
  OR (f.value ? '@unsupplied' AND e.filter_metadata->f.key->>'state'='UNSUPPLIED')
- ))`;
+ ) IS NOT TRUE)`;
 export interface CardRow extends QueryResultRow {
   content_type: "catalog" | "work";
   content_id: string;
@@ -247,18 +245,22 @@ const groupCatalogCardContributors = (
   return result;
 };
 
-interface CatalogCardMediaRow extends QueryResultRow {
-  catalog_id: string;
+interface CatalogImageRow {
   media_id: MediaId;
   object_key: string;
   width: number;
   height: number;
-  is_representative: boolean;
-  rn: string;
-  total: string;
   renditions: unknown;
   placeholder_color: unknown;
 }
+interface CatalogCardMediaRow extends QueryResultRow, CatalogImageRow {
+  catalog_id: string;
+  is_representative: boolean;
+  rn: string;
+  total: string;
+}
+/** A linked record's card row beside its representative image, if it has one. */
+type TimelineCardRow = CardRow & (CatalogImageRow | { media_id: null });
 interface TimelineRow extends QueryResultRow {
   entry_id: string;
   title: string;
@@ -277,6 +279,25 @@ interface TimelineRow extends QueryResultRow {
   holder: string | null;
   catalog_id: string | null;
 }
+const cardIdentity = (row: CardRow) => ({
+  target: {
+    type: row.content_type,
+    id: row.content_id,
+  } as DiscoveryCardRecord["target"],
+  title: row.title,
+  aliases: row.aliases,
+  kind: row.kind,
+  authorId: row.author_id,
+  firstPublishedAt: row.first_published_at?.toISOString() ?? null,
+});
+const catalogImage = (row: CatalogImageRow) => ({
+  type: "catalog" as const,
+  id: row.media_id,
+  objectKey: row.object_key,
+  width: row.width,
+  height: row.height,
+  ...mapCatalogMediaDelivery(row.renditions, row.placeholder_color),
+});
 const emptyFilters = {
   dynasty: [],
   textAuthor: [],
@@ -291,6 +312,14 @@ const queryIdentity = (q: DiscoveryQuery) => ({
   pageSize: q.pageSize,
 });
 export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort {
+  /**
+   * The rendition delivery facts of the media rows aliased `cm`: joined here,
+   * or left to the service when Catalog is read over its own connection.
+   */
+  private readonly delivery: {
+    readonly columns: string;
+    readonly join: string;
+  };
   constructor(
     private readonly pool: Pool,
     private readonly options: {
@@ -298,15 +327,25 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
       now?: () => Date;
       queueId?: () => string;
     } = {},
-  ) {}
+  ) {
+    this.delivery = options.catalogPool
+      ? {
+          columns: "NULL::jsonb AS renditions,NULL::text AS placeholder_color",
+          join: "",
+        }
+      : {
+          columns: "delivery.renditions,delivery.placeholder_color",
+          join: catalogMediaDeliveryJoinSql("cm"),
+        };
+  }
   private async run<T>(
     write: boolean,
     fn: (
       db: PoolClient,
       loadCatalog: (ids?: string[]) => Promise<void>,
     ) => Promise<T>,
-    // "linked" reads only exact Catalog rows and joins nothing across the two
-    // connections, so it skips the complete discovery source and its bound.
+    // "linked" sends targeted reads and aggregates straight to the Catalog
+    // reader without copying the discovery source across connections.
     scope: "catalog" | "linked" | "app" | "queue" = "catalog",
   ): Promise<T> {
     const db = await this.pool.connect().catch((error) => {
@@ -426,13 +465,13 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
     for (const row of (
       await db.query<CatalogCardMediaRow>(
         `SELECT cm.catalog_id,cm.media_id,cm.object_key,cm.width,cm.height,cm.is_representative,cm.rn,cm.total,
-          ${this.options.catalogPool ? "NULL::jsonb AS renditions,NULL::text AS placeholder_color" : "delivery.renditions,delivery.placeholder_color"}
+          ${this.delivery.columns}
         FROM (
           SELECT m.*,
             row_number() OVER (PARTITION BY m.catalog_id ORDER BY m.position) AS rn,
             count(*) OVER (PARTITION BY m.catalog_id) AS total
           FROM catalog_media m WHERE m.catalog_id=ANY($1::text[])
-        ) cm${this.options.catalogPool ? "" : catalogMediaDeliveryJoinSql("cm")}
+        ) cm${this.delivery.join}
         WHERE cm.is_representative OR cm.rn<=$2
         ORDER BY cm.catalog_id,cm.position`,
         [catalogs, CARD_GALLERY_MAXIMUM],
@@ -442,14 +481,6 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
       if (list === undefined) catalogMedia.set(row.catalog_id, [row]);
       else list.push(row);
     }
-    const catalogImage = (row: CatalogCardMediaRow) => ({
-      type: "catalog" as const,
-      id: row.media_id,
-      objectKey: row.object_key,
-      width: row.width,
-      height: row.height,
-      ...mapCatalogMediaDelivery(row.renditions, row.placeholder_color),
-    });
     const catalogMeta = new Map<string, CatalogCardMetadata>();
     if (catalogs.length > 0) {
       if (this.options.catalogPool) {
@@ -538,15 +569,7 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
       CARD_GALLERY_MAXIMUM,
     );
     return rows.map((r): DiscoveryCardRecord => {
-      const target = { type: r.content_type, id: r.content_id } as const;
-      const card = {
-        target: target as DiscoveryCardRecord["target"],
-        title: r.title,
-        aliases: r.aliases,
-        kind: r.kind,
-        authorId: r.author_id,
-        firstPublishedAt: r.first_published_at?.toISOString() ?? null,
-      };
+      const card = cardIdentity(r);
       if (r.content_type === "catalog") {
         const list = catalogMedia.get(r.content_id) ?? [];
         const representative = list.find((row) => row.is_representative);
@@ -850,37 +873,54 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
       "app",
     );
   }
-  async filterOptions(): Promise<InscriptionFilterOptions> {
-    return this.run(false, async (db) => {
-      const result: Record<
-        string,
-        { values: string[]; unknown: number; unsupplied: number }
-      > = {};
-      for (const dimension of Object.keys(emptyFilters)) {
-        const rows = (
-          await db.query<{ value: string }>(
-            "SELECT DISTINCT jsonb_array_elements_text(filter_metadata->$1->'values') AS value FROM catalog_discovery WHERE kind='inscription' ORDER BY value",
-            [dimension],
-          )
-        ).rows;
-        const counts = (
-          await db.query(
-            "SELECT count(*) FILTER(WHERE filter_metadata->$1->>'state'='UNKNOWN') AS unknown,count(*) FILTER(WHERE filter_metadata->$1->>'state'='UNSUPPLIED') AS unsupplied FROM catalog_discovery WHERE kind='inscription'",
-            [dimension],
-          )
-        ).rows[0];
-        result[dimension] = {
-          values: rows.map((r) => r.value),
-          unknown: Number(counts?.unknown ?? 0),
-          unsupplied: Number(counts?.unsupplied ?? 0),
+  async filterOptions(
+    kind: CatalogKind = "inscription",
+  ): Promise<InscriptionFilterOptions> {
+    return this.run(
+      false,
+      async (db) => {
+        const empty = () => ({ values: [], unknown: 0, unsupplied: 0 });
+        const result: InscriptionFilterOptions = {
+          dynasty: empty(),
+          textAuthor: empty(),
+          calligrapher: empty(),
+          originalRegion: empty(),
+          script: empty(),
         };
-      }
-      return result as InscriptionFilterOptions;
-    });
+        const dimensions = Object.keys(result).filter(
+          (key) => kind === "inscription" || key !== "originalRegion",
+        );
+        // Expand all requested dimensions in one pass over the published view.
+        // Keep a single row for each UNKNOWN or UNSUPPLIED field with no tokens.
+        const { rows } = await db.query<{
+          dimension: keyof InscriptionFilterOptions;
+          tokens: string[];
+          unknown: number;
+          unsupplied: number;
+        }>(
+          `SELECT f.dimension,
+            COALESCE(array_agg(DISTINCT t.token ORDER BY t.token)
+              FILTER (WHERE t.token IS NOT NULL), ARRAY[]::text[]) AS tokens,
+            (count(*) FILTER (WHERE f.field->>'state'='UNKNOWN'))::int AS unknown,
+            (count(*) FILTER (WHERE f.field->>'state'='UNSUPPLIED'))::int AS unsupplied
+          FROM catalog_discovery c
+          CROSS JOIN LATERAL jsonb_each(c.filter_metadata) AS f(dimension,field)
+          LEFT JOIN LATERAL jsonb_array_elements_text(f.field->'values') AS t(token)
+            ON f.field->>'state'='VALUE'
+          WHERE c.kind=$1 AND f.dimension=ANY($2::text[])
+          GROUP BY f.dimension`,
+          [kind, dimensions],
+        );
+        for (const { dimension, tokens, unknown, unsupplied } of rows)
+          result[dimension] = { values: tokens, unknown, unsupplied };
+        return result;
+      },
+      "linked",
+    );
   }
   /**
    * home-timeline-v1. The rows live on the App connection; a row an operator
-   * hid is left out. Linked ids then take the card projection on the Catalog
+   * hid is left out. Linked ids then read their cards on the Catalog
    * connection, so a link stays only while its record is eligible and its image
    * follows the card rules; a timeline with no linked row never opens that
    * connection.
@@ -892,8 +932,7 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
         (
           await db.query<TimelineRow>(
             `SELECT entry_id,title,full_title,start_year,end_year,precision,date_label,on_axis,chapter,polity,disputed,group_id,group_title,province,holder,catalog_id
-            FROM community.timeline_entries WHERE hidden_at IS NULL ORDER BY start_year,position,entry_id LIMIT $1`,
-            [TIMELINE_ENTRIES_MAXIMUM + 1],
+            FROM community.timeline_entries WHERE hidden_at IS NULL ORDER BY start_year,position,entry_id`,
           )
         ).rows,
       "app",
@@ -901,25 +940,15 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
     const linked = rows.flatMap(({ catalog_id }) =>
       catalog_id === null ? [] : [catalog_id],
     );
-    const projected =
+    const cards =
       linked.length === 0
         ? []
         : await this.run(
             false,
-            async (db) =>
-              this.project(
-                db,
-                (
-                  await db.query<CardRow>(
-                    `${eligibleCatalog} WHERE c.catalog_id=ANY($1::text[])`,
-                    [linked],
-                  )
-                ).rows,
-                null,
-              ),
+            async (db) => this.timelineCards(db, linked),
             "linked",
           );
-    const eligible = new Set(projected.map(({ target }) => target.id));
+    const eligible = new Set(cards.map(({ target }) => target.id));
     return {
       entries: rows.map((row) => ({
         id: row.entry_id,
@@ -942,11 +971,32 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
             ? (row.catalog_id as CatalogId)
             : null,
       })),
-      cards: projected.map(({ gallery, mediaCount, ...card }) => {
-        void gallery;
-        void mediaCount;
-        return card;
-      }),
+      cards,
     };
+  }
+  /**
+   * The eligible records among `linked` as the cards `project` gives, without
+   * the gallery, texts and contributors no timeline row shows: one statement,
+   * one image a record.
+   */
+  private async timelineCards(
+    db: PoolClient,
+    linked: readonly string[],
+  ): Promise<DiscoveryCardRecord[]> {
+    const { rows } = await db.query<TimelineCardRow>(
+      `SELECT e.content_type,e.content_id,e.kind,e.title,e.aliases,e.author_id,e.first_published_at,
+        cm.media_id,cm.object_key,cm.width,cm.height,${this.delivery.columns}
+      FROM (${eligibleCatalog} WHERE c.catalog_id=ANY($1::text[])) e
+      LEFT JOIN (
+        SELECT DISTINCT ON (m.catalog_id) m.catalog_id,m.media_id,m.object_key,m.width,m.height
+        FROM catalog_media m WHERE m.catalog_id=ANY($1::text[]) AND m.is_representative
+        ORDER BY m.catalog_id,m.position
+      ) cm ON cm.catalog_id=e.content_id${this.delivery.join}`,
+      [linked],
+    );
+    return rows.map((row) => ({
+      ...cardIdentity(row),
+      media: row.media_id === null ? null : catalogImage(row),
+    }));
   }
 }

@@ -22,7 +22,8 @@ describe("timeline year text", () => {
   it("prints a range with 约 on its start only", () => {
     expect(formatYearRange(-1250, -1046)).toBe("约前1250–前1046");
     expect(formatYearRange(-1046, -771)).toBe("约前1046–前771");
-    expect(formatYearRange(-206, 23)).toBe("前206–23");
+    expect(formatYearRange(-206, 8)).toBe("前206–公元8");
+    expect(formatYearRange(-219, -209)).toBe("前219–前209");
     expect(formatYearRange(618, 907)).toBe("618–907");
     expect(formatYearRange(511, 511)).toBe("511");
     expect(formatYearRange(1949, null)).toBe("1949–");

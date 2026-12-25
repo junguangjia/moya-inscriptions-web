@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.artvenn.app.shell.LayerHost
@@ -65,7 +66,6 @@ import com.artvenn.model.RegisterStandardImage
 import com.artvenn.model.ResetPublishingComponent
 import java.io.InputStream
 import com.artvenn.model.PublishingReadiness
-import com.artvenn.model.PublishingSaveStatus
 import com.artvenn.model.PublishingSession
 import com.artvenn.model.PublishingSessionState
 import com.artvenn.model.PublishingSubmissionCommand
@@ -641,6 +641,163 @@ class PublishingModelTest {
         assertEquals("确认前的修改", model.state.value.journal?.content?.body)
         assertFalse(model.state.value.queued)
         assertNull(model.state.value.receipt)
+    }
+
+    @Test
+    fun onlyTheDefaultComposerCanLeaveAQueuedDraftBehind() = runTest {
+        val view = PublishingViewState(
+            actor = actor, limits = limits, screen = PublishingScreen.EDIT,
+            journal = PublishingJournal(textContent.copy(items = listOf(queuedItem()))),
+        )
+        val edit = PublishingModel(FakePublishingSources(), backgroundScope, editDraftId = "work-draft-" + "f".repeat(32))
+        val create = PublishingModel(FakePublishingSources(), backgroundScope)
+        assertTrue(create.canQueue(view))
+        assertFalse(edit.canQueue(view))
+    }
+
+    @Test
+    fun sameAccountRecheckRestoresTemporaryInputsWithoutRearmingPublication() = runTest {
+        val ready = CompletableDeferred<Unit>()
+        val sources = object : FakePublishingSources() {
+            override suspend fun readiness(actor: PublishingActor, command: PublishingSubmissionCommand): PublishingReadiness {
+                ready.await()
+                return super.readiness(actor, command)
+            }
+        }
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit(temporary = true)
+        model.change(actor, textContent.copy(items = listOf(queuedItem())))
+        model.confirmPublication(actor) {}
+        runCurrent()
+        assertTrue(model.state.value.queued)
+        sources.identity.value = sources.identity.value.copy(status = IdentityStatus.CHECKING, sequence = 2)
+        runCurrent()
+        assertNull(model.state.value.journal)
+        sources.identity.value = sources.identity.value.copy(status = IdentityStatus.CONFIRMED)
+        ready.complete(Unit)
+        runCurrent()
+        assertEquals(textContent.title, model.state.value.journal?.content?.title)
+        assertFalse(model.state.value.queued)
+        assertTrue(model.state.value.temporary)
+        assertTrue(sources.submissions.isEmpty())
+        assertNull(sources.saved[actor.id])
+    }
+
+    @Test
+    fun aTemporaryUnconfirmedSendRetainsItsExactReceiptCheckAcrossForeground() = runTest {
+        val sources = FakePublishingSources()
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit(temporary = true)
+        model.change(actor, textContent)
+        model.preview()
+        model.publish()
+        runCurrent()
+        val command = sources.submissions.single()
+        assertEquals(command, model.state.value.journal?.pendingSubmit)
+        sources.identity.value = sources.identity.value.copy(status = IdentityStatus.CHECKING, sequence = 2)
+        runCurrent()
+        assertNull(model.state.value.journal)
+        sources.identity.value = sources.identity.value.copy(status = IdentityStatus.CONFIRMED)
+        runCurrent()
+        assertEquals(command, model.state.value.journal?.pendingSubmit)
+        assertTrue(model.state.value.temporary)
+        assertEquals(PublishingScreen.EDIT, model.state.value.screen)
+        assertEquals(PublishingNotice.UNKNOWN_RESULT, model.state.value.notice)
+        assertFalse(model.state.value.busy)
+        assertEquals(listOf(command.requestId), sources.receiptReads)
+        sources.returnedReceipt = sources.receiptFor(command)
+        model.checkSubmission(retry = false)
+        runCurrent()
+        assertEquals(listOf(command.requestId, command.requestId), sources.receiptReads)
+        assertEquals(listOf(command), sources.submissions)
+        assertNull(sources.saved[actor.id])
+        assertNull(model.state.value.journal)
+    }
+
+    @Test
+    fun switchingAwayFromAnUnconfirmedTemporarySendDoesNotRestoreOrResendIt() = runTest {
+        val sources = FakePublishingSources()
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit(temporary = true)
+        model.change(actor, textContent)
+        model.publish()
+        runCurrent()
+        assertNotNull(model.state.value.journal?.pendingSubmit)
+        sources.identity.value = sources.identity.value.copy(status = IdentityStatus.CHECKING, sequence = 2)
+        runCurrent()
+        sources.identity.value = sources.identity.value.copy(status = IdentityStatus.CONFIRMED, revision = actor.revision + 1)
+        runCurrent()
+        assertNull(model.state.value.journal)
+        assertEquals(1, sources.submissions.size)
+        assertNull(sources.saved[actor.id])
+    }
+
+    @Test
+    fun aTemporarySendInterruptedInFlightKeepsTheCommandForAnExplicitCheck() = runTest {
+        val delayed = CompletableDeferred<Unit>()
+        val sources = FakePublishingSources().apply {
+            delayedSubmit = delayed
+            submitSucceeds = true
+        }
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit(temporary = true)
+        model.change(actor, textContent)
+        model.publish()
+        runCurrent()
+        val original = sources.submissions.single()
+        assertTrue(model.state.value.busy)
+        sources.identity.value = sources.identity.value.copy(status = IdentityStatus.CHECKING, sequence = 2)
+        runCurrent()
+        assertNull(model.state.value.journal)
+        sources.identity.value = sources.identity.value.copy(status = IdentityStatus.CONFIRMED)
+        delayed.complete(Unit)
+        runCurrent()
+        assertEquals(original, model.state.value.journal?.pendingSubmit)
+        assertFalse(model.state.value.busy)
+        assertFalse(model.state.value.queued)
+        assertNull(model.state.value.receipt)
+        assertNull(sources.saved[actor.id])
+        assertEquals(1, sources.submissions.size)
+        sources.returnedReceipt = sources.receiptFor(original)
+        model.checkSubmission(retry = false)
+        runCurrent()
+        assertEquals(listOf(original.requestId), sources.receiptReads)
+        assertEquals(listOf(original), sources.submissions)
+    }
+
+    @Test
+    fun aLateEmptyReceiptCannotResubmitAfterTheLoginCheckStarts() = runTest {
+        val allow = CompletableDeferred<Unit>()
+        val sources = object : FakePublishingSources() {
+            override suspend fun receipt(actor: PublishingActor, id: String): WorkSubmissionReceipt? {
+                if (receiptReads.isNotEmpty()) withContext(NonCancellable) { allow.await() }
+                return super.receipt(actor, id)
+            }
+        }
+        val model = PublishingModel(sources, backgroundScope)
+        runCurrent()
+        model.edit(temporary = true)
+        model.change(actor, textContent)
+        model.publish()
+        runCurrent()
+        val original = sources.submissions.single()
+        model.checkSubmission(retry = true)
+        runCurrent()
+        assertTrue(model.state.value.busy)
+        sources.identity.value = sources.identity.value.copy(status = IdentityStatus.CHECKING, sequence = 2)
+        runCurrent()
+        assertNull(model.state.value.journal)
+        sources.identity.value = sources.identity.value.copy(status = IdentityStatus.CONFIRMED)
+        allow.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(original), sources.submissions)
+        assertEquals(original, model.state.value.journal?.pendingSubmit)
+        assertFalse(model.state.value.busy)
+        assertNull(sources.saved[actor.id])
     }
 
     private fun queuedItem() = PublishingContentItem(
@@ -1598,6 +1755,61 @@ class PublishingModelTest {
 @OptIn(ExperimentalCoroutinesApi::class)
 class PublishingMixedAlbumTest {
     @Test
+    fun anOldTextDraftCannotReceiveAPhotoFromAnotherTopicOrTimeline() = runTest {
+        val savedDraft = PublishingJournal(textContent.copy(timelineEntryId = "first"), dirty = true)
+        var reads = 0
+        val sources = object : FakePublishingSources() {
+            override val photos = object : PublishingPhotoStore {
+                override suspend fun prepare(account: String, uri: android.net.Uri, maximumBytes: Long): PreparedPublishingPhoto {
+                    reads++
+                    error("Unexpected import")
+                }
+                override fun file(account: String, key: String): java.io.File = error("Unexpected read")
+                override suspend fun remove(account: String, key: String) = Unit
+            }
+        }.apply { saved[actor.id] = savedDraft }
+        val model = PublishingModel(sources, backgroundScope, timelineEntryId = "second")
+        runCurrent()
+        val selection = listOf(android.net.Uri.parse("content://fixture/a"))
+        model.pickPhotos(actor, selection)
+        runCurrent()
+        assertEquals(PublishingNotice.OTHER_CONTEXT, model.state.value.notice)
+        model.bindCreationEntry(null, "thread-" + "f".repeat(32))
+        model.pickPhotos(actor, selection, fromClipboard = true)
+        runCurrent()
+        assertEquals(PublishingNotice.OTHER_CONTEXT, model.state.value.notice)
+        assertEquals(0, reads)
+        assertEquals(savedDraft, sources.saved[actor.id])
+        model.edit(resumeOther = true)
+        assertEquals("first", model.state.value.journal?.content?.timelineEntryId)
+    }
+
+    @Test
+    fun anEmptyJournalTakesTheNewTopicBeforeTheFirstImport() = runTest {
+        val thread = "thread-" + "c".repeat(32)
+        val sources = object : FakePublishingSources() {
+            override val photos = object : PublishingPhotoStore {
+                override suspend fun prepare(account: String, uri: android.net.Uri, maximumBytes: Long) =
+                    PreparedPublishingPhoto(
+                        "12345678-0000-4000-8000-000000000001", 640, 480, 500,
+                        StandardStillType.JPEG, StandardStillOutcome.OPTIMIZED, "a".repeat(64),
+                    )
+                override fun file(account: String, key: String): java.io.File = error("No upload")
+                override suspend fun remove(account: String, key: String) = Unit
+            }
+        }.apply { saved[actor.id] = PublishingJournal(emptyPublishingContent("old")) }
+        val model = PublishingModel(sources, backgroundScope, threadId = thread)
+        runCurrent()
+        model.pickPhotos(actor, listOf(android.net.Uri.parse("content://fixture/image")))
+        runCurrent()
+        val journal = requireNotNull(sources.saved[actor.id])
+        assertEquals(thread, journal.threadId)
+        assertNull(journal.content.timelineEntryId)
+        assertEquals(1, journal.photos.size)
+        assertEquals(PublishingScreen.MEDIA, model.state.value.screen)
+    }
+
+    @Test
     fun cancellationBeforeImportAndTypingDuringPreparationKeepTheJournal() = runTest {
         val wait = CompletableDeferred<Unit>()
         var reads = 0
@@ -1959,6 +2171,38 @@ class PublishingQueueScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun theFailedQueueSurvivesARecheckButNotAnotherLogin() {
+        val sources = FakePublishingSources()
+        val model = PublishingModel(sources)
+        val queue = QueuedPublication(model, actor)
+        var released = false
+        rule.runOnIdle {
+            model.edit(temporary = true)
+            model.change(actor) { it.copy(title = "尚未保存") }
+        }
+        rule.setContent {
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                QueuedPublicationStatus(queue, visible = true, editorOpen = false, onOpen = {}, onFinished = { released = true })
+            }
+        }
+        rule.runOnIdle {
+            assertFalse(released)
+            sources.identity.value = sources.identity.value.copy(status = IdentityStatus.CHECKING, sequence = 2)
+        }
+        rule.runOnIdle {
+            assertNull(model.state.value.journal)
+            assertFalse(released)
+            sources.identity.value = sources.identity.value.copy(status = IdentityStatus.CONFIRMED)
+        }
+        rule.runOnIdle {
+            assertFalse(released)
+            assertEquals("尚未保存", model.state.value.journal?.content?.title)
+            sources.identity.value = sources.identity.value.copy(revision = 2, sequence = 3)
+        }
+        rule.runOnIdle { assertTrue(released) }
+    }
+
+    @Test
     fun leavingTheComposerKeepsTheConfirmedTaskAndCancelReopensTheSameEditor() {
         val pending = CompletableDeferred<Unit>()
         val item = PublishingContentItem(
@@ -1981,7 +2225,8 @@ class PublishingQueueScreenTest {
             }
         }
         rule.onNodeWithText("继续编辑").performClick()
-        rule.onNodeWithText("发布").performClick()
+        rule.onNodeWithText("发布").assertDoesNotExist()
+        rule.onNodeWithContentDescription("发布").performClick()
         rule.onNode(hasText("确认发布") and hasClickAction()).performClick()
         rule.waitForIdle()
         assertTrue(shell.value.layers.isEmpty())
@@ -2033,7 +2278,8 @@ class PublishingQueueScreenTest {
             }
         }
         rule.onNodeWithText("继续编辑").performClick()
-        rule.onNodeWithText("发布").performClick()
+        rule.onNodeWithText("发布").assertDoesNotExist()
+        rule.onNodeWithContentDescription("发布").performClick()
         rule.onNode(hasText("确认发布") and hasClickAction()).performClick()
         rule.waitForIdle()
         assertTrue(shell.value.layers.isEmpty())

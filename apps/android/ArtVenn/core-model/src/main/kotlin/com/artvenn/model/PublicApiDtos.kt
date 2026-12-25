@@ -164,6 +164,12 @@ public object PublicApiDtoCodec {
 
     public fun decodeDiscovery(body: String): DiscoveryPage = decode(body, DiscoveryPage.serializer())
 
+    public fun decodeCatalogFilterOptions(body: String): CatalogFilterOptions =
+        decode(body, CatalogFilterOptions.serializer())
+
+    public fun encodeCatalogFilters(filters: CatalogFilters): String =
+        writer.encodeToString(CatalogFilters.serializer(), filters)
+
     public fun decodeDiscoverQueue(body: String): DiscoverQueuePage = decode(body, DiscoverQueuePage.serializer())
 
     public fun decodeInterestOptions(body: String): DiscoverInterestOptions =
@@ -712,6 +718,10 @@ private fun JsonElement.forReading(shape: SerialDescriptor): JsonElement {
         require(shape.isNullable)
         return this
     }
+    // These two opaque JSON values are validated by ArticleDraft and ArticleValidationIssue.
+    // Recursively projecting a canonical document would discard fields on a subsequent save.
+    if (shape == JsonObject.serializer().descriptor) return this as? JsonObject ?: throw InvalidPublicApiPayload()
+    if (shape == JsonArray.serializer().descriptor) return this as? JsonArray ?: throw InvalidPublicApiPayload()
     return when (shape.kind) {
         StructureKind.CLASS -> {
             require(this is JsonObject)

@@ -178,6 +178,14 @@ certificate issuance, firewall edits, installation, service activation or cloud
 requests run in this task. No Swarm, Kubernetes, PM2, Redis or extra controller
 is introduced.
 
+Nginx compresses the public JSON lists: `/api/catalog`, its details and search,
+and the timeline and Discover reads under `/api/community/` (gzip level 5). Each
+of these locations turns it on for itself and has nothing else of its own, so it
+keeps the server's headers and limits; sign-in, account, message and MCP answers
+stay uncompressed. An answer that arrives compressed, as the timeline's manifest
+and parts do, passes unchanged with its strong ETag; one that Nginx compresses
+gets a weak ETag.
+
 ### Analytics client-IP trust
 
 Only `/api/community/analytics` may replace its `X-Moya-Client-Ip` value with
@@ -397,10 +405,14 @@ Offline SDK tests in this PR do not substitute for that cloud acceptance.
 
 `COS_SIGNED_URL_TTL_SECONDS` is 300 in the template, with an allowed range of
 60–600 seconds. Request timeouts and configuration errors fail closed. Signed
-URLs are not persisted or logged, Public responses remain uncached, and pages
-retain `no-referrer`. Withdrawal stops new URLs; previously issued URLs can
-remain usable until expiry, and downloaded bytes cannot be recalled. Drafts,
-Admin preview and future private UGC use authenticated permission interfaces.
+URLs are not persisted or logged, and pages retain `no-referrer`. Public
+responses remain uncached, except the Home timeline: the Backend answers a
+finished list that holds a signed URL for half that lifetime at most, and a
+browser may keep the list's parts
+([closed-beta access](../../docs/production/closed-beta-access-v1.md#where-it-is-enforced)).
+Withdrawal stops new URLs; previously issued URLs can remain usable until
+expiry, and downloaded bytes cannot be recalled. Drafts, Admin preview and
+future private UGC use authenticated permission interfaces.
 
 After filing and formal public launch, a separately scoped custom CDN with
 private COS origin authentication and necessary URL authentication can replace

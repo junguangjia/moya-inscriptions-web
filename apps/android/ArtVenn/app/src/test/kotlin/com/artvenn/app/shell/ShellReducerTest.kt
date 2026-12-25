@@ -52,6 +52,19 @@ class ShellReducerTest {
     }
 
     @Test
+    fun publicArticleBackRestoresDraftsAndNeverReplaysCreation() {
+        val id = "article-" + "e".repeat(32)
+        val discussion = bare.then(ShellAction.SelectDestination(Destination.DISCUSSION))
+        val create = discussion.then(ShellAction.OpenArticleAuthoring(ArticleEditorEntry.NEW))
+        val opened = create.then(ShellAction.OpenEditorialDetail(id))
+        assertEquals(ShellLayer.EditorialDetail(id, false), opened.topLayer)
+        val restored = ShellStateCodec.decode(ShellStateCodec.encode(opened))
+        assertEquals(ShellLayer.ArticleAuthoring(ArticleEditorEntry.DRAFTS), restored.layers.first())
+        assertEquals(opened.topLayer, restored.topLayer)
+        assertEquals(create, opened.then(ShellAction.CloseLayer(requireNotNull(opened.topLayer).identity)))
+    }
+
+    @Test
     fun anArticleViewerOpensOnlyAboveThatArticleAndReturnsToIt() {
         val id = "article-" + "a".repeat(32)
         val article = bare.then(ShellAction.OpenEditorialDetail(id))
@@ -113,17 +126,6 @@ class ShellReducerTest {
         assertEquals(detail, detail.then(ShellAction.OpenPublishing(threadId = unrelated)))
         assertEquals(ShellLayer.Publishing(threadId = expected), detail.then(ShellAction.OpenPublishing(threadId = expected)).topLayer)
         assertEquals(list, detail.then(ShellAction.Back))
-    }
-
-    @Test
-    fun anEditWaitingForAFailedQueueOpensThatQueueInItsPlace() {
-        val detail = bare.then(ShellAction.OpenWorkDetail(work.id))
-        val waiting = detail.then(ShellAction.OpenPublishing(editDraftId = "work-draft-" + "e".repeat(32)))
-        val queue = waiting.then(ShellAction.OpenPublishing())
-        assertEquals(detail.layers + ShellLayer.Publishing(), queue.layers)
-        // Only a bare open from an edit: a new work layer is not opened again over itself.
-        assertRefused(queue, ShellAction.OpenPublishing())
-        assertRefused(waiting, ShellAction.OpenPublishing(timelineEntryId = "east-han"))
     }
 
     @Test
@@ -593,5 +595,15 @@ class ShellReducerTest {
         assertEquals(ShellLayer.SignIn(), over.topLayer)
         assertRefused(over, ShellAction.OpenSignInFromNotice)
         assertEquals(search, over.then(ShellAction.CloseLayer(ShellLayer.SignIn().identity)))
+    }
+    @Test
+    fun anEditWaitingForAFailedQueueOpensThatQueueInItsPlace() {
+        val detail = bare.then(ShellAction.OpenWorkDetail(work.id))
+        val waiting = detail.then(ShellAction.OpenPublishing(editDraftId = "work-draft-" + "e".repeat(32)))
+        val queue = waiting.then(ShellAction.OpenPublishing())
+        assertEquals(detail.layers + ShellLayer.Publishing(), queue.layers)
+        // Only a bare open from an edit: a new work layer is not opened again over itself.
+        assertRefused(queue, ShellAction.OpenPublishing())
+        assertRefused(waiting, ShellAction.OpenPublishing(timelineEntryId = "east-han"))
     }
 }

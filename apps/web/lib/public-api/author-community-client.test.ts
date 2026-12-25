@@ -531,6 +531,128 @@ describe("timeline post reads", () => {
   });
 });
 
+describe("the timeline in parts (timeline-fast-load-v1)", () => {
+  const partId = "0123456789abcdef".repeat(2);
+  const manifest = {
+    version: "f".repeat(32),
+    parts: [{ id: partId, fromYear: -4096 }],
+  };
+  const part = {
+    entries: [
+      {
+        id: "row-1",
+        title: "虚构南寺碑",
+        fullTitle: "唐虚构南寺碑",
+        startYear: 700,
+        endYear: 700,
+        precision: "year",
+        dateLabel: null,
+        onAxis: true,
+        chapter: "唐",
+        polity: "唐",
+        disputed: false,
+        groupId: null,
+        groupTitle: null,
+        province: null,
+        holder: null,
+        catalogId: null,
+        media: null,
+      },
+    ],
+  };
+  const answer = (value: unknown) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json(value),
+    );
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  };
+
+  it("asks for the manifest every time and leaves the parts to the browser's cache", async () => {
+    let fetch = answer(manifest);
+    await expect(authorClient.timelineManifest()).resolves.toEqual(manifest);
+    expect(fetch.mock.calls[0]).toEqual([
+      "/api/community/timeline/manifest",
+      expect.objectContaining({
+        cache: "no-cache",
+        credentials: "same-origin",
+        method: "GET",
+      }),
+    ]);
+    fetch = answer(part);
+    await expect(authorClient.timelinePart(partId)).resolves.toEqual(part);
+    await expect(authorClient.timelinePart(partId, true)).resolves.toEqual(
+      part,
+    );
+    expect(
+      fetch.mock.calls.map(([url, init]) => [String(url), init?.cache]),
+    ).toEqual([
+      [`/api/community/timeline/parts/${partId}`, "default"],
+      // Past a stored copy that did not read.
+      [`/api/community/timeline/parts/${partId}`, "reload"],
+    ]);
+    // Everything else still stays out of the cache.
+    fetch = answer({ counts: {} });
+    await authorClient.timelinePostCounts();
+    expect(fetch.mock.calls[0]![1]!.cache).toBe("no-store");
+  });
+
+  it("reads both strictly", async () => {
+    answer({ ...manifest, parts: [{ ...manifest.parts[0], id: "part-1" }] });
+    await expect(authorClient.timelineManifest()).rejects.toThrow();
+    answer({ entries: [] });
+    await expect(authorClient.timelinePart(partId)).rejects.toThrow();
+  });
+
+  it("is the same for every account: a change of it refuses none", async () => {
+    for (const [read, value] of [
+      [() => authorClient.timeline(), part],
+      [() => authorClient.timelineManifest(), manifest],
+      [() => authorClient.timelinePart(partId), part],
+    ] as const) {
+      let respond: (response: Response) => void = () => undefined;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          () =>
+            new Promise<Response>((resolve) => {
+              respond = resolve;
+            }),
+        ),
+      );
+      const reading = read();
+      authorClient.setAccount(`user-${crypto.randomUUID()}`);
+      respond(Response.json(value));
+      await expect(reading).resolves.toEqual(value);
+    }
+  });
+
+  it("gives the manifest 15 seconds and a part 45", async () => {
+    answer(manifest);
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    await authorClient.timelineManifest();
+    expect(timeout).toHaveBeenLastCalledWith(15000);
+    answer(part);
+    await authorClient.timelinePart(partId);
+    expect(timeout).toHaveBeenLastCalledWith(45000);
+  });
+
+  it("tells a part that is gone from one that failed, and announces a 403", async () => {
+    const dispatched = vi.fn();
+    vi.stubGlobal("dispatchEvent", dispatched);
+    for (const status of [404, 503, 403]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(new Response(null, { status })),
+      );
+      await expect(authorClient.timelinePart(partId)).rejects.toMatchObject({
+        status,
+      });
+    }
+    expect(dispatched).toHaveBeenCalledOnce();
+  });
+});
+
 // contextual-publish-entry-v1 (#390 r2): a member's Thread proposal.
 describe("Thread proposals", () => {
   const account = `user-${"a".repeat(32)}`;
@@ -806,5 +928,55 @@ describe("opt-in author reads", () => {
       path,
       path,
     ]);
+  });
+});
+
+describe("catalog filters", () => {
+  it("sends the selected catalog kind for choices and encodes the applied criteria", async () => {
+    const empty = { values: [], unknown: 0, unsupplied: 0 };
+    const options = {
+      dynasty: empty,
+      textAuthor: empty,
+      calligrapher: empty,
+      script: empty,
+      originalRegion: empty,
+    };
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json(options))
+      .mockResolvedValueOnce(
+        Response.json({
+          items: [],
+          sequence: "6f8d8a7e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+          nextAfter: 0,
+          hasMore: false,
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    await expect(authorClient.filters("calligraphy")).resolves.toEqual(options);
+    expect(fetch.mock.calls[0]?.[0]).toBe(
+      "/api/community/filter-options?kind=calligraphy",
+    );
+    const filters = {
+      dynasty: ["宋"],
+      script: ["行书"],
+      calligrapher: [],
+      textAuthor: [],
+      originalRegion: [],
+    };
+    await authorClient.discovery({
+      kind: "calligraphy",
+      search: "帖 & 册",
+      filters,
+      pageSize: 24,
+      after: 0,
+    });
+    const url = new URL(
+      String(fetch.mock.calls[1]?.[0]),
+      "https://example.test",
+    );
+    expect(url.searchParams.get("search")).toBe("帖 & 册");
+    expect(url.searchParams.get("filters")).toBe(JSON.stringify(filters));
+    expect(url.searchParams.has("sequence")).toBe(false);
   });
 });

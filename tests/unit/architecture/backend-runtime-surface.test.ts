@@ -47,6 +47,7 @@ describe("@moya/backend-runtime package boundary", () => {
     expect(Object.keys(await import("@moya/backend-runtime")).sort()).toEqual([
       "ARTICLE_THUMBNAIL_MAX_BYTES",
       "NotificationSignals",
+      "TimelineSnapshots",
       "assertProductionAuthConfiguration",
       "authRegistrationAgreementSchema",
       "createArticleAuthoringService",

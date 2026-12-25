@@ -17,8 +17,9 @@ import type {
   ContentCard as Card,
   DiscoveryPage,
   InscriptionFilters,
-  InscriptionFilterOptions,
 } from "@moya/contracts";
+import type { ReactNode } from "react";
+import { CatalogFilters, emptyFilters, hasFilters } from "./catalog-filters";
 import { authorClient, AuthorRequestError } from "./author-data";
 import { useAuthors } from "./author-context";
 import { ContentCard } from "./content-card";
@@ -26,21 +27,6 @@ import { useProductShell } from "../product-shell/product-shell";
 import { CatalogMasonry } from "../home/catalog-masonry";
 import { isUltraWideCatalogMedia } from "../home/catalog-card";
 import { listMediaPriority } from "../media/responsive-media";
-// Owner decision 2026-10-09: the inscription filter is hidden, not removed.
-const INSCRIPTION_FILTER_ENABLED = false;
-const emptyFilters: InscriptionFilters = {
-  dynasty: [],
-  textAuthor: [],
-  calligrapher: [],
-  originalRegion: [],
-  script: [],
-};
-/** A hidden filter must never stay applied, so restored filters are dropped. */
-const restoredFilters = (filters: InscriptionFilters | undefined) =>
-  INSCRIPTION_FILTER_ENABLED ? (filters ?? emptyFilters) : emptyFilters;
-// The title search lives in the same hidden form, so it is dropped too.
-const restoredSearch = (search: string | undefined) =>
-  INSCRIPTION_FILTER_ENABLED ? (search ?? "") : "";
 const isUltraWideCard = (item: Card) =>
   isUltraWideCatalogMedia(item.media ?? undefined);
 const interestEntry = { interestCard: true } as const;
@@ -58,13 +44,11 @@ export const FilteredInscriptions = ({ active }: { active: boolean }) => (
     <DiscoveryFeed kind="inscription" active={active} />
   </div>
 );
-const ScopedDiscoveryFeed = ({
-  kind,
-  active,
-}: {
-  kind: "all" | "inscription";
-  active: boolean;
-}) => {
+type FeedProps = { active: boolean } & (
+  | { kind: "all" | "inscription"; children?: never }
+  | { kind: "calligraphy"; children: ReactNode }
+);
+const ScopedDiscoveryFeed = ({ kind, active, children }: FeedProps) => {
   const author = useAuthors(),
     shell = useProductShell(),
     key = `discovery:${author.viewer?.id ?? "guest"}:${kind}`;
@@ -85,13 +69,11 @@ const ScopedDiscoveryFeed = ({
     search: "",
     start: null as ListStart | null,
     count: 0,
-    top: 0,
-    anchor: null as string | null,
   });
   const authReturnView = useAuthReturnView(`discovery:${kind}`, () => ({
     ...returnCapture.current,
-    top: shell.readActiveScrollTop(),
-    anchor: shell.activeContent?.id ?? returnCapture.current.anchor,
+    top: active ? shell.readActiveScrollTop() : null,
+    anchor: active ? (shell.activeContent?.id ?? null) : null,
   }));
   const restoreDone = useRef(false);
   const [snapshot, setSnapshot] = useState<Snapshot>(
@@ -99,18 +81,21 @@ const ScopedDiscoveryFeed = ({
         (author.cache.get(key) as Snapshot | undefined) ?? {
           items: [],
           cursor: null,
-          filters: restoredFilters(authReturnView?.filters),
-          search: restoredSearch(authReturnView?.search),
+          filters:
+            kind === "all"
+              ? emptyFilters
+              : (authReturnView?.filters ?? emptyFilters),
+          search: kind === "all" ? "" : (authReturnView?.search ?? ""),
         },
     ),
-    [draftFilters, setDraftFilters] = useState(snapshot.filters),
-    [search, setSearch] = useState(snapshot.search),
-    [options, setOptions] = useState<InscriptionFilterOptions | null>(null),
-    [optionsError, setOptionsError] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [restart, setRestart] = useState(false);
+  // The ordinary calligraphy feed uses the paged Catalog, in its original order.
+  const showAllBooks =
+    kind === "calligraphy" && !hasFilters(snapshot.filters, snapshot.search);
   const state = useRef(snapshot),
+    request = useRef<AbortController | null>(null),
     loading = useRef(false),
     epoch = useRef(0),
     sentinel = useRef<HTMLDivElement>(null),
@@ -121,8 +106,6 @@ const ScopedDiscoveryFeed = ({
     search: snapshot.search,
     start: snapshot.start ?? null,
     count: snapshot.items.length,
-    top: returnCapture.current.top,
-    anchor: shell.activeContent?.id ?? null,
   };
   useEffect(() => {
     author.cache.set(key, snapshot);
@@ -163,8 +146,15 @@ const ScopedDiscoveryFeed = ({
     snapshot,
     observePass,
   );
+  const inCategory = (item: Card) =>
+    kind === "all" || (item.target.type === "catalog" && item.kind === kind);
   const load = async (reset = false, confirmation = false) => {
-    if (loading.current) return;
+    if (
+      loading.current ||
+      (kind === "calligraphy" &&
+        !hasFilters(state.current.filters, state.current.search))
+    )
+      return;
     loading.current = true;
     const run = ++epoch.current;
     setBusy(true);
@@ -213,20 +203,26 @@ const ScopedDiscoveryFeed = ({
         });
         if (personal.guestRecovery) void author.refresh();
       } else {
-        const result = await authorClient.discovery({
-          kind,
-          pageSize: 12,
-          filters: current.filters,
-          search: current.search,
-          after: reset ? 0 : (current.cursor?.nextAfter ?? 0),
-          ...(!reset && current.cursor
-            ? { sequence: current.cursor.sequence }
-            : {}),
-        });
+        const controller = new AbortController();
+        request.current = controller;
+        const result = await authorClient.discovery(
+          {
+            kind,
+            pageSize: kind === "calligraphy" ? 24 : 12,
+            filters: current.filters,
+            search: current.search,
+            after: reset ? 0 : (current.cursor?.nextAfter ?? 0),
+            ...(!reset && current.cursor
+              ? { sequence: current.cursor.sequence }
+              : {}),
+          },
+          controller.signal,
+        );
         if (run !== epoch.current) return;
+        const items = result.items.filter(inCategory);
         setSnapshot((old) => ({
           ...old,
-          items: reset ? result.items : [...old.items, ...result.items],
+          items: reset ? items : [...old.items, ...items],
           cursor: result,
         }));
       }
@@ -235,7 +231,17 @@ const ScopedDiscoveryFeed = ({
     } catch (e) {
       if (run === epoch.current) {
         setRestart(e instanceof AuthorRequestError && e.status === 409);
-        setError(e instanceof Error ? e.message : "内容加载失败");
+        const tooLong =
+          kind !== "all" &&
+          e instanceof AuthorRequestError &&
+          [414, 431].includes(e.status);
+        setError(
+          tooLong
+            ? "筛选条件过长，请减少选项或缩短关键词"
+            : e instanceof Error
+              ? e.message
+              : "内容加载失败",
+        );
         failed.current = { reset, confirmation };
       }
     } finally {
@@ -245,30 +251,33 @@ const ScopedDiscoveryFeed = ({
       }
     }
   };
-  useEffect(() => {
-    setSnapshot(
-      (author.cache.get(key) as Snapshot | undefined) ?? {
-        items: [],
-        cursor: null,
-        filters: restoredFilters(authReturnView?.filters),
-        search: restoredSearch(authReturnView?.search),
-      },
-    );
-    return () => {
+  useEffect(
+    () => () => {
       epoch.current++;
+      request.current?.abort();
       loading.current = false;
-    };
-  }, [key]);
+    },
+    [],
+  );
   useEffect(() => {
     if (
       !author.checking &&
       active &&
+      !showAllBooks &&
       !state.current.cursor &&
       !loading.current &&
       !error
     )
       void load();
-  }, [active, author.checking, key, error]);
+  }, [
+    active,
+    author.checking,
+    key,
+    error,
+    showAllBooks,
+    snapshot.filters,
+    snapshot.search,
+  ]);
   useEffect(() => {
     if (
       !authReturnView ||
@@ -289,10 +298,11 @@ const ScopedDiscoveryFeed = ({
     }
     if (!active) return;
     restoreDone.current = true;
+    if (authReturnView.top === null) return;
     shell.restoreActiveScrollTop(authReturnView.top);
     if (authReturnView.anchor && !shell.activeContent) {
       const card = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-content-id]"),
+        feed.current?.querySelectorAll<HTMLElement>("[data-content-id]") ?? [],
       ).find((node) => node.dataset.contentId === authReturnView.anchor);
       card?.scrollIntoView?.({ block: "nearest" });
     }
@@ -314,18 +324,21 @@ const ScopedDiscoveryFeed = ({
     confirmed.current = boundary;
     void load(false, true);
   }, [kind, active, allPassed, busy, error, snapshot]);
-  const readFilters = () =>
-    authorClient
-      .filters()
-      .then((value) => {
-        setOptions(value);
-        setOptionsError(false);
-      })
-      .catch(() => setOptionsError(true));
-  useEffect(() => {
-    if (INSCRIPTION_FILTER_ENABLED && kind === "inscription")
-      void readFilters();
-  }, [kind]);
+  const applyFilters = (filters: InscriptionFilters, search: string) => {
+    if (filters === snapshot.filters && search === snapshot.search) return;
+    // Invalidate pagination and revalidation before displaying the new criteria.
+    epoch.current++;
+    request.current?.abort();
+    loading.current = false;
+    restoreDone.current = true;
+    failed.current = null;
+    setRestart(false);
+    setBusy(false);
+    setError("");
+    state.current = { items: [], cursor: null, filters, search };
+    setSnapshot(state.current);
+    shell.restoreActiveScrollTop(0);
+  };
   useEffect(() => {
     if (
       !sentinel.current ||
@@ -337,9 +350,14 @@ const ScopedDiscoveryFeed = ({
       !snapshot.cursor?.hasMore
     )
       return;
+    const cursor = snapshot.cursor;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((i) => i.isIntersecting)) void load();
+        if (
+          state.current.cursor === cursor &&
+          entries.some((i) => i.isIntersecting)
+        )
+          void load();
       },
       { rootMargin: "300px" },
     );
@@ -383,7 +401,8 @@ const ScopedDiscoveryFeed = ({
             ),
           );
           for (const item of batch)
-            if (item) cards.set(`${item.target.type}:${item.target.id}`, item);
+            if (item && inCategory(item))
+              cards.set(`${item.target.type}:${item.target.id}`, item);
         }
         if (cancelled || run !== epoch.current) return;
         revalidated.current = revalidationKey;
@@ -422,121 +441,35 @@ const ScopedDiscoveryFeed = ({
   const rows: readonly (Card | typeof interestEntry)[] = showInterestCard
     ? [...snapshot.items.slice(0, 6), interestEntry, ...snapshot.items.slice(6)]
     : snapshot.items;
-  const labels = {
-    dynasty: "朝代",
-    textAuthor: "撰文者",
-    calligrapher: "书者",
-    originalRegion: "原刻地区",
-    script: "书体",
-  } as const;
+  const controls = kind !== "all" && (
+    <CatalogFilters
+      active={active}
+      kind={kind}
+      filters={snapshot.filters}
+      search={snapshot.search}
+      onApply={applyFilters}
+    />
+  );
+  if (showAllBooks)
+    return (
+      <section aria-label="书帖">
+        {controls}
+        {children}
+      </section>
+    );
   return (
     <section
       ref={feed}
-      aria-label={kind === "all" ? "发现内容" : "碑刻筛选结果"}
+      aria-label={
+        kind === "all"
+          ? "发现内容"
+          : kind === "calligraphy"
+            ? "书帖筛选结果"
+            : "碑刻筛选结果"
+      }
       data-analytics-sequence={snapshot.cursor?.sequence}
     >
-      {INSCRIPTION_FILTER_ENABLED && kind === "inscription" && (
-        <details data-inscription-filter="">
-          <summary className="phase4-button">筛选碑刻</summary>
-          {optionsError && (
-            <p role="alert">
-              筛选数据暂时无法读取{" "}
-              <button
-                className="phase4-button"
-                onClick={() => void readFilters()}
-              >
-                重试读取筛选项
-              </button>
-            </p>
-          )}
-          {options &&
-            Object.values(options).every(
-              (d) =>
-                d.values.length === 0 && d.unknown === 0 && d.unsupplied === 0,
-            ) && <p>暂无可供筛选的碑刻数据</p>}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (busy) return;
-              state.current = {
-                ...state.current,
-                filters: draftFilters,
-                search: search.trim(),
-              };
-              setSnapshot(state.current);
-              void load(true);
-            }}
-          >
-            <div className="phase4-filters">
-              {(Object.keys(labels) as (keyof InscriptionFilters)[]).map(
-                (dimension) => (
-                  <fieldset key={dimension}>
-                    <legend>{labels[dimension]}</legend>
-                    {[
-                      ...(options?.[dimension].values ?? []),
-                      "@unknown",
-                      "@unsupplied",
-                    ].map((value) => (
-                      <label key={value}>
-                        <input
-                          type="checkbox"
-                          checked={draftFilters[dimension].includes(value)}
-                          onChange={(e) =>
-                            setDraftFilters((old) => ({
-                              ...old,
-                              [dimension]: e.target.checked
-                                ? [...old[dimension], value]
-                                : old[dimension].filter((v) => v !== value),
-                            }))
-                          }
-                        />
-                        {value === "@unknown"
-                          ? "未知"
-                          : value === "@unsupplied"
-                            ? "未提供"
-                            : value}
-                      </label>
-                    ))}
-                  </fieldset>
-                ),
-              )}
-            </div>
-            <label>
-              标题或别名
-              <input
-                value={search}
-                maxLength={200}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </label>
-            <div className="phase4-actions">
-              <button type="submit" disabled={busy}>
-                应用筛选
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setDraftFilters(emptyFilters);
-                  setSearch("");
-                  state.current = {
-                    ...state.current,
-                    filters: emptyFilters,
-                    search: "",
-                  };
-                  setSnapshot(state.current);
-                  void load(true);
-                }}
-              >
-                清除筛选
-              </button>
-            </div>
-            <p className="phase4-muted">
-              同一项可多选，不同项同时满足；原刻地区与现藏地不同。
-            </p>
-          </form>
-        </details>
-      )}
+      {controls}
       {/*
         The visible feed's first cards load first (likely the page's LCP).
         The inscription tab stays two-column on phone and tablet whatever the
@@ -549,8 +482,7 @@ const ScopedDiscoveryFeed = ({
         }
         spanAtAlignedRows={kind === "all"}
         isFullSpan={(item) =>
-          !("target" in item) ||
-          (kind === "inscription" && isUltraWideCard(item))
+          !("target" in item) || (kind !== "all" && isUltraWideCard(item))
         }
         feedLayout={
           kind === "all" || shell.platform === "pc"
@@ -566,6 +498,7 @@ const ScopedDiscoveryFeed = ({
           const card = (
             <ContentCard
               item={item}
+              showCalligraphyPeriod={kind === "calligraphy"}
               onMediaSettled={onMediaSettled}
               priority={active ? listMediaPriority(index) : undefined}
             />
@@ -639,19 +572,12 @@ const ScopedDiscoveryFeed = ({
   );
 };
 
-export const DiscoveryFeed = ({
-  kind,
-  active,
-}: {
-  kind: "all" | "inscription";
-  active: boolean;
-}) => {
+export const DiscoveryFeed = (props: FeedProps) => {
   const author = useAuthors();
   return (
     <ScopedDiscoveryFeed
-      key={`${author.viewer?.id ?? "guest"}:${kind}`}
-      kind={kind}
-      active={active}
+      key={`${author.viewer?.id ?? "guest"}:${props.kind}`}
+      {...props}
     />
   );
 };

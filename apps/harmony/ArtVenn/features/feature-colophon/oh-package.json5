@@ -1,0 +1,12 @@
+{
+  "name": "@artvenn/feature-colophon",
+  "version": "1.0.0",
+  "description": "HarmonyOS native Layout A vertical colophons and community discussion HAR",
+  "main": "Index.ets",
+  "dependencies": {
+    "@artvenn/design-system": "file:../../common/design-system",
+    "@artvenn/core-model": "file:../../common/core-model",
+    "@artvenn/core-network": "file:../../common/core-network",
+    "@artvenn/vertical-text": "file:../../engines/vertical-text"
+  }
+}

@@ -1,5 +1,6 @@
 package com.artvenn.app.publishing
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import com.artvenn.model.PublishingCrop
 import org.junit.Assert.assertEquals
@@ -7,6 +8,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PublishingCropHandlesTest {
+    @Test
+    fun zoomPinsTheTouchedSourcePointAndPanRespectsBothEdges() {
+        val focus = Offset(.25f, .75f)
+        val zoom = fullPublishingCrop.transformWindow(2f, focus, Offset.Zero)
+        assertEquals(PublishingCrop(.125, .375, .5, .5), zoom)
+        assertEquals(PublishingCrop(0.0, .5, .5, .5), zoom.transformWindow(1f, focus, Offset(5f, -5f)))
+        assertEquals(fullPublishingCrop, zoom.transformWindow(.01f, focus, Offset.Zero))
+        assertEquals(zoom, zoom.transformWindow(Float.NaN, focus, Offset.Zero))
+    }
+
+    @Test
+    fun zoomKeepsTheFixedRatioAndTheMinimumOnBothAxes() {
+        val crop = PublishingCrop(.2, .3, .6, .4)
+        val result = crop.transformWindow(1000f, Offset(.5f, .5f), Offset.Zero)
+        assertEquals(.01, result.height, 1e-9)
+        assertEquals(.015, result.width, 1e-9)
+        assertEquals(.5, result.x + result.width / 2, 1e-9)
+        assertEquals(.5, result.y + result.height / 2, 1e-9)
+    }
+
     @Test
     fun releasedOffCenterCropFillsTheWebFieldAndKeepsItsSourceCoordinates() {
         val focus = PublishingCrop(.56, .2, .4, .4)

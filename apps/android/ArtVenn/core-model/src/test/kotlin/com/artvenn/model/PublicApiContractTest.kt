@@ -31,16 +31,7 @@ import kotlinx.serialization.json.jsonPrimitive
 @OptIn(ExperimentalSerializationApi::class)
 class PublicApiContractTest {
     private val bytes = File(requireNotNull(System.getProperty("artvenn.openapi"))).readBytes()
-    // The RC branch predates #537. Exercise its exact OpenAPI 1.0.0 additions (6ffcdb01)
-    // only on that specific base. A changed contract must provide both paths itself.
-    private val contract = Json.parseToJsonElement(bytes.decodeToString()).jsonObject.let { published ->
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        if (hash != "c341ea50c299339df386e401cb266f984e770baad89f6d3b21de48fa548e0553") return@let published
-        val fixture = checkNotNull(javaClass.getResource("/timeline-537.json"))
-        val delta = Json.parseToJsonElement(fixture.readText()).jsonObject
-        published.edit("paths", JsonObject(published.objectAt("paths") + delta.objectAt("paths")))
-            .edit("components/schemas", JsonObject(published.objectAt("components").objectAt("schemas") + delta.objectAt("schemas")))
-    }
+    private val contract = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
 
     @Test
     fun publishedOperationsSatisfyTheInstalledClient() {
@@ -65,10 +56,32 @@ class PublicApiContractTest {
     }
 
     @Test
+    fun articleChangesCannotDropOwnershipDocumentsOrCandidateFences() {
+        val root = "paths/~1v1~1community~1article-authoring"
+        val schemas = "components/schemas"
+        val changes = listOf(
+            Triple("$root/get/parameters", JsonArray(emptyList()), "request query cursor is missing"),
+            Triple("$root/post/security", Json.parseToJsonElement("""[{},{"session":[]}]"""), "must require both session"),
+            Triple("$schemas/ArticleDraft/properties/document", null, ".document: missing response property"),
+            Triple("$schemas/ArticleDraft/properties/ownerId", null, ".ownerId: missing response property"),
+            Triple("$schemas/ArticleCandidateCommand/properties/fingerprint", null, ".fingerprint: no longer accepted"),
+            Triple("$schemas/UpdateArticleDraftCommand/properties/expectedVersion", null, ".expectedVersion: no longer accepted"),
+        )
+        for ((path, next, expected) in changes) {
+            assertContains(assertFailsWith<ContractBreak> {
+                compatibilityReport(contract.edit(path, next))
+            }.message.orEmpty(), expected)
+        }
+    }
+
+    @Test
     fun queueRequestFieldsAndCommunityResponsesBreakWhenNarrowed() {
         val request = "components/schemas/DiscoverQueueRequest"
         val card = "components/schemas/ContentCard/properties"
         val cases = listOf(
+            Triple("components/schemas/InscriptionFilters/properties/dynasty/maxItems", JsonPrimitive(24), "request query filters"),
+            Triple("paths/~1v1~1community~1filter-options/get/responses/403", null, "response 403 is missing"),
+            Triple("paths/~1v1~1community~1filter-options/get/parameters", JsonArray(emptyList()), "request query kind is missing"),
             Triple("$request/properties/passed/maxItems", JsonPrimitive(100), ".passed: a value the client sends"),
             Triple("$request/properties/token", null, ".token: no longer accepted"),
             Triple("$request/required", JsonArray(listOf("after", "pageSize", "passed", "queue").map(::JsonPrimitive)), "requires queue"),
@@ -384,6 +397,7 @@ private sealed class Sent(val always: Boolean) {
     class Integers(val min: Long, val max: Long, always: Boolean = false) : Sent(always)
     class CatalogPage(always: Boolean = false) : Sent(always)
     class Echo(always: Boolean = false) : Sent(always)
+    class JsonParameter(val request: RequestBody.Json) : Sent(always = false)
 
     /** A Web identifier: [prefix] then 32 lowercase hexadecimal digits. */
     class Identifier(val prefix: String, always: Boolean = true) : Sent(always)
@@ -431,10 +445,22 @@ private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
         ),
     )
     check.json(
-        PublicApiOperation.DISCOVER_CONTENT, DiscoveryPage.serializer().descriptor, communityErrors,
+        PublicApiOperation.READ_FILTER_OPTIONS, CatalogFilterOptions.serializer().descriptor, communityErrors + "403",
+        query = mapOf("kind" to Sent.Strings(catalogKinds, always = true)),
+    )
+    val choices = List(25) { if (it == 0) "晋" else it.toString().padStart(80, '甲') }
+    val filterSamples = listOf(
+        CatalogFilters(),
+        CatalogFilters(choices, choices, choices, choices, choices),
+        CatalogFilters(script = listOf("@unknown", "@unsupplied")),
+    ).map(PublicApiDtoCodec::encodeCatalogFilters)
+    check.json(
+        PublicApiOperation.DISCOVER_CONTENT, DiscoveryPage.serializer().descriptor, communityErrors + "403",
         query = mapOf(
-            "kind" to Sent.Strings(listOf("inscription"), always = true),
-            "pageSize" to Sent.Integers(12, 12, always = true),
+            "kind" to Sent.Strings(catalogKinds, always = true),
+            "pageSize" to Sent.Integers(12, 24, always = true),
+            "filters" to Sent.JsonParameter(RequestBody.Json(CatalogFilters.serializer().descriptor, filterSamples)),
+            "search" to Sent.Lengths(1, 200, noWhitespace = false, always = false),
             "sequence" to Sent.Echo(),
             "after" to Sent.Integers(0, MAX_SAFE, always = true),
         ),
@@ -524,6 +550,7 @@ private fun compatibilityChecks(document: JsonObject): PublicApiCompatibility {
         PublicApiOperation.READ_ELIGIBLE_OWNED_MEDIA, "image/png", listOf("401", "404", "503"),
         path = mapOf("mediaId" to null),
     )
+    articleAuthoringChecks(check)
     publishingChecks(check)
     return check
 }
@@ -1182,6 +1209,48 @@ private fun a5ReadingChecks(check: PublicApiCompatibility) {
     check.a5EditorialBody()
 }
 
+private fun articleAuthoringChecks(check: PublicApiCompatibility) {
+    val errors = listOf("401", "404", "409", "422", "503")
+    val headers = mapOf("x-author-account" to Sent.Lengths(1, 128, noWhitespace = true, always = true))
+    val path = mapOf("articleId" to Sent.Identifier("article-"))
+    val page = mapOf(
+        "cursor" to Sent.Lengths(1, 512, noWhitespace = false, always = false),
+        "pageSize" to Sent.Integers(20, 20, always = true),
+    )
+    val requestId = "11111111-1111-4111-8111-111111111111"
+    val draft = ArticleDraft.serializer().descriptor
+    val blank = CreateArticleDraftCommand(requestId, "", null, blankArticleBody)
+    val rich = CreateArticleDraftCommand(requestId, "𠀀".repeat(120), "mine", richArticleBody)
+    check.json(PublicApiOperation.LIST_OWNED_ARTICLE_DRAFTS, ArticleDraftPage.serializer().descriptor,
+        errors, query = page, headers = headers)
+    check.json(PublicApiOperation.LIST_OWN_READY_ARTICLE_MEDIA, ArticleOwnMediaPage.serializer().descriptor,
+        errors, query = page, headers = headers)
+    check.json(PublicApiOperation.READ_OWNED_ARTICLE_DRAFT, draft, errors, path = path, headers = headers)
+    check.json(PublicApiOperation.CREATE_OWNED_ARTICLE_DRAFT, draft, errors, headers = headers,
+        request = RequestBody.Json(CreateArticleDraftCommand.serializer().descriptor, listOf(blank, rich).map {
+            Json.encodeToString(CreateArticleDraftCommand.serializer(), it)
+        }))
+    check.json(PublicApiOperation.SAVE_OWNED_ARTICLE_DRAFT, draft, errors, path = path, headers = headers,
+        request = RequestBody.Json(UpdateArticleDraftCommand.serializer().descriptor, listOf(blank, rich).map {
+            Json.encodeToString(UpdateArticleDraftCommand.serializer(),
+                UpdateArticleDraftCommand(requestId, 1, it.title, it.coverRefId, it.document))
+        }))
+    check.json(PublicApiOperation.DELETE_OWNED_ARTICLE_DRAFT, ArticleDraftDeletionResult.serializer().descriptor,
+        errors, path = path, headers = headers,
+        request = RequestBody.Json(DeleteArticleDraftCommand.serializer().descriptor,
+            listOf(Json.encodeToString(DeleteArticleDraftCommand.serializer(), DeleteArticleDraftCommand(requestId, 1)))))
+    val candidate = RequestBody.Json(ArticleCandidateCommand.serializer().descriptor,
+        listOf(1, Int.MAX_VALUE).map { version ->
+            Json.encodeToString(ArticleCandidateCommand.serializer(), ArticleCandidateCommand(requestId, version, "a".repeat(64)))
+        })
+    for ((operation, result) in listOf(
+        PublicApiOperation.VALIDATE_OWNED_ARTICLE_CANDIDATE to ArticleValidationResult.serializer().descriptor,
+        PublicApiOperation.PREVIEW_OWNED_ARTICLE_CANDIDATE to ArticlePreview.serializer().descriptor,
+        PublicApiOperation.PUBLISH_OWNED_ARTICLE_CANDIDATE to ArticlePublicationResult.serializer().descriptor,
+        PublicApiOperation.WITHDRAW_OWNED_ARTICLE to draft,
+    )) check.json(operation, result, errors, path = path, headers = headers, request = candidate)
+}
+
 private fun publishingChecks(check: PublicApiCompatibility) {
     val errors = listOf("401", "403", "404", "409", "422", "503")
     val asserted = mapOf("x-author-account" to Sent.Identifier("user-"))
@@ -1461,6 +1530,12 @@ private class PublicApiCompatibility(private val document: JsonObject) {
         val (pathItem, operation) = operation(op)
         checkSecurity(op, operation, label)
         checkRequest(pathItem, operation, label, query, path, body, headers, request)
+        if (op.pathTemplate.startsWith("/v1/community/article-authoring")) {
+            compatible(op.security == SessionSecurity.REQUIRED && op.acceptsAuthorAssertion &&
+                operation["security"]?.jsonArray?.singleOrNull()?.jsonObject?.keys == setOf("session") &&
+                parameters(pathItem, operation)["header" to "x-author-account"]?.flag("required") == true,
+                "$label: authoring must require both session and author assertion")
+        }
 
         val responses = operation.objectAt("responses")
         for (status in emptyResponses) {
@@ -1726,9 +1801,14 @@ private class PublicApiCompatibility(private val document: JsonObject) {
             if (location == "query") {
                 compatible(parameter.text("style") in setOf(null, "form"), "$at: incompatible query serialization")
             }
-            val definition = parameter["schema"]?.jsonObject ?: throw ContractBreak("$at: request schema is missing")
+            val definition = if (sent is Sent.JsonParameter) {
+                parameter.objectAt("content").objectAt("application/json").objectAt("schema")
+            } else {
+                parameter["schema"]?.jsonObject ?: throw ContractBreak("$at: request schema is missing")
+            }
             val branches = branches(definition)
             when (sent) {
+                is Sent.JsonParameter -> checkJsonRequests(sent.request, definition, null, at)
                 is Sent.Strings -> checkStringValues(branches, sent.values, at)
                 is Sent.CatalogPage -> compatible(branches.any(::acceptsCatalogPageRange), "$at: maximum length or other restrictions exclude the client page range")
                 is Sent.Lengths -> compatible(
@@ -1870,7 +1950,7 @@ private class PublicApiCompatibility(private val document: JsonObject) {
     }
 
     private val requestKeywords = setOf(
-        "\$ref", "\$schema", "\$comment", "allOf", "anyOf", "oneOf", "enum", "const", "type",
+        "\$ref", "\$schema", "\$defs", "\$comment", "allOf", "anyOf", "oneOf", "enum", "const", "type",
         "minLength", "maxLength", "pattern", "format", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
         "properties", "propertyNames", "required", "additionalProperties", "items", "minItems", "maxItems",
         "description", "title", "default", "examples", "deprecated", "readOnly", "writeOnly",
@@ -2010,6 +2090,22 @@ private class PublicApiCompatibility(private val document: JsonObject) {
         canOmit: Boolean = false,
         requiresHttpUrl: Boolean = false,
     ) {
+        // Authored documents are kept verbatim. Check every canonical block kind and both
+        // reference variants against the response shape, including nested preview/receipt drafts.
+        if (type == JsonObject.serializer().descriptor) {
+            compatible(at.endsWith(".document") && accepts(schema, blankArticleBody) && accepts(schema, richArticleBody),
+                "$at: incompatible authoring document")
+            for (parts in branches(schema)) {
+                val required = parts.flatMap { part -> part["required"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content } }
+                compatible(required.containsAll(blankArticleBody.keys), "$at: missing required document property")
+            }
+            return
+        }
+        if (type == JsonArray.serializer().descriptor) {
+            compatible(at.endsWith(".path") && accepts(schema, JsonArray(listOf(JsonPrimitive("blocks"), JsonPrimitive(0)))),
+                "$at: incompatible article issue path")
+            return
+        }
         val expected = when (type.kind) {
             StructureKind.CLASS, StructureKind.MAP -> "object"
             StructureKind.LIST -> "array"
@@ -2033,12 +2129,6 @@ private class PublicApiCompatibility(private val document: JsonObject) {
             if (requiresHttpUrl) checkHttpUrl(parts, at)
             when (type.kind) {
                 StructureKind.CLASS -> checkObject(type, parts, at, siblingNames)
-                StructureKind.MAP -> {
-                    compatible(type.getElementDescriptor(0).kind == PrimitiveKind.STRING, "$at: only string map keys are supported")
-                    val values = parts.mapNotNull { it["additionalProperties"] as? JsonObject }
-                    compatible(values.isNotEmpty(), "$at: no map value schema")
-                    checkResponse(type.getElementDescriptor(1), intersect(values), "$at[]")
-                }
                 StructureKind.LIST -> {
                     val items = parts.mapNotNull { it["items"] as? JsonObject }
                     compatible(items.isNotEmpty(), "$at: no item schema")

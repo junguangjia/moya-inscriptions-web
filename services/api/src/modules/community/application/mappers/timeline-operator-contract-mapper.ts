@@ -1,8 +1,5 @@
 import {
   TIMELINE_CHAPTER_SPANS,
-  TIMELINE_ENTRIES_MAXIMUM,
-  TIMELINE_RESPONSE_BYTES_MAXIMUM,
-  estimateTimelineResponseBytes,
   timelineChapterSchema,
   timelineImportEntrySchema,
 } from "@moya/contracts/schemas";
@@ -78,8 +75,7 @@ export const timelineIssuesOf = (
 
 /**
  * The summary over every stored row; groups over the visible ones, as the Web
- * folds them; posts as each row's public post count has them. The response
- * estimate is the one every write is held to.
+ * folds them; posts as each row's public post count has them.
  */
 export const timelineSummaryOf = (
   entries: readonly OperatorTimelineListEntry[],
@@ -141,14 +137,6 @@ export const timelineSummaryOf = (
       group: issueCount("group"),
       chapterYear: issueCount("chapter_year"),
       notPublished: issueCount("not_published"),
-    },
-    limits: {
-      entries: entries.length,
-      entriesMaximum: TIMELINE_ENTRIES_MAXIMUM,
-      responseBytes: estimateTimelineResponseBytes(
-        entries.map(timelineImportFieldsOf),
-      ),
-      responseBytesMaximum: TIMELINE_RESPONSE_BYTES_MAXIMUM,
     },
     lastUpdatedAt,
   };

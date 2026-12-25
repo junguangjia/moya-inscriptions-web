@@ -4,11 +4,12 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { me, setAccount, profile, command } = vi.hoisted(() => ({
+const { me, setAccount, profile, command, state } = vi.hoisted(() => ({
   me: vi.fn(),
   setAccount: vi.fn(),
   profile: vi.fn(),
   command: vi.fn(),
+  state: vi.fn(),
 }));
 vi.mock("./author-data", () => {
   class AuthorRequestError extends Error {
@@ -16,8 +17,21 @@ vi.mock("./author-data", () => {
       super(`status ${status}`);
     }
   }
+  let account: string | null = null,
+    epoch = 0;
   return {
-    authorClient: { me, setAccount, profile, command },
+    authorClient: {
+      me,
+      profile,
+      command,
+      state,
+      setAccount: (id: string | null) => {
+        setAccount(id);
+        if (id !== account) epoch++;
+        account = id;
+      },
+      accountEpoch: () => epoch,
+    },
     AuthorRequestError,
   };
 });
@@ -25,11 +39,13 @@ vi.mock("./local-library", () => ({
   readGuestFavorites: async () => [],
   pendingGuestBatch: async () => null,
   hasOtherGuestBatch: async () => false,
-  contentKey: vi.fn(),
+  contentKey: (target: { id: string }) => target.id,
   acknowledgeGuestBatch: vi.fn(),
   setGuestFavorite: vi.fn(),
 }));
 
+vi.mock("../analytics/client", () => ({ trackContentAction: vi.fn() }));
+import { useContentActions } from "./content-actions";
 import { AuthorProvider, useAuthors } from "./author-context";
 import { AuthorRequestError } from "./author-data";
 import { carrySessionNotice } from "./session-change";
@@ -268,3 +284,93 @@ it("reads only the own profile again after a follow, without invalidating lists"
     context.profileRevision,
   );
 });
+
+it.each([
+  ["like", "before", first],
+  ["like", "after", first],
+  ["favorite", "before", first],
+  ["favorite", "after", first],
+  ["like", "before", second],
+  ["favorite", "after", second],
+] as const)(
+  "handles a saved %s arriving %s a passive check for %o",
+  async (action, order, reader) => {
+    me.mockResolvedValue(first);
+    const target = { type: "work", id: "work-one" } as const;
+    const other = { type: "work", id: "work-two" } as const;
+    const empty = {
+      liked: false,
+      favorite: false,
+      likeCount: 0,
+      favoriteCount: 0,
+      commentCount: 0,
+    };
+    state.mockResolvedValue(empty);
+    let context!: ReturnType<typeof useAuthors>;
+    let row!: ReturnType<typeof useContentActions>, copy!: typeof row;
+    const Probe = () => {
+      context = useAuthors();
+      row = useContentActions(target, "甲");
+      copy = useContentActions(target, "甲");
+      useContentActions(other, "乙");
+      return null;
+    };
+    node = document.createElement("div");
+    document.body.append(node);
+    root = createRoot(node);
+    await act(async () =>
+      root!.render(
+        <AuthorProvider signInHref="/login">
+          <Probe />
+        </AuthorProvider>,
+      ),
+    );
+    const pages = context.listRevision;
+    state.mockClear();
+    let save!: () => void, check!: (value: typeof first) => void;
+    command.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        save = resolve;
+      }),
+    );
+    me.mockReturnValueOnce(
+      new Promise<typeof first>((resolve) => {
+        check = resolve;
+      }),
+    );
+    let result!: Promise<boolean> | void;
+    await act(async () => {
+      result = row.execute(action, {
+        kind: target.type,
+        id: target.id,
+        title: "甲",
+      });
+    });
+    expect(command).toHaveBeenCalledOnce();
+    await storage();
+    expect(context.checking).toBe(true);
+    const updated =
+      action === "like"
+        ? { liked: true, likeCount: 8 }
+        : { favorite: true, favoriteCount: 4 };
+    if (reader === first) state.mockResolvedValue({ ...empty, ...updated });
+    if (order === "before") await act(async () => save());
+    expect(state).not.toHaveBeenCalled();
+    await act(async () => check(reader));
+    if (order === "after") await act(async () => save());
+    expect(await result).toBe(reader === first);
+    if (reader === second) {
+      expect(context.collectionRevisions).toEqual({ likes: 0, favorites: 0 });
+      expect(row.state).toMatchObject({ ...empty, known: true });
+      expect(copy.state).toMatchObject({ ...empty, known: true });
+      return;
+    }
+    expect(context.listRevision).toBe(pages);
+    expect(
+      context.collectionRevisions[action === "like" ? "likes" : "favorites"],
+    ).toBe(1);
+    expect(row.state).toMatchObject(updated);
+    expect(copy.state).toMatchObject(updated);
+    expect(state).toHaveBeenCalledExactlyOnceWith(target);
+  },
+);

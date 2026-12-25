@@ -30,10 +30,14 @@ const tooling = new Set([
   "scripts/verify-task.mjs",
   "scripts/verify-apple.mjs",
   "scripts/verify-android.mjs",
+  "scripts/verify-harmony.mjs",
   "scripts/android-tokens.mjs",
   "scripts/android-parity.mjs",
   "scripts/android-assets.mjs",
   "scripts/android-qa-fixtures.mjs",
+  "scripts/harmony-tokens.mjs",
+  "scripts/harmony-parity.mjs",
+  "scripts/harmony-assets.mjs",
   "scripts/task-git.mjs",
   "scripts/task-context.mjs",
   "scripts/task-resources.mjs",
@@ -297,6 +301,7 @@ export function classifyTask(paths, event = "pull_request") {
       emailAuthTemplates.has(file) ||
       tooling.has(file) ||
       file === "apps/android/parity/parity.json" ||
+      file === "apps/harmony/parity/parity.json" ||
       // A workflow path cannot name the job an edit affects; script tests
       // assert the test and cms jobs' disposable-target marker steps.
       file.startsWith(".github/workflows/") ||

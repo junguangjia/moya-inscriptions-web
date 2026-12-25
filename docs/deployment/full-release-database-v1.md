@@ -248,9 +248,9 @@ doc gives a read-only preflight for these grants; run it after the grants and
 before the AI credential is relied on.
 
 Rows are not migration data. The first set arrives from a private file,
-validated against `timelineImportFileSchema` and the whole-set check
-`checkTimelineEntrySet`, through `scripts/import-timeline.mjs` with the
-migration role (`APP_MIGRATION_DATABASE_URL`). Build `@moya/contracts` and
+validated against `timelineImportFileSchema`, through
+`scripts/import-timeline.mjs` with the migration role
+(`APP_MIGRATION_DATABASE_URL`). Build `@moya/contracts` and
 `@moya/catalog-postgres` first, then run
 `node scripts/import-timeline.mjs --file <absolute path>`, a dry run that opens
 no connection and prints counts only, and add `--apply` once those counts are

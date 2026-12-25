@@ -297,7 +297,9 @@ class AppGraph(
     val snapshots: ReaderSnapshotStore get() = snapshotsFor(readerIdentity)
 
     /** The reads and first-page snapshots of 碑刻 and 书帖, created when one of them first opens. */
-    val listSourcesHandle: Lazy<ListSources> = lazy { PublicListSources(publicApi, { snapshots }, io) }
+    val listSourcesHandle: Lazy<ListSources> = lazy {
+        PublicListSources(publicApi, { snapshots }, io, transport = { sessionTransportHandle.value })
+    }
     val listSources: ListSources by listSourcesHandle
 
     /** The Search read, created when Search first opens. */
@@ -636,6 +638,7 @@ class AppGraph(
                 },
                 { _ -> recentListsHandle.value.clear() },
                 { account -> localInbox.eraseDeleted(account) },
+                { account -> articleDraftFiles.eraseDeleted(account) },
                 { account -> avatarSaveStore.eraseDeleted(account) },
                 { account -> publishingSourcesHandle.value.eraseDeleted(account); true },
             ),
@@ -644,7 +647,11 @@ class AppGraph(
 
     fun afterFirstFrame() {
         cachePressure.start()
-        scope.launch { pendingDeletion.resume() }
+        scope.launch(io) {
+            // Complete any article-only receipts left by versions before shared cleanup.
+            pendingDraftDeletion.resume()
+            pendingDeletion.resume()
+        }
         val signedIn = sessionTransportHandle.isInitialized() && sessionTransportHandle.value.identity.value.accountId != null
         if (avatarSavesHandle.isInitialized() || signedIn) {
             startAvatarSaves(avatarSavesHandle.value)
@@ -754,6 +761,20 @@ class AppGraph(
             it.onCacheWrite = cachePressure::privateWrite
             it.mayWriteCache = cachePressure::canStorePrivate
         }
+    }
+
+    // Article input lives in the private drafts area and follows the current login.
+    internal val articleDraftFiles: com.artvenn.app.article.ArticleDraftFiles by lazy {
+        com.artvenn.app.article.ArticleDraftFiles.create(appContext, network.origin.orEmpty()) { account ->
+            credentialStore.snapshots.value?.current?.takeIf { it.accountId == account }?.entryId
+        }
+    }
+
+    private val pendingDraftDeletion by lazy {
+        com.artvenn.app.data.PendingDeletion(
+            java.io.File(appContext.noBackupFilesDir, "pending-article-cleanup"),
+            listOf({ account -> articleDraftFiles.eraseDeleted(account) }),
+        )
     }
 
     private val sessionGateway: SessionGateway by lazy { PublicSessionGateway(publicApi, io) }

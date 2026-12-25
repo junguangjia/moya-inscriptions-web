@@ -1,0 +1,10 @@
+{
+  "module": {
+    "name": "feature_discover",
+    "type": "har",
+    "deviceTypes": [
+      "phone",
+      "tablet"
+    ]
+  }
+}

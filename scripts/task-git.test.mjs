@@ -363,12 +363,13 @@ test("checks origin as Git resolves it: every configured URL and every rewrite",
   );
   assert.equal(f.remoteRefs(), published, "no refusal pushed");
 
-  // A rewrite to another expected form of the same repository still works.
+  // A rewrite to another expected form of the same repository still works,
+  // including the canonical junguangjia owner path.
   f.good(
     "remote",
     "set-url",
     "origin",
-    "https://github.com/nontwo/moya-inscriptions-web",
+    "https://github.com/junguangjia/moya-inscriptions-web",
   );
   f.good("config", "url.git@github.com:.insteadOf", "https://github.com/");
   const committed = f.helper(["commit", "--message", "test: synthetic"]);
@@ -403,7 +404,12 @@ test("once Git is asked to write, a deadline, broken pipe or spawn error is FAIL
   const brokenPipe = spawnSync(process.execPath, ["-e", "process.exit(1)"], {
     input: "m".repeat(1024 * 1024),
   });
-  assert.equal(brokenPipe.error?.code, "EPIPE");
+  if (process.platform === "win32")
+    assert.ok(
+      ["EPIPE", "EOF"].includes(brokenPipe.error?.code),
+      `unexpected broken pipe code on win32: ${brokenPipe.error?.code}`,
+    );
+  else assert.equal(brokenPipe.error?.code, "EPIPE");
   assert.deepEqual(writeOutcome(brokenPipe, "GIT_COMMIT_FAILED"), {
     failure: "GIT_COMMIT_FAILED",
   });

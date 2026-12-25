@@ -1,0 +1,10 @@
+{
+  "module": {
+    "name": "feature_publish",
+    "type": "har",
+    "deviceTypes": [
+      "phone",
+      "tablet"
+    ]
+  }
+}

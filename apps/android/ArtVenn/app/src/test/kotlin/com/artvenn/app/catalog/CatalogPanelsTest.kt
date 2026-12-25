@@ -9,8 +9,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,7 +27,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
+import com.artvenn.app.R
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.shell.ShellReducer
@@ -27,6 +40,10 @@ import com.artvenn.app.shell.ShellScreen
 import com.artvenn.app.shell.ShellState
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennTheme
+import com.artvenn.model.CatalogFilterDimension
+import com.artvenn.model.CatalogFilterOptions
+import com.artvenn.model.CatalogKind
+import com.artvenn.model.ContentKind
 import com.artvenn.reading.CatalogFirstPage
 import com.artvenn.reading.InscriptionCursor
 import com.artvenn.reading.InscriptionListState
@@ -73,6 +90,248 @@ class CatalogPanelsTest {
                 ShellScreen(state = shell, onAction = { shell = ShellReducer.reduce(shell, it) })
             }
         }
+    }
+
+    @Test
+    fun calligraphyOptionsLoadOnlyUponOpeningAndCancelDiscardsTheDraft() {
+        val sources = FakeListSources()
+        val requests = mutableListOf<CatalogKind>()
+        val empty = CatalogFilterDimension(emptyList(), 0, 0)
+        sources.filterOptions = { kind ->
+            requests += kind
+            CatalogFilterOptions(empty.copy(values = listOf("东晋", "隋")), empty, empty, empty.copy(values = listOf("陕")), empty)
+        }
+        sources.catalogAnswers += Answer.Value(catalogPage(1, listOf(calligraphy("all")), total = 1))
+        sources.discoverAnswers += Answer.Value(discoveryPage(inscription("filtered", "合成兰亭").copy(kind = ContentKind.CALLIGRAPHY)))
+        shellWith(sources)
+        rule.onNodeWithContentDescription("筛选书帖").assertDoesNotExist()
+        tab("书帖").performClick()
+        rule.onNodeWithContentDescription("打开合成书帖all").assertExists()
+        rule.onNodeWithText("筛选").assertIsDisplayed()
+        rule.onNodeWithText("清除筛选").assertDoesNotExist()
+        assertTrue(requests.isEmpty())
+        rule.onNodeWithContentDescription("筛选书帖").performClick()
+        rule.onNodeWithText("筛选书帖").assertExists()
+        tab("地区").assertDoesNotExist()
+        rule.onNodeWithText("隋").performClick()
+        rule.onNodeWithContentDescription("关闭筛选").performClick()
+        rule.waitForIdle()
+        assertTrue(sources.queries.isEmpty())
+        rule.onNodeWithContentDescription("筛选书帖").performClick()
+        rule.onNodeWithText("隋").assertIsOff()
+        rule.onNodeWithText("东晋").performClick()
+        rule.onNodeWithText("确定").performClick()
+        rule.onNodeWithContentDescription("打开合成兰亭").assertExists()
+        assertEquals(listOf("东晋"), sources.queries.single().filters?.dynasty)
+        assertTrue(requests.isNotEmpty() && requests.all { it == CatalogKind.CALLIGRAPHY })
+        rule.onNodeWithText("东晋").assertDoesNotExist()
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已筛选")).assertExists()
+
+        // Reset is only an edit to the open sheet; cancelling keeps the previous result.
+        rule.onNodeWithContentDescription("筛选书帖").performClick()
+        rule.onNodeWithText("重置").performClick()
+        rule.onNodeWithText("东晋").assertIsOff()
+        rule.onNodeWithContentDescription("关闭筛选").performClick()
+        rule.onNodeWithContentDescription("打开合成兰亭").assertExists()
+        rule.onNodeWithContentDescription("筛选书帖").performClick()
+        rule.onNodeWithText("东晋").assertIsOn()
+        rule.onNodeWithText("重置").performClick()
+        rule.onNodeWithText("确定").performClick()
+        rule.onNodeWithContentDescription("打开合成书帖all").assertExists()
+        assertEquals(1, sources.catalogRequests.size)
+        assertEquals(1, sources.queries.size)
+    }
+
+    @Test
+    fun labelsKeepMainScriptAndDisputedAttribution() {
+        val script = R.string.detail_fact_script_style
+        assertEquals("行·楷", CatalogFilterLabels.short(script, "行书、楷书"))
+        assertEquals("行楷", CatalogFilterLabels.short(script, "行楷"))
+        assertEquals("楷书", CatalogFilterLabels.short(script, "楷书（含行书）"))
+        assertEquals("汉代刻文未含隶书", CatalogFilterLabels.short(script, "汉代刻文未含隶书"))
+        assertEquals("隶书", CatalogFilterLabels.short(script, "汉代刻文含隶书；清代另题"))
+        assertEquals("传褚遂良", CatalogFilterLabels.short(R.string.detail_fact_calligrapher, "褚遂良（传）"))
+        assertEquals("拟东魏", CatalogFilterLabels.short(R.string.detail_fact_dynasty, "东魏(拟)"))
+    }
+
+    @Test
+    fun shortChoicesPreserveAllTokensAndOfferAnExactSelection() {
+        val sources = FakeListSources()
+        val empty = CatalogFilterDimension(emptyList(), 0, 0)
+        val variants = listOf("行书", "碑额篆书;碑文行书(另说)")
+        sources.filterOptions = {
+            CatalogFilterOptions(empty, empty, empty, empty.copy(values = listOf("甘肃", "甘肃省")), empty.copy(values = variants))
+        }
+        repeat(2) { sources.discoverAnswers += Answer.Value(discoveryPage(inscription("item$it"))) }
+        shellWith(sources)
+        tab("碑刻").performClick()
+        rule.onNodeWithContentDescription("筛选碑刻").performClick()
+        tab("撰者").assertExists()
+        tab("书体").performClick()
+        rule.onNodeWithText(variants.last()).assertDoesNotExist()
+        rule.onNodeWithText("行书").performClick()
+        rule.onNodeWithText("原文").performClick()
+        rule.onNodeWithText(variants.last()).assertIsOn().performClick()
+        rule.onNodeWithText("简写").performClick()
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Indeterminate))
+            .assertIsDisplayed()
+        tab("地区").performClick()
+        rule.onNodeWithText("甘肃省").assertDoesNotExist()
+        rule.onNodeWithText("甘肃").performClick()
+        rule.onNodeWithText("确定").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("行书"), sources.queries.last().filters?.script)
+        assertEquals(listOf("甘肃", "甘肃省"), sources.queries.last().filters?.originalRegion)
+    }
+
+    @Test
+    fun theSheetKeepsCrossSectionSelectionsLocalUntilConfirmation() {
+        val sources = FakeListSources()
+        val empty = CatalogFilterDimension(emptyList(), 0, 0)
+        sources.filterOptions = { kind ->
+            assertEquals(CatalogKind.INSCRIPTION, kind)
+            CatalogFilterOptions(
+                dynasty = empty.copy(values = listOf("宋", "唐")),
+                script = empty.copy(values = listOf("楷书")),
+                calligrapher = empty.copy(values = listOf("欧阳询", "褚遂良")),
+                textAuthor = empty,
+                originalRegion = empty.copy(values = listOf("陕西")),
+            )
+        }
+        sources.discoverAnswers += Answer.Value(discoveryPage(inscription("all")))
+        sources.discoverAnswers += Answer.Value(discoveryPage(inscription("match")))
+        shellWith(sources)
+        tab("碑刻").performClick()
+        rule.onNodeWithContentDescription("筛选碑刻").performClick()
+        tab("地区").assertExists()
+        val tang = rule.onNodeWithText("唐").getUnclippedBoundsInRoot()
+        val song = rule.onNodeWithText("宋").getUnclippedBoundsInRoot()
+        assertTrue(tang.left < song.left)
+        rule.onNodeWithText("唐").performClick()
+        rule.onNodeWithText("宋").performClick()
+        rule.onNodeWithContentDescription("移除朝代「宋」").performClick()
+        rule.onNodeWithText("宋").assertIsOff()
+        tab("书者").performClick()
+        rule.onNodeWithContentDescription("查找书者").performTextInput("褚")
+        rule.onNodeWithText("欧阳询").assertDoesNotExist()
+        rule.onNodeWithText("褚遂良").performClick()
+        tab("地区").performClick()
+        rule.onNodeWithText("陕西").performClick()
+        rule.onNodeWithText("清空").performClick()
+        rule.onNodeWithText("陕西").assertIsOff()
+        tab("标题").performClick()
+        rule.onNodeWithContentDescription("标题或别名").performTextInput("  雁塔  ")
+        rule.waitForIdle()
+        assertEquals(1, sources.queries.size)
+        rule.onNodeWithText("确定").performClick()
+        rule.onNodeWithContentDescription("打开合成碑刻match").assertExists()
+        assertEquals(2, sources.queries.size)
+        val request = sources.queries.last()
+        assertEquals(listOf("唐"), request.filters?.dynasty)
+        assertEquals(listOf("褚遂良"), request.filters?.calligrapher)
+        assertEquals(emptyList<String>(), request.filters?.originalRegion)
+        assertEquals("雁塔", request.search)
+
+        sources.discoverAnswers += Answer.Failure(ReadingFailure.NETWORK)
+        sources.discoverAnswers += Answer.Value(discoveryPage(inscription("refreshed")))
+        rule.onNodeWithTag(INSCRIPTIONS_GRID_TAG).performTouchInput {
+            swipeDown(startY = height * .1f, endY = height * .9f)
+        }
+        rule.onNodeWithContentDescription("打开合成碑刻match").assertExists()
+        rule.onNodeWithText("重试").performClick()
+        rule.onNodeWithContentDescription("打开合成碑刻refreshed").assertExists()
+        assertEquals(listOf(request, request), sources.queries.drop(2))
+    }
+
+    @Test
+    fun switchingTabsKeepsTheActiveIndicatorScopedAndNeverSendsTheOtherTabsFilters() {
+        val sources = FakeListSources()
+        val none = CatalogFilterDimension(emptyList(), 0, 0)
+        sources.filterOptions = { CatalogFilterOptions(none, none, none, none, none.copy(values = listOf("隶书"))) }
+        sources.discoverAnswers += Answer.Value(discoveryPage())
+        sources.discoverAnswers += Answer.Value(discoveryPage())
+        sources.catalogAnswers += Answer.Value(catalogPage(1, listOf(calligraphy("all")), total = 1))
+        shellWith(sources)
+        tab("碑刻").performClick()
+        rule.onNodeWithContentDescription("筛选碑刻").performClick()
+        tab("书体").performClick()
+        rule.onNodeWithText("隶书").performClick()
+        rule.onNodeWithText("确定").performClick()
+        rule.waitForIdle()
+        val active = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已筛选")
+        rule.onNode(active).assertExists()
+        tab("书帖").performClick()
+        rule.onNode(active).assertDoesNotExist()
+        rule.onNodeWithContentDescription("筛选碑刻").assertDoesNotExist()
+        rule.onNodeWithContentDescription("筛选书帖").performClick()
+        tab("朝代").assertIsSelected()
+        rule.onNodeWithContentDescription("关闭筛选").performClick()
+        tab("碑刻").performClick()
+        rule.onNodeWithContentDescription("筛选碑刻").performClick()
+        tab("书体").assertIsSelected()
+        rule.onNodeWithText("隶书").assertIsOn()
+        rule.onNodeWithText("确定").performClick()
+        rule.waitForIdle()
+        assertEquals(2, sources.queries.size)
+    }
+
+    @Test
+    fun reorderingTheSameChoicesRetainsThePreviousResultAndCursor() {
+        val sources = FakeListSources()
+        val none = CatalogFilterDimension(emptyList(), 0, 0)
+        sources.filterOptions = {
+            CatalogFilterOptions(
+                none.copy(values = listOf("宋", "唐")), none, none, none,
+                none.copy(values = listOf("楷书", "行书")),
+            )
+        }
+        sources.discoverAnswers += Answer.Value(discoveryPage())
+        sources.discoverAnswers += Answer.Value(discoveryPage(inscription("match")))
+        shellWith(sources)
+        tab("碑刻").performClick()
+        rule.onNodeWithContentDescription("筛选碑刻").performClick()
+        rule.onNodeWithText("唐").performClick()
+        rule.onNodeWithText("宋").performClick()
+        tab("书体").performClick()
+        rule.onNodeWithText("楷书").performClick()
+        rule.onNodeWithText("行书").performClick()
+        rule.onNodeWithText("确定").performClick()
+        rule.onNodeWithContentDescription("打开合成碑刻match").assertExists()
+        rule.onNodeWithContentDescription("筛选碑刻").performClick()
+        rule.onNodeWithText("唐").assertIsOn().performClick()
+        rule.onNodeWithText("唐").assertIsOff().performClick()
+        tab("书体").performClick()
+        rule.onNodeWithText("楷书").assertIsOn().performClick()
+        rule.onNodeWithText("楷书").assertIsOff().performClick()
+        rule.onNodeWithText("确定").performClick()
+        rule.onNodeWithContentDescription("打开合成碑刻match").assertExists()
+        assertEquals(2, sources.queries.size)
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h300dp-land-mdpi")
+    fun shortSheetKeepsAuthorSearchFocusedAndMatchesReachable() {
+        val sources = FakeListSources()
+        val none = CatalogFilterDimension(emptyList(), 0, 0)
+        sources.filterOptions = {
+            CatalogFilterOptions(none, none, none.copy(values = listOf("欧阳询", "褚遂良")), none, none)
+        }
+        sources.discoverAnswers += Answer.Value(discoveryPage())
+        sources.discoverAnswers += Answer.Value(discoveryPage())
+        shellWith(sources)
+        tab("碑刻").performClick()
+        rule.onNodeWithContentDescription("筛选碑刻").performClick()
+        tab("书者").performScrollTo().performClick()
+        val choices = rule.onNodeWithTag("catalog-filter-options")
+        val field = rule.onNodeWithContentDescription("查找书者")
+        field.performTextInput("欧")
+        field.assertIsFocused().performTextInput("阳")
+        field.assertIsFocused()
+        choices.performScrollToNode(hasText("欧阳询"))
+        rule.onNodeWithText("欧阳询").assertIsDisplayed().performClick()
+        rule.onNodeWithText("确定").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("欧阳询"), sources.queries.last().filters?.calligrapher)
     }
 
     @Test

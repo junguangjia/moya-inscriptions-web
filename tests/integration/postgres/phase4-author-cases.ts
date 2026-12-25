@@ -1862,6 +1862,39 @@ export const registerPhase4AuthorTests = (
       });
       expect(noReceipt.status).toBe(422);
     });
+    it("validates catalog filter queries and keeps inscription as the default", async () => {
+      const base = (await server("production")) + "/v1/community/";
+      const legacy = await fetch(base + "filter-options");
+      expect(legacy.status).toBe(200);
+      const explicit = await fetch(base + "filter-options?kind=inscription");
+      expect(explicit.status).toBe(200);
+      expect(await explicit.json()).toEqual(await legacy.json());
+      const calligraphy = await fetch(base + "filter-options?kind=calligraphy");
+      expect(calligraphy.status).toBe(200);
+      expect(calligraphy.headers.get("cache-control")).toBe(
+        "private, no-store",
+      );
+      expect(await calligraphy.json()).toMatchObject({
+        originalRegion: { values: [], unknown: 0, unsupplied: 0 },
+      });
+      const query = (kind: string, filters: unknown) =>
+        "discover?" +
+        new URLSearchParams({ kind, filters: JSON.stringify(filters) });
+      const valid = query("calligraphy", { dynasty: ["合成甲"] });
+      expect((await fetch(base + valid)).status).toBe(200);
+      for (const path of [
+        "filter-options?kind=all",
+        "filter-options?kind=",
+        "filter-options?kind=calligraphy&kind=calligraphy",
+        "filter-options?kind=inscription&other=calligraphy",
+        valid + "&kind=inscription",
+        valid + "&filters=%7B%7D",
+        query("calligraphy", { originalRegion: ["@unknown"] }),
+        query("all", { dynasty: ["合成甲"] }),
+      ]) {
+        expect((await fetch(base + path)).status, path).toBe(422);
+      }
+    });
     it("serves Production business routes with PostgreSQL sessions while excluding Development sign-in", async () => {
       const token = generateSessionToken();
       const issuedAt = new Date();

@@ -231,6 +231,110 @@ test("Formal root serves only the request-rendered React Product Shell", async (
   ).toHaveCount(0);
 });
 
+test("Catalog filters keep separate selections across tabs and Detail", async ({
+  page,
+}) => {
+  const { shell } = await openFormalRoot(page);
+  const inscriptions = shell.locator('[data-home-feed-panel="inscriptions"]');
+  const books = shell.locator('[data-home-feed-panel="calligraphy"]');
+  const options = page.getByRole("dialog", { name: /^筛选/ });
+  const icon = shell.locator("[data-home-feed-panel] [data-catalog-filter]");
+  const choose = async (value: string) => {
+    const choice = options.getByRole("button", { name: value, exact: true });
+    await choice.click();
+    await expect(choice).toHaveAttribute("aria-pressed", "true");
+  };
+  const apply = async () => {
+    await options.getByRole("button", { name: "确定" }).click();
+    await expect(options).toHaveCount(0);
+  };
+  const reset = async () => {
+    await icon.click();
+    await options.getByRole("button", { name: "重置" }).click();
+    await apply();
+    await expect(icon).toHaveAttribute("data-filter-count", "0");
+  };
+  await expect(icon).toHaveCount(0);
+  await selectHomeFeed(page, "碑刻", "inscriptions");
+  await expect(icon).toHaveAccessibleName("筛选碑刻");
+  await expect(icon).toHaveText("筛选");
+  await expect(shell.locator("header [data-catalog-filter]")).toHaveCount(0);
+  await expect(inscriptions.locator("[data-catalog-filter]")).toHaveCount(1);
+  await icon.click();
+  await choose("唐");
+  await expect(
+    options.getByRole("button", { name: "地区", exact: true }),
+  ).toBeVisible();
+  await choose("书者");
+  const nameLookup = options.getByRole("searchbox", { name: "查找书者" });
+  await expect(nameLookup).toBeVisible();
+  await nameLookup.fill("未匹配的书者");
+  await expect(options.getByText("未找到匹配项")).toBeVisible();
+  await options
+    .getByRole("button", { name: "取消筛选" })
+    .dispatchEvent("wheel", { deltaX: 100, deltaY: 0 });
+  await expect(icon).toHaveAccessibleName("筛选碑刻");
+  await expect(
+    options.getByRole("button", { name: "移除朝代唐" }),
+  ).toBeVisible();
+  await apply();
+  await expect(icon).toHaveAttribute("data-filter-count", "1");
+  await icon.focus();
+  await page.keyboard.press("Enter");
+  await choose("书者");
+  await nameLookup.fill("未匹配的书者");
+  await options.getByRole("button", { name: "重置" }).click();
+  await expect(nameLookup).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(options).toHaveCount(0);
+  await expect(icon).toBeFocused();
+  await expect(icon).toHaveAttribute("data-filter-count", "1");
+  await expect(inscriptions.locator("[data-catalog-id]")).toHaveCount(1);
+  await expect(inscriptions.getByText("运行时无图碑刻")).toBeVisible();
+  await selectHomeFeed(page, "书帖", "calligraphy");
+  await expect(icon).toHaveAccessibleName("筛选书帖");
+  await expect(icon).toHaveAttribute("data-filter-count", "0");
+  await icon.click();
+  await choose("宋");
+  await expect(
+    options.getByRole("button", { name: "地区", exact: true }),
+  ).toHaveCount(0);
+  await choose("标题");
+  await options.getByRole("searchbox", { name: "标题或别名" }).fill("  册页  ");
+  await apply();
+  await expect(icon).toHaveAttribute("data-filter-count", "2");
+  await activeCatalogOpener(shell, runtimeIds.calligraphy).click();
+  await expect(detailDialog(page)).toBeVisible();
+  await detailDialog(page)
+    .getByRole("button", { name: "返回", exact: true })
+    .click();
+  await expect(detailDialog(page)).toHaveCount(0);
+  await expect(icon).toHaveAttribute("data-filter-count", "2");
+  await icon.click();
+  await options.getByRole("button", { name: "重置" }).click();
+  await options
+    .getByRole("button", { name: "取消筛选" })
+    .click({ position: { x: 12, y: 15 } });
+  await expect(options).toHaveCount(0);
+  await expect(icon).toHaveAttribute("data-filter-count", "2");
+  await icon.click();
+  await choose("标题");
+  await expect(
+    options.getByRole("searchbox", { name: "标题或别名" }),
+  ).toHaveValue("册页");
+  await options
+    .getByRole("searchbox", { name: "标题或别名" })
+    .fill("无匹配标题");
+  await apply();
+  await expect(books.getByText("没有符合条件的内容")).toBeVisible();
+  await reset();
+  await expect(books.locator("[data-calligraphy-all]")).toBeVisible();
+  await selectHomeFeed(page, "碑刻", "inscriptions");
+  await expect(inscriptions.locator("[data-catalog-id]")).toHaveCount(1);
+  await reset();
+  await expect(inscriptions.locator("[data-catalog-id]")).toHaveCount(3);
+});
+
 test("Formal root composes truthful runtime list states", async ({ page }) => {
   // The shared anonymous fixture normally returns healthy empty lists. Keep
   // this failure-state journey explicit rather than relying on a missing route.
@@ -391,7 +495,7 @@ test("Formal timeline keeps the policy notice readable and closable", async ({
 test("Formal timeline says it is unavailable when its rows cannot load", async ({
   page,
 }) => {
-  await page.route("**/api/community/timeline", (route) =>
+  await page.route(/\/api\/community\/timeline(?:\/|$)/u, (route) =>
     route.fulfill({ status: 503 }),
   );
   const { shell } = await openFormalRoot(page);
@@ -399,6 +503,9 @@ test("Formal timeline says it is unavailable when its rows cannot load", async (
   const timeline = shell.locator('[data-home-feed-panel="timeline"]');
   await expect(timeline).toContainText("时间轴暂时不可用");
   await expect(timeline).toContainText("请稍后再试。");
+  // The page may have brought the first rows, or gone out without them when
+  // they were late (timeline-fast-load-v1); nothing of the rest is shown.
+  await expect(timeline).not.toContainText("运行时多图碑刻");
   await selectHomeFeed(page, "发现", "discover");
   await expect(
     shell.locator(

@@ -29,6 +29,7 @@ import com.artvenn.app.R
 import com.artvenn.app.shell.HomeReselect
 import com.artvenn.app.data.ListSources
 import com.artvenn.designsystem.ArtVennLoadingLine
+import com.artvenn.model.CatalogKind
 import com.artvenn.model.ContentCard
 import com.artvenn.model.ContentKind
 import com.artvenn.model.ContentTargetType
@@ -60,6 +61,18 @@ fun InscriptionsPanel(
     onOpenDetail: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    CatalogFilterPanel(CatalogKind.INSCRIPTION, active, contentPadding, onOpenDetail, modifier) {
+        AllInscriptions(active, contentPadding, onOpenDetail)
+    }
+}
+
+@Composable
+private fun AllInscriptions(
+    active: Boolean,
+    contentPadding: PaddingValues,
+    onOpenDetail: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val sources = LocalListSources.current
     if (sources == null) {
         Box(modifier.fillMaxSize().padding(contentPadding)) { ArtVennLoadingLine(stringResource(R.string.loading)) }
@@ -72,7 +85,28 @@ fun InscriptionsPanel(
     VisibleCardTracking(active, viewModel, { on, resumed -> viewModel.setActive(on, resumed) }, viewModel::reportVisibleKeys) {
         if (grid.isScrollInProgress) null else grid.layoutInfo.visibleItemsInfo.map { it.key }
     }
-    val refresh: () -> Unit = { if (active) viewModel.refresh() }
+    RefreshableInscriptions(
+        state, active, contentPadding, onOpenDetail, { viewModel.loadMore() }, { viewModel.retry() },
+        viewModel::reportPosition, { viewModel.refresh() }, modifier, grid,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RefreshableInscriptions(
+    state: InscriptionListState,
+    active: Boolean,
+    contentPadding: PaddingValues,
+    onOpenDetail: (String) -> Unit,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
+    onPosition: (Boolean) -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    grid: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+    kind: CatalogKind = CatalogKind.INSCRIPTION,
+) {
+    val refresh: () -> Unit = { if (active) onRefresh() }
     HomeReselect(active, grid, refresh)
     PullToRefreshBox(
         isRefreshing = state.resetting && state.loading,
@@ -80,16 +114,10 @@ fun InscriptionsPanel(
         modifier = modifier.fillMaxSize(),
     ) {
         Column(Modifier.fillMaxSize()) {
-            if (state.resetting) state.failure?.let { InscriptionsError(it) { viewModel.retry() } }
+            if (state.resetting) state.failure?.let { InscriptionsError(it, onRetry) }
             InscriptionsContent(
-                state = state,
-                active = active,
-                contentPadding = contentPadding,
-                onOpenDetail = onOpenDetail,
-                onLoadMore = { viewModel.loadMore() },
-                onRetry = { viewModel.retry() },
-                onPosition = viewModel::reportPosition,
-                gridState = grid,
+                state, active, contentPadding, onOpenDetail, onLoadMore, onRetry, onPosition,
+                gridState = grid, kind = kind,
             )
         }
     }
@@ -110,6 +138,7 @@ internal fun InscriptionsContent(
     onPosition: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+    kind: CatalogKind = CatalogKind.INSCRIPTION,
 ) {
     ReaderPositionEffect(gridState, onPosition)
     // A grid resting at its top stays there when rows arrive, and a stale layout never counts as
@@ -124,6 +153,7 @@ internal fun InscriptionsContent(
             itemCount = state.items.size + 1,
         )
     }
+    val inscription = kind == CatalogKind.INSCRIPTION
     CatalogMasonry(
         items = state.items,
         key = { it.target.identityKey },
@@ -131,17 +161,18 @@ internal fun InscriptionsContent(
         wantsSpan = ::wantsSpan,
         state = gridState,
         contentPadding = contentPadding,
-        label = stringResource(R.string.inscriptions_list_label),
-        modifier = modifier.fillMaxSize().testTag(INSCRIPTIONS_GRID_TAG),
+        label = stringResource(if (inscription) R.string.inscriptions_list_label else R.string.filter_calligraphy_results),
+        modifier = modifier.fillMaxSize().testTag(if (inscription) INSCRIPTIONS_GRID_TAG else CALLIGRAPHY_ALL_GRID_TAG),
         footer = { InscriptionsFooter(state, onRetry) },
     ) { card, slotWidthPx, span ->
         val open = if (card.target.type == ContentTargetType.CATALOG) ({ onOpenDetail(card.target.id) }) else null
-        InscriptionCard(card, slotWidthPx, span, open)
+        InscriptionCard(card, slotWidthPx, span, open, showCalligraphyPeriod = !inscription)
     }
 }
 
-/** `isFullSpan` of the 碑刻 list (discovery-feed.tsx): an inscription whose cover is ultra-wide. */
+/** Ultra-wide catalog covers may span both columns in either tab. */
 private fun wantsSpan(card: ContentCard): Boolean {
     val media = card.media ?: return false
-    return card.kind == ContentKind.INSCRIPTION && CardCover.isUltraWide(media.width, media.height)
+    return (card.kind == ContentKind.INSCRIPTION || card.kind == ContentKind.CALLIGRAPHY) &&
+        CardCover.isUltraWide(media.width, media.height)
 }

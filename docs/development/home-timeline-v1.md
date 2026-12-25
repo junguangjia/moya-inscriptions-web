@@ -62,16 +62,15 @@ that. The database is now the master:
   the Owner's guarded path for replacing the whole set.
 - After that, the Owner and AI create and edit rows through the Backend's
   operator routes. Admin calls those routes and never touches the table.
-- No row is deleted through the Backend. A hidden row leaves the public read at
-  once, and can be shown again.
+- No row is deleted through the Backend. A hidden row leaves the public list
+  within about two seconds (see [The kept list](#the-kept-list)), and can be
+  shown again.
 
 Every writer runs its checks inside the shared content-operator lock, against
 the contract's import row, `timelineImportEntrySchema`. The import holds its
-whole file to `checkTimelineEntrySet`: every row passes, each id and Catalog
-record appears once, the file has at most `TIMELINE_ENTRIES_MAXIMUM` rows, and
-its response estimate is within `TIMELINE_RESPONSE_BYTES_MAXIMUM`. An operator
-write runs `checkTimelineEntryWrite` over the stored set before and after it,
-and is refused only for what it makes worse:
+whole file to `timelineImportFileSchema`: every row passes, and each id and
+Catalog record appears once. An operator write runs `checkTimelineEntryWrite`
+over the rows it stores, and is refused only for what it makes worse:
 
 - Each row the write stores must pass the import row when the write creates it,
   changes one of its import fields (`position` included) or leaves it visible;
@@ -80,17 +79,13 @@ and is refused only for what it makes worse:
   its year, so it is refused while a visible row of that year fails, or while a
   hidden one that fails would move.
 - Every other stored row is left out of the check, whether it passes or not.
-- `TIMELINE_FULL` only when the write adds rows past the maximum, and
-  `TIMELINE_TOO_LARGE` only when the estimate after the write is past its limit
-  and above the estimate before it. Hidden rows count toward both limits.
 - Ids and Catalog links stay unique by the table's keys, which answer
   `ENTRY_EXISTS` and `CATALOG_ALREADY_LINKED`.
 
-So no write takes the set past a limit, and while the set is within its limits,
-no write turns a public read that passes into one that fails. A stored row fails
-the contract, or the set passes a limit, only after direct SQL or a contract
-change. Past `TIMELINE_ENTRIES_MAXIMUM`, showing a hidden row can still make the
-public read fail. A row that fails can be hidden at once and fixed with
+No write is refused for how many rows there are or how large the list is (see
+[No ceiling](#no-ceiling)), and no write turns a public read that passes into
+one that fails. A stored row fails the contract only after direct SQL or a
+contract change. It can be hidden at once and fixed with
 `update-timeline-entry`, one at a time (see the refusals below).
 
 Group and chapter consistency are reported, not enforced: the summary counts
@@ -112,6 +107,173 @@ brings a replaced id back one version past the row it replaces, so a version
 read before an import never matches the row that replaces it. An id the import
 drops and a later import or create brings back starts again at version 1.
 
+## How the list travels (timeline-fast-load-v1)
+
+Owner direction (2026-12-24, Issue #530), after the list had grown:
+
+> 实际分析这种应该怎么设计才能够大幅度改善
+
+> 这是什么情况，我不要这种限制
+
+> 可以 但是确保你是最优方案
+
+Until then one uncompressed answer carried every row, the Backend assembled it
+again on every read, and a limit on its size refused writes. Now the Backend
+keeps the finished list, the list travels compressed and in parts, and nothing
+limits how many rows it holds.
+
+### The reads
+
+Three reads answer from the same kept list. They pass the product access gate,
+refuse any query string, and answer Brotli or gzip to a request that accepts it.
+
+| Route                                       | What it answers                                                                 | `cache-control`                       |
+| ------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------- |
+| `GET /v1/community/timeline`                | `{entries}`: every visible row, in order, as installed apps have always read it | `private, no-cache`                   |
+| `GET /v1/community/timeline/manifest`       | `{version, parts}`: each part's `id` and `fromYear`, in order                   | `private, no-cache`                   |
+| `GET /v1/community/timeline/parts/{partId}` | `{entries}`: the rows of one part                                               | `private, max-age=2592000, immutable` |
+
+Each answer names its content in a strong ETag, the version or the part's id,
+and answers 304 to an `If-None-Match` that holds it. The rows of all parts, in
+the manifest's order, are exactly the whole list, so a reader shows a list only
+once it holds every part. A part that the current list no longer holds answers
+404 with `no-store`, and the reader asks for the manifest again. The Backend
+keeps no old part, so a hidden or withdrawn row cannot be fetched from it under
+an old id. A device that has read a part may use it for 30 days without asking,
+also after sign-out or removal from a closed beta:
+[Closed-beta access](../production/closed-beta-access-v1.md#where-it-is-enforced)
+says what stays there.
+
+**Parts.** The list is cut at fixed years: the range `[-4096, 4096)` is halved
+at its middle year while it holds more than 300 rows and spans more than one
+year, and a range without rows gives no part. So an edited row changes one part,
+or two when its year changes. A part's id is the first 32 hexadecimal digits of
+the SHA-256 of its JSON, and the version is the same over the ids in order. The
+same rows give the same names in any process and after any restart.
+
+### The kept list
+
+`TimelineSnapshots` in
+`services/backend-runtime/src/community/timeline-snapshots.ts` holds one
+finished list in memory, every answer plain and compressed. A new list takes its
+place in one assignment, and parts that did not change are taken over as they
+are.
+
+- **Under 60 seconds old, with no row written since:** answered as it is.
+- **Older, or a row was written:** still answered at once, while one build runs
+  behind the readers. Nobody waits for it.
+- **A committed create, update or reorder** starts a build at once, at most one
+  a second, and a write stored while a build runs gets one more. So an edit
+  shows within about two seconds. A replayed receipt changed nothing and starts
+  none.
+- **A Catalog change** (a record published, withdrawn or given another image),
+  the import and direct SQL are not told to the Backend. They show within about
+  a minute of the next read.
+- **One build runs at a time.** It keeps its turn until it ends, so a slow
+  database never gets a second one beside it. A reader who has to wait for it
+  waits a minute at most and then gets a failure, and whoever comes later while
+  it still runs gets one at once; its list is taken all the same when it comes.
+  Only a build that hangs for five minutes is given up, so that the next one can
+  start.
+- **A failed build** leaves the last good list in place, for ten minutes after
+  its rows were read at most. An edit stored meanwhile waits with it, a hidden
+  row included. Then a reader waits for a build and gets its failure, a 503. The
+  next build behind the readers starts ten seconds after the failure at the
+  earliest.
+- **A linked image that does not resolve** through a fault holds nothing back.
+  The new list borrows the image from the last one while the record still names
+  that same image, for ten minutes at most after it last resolved. An image that
+  cannot be borrowed, a new one for example, leaves its row as text until a
+  later build resolves it, within about a minute of reads. An outage, in which
+  no image resolves at all, fails the build instead.
+- **A signed image URL** ends after `COS_SIGNED_URL_TTL_SECONDS`, so a list with
+  one in it is answered for half that time at most, 150 seconds with the
+  template's 300. After a longer quiet stretch the first reader waits for a
+  build.
+- **Before the Backend listens** it builds the list once, for 5 seconds at most.
+  It starts in any case; without a list the first visitor waits for the build.
+
+The log names a fault and never its content: `[timeline] build_failed` when a
+build fails or takes longer than a minute, once until one succeeds again,
+`[timeline] linked_image_fallback` and `[timeline] not_ready_at_start`. Each
+Backend process keeps its own list, so an edit made through another process
+shows within a minute as well.
+
+A build reads the visible rows, then gives each linked record that is published
+its one representative image in a single statement, by the rules every card
+follows. The images resolve 1,000 at a time. With synthetic data (2,500 rows,
+1,100 of them linked, 4,400 published records of four images each) on one
+machine, a build took 1.5 s before and takes 0.2 s now.
+
+Published image addresses never change, which is what lets a part keep its name.
+A `display/v1` object without published renditions, and every `display/v1`
+object while edge delivery is off, as in a closed beta, has only a signed URL.
+It is signed again in every build, so it renames its part each time.
+
+### No ceiling
+
+The timeline has no maximum number of rows and no maximum size, by the
+[2026-12-24 amendment](../governance/amendments/2026-12-24-timeline-without-ceilings.md).
+The list, the import file and the post counts carry no maximum in the contract,
+both adapters read every row, and `TIMELINE_FULL` and `TIMELINE_TOO_LARGE` no
+longer exist. What bounds one request stays: pages of 50 rows, 100 `ids`, text
+lengths, and one start year in a reorder.
+
+### In the Web
+
+**The beginning.** The home page brings the manifest and the rows of its first
+headings, so the tab opens with rows. It holds only headings that no later part
+can add a row to. The page does not wait for them: they have until 50 ms after
+the page's own reads began, or until those reads end if that is later, and
+without them the tab loads as it did. A jump, the 纪年 sheet and the reign
+search wait for the whole list and are then carried out. An address with a year
+goes to that year and never shows those rows first.
+
+**The whole list.** The first time the tab opens, the page asks for every part
+it does not hold, all at once, through two routes that hand on the Backend's
+bytes, tag, lifetime and compression unopened
+(`apps/web/lib/public-api/timeline-relay.ts`; the community relay unpacks an
+answer and stores none). The parts stay in the browser's own HTTP cache, so a
+later visit asks for the small manifest and fetches only the parts that changed.
+The list is put together only when all parts are here, and takes the place of
+the first rows, or of an older list, in one step and without moving a row. A
+part that fails is asked for once more, past the browser's copy. When one was
+just replaced the page reads the manifest again and goes through three manifests
+at most. When the rest does not come, the first rows stay and the message stands
+under them.
+
+**An older list.** After 60 seconds a feed that comes back asks for the manifest
+again. A new list, or new post counts, that arrive while Detail, a dialog or
+another feed covers the timeline are drawn when the reader is back, so the
+reader's row keeps its place.
+
+**An older Backend.** When it does not know the manifest, the page reads the
+whole list as before.
+
+**Text widths.** Row heights need the width of every title before the first
+paint, and asking the canvas for thousands of them took a phone longer than all
+the rest. A text is as wide as its full-width characters and the short runs
+between them, so some twenty widths answer for all.
+
+### Releasing it
+
+The release is a separate Owner approval. It needs no migration, no grant and no
+import. The Backend, the Admin and the Web ship together, with the Nginx
+template's compression of the public JSON lists
+([`infra/production/README.md`](../../infra/production/README.md)). The summary
+loses its `limits`, and the Admin parses it strictly, so the Backend and the
+Admin ship and roll back together: between their restarts only
+`read-timeline-summary` can answer `OPERATOR_RESPONSE_INVALID`. A Web and a
+Backend of different releases work together, in either order, while the list
+stays below the old limits. The commit merged for the release sets
+`ADMIN_MCP_CONTRACT_VERSION` to the release day.
+
+The release before this one still has those limits. Once more than 5,000 rows
+are visible its Backend answers 503 for the whole timeline and its Web refuses
+the list, and its relay refuses the whole list above 4.5 MB uncompressed. So as
+long as a rollback must stay possible, keep at most 5,000 visible rows and the
+whole list under 4.5 MB, or hide the extra rows before rolling back.
+
 ## Admin MCP ops
 
 Five ops on tools that already exist, on the `community` credential. Each is
@@ -121,7 +283,7 @@ the same powers in an Admin session.
 | Op                                | Tool            | Backend route                                    | What it does                                      |
 | --------------------------------- | --------------- | ------------------------------------------------ | ------------------------------------------------- |
 | `community.read-timeline`         | `admin_read`    | `GET /internal/community/timeline-entries`       | A filtered page of stored rows                    |
-| `community.read-timeline-summary` | `admin_read`    | `GET /internal/community/timeline-summary`       | Counts, issues and limits                         |
+| `community.read-timeline-summary` | `admin_read`    | `GET /internal/community/timeline-summary`       | Counts and issues                                 |
 | `community.create-timeline-entry` | `admin_execute` | `POST /internal/community/timeline-entries`      | One new row under a chosen id                     |
 | `community.update-timeline-entry` | `admin_execute` | `POST /internal/community/timeline-entries/{id}` | Edit, hide, show, link, unlink or regroup one row |
 | `community.reorder-timeline`      | `admin_execute` | `POST /internal/community/timeline-order`        | The order of one start year's rows                |
@@ -148,8 +310,7 @@ such as `constructor`.
 **`read-timeline-summary`.** Counts over every stored row: visible and hidden,
 on the axis and on the shelf, per chapter, by link state, by last writer and by
 issue. It also counts the groups among visible rows, and those that fold (three
-or more members). It gives the row count and response estimate against their
-limits, and the last change time.
+or more members), and gives the last change time.
 
 **`create-timeline-entry`.** The caller chooses the id. Optional fields default
 to null, and `disputed` to false. Without `position`, the row goes to the end of
@@ -213,8 +374,6 @@ Refusals change nothing and record nothing:
 | ------------------------ | ----------------------------------------------------------------------------------------------- | ---- |
 | `ENTRY_EXISTS`           | The new id is taken                                                                             | 422  |
 | `CATALOG_ALREADY_LINKED` | Another row links that Catalog record                                                           | 422  |
-| `TIMELINE_FULL`          | The write would add rows past `TIMELINE_ENTRIES_MAXIMUM`                                        | 422  |
-| `TIMELINE_TOO_LARGE`     | The write would grow the response estimate and leave it past its limit                          | 422  |
 | `ENTRY_INVALID`          | A row the write stores, visible after it or with an import field changed, fails the import row  | 422  |
 | `SET_CHANGED`            | A reorder does not list exactly the rows of its year                                            | 422  |
 | `STATE_CONFLICT`         | The row changed since the caller read it                                                        | 409  |
@@ -227,7 +386,8 @@ turns every 409 into `STATE_CONFLICT`. The AI sees a named refusal as a failed
 target under its code, and a stale version as a conflict.
 
 A stored row that fails the contract never refuses another write; read
-`issue=contract` to find one. While it is visible, the public read fails and the
+`issue=contract` to find one. While it is visible, no new list can be built: the
+last good one stays for ten minutes at most, then the public read fails and the
 feed shows as unavailable. Hide it at once with `update-timeline-entry`, which
 passes although the row fails, then fix it with the same op. Until it passes,
 showing it, a change that still fails, and a reorder of its year while it is
@@ -278,13 +438,50 @@ carries the choice and the Web draws what it says, so moving a row is an
 rows with an approximate period were moved onto the axis through the Admin MCP
 on 2026-11-07; only dynasty- or polity-level rows stay off it.
 
-**年代不详.** Nothing is hidden behind a 「其他」 shelf any more. A chapter's
+**Dynasties.** Owner direction (2026-12-24, Issue #525):
+
+> 时间轴里面最好分的再清一点，金是金，宋是宋，辽是辽，不要把好几个这种东西给强行并到一起
+
+Five of the contract's chapters are periods that hold several dynasties,
+and 西汉 carries 新莽. The Web splits them by the row's `polity` and gives each
+dynasty its own heading, 纪年 cell, 时代尺 row and place on the rail
+(`timelineEraOf` and `SPLIT_CHAPTERS` in `timeline-model.ts`):
+
+| Chapter  | Headings                                                     |
+| -------- | ------------------------------------------------------------ |
+| 西汉     | 西汉, 新莽                                                   |
+| 三国     | 曹魏, 蜀汉, 孙吴                                             |
+| 两晋     | 西晋, 东晋, 十六国, 高句丽                                   |
+| 南北朝   | 北魏, 东魏, 西魏, 北齐, 北周, 南朝宋, 南朝齐, 南朝梁, 南朝陈 |
+| 五代十国 | 五代, 十国                                                   |
+| 宋辽金夏 | 辽, 宋, 高丽, 西夏, 金                                       |
+
+A row whose regime the heading does not name says it first in its own
+line: 前秦 under 十六国, 后周 under 五代, 大理国 under 宋, 吐蕃 under 唐. The
+line leaves it out when the date already says it (后燕建兴十年). A row whose
+`polity` is null or names none of these stands under the chapter's own name,
+which shows only when there is such a row.
+
+So `polity` decides the heading, and `chapter` only settles a name that two
+periods share (吴 in 春秋, 三国 and 五代十国). The chapter follows a row's start
+year, so a dynasty that crosses a chapter's border carries two of them: 辽 in
+942 is filed under 五代十国, and 北凉 in 高昌 under 南北朝. Such a row still
+stands under its dynasty, because a dynasty also claims a row of another chapter
+where their years overlap. One shared border year is not enough: a 明 text recut
+under 清 stays with 清 and names 明 itself. To move a row, correct its `polity`
+with `update-timeline-entry`. The contract, the table and the Admin keep the
+nineteen chapters, and the 总尺 strip, which carries no names, still shows them.
+
+Dynasties overlap in time, so the address names the dynasty as `era` beside
+`year` where the year alone would open another one.
+
+**年代不详.** Nothing is hidden behind a 「其他」 shelf any more. A dynasty's
 off-axis rows close it under a small heading 「年代不详」, one row each, in the
 public read's order, and each opens like any row. They print no year and no
 mark, on a dotted spine, and name their entry by its short title, as the axis
 rows do (the 词条卡 and the deck give the full title). The position bar
 reads 「唐 · 年代不详」 and writes no year to the URL, and a year or reign jump
-never lands on them. A chapter with only off-axis rows shows its head, then the
+never lands on them. A dynasty with only off-axis rows shows its head, then the
 heading, with no empty row.
 
 **Folds.** No year folds: every row of a year shows, however many share it, and
@@ -293,10 +490,14 @@ A group is the rows that share a `groupId`, a curated set of one place and one
 kind such as 石鼓, 熹平石经 or 云峰山摩崖. Three or more members fold into one
 row where the first member stands, and a pair stays two plain rows;
 under 年代不详 a group folds the same way. On-axis and off-axis members of one
-id fold apart. Within a year the order stays: rows with an image, then groups,
-then text-only rows, each in position order.
+id fold apart, and so do members of different dynasties. Within a year the order
+stays: rows with an image, then groups, then text-only rows, each in position
+order.
 
 ## Behavior Matrix
+
+Issue #525 adds the rows for the dynasties inside a chapter; they replace every
+earlier row's 「chapter」 heading, 纪年 cell and rail glyph.
 
 The frozen Behavior Matrix is in Issue #384 and wins over tests. It covers rows
 present, linked, unpublished and unlinked rows, the unavailable message, old
@@ -437,10 +638,12 @@ The App-role preflight in
 `community.timeline_entries` for reads only. Its timeline row reads null, not an
 error, before step 1, while this preflight needs the table.
 
-A withdrawn Catalog record loses its link and image on the next read, and its
-row stays as text. To take the row off the timeline as well, for a rights
-request for example, hide it with `update-timeline-entry`. Removing the stored
-row waits for hard delete, or for an import with `--replace-operator-edits`.
+A withdrawn Catalog record loses its link and image within about a minute of the
+next read, and its row stays as text. To take the row off the timeline as well,
+for a rights request for example, hide it with `update-timeline-entry`. While no
+new list can be assembled, the last one still shows the row, for ten minutes at
+most; a restart of the Backend drops that list at once. Removing the stored row
+waits for hard delete, or for an import with `--replace-operator-edits`.
 
 If the table is missing or empty, or the read fails, the feed
 shows 时间轴暂时不可用 / 请稍后再试。 and the other feeds are unaffected.
@@ -696,8 +899,9 @@ access gate like the other community reads.
 | `GET /v1/community/content/{type}/{id}/timeline-entry`        | `{entry: {id, title, fullTitle} \| null}`: the visible entry a work is attached to, or the visible row that links a Catalog record. A target the viewer may not see answers 404 |
 | `POST /v1/community/publishing/works/{workId}/timeline-entry` | `{requestId, entryId \| null}` attaches an own work, moves it or takes it off; answers `{workId, entryId, version}`, with version 0 while the work has no row                   |
 
-`post-counts` is also a valid entry id, so it is reserved: no
-`timeline/{entryId}` route may be added beside it.
+`post-counts` is also a valid entry id, and so is `manifest`, so both are
+reserved: no `timeline/{entryId}` route may be added beside them. A row named
+`parts` keeps its posts at `timeline/parts/posts`, because no part has that id.
 
 The author command runs as author action `publishing.work.timeline_entry`. It
 takes effect at once and writes no revision. A lost answer is safe to retry with

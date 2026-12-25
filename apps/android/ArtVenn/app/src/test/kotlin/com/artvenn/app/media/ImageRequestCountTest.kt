@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -105,6 +106,15 @@ class ImageRequestCountTest {
         }
     }
 
+    // These tests change their fixture outside composition, then observe only the fake network.
+    // Publish those inputs before polling so no unrelated frame is needed to trigger recomposition.
+    private fun changeSlots(change: () -> Unit) {
+        rule.runOnIdle {
+            change()
+            Snapshot.sendApplyNotifications()
+        }
+    }
+
     private fun waitUntilShown() {
         rule.waitUntil(WAIT_MS) {
             rule.onAllNodes(SemanticsMatcher.expectValue(ImageSlotStateKey, ImageSlotState.SHOWN)).fetchSemanticsNodes().size == slots.size
@@ -167,7 +177,7 @@ class ImageRequestCountTest {
         rule.waitForIdle()
         rule.onNode(SemanticsMatcher.expectValue(ImageSlotStateKey, ImageSlotState.PLACEHOLDER)).assertExists()
         assertFalse(network.seen.any { it.path == path })
-        rule.runOnIdle { belowFold = false }
+        changeSlots { belowFold = false }
         waitUntilShown()
         assertEquals(1, network.seen.count { it.path == path })
     }
@@ -191,7 +201,7 @@ class ImageRequestCountTest {
             rule.waitForIdle()
             pipeline.setLookAhead(DiscoverImageLookAhead.FEED, registration, images.map { InlinePrefetchTarget(it, frame) })
             rule.waitWithMainLooper(WAIT_MS) { network.seen.any { it.path == next } }
-            rule.runOnIdle { belowFold = false }
+            changeSlots { belowFold = false }
             waitUntilShown()
             response.countDown()
             val target = checkNotNull(pipeline.inlineSource(images.last(), 1080.0))
@@ -279,7 +289,7 @@ class ImageRequestCountTest {
         val media = discoverStill("9")
         revisit { slots = listOf(media to 240.0) }
         network.failing += media.responsive.src.removePrefix(MEDIA)
-        rule.runOnIdle { inlineFrame = InlineImageFrame(1080, 1440, ImageFraming.Contain, discoverPost = true) }
+        changeSlots { inlineFrame = InlineImageFrame(1080, 1440, ImageFraming.Contain, discoverPost = true) }
         rule.waitUntil(WAIT_MS) {
             rule.onAllNodes(SemanticsMatcher.expectValue(ImageSlotStateKey, ImageSlotState.FAILED)).fetchSemanticsNodes().size == 1
         }
@@ -312,7 +322,7 @@ class ImageRequestCountTest {
         val feed = DiscoverImageLookAhead.FEED
         val registration = Any()
         try {
-            rule.runOnIdle {
+            changeSlots {
                 inlineFrame = frame
                 slots = listOf(images.first() to 1080.0)
             }
@@ -422,7 +432,7 @@ class ImageRequestCountTest {
         val pipeline = graph.imagePipeline
         val registration = Any()
         try {
-            rule.runOnIdle {
+            changeSlots {
                 slots = listOf(photos.first().second.media to 128.0)
                 inlineFrame = frame
             }

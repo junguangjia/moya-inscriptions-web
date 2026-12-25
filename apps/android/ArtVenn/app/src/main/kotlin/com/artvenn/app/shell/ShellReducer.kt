@@ -260,6 +260,9 @@ object ShellReducer {
         is ShellAction.OpenEditorialDetail -> if (validEditorialId(action.id, action.collection)) {
             when (state.topLayer) {
                 null, is ShellLayer.EditorialDetail -> state.pushOrReturn(ShellLayer.EditorialDetail(action.id, action.collection))
+                is ShellLayer.ArticleAuthoring -> if (!action.collection && state.topLayer !=
+                    ShellLayer.ArticleAuthoring(ArticleEditorEntry.CONNECTIONS)
+                ) state.push(ShellLayer.EditorialDetail(action.id, false)) else state
                 else -> state
             }
         } else state

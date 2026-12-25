@@ -35,6 +35,7 @@ public enum class PublicApiOperation(
     GET_CATALOG("getCatalogById", "GET", "/v1/catalog/{catalogId}", SessionSecurity.NONE),
     READ_CONTENT_CARD("readContentCard", "GET", "/v1/community/content/{type}/{id}/card", SessionSecurity.OPTIONAL),
     DISCOVER_CONTENT("discoverContent", "GET", "/v1/community/discover", SessionSecurity.OPTIONAL),
+    READ_FILTER_OPTIONS("readInscriptionFilterOptions", "GET", "/v1/community/filter-options", SessionSecurity.OPTIONAL),
     GET_DISCOVER_INTEREST_OPTIONS(
         "getDiscoverInterestOptions",
         "GET",
@@ -443,6 +444,48 @@ public enum class PublicApiOperation(
         "readPublishedArticleCollection", "GET", "/v1/community/editorial/collections/{collectionId}", SessionSecurity.OPTIONAL,
     ),
 
+
+    // Human article authoring, including the account assertion on reads. Literal media precedes {articleId}.
+    LIST_OWNED_ARTICLE_DRAFTS(
+        "listOwnedArticleDrafts", "GET", "/v1/community/article-authoring",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    LIST_OWN_READY_ARTICLE_MEDIA(
+        "listOwnReadyArticleMedia", "GET", "/v1/community/article-authoring/media",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    READ_OWNED_ARTICLE_DRAFT(
+        "readOwnedArticleDraft", "GET", "/v1/community/article-authoring/{articleId}",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    CREATE_OWNED_ARTICLE_DRAFT(
+        "createOwnedArticleDraft", "POST", "/v1/community/article-authoring",
+        SessionSecurity.REQUIRED, successStatus = 201, acceptsAuthorAssertion = true,
+    ),
+    SAVE_OWNED_ARTICLE_DRAFT(
+        "saveOwnedArticleDraft", "PUT", "/v1/community/article-authoring/{articleId}",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    DELETE_OWNED_ARTICLE_DRAFT(
+        "deleteOwnedArticleDraft", "DELETE", "/v1/community/article-authoring/{articleId}",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    VALIDATE_OWNED_ARTICLE_CANDIDATE(
+        "validateOwnedArticleCandidate", "POST", "/v1/community/article-authoring/{articleId}/validate",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    PREVIEW_OWNED_ARTICLE_CANDIDATE(
+        "previewOwnedArticleCandidate", "POST", "/v1/community/article-authoring/{articleId}/preview",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    PUBLISH_OWNED_ARTICLE_CANDIDATE(
+        "publishOwnedArticleCandidate", "POST", "/v1/community/article-authoring/{articleId}/publish",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
+    WITHDRAW_OWNED_ARTICLE(
+        "withdrawOwnedArticle", "POST", "/v1/community/article-authoring/{articleId}/withdraw",
+        SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
+    ),
 
     // A4: Standard publishing with explicit draft saves and immutable submission receipts.
     READ_PUBLISHING_LIMITS(

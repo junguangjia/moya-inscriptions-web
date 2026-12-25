@@ -1,0 +1,10 @@
+{
+  "module": {
+    "name": "vertical_text",
+    "type": "har",
+    "deviceTypes": [
+      "phone",
+      "tablet"
+    ]
+  }
+}

@@ -4,8 +4,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createVisualCatalogItems } from "../../../qa/home-catalog-scenarios";
-import { createTimelineFixture } from "../../../qa/home/timeline-fixture";
+import {
+  createTimelineFixture,
+  cutTimeline,
+} from "../../../qa/home/timeline-fixture";
 import { TimelineFeed } from "./timeline-feed";
+import { timelineStartOf } from "./timeline-model";
 import {
   shouldFocusTimelineJump,
   timelineRulerMetrics,
@@ -15,6 +19,7 @@ import {
 import type { TimelineEntry } from "@moya/contracts";
 import type { Root } from "react-dom/client";
 import type { HomeFeedState } from "../home-feed";
+import type { TimelineStart } from "./timeline-model";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -73,9 +78,12 @@ let root: Root;
 const render = (
   active: boolean,
   state: HomeFeedState<TimelineEntry> = populated,
+  beginning?: TimelineStart,
 ) => {
   act(() => {
-    root.render(<TimelineFeed active={active} state={state} />);
+    root.render(
+      <TimelineFeed active={active} beginning={beginning} state={state} />,
+    );
   });
 };
 const chrome = () => surface.querySelector("[data-timeline-wide]");
@@ -195,16 +203,20 @@ describe("geometry", () => {
   });
 
   it("gives the 时代尺 the frame's 780 and shrinks cells only when short", () => {
-    expect(timelineRulerMetrics(900, 88, 24)).toEqual({
+    expect(timelineRulerMetrics(900, 88, 24, 19)).toEqual({
       height: 780,
       eraCell: 32,
     });
-    expect(timelineRulerMetrics(600, 88, 24)).toEqual({
+    expect(timelineRulerMetrics(600, 88, 24, 19)).toEqual({
       height: 480,
       eraCell: 25,
     });
-    expect(timelineRulerMetrics(400, 88, 24).eraCell).toBe(22);
-    expect(timelineRulerMetrics(40, 88, 24).height).toBe(0);
+    // Thirty-seven eras on the frame's height, and the least a cell takes.
+    expect(timelineRulerMetrics(900, 88, 24, 37).eraCell).toBe(21);
+    // A wide tablet keeps a cell a finger can hit; its list scrolls.
+    expect(timelineRulerMetrics(820, 0, 76, 37, true).eraCell).toBe(28);
+    expect(timelineRulerMetrics(400, 88, 24, 19).eraCell).toBe(18);
+    expect(timelineRulerMetrics(40, 88, 24, 19).height).toBe(0);
   });
 });
 
@@ -371,7 +383,7 @@ describe("the PC chrome", () => {
     expect(undated?.textContent).toContain("虚构山房");
   });
 
-  it("lists every chapter and jumps from those that hold rows", () => {
+  it("lists every chapter without rows once and jumps from eras with rows", () => {
     render(true, small([entry({})]));
     const cells = eras();
     expect(cells).toHaveLength(19);
@@ -385,7 +397,7 @@ describe("the PC chrome", () => {
     expect(shell.restoreActiveScrollTop).toHaveBeenCalledTimes(1);
   });
 
-  it("marks the chapter under the sticky line", () => {
+  it("marks the era under the sticky line", () => {
     render(true, small([entry({})]));
     expect(
       surface.querySelector("[data-timeline-eras] [aria-current='true']")
@@ -431,6 +443,72 @@ describe("the PC chrome", () => {
     expect(surface.querySelector("[data-timeline-eras]")).toBeNull();
     expect(chrome()?.textContent).not.toContain("名称");
     expect(panel.textContent).toContain("时间轴暂时不可用");
+  });
+
+  it("keeps the current era in sight where the list is longer than its box", () => {
+    const stub = (name: "clientHeight" | "offsetHeight" | "offsetTop") => {
+      const before = Object.getOwnPropertyDescriptor(
+        HTMLElement.prototype,
+        name,
+      );
+      Object.defineProperty(HTMLElement.prototype, name, {
+        configurable: true,
+        get(this: HTMLElement) {
+          const list = this.closest("[data-timeline-eras]");
+          if (list === null) return 0;
+          if (name === "clientHeight") return this === list ? 100 : 20;
+          if (name === "offsetHeight") return 20;
+          return [...list.children].indexOf(this) * 20;
+        },
+      });
+      return () => {
+        if (before === undefined)
+          Reflect.deleteProperty(HTMLElement.prototype, name);
+        else Object.defineProperty(HTMLElement.prototype, name, before);
+      };
+    };
+    const restore = [
+      stub("clientHeight"),
+      stub("offsetHeight"),
+      stub("offsetTop"),
+    ];
+    try {
+      render(
+        true,
+        small([
+          entry({}),
+          entry({
+            chapter: "清",
+            polity: "清",
+            startYear: 1700,
+            endYear: 1700,
+          }),
+        ]),
+      );
+      const list = surface.querySelector<HTMLElement>("[data-timeline-eras]")!;
+      expect(list.scrollTop).toBe(0);
+      scrollListTo(-900);
+      const current = () =>
+        eras().findIndex((cell) => cell.ariaCurrent === "true");
+      // Further down, its cell ends at the box's lower edge.
+      const later = current();
+      expect(later).toBeGreaterThan(5);
+      expect(list.scrollTop).toBe((later + 1) * 20 - 100);
+      // Back up, its cell starts at the box's upper edge.
+      scrollListTo(0);
+      expect(current()).toBeLessThan(later - 5);
+      expect(list.scrollTop).toBe(current() * 20);
+    } finally {
+      restore.forEach((undo) => undo());
+    }
+  });
+
+  it("lists the dynasties, not the periods, before the rows arrive", () => {
+    render(true, { state: "loading" });
+    const names = eras().map((cell) => cell.textContent);
+    expect(names).toEqual(expect.arrayContaining(["辽", "宋", "西夏", "金"]));
+    expect(names).not.toContain("宋辽金夏");
+    expect(names).not.toContain("南北朝");
   });
 
   it("shows the 时代尺 with nothing to tap while loading", () => {
@@ -485,6 +563,87 @@ describe("the PC chrome", () => {
   });
 });
 
+describe("the 时代尺 over the list's beginning (timeline-fast-load-v1)", () => {
+  const items = [
+    entry({ chapter: "秦", polity: "秦", startYear: -210, endYear: -210 }),
+    entry({ chapter: "唐", startYear: 700, endYear: 700 }),
+    entry({ chapter: "唐", startYear: 710, endYear: 710 }),
+    entry({
+      chapter: "宋辽金夏",
+      polity: "金",
+      startYear: 1150,
+      endYear: 1150,
+    }),
+  ];
+  const { manifest, parts } = cutTimeline(items, 2);
+  const beginning = timelineStartOf(
+    manifest,
+    parts.get(manifest.parts[0]!.id)!.entries,
+  );
+  const loading: HomeFeedState<TimelineEntry> = { state: "loading" };
+  const era = (name: string) =>
+    eras().find((cell) => cell.textContent?.replace(/\d+$/u, "") === name);
+
+  it("offers every dynasty, counting those it knows", () => {
+    render(true, loading, beginning);
+    expect(beginning.entries).toEqual(items.slice(0, 1));
+    expect(era("秦")?.textContent).toBe("秦1");
+    // Known to be empty, as in the whole list.
+    expect(era("晚商")?.disabled).toBe(true);
+    for (const name of ["唐", "辽", "宋", "金", "清"]) {
+      expect(era(name)?.disabled).toBe(false);
+      expect(era(name)?.textContent).toBe(name);
+    }
+    // The periods stand for no dynasty, and the bars compare the whole list.
+    expect(era("宋辽金夏")).toBeUndefined();
+    expect(surface.querySelector("[data-timeline-scale] rect")).toBeNull();
+    expect(jumpInput()).not.toBeNull();
+    expect(chrome()?.textContent).toContain("凡例");
+    render(true, small(items));
+    expect(surface.querySelector("[data-timeline-scale] rect")).not.toBeNull();
+    expect(era("唐")?.textContent).toBe("唐2");
+    expect(era("清")?.disabled).toBe(true);
+  });
+
+  it("lets a dynasty, a typed year and 纪年 wait; the last one is done", () => {
+    render(true, small(items));
+    click(era("金"));
+    const target = shell.restoreActiveScrollTop.mock.calls.at(-1)?.[0];
+    act(() => root.unmount());
+    root = createRoot(panel);
+    shell.restoreActiveScrollTop.mockClear();
+
+    render(true, loading, beginning);
+    typeIntoJump("700");
+    submitJump();
+    expect(jumpInput()?.value).toBe("");
+    click(surface.querySelector("[data-timeline-position]"));
+    click(era("金"));
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+    expect(panel.querySelector("dialog")).toBeNull();
+    render(true, small(items));
+    expect(shell.restoreActiveScrollTop.mock.calls).toEqual([[target]]);
+    expect(panel.querySelector("dialog")).toBeNull();
+  });
+
+  it("goes nowhere, not to the top, for a dynasty without rows", () => {
+    render(true, loading, beginning);
+    click(era("清"));
+    render(true, small(items));
+    expect(shell.restoreActiveScrollTop).not.toHaveBeenCalled();
+  });
+
+  it("goes idle when the rest cannot come, and keeps its heads over the rows", () => {
+    render(true, loading, beginning);
+    render(true, { state: "unavailable" }, beginning);
+    expect(rows().length).toBeGreaterThan(0);
+    expect(chrome()?.textContent).toContain("名称");
+    expect(eras().every((cell) => cell.disabled)).toBe(true);
+    expect(jumpInput()).toBeNull();
+    expect(panel.textContent).toContain("时间轴暂时不可用");
+  });
+});
+
 describe("a wide tablet", () => {
   beforeEach(() => {
     shell.platform = "tablet";
@@ -497,6 +656,10 @@ describe("a wide tablet", () => {
     expect(panel.querySelector("[data-timeline-wide]")).toBe(chrome());
     // No hardware key to hint at.
     expect(chrome()?.querySelector("kbd")).toBeNull();
+    // An era's cell never gets smaller than a finger needs.
+    expect(
+      (chrome() as HTMLElement).style.getPropertyValue("--timeline-wide-era"),
+    ).toBe("28px");
     render(false);
     expect(chrome()).not.toBeNull();
   });

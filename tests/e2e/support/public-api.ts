@@ -1,11 +1,14 @@
 import { fixtureQueuePage } from "./discover-queue.ts";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
 
 import sharp from "sharp";
 
 import type {
   ArticlePage,
   ContentCard,
+  InscriptionFilters,
   CatalogDetail,
   CatalogId,
   CatalogPage,
@@ -15,8 +18,10 @@ import type {
   PublicMedia,
   ThreadPage,
   TimelineEntry,
+  TimelineManifest,
+  TimelinePart,
 } from "@moya/contracts";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 
 const host = "127.0.0.1";
 const port = Number(process.env.MOYA_E2E_PUBLIC_API_PORT ?? "3101");
@@ -348,6 +353,30 @@ const timelineEntries: readonly TimelineEntry[] = [
   }),
 ];
 
+/**
+ * timeline-fast-load-v1: the same rows as a longer list travels, a manifest
+ * and parts named by their content. Cut once, at year 0, so that the home page
+ * brings the first part's rows and the browser asks for the parts itself.
+ */
+const contentId = (text: string) =>
+  createHash("sha256").update(text).digest("hex").slice(0, 32);
+const timelineParts = [
+  { fromYear: -4096, toYear: 0 },
+  { fromYear: 0, toYear: 4096 },
+].map(({ fromYear, toYear }) => {
+  const part: TimelinePart = {
+    entries: timelineEntries.filter(
+      ({ startYear }) => startYear >= fromYear && startYear < toYear,
+    ),
+  };
+  const json = JSON.stringify(part);
+  return { id: contentId(json), fromYear, json };
+});
+const timelineManifest: TimelineManifest = {
+  version: contentId(timelineParts.map(({ id }) => id).join("")),
+  parts: timelineParts.map(({ id, fromYear }) => ({ id, fromYear })),
+};
+
 const pagingSummary = (
   kind: "calligraphy" | "inscription",
   number: number,
@@ -562,6 +591,31 @@ const sendJson = (response: ServerResponse, status: number, body: unknown) => {
   response.end(JSON.stringify(body));
 };
 
+/** An answer the browser keeps under its tag, compressed when accepted. */
+const sendTagged = (
+  request: IncomingMessage,
+  response: ServerResponse,
+  answer: { json: string; lifetime: string; tag: string },
+) => {
+  const headers = {
+    "Cache-Control": `private, ${answer.lifetime}`,
+    ETag: `"${answer.tag}"`,
+    Vary: "Accept-Encoding",
+  };
+  if (request.headers["if-none-match"] === headers.ETag) {
+    response.writeHead(304, headers);
+    response.end();
+    return;
+  }
+  const gzip = /\bgzip\b/u.test(String(request.headers["accept-encoding"]));
+  response.writeHead(200, {
+    ...headers,
+    "Content-Type": "application/json",
+    ...(gzip ? { "Content-Encoding": "gzip" } : {}),
+  });
+  response.end(gzip ? gzipSync(answer.json) : answer.json);
+};
+
 const sendSvg = (response: ServerResponse, color: string) => {
   response.writeHead(200, { "Content-Type": "image/svg+xml" });
   response.end(
@@ -706,8 +760,16 @@ const server = createServer(async (request, response) => {
   }
   if (communityPath === "/v1/community/discover") {
     const kind = url.searchParams.get("kind") ?? "all";
+    const search = url.searchParams.get("search") ?? "";
+    const filters = JSON.parse(
+      url.searchParams.get("filters") ?? "{}",
+    ) as Partial<InscriptionFilters>;
     const items = summaries.filter(
-      (item) => kind === "all" || item.kind === kind,
+      (item) =>
+        (kind === "all" || item.kind === kind) &&
+        [item.title, ...item.aliases].some((value) => value.includes(search)) &&
+        (!filters.dynasty?.length ||
+          filters.dynasty.includes(item.periodLabel ?? "@unsupplied")),
     );
     const after = Number(url.searchParams.get("after") ?? "0");
     const size = Math.min(50, Number(url.searchParams.get("pageSize") ?? "12"));
@@ -723,7 +785,31 @@ const server = createServer(async (request, response) => {
     sendJson(response, 200, { entries: timelineEntries });
     return;
   }
+  if (communityPath === "/v1/community/timeline/manifest") {
+    sendTagged(request, response, {
+      json: JSON.stringify(timelineManifest),
+      lifetime: "no-cache",
+      tag: timelineManifest.version,
+    });
+    return;
+  }
+  const timelinePart = timelineParts.find(
+    ({ id }) => communityPath === `/v1/community/timeline/parts/${id}`,
+  );
+  if (timelinePart) {
+    sendTagged(request, response, {
+      json: timelinePart.json,
+      lifetime: "max-age=2592000, immutable",
+      tag: timelinePart.id,
+    });
+    return;
+  }
   if (communityPath === "/v1/community/filter-options") {
+    const kind = url.searchParams.get("kind") ?? "inscription";
+    const records = summaries.filter((item) => item.kind === kind);
+    const periods = records.flatMap((item) =>
+      item.periodLabel ? [item.periodLabel] : [],
+    );
     sendJson(
       response,
       200,
@@ -737,10 +823,14 @@ const server = createServer(async (request, response) => {
         ].map((key) => [
           key,
           {
-            values: [],
+            values: key === "dynasty" ? [...new Set(periods)] : [],
             unknown: 0,
-            unsupplied: summaries.filter((item) => item.kind === "inscription")
-              .length,
+            unsupplied:
+              key === "dynasty"
+                ? records.length - periods.length
+                : key === "originalRegion" && kind === "calligraphy"
+                  ? 0
+                  : records.length,
           },
         ]),
       ),

@@ -35825,7 +35825,321 @@
               ],
               "type": "object"
             },
-            "maxItems": 5000,
+            "type": "array"
+          }
+        },
+        "required": ["entries"],
+        "type": "object"
+      },
+      "TimelineManifest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "parts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "fromYear": {
+                  "maximum": 10000,
+                  "minimum": -10000,
+                  "type": "integer"
+                },
+                "id": {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              },
+              "required": ["id", "fromYear"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "version": {
+            "pattern": "^[0-9a-f]{32}$",
+            "type": "string"
+          }
+        },
+        "required": ["version", "parts"],
+        "type": "object"
+      },
+      "TimelinePart": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "catalogId": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^\\S+$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "chapter": {
+                  "enum": [
+                    "商",
+                    "西周",
+                    "春秋",
+                    "战国",
+                    "秦",
+                    "西汉",
+                    "东汉",
+                    "三国",
+                    "两晋",
+                    "南北朝",
+                    "隋",
+                    "唐",
+                    "五代十国",
+                    "宋辽金夏",
+                    "元",
+                    "明",
+                    "清",
+                    "民国",
+                    "当代"
+                  ],
+                  "type": "string"
+                },
+                "dateLabel": {
+                  "anyOf": [
+                    {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "disputed": {
+                  "type": "boolean"
+                },
+                "endYear": {
+                  "maximum": 3000,
+                  "minimum": -3000,
+                  "type": "integer"
+                },
+                "fullTitle": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "groupId": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[a-z0-9-]{1,64}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "groupTitle": {
+                  "anyOf": [
+                    {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "holder": {
+                  "anyOf": [
+                    {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "id": {
+                  "pattern": "^[a-z0-9-]{1,64}$",
+                  "type": "string"
+                },
+                "media": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alt": {
+                          "maxLength": 2000,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "height": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "id": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "pattern": "^\\S+$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "image",
+                          "type": "string"
+                        },
+                        "placeholderColor": {
+                          "pattern": "^#[0-9a-f]{6}$",
+                          "type": "string"
+                        },
+                        "renditions": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "contentType": {
+                                "enum": ["image/webp", "image/jpeg"],
+                                "type": "string"
+                              },
+                              "height": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 65535,
+                                "type": "integer"
+                              },
+                              "src": {
+                                "allOf": [
+                                  {
+                                    "format": "uri",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "width": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 65535,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "src",
+                              "width",
+                              "height",
+                              "contentType"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 8,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "src": {
+                          "allOf": [
+                            {
+                              "format": "uri",
+                              "type": "string"
+                            },
+                            {
+                              "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "width": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind",
+                        "src",
+                        "alt",
+                        "width",
+                        "height"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "onAxis": {
+                  "type": "boolean"
+                },
+                "polity": {
+                  "anyOf": [
+                    {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "precision": {
+                  "enum": ["year", "reign", "period", "multi", "dynasty"],
+                  "type": "string"
+                },
+                "province": {
+                  "anyOf": [
+                    {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "startYear": {
+                  "maximum": 3000,
+                  "minimum": -3000,
+                  "type": "integer"
+                },
+                "title": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "fullTitle",
+                "startYear",
+                "endYear",
+                "precision",
+                "dateLabel",
+                "onAxis",
+                "chapter",
+                "polity",
+                "disputed",
+                "groupId",
+                "groupTitle",
+                "province",
+                "holder",
+                "catalogId",
+                "media"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
             "type": "array"
           }
         },
@@ -44132,7 +44446,7 @@
     },
     "/v1/community/discover": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Browse a stable sequence. Search matches titles and aliases. Restart at after=0 without sequence when the kind, filters, search or page size changes. Unknown or duplicate query fields are rejected. Private, no-store.",
         "operationId": "discoverContent",
         "parameters": [
           {
@@ -44190,7 +44504,7 @@
                 }
               }
             },
-            "description": "JSON-encoded InscriptionFilters; nonempty only for inscription. OR within each dimension, AND across dimensions. @unknown and @unsupplied are reserved states, not historical values.",
+            "description": "JSON-encoded InscriptionFilters for inscription or calligraphy. Only inscription accepts nonempty originalRegion. Use empty filters for all. Match any value within a dimension and every selected dimension. @unknown and @unsupplied select distinct metadata states.",
             "in": "query",
             "name": "filters"
           }
@@ -44214,7 +44528,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -46336,9 +46660,19 @@
     },
     "/v1/community/filter-options": {
       "get": {
-        "description": "Phase 4 Development only; absent in Production. Optional sessions personalize eligibility; malformed supplied credentials reject. All reads are private, no-store with Vary: Authorization. Unknown or duplicate query fields reject. JSON writes accept no query. RequestIdentity commands are replay-safe for their actor; comment submissions do not have a replay receipt. Removing an own work moves it to the recycle bin.",
+        "description": "Read available values and missing-value counts for the selected published catalog kind. Calligraphy returns empty originalRegion options with zero counts. Unknown or duplicate query fields are rejected. Private, no-store.",
         "operationId": "readInscriptionFilterOptions",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "default": "inscription",
+              "enum": ["inscription", "calligraphy"],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -46358,7 +46692,17 @@
                 }
               }
             },
-            "description": "A valid session is required"
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
           },
           "404": {
             "content": {
@@ -54352,9 +54696,19 @@
     },
     "/v1/community/timeline": {
       "get": {
-        "description": "Read-only reference rows of the Home timeline, the same for every admitted viewer. The whole timeline has at most 5,000 rows and accepts no query. A row links a Catalog record and its image only while that record is published. Private, no-store.",
+        "description": "Every reference row of the Home timeline in one answer, in order and the same for every admitted viewer. The number of rows has no maximum: a client that can should read the manifest and its parts instead, which hold the same rows. A row links a Catalog record and its image only while that record is published. The Backend answers from a finished list, so an operator's edit shows within about two seconds and any other change within about a minute of the next read. Accepts no query. Private, no-cache, with an ETag; Brotli or gzip where Accept-Encoding takes it.",
         "operationId": "readTimeline",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Entity tags compared weakly, as a list or *.",
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -54364,7 +54718,46 @@
                 }
               }
             },
-            "description": "Committed result; private responses are never cached."
+            "description": "The current content under its ETag.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "The quoted name of this content.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "schema": {
+                  "const": "Accept-Encoding"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "If-None-Match names the current ETag. No body.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "The quoted name of this content.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "schema": {
+                  "const": "Accept-Encoding"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -54394,7 +54787,7 @@
                 }
               }
             },
-            "description": "Unavailable or private subject"
+            "description": "This Backend serves no timeline"
           },
           "409": {
             "content": {
@@ -54414,7 +54807,7 @@
                 }
               }
             },
-            "description": "Strict input validation failed"
+            "description": "A query string was supplied"
           },
           "503": {
             "content": {
@@ -54530,6 +54923,263 @@
               }
             },
             "description": "Strict input validation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service unavailable; no success is claimed"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/community/timeline/manifest": {
+      "get": {
+        "description": "The parts that make up the Home timeline, in order: each part's id and the first year of its range. The rows of every part in this order are the whole timeline, as readTimeline answers it. The version changes whenever the timeline does. Accepts no query. Private, no-cache, with the version as ETag; Brotli or gzip where Accept-Encoding takes it.",
+        "operationId": "readTimelineManifest",
+        "parameters": [
+          {
+            "description": "Entity tags compared weakly, as a list or *.",
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineManifest"
+                }
+              }
+            },
+            "description": "The current content under its ETag.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "The quoted name of this content.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "schema": {
+                  "const": "Accept-Encoding"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "If-None-Match names the current ETag. No body.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "The quoted name of this content.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "schema": {
+                  "const": "Accept-Encoding"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "This Backend serves no manifest: read the whole timeline"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A query string was supplied"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service unavailable; no success is claimed"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/community/timeline/parts/{partId}": {
+      "get": {
+        "description": "One part of the Home timeline, by the id the manifest gives it. An id names its content, so a part never changes and may be kept for 30 days without asking again. An id the current timeline does not hold, or no longer holds, answers 404 and is never cached: read the manifest again. Show a list only once all its parts are there. Accepts no query. Private, immutable, with the id as ETag; Brotli or gzip where Accept-Encoding takes it.",
+        "operationId": "readTimelinePart",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partId",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Entity tags compared weakly, as a list or *.",
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelinePart"
+                }
+              }
+            },
+            "description": "The current content under its ETag.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "private, max-age=2592000, immutable"
+                }
+              },
+              "ETag": {
+                "description": "The quoted name of this content.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "schema": {
+                  "const": "Accept-Encoding"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "If-None-Match names the current ETag. No body.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "private, max-age=2592000, immutable"
+                }
+              },
+              "ETag": {
+                "description": "The quoted name of this content.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "schema": {
+                  "const": "Accept-Encoding"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A valid session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The current timeline holds no part of this id. Never cached"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A query string was supplied"
           },
           "503": {
             "content": {

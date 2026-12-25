@@ -1,0 +1,16 @@
+{
+  "name": "@artvenn/feature-discover",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS cardless Discover feed (d1 queue, calligraphy RTL roll, normal 2-column grid, interest card).",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/design-system": "file:../../common/design-system",
+    "@artvenn/core-model": "file:../../common/core-model",
+    "@artvenn/core-network": "file:../../common/core-network",
+    "@artvenn/core-storage": "file:../../common/core-storage",
+    "@artvenn/core-media": "file:../../common/core-media",
+    "@artvenn/feature-qa": "file:../feature-qa"
+  }
+}

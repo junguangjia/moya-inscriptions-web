@@ -92,6 +92,23 @@ class PublishingCameraTest {
     }
 
     @Test
+    fun addingFromTheDescriptionRequiresAnOwnedEditableJournalAndAnIdleTransfer() {
+        val description = PublishingViewState(
+            actor = actor, screen = PublishingScreen.EDIT,
+            limits = PublishingLimits(50, 5000, 1000, 200, 10_000),
+            journal = PublishingJournal(emptyPublishingContent()),
+        )
+        assertTrue(pending.canImport(actor, description))
+        assertFalse(pending.canImport(actor, description.copy(journal = null)))
+        assertFalse(pending.canImport(actor.copy(revision = actor.revision + 1), description))
+        assertFalse(pending.canImport(actor, description.copy(uploading = true)))
+        assertFalse(pending.canImport(actor, description.copy(queued = true)))
+        assertFalse(pending.canImport(actor, description.copy(pendingRemoval = PublishingRemoval("item", 1))))
+        assertFalse(pending.canImport(actor, description.copy(screen = PublishingScreen.PREVIEW)))
+        assertFalse(pending.canImport(actor, description.copy(screen = PublishingScreen.DRAFTS)))
+    }
+
+    @Test
     fun temporaryCameraShotsNeverCreateAnOrdinaryDraftOrAProtectedLink() {
         val temporary = pending.copy(temporary = true, originalQuality = true)
         assertEquals(temporary, PendingCameraPhoto.restore(temporary.saved()))

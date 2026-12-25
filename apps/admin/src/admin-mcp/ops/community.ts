@@ -364,7 +364,7 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
       example: { yearFrom: 100, yearTo: 220, linked: "unlinked" },
     },
   ),
-  "read-timeline-summary": readOp("Counts and limits of the Home timeline.", {
+  "read-timeline-summary": readOp("Counts and issues of the Home timeline.", {
     example: {},
   }),
   "create-timeline-entry": reversibleOp(

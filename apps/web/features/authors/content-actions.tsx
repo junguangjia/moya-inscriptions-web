@@ -126,8 +126,9 @@ export const useContentActions = (
   useEffect(() => {
     awaitingIntent.current = false;
     if (!onDemand) {
-      if (answered.current !== answerKey && readState() !== false)
-        missed.current = false;
+      // A previous reader's write may still block this reader's initial read.
+      if (answered.current !== answerKey)
+        missed.current = readState() === false && inFlight.current;
     } else if (viewerId !== null)
       setSnapshot((old) =>
         old.key === key && !old.known ? old : unknownState(key),

@@ -82,6 +82,8 @@ export type {
   Timeline,
   TimelineChapter,
   TimelineEntry,
+  TimelineManifest,
+  TimelinePart,
   TimelinePostCounts,
   TimelinePrecision,
 } from "./schemas.js";

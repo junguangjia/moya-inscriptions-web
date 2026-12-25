@@ -31,4 +31,22 @@ class PendingDeletionTest {
         assertFalse(cleanup.finish("../invalid"))
         assertEquals(2, attempts)
     }
+
+    @Test fun sharedReceiptReplaysOnlyTheArticleStepWithoutClearingTheOriginalMarker() = runTest {
+        val account = "user-" + "e".repeat(32)
+        val shared = folder.newFolder("pending-cleanup")
+        val marker = File(shared, account).apply { createNewFile() }
+        File(shared, "not-an-account").createNewFile()
+        val privateMarkers = folder.newFolder("pending-article-cleanup")
+        val calls = mutableListOf<String>()
+        val cleanup = PendingDeletion(privateMarkers, listOf({ id -> calls += id; calls.size > 1 }))
+        cleanup.resume(shared)
+        assertEquals(listOf(account), calls)
+        assertTrue(File(privateMarkers, account).isFile)
+        assertTrue(marker.isFile)
+        cleanup.resume(shared)
+        assertEquals(listOf(account, account), calls)
+        assertFalse(File(privateMarkers, account).exists())
+        assertTrue(marker.isFile)
+    }
 }

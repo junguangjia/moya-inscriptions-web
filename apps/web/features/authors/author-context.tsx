@@ -104,6 +104,7 @@ export const AuthorProvider = ({
   const accountRef = useRef<string | null>(null),
     profileRead = useRef<string | null>(null),
     epoch = useRef(0),
+    pendingReactions = useRef<Set<() => void> | null>(null),
     mergeWorker = useRef<Promise<void>>(Promise.resolve()),
     confirmed = useRef(false),
     // account-switching-v1: a message the page before this reload left (a
@@ -142,6 +143,7 @@ export const AuthorProvider = ({
       }
       const run = ++epoch.current;
       checkingRun.current = run;
+      pendingReactions.current ??= new Set();
       confirmed.current = false;
       // Revalidation is not an account switch. Keep the confirmed identity so
       // focus returning from a device picker cannot invalidate in-flight writes.
@@ -285,6 +287,16 @@ export const AuthorProvider = ({
       );
     },
   });
+  // A check temporarily unsubscribes rows. Publish successful reactions only
+  // once the confirmed reader's rows have subscribed again after commit.
+  const resumeReactions = useCallback(() => {
+    const pending = pendingReactions.current;
+    pendingReactions.current = null;
+    pending?.forEach((resume) => resume());
+  }, []);
+  useEffect(() => {
+    if (!checking && checkingRun.current === null) resumeReactions();
+  });
   useEffect(() => {
     carriedNotice.current ??= takeSessionNotice();
     void refresh();
@@ -298,10 +310,11 @@ export const AuthorProvider = ({
     return () => {
       epoch.current++;
       authorClient.setAccount(null);
+      resumeReactions();
       window.removeEventListener("focus", update);
       window.removeEventListener("storage", update);
     };
-  }, [refresh]);
+  }, [refresh, resumeReactions]);
   useEffect(() => {
     if (!viewer || checking || sessionError) return;
     // A passive same-reader check keeps profileRevision and the last read; a
@@ -343,25 +356,38 @@ export const AuthorProvider = ({
     if (holds.current > 0) revisionDeferred.current = true;
     else setProfileRevision((v) => v + 1);
   }, []);
+  const saveReaction = async (
+    action: "like" | "favorite",
+    target: ContentIdentity,
+    enabled: boolean,
+  ) => {
+    const session = authorClient.accountEpoch();
+    await authorClient.command(`content/${action}`, {
+      requestId: requestIdentity(),
+      target,
+      enabled,
+    });
+    while (pendingReactions.current && authorClient.accountEpoch() === session)
+      await new Promise<void>((resume) =>
+        pendingReactions.current?.add(resume),
+      );
+    return confirmed.current && authorClient.accountEpoch() === session;
+  };
   const favorite = async (target: ContentIdentity, enabled: boolean) => {
     if (!confirmed.current || checking || sessionError) {
       notify("正在确认账户，请稍后重试");
       return false;
     }
-    const run = epoch.current,
-      account = accountRef.current;
+    const account = accountRef.current;
     try {
       if (viewer) {
-        await authorClient.command("content/favorite", {
-          requestId: requestIdentity(),
-          target,
-          enabled,
-        });
+        if (!(await saveReaction("favorite", target, enabled))) return false;
       } else {
+        const run = epoch.current;
         setGuestFavorites(await setGuestFavorite(target, enabled));
         notify(enabled ? "已收藏在本机；登录后可合并到账户" : "已取消本机收藏");
+        if (run !== epoch.current) return false;
       }
-      if (run !== epoch.current) return false;
       if (!enabled) setUndo({ target, account, expires: Date.now() + 6000 });
       setCollectionRevisions((old) => ({
         ...old,
@@ -378,14 +404,8 @@ export const AuthorProvider = ({
       notify("登录后可以喜欢内容");
       return false;
     }
-    const run = epoch.current;
     try {
-      await authorClient.command("content/like", {
-        requestId: requestIdentity(),
-        target,
-        enabled,
-      });
-      if (run !== epoch.current) return false;
+      if (!(await saveReaction("like", target, enabled))) return false;
       setCollectionRevisions((old) => ({ ...old, likes: old.likes + 1 }));
       return true;
     } catch (error) {

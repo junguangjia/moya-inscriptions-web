@@ -37,6 +37,38 @@ const createMockPool = (
   } as unknown as DiscoveryPool;
 };
 
+describe("catalog filter options", () => {
+  it.each(["inscription", "calligraphy"] as const)(
+    "reads %s choices once through the published view without loading the full catalog",
+    async (kind) => {
+      const calls: MockQueryCall[] = [];
+      const emptyPool = (role: MockQueryCall["pool"]) =>
+        createMockPool(role, calls, () => ({ rows: [] }));
+      const adapter = new PostgresCommunityDiscoveryAdapter(
+        emptyPool("community"),
+        {
+          catalogPool: emptyPool("catalog"),
+        },
+      );
+      const options = await adapter.filterOptions(kind);
+      const empty = { values: [], unknown: 0, unsupplied: 0 };
+      expect(options).toEqual({
+        dynasty: empty,
+        script: empty,
+        calligrapher: empty,
+        textAuthor: empty,
+        originalRegion: empty,
+      });
+      const reads = calls.filter(({ sql }) =>
+        sql.includes("catalog_discovery"),
+      );
+      expect(reads).toHaveLength(1);
+      expect(reads[0]?.pool).toBe("catalog");
+      expect(reads[0]?.params?.[0]).toBe(kind);
+    },
+  );
+});
+
 describe("PostgresCommunityDiscoveryAdapter catalog card enrichment", () => {
   it("routes Catalog metadata and contributor reads to catalogPool and enriches Catalog cards only", async () => {
     const calls: MockQueryCall[] = [];

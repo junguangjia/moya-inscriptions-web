@@ -37,8 +37,17 @@ internal class PendingDeletion(
         success && (marker.delete() || !marker.exists())
     }
 
-    suspend fun resume() {
-        if (!root.isDirectory) return
-        root.listFiles()?.filter { it.isFile && id.matches(it.name) }?.take(8)?.forEach { finish(it.name) }
+    suspend fun resume(sharedMarkers: File? = null) {
+        val own = pending(root)
+        val shared = sharedMarkers?.let(::pending).orEmpty()
+        // The combined client may have already received a deletion receipt. Repeat
+        // only our cleanup step, never acknowledge work that other stores still own.
+        (own + shared).distinct().forEach { finish(it) }
     }
+
+    private fun pending(folder: File): List<String> =
+        if (!folder.isDirectory || java.nio.file.Files.isSymbolicLink(folder.toPath())) emptyList()
+        else folder.listFiles().orEmpty().filter {
+            id.matches(it.name) && it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath())
+        }.map { it.name }
 }

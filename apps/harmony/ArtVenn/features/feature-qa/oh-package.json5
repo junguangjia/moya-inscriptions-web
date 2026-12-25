@@ -1,0 +1,11 @@
+{
+  "name": "@artvenn/feature-qa",
+  "version": "1.0.0",
+  "description": "Development-only synthetic QA scenarios isolated from Production and real Catalog IDs (Constitution §4).",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/core-model": "file:../../common/core-model"
+  }
+}

@@ -6,23 +6,24 @@ import { TimelineMarkGlyph } from "./timeline-rows";
 import { TimelineSheet } from "./timeline-sheet";
 import { formatPercent, formatYear, parseYearInput } from "./timeline-format";
 import {
-  TIMELINE_CHAPTERS,
+  TIMELINE_ERAS,
   TIMELINE_NOW_YEAR,
   buildChapterSegments,
   buildYearBars,
+  listedTimelineEras,
   lookupReign,
-  rowIndexForChapter,
+  rowIndexForEra,
   rowIndexForYear,
-  rowIndexInChapter,
-  timelineChapterInfo,
+  rowIndexInEra,
+  timelineEraInfo,
   timelineYearFraction,
 } from "./timeline-model";
 import styles from "./timeline.module.css";
 
 import type { FormEvent } from "react";
-import type { TimelineChapter } from "@moya/contracts";
 import type { AuthorDialogNavigationHandle } from "../../authors/author-dialog";
 import type {
+  TimelineEra,
   TimelineIndex,
   TimelineMark,
   TimelineReignMatch,
@@ -43,6 +44,9 @@ const LEGEND: readonly {
     body: "有异说，放在传统年份，说明行写明",
   },
 ];
+
+/** The share of the 总尺 its first label takes; a second one needs room after it. */
+const SCALE_LABEL_SHARE = 0.18;
 
 const TimelineScale = ({
   currentYear,
@@ -89,14 +93,15 @@ const TimelineScale = ({
         />
       )}
       <span className={styles.scaleLabel} style={{ left: 0 }}>
-        {formatYear(TIMELINE_CHAPTERS[0]!.startYear)}
+        {formatYear(TIMELINE_ERAS[0]!.startYear)}
       </span>
-      {firstSegment === undefined ? null : (
+      {firstSegment === undefined ||
+      firstSegment.from < SCALE_LABEL_SHARE ? null : (
         <span
           className={styles.scaleLabel}
           style={{ left: formatPercent(firstSegment.from) }}
         >
-          {formatYear(timelineChapterInfo(firstSegment.chapter).startYear)}
+          {formatYear(timelineEraInfo(firstSegment.chapter).startYear)}
         </span>
       )}
       <span className={styles.scaleLabel} style={{ right: 0 }}>
@@ -153,7 +158,7 @@ export const TimelineLegendSheet = ({
 /** 纪年: the true-scale 总尺, year and reign inputs, and the era grid. */
 export const TimelineEraSheet = ({
   closeRequested,
-  currentChapter,
+  currentEra,
   currentYear,
   index,
   onClose,
@@ -161,7 +166,7 @@ export const TimelineEraSheet = ({
   rows,
 }: {
   readonly closeRequested: boolean;
-  readonly currentChapter: TimelineChapter | null;
+  readonly currentEra: TimelineEra | null;
   readonly currentYear: number | null;
   readonly index: TimelineIndex;
   readonly onClose: () => void;
@@ -190,7 +195,7 @@ export const TimelineEraSheet = ({
     const matches = lookupReign(index, query);
     const [only] = matches;
     if (matches.length === 1 && only !== undefined) {
-      onSelectRow(rowIndexInChapter(rows, only.chapter, only.year));
+      onSelectRow(rowIndexInEra(rows, only.era, only.year));
       return;
     }
     setReign({ query, matches });
@@ -272,18 +277,16 @@ export const TimelineEraSheet = ({
           {reign !== null && reign.matches.length > 1 ? (
             <ul className={styles.eraChoices} data-timeline-reign-choices="">
               {reign.matches.map((match) => (
-                <li key={match.chapter}>
+                <li key={match.era}>
                   <button
                     className={styles.eraChoice}
                     onClick={() =>
-                      onSelectRow(
-                        rowIndexInChapter(rows, match.chapter, match.year),
-                      )
+                      onSelectRow(rowIndexInEra(rows, match.era, match.year))
                     }
                     type="button"
                   >
                     <span>
-                      {timelineChapterInfo(match.chapter).shortName} ·{" "}
+                      {timelineEraInfo(match.era).name} ·{" "}
                       {formatYear(match.year)}
                     </span>
                     <span className={styles.eraChoiceLabel}>
@@ -295,19 +298,19 @@ export const TimelineEraSheet = ({
             </ul>
           ) : null}
           <div className={styles.eraGrid}>
-            {TIMELINE_CHAPTERS.map(({ chapter, shortName }) => {
-              const count = index.counts.get(chapter) ?? 0;
-              const current = chapter === currentChapter;
+            {listedTimelineEras(index).map(({ era, name }) => {
+              const count = index.counts.get(era) ?? 0;
+              const current = era === currentEra;
               return (
                 <button
                   aria-current={current ? "true" : undefined}
                   className={styles.eraCell}
                   disabled={count === 0}
-                  key={chapter}
-                  onClick={() => onSelectRow(rowIndexForChapter(rows, chapter))}
+                  key={era}
+                  onClick={() => onSelectRow(rowIndexForEra(rows, era))}
                   type="button"
                 >
-                  <span className={styles.eraCellName}>{shortName}</span>
+                  <span className={styles.eraCellName}>{name}</span>
                   {count === 0 ? null : (
                     <span className={styles.eraCellCount}>{count}</span>
                   )}

@@ -21,6 +21,7 @@ import {
   developmentSessionSchema,
   productAccessSchema,
   publicUserProfileSchema,
+  timelineManifestSchema,
 } from "@moya/contracts/schemas";
 import { UnconfiguredStorageUrlResolver } from "@moya/image";
 import { afterEach, describe, expect, it } from "vitest";
@@ -100,6 +101,29 @@ const start = async (
           likeCount: 2,
           commentCount: 0,
         }),
+        timeline: async () => ({
+          entries: [
+            {
+              id: "fictional-row",
+              title: "虚构碑",
+              fullTitle: "虚构朝虚构碑",
+              startYear: 618,
+              endYear: 618,
+              precision: "year",
+              dateLabel: null,
+              onAxis: true,
+              chapter: "唐",
+              polity: null,
+              disputed: false,
+              groupId: null,
+              groupTitle: null,
+              province: null,
+              holder: null,
+              catalogId: null,
+            },
+          ],
+          cards: [],
+        }),
       } as unknown as CommunityDiscoveryPort,
       notificationPort: notifications,
       notificationSignals: signals,
@@ -175,6 +199,9 @@ const protectedReads = [
   "/v1/community/discover",
   "/v1/community/discover/interests",
   "/v1/community/timeline",
+  // timeline-fast-load-v1: the same list as a manifest and its parts.
+  "/v1/community/timeline/manifest",
+  `/v1/community/timeline/parts/${"0f".repeat(16)}`,
   // timeline-posts-v1: per-viewer post reads behind the same gate.
   "/v1/community/timeline/post-counts",
   "/v1/community/timeline/fictional-row/posts",
@@ -400,6 +427,31 @@ describe("product access gate", () => {
     );
     beta.accounts.add(fixtureUsers.active.id);
     expect((await backend.get("/v1/catalog", token)).status).toBe(200);
+  });
+
+  // timeline-fast-load-v1: what a device may keep, as the record of the closed
+  // beta says it, and what the Backend answers after a removal.
+  it("lets an admitted device keep the timeline, and answers a removed account nothing of it", async () => {
+    const beta = closedBeta(fixtureUsers.active.id);
+    const backend = await start(beta.policy);
+    const token = await backend.session("dev-user-01");
+    const timeline = "/v1/community/timeline";
+    const manifest = await backend.get(`${timeline}/manifest`, token);
+    const [listed] = timelineManifestSchema.parse(await manifest.json()).parts;
+    const part = `${timeline}/parts/${listed!.id}`;
+    const kept = async (path: string) =>
+      (await backend.get(path, token)).headers.get("cache-control");
+    expect(await kept(timeline)).toBe("private, no-cache");
+    expect(await kept(`${timeline}/manifest`)).toBe("private, no-cache");
+    expect(await kept(part)).toBe("private, max-age=2592000, immutable");
+    beta.accounts.delete(fixtureUsers.active.id);
+    for (const path of [timeline, `${timeline}/manifest`, part])
+      // Nor a 304 to a device that names the content it holds.
+      await expectApiError(
+        await backend.get(path, token, { headers: { "if-none-match": "*" } }),
+        403,
+        "ACCESS_RESTRICTED",
+      );
   });
 
   it("treats a revoked session and a suspended account as anonymous", async () => {

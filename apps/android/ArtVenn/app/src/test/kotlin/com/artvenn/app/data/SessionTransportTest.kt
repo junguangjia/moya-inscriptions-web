@@ -2,6 +2,9 @@ package com.artvenn.app.data
 
 import com.artvenn.model.AuthAccountDeletionRequest
 import com.artvenn.model.AuthProof
+import com.artvenn.model.CatalogFilters
+import com.artvenn.model.CatalogKind
+import com.artvenn.reading.ScopedDiscoverQuery
 import com.artvenn.model.ContentRelationUpdate
 import com.artvenn.model.InvalidPublicApiPayload
 import com.artvenn.model.ContentTarget
@@ -103,6 +106,30 @@ class SessionTransportTest {
         assertNull(graph.credentialStore.snapshot().current)
         assertEquals(listOf(other.id), graph.credentialStore.snapshot().others.map { it.accountId })
         assertEquals(IdentityStatus.GUEST, transport.identity.value.status)
+    }
+
+    @Test
+    fun catalogFiltersReadAsGuestOrAsTheCurrentViewer() = runBlocking {
+        val optionsPath = "/v1/community/filter-options"
+        val listPath = "/v1/community/discover"
+        val blank = """{"values":[],"unknown":0,"unsupplied":0}"""
+        backend.answer(optionsPath, 200, """{"dynasty":$blank,"script":$blank,"calligrapher":$blank,"textAuthor":$blank,"originalRegion":$blank}""")
+        backend.answer(listPath, 200, """{"items":[],"sequence":"0f8d8a7e-1a2b-4c3d-8e9f-0a1b2c3d4e5f","hasMore":false,"nextAfter":0}""")
+        val sources = graph.listSources
+        suspend fun read() {
+            requireNotNull(sources.filterOptions)(CatalogKind.CALLIGRAPHY)
+            sources.discover.discover(ScopedDiscoverQuery(null, 0, 24, CatalogKind.CALLIGRAPHY, CatalogFilters(dynasty = listOf("宋"))))
+        }
+        read()
+        signIn()
+        read()
+        for (path in listOf(optionsPath, listPath)) {
+            val calls = backend.calls(path)
+            assertEquals(2, calls.size)
+            assertNull(calls.first().authorization)
+            assertTrue(calls.last().authorization == bearer)
+            assertTrue(calls.none { it.url.contains(SYNTHETIC_SESSION_VALUE) })
+        }
     }
 
     @Test

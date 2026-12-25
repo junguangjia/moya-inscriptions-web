@@ -1,0 +1,15 @@
+{
+  "name": "@artvenn/feature-catalog",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS Stele-Wall Catalog, title-bar Search, and single-page word-cell Filter sheet.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/design-system": "file:../../common/design-system",
+    "@artvenn/core-model": "file:../../common/core-model",
+    "@artvenn/core-network": "file:../../common/core-network",
+    "@artvenn/core-media": "file:../../common/core-media",
+    "@artvenn/feature-qa": "file:../feature-qa"
+  }
+}

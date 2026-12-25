@@ -7,11 +7,11 @@ import console from "node:console";
 
 /**
  * home-timeline-v1: the guarded seed step behind community.timeline_entries.
- * The rows are a private file validated against the contract (each row and the
- * whole set: a file must be wholly valid), never a migration and never Git. The
- * default is a dry run that opens no connection; --apply replaces every row in
- * one transaction with the migration role, so a reader sees the old set or the
- * new one. It holds the content-operator lock the Backend's operator writes
+ * The rows are a private file validated against the contract (every row parses,
+ * and no id or Catalog link appears twice), never a migration and never Git.
+ * The default is a dry run that opens no connection; --apply replaces every row
+ * in one transaction with the migration role, so a reader sees the old set or
+ * the new one. It holds the content-operator lock the Backend's operator writes
  * take, and refuses to discard rows an operator created, edited or hid unless
  * --replace-operator-edits says so, and refuses a file that drops a row holding
  * attached posts (timeline-posts-v1). Output carries counts only: no row
@@ -111,21 +111,6 @@ export async function loadImportFile(file, schema) {
     `The timeline file failed validation (${issues.length} issues): ${shown.join("; ")}`,
   );
 }
-
-/**
- * The contract's whole-set check over the file: the response estimate is the
- * part the file schema does not cover.
- */
-export const checkImportSet = (entries, checkTimelineEntrySet) => {
-  const checked = checkTimelineEntrySet(entries);
-  if (checked.ok) return;
-  const { code, index } = checked.issue;
-  if (code === "TIMELINE_TOO_LARGE")
-    refuse("The timeline file would exceed the response size limit");
-  refuse(
-    `The timeline file failed the whole-set check: ${code}${index === undefined ? "" : ` at entries.${index}`}`,
-  );
-};
 
 export const summarizeImport = (entries, chapters) => ({
   entries: entries.length,
@@ -279,16 +264,11 @@ export async function runTimelineImport(
   } = {},
 ) {
   const command = parseImportCommand(args);
-  const {
-    checkTimelineEntrySet,
-    timelineChapterSchema,
-    timelineImportFileSchema,
-  } = await contract();
+  const { timelineChapterSchema, timelineImportFileSchema } = await contract();
   const { entries } = await loadImportFile(
     command.file,
     timelineImportFileSchema,
   );
-  checkImportSet(entries, checkTimelineEntrySet);
   const summary = summarizeImport(entries, timelineChapterSchema.options);
   printSummary(log, summary);
   if (!command.apply) {

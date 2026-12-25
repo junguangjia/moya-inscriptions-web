@@ -275,6 +275,33 @@ const webCommunityServerImports: ReadonlyMap<string, string> = new Map([
     path.join(webRoot, "app", "product-access.ts"),
     "{fetchServerCurrentUser,fetchServerProductAccess,}",
   ],
+  // timeline-fast-load-v1: the home page's own read of the timeline's
+  // manifest and first part.
+  [
+    path.join(
+      webRoot,
+      "features",
+      "home",
+      "timeline",
+      "load-timeline-start.ts",
+    ),
+    "{fetchServerTimelineManifest,fetchServerTimelinePart,}",
+  ],
+  // timeline-fast-load-v1: this route stands before the community relay and
+  // hands back the one path under it that names no part.
+  [
+    path.join(
+      webRoot,
+      "app",
+      "api",
+      "community",
+      "timeline",
+      "parts",
+      "[partId]",
+      "route.ts",
+    ),
+    "{relayServerAuthorCommunity}",
+  ],
   // S2: the embedded editor verifies the native session before mounting.
   [
     path.join(webRoot, "app", "article-authoring", "embedded", "page.tsx"),
@@ -1530,6 +1557,13 @@ export const frontendBoundaryViolations = (
     path.resolve(filePath) ===
       path.join(webPublicApiRoot, "analytics-server.ts") &&
     /import\s*["']server-only["']/u.test(source);
+  // timeline-fast-load-v1: hands the Backend's compressed bytes on unopened,
+  // which `fetch` cannot. No neighbor inherits the raw HTTP client.
+  const isTimelineRelay =
+    !hasUseClientDirective(source) &&
+    path.resolve(filePath) ===
+      path.join(webPublicApiRoot, "timeline-relay.ts") &&
+    /import\s*["']server-only["']/u.test(source);
   const isWebTestFile =
     isPathInside(webRoot, filePath) && /\.test\.[cm]?[jt]sx?$/.test(filePath);
   const isDomainAgnosticUi = isPathInside(
@@ -1602,6 +1636,17 @@ export const frontendBoundaryViolations = (
         isAuthSourceTransport &&
         reference.kind === "static-import" &&
         ["node:crypto", "node:net"].includes(reference.specifier)
+      ) &&
+      !(
+        isTimelineRelay &&
+        reference.kind === "static-import" &&
+        (["node:http", "node:https", "node:stream"].includes(
+          reference.specifier,
+        ) ||
+          (reference.specifier === "./server" &&
+            /import\s*\{\s*parsePublicApiBaseUrl\s*\}\s*from\s*["']\.\/server["']/u.test(
+              source,
+            )))
       ) &&
       !(isPreviewTransport && reference.specifier === "next/headers") &&
       !(

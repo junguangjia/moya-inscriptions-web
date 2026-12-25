@@ -29,6 +29,11 @@ import type { RefCallback, RefObject } from "react";
 const OVERSCAN_PX = 600;
 /** Re-window before a scroll can reach the edge of what is rendered. */
 const REWINDOW_MARGIN_PX = 240;
+/**
+ * How far under the chrome a row may begin and still be the one the reader is at:
+ * far down a long list Firefox puts the row of a jump a fraction of a pixel lower.
+ */
+const LINE_TOLERANCE_PX = 0.5;
 const SCROLL_SETTLE_MS = 300;
 /**
  * `restoreActiveScrollTop` applies two frames after it is called and cancels
@@ -200,7 +205,12 @@ export const useTimelineWindow = <Row extends TimelineWindowRow>({
         setMeasuredWidth(listWidth);
       }
       const top = viewTopOf(list, scroller);
-      setTopIndex(rowIndexAtOffset(state.offsets, top + state.stickyTop));
+      setTopIndex(
+        rowIndexAtOffset(
+          state.offsets,
+          top + state.stickyTop + LINE_TOLERANCE_PX,
+        ),
+      );
       const { start, end } = state.range;
       const rowCount = state.offsets.length - 1;
       const startEdge = state.offsets[start] ?? 0;
@@ -249,26 +259,47 @@ export const useTimelineWindow = <Row extends TimelineWindowRow>({
     // A platform that resolves after hydration changes the scroller.
   }, [enabled, listRef, resetKey]);
 
-  // New estimates (timeline-posts-v1: post counts that arrive after the list)
-  // move every unmeasured row below them, so the row under the chrome is held
-  // while they settle, as a new width holds it. Taken before the read below,
-  // which would name a row by the old scroll position.
-  const previousEstimate = useRef(estimate);
+  // A list read again (timeline-fast-load-v1) can hold other rows above the
+  // reader's, and new estimates (timeline-posts-v1: post counts that arrive
+  // after the list) other heights. The row under the chrome keeps its place on
+  // screen by its key, or the next one does when it has left the list; a jump
+  // still settling goes on to its own row. At the top nothing is above the
+  // reader. Done before the read below, which would name a row by the old
+  // scroll position. Corrections and a new layout hold the reader themselves.
+  const placed = useRef({ estimate, offsets, resetKey, rows });
   useLayoutEffect(() => {
-    if (previousEstimate.current === estimate) return;
-    previousEstimate.current = estimate;
+    const before = placed.current;
+    placed.current = { estimate, offsets, resetKey, rows };
+    const list = listRef.current;
     const state = latest.current;
-    if (
-      state.enabled &&
-      state.active &&
-      state.topIndex > 0 &&
-      activeAnchor(anchor.current) === null
-    )
-      anchor.current = {
-        index: state.topIndex,
-        until: performance.now() + JUMP_SETTLE_MS,
-      };
-  }, [estimate]);
+    if (before.rows === rows && before.estimate === estimate) return;
+    if (before.resetKey !== resetKey || list === null) return;
+    if (!state.enabled || !state.active) return;
+    const at = new Map(rows.map((row, index) => [row.key, index]));
+    const jump = activeAnchor(anchor.current);
+    let from = jump ?? state.topIndex;
+    while (from < before.rows.length && !at.has(before.rows[from]!.key))
+      from += 1;
+    const kept = before.rows[from];
+    if (kept === undefined) return;
+    const index = at.get(kept.key)!;
+    if (jump !== null) {
+      anchor.current = { ...anchor.current!, index };
+      return;
+    }
+    const delta = offsets[index]! - before.offsets[from]!;
+    if (delta === 0 || state.topIndex === 0) return;
+    const scroller = scrollerOf(list);
+    if (scroller !== null) {
+      scroller.scrollTop += delta;
+      return;
+    }
+    const top = window.scrollY + delta;
+    window.scrollBy(0, delta);
+    // The pager gives a PC's page its new height some frames later, so near the
+    // end of the list there is no room yet. The shell's restore waits for it.
+    if (window.scrollY < top - 1) state.scrollTo(top);
+  }, [estimate, listRef, offsets, resetKey, rows]);
 
   // New offsets (a correction, a group opening) move what the viewport shows.
   useLayoutEffect(() => {
@@ -303,7 +334,8 @@ export const useTimelineWindow = <Row extends TimelineWindowRow>({
       if (list === null) return;
       const state = latest.current;
       const scroller = scrollerOf(list);
-      const line = viewTopOf(list, scroller) + state.stickyTop;
+      const line =
+        viewTopOf(list, scroller) + state.stickyTop + LINE_TOLERANCE_PX;
       let next: Map<string, number> | null = null;
       let delta = 0;
       for (const { target } of entries) {

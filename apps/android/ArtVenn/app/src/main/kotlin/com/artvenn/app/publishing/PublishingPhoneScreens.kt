@@ -1,11 +1,10 @@
 package com.artvenn.app.publishing
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,9 +21,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
@@ -34,10 +30,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,33 +41,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.artvenn.app.R
 import com.artvenn.app.discussion.DiscussionMentionButton
 import com.artvenn.app.discussion.DiscussionMentionEditor
@@ -79,15 +71,15 @@ import com.artvenn.app.discussion.DiscussionReader
 import com.artvenn.app.discussion.LocalDiscussionSources
 import com.artvenn.designsystem.ArtVennDesign
 import com.artvenn.designsystem.ArtVennIcons
-import com.artvenn.designsystem.ArtVennSettingsIcons
 import com.artvenn.model.PublishingQuality
 import com.artvenn.model.PublishingVisibility
 import com.artvenn.model.WorkAuthorship
 import com.artvenn.model.WorkAuthorshipKind
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
+
+private enum class StartChoice { PHOTOS, CAMERA }
 
 @Composable
 internal fun PublishingStartScreen(
@@ -103,51 +95,80 @@ internal fun PublishingStartScreen(
     fromTimeline: Boolean = false,
     requestedTimeline: String? = null,
     requestedThread: String? = null,
+    active: Boolean = true,
+    openingHome: Boolean = false,
 ) {
     val space = ArtVennDesign.spacing
-    val canChoose = !state.busy && state.limits != null && (state.journal == null || state.reselecting ||
+    val actor = state.actor
+    val otherDraft = model.needsOriginalDraft(state, requestedTimeline, requestedThread)
+    val resumeOriginal = otherDraft || state.notice == PublishingNotice.OTHER_CONTEXT
+    val canChoose = !otherDraft && active && actor != null && state.canReceivePhotos(actor) && (state.journal == null || state.reselecting ||
         (state.journal.photos.isEmpty() && state.journal.content.items.isEmpty() && !state.journal.commandPending))
+    // The tile can be tapped on the first frame. Defer only the external action; a restored
+    // journal, changed account, covered layer or a failed limits request cancels the tap.
+    var requested by remember(model, actor, active) { mutableStateOf<StartChoice?>(null) }
+    val acceptTap = openingHome && active && state.journal == null && requested == null
+    LaunchedEffect(requested, openingHome, state, active) {
+        val choice = requested ?: return@LaunchedEffect
+        if (openingHome && state.journal == null) return@LaunchedEffect
+        requested = null
+        if (!active || actor == null || !canChoose || state.journal != null ||
+            model.identity.value.publishingActor() != actor || model.state.value != state
+        ) return@LaunchedEffect
+        when (choice) {
+            StartChoice.PHOTOS -> if (model.photoPickerAvailable) onSelectPhotos()
+            StartChoice.CAMERA -> if (camera.available && !camera.pending) camera.launch()
+        }
+    }
     var more by rememberSaveable { mutableStateOf(false) }
     var timelineOpen by rememberSaveable(state.actor?.id) { mutableStateOf(false) }
-    var timelineName by rememberSaveable(state.actor?.id) { mutableStateOf<String?>(null) }
-    val timeline = if (state.journal == null) requestedTimeline else state.journal.content.timelineEntryId
-    val thread = state.journal?.threadId ?: requestedThread
+    BackHandler(enabled = active && more && !timelineOpen) { more = false }
+    val entry = model.journalAtEntry(state, requestedTimeline, requestedThread)
+    val timeline = entry.content.timelineEntryId
+    val thread = entry.threadId
+    var timelineName by rememberSaveable(state.actor?.id, requestedTimeline, requestedThread) { mutableStateOf<String?>(null) }
     val showTimeline = thread == null && (fromTimeline || requestedTimeline != null || timeline != null)
     val count = if (thread != null) state.limits?.maxItems?.coerceAtMost(3) else state.limits?.maxItems
     PublishingPhoneFrame(
         title = stringResource(R.string.publishing_title),
         backLabel = stringResource(R.string.publishing_back),
-        onBack = onBack,
+        onBack = { if (more) more = false else onBack() },
         modifier = Modifier.testTag("publishing-start"),
-        caption = count?.let { stringResource(R.string.publishing_web_select_caption, it) },
+        caption = count?.takeIf { thread != null }?.let { stringResource(R.string.publishing_web_select_caption, it) },
         action = {
-            if (state.limits != null && !state.reselecting && !state.temporary) {
-                PublishingPhoneAction(
-                    stringResource(R.string.publishing_drafts), { model.drafts() }, enabled = !state.busy,
-                    style = PublishingActionStyle.OUTLINE,
-                )
-            }
+            if (state.limits != null || openingHome) PublishingPhoneIcon(
+                if (more) ArtVennIcons.Close else ArtVennIcons.ProfileMore,
+                stringResource(if (more) R.string.publishing_collapse_more else R.string.publishing_web_more),
+                { more = !more }, enabled = !state.busy && state.limits != null && requested == null,
+            )
         },
         footer = {
-            if (state.pendingRemoval != null && state.actor != null) PublishingRemovalBar(state.pendingRemoval, state.actor, model)
-            PublishingQualityBar(originalQuality, canChoose, onOriginalQualityChange)
+            if (state.pendingRemoval != null && state.actor != null) {
+                PublishingRemovalBar(state.pendingRemoval, state.actor, model)
+            }
+            if (more) PublishingQualityBar(originalQuality, canChoose, onOriginalQualityChange, concise = true)
         },
     ) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = space.getValue(5)),
             verticalArrangement = Arrangement.Center,
         ) {
-            PublishingStatus(state)
-            if (state.limits == null) {
+            if (!openingHome) {
+                PublishingStatus(state)
+                if (otherDraft && state.notice != PublishingNotice.OTHER_CONTEXT) {
+                    PublishingCaption(stringResource(R.string.publishing_other_context))
+                }
+            }
+            if (state.limits == null && !openingHome) {
                 if (state.localReady) {
                     PublishingCaption(stringResource(R.string.space_draft_local))
                     val label = when {
-                        state.notice == PublishingNotice.OTHER_CONTEXT -> R.string.publishing_resume_other
+                        resumeOriginal -> R.string.publishing_resume_other
                         state.journal == null -> R.string.publishing_web_write_first
                         else -> R.string.publishing_resume
                     }
                     PublishingPhoneAction(stringResource(label), {
-                        model.edit(resumeOther = state.notice == PublishingNotice.OTHER_CONTEXT)
+                        model.edit(resumeOther = resumeOriginal)
                     }, enabled = !state.busy)
                 }
                 if (!state.busy && !state.checkingLimits) PublishingPhoneAction(stringResource(R.string.retry), model::retryAccess)
@@ -157,77 +178,46 @@ internal fun PublishingStartScreen(
                 PublishingCaption(stringResource(R.string.publishing_receipt_confirmed))
                 PublishingPhoneAction(stringResource(R.string.publishing_view_work), { onWork(receipt.workId) })
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(space.getValue(3))) {
-                PublishingChoiceTile(
-                    stringResource(R.string.publishing_choose_photos), Modifier.weight(1f),
-                    enabled = canChoose && model.photoPickerAvailable, onClick = onSelectPhotos,
-                    glyph = { Icon(ArtVennIcons.Image, null, Modifier.size(28.dp), tint = ArtVennDesign.colors.getValue("text-secondary")) },
-                )
-                if (camera.available) {
-                    PublishingChoiceTile(
-                        stringResource(if (camera.recoverable) R.string.space_camera_resume else R.string.publishing_take_photo), Modifier.weight(1f),
-                        enabled = canChoose && !camera.pending, onClick = camera.launch,
-                        glyph = {
-                            Icon(
-                                painterResource(R.drawable.ic_publishing_camera), null, Modifier.size(28.dp),
-                                tint = ArtVennDesign.colors.getValue("text-secondary"),
-                            )
-                        },
-                    )
-                }
-                if (showTimeline) PublishingChoiceTile(
-                    stringResource(R.string.publishing_web_timeline_tile), Modifier.weight(1f),
-                    enabled = !state.busy && state.journal?.origin == null && state.journal?.commandPending != true,
-                    onClick = { timelineOpen = true },
-                    caption = if (timeline == null) null else timelineName ?: stringResource(R.string.publishing_timeline_linked),
-                    glyph = { Icon(ArtVennIcons.Timeline, null, Modifier.size(28.dp), tint = ArtVennDesign.colors.getValue("text-secondary")) },
-                )
-            }
-            PublishingCaption(
-                stringResource(
-                    if (originalQuality) R.string.publishing_select_original_hint else R.string.publishing_web_select_hint,
-                ),
-                Modifier.align(Alignment.CenterHorizontally).padding(top = space.getValue(4)),
-            )
-            PublishingPhoneAction(
-                stringResource(R.string.publishing_paste_photos), onPastePhotos,
-                Modifier.align(Alignment.CenterHorizontally),
-                enabled = canChoose && model.photoPickerAvailable, style = PublishingActionStyle.LINK,
-            )
-            if (camera.failed) PublishingCaption(stringResource(R.string.publishing_camera_failed))
-            val resume = state.journal?.let { it.photos.isNotEmpty() || it.content.title.isNotBlank() ||
-                it.content.body.isNotBlank() || it.origin != null } == true
+            val resume = state.journal?.let { it.photos.isNotEmpty() || it.content.items.isNotEmpty() ||
+                it.content.title.isNotBlank() || it.content.body.isNotBlank() || it.origin != null } == true
             val startAction: () -> Unit = {
                 if (state.reselecting) model.undoPhotoReselection()
-                else model.edit(resumeOther = state.notice == PublishingNotice.OTHER_CONTEXT)
+                else model.edit(resumeOther = resumeOriginal)
             }
-            PublishingPhoneAction(
-                stringResource(
-                    when {
-                        state.reselecting -> R.string.publishing_web_undo_reselection
-                        state.notice == PublishingNotice.OTHER_CONTEXT -> R.string.publishing_resume_other
-                        resume -> R.string.publishing_resume
-                        else -> R.string.publishing_web_write_first
-                    },
-                ),
-                startAction, Modifier.align(Alignment.CenterHorizontally).padding(top = space.getValue(3)),
-                enabled = !state.busy, style = PublishingActionStyle.LINK,
+            val writing = when {
+                state.reselecting -> R.string.publishing_web_undo_reselection
+                resumeOriginal -> R.string.publishing_resume_other
+                resume -> R.string.publishing_resume
+                else -> R.string.publishing_web_write_first
+            }
+            PublishingStartChoices(
+                more = more,
+                onDrafts = if (state.reselecting || state.temporary) null else ({ model.drafts() }),
+                camera = if (!openingHome) camera else camera.copy(launch = {
+                    if (requested == null) requested = StartChoice.CAMERA
+                }),
+                chooseEnabled = acceptTap || canChoose && model.photoPickerAvailable && requested == null,
+                cameraEnabled = (acceptTap || canChoose && requested == null) && !camera.pending,
+                writing = writing,
+                writingEnabled = !state.busy,
+                timelineEnabled = !otherDraft && !state.busy && state.journal?.origin == null && state.journal?.commandPending != true,
+                timelineCaption = if (timeline == null) null else timelineName ?: stringResource(R.string.publishing_timeline_linked),
+                onSelect = {
+                    if (!openingHome) onSelectPhotos() else if (requested == null) requested = StartChoice.PHOTOS
+                },
+                onPaste = onPastePhotos,
+                onWrite = startAction,
+                onTimeline = if (showTimeline) ({ timelineOpen = true }) else null,
             )
-            if (state.journal == null) {
+            if (more && state.journal == null) {
                 PublishingPhoneAction(
-                    stringResource(R.string.publishing_web_more), { more = true },
+                    stringResource(R.string.publishing_start_temporary), { more = false; model.edit(temporary = true) },
                     Modifier.align(Alignment.CenterHorizontally), enabled = !state.busy,
                 )
             }
+            if (camera.failed) PublishingCaption(stringResource(R.string.publishing_camera_failed))
         }
     }
-    if (more) PublishingSheet(stringResource(R.string.publishing_web_more), { more = false }) {
-        PublishingPhoneAction(stringResource(R.string.publishing_start_temporary), {
-            more = false
-            model.edit(temporary = true)
-        }, Modifier.fillMaxWidth())
-    }
-    val actor = state.actor
     if (timelineOpen && actor != null) PublishingTimelinePicker(
         current = timeline,
         onClose = { timelineOpen = false },
@@ -239,7 +229,7 @@ internal fun PublishingStartScreen(
 }
 
 @Composable
-private fun PublishingQualityBar(original: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+private fun PublishingQualityBar(original: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit, concise: Boolean = false) {
     val space = ArtVennDesign.spacing
     val colors = ArtVennDesign.colors
     PublishingRule()
@@ -248,48 +238,102 @@ private fun PublishingQualityBar(original: Boolean, enabled: Boolean, onChange: 
         horizontalArrangement = Arrangement.spacedBy(space.getValue(2)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Switch(original, onCheckedChange = onChange, enabled = enabled)
+        val label = stringResource(R.string.publishing_web_original_quality)
+        val hint = stringResource(
+            if (original) R.string.publishing_web_original_quality_hint else R.string.publishing_web_standard_quality_hint,
+        )
+        Switch(
+            original, onCheckedChange = onChange, enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.getValue("background-surface"), checkedTrackColor = colors.getValue("seal-red"),
+                checkedBorderColor = colors.getValue("seal-red"), uncheckedThumbColor = colors.getValue("text-secondary"),
+                uncheckedTrackColor = colors.getValue("background-muted"), uncheckedBorderColor = colors.getValue("border-default"),
+            ),
+            modifier = Modifier.semantics { contentDescription = label; stateDescription = hint },
+        )
         Column {
             Text(
-                stringResource(R.string.publishing_web_original_quality),
+                label,
                 color = colors.getValue("text-primary"),
                 style = ArtVennDesign.type("body").copy(fontWeight = FontWeight.SemiBold),
             )
-            PublishingCaption(stringResource(
-                if (original) R.string.publishing_web_original_quality_hint else R.string.publishing_web_standard_quality_hint,
-            ))
+            if (!concise) PublishingCaption(hint)
         }
     }
 }
 
+/** The same actions stay reachable in a short window, or without a camera. */
 @Composable
-private fun PublishingChoiceTile(
-    title: String,
-    modifier: Modifier,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    caption: String? = null,
-    glyph: @Composable () -> Unit,
+internal fun PublishingStartChoices(
+    more: Boolean,
+    onDrafts: (() -> Unit)?,
+    camera: PublishingCamera,
+    chooseEnabled: Boolean,
+    cameraEnabled: Boolean,
+    writing: Int,
+    writingEnabled: Boolean,
+    timelineEnabled: Boolean,
+    timelineCaption: String?,
+    onSelect: () -> Unit,
+    onPaste: () -> Unit,
+    onWrite: () -> Unit,
+    onTimeline: (() -> Unit)?,
 ) {
-    val colors = ArtVennDesign.colors
-    Column(
-        modifier.heightIn(min = 132.dp)
-            .clip(RoundedCornerShape(ArtVennDesign.radii.getValue("lg")))
-            .background(colors.getValue("background-surface"))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(ArtVennDesign.spacing.getValue(3)),
-        verticalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3), Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        glyph()
-        Text(
-            title, color = colors.getValue(if (enabled) "text-primary" else "text-tertiary"),
-            style = ArtVennDesign.type("input").copy(fontWeight = FontWeight.SemiBold),
-        )
-        if (caption != null) Text(
-            caption, color = colors.getValue("text-secondary"), style = ArtVennDesign.type("caption"),
-            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        )
+    val space = ArtVennDesign.spacing
+    val compact = LocalConfiguration.current.screenHeightDp <= 450
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(space.getValue(5)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(
+                Modifier.widthIn(max = if (camera.available) 440.dp else 214.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(space.getValue(4)),
+            ) {
+                IllustratedChoice(
+                    PublishingPrint.PHOTOS, stringResource(R.string.publishing_photos_short), Modifier.weight(1f), onSelect,
+                    stringResource(R.string.publishing_choose_photos), enabled = chooseEnabled, compact = compact, large = true,
+                )
+                if (camera.available) IllustratedChoice(
+                    PublishingPrint.CAMERA,
+                    stringResource(if (camera.recoverable) R.string.space_camera_resume else R.string.publishing_take_photo),
+                    Modifier.weight(1f), camera.launch,
+                    enabled = cameraEnabled, compact = compact, large = true,
+                )
+            }
+            // An existing journal can disable both media actions. Keep its original recovery
+            // action in reach even when the optional new-work tools are collapsed.
+            val newWork = writing == R.string.publishing_web_write_first
+            if (!newWork) {
+                PublishingPhoneAction(
+                    stringResource(writing), onWrite, enabled = writingEnabled, style = PublishingActionStyle.OUTLINE,
+                )
+            } else if (!more && !compact) {
+                // Resolve local recovery without moving a tile out from under a finger.
+                Spacer(Modifier.height(48.dp))
+            }
+            if (more) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(space.getValue(3))) {
+                    IllustratedChoice(
+                        PublishingPrint.PASTE, stringResource(R.string.publishing_paste_short), Modifier.weight(1f), onPaste,
+                        stringResource(R.string.publishing_paste_photos), enabled = chooseEnabled,
+                    )
+                    if (onTimeline != null) IllustratedChoice(
+                        PublishingPrint.TIMELINE, stringResource(R.string.publishing_web_timeline_tile),
+                        Modifier.weight(1f), onTimeline, enabled = timelineEnabled, caption = timelineCaption,
+                    )
+                    if (newWork) IllustratedChoice(
+                        PublishingPrint.WRITE, stringResource(R.string.publishing_write_short), Modifier.weight(1f), onWrite,
+                        stringResource(R.string.publishing_write_action), enabled = writingEnabled,
+                    )
+                    if (onDrafts != null) IllustratedChoice(
+                        PublishingPrint.DRAFTS, stringResource(R.string.publishing_drafts), Modifier.weight(1f),
+                        onDrafts, enabled = writingEnabled,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -331,177 +375,142 @@ internal fun PublishingMediaScreen(
     val source = local?.sourceSize ?: ready?.sourceSize
     val pixels = entry.canEditPixels && frame != null && source != null
     val allowAll = album.count { it.canEditPixels } > 1
-    var menu by rememberSaveable(actor.id) { mutableStateOf(false) }
     var add by rememberSaveable(actor.id) { mutableStateOf(false) }
-    var cropId by rememberSaveable(actor.id) { mutableStateOf<String?>(null) }
     var coverOpen by rememberSaveable(actor.id, entry.key) { mutableStateOf(false) }
-    var feedId by rememberSaveable(actor.id) { mutableStateOf<String?>(null) }
+    var feedOpen by rememberSaveable(actor.id, entry.key) { mutableStateOf(false) }
     val limit = (state.limits?.maxItems ?: 0).coerceAtMost(if (journal.threadId == null) 50 else 3)
     val stageRatio = rememberPublishingAlbumStageRatio(journal, actor, model)
     val crop = entry.edit.crop
     val fixedPreset = source?.let { entry.edit.fixedPreset(it) }
     var freeMode by rememberSaveable(entry.key, entry.edit.rotation) { mutableStateOf(false) }
-    var cropWindow by remember(entry.key, entry.edit.rotation, crop) { mutableStateOf(crop ?: fullPublishingCrop) }
-    if (coverOpen && journal.albumCoverKey == entry.key) {
+    val activePreset = when {
+        freeMode -> null
+        crop == null -> PublishingCropPreset.ORIGINAL
+        else -> fixedPreset
+    }
+    val cropping = pixels && (freeMode || crop != null)
+    val isCover = journal.albumCoverKey == entry.key
+    if (coverOpen && isCover) {
         PublishingCoverFramingScreen(
             key = entry.key, edit = entry.edit, source = source, preview = frame, current = journal.albumCoverCrop,
             onBack = { coverOpen = false }, onApply = {
                 coverOpen = false
                 model.frameCover(actor, entry.key, it)
             },
-            unavailable = still == RetainedStill.Unavailable,
+            unavailable = still == RetainedStill.Unavailable, editable = editable,
         )
         return
     }
-    PublishingPhoneFrame(
+    if (feedOpen && pixels) {
+        PublishingFeedPicker(
+            frame, entry, source, stageRatio, editable,
+            onDismiss = { feedOpen = false },
+            onApply = { feedOpen = false; model.frameFeed(actor, entry.key, it, stageRatio, source) },
+        )
+        return
+    }
+    PublishingPhotoEditor(
         title = stringResource(R.string.publishing_web_media_count, index + 1, album.size),
-        backLabel = stringResource(R.string.publishing_back),
-        onBack = onBack,
+        onBack = onBack, onDone = model::showDescription, next = true, enabled = !state.busy,
         modifier = Modifier.testTag("publishing-media"),
-        caption = local?.let { stringResource(it.phase.message) },
-        action = {
-            PublishingPhoneAction(
-                stringResource(R.string.publishing_web_next), model::showDescription,
-                enabled = !state.busy, style = PublishingActionStyle.OUTLINE,
-            )
-        },
-    ) {
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().weight(1f).background(colors.getValue("paper-dark"))
-                .publishingAlbumSwipe(album.map(PublishingAlbumPhoto::key), index, onSelected),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (frame != null && source != null) {
-                if (pixels && (freeMode || crop != null)) {
-                    PublishingCropHandles(
-                        frame, source, entry.edit.rotation, cropWindow,
-                        fixedRatio = !freeMode && fixedPreset != null, stageHeight = maxHeight,
-                        onCropFinished = { next ->
-                            model.cropPhotos(actor, entry.key, fixedPreset.takeUnless { freeMode }, false, next, source)
-                        },
-                        reframeOnRelease = true, committedCrop = crop, gesturesEnabled = editable,
-                    ) { cropWindow = it }
-                } else {
-                    PublishingCropPreview(frame, source, entry.edit.rotation, crop, height = maxHeight)
+        tools = {
+            val available = !state.uploading && state.pendingRemoval == null
+            PublishingAlbumTools(
+                enabled = editable,
+                onRemove = if (available) ({ model.removePhoto(actor, entry.key) }) else null,
+                onUpload = if (available && journal.photos.any { it.phase != PublishingPhotoPhase.READY && it.cancelId == null }) {
+                    { model.uploadPhotos(actor) }
+                } else null,
+                onRetry = if (available && local?.phase == PublishingPhotoPhase.FAILED && local.itemId != null && local.cancelId == null) {
+                    { model.retryProcessing(actor, entry.key) }
+                } else null,
+            ) { tool ->
+                val undoLabel = if (state.cropUndo?.rotation == true) R.string.publishing_rotate_undo else R.string.publishing_crop_undo
+                PublishingTool(
+                    PublishingGlyph.UNDO, stringResource(undoLabel), { model.undoCrop(actor) }, tool,
+                    enabled = editable && state.cropUndo != null, inverse = true,
+                )
+                PublishingTool(
+                    PublishingGlyph.ROTATE, stringResource(R.string.publishing_photo_rotate),
+                    { model.rotatePhoto(actor, entry.key, source, freeMode) }, tool, enabled = editable && pixels, inverse = true,
+                )
+                if (source != null && entry.canEditPixels && publishingEditedHeightRatio(source, entry.edit) > stageRatio + 0.001) {
+                    PublishingTool(
+                        PublishingGlyph.FEED, stringResource(R.string.publishing_feed_framing), { feedOpen = true }, tool,
+                        enabled = editable && pixels, inverse = true, selected = entry.edit.feed != null,
+                    )
                 }
-            } else {
-                Text(
-                    stringResource(if (still == RetainedStill.Unavailable) R.string.publishing_retained_image_unavailable
-                        else R.string.publishing_web_photo_loading),
-                    color = colors.getValue("paper-light"),
+                if (isCover) PublishingTool(
+                    PublishingGlyph.COVER, stringResource(R.string.publishing_cover_framing), { coverOpen = true },
+                    tool.testTag("publishing-cover-framing"),
+                    enabled = editable && frame != null && source != null, inverse = true, selected = journal.albumCoverCrop != null,
+                ) else if (index == 0) PublishingTool(
+                    PublishingGlyph.COVER, stringResource(R.string.publishing_photo_make_cover), { model.chooseCover(actor, entry.key) },
+                    tool.testTag("publishing-album-make-cover"), enabled = editable, inverse = true,
                 )
             }
-            Row(
-                Modifier.align(Alignment.TopEnd).background(colors.getValue("background-page")),
+        },
+        stage = { height ->
+            Box(
+                Modifier.fillMaxSize().testTag("publishing-photo-stage")
+                    .then(if (cropping && editable) Modifier else Modifier.publishingAlbumSwipe(album.map(PublishingAlbumPhoto::key), index, onSelected)),
+                contentAlignment = Alignment.Center,
             ) {
-                if (pixels) PublishingPhoneAction(stringResource(R.string.publishing_photo_rotate), {
-                    model.rotatePhoto(actor, entry.key, source, freeMode)
-                }, enabled = editable)
-                PublishingPhoneIcon(ArtVennIcons.ProfileMore, stringResource(R.string.publishing_web_more), {
-                    menu = true
-                }, enabled = editable)
-            }
-        }
-        PublishingRule()
-        Column(Modifier.fillMaxWidth().padding(vertical = space.getValue(2))) {
-            PublishingStatus(state)
-            if (retained?.qualityMode == PublishingQuality.LEGACY) PublishingCaption(
-                stringResource(R.string.publishing_legacy_read_only), Modifier.padding(horizontal = space.getValue(3)),
-            )
-            if (local?.prepared?.originalType != null || retained?.qualityMode == PublishingQuality.ORIGINAL) PublishingCaption(
-                stringResource(R.string.publishing_web_original_quality),
-                Modifier.padding(horizontal = space.getValue(3)),
-            )
-            if (local?.fromClipboard == true) PublishingCaption(
-                stringResource(R.string.publishing_clipboard_origin),
-                Modifier.padding(horizontal = space.getValue(3)),
-            )
-            if (pixels) Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = space.getValue(3)),
-                horizontalArrangement = Arrangement.spacedBy(space.getValue(1)),
-            ) {
-                for (preset in (PublishingCropPreset.entries + listOf(null))) {
-                    val chosen = when {
-                        freeMode -> preset == null
-                        crop == null -> preset == PublishingCropPreset.ORIGINAL
-                        else -> fixedPreset == preset
+                if (frame != null && source != null) {
+                    if (cropping) {
+                        PublishingCropHandles(
+                            frame, source, entry.edit.rotation, crop ?: fullPublishingCrop,
+                            fixedRatio = activePreset != null, stageHeight = height,
+                            onCropFinished = { next ->
+                                model.cropPhotos(actor, entry.key, activePreset, false, next, source)
+                            },
+                            gesturesEnabled = editable,
+                        )
+                    } else {
+                        PublishingCropPreview(frame, source, entry.edit.rotation, crop, height = height)
                     }
-                    PublishingPhoneAction(
-                        stringResource(preset?.label ?: R.string.publishing_crop_free),
-                        {
-                            freeMode = preset == null
-                            if (preset != null) model.cropPhotos(actor, entry.key, preset, false, displayed = source)
-                        },
-                        enabled = editable && preset?.supports(source, entry.edit.rotation) != false,
-                        style = if (chosen) PublishingActionStyle.OUTLINE else PublishingActionStyle.TEXT,
+                } else {
+                    Text(
+                        stringResource(if (still == RetainedStill.Unavailable) R.string.publishing_retained_image_unavailable
+                            else R.string.publishing_web_photo_loading),
+                        color = colors.getValue("paper-light"), style = ArtVennDesign.type("caption"),
                     )
                 }
             }
-            PublishingAlbumStrip(journal, actor, model, entry.key, editable, onSelected,
-                onAdd = if (album.size < limit && model.photoPickerAvailable) ({ add = true }) else null)
-            if (state.pendingRemoval != null) PublishingRemovalBar(state.pendingRemoval, actor, model)
-            else Row(Modifier.fillMaxWidth().padding(horizontal = space.getValue(3)), verticalAlignment = Alignment.CenterVertically) {
-                if (state.uploading) {
-                    PublishingUploadProgress(state, model, Modifier.weight(1f))
-                } else {
-                    if (pixels && !freeMode && fixedPreset != null && allowAll) {
-                        PublishingPhoneAction(
-                            stringResource(R.string.publishing_crop_apply_all),
-                            { model.cropPhotos(actor, entry.key, fixedPreset, true, crop, source) },
-                            enabled = editable,
-                        )
-                    }
-                    if (journal.photos.any { it.phase != PublishingPhotoPhase.READY }) {
-                        PublishingPhoneAction(stringResource(R.string.publishing_upload_photos), {
-                            model.uploadPhotos(actor)
-                        }, enabled = editable)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    if (state.cropUndo != null) {
-                        val label = if (state.cropUndo.rotation) R.string.publishing_rotate_undo else R.string.publishing_crop_undo
-                        PublishingPhoneAction(stringResource(label), {
-                            model.undoCrop(actor)
-                        }, enabled = editable)
-                    }
-                }
+        },
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = space.getValue(3))) {
+            if (state.notice != null || state.importing) PublishingStatus(state)
+            if (camera.failed) PublishingCaption(stringResource(R.string.publishing_camera_failed))
+            if (retained?.qualityMode == PublishingQuality.LEGACY) {
+                PublishingCaption(stringResource(R.string.publishing_legacy_read_only))
             }
+            if (local != null && local.phase != PublishingPhotoPhase.PREPARED && local.phase != PublishingPhotoPhase.READY) {
+                PublishingCaption(stringResource(local.phase.message))
+            }
+        }
+        if (entry.canEditPixels) PublishingRatioBar(
+            selected = activePreset, enabled = editable && pixels,
+            supported = { source != null && it.supports(source, entry.edit.rotation) },
+        ) { preset ->
+            freeMode = preset == null
+            if (preset != null) model.cropPhotos(actor, entry.key, preset, false, displayed = source)
+        }
+        PublishingAlbumStrip(
+            journal, actor, model, entry.key, editable, onSelected,
+            onAdd = if (album.size < limit && model.photoPickerAvailable) ({ add = true }) else null,
+            showStack = allowAll, canApply = pixels && !freeMode && fixedPreset != null,
+            onApply = { model.cropPhotos(actor, entry.key, fixedPreset, true, crop, source) },
+        )
+        when {
+            state.pendingRemoval != null -> PublishingRemovalBar(state.pendingRemoval, actor, model)
+            state.uploading -> Row(
+                Modifier.fillMaxWidth().padding(horizontal = space.getValue(3)), verticalAlignment = Alignment.CenterVertically,
+            ) { PublishingUploadProgress(state, model, Modifier.weight(1f)) }
         }
     }
     if (add) PublishingAlbumAddSheet(camera, originalQuality, editable, { add = false }, onPick, onPastePhotos,
         onOriginalQualityChange)
-    if (menu) PublishingSheet(stringResource(R.string.publishing_web_more), { menu = false }) {
-        if (pixels) PublishingPhoneAction(stringResource(R.string.publishing_crop_photo), { menu = false; cropId = entry.key }, Modifier.fillMaxWidth())
-        if (journal.albumCoverKey == entry.key) PublishingPhoneAction(stringResource(R.string.publishing_cover_framing), {
-            menu = false
-            coverOpen = true
-        }, Modifier.fillMaxWidth().testTag("publishing-cover-framing"))
-        if (pixels && publishingEditedHeightRatio(source, entry.edit) > stageRatio + 0.001) {
-            PublishingPhoneAction(stringResource(R.string.publishing_feed_framing), {
-                menu = false
-                feedId = entry.key
-            }, Modifier.fillMaxWidth())
-        }
-        if (local?.phase == PublishingPhotoPhase.FAILED && local.itemId != null && local.cancelId == null) {
-            PublishingPhoneAction(stringResource(R.string.publishing_photo_retry_processing), {
-                menu = false
-                model.retryProcessing(actor, entry.key)
-            }, Modifier.fillMaxWidth())
-        }
-        PublishingAlbumActions(journal, actor, model, entry.key) { menu = false }
-    }
-    if (pixels && cropId == entry.key) PublishingCropPicker(
-        frame, entry, source, allowAll, { cropId = null },
-        { preset, all, next ->
-            cropId = null
-            freeMode = preset == null
-            model.cropPhotos(actor, entry.key, preset, all, next, source)
-        },
-    )
-    if (pixels && feedId == entry.key) PublishingFeedPicker(
-        frame, entry, source, stageRatio,
-        onDismiss = { feedId = null },
-        onApply = { feedId = null; model.frameFeed(actor, entry.key, it, stageRatio, source) },
-    )
 }
 
 private fun Modifier.publishingAlbumSwipe(keys: List<String>, index: Int, select: (String) -> Unit): Modifier =
@@ -514,7 +523,7 @@ private fun Modifier.publishingAlbumSwipe(keys: List<String>, index: Int, select
     }
 
 @Composable
-private fun PublishingAlbumAddSheet(
+internal fun PublishingAlbumAddSheet(
     camera: PublishingCamera,
     originalQuality: Boolean,
     editable: Boolean,
@@ -524,47 +533,58 @@ private fun PublishingAlbumAddSheet(
     onOriginalQualityChange: (Boolean) -> Unit,
 ) {
     PublishingSheet(stringResource(R.string.publishing_web_add_photo), close) {
-        PublishingQualityBar(originalQuality, editable, onOriginalQualityChange)
-        PublishingPhoneAction(stringResource(R.string.publishing_choose_photos), { close(); onPick() }, Modifier.fillMaxWidth(), enabled = editable)
-        PublishingPhoneAction(stringResource(R.string.publishing_paste_photos), { close(); onPaste() }, Modifier.fillMaxWidth(), enabled = editable)
-        if (camera.available) PublishingPhoneAction(stringResource(if (camera.recoverable) R.string.space_camera_resume else R.string.publishing_take_photo), {
-            close()
-            camera.launch()
-        }, Modifier.fillMaxWidth(), enabled = editable && !camera.pending)
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                PublishingTool(
+                    PublishingGlyph.PHOTO, stringResource(R.string.publishing_choose_photos),
+                    { close(); onPick() }, enabled = editable,
+                )
+                if (camera.available) PublishingTool(
+                    PublishingGlyph.CAMERA,
+                    stringResource(if (camera.recoverable) R.string.space_camera_resume else R.string.publishing_take_photo),
+                    { close(); camera.launch() }, enabled = editable && !camera.pending, selected = camera.recoverable,
+                )
+                PublishingTool(
+                    PublishingGlyph.PASTE, stringResource(R.string.publishing_paste_photos),
+                    { close(); onPaste() }, enabled = editable,
+                )
+            }
+            PublishingQualityBar(originalQuality, editable, onOriginalQualityChange, concise = true)
+        }
     }
 }
 
+/** Share the existing toolbar so the strip can end directly below the picture ratios. */
 @Composable
-private fun PublishingAlbumActions(
-    journal: PublishingJournal,
-    actor: PublishingActor,
-    model: PublishingModel,
-    key: String,
-    close: () -> Unit,
+internal fun PublishingAlbumTools(
+    enabled: Boolean,
+    onRemove: (() -> Unit)?,
+    onUpload: (() -> Unit)?,
+    onRetry: (() -> Unit)?,
+    editTools: @Composable (Modifier) -> Unit,
 ) {
-    val album = journal.album
-    val index = album.indexOfFirst { it.key == key }
-    if (index < 0) return
-    if (index > 0) PublishingPhoneAction(stringResource(R.string.publishing_web_make_first), {
-        close()
-        model.movePhoto(actor, key, -index)
-    }, Modifier.fillMaxWidth().testTag("publishing-album-make-first"))
-    if (index > 1) PublishingPhoneAction(stringResource(R.string.publishing_photo_move_before), {
-        close()
-        model.movePhoto(actor, key, -1)
-    }, Modifier.fillMaxWidth())
-    if (index < album.lastIndex) PublishingPhoneAction(stringResource(R.string.publishing_photo_move_after), {
-        close()
-        model.movePhoto(actor, key, 1)
-    }, Modifier.fillMaxWidth())
-    if (index == 0 && journal.albumCoverKey != key) PublishingPhoneAction(stringResource(R.string.publishing_photo_make_cover), {
-        close()
-        model.chooseCover(actor, key)
-    }, Modifier.fillMaxWidth().testTag("publishing-album-make-cover"))
-    PublishingPhoneAction(stringResource(R.string.publishing_photo_remove), {
-        close()
-        model.removePhoto(actor, key)
-    }, Modifier.fillMaxWidth().testTag("publishing-album-remove"))
+    val colors = ArtVennDesign.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).background(colors.getValue("paper-dark"))
+            .padding(horizontal = ArtVennDesign.spacing.getValue(2)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        val tool = Modifier.weight(1f, fill = false)
+        editTools(tool)
+        if (onUpload != null) PublishingTool(
+            PublishingGlyph.UPLOAD, stringResource(R.string.publishing_upload_photos), onUpload,
+            tool, enabled = enabled, inverse = true,
+        )
+        if (onRetry != null) PublishingTool(
+            PublishingGlyph.RETRY, stringResource(R.string.publishing_photo_retry_processing), onRetry,
+            tool, enabled = enabled, inverse = true,
+        )
+        if (onRemove != null) PublishingTool(
+            PublishingGlyph.TRASH, stringResource(R.string.publishing_photo_remove), onRemove,
+            tool.testTag("publishing-album-remove"), enabled = enabled, inverse = true,
+        )
+    }
 }
 
 @Composable
@@ -575,8 +595,8 @@ private fun PublishingRemovalBar(removal: PublishingRemoval, actor: PublishingAc
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PublishingCaption(stringResource(R.string.publishing_item_removed, removal.position), Modifier.weight(1f))
-        PublishingPhoneAction(stringResource(R.string.publishing_removal_undo), { model.undoRemoval(actor, removal) })
-        PublishingPhoneAction(stringResource(R.string.publishing_web_done), { model.commitRemoval(actor, removal) })
+        PublishingTool(PublishingGlyph.UNDO, stringResource(R.string.publishing_removal_undo), { model.undoRemoval(actor, removal) })
+        PublishingTool(PublishingGlyph.CHECK, stringResource(R.string.publishing_web_done), { model.commitRemoval(actor, removal) })
     }
 }
 
@@ -589,65 +609,24 @@ private fun PublishingAlbumStrip(
     enabled: Boolean,
     onSelect: (String) -> Unit,
     onAdd: (() -> Unit)?,
+    showStack: Boolean,
+    canApply: Boolean,
+    onApply: () -> Unit,
 ) {
-    val colors = ArtVennDesign.colors
     val space = ArtVennDesign.spacing
-    val shape = RoundedCornerShape(ArtVennDesign.radii.getValue("md"))
-    val width = 54.dp
-    val interval = with(LocalDensity.current) { (width + space.getValue(2)).toPx() }
-    val addLabel = stringResource(R.string.publishing_web_add_photo)
-    val strip = rememberLazyListState()
-    val album = journal.album
-    LaunchedEffect(selected, album.size) {
-        val index = album.indexOfFirst { it.key == selected }
-        if (index >= 0 && strip.layoutInfo.visibleItemsInfo.none { it.index == index }) strip.scrollToItem(index)
-    }
-    LazyRow(
-        modifier = Modifier.fillMaxWidth().testTag("publishing-album"),
-        state = strip, reverseLayout = true, contentPadding = PaddingValues(horizontal = space.getValue(4)),
-        horizontalArrangement = Arrangement.spacedBy(space.getValue(2)),
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = space.getValue(2), vertical = space.getValue(1)),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        itemsIndexed(album, key = { _, photo -> photo.key }) { index, photo ->
-            val name = stringResource(R.string.publishing_photo_description, index + 1)
-            val onReorder by rememberUpdatedState<(Int) -> Unit> { offset ->
-                model.movePhoto(actor, photo.key, offset.coerceIn(-index, album.lastIndex - index))
-            }
-            Box(
-                Modifier.size(width).clip(shape).background(colors.getValue("background-muted")).testTag("publishing-album-slot-$index")
-                    .then(if (photo.key == selected) Modifier.border(2.dp, colors.getValue("seal-red"), shape) else Modifier)
-                    .pointerInput(photo.key, enabled, interval) {
-                        if (!enabled) return@pointerInput
-                        var drag = 0f
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { drag = 0f },
-                            onDragEnd = { val shift = (-drag / interval).roundToInt(); if (shift != 0) onReorder(shift) },
-                        ) { change, delta -> change.consume(); drag += delta.x }
-                    }
-                    .clickable(role = Role.Button) { onSelect(photo.key) }
-                    .semantics { contentDescription = name; this.selected = selected == photo.key },
-                contentAlignment = Alignment.Center,
-            ) {
-                when (photo) {
-                    is PublishingAlbumPhoto.Local -> AsyncImage(
-                        model.photoFile(actor, photo.key), null,
-                        Modifier.fillMaxSize().rotate(photo.photo.edit.rotation.toFloat()), contentScale = ContentScale.Crop,
-                    )
-                    is PublishingAlbumPhoto.Retained -> PublishingRetainedStill(photo.item, actor, model, width,
-                        thumbnail = true, showCaption = false)
-                }
-                if (index == 0 || journal.albumCoverKey == photo.key) Text(
-                    stringResource(if (index == 0) R.string.publishing_web_first_photo else R.string.publishing_photo_cover),
-                    Modifier.align(Alignment.BottomEnd).background(colors.getValue("background-inverse"))
-                        .padding(horizontal = space.getValue(1)),
-                    style = ArtVennDesign.type("caption"), color = colors.getValue("text-inverse"),
-                )
-            }
-        }
-        if (onAdd != null) item("add-photo") {
-            PublishingPhoneAction("+", onAdd, Modifier.size(width).testTag("publishing-album-add").semantics {
-                contentDescription = addLabel
-            }, enabled = enabled, style = PublishingActionStyle.OUTLINE)
-        }
+        if (onAdd != null) PublishingTool(
+            PublishingGlyph.PLUS, stringResource(R.string.publishing_web_add_photo), onAdd,
+            Modifier.testTag("publishing-album-add"), enabled = enabled,
+        )
+        PublishingAlbumTrack(journal, actor, model, selected, enabled, onSelect, Modifier.weight(1f))
+        if (showStack) PublishingTool(
+            PublishingGlyph.STACK, stringResource(R.string.publishing_crop_apply_all), onApply,
+            Modifier.testTag("publishing-apply-all"), enabled = enabled && canApply,
+        )
     }
 }
 
@@ -658,6 +637,11 @@ internal fun PublishingDescriptionScreen(
     onBack: () -> Unit,
     onQueued: () -> Unit,
     onSelected: (String) -> Unit,
+    camera: PublishingCamera,
+    onPick: () -> Unit,
+    onPastePhotos: () -> Unit,
+    originalQuality: Boolean,
+    onOriginalQualityChange: (Boolean) -> Unit,
 ) {
     val journal = state.journal ?: return
     val actor = state.actor ?: return
@@ -709,91 +693,115 @@ internal fun PublishingDescriptionScreen(
         caption = state.notice?.takeIf { it == PublishingNotice.SAVED }?.let { stringResource(it.message) },
         line = scroll.value > 2,
         action = {
-            if (typing) PublishingPhoneAction(stringResource(R.string.publishing_web_done), { focus.clearFocus() })
-            else if (journal.dirty || journal.origin != null || state.temporary) PublishingPhoneIcon(
-                ArtVennIcons.ProfileMore, stringResource(R.string.publishing_web_more), {
-                sheet = DescriptionSheet.MORE
-            }, enabled = !state.busy)
-        },
-        footer = if (typing) null else ({
-            Column(Modifier.fillMaxWidth().padding(horizontal = space.getValue(5), vertical = space.getValue(3))) {
-                if (reason != null) Text(
-                    stringResource(reason), color = colors.getValue("seal-red"), style = ArtVennDesign.type("caption"),
+            Row {
+                if (!state.temporary && !pending) PublishingTool(
+                    if (journal.pendingSnapshot != null) PublishingGlyph.RETRY else PublishingGlyph.SAVE,
+                    stringResource(if (journal.pendingSnapshot != null) R.string.publishing_check_save else R.string.publishing_save),
+                    { commitBody(); model.saveDraft() }, enabled = hasContent && canSave,
                 )
-                if (pending) {
-                    PendingSubmission(state, model)
-                } else {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        PublishingPhoneAction(stringResource(R.string.publishing_web_preview), {
-                            commitBody()
-                            model.preview()
-                        }, enabled = hasContent && editable)
-                        if (!state.temporary) PublishingPhoneAction(
-                            stringResource(if (journal.pendingSnapshot != null) R.string.publishing_check_save else R.string.publishing_save),
-                            { commitBody(); model.saveDraft() }, enabled = hasContent && canSave,
-                        )
-                        PublishingPhoneAction(
-                            stringResource(R.string.publishing_web_publish),
-                            { sheet = DescriptionSheet.CONFIRM }, enabled = editable && reason == null,
-                            modifier = Modifier.weight(1f), style = PublishingActionStyle.SEAL,
-                        )
-                    }
+                PublishingTool(PublishingGlyph.PREVIEW, stringResource(R.string.publishing_web_preview), {
+                    focus.clearFocus()
+                    commitBody()
+                    model.preview()
+                }, enabled = hasContent && editable)
+                if (!pending) PublishingTool(PublishingGlyph.SEND, stringResource(R.string.publishing_web_publish), {
+                    focus.clearFocus()
+                    commitBody()
+                    sheet = DescriptionSheet.CONFIRM
+                }, primary = true, enabled = editable && reason == null)
+            }
+        },
+        footer = {
+            if (pending) PendingSubmission(state, model) else {
+                PublishingRule()
+                Row(Modifier.fillMaxWidth().padding(horizontal = space.getValue(3)),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (journal.dirty || journal.origin != null || state.temporary) PublishingTool(
+                        PublishingGlyph.TRASH, stringResource(R.string.publishing_clear),
+                        { sheet = DescriptionSheet.DISCARD }, enabled = !state.busy && !journal.commandPending,
+                    )
+                    if (reason != null) Text(
+                        stringResource(reason), Modifier.weight(1f), color = colors.getValue("text-secondary"),
+                        style = ArtVennDesign.type("caption"),
+                    ) else Spacer(Modifier.weight(1f))
+                    if (typing) PublishingTool(PublishingGlyph.DOWN, stringResource(R.string.publishing_web_done),
+                        { focus.clearFocus() })
+                    else if (journal.origin?.baseRevisionId == null && journal.threadId == null) PublishingTool(
+                        PublishingGlyph.TIMELINE,
+                        stringResource(if (content.timelineEntryId == null) R.string.publishing_web_timeline else R.string.publishing_timeline_linked),
+                        { sheet = DescriptionSheet.TIMELINE }, enabled = editable, selected = content.timelineEntryId != null,
+                    )
                 }
             }
-        }),
+        },
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             val inset = Modifier.padding(horizontal = space.getValue(5))
-            Column(inset.padding(top = space.getValue(3))) {
+            Column(inset) {
                 PublishingStatus(state)
                 if (available == null) {
                     if (state.localReady) PublishingCaption(stringResource(R.string.space_draft_local))
-                    if (!state.checkingLimits && !state.busy) PublishingPhoneAction(stringResource(R.string.retry), model::retryAccess)
+                    if (!state.checkingLimits && !state.busy) PublishingTool(PublishingGlyph.RETRY,
+                        stringResource(R.string.retry), model::retryAccess)
                 }
             }
-            if (journal.album.isNotEmpty()) {
-                Row(
-                    inset.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (state.uploading) {
-                        PublishingUploadProgress(state, model, Modifier.weight(1f)) {
-                            commitBody()
-                            model.pauseUpload()
+            val album = journal.album
+            val canAdd = model.canEditPhotos(state, journal) && model.photoPickerAvailable &&
+                album.size < (state.limits?.maxItems ?: 0).coerceAtMost(if (journal.threadId == null) 50 else 3)
+            val add: () -> Unit = {
+                focus.clearFocus()
+                commitBody()
+                sheet = DescriptionSheet.ADD
+            }
+            Row(inset.fillMaxWidth().padding(vertical = space.getValue(3)),
+                horizontalArrangement = Arrangement.spacedBy(space.getValue(2)),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (album.isNotEmpty()) {
+                    PublishingPreviewStrip(journal, actor, model, Modifier.weight(1f), editable) { key ->
+                        focus.clearFocus()
+                        commitBody()
+                        onSelected(key)
+                        model.showMedia()
+                    }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = if (album.isEmpty()) Modifier.fillMaxWidth().heightIn(min = 96.dp)
+                        .clip(RoundedCornerShape(ArtVennDesign.radii.getValue("md")))
+                        .background(colors.getValue("background-muted"))
+                    else Modifier,
+                    verticalArrangement = Arrangement.Center) {
+                    if (album.isEmpty()) {
+                        Row {
+                            PublishingTool(PublishingGlyph.PHOTO, stringResource(R.string.publishing_choose_photos),
+                                { commitBody(); onPick() }, enabled = canAdd)
+                            if (camera.available) PublishingTool(PublishingGlyph.CAMERA, stringResource(if (camera.recoverable) R.string.space_camera_resume else R.string.publishing_take_photo),
+                                { commitBody(); camera.launch() }, enabled = canAdd && !camera.pending)
+                            PublishingTool(PublishingGlyph.PASTE, stringResource(R.string.publishing_paste_photos),
+                                { commitBody(); onPastePhotos() }, enabled = canAdd)
                         }
-                    } else if (journal.photos.any { it.phase != PublishingPhotoPhase.READY && it.cancelId == null }) {
-                        PublishingPhoneAction(
+                        PublishingQualityBar(originalQuality, model.canEditPhotos(state, journal), onOriginalQualityChange, concise = true)
+                    } else {
+                        PublishingTool(PublishingGlyph.PLUS, stringResource(R.string.publishing_web_add_photo), add,
+                            enabled = canAdd)
+                        if (!state.uploading && journal.photos.any { it.phase != PublishingPhotoPhase.READY && it.cancelId == null }) PublishingTool(PublishingGlyph.UPLOAD,
                             stringResource(R.string.publishing_upload_photos), {
                                 commitBody()
                                 model.uploadPhotos(actor)
-                            }, enabled = editable,
-                        )
+                            }, enabled = editable)
                     }
                 }
-                PublishingPhoneAction(stringResource(R.string.publishing_edit_album), {
+            }
+            if (state.uploading) Row(inset.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PublishingUploadProgress(state, model, Modifier.weight(1f)) {
                     commitBody()
-                    model.showMedia()
-                }, inset.testTag("publishing-edit-album"), enabled = editable, style = PublishingActionStyle.OUTLINE)
-                PublishingPreviewStrip(journal, actor, model, onPhoto = { key ->
-                    focus.clearFocus()
-                    commitBody()
-                    onSelected(key)
-                    model.showMedia()
-                })
-            } else {
-                Box(inset.padding(top = space.getValue(3))) {
-                    PublishingPhoneAction(
-                        stringResource(R.string.publishing_web_add_photo), { commitBody(); model.showMedia() },
-                        Modifier.size(96.dp), enabled = editable,
-                        style = PublishingActionStyle.MUTED_TILE,
-                    )
+                    model.pauseUpload()
                 }
             }
             if (!content.canEditText()) {
                 PublishingCaption(stringResource(R.string.publishing_existing_media), inset)
                 return@Column
             }
-            Column(inset.padding(vertical = space.getValue(4))) {
+            Column(inset.padding(bottom = space.getValue(4))) {
                 PublishingBareField(
                     content.title, stringResource(R.string.publishing_work_title), stringResource(R.string.publishing_web_title_placeholder),
                     onChange = { title -> if (title.length <= 800) model.change(actor) { it.copy(title = title) } },
@@ -803,46 +811,37 @@ internal fun PublishingDescriptionScreen(
                 PublishingRule()
                 PublishingBodyEditor(actor, field, tracking, enabled = canWrite)
                 PublishingRule()
-                PublishingSectionTitle(stringResource(R.string.publishing_authorship), optional = true)
-                PublishingAuthorshipPills(
+                PublishingChoices(
                     listOf(
                         WorkAuthorshipKind.ORIGINAL to stringResource(R.string.publishing_original),
                         WorkAuthorshipKind.COPY_PRACTICE to stringResource(R.string.publishing_web_copy_practice),
                         WorkAuthorshipKind.MATERIAL_SHARING to stringResource(R.string.publishing_material_sharing),
                     ),
-                    content.authorship?.kind, editable,
-                ) { kind -> model.change(actor) { it.copy(authorship = WorkAuthorship(kind)) } }
-                if (content.authorship == null) PublishingCaption(
-                    stringResource(R.string.publishing_web_unset), Modifier.padding(top = space.getValue(2)),
-                )
-                if (content.authorship?.kind?.let { it != WorkAuthorshipKind.ORIGINAL } == true) {
-                    PublishingOptionRow(stringResource(R.string.publishing_web_references), onClick = { sheet = DescriptionSheet.REFERENCES }, enabled = editable)
+                    content.authorship?.kind, editable, stringResource(R.string.publishing_authorship),
+                    listOf(PublishingGlyph.EDIT, PublishingGlyph.STACK, PublishingGlyph.BOOK),
+                ) { kind ->
+                    if (content.authorship?.kind != kind) model.change(actor) { it.copy(authorship = WorkAuthorship(kind)) }
                 }
-                Spacer(Modifier.height(space.getValue(5)))
-                PublishingSectionTitle(stringResource(R.string.publishing_visibility))
-                PublishingSegments(
+                if (content.authorship?.kind?.let { it != WorkAuthorshipKind.ORIGINAL } == true) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PublishingTool(PublishingGlyph.QUOTE, stringResource(R.string.publishing_web_references),
+                            { sheet = DescriptionSheet.REFERENCES }, enabled = editable)
+                        PublishingCaption(content.authorship?.referenceTitle ?: content.authorship?.originalAuthor
+                            ?: stringResource(R.string.publishing_web_references))
+                    }
+                }
+                PublishingRule()
+                PublishingChoices(
                     listOf(
                         PublishingVisibility.PUBLIC to stringResource(R.string.publishing_public),
                         PublishingVisibility.SELF to stringResource(R.string.publishing_self),
                     ),
-                    content.visibility, editable,
+                    content.visibility, editable, stringResource(R.string.publishing_visibility),
+                    listOf(PublishingGlyph.GLOBE, PublishingGlyph.LOCK),
                 ) { visibility -> model.change(actor) { it.copy(visibility = visibility) } }
-                PublishingCaption(stringResource(
-                    if (content.visibility == PublishingVisibility.SELF) R.string.publishing_web_self_hint else R.string.publishing_web_public_hint,
-                ), Modifier.padding(top = space.getValue(2)))
                 if (journal.threadId != null) PublishingCaption(stringResource(R.string.publishing_thread_attached))
-                if (journal.origin?.baseRevisionId == null && journal.threadId == null) {
-                    Spacer(Modifier.height(space.getValue(5)))
-                    PublishingSectionTitle(stringResource(R.string.publishing_web_timeline), optional = true)
-                    PublishingOptionRow(
-                        stringResource(if (content.timelineEntryId == null) R.string.publishing_web_choose_entry else R.string.publishing_timeline_linked),
-                        onClick = { sheet = DescriptionSheet.TIMELINE }, enabled = editable,
-                    )
-                    PublishingCaption(stringResource(R.string.publishing_web_timeline_hint))
-                }
-                if (state.notice == PublishingNotice.CONFLICT) PublishingPhoneAction(
-                    stringResource(R.string.publishing_draft_history), model::showDraftConflict,
-                )
+                if (state.notice == PublishingNotice.CONFLICT) PublishingTool(PublishingGlyph.DRAFTS,
+                    stringResource(R.string.publishing_draft_history), model::showDraftConflict)
             }
         }
     }
@@ -867,10 +866,8 @@ internal fun PublishingDescriptionScreen(
             sheet = null
             model.change(actor) { it.copy(timelineEntryId = entry) }
         }
-        DescriptionSheet.MORE -> PublishingSheet(stringResource(R.string.publishing_web_more), { sheet = null }) {
-            PublishingPhoneAction(stringResource(R.string.publishing_clear), { sheet = DescriptionSheet.DISCARD },
-                Modifier.fillMaxWidth(), enabled = !journal.commandPending)
-        }
+        DescriptionSheet.ADD -> PublishingAlbumAddSheet(camera, originalQuality, model.canEditPhotos(state, journal),
+            { sheet = null }, onPick, onPastePhotos, onOriginalQualityChange)
         DescriptionSheet.DISCARD -> PublishingConfirmation(R.string.publishing_confirm_clear, { sheet = null }) {
             sheet = null
             model.clearEditor()
@@ -879,7 +876,7 @@ internal fun PublishingDescriptionScreen(
     }
 }
 
-private enum class DescriptionSheet { CONFIRM, REFERENCES, TIMELINE, MORE, DISCARD }
+private enum class DescriptionSheet { CONFIRM, REFERENCES, TIMELINE, ADD, DISCARD }
 
 @Composable
 private fun PublishingUploadProgress(
@@ -901,7 +898,7 @@ private fun PublishingUploadProgress(
             LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
         }
     }
-    PublishingPhoneAction(
+    PublishingTool(PublishingGlyph.PAUSE,
         stringResource(R.string.publishing_pause_upload), onPause, enabled = !state.photoProgressPaused,
     )
 }
@@ -926,7 +923,7 @@ private fun PublishingBodyEditor(
         cursorBrush = SolidColor(colors.getValue("seal-red")),
         modifier = Modifier.fillMaxWidth().testTag("publishing-work-body").semantics { contentDescription = label },
         decorator = { inner ->
-            Box(Modifier.fillMaxWidth().heightIn(min = 128.dp).padding(vertical = space.getValue(3))) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 92.dp).padding(vertical = space.getValue(3))) {
                 if (field.text.isEmpty()) Text(
                     stringResource(R.string.publishing_web_body_placeholder), style = style,
                     color = colors.getValue("text-tertiary"),
@@ -945,18 +942,8 @@ private fun PublishingBodyEditor(
             },
             enabled = enabled,
         ) { available, open ->
-            Box(
-                Modifier.heightIn(min = 48.dp)
-                    .clickable(enabled = available, role = Role.Button) { focus.clearFocus(); open() }
-                    .testTag("publishing-mention"),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    stringResource(R.string.discussion_mention),
-                    style = style.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.getValue(if (available) "seal-red" else "text-tertiary"),
-                )
-            }
+            PublishingTool(PublishingGlyph.AT, stringResource(R.string.discussion_mention),
+                { focus.clearFocus(); open() }, Modifier.testTag("publishing-mention"), enabled = available)
         }
     }
 }
@@ -966,7 +953,9 @@ private fun PublishingPreviewStrip(
     journal: PublishingJournal,
     actor: PublishingActor,
     model: PublishingModel,
-    onPhoto: ((String) -> Unit)? = null,
+    modifier: Modifier,
+    editable: Boolean,
+    onPhoto: (String) -> Unit,
 ) {
     val album = journal.album
     if (album.isEmpty()) return
@@ -975,20 +964,19 @@ private fun PublishingPreviewStrip(
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val stageRatio = rememberPublishingAlbumStageRatio(journal, actor, model)
     val ratio = stageRatio.toFloat()
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = space.getValue(3))) {
-        val width = minOf((maxWidth - space.getValue(5)) * .74f, screenHeight * .4f / ratio).coerceAtLeast(1.dp)
-        val height = width * ratio
+    BoxWithConstraints(modifier) {
+        val height = minOf(maxWidth * ratio, screenHeight * .31f).coerceAtLeast(112.dp)
+        val width = if (album.size > 1) (height / ratio).coerceIn(maxWidth * .51f, maxWidth * .82f) else maxWidth
         val state = rememberPagerState { album.size }
         HorizontalPager(
-            state = state, reverseLayout = true, pageSize = PageSize.Fixed(width), pageSpacing = space.getValue(3),
-            contentPadding = PaddingValues(start = space.getValue(5), end = space.getValue(3)),
+            state = state, reverseLayout = true, pageSize = PageSize.Fixed(width), pageSpacing = space.getValue(2),
             key = { album[it].key },
         ) { index ->
             val photo = album[index]
             Box(
                 Modifier.height(height).fillMaxWidth().testTag("publishing-preview-slot-$index").clip(RoundedCornerShape(ArtVennDesign.radii.getValue("md")))
                     .background(colors.getValue("background-muted"))
-                    .then(if (onPhoto == null) Modifier else Modifier.clickable(role = Role.Button) { onPhoto(photo.key) }),
+                    .clickable(enabled = editable, role = Role.Button) { onPhoto(photo.key) },
                 contentAlignment = Alignment.Center,
             ) {
                 when (photo) {
@@ -1003,12 +991,17 @@ private fun PublishingPreviewStrip(
                     }
                     is PublishingAlbumPhoto.Retained -> PublishingRetainedStill(photo.item, actor, model, height, stageRatio = stageRatio)
                 }
-                if (index == 0 || journal.albumCoverKey == photo.key) Text(
-                    stringResource(if (index == 0) R.string.publishing_web_first_photo else R.string.publishing_photo_cover),
-                    Modifier.align(Alignment.BottomEnd).background(colors.getValue("background-inverse"))
-                        .padding(space.getValue(2)),
-                    style = ArtVennDesign.type("caption"), color = colors.getValue("text-inverse"),
+                if (album.size > 1) Text(
+                    stringResource(R.string.detail_carousel_counter, index + 1, album.size),
+                    Modifier.align(Alignment.BottomStart).padding(space.getValue(2))
+                        .background(colors.getValue("overlay"), androidx.compose.foundation.shape.CircleShape)
+                        .padding(horizontal = space.getValue(2), vertical = space.getValue(1)),
+                    style = ArtVennDesign.type("caption"), color = colors.getValue("paper-light"),
                 )
+                if (index == state.currentPage) PublishingTool(PublishingGlyph.EDIT, stringResource(R.string.publishing_edit_album),
+                    { onPhoto(photo.key) }, Modifier.align(Alignment.TopEnd).padding(space.getValue(2))
+                        .background(colors.getValue("overlay"), androidx.compose.foundation.shape.CircleShape)
+                        .testTag("publishing-edit-album"), enabled = editable, inverse = true)
             }
         }
     }
@@ -1040,69 +1033,29 @@ private fun PublishingBareField(
 }
 
 @Composable
-private fun PublishingSectionTitle(title: String, optional: Boolean = false) {
-    val space = ArtVennDesign.spacing
-    Row(Modifier.padding(vertical = space.getValue(3)), horizontalArrangement = Arrangement.spacedBy(space.getValue(3)),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = ArtVennDesign.colors.getValue("text-primary"),
-            style = ArtVennDesign.type("body").copy(fontWeight = FontWeight.SemiBold))
-        if (optional) PublishingCaption(stringResource(R.string.publishing_web_optional))
-    }
-}
-
-@Composable
-private fun <T> PublishingAuthorshipPills(items: List<Pair<T, String>>, selected: T?, enabled: Boolean, onSelect: (T) -> Unit) {
+private fun <T> PublishingChoices(
+    items: List<Pair<T, String>>, selected: T?, enabled: Boolean, label: String,
+    icons: List<PublishingGlyph> = emptyList(), onSelect: (T) -> Unit,
+) {
     val colors = ArtVennDesign.colors
     val space = ArtVennDesign.spacing
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(space.getValue(3))) {
-        for ((value, label) in items) {
+    Row(Modifier.fillMaxWidth().padding(vertical = space.getValue(2)).semantics { contentDescription = label },
+        horizontalArrangement = Arrangement.spacedBy(space.getValue(1))) {
+        items.forEachIndexed { index, (value, text) ->
             val checked = value == selected
-            Box(
-                Modifier.heightIn(min = 44.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(colors.getValue(if (checked) "seal-red-muted" else "background-muted"))
+            val ink = colors.getValue(if (checked) "seal-red" else "text-secondary")
+            Row(
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(ArtVennDesign.radii.getValue("md")))
+                    .then(if (checked) Modifier.background(colors.getValue("seal-red-muted")) else Modifier)
                     .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(value) }
-                    .semantics { this.selected = checked }.padding(horizontal = space.getValue(4)),
-                contentAlignment = Alignment.Center,
+                    .semantics { this.selected = checked },
+                horizontalArrangement = Arrangement.spacedBy(space.getValue(1), Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(label, style = ArtVennDesign.type("body"), color = colors.getValue("text-primary"))
+                icons.getOrNull(index)?.let { PublishingGlyphView(it, Modifier.size(18.dp), ink) }
+                Text(text, style = ArtVennDesign.type("metadata").copy(fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal), color = ink)
             }
         }
-    }
-}
-
-@Composable
-private fun <T> PublishingSegments(items: List<Pair<T, String>>, selected: T?, enabled: Boolean, onSelect: (T) -> Unit) {
-    val colors = ArtVennDesign.colors
-    val shape = androidx.compose.foundation.shape.CircleShape
-    val space = ArtVennDesign.spacing
-    Row(Modifier.widthIn(max = 320.dp).fillMaxWidth().clip(shape)
-        .background(colors.getValue("background-muted")).padding(space.getValue(1))) {
-        for ((value, label) in items) {
-            val checked = value == selected
-            Box(
-                Modifier.weight(1f).heightIn(min = 44.dp).clip(shape)
-                    .then(if (checked) Modifier.background(colors.getValue("background-surface")) else Modifier)
-                    .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(value) }
-                    .semantics { this.selected = checked }.padding(space.getValue(1)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, style = ArtVennDesign.type("body"), color = colors.getValue("text-primary"))
-            }
-        }
-    }
-}
-
-@Composable
-private fun PublishingOptionRow(title: String, value: String? = null, onClick: () -> Unit, enabled: Boolean = true) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2)),
-    ) {
-        Text(title, Modifier.weight(1f), style = ArtVennDesign.type("body"), color = ArtVennDesign.colors.getValue("text-primary"))
-        if (value != null) PublishingCaption(value)
-        Icon(ArtVennSettingsIcons.ChevronRight, null, Modifier.size(18.dp), tint = ArtVennDesign.colors.getValue("text-secondary"))
     }
 }
 
@@ -1119,10 +1072,10 @@ private fun PublishingReferences(authorship: WorkAuthorship, onDismiss: () -> Un
                 label = { Text(stringResource(R.string.publishing_reference_title)) }, singleLine = true)
             OutlinedTextField(note, { note = it.take(500) }, Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.publishing_source_note)) })
-            PublishingPhoneAction(stringResource(R.string.publishing_web_done), {
+            PublishingTool(PublishingGlyph.CHECK, stringResource(R.string.publishing_web_done), {
                 onApply(authorship.copy(originalAuthor = author.takeIf(String::isNotBlank),
                     referenceTitle = title.takeIf(String::isNotBlank), sourceNote = note.takeIf(String::isNotBlank)))
-            }, Modifier.fillMaxWidth(), style = PublishingActionStyle.OUTLINE)
+            }, Modifier.align(Alignment.End), primary = true)
         }
     }
 }

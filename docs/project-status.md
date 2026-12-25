@@ -7,6 +7,23 @@
 
 # 当前项目状态
 
+## HarmonyOS native client v1 — 2026-12-25
+
+On 2026-12-25 the Owner signed the
+[HarmonyOS native client amendment](governance/amendments/2026-12-25-harmony-native-client.md)
+(HD1–HD12) and approved the full pure-native HarmonyOS 6 (`API 26`) plan in
+[HarmonyOS native client v1](development/harmony-native-client-v1.md)
+(`H0.5–H7`, covering all 159 published Public API operations, iOS 0.2 aesthetic
+translated into HarmonyOS 6 HDS, pure-native `vertical-text`, `photo-edit`, and
+`article-editor` HAR engines, and Phone/Foldable/Tablet adaptation). Increment
+`H0.5` (`harmony-foundation-tokens-parity-v1`, Issue #531) establishes the
+zero-drift generators, parity matrix, local verification runner, and shared
+`common/design-system` and `common/core-model` HAR modules. Hosted HarmonyOS CI
+remains `HARMONY_NATIVE_VALIDATION_NOT_YET_CONFIGURED`; `S1` (production
+ingress), `S3` (native analytics), `S4` (host App Linking), and AppGallery
+release publication remain separate Owner authorities. This entry records
+authorization and plan only; it claims no deployment or acceptance.
+
 ## Upload timing instrumentation — 2026-10-18
 
 Task `upload-timing-instrumentation-v1` (Issue #291 r1, Owner-approved) records
@@ -163,7 +180,8 @@ Home Discover:
 real Public Catalog first page
 
 Home Timeline:
-read-only rows from /v1/community/timeline, requested when the feed first opens;
+read-only rows; the first come with the page, the whole list in parts
+(/v1/community/timeline/manifest and /v1/community/timeline/parts/{partId});
 truthful unavailable when the read fails or returns no rows
 
 Home Topics:

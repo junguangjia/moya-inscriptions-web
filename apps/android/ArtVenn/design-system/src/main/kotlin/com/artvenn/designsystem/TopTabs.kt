@@ -21,6 +21,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import kotlin.math.abs
@@ -115,6 +117,7 @@ public fun ArtVennTopTabs(
     onSelect: (Int) -> Unit,
     tabListLabel: String,
     modifier: Modifier = Modifier,
+    compactWhenNarrow: Boolean = false,
 ) {
     val reducedMotion = ArtVennDesign.reducedMotion
     val currentProgress by rememberUpdatedState(progress)
@@ -129,9 +132,21 @@ public fun ArtVennTopTabs(
 
     BoxWithConstraints(modifier) {
         val viewport = constraints.maxWidth
-        LaunchedEffect(selectedIndex, settled, viewport) {
+        // A filter alongside Messages reduces the available track width. Give up gaps and
+        // excess label padding before falling back to scrolling, never the 48 dp targets.
+        val compact = compactWhenNarrow && maxWidth < 268.dp
+        val horizontalPadding = when {
+            !compact -> TabPaddingHorizontal
+            maxWidth < 222.dp -> ArtVennDesign.spacing.getValue(2)
+            maxWidth < 242.dp -> ArtVennDesign.spacing.getValue(3)
+            else -> TabPaddingHorizontal
+        }
+        LaunchedEffect(selectedIndex, settled, viewport, compactWhenNarrow) {
             // Reveal the selected tab inside the strip only after the swipe settles.
             if (!settled) return@LaunchedEffect
+            // The filter may appear in the same commit that selects the last tab. Let
+            // the resized layout publish that tab's new bounds before revealing it.
+            if (compactWhenNarrow) withFrameNanos { }
             val left = geometry.left(selectedIndex) ?: return@LaunchedEffect
             val right = left + (geometry.width(selectedIndex) ?: 0)
             val target = when {
@@ -150,6 +165,7 @@ public fun ArtVennTopTabs(
                 tabs.forEachIndexed { index, tab ->
                     TopTab(
                         tab = tab,
+                        horizontalPadding = horizontalPadding,
                         selected = index == selectedIndex,
                         activation = { topTabActivation(index, position()) },
                         reducedMotion = reducedMotion,
@@ -162,7 +178,7 @@ public fun ArtVennTopTabs(
                 )
             },
         ) { measurables, constraints ->
-            val gap = TrackGap.roundToPx()
+            val gap = if (compact) 0 else TrackGap.roundToPx()
             val tabPlaceables = measurables.dropLast(1).map {
                 it.measure(Constraints(minHeight = constraints.minHeight))
             }
@@ -207,6 +223,7 @@ private class TrackGeometry {
 @Composable
 private fun TopTab(
     tab: ArtVennTopTab,
+    horizontalPadding: Dp,
     selected: Boolean,
     activation: () -> Float,
     reducedMotion: Boolean,
@@ -219,7 +236,7 @@ private fun TopTab(
         modifier = Modifier
             .defaultMinSize(minWidth = TabMinHeight, minHeight = TabMinHeight)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = TabPaddingHorizontal, vertical = TabPaddingVertical),
+            .padding(horizontal = horizontalPadding, vertical = TabPaddingVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (tab.icon != null) {

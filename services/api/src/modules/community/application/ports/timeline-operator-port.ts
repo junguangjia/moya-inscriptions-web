@@ -16,29 +16,34 @@ import type {
  * for the Owner's route and the AI's. The store is the master of the rows; the
  * public read stays on the discovery port. Every command is receipted and
  * audited through the content-operator tables, takes the shared
- * content-operator lock and checks the whole set as it would be stored, so a
- * refusal names its rule (`CommunityNamedConflictError`) and writes nothing.
+ * content-operator lock and checks the rows it would store, so a refusal names
+ * its rule (`CommunityNamedConflictError`) and writes nothing.
+ *
+ * `changed` is called once a write of rows is committed, so the kept public
+ * list can be built again; never for a replayed receipt, which changes none.
  */
 export interface TimelineOperatorPort {
   /**
    * Every stored row in the public read's order (start year, position, id),
-   * hidden ones included, each with its link state; at most one past the
-   * contract's maximum.
+   * hidden ones included, each with its link state.
    */
   operatorTimelineEntries(): Promise<OperatorTimelineEntry[]>;
   operatorCreateTimelineEntry(
     operator: string,
     command: CreateTimelineEntryCommand,
+    changed?: () => void,
   ): Promise<OperatorTimelineEntry>;
   operatorUpdateTimelineEntry(
     operator: string,
     id: string,
     command: UpdateTimelineEntryCommand,
+    changed?: () => void,
   ): Promise<OperatorTimelineEntry>;
   /** One start year's rows in a new order, all or none. */
   operatorReorderTimeline(
     operator: string,
     command: ReorderTimelineCommand,
+    changed?: () => void,
   ): Promise<TimelineReorderResult>;
   /**
    * timeline-posts-v1: per stored row id, the public posts attached to it (a

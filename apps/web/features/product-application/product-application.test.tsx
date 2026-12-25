@@ -5,6 +5,7 @@ import { ProductApplication } from "./product-application";
 import { DiscoveryFeed, FilteredInscriptions } from "../authors/discovery-feed";
 import { MessageTrigger } from "../authors/message-center";
 import { DiscussionSection } from "../authors/discussion-section";
+import { LiveTimeline } from "../home/timeline/live-timeline";
 import { loadWorkDetail, peekWorkDetail } from "../authors/work-detail";
 import { ArticleCreateEntry } from "../editorial-content/article-authoring/article-create-entry";
 import { CreateWorkAction } from "../publishing/create-action";
@@ -223,6 +224,36 @@ describe("ProductApplication", () => {
       expect(discover.props).toEqual({ kind: "all", active });
       expect(inscriptions.type).toBe(FilteredInscriptions);
       expect(inscriptions.props).toEqual({ active });
+      const all = <div />;
+      const books = props.renderCalligraphy?.(active, all) as ReactElement;
+      expect(books.type).toBe(DiscoveryFeed);
+      expect(books.props).toEqual({
+        kind: "calligraphy",
+        active,
+        children: all,
+      });
+    }
+  });
+
+  it("hands the timeline what the page brought of it", () => {
+    const timelineStart = { manifest: { version: "", parts: [] }, entries: [] };
+    for (const home of [{ timelineStart }, {}]) {
+      renderToStaticMarkup(
+        <ProductApplication
+          comments={{ signInHref: "/dev/community" }}
+          authorCommunity
+          initialPlatform="phone"
+          states={{ home } as unknown as T02pProductPreviewProps["states"]}
+        />,
+      );
+      const timeline = lastPreviewProps().renderTimeline?.(
+        true,
+      ) as ReactElement;
+      expect(timeline.type).toBe(LiveTimeline);
+      expect(timeline.props).toEqual({
+        active: true,
+        start: home.timelineStart,
+      });
     }
   });
 

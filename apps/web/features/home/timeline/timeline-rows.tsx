@@ -17,7 +17,7 @@ import { formatGap, formatYear, formatYearRange } from "./timeline-format";
 import {
   TIMELINE_NOW_YEAR,
   TIMELINE_UNDATED_TEXT,
-  timelineChapterInfo,
+  timelineEraInfo,
   timelineEntryMeta,
   timelineEntryTag,
   timelineMediaBox,
@@ -26,9 +26,10 @@ import {
 import styles from "./timeline.module.css";
 
 import type { RefCallback } from "react";
-import type { TimelineChapter, TimelineEntry } from "@moya/contracts";
+import type { TimelineEntry } from "@moya/contracts";
 import type {
   TimelineEntryRow,
+  TimelineEra,
   TimelineGroupRow,
   TimelineMark,
   TimelineRow,
@@ -64,7 +65,7 @@ const catalogAttributes = (entry: TimelineEntry) =>
     ? {}
     : { "data-open-catalog": "", "data-catalog-id": entry.catalogId };
 
-/** 年代不详 rows sit off the axis: their spine is dotted, as an empty chapter's. */
+/** 年代不详 rows sit off the axis: their spine is dotted, as an empty era's. */
 const spineOf = (row: TimelineEntryRow | TimelineGroupRow) =>
   row.year === null ? "dotted" : undefined;
 
@@ -321,8 +322,8 @@ const GroupRow = ({
   </div>
 );
 
-const HeadRow = ({ chapter }: { readonly chapter: TimelineChapter }) => {
-  const info = timelineChapterInfo(chapter);
+const HeadRow = ({ era }: { readonly era: TimelineEra }) => {
+  const info = timelineEraInfo(era);
   return (
     <div className={styles.head}>
       <span className={styles.gutter} />
@@ -375,9 +376,9 @@ const TimelineRowBody = ({
 }) => {
   switch (row.kind) {
     case "head":
-      return <HeadRow chapter={row.chapter} />;
+      return <HeadRow era={row.era} />;
     case "empty": {
-      const info = timelineChapterInfo(row.chapter);
+      const info = timelineEraInfo(row.era);
       return (
         <EmptyRow
           name={info.name}

@@ -109,6 +109,7 @@ export interface T02pProductPreviewProps {
     refresh: () => void,
   ) => ReactNode;
   readonly renderDiscover?: (active: boolean) => ReactNode;
+  readonly renderCalligraphy?: (active: boolean, all: ReactNode) => ReactNode;
   readonly renderInscriptions?: (active: boolean) => ReactNode;
   readonly renderTimeline?: (active: boolean) => ReactNode;
   readonly userPage?: ReactNode;
@@ -146,6 +147,7 @@ export const T02pProductPreview = ({
   renderDetailActions,
   renderDiscover,
   renderInscriptions,
+  renderCalligraphy,
   renderTimeline,
   userPage,
   developmentPlatformOverride = null,
@@ -204,7 +206,10 @@ export const T02pProductPreview = ({
                   renderInscriptions ??
                   (() => <PreviewBrowse state={states.inscriptions} />)
                 }
-                calligraphy={<AllCalligraphyFeed data={states.calligraphy} />}
+                renderCalligraphy={(active) => {
+                  const all = <AllCalligraphyFeed data={states.calligraphy} />;
+                  return renderCalligraphy?.(active, all) ?? all;
+                }}
               />
             </ContentQuickActionsProvider>
           </div>

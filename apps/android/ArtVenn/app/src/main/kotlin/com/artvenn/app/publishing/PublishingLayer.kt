@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +51,31 @@ import com.artvenn.model.PublishingContent
 import com.artvenn.model.PublishingConflictChoice
 import com.artvenn.model.PublishingVisibility
 import com.artvenn.model.RequestIdentity
+
+/** A picker may return before the foreground identity check and local recovery finish. */
+internal fun PublishingViewState.canReceivePhotos(actor: PublishingActor): Boolean =
+    this.actor == actor && !busy && !uploading && !queued && pendingRemoval == null && limits != null &&
+        journal?.commandPending != true && journal?.content?.canEditText() != false &&
+        (screen == PublishingScreen.START || screen == PublishingScreen.MEDIA || screen == PublishingScreen.EDIT)
+
+// Keep only identifiers in saved instance state. No selected URIs, captions or draft text.
+internal fun PublishingViewState.pickerTarget(layer: ShellLayer.Publishing): List<String?> = buildList {
+    add(layer.editDraftId)
+    add(layer.threadId)
+    add(layer.timelineEntryId)
+    add(temporary.toString())
+    add((journal != null).toString())
+    add(journal?.origin?.id)
+    add(journal?.origin?.revision?.toString())
+    add(journal?.threadId)
+    add(journal?.content?.timelineEntryId)
+    add(journal?.sessionId)
+    journal?.album?.forEach { add(it.key) }
+}
+
+internal fun PublishingViewState.openingHome(): Boolean =
+    screen == PublishingScreen.START && limits == null && (checkingLimits || busy && !localReady) &&
+        !queued && !uploading && !importing && pendingRemoval == null && journal?.commandPending != true
 
 @Composable
 internal fun PublishingLayer(
@@ -111,41 +135,79 @@ internal fun PublishingLayer(
         }
     }
     val actor = identity.publishingActor()
-    var chooseOriginalQuality by rememberSaveable(actor?.id, actor?.revision) { mutableStateOf(false) }
+    var chooseOriginalQuality by rememberSaveable(identity.accountId, identity.revision) { mutableStateOf(false) }
     val originalQuality = chooseOriginalQuality && actor != null && current.actor == actor && current.limits != null
     val setOriginalQuality: (Boolean) -> Unit = { chooseOriginalQuality = it }
     val camera = rememberPublishingCamera(actor, model, originalQuality, current, top)
-    val pickerOwner = actor?.let { "${it.id}:${it.revision}" }
+    val pickerOwner = identity.accountId?.let { "$it:${identity.revision}" }
     var pendingPickerOwner by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPickerOriginal by rememberSaveable { mutableStateOf(false) }
+    var pendingTarget by rememberSaveable { mutableStateOf<ArrayList<String?>?>(null) }
+    var pendingReselection by rememberSaveable { mutableStateOf(false) }
+    val picked by model.pickerResult.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
-        val owner = pendingPickerOwner
-        val original = pendingPickerOriginal
+        // Clear the in-flight marker in this callback, even if the layer rotates before
+        // it resumes. The model holds a delivered URI list in memory only.
+        model.receivePickerResult(pendingPickerOwner, pendingTarget, pendingPickerOriginal, pendingReselection, uris)
         pendingPickerOwner = null
+        pendingTarget = null
         pendingPickerOriginal = false
-        if (actor != null && owner == pickerOwner && uris.isNotEmpty()) {
-            model.pickPhotos(actor, uris, originalQuality = original)
+        pendingReselection = false
+    }
+    val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(picked, identity, current, lifecycleState, top) {
+        val result = picked ?: return@LaunchedEffect
+        val sameOwner = result.owner.id == identity.accountId && result.owner.revision == identity.revision
+        val waiting = model.identity.value != identity || model.state.value != current || identity.checking ||
+            actor != null && (current.actor != actor || current.openingHome() || current.checkingLimits)
+        if (sameOwner && top && (waiting || lifecycleState != Lifecycle.State.RESUMED)) {
+            return@LaunchedEffect
+        }
+        if (!model.takePickerResult(result) || !top || !sameOwner || actor == null || model.identity.value.publishingActor() != actor ||
+            !current.canReceivePhotos(actor) || model.needsOriginalDraft(current) || model.state.value != current || !model.photoPickerAvailable ||
+            result.target != current.pickerTarget(layer)
+        ) return@LaunchedEffect
+        // A recreated process can restore the journal at START, without its transient replacement mode.
+        // Re-enter that mode only for a matching album. Never append a replacement as a new item.
+        if (result.reselecting && !current.reselecting && current.screen == PublishingScreen.START) {
+            model.showMedia()
+            model.chooseNewPhotos()
+        }
+        if (result.reselecting == model.state.value.reselecting) {
+            model.pickPhotos(actor, result.images, originalQuality = result.original)
         }
     }
     val onPick: () -> Unit = {
-        if (pickerOwner != null && pendingPickerOwner == null) {
+        val view = model.state.value
+        if (top && actor != null && model.identity.value.publishingActor() == actor && view.screen == current.screen &&
+            view.canReceivePhotos(actor) && !model.needsOriginalDraft(view) && model.photoPickerAvailable && pendingPickerOwner == null && model.pickerResult.value == null &&
+            view.pickerTarget(layer) == current.pickerTarget(layer)
+        ) {
             pendingPickerOwner = pickerOwner
             pendingPickerOriginal = originalQuality
+            pendingTarget = ArrayList(view.pickerTarget(layer))
+            pendingReselection = view.reselecting
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         }
     }
     val context = LocalContext.current
     val onPaste: () -> Unit = {
-        if (top && actor != null && current.actor == actor && !current.busy) {
+        if (top && actor != null && current.canReceivePhotos(actor) && !model.needsOriginalDraft(current) &&
+            current == model.state.value && model.identity.value.publishingActor() == actor
+        ) {
             val clip = runCatching { context.getSystemService(ClipboardManager::class.java)?.primaryClip }.getOrNull()
             model.pickPhotos(actor, publishingClipboardImages(clip), fromClipboard = true, originalQuality = originalQuality)
         }
     }
+    val home = layer.editDraftId == null && layer.timelineEntryId == null && layer.threadId == null && !queueActive
     val state = current.takeIf { actor != null && it.actor == actor }?.visibleAlbumState()
-    var selected by rememberSaveable(actor?.id) { mutableStateOf<String?>(null) }
+        ?: if (home && actor != null) PublishingViewState(actor = actor, busy = true) else null
+    val openingHome = home && state?.openingHome() == true
+    var selected by rememberSaveable(identity.accountId, identity.revision) { mutableStateOf<String?>(null) }
     val albumKeys = current.takeIf { it.actor == actor }?.journal?.album.orEmpty().map(PublishingAlbumPhoto::key)
     var previousAlbum by remember(actor) { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(albumKeys) {
+    LaunchedEffect(actor, current.actor, albumKeys) {
+        if (actor == null || actor != current.actor) return@LaunchedEffect
         val previousIndex = previousAlbum.indexOfFirst { it == selected }
         if (selected != null && selected !in albumKeys) {
             selected = albumKeys.getOrNull(previousIndex.coerceIn(0, (albumKeys.size - 1).coerceAtLeast(0)))
@@ -156,7 +218,7 @@ internal fun PublishingLayer(
     var discardTemporary by remember(actor) { mutableStateOf(false) }
     val onBack = {
         when {
-            state == null || state.queued -> onClose()
+            state == null || state.queued || openingHome -> onClose()
             actor != null && state.pendingRemoval != null -> model.undoRemoval(actor, state.pendingRemoval)
             !state.busy && model.shouldConfirmTemporaryExit(state) -> discardTemporary = true
             !state.busy && state.screen == PublishingScreen.MEDIA && state.journal?.origin?.baseRevisionId != null ->
@@ -188,6 +250,8 @@ internal fun PublishingLayer(
                     fromTimeline = fromTimeline,
                     requestedTimeline = layer.timelineEntryId,
                     requestedThread = layer.threadId,
+                    active = top && pendingPickerOwner == null && picked == null,
+                    openingHome = openingHome,
                 )
                 PublishingScreen.MEDIA -> PublishingMediaScreen(
                     state, model, camera, onBack, onPick, onPaste, { selected = it }, selected,
@@ -199,7 +263,10 @@ internal fun PublishingLayer(
                     PublishingDescriptionScreen(state, model, onBack, onQueued = {
                         onQueued(model, actor)
                         onClose()
-                    }, onSelected = { selected = it })
+                    }, onSelected = { selected = it }, camera = camera, onPick = onPick,
+                        onPastePhotos = onPaste, originalQuality = originalQuality,
+                        onOriginalQualityChange = setOriginalQuality,
+                    )
                 }
                 PublishingScreen.PREVIEW -> PublishingPreviewScreen(state, model, onBack)
                 PublishingScreen.DRAFTS -> {

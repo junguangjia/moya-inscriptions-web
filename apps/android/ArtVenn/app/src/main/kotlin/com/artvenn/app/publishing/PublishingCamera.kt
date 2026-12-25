@@ -54,7 +54,11 @@ internal data class PendingCameraPhoto(
     fun canImport(identity: PublishingActor?, view: PublishingViewState): Boolean =
         actor == identity && actor == view.actor && temporary == view.temporary && view.limits != null &&
             !view.busy && !view.uploading && !view.queued && view.pendingRemoval == null &&
-            view.journal?.commandPending != true && (view.screen == PublishingScreen.START || view.screen == PublishingScreen.MEDIA)
+            view.journal?.commandPending != true && when (view.screen) {
+                PublishingScreen.START, PublishingScreen.MEDIA -> true
+                PublishingScreen.EDIT -> view.journal?.content?.canEditText() == true
+                PublishingScreen.DRAFTS, PublishingScreen.PREVIEW -> false
+            }
 
     companion object {
         fun restore(saved: String?): PendingCameraPhoto? {
@@ -198,6 +202,12 @@ internal fun rememberPublishingCamera(
     LaunchedEffect(returned, actor, active, returned?.canImport(actor, state)) {
         val pending = returned ?: return@LaunchedEffect
         if (!active || !pending.canImport(actor, state)) return@LaunchedEffect
+        if (model.needsOriginalDraft(state)) {
+            // Keep the capture on disk. A later explicit recovery may import it.
+            returned = null
+            version++
+            return@LaunchedEffect
+        }
         val uri = try {
             withContext(Dispatchers.IO) { cameraUri(context, files.readable(pending)) }
         } catch (cancelled: CancellationException) {
@@ -245,6 +255,7 @@ internal fun rememberPublishingCamera(
     }
 
     return PublishingCamera(camera != null || previous != null, savedPhoto != null || preparing, failed, previous != null) {
+        if (model.needsOriginalDraft(model.state.value)) return@PublishingCamera
         if (previous != null) choosing = true
         else if (actor != null && camera != null && savedPhoto == null && !preparing) {
             val pending = PendingCameraPhoto(actor, RequestIdentity.next(), originalQuality, state.temporary)

@@ -149,6 +149,15 @@ internal data class PublishingViewState(
     override fun toString(): String = "PublishingViewState"
 }
 
+/** A completed external selection only lives as long as this editor's model. */
+internal class PublishingPickerResult(
+    val owner: PublishingActor,
+    val target: List<String?>,
+    val original: Boolean,
+    val reselecting: Boolean,
+    val images: List<Uri>,
+)
+
 internal fun emptyPublishingContent(timelineEntryId: String? = null): PublishingContent = PublishingContent(
     title = "", body = "", authorship = null, visibility = PublishingVisibility.PUBLIC,
     items = emptyList(), coverKey = null, coverCrop = null, timelineEntryId = timelineEntryId,
@@ -225,6 +234,8 @@ internal class PublishingModel(
     val state = mutable.asStateFlow()
     private val mutableTransfer = MutableStateFlow<PublishingTransferProgress?>(null)
     val transfer = mutableTransfer.asStateFlow()
+    private val returnedPicker = MutableStateFlow<PublishingPickerResult?>(null)
+    val pickerResult = returnedPicker.asStateFlow()
     private var operation: Job? = null
     private var access: Job? = null
     private var uploadOperation: Job? = null
@@ -243,8 +254,39 @@ internal class PublishingModel(
 
     init {
         work.launch {
-            sources.identity.map { it.publishingActor() }.distinctUntilChanged().collect { actor ->
-                val old = mutable.value
+            // Returning from the system picker or camera briefly withdraws confirmation.
+            // Hide the editor during the check, retaining only an idle draft for the same
+            // account and revision, including unsaved text and private temporary photos.
+            var paused: PublishingViewState? = null
+            sources.identity.map { login ->
+                val owner = login.accountId?.let { PublishingActor(it, login.revision) }
+                owner to login.publishingActor()
+            }.distinctUntilChanged().collect { (owner, actor) ->
+                val old = paused ?: mutable.value
+                val sameOwner = owner != null && old.actor == owner
+                val checking = sameOwner && actor == null
+                val pendingReceipt = checking && old.temporary && old.journal?.pendingSubmit != null
+                val hold = checking && old.journal != null && !old.busy && old.pendingRemoval == null &&
+                    !old.journal.commandPending &&
+                    (old.screen == PublishingScreen.START || old.screen == PublishingScreen.MEDIA ||
+                        old.screen == PublishingScreen.EDIT || old.screen == PublishingScreen.PREVIEW)
+                val resume = sameOwner && paused != null && actor != null
+                // A resumed draft may outlive the operation, but consent to submit may not.
+                paused = when {
+                    // A temporary journal has no disk copy. Keep the existing request for
+                    // an explicit receipt check, even if a submit was interrupted in flight.
+                    pendingReceipt -> old.copy(
+                        queued = false, uploading = false, busy = false,
+                        screen = PublishingScreen.EDIT, notice = PublishingNotice.UNKNOWN_RESULT,
+                    )
+                    hold -> old.copy(
+                        queued = false, uploading = false,
+                        photoProgressPaused = old.uploading || old.photoProgressPaused,
+                        notice = if (old.queued) PublishingNotice.NOT_READY else old.notice,
+                    )
+                    else -> null
+                }
+                if (returnedPicker.value?.owner != owner) returnedPicker.value = null
                 val hiding = publishingViewFor(actor)
                 // Never put the former account's rows or editor back on screen.
                 mutable.value = hiding
@@ -255,10 +297,16 @@ internal class PublishingModel(
                 access?.cancelAndJoin()
                 operation?.cancelAndJoin()
                 persistence?.cancelAndJoin()
-                if (old.temporary && old.actor != null) {
+                if (paused != null) return@collect
+                if (!resume && old.temporary && old.actor != null) {
                     old.journal?.photos.orEmpty().forEach { removeLocalPhoto(old.actor, it, sources.temporaryPhotos) }
                 }
-                if (actor != null && sources.identity.value.publishingActor() == actor) restore(actor)
+                if (actor == null || sources.identity.value.publishingActor() != actor) return@collect
+                if (resume) {
+                    mutable.value = old.copy(limits = null, checkingLimits = true, busy = editDraftId != null)
+                    if (old.journal?.dirty == true && !old.temporary) persistSoon(actor)
+                }
+                restore(actor, reload = !resume, resuming = resume)
             }
         }
     }
@@ -266,7 +314,7 @@ internal class PublishingModel(
     private fun publishingViewFor(actor: PublishingActor?): PublishingViewState =
         PublishingViewState(actor = actor, busy = actor != null)
 
-    private fun restore(actor: PublishingActor, reload: Boolean = true) {
+    private fun restore(actor: PublishingActor, reload: Boolean = true, resuming: Boolean = false) {
         access = work.launch {
             try {
                 if (reload) {
@@ -289,6 +337,9 @@ internal class PublishingModel(
                     val loaded = it.copy(limits = limits, busy = if (editDraftId == null) it.busy else false, checkingLimits = false)
                     when {
                         draft == null || journal?.commandPending == true -> loaded
+                        resuming && journal?.origin?.let { origin ->
+                            origin.id == draft.id && origin.revision == draft.revision
+                        } == true && canResumeDraft(loaded, draft) -> loaded
                         journal?.dirty == true && canResumeDraft(loaded, draft) ->
                             loaded.copy(screen = journal.editorScreen())
                         else -> loaded.copy(selectedDraft = draft, screen = PublishingScreen.DRAFTS)
@@ -325,18 +376,11 @@ internal class PublishingModel(
         if (!isCurrent(view.actor)) return
         val saved = view.journal
         if (temporary && saved != null) return
-        if (!resumeOther && !view.selectedStartTimeline && saved != null &&
-            view.isDifferentContext(saved) && !saved.isEmptyLocalDraft()
-        ) {
+        if (!resumeOther && needsOriginalDraft(view)) {
             mutable.value = view.copy(notice = PublishingNotice.OTHER_CONTEXT)
             return
         }
-        val journal = when {
-            saved == null -> PublishingJournal(emptyPublishingContent(timelineEntryId), threadId = threadId)
-            (timelineEntryId != null || threadId != null) && saved.isEmptyLocalDraft() ->
-                saved.copy(content = saved.content.copy(timelineEntryId = timelineEntryId), threadId = threadId)
-            else -> saved
-        }
+        val journal = journalAtEntry(view)
         mutable.value = view.copy(
             screen = if (view.limits == null) PublishingScreen.EDIT else journal.editorScreen(),
             journal = journal,
@@ -355,7 +399,11 @@ internal class PublishingModel(
     fun selectStartTimeline(expectedActor: PublishingActor, timelineId: String?) =
         launch(PublishingNotice.SAVE_FAILED) { actor ->
             if (actor != expectedActor || state.value.screen != PublishingScreen.START) return@launch
-            val journal = state.value.journal ?: PublishingJournal(emptyPublishingContent(timelineEntryId), threadId = threadId)
+            if (needsOriginalDraft(state.value)) {
+                update(actor) { it.copy(notice = PublishingNotice.OTHER_CONTEXT) }
+                return@launch
+            }
+            val journal = journalAtEntry(state.value)
             if (journal.threadId != null || journal.commandPending || journal.origin != null) return@launch
             if (journal.content.timelineEntryId != timelineId) {
                 persist(actor, journal.copy(content = journal.content.copy(timelineEntryId = timelineId), dirty = true))
@@ -393,9 +441,30 @@ internal class PublishingModel(
         mutable.value = view.copy(screen = PublishingScreen.MEDIA, reselecting = false)
     }
 
-    private fun PublishingViewState.isDifferentContext(journal: PublishingJournal): Boolean =
-        screen == PublishingScreen.START && (timelineEntryId != null || threadId != null) &&
-            (journal.content.timelineEntryId != timelineEntryId || journal.threadId != threadId)
+    // The launch and the eventual return from a picker must both agree with the draft.
+    // An explicit resume or reselection inside the editor retains the original context.
+    internal fun needsOriginalDraft(
+        view: PublishingViewState,
+        timeline: String? = timelineEntryId,
+        thread: String? = threadId,
+    ): Boolean {
+        val saved = view.journal ?: return false
+        return view.screen == PublishingScreen.START && !view.reselecting && !view.selectedStartTimeline &&
+            (timeline != null || thread != null) && !saved.isEmptyLocalDraft() &&
+            (saved.content.timelineEntryId != timeline || saved.threadId != thread)
+    }
+
+    internal fun journalAtEntry(
+        view: PublishingViewState,
+        timeline: String? = timelineEntryId,
+        thread: String? = threadId,
+    ): PublishingJournal {
+        val saved = view.journal ?: return PublishingJournal(emptyPublishingContent(timeline), threadId = thread)
+        return if (view.screen == PublishingScreen.START && !view.selectedStartTimeline &&
+            (timeline != null || thread != null) && saved.isEmptyLocalDraft()
+        ) saved.copy(content = saved.content.copy(timelineEntryId = timeline), threadId = thread)
+        else saved
+    }
 
     private fun PublishingJournal.isEmptyLocalDraft(): Boolean =
         origin == null && !commandPending && !dirty && photos.isEmpty() &&
@@ -672,6 +741,8 @@ internal class PublishingModel(
     /** Queue only a user-confirmed new work. A failed or interrupted component needs
      * an explicit retry. The existing uploader still owns every byte and receipt. */
     fun canQueue(view: PublishingViewState): Boolean {
+        // The queue reopens the default creation model. An edit-specific model must stay in front.
+        if (editDraftId != null) return false
         val journal = view.journal ?: return false
         val limits = view.limits ?: return false
         val content = journal.content.normalizedText()
@@ -797,14 +868,25 @@ internal class PublishingModel(
         val journal = state.value.journal ?: return@launch
         val command = journal.pendingSubmit ?: return@launch
         val received = sources.receipt(actor, command.requestId)
+        if (!ownsSubmission(actor, command)) return@launch
         if (received != null) confirmed(actor, received)
         else if (retry) submit(actor, journal, command)
         else update(actor) { it.copy(notice = PublishingNotice.UNKNOWN_RESULT) }
     }
 
+    // A transport can finish after cancellation. A stale response must not trigger a
+    // receipt lookup, a retry, or a write into a newly restored draft.
+    private suspend fun ownsSubmission(actor: PublishingActor, command: PublishingSubmissionCommand): Boolean {
+        currentCoroutineContext().ensureActive()
+        return isCurrent(actor) && state.value.journal?.pendingSubmit == command
+    }
+
     private suspend fun submit(actor: PublishingActor, journal: PublishingJournal, command: PublishingSubmissionCommand) {
+        if (!ownsSubmission(actor, command)) return
         try {
-            when (val result = sources.submit(actor, command)) {
+            val result = sources.submit(actor, command)
+            if (!ownsSubmission(actor, command)) return
+            when (result) {
                 is WorkSubmissionReceipt -> confirmed(actor, result)
                 is PublishingNotReady -> {
                     persist(actor, journal.copy(pendingSubmit = null))
@@ -814,6 +896,7 @@ internal class PublishingModel(
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: PublicApiFailure) {
+            if (!ownsSubmission(actor, command)) return
             if (failure.status == 422) {
                 val issue = when (failure.reason) {
                     "image_required" -> PublishingNotice.IMAGE_REQUIRED
@@ -832,8 +915,10 @@ internal class PublishingModel(
 
     private suspend fun reconcileUnknownSubmission(actor: PublishingActor, command: PublishingSubmissionCommand) {
         // The server may already have committed. No automatic re-send.
+        if (!ownsSubmission(actor, command)) return
         update(actor) { it.copy(notice = PublishingNotice.UNKNOWN_RESULT) }
-        sources.receipt(actor, command.requestId)?.let { confirmed(actor, it) }
+        val receipt = sources.receipt(actor, command.requestId) ?: return
+        if (ownsSubmission(actor, command)) confirmed(actor, receipt)
     }
 
     private suspend fun confirmed(actor: PublishingActor, receipt: WorkSubmissionReceipt) {
@@ -872,6 +957,19 @@ internal class PublishingModel(
 
     private fun PublishingDraft.toJournal() = PublishingJournal(content, origin = origin())
 
+    fun receivePickerResult(
+        owner: String?, target: List<String?>?, original: Boolean, reselecting: Boolean, images: List<Uri>,
+    ) {
+        val login = identity.value
+        val id = login.accountId ?: return
+        if (images.isEmpty() || target == null || owner != "$id:${login.revision}") return
+        returnedPicker.compareAndSet(null, PublishingPickerResult(
+            PublishingActor(id, login.revision), target, original, reselecting, images,
+        ))
+    }
+
+    fun takePickerResult(result: PublishingPickerResult): Boolean = returnedPicker.compareAndSet(result, null)
+
     fun pickPhotos(
         expectedActor: PublishingActor,
         picked: List<Uri>,
@@ -884,7 +982,11 @@ internal class PublishingModel(
         val store = activePhotoStore() ?: return@launch
         val limits = state.value.limits ?: return@launch
         val view = state.value
-        val current = view.journal ?: PublishingJournal(emptyPublishingContent(timelineEntryId), threadId = threadId)
+        if (needsOriginalDraft(view)) {
+            update(actor) { it.copy(notice = PublishingNotice.OTHER_CONTEXT) }
+            return@launch
+        }
+        val current = journalAtEntry(view)
         if (current.commandPending || !current.content.canEditText()) return@launch
         if (fromClipboard && picked.isEmpty()) {
             update(actor) { it.copy(notice = PublishingNotice.NO_CLIPBOARD_IMAGE) }

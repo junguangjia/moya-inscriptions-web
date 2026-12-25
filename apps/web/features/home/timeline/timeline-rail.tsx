@@ -26,7 +26,7 @@ export interface TimelineRailBubble {
 }
 
 /**
- * The right-edge era rail. A tap jumps to a chapter's head; a long press turns
+ * The right-edge era rail. A tap jumps to an era's head; a long press turns
  * the rail into a per-row scrubber. `data-local-horizontal` keeps the home
  * pager out of touches that start here, and the touchmove listener is
  * non-passive so it can stop scrolling, but only after the long press fired: a
@@ -160,13 +160,14 @@ export const TimelineRail = ({
     >
       {cells.map((cell, cellIndex) => {
         const current = cellIndex === currentCell;
+        const answers = ready && (cell.count > 0 || cell.waits);
         return (
           <button
             aria-current={current ? "true" : undefined}
             aria-label={cell.label}
             className={styles.railCell}
-            data-has-count={cell.count > 0 ? "" : undefined}
-            disabled={!ready || cell.count === 0}
+            data-has-count={answers ? "" : undefined}
+            disabled={!answers}
             key={cell.glyph}
             onClick={() => onSelect(cellIndex)}
             type="button"

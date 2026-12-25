@@ -832,10 +832,19 @@ export const readCatalogDeliveryProjection = async (
     LEFT JOIN LATERAL (SELECT pi.intent_id,pi.draft_revision,pi.source_state FROM community.catalog_delivery_rendition_pins pp JOIN community.catalog_delivery_prepares pi ON pi.intent_id=pp.intent_id WHERE pp.rendition_id=r.id AND pp.public_generation_id=p.id AND pp.public_generation_version=p.version AND pi.observed_live AND pi.ended_at IS NULL AND pi.source_state IN ('release_requested','released') ORDER BY (pi.source_state='released') DESC,pi.draft_revision DESC LIMIT 1) approved ON true
     WHERE r.state='ready' OR approved.intent_id IS NOT NULL
       OR (a.source_object_key LIKE 'editorial/%' AND r.role IN ('thumb','cover','display','viewer'))
-    ORDER BY a.media_id,a.source_object_key,r.width,r.height`,
+    ORDER BY a.media_id,a.source_object_key,r.width,r.height,r.id`,
       [JSON.stringify(sources)],
     )
   ).rows;
+  // Grouped once, since a batch holds up to 10,000 pictures. The rows are
+  // ordered to the last tie, so reading the same facts gives the same answer.
+  const rowsOf = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.media_id, row.source_object_key]);
+    const group = rowsOf.get(key);
+    if (group === undefined) rowsOf.set(key, [row]);
+    else group.push(row);
+  }
   const result = new Map<
     string,
     Pick<
@@ -844,12 +853,9 @@ export const readCatalogDeliveryProjection = async (
     >
   >();
   for (const pair of sources) {
-    const matches = rows.filter(
-      (row) =>
-        row.media_id === pair.mediaId &&
-        row.source_object_key === pair.objectKey,
-    );
-    if (!matches.length) continue;
+    const key = JSON.stringify([pair.mediaId, pair.objectKey]);
+    const matches = rowsOf.get(key);
+    if (matches === undefined) continue;
     const asset = matches[0]!;
     // Ready or approved-pinned rows; a released or superseded editorial row
     // that is still published only ever serves the last published set below.
@@ -986,7 +992,7 @@ export const readCatalogDeliveryProjection = async (
               ? ("zoom" as const)
               : ("card" as const),
       }));
-    result.set(JSON.stringify([pair.mediaId, pair.objectKey]), {
+    result.set(key, {
       renditions,
       ...(asset.placeholder_color
         ? { placeholderColor: asset.placeholder_color as string }

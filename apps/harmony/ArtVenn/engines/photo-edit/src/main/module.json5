@@ -1,0 +1,10 @@
+{
+  "module": {
+    "name": "photo_edit",
+    "type": "har",
+    "deviceTypes": [
+      "phone",
+      "tablet"
+    ]
+  }
+}

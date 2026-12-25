@@ -644,6 +644,8 @@ internal class LocalInbox(
             )
         }
 
+        // Article and inbox drafts share a key. Serialize the first lookup and creation.
+        @Synchronized
         internal fun secret(alias: String): SecretKey {
             val provider = "AndroidKeyStore"
             val existing = KeyStore.getInstance(provider).apply { load(null) }.getKey(alias, null)

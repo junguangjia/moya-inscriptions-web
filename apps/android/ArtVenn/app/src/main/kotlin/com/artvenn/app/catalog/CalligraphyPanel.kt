@@ -31,6 +31,7 @@ import com.artvenn.app.R
 import com.artvenn.app.shell.HomeReselect
 import com.artvenn.designsystem.ArtVennErrorLine
 import com.artvenn.designsystem.ArtVennLoadingLine
+import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogSummary
 import com.artvenn.reading.CardCover
 import com.artvenn.reading.CatalogFirstPage
@@ -42,6 +43,18 @@ internal const val CALLIGRAPHY_ALL_GRID_TAG = "calligraphy-all-grid"
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalligraphyPanel(
+    active: Boolean,
+    contentPadding: PaddingValues,
+    onOpenDetail: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    CatalogFilterPanel(CatalogKind.CALLIGRAPHY, active, contentPadding, onOpenDetail, modifier) {
+        UnfilteredCalligraphy(active, contentPadding, onOpenDetail)
+    }
+}
+
+@Composable
+private fun UnfilteredCalligraphy(
     active: Boolean,
     contentPadding: PaddingValues,
     onOpenDetail: (String) -> Unit,

@@ -1,0 +1,14 @@
+{
+  "name": "@artvenn/feature-news",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS native News, Articles, Collections, and pure-native BlockNote v1 AST reader with Colophon discussion integration.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/design-system": "file:../../common/design-system",
+    "@artvenn/core-model": "file:../../common/core-model",
+    "@artvenn/core-network": "file:../../common/core-network",
+    "@artvenn/feature-colophon": "file:../feature-colophon"
+  }
+}

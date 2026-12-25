@@ -204,7 +204,7 @@ internal fun InscriptionsFooter(
 @Composable
 internal fun InscriptionsError(failure: ListFailure, onRetry: () -> Unit) {
     ArtVennErrorLine(
-        message = stringResource(inscriptionsFailureMessage(failure.kind)),
+        message = stringResource(if (failure.queryTooLong) R.string.filter_too_long else inscriptionsFailureMessage(failure.kind)),
         retryLabel = stringResource(if (failure.restart) R.string.inscriptions_restart else R.string.retry),
         onRetry = onRetry,
     )

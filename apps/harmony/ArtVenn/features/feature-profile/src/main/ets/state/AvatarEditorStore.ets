@@ -1,0 +1,217 @@
+import { generateRequestUuid, sanitizePngForCommunityMedia } from '@artvenn/core-model';
+import { CommunityAuthProfileClient } from '@artvenn/core-network';
+import {
+  AVATAR_CANONICAL_SIZE_PX,
+  DEFAULT_PROFILE_ADJUSTMENTS,
+  HEIC_UNSUPPORTED_COPY,
+  ProfileImageAdjustments,
+  ProfileTonePreset,
+  RgbaSourceBitmap,
+  buildXuanSampleBitmap,
+  isUnsupportedHeicPathOrError,
+  renderAdjustedRgba,
+  tryEncodeRgbaToSanitizedPng
+} from '../editors/ProfileMediaPipeline';
+
+export type AvatarSavePhase =
+  | 'idle'
+  | 'exporting'
+  | 'uploading'
+  | 'waiting_network'
+  | 'applying'
+  | 'saved'
+  | 'error';
+
+/**
+ * Full Avatar Editor store (HM09):
+ * - 1:1 circular crop reticle, zoom (1x–4x), pan, 90° rotate, fine straighten,
+ *   exposure/contrast, and 4 calligraphic paper/ink tone presets.
+ * - Exports sanitized 512x512 px PNG (EXIF/GPS/iCCP/tEXt stripped).
+ * - Preserves a stable `x-request-id` UUID across network drops and app resume
+ *   so background avatar saves resume cleanly without duplicate uploads.
+ */
+@ObservedV2
+export class AvatarEditorStore {
+  @Trace sourceUri: string = '';
+  @Trace zoom: number = DEFAULT_PROFILE_ADJUSTMENTS.zoom;
+  @Trace panX: number = DEFAULT_PROFILE_ADJUSTMENTS.panX;
+  @Trace panY: number = DEFAULT_PROFILE_ADJUSTMENTS.panY;
+  @Trace rotationQuarterTurns: number = 0;
+  @Trace fineAngleDeg: number = 0;
+  @Trace tonePreset: ProfileTonePreset = 'original';
+  @Trace exposure: number = 0;
+  @Trace contrast: number = 0;
+
+  @Trace savePhase: AvatarSavePhase = 'idle';
+  @Trace statusCopy: string = '';
+  @Trace errorMessage: string = '';
+  @Trace nextAvatarChangeAt: string = '';
+
+  private sourceBitmap: RgbaSourceBitmap | undefined = undefined;
+  private pendingUploadRequestId: string | undefined = undefined;
+  private pendingCommitRequestId: string | undefined = undefined;
+  private pendingPngBytes: Uint8Array | undefined = undefined;
+  private pendingUploadedMediaId: string | undefined = undefined;
+
+  private readonly client: CommunityAuthProfileClient;
+  private readonly exportSizePx: number;
+
+  constructor(client: CommunityAuthProfileClient, exportSizePx: number = AVATAR_CANONICAL_SIZE_PX) {
+    this.client = client;
+    this.exportSizePx = exportSizePx;
+  }
+
+  selectSourceBitmap(bitmap: RgbaSourceBitmap): void {
+    if (isUnsupportedHeicPathOrError(bitmap.sourceUri)) {
+      this.errorMessage = HEIC_UNSUPPORTED_COPY;
+      return;
+    }
+    this.sourceBitmap = bitmap;
+    this.sourceUri = bitmap.sourceUri;
+    this.resetAdjustments();
+    this.clearPendingUpload();
+    this.errorMessage = '';
+    this.statusCopy = '';
+  }
+
+  reportPickerDecodeFailure(uri: string, rawError: string): void {
+    this.errorMessage = isUnsupportedHeicPathOrError(uri, rawError)
+      ? HEIC_UNSUPPORTED_COPY
+      : '无法读取所选照片，请尝试其他 JPG 或 PNG 图片。';
+  }
+
+  resetAdjustments(): void {
+    this.zoom = 1.0;
+    this.panX = 0;
+    this.panY = 0;
+    this.rotationQuarterTurns = 0;
+    this.fineAngleDeg = 0;
+    this.tonePreset = 'original';
+    this.exposure = 0;
+    this.contrast = 0;
+  }
+
+  rotate90(): void {
+    this.rotationQuarterTurns = (this.rotationQuarterTurns + 1) % 4;
+  }
+
+  setZoom(next: number): void {
+    this.zoom = Math.max(1.0, Math.min(4.0, Math.round(next * 100) / 100));
+  }
+
+  setPan(nextX: number, nextY: number): void {
+    this.panX = Math.max(-1.0, Math.min(1.0, nextX));
+    this.panY = Math.max(-1.0, Math.min(1.0, nextY));
+  }
+
+  currentAdjustments(): ProfileImageAdjustments {
+    return {
+      zoom: this.zoom,
+      panX: this.panX,
+      panY: this.panY,
+      rotationQuarterTurns: this.rotationQuarterTurns,
+      fineAngleDeg: this.fineAngleDeg,
+      tonePreset: this.tonePreset,
+      exposure: this.exposure,
+      contrast: this.contrast
+    };
+  }
+
+  getPendingUploadRequestId(): string | undefined {
+    return this.pendingUploadRequestId;
+  }
+
+  getPendingCommitRequestId(): string | undefined {
+    return this.pendingCommitRequestId;
+  }
+
+  hasPendingResumableSave(): boolean {
+    return this.pendingUploadRequestId !== undefined && this.pendingPngBytes !== undefined;
+  }
+
+  private clearPendingUpload(): void {
+    this.pendingUploadRequestId = undefined;
+    this.pendingCommitRequestId = undefined;
+    this.pendingPngBytes = undefined;
+    this.pendingUploadedMediaId = undefined;
+  }
+
+  /**
+   * Exports sanitized 512px PNG and executes resumable two-step save:
+   * 1. `POST /v1/community/media` (stable `x-request-id` UUID)
+   * 2. `POST /v1/community/me/avatar` (stable `requestId` UUID across retries)
+   */
+  async saveAvatar(): Promise<boolean> {
+    this.errorMessage = '';
+    if (this.pendingPngBytes === undefined) {
+      this.savePhase = 'exporting';
+      this.statusCopy = '正在保存头像，回到应用后会继续。';
+      const src = this.sourceBitmap ?? buildXuanSampleBitmap(64, 64);
+      const rgba = renderAdjustedRgba(src, this.exportSizePx, this.exportSizePx, this.currentAdjustments());
+      const encoded = tryEncodeRgbaToSanitizedPng(this.exportSizePx, this.exportSizePx, rgba);
+      if (!encoded.ok || encoded.bytes === undefined) {
+        this.savePhase = 'error';
+        this.errorMessage = '头像导出校验失败，请重试。';
+        return false;
+      }
+      const check = sanitizePngForCommunityMedia(encoded.bytes);
+      if (!check.ok || check.sanitizedBytes === undefined) {
+        this.savePhase = 'error';
+        this.errorMessage = '头像导出校验失败，请重试。';
+        return false;
+      }
+      this.pendingPngBytes = check.sanitizedBytes;
+      this.pendingUploadRequestId = generateRequestUuid();
+      this.pendingCommitRequestId = generateRequestUuid();
+    }
+
+    return this.resumePendingSave();
+  }
+
+  async resumePendingSave(): Promise<boolean> {
+    if (this.pendingPngBytes === undefined || this.pendingUploadRequestId === undefined) {
+      return false;
+    }
+    this.errorMessage = '';
+
+    if (this.pendingUploadedMediaId === undefined) {
+      this.savePhase = 'uploading';
+      this.statusCopy = '正在保存头像，回到应用后会继续。';
+      const uploadRes = await this.client.uploadOwnedMedia(this.pendingPngBytes, this.pendingUploadRequestId);
+      if (uploadRes.isNetworkError) {
+        // Keep exact `pendingUploadRequestId` & bytes for idempotent auto-resume!
+        this.savePhase = 'waiting_network';
+        this.statusCopy = '头像保存等待网络恢复，回到应用后会自动继续。';
+        return false;
+      }
+      if (!uploadRes.ok || uploadRes.data === undefined) {
+        this.savePhase = 'error';
+        this.errorMessage = uploadRes.errorMessage ?? '头像上传失败，请重试。';
+        return false;
+      }
+      this.pendingUploadedMediaId = uploadRes.data.id;
+    }
+
+    if (this.pendingCommitRequestId === undefined) {
+      this.pendingCommitRequestId = generateRequestUuid();
+    }
+    this.savePhase = 'applying';
+    const commitRes = await this.client.changeOwnAvatar(this.pendingUploadedMediaId, this.pendingCommitRequestId);
+    if (commitRes.isNetworkError) {
+      this.savePhase = 'waiting_network';
+      this.statusCopy = '头像保存等待网络恢复，回到应用后会自动继续。';
+      return false;
+    }
+    if (!commitRes.ok || commitRes.data === undefined) {
+      this.savePhase = 'error';
+      this.errorMessage = commitRes.errorMessage ?? '头像更新未能完成，请重试。';
+      return false;
+    }
+
+    this.nextAvatarChangeAt = commitRes.data;
+    this.savePhase = 'saved';
+    this.statusCopy = '头像已更新。';
+    this.clearPendingUpload();
+    return true;
+  }
+}

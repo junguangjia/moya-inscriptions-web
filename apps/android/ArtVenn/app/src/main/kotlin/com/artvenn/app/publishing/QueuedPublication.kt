@@ -38,6 +38,7 @@ internal fun QueuedPublicationStatus(
 ) {
     val state by queue.model.state.collectAsStateWithLifecycle()
     val identity by queue.model.identity.collectAsStateWithLifecycle()
+    val sameLogin = identity.accountId == queue.actor.id && identity.revision == queue.actor.revision
     val current = identity.publishingActor() == queue.actor && state.actor == queue.actor
     val message = when {
         !current -> null
@@ -48,8 +49,11 @@ internal fun QueuedPublicationStatus(
     // Neither temporary edits nor a failed disk write are recoverable from storage.
     // Reattach the exact failed session instead of reloading an older draft.
     val waitingForEditor = current && state.journal != null && !editorOpen
-    LaunchedEffect(queue, current, state.queued, visible, message, waitingForEditor) {
-        if (!current || (!state.queued && !waitingForEditor)) {
+    LaunchedEffect(queue, sameLogin, current, state.queued, visible, message, waitingForEditor) {
+        // Hide during revalidation, but keep the only copy of a failed draft until
+        // this login is confirmed or actually changes.
+        if (sameLogin && !current) return@LaunchedEffect
+        if (!sameLogin || (!state.queued && !waitingForEditor)) {
             if (visible && message != null) delay(4_200)
             onFinished()
         }

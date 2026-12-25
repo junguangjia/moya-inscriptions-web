@@ -5,100 +5,371 @@ import {
   formatYearRange,
 } from "./timeline-format";
 
-import type { TimelineChapter, TimelineEntry } from "@moya/contracts";
+import type {
+  TimelineChapter,
+  TimelineEntry,
+  TimelineManifest,
+} from "@moya/contracts";
 
 /*
- * The Home timeline as pure data: the chapter table, the row list built from
- * API entries, per-layout row heights and every lookup the feed needs. Nothing
- * here reads the DOM; `timeline-feed.tsx` injects the text measure.
+ * The Home timeline as pure data: the chapter and era tables, the row list
+ * built from API entries, per-layout row heights and every lookup the feed
+ * needs. Nothing here reads the DOM; `timeline-feed.tsx` injects the text
+ * measure.
  */
 
+/** The contract's periods, with the span of start years each one takes. */
 export interface TimelineChapterInfo {
   readonly chapter: TimelineChapter;
-  /** The chapter head and empty row: 晚商, 西汉 · 新莽. */
+  readonly startYear: number;
+  /** Open-ended only for 当代. */
+  readonly endYear: number | null;
+}
+
+export const TIMELINE_CHAPTERS: readonly TimelineChapterInfo[] = [
+  { chapter: "商", startYear: -1250, endYear: -1046 },
+  { chapter: "西周", startYear: -1046, endYear: -771 },
+  { chapter: "春秋", startYear: -770, endYear: -476 },
+  { chapter: "战国", startYear: -475, endYear: -221 },
+  { chapter: "秦", startYear: -221, endYear: -207 },
+  { chapter: "西汉", startYear: -206, endYear: 23 },
+  { chapter: "东汉", startYear: 25, endYear: 220 },
+  { chapter: "三国", startYear: 220, endYear: 280 },
+  { chapter: "两晋", startYear: 265, endYear: 420 },
+  { chapter: "南北朝", startYear: 420, endYear: 589 },
+  { chapter: "隋", startYear: 581, endYear: 618 },
+  { chapter: "唐", startYear: 618, endYear: 907 },
+  { chapter: "五代十国", startYear: 907, endYear: 979 },
+  { chapter: "宋辽金夏", startYear: 960, endYear: 1279 },
+  { chapter: "元", startYear: 1271, endYear: 1368 },
+  { chapter: "明", startYear: 1368, endYear: 1644 },
+  { chapter: "清", startYear: 1644, endYear: 1911 },
+  { chapter: "民国", startYear: 1912, endYear: 1949 },
+  { chapter: "当代", startYear: 1949, endYear: null },
+];
+
+/**
+ * What one heading of the timeline stands for. Some chapters are periods that
+ * hold several dynasties (宋辽金夏, 南北朝, 两晋, 三国, 五代十国, and 西汉 with
+ * 新莽). The Owner asked on 2026-12-24 that each dynasty stand on its own: 金 is
+ * 金, 宋 is 宋, 辽 is 辽. The page therefore splits those chapters by the row's
+ * `polity`. The API, the database and the Admin keep the chapters.
+ */
+export type TimelineEra =
+  | TimelineChapter
+  | "新莽"
+  | "曹魏"
+  | "蜀汉"
+  | "孙吴"
+  | "西晋"
+  | "东晋"
+  | "十六国"
+  | "高句丽"
+  | "北魏"
+  | "东魏"
+  | "西魏"
+  | "北齐"
+  | "北周"
+  | "南朝宋"
+  | "南朝齐"
+  | "南朝梁"
+  | "南朝陈"
+  | "五代"
+  | "十国"
+  | "辽"
+  | "宋"
+  | "高丽"
+  | "西夏"
+  | "金";
+
+export interface TimelineEraInfo {
+  readonly era: TimelineEra;
+  readonly chapter: TimelineChapter;
+  /** The era's head, its empty row, the 纪年 grid and the position bar. */
   readonly name: string;
-  /** The 纪年 grid and the 年代不详 position: 晚商, 西汉. */
-  readonly shortName: string;
   readonly startYear: number;
   /** Open-ended only for 当代. */
   readonly endYear: number | null;
   readonly note: string | null;
+  /** The `polity` values the heading already says; a row names any other. */
+  readonly own: readonly string[];
+  /** Regimes that stand under this heading and are named on their rows. */
+  readonly holds: readonly string[];
+  /** A split chapter's own name: it takes the rows no dynasty of it claims. */
+  readonly rest: boolean;
 }
 
-const chapterInfo = (
+const eraInfo = (
   chapter: TimelineChapter,
+  era: TimelineEra,
   startYear: number,
   endYear: number | null,
-  display: {
+  {
+    name = era,
+    note = null,
+    own = [],
+    holds = [],
+    rest = false,
+  }: {
     readonly name?: string;
-    readonly shortName?: string;
-    readonly note?: string;
+    readonly note?: string | null;
+    readonly own?: readonly string[];
+    readonly holds?: readonly string[];
+    readonly rest?: boolean;
   } = {},
-): TimelineChapterInfo => ({
+): TimelineEraInfo => ({
+  era,
   chapter,
-  name: display.name ?? chapter,
-  shortName: display.shortName ?? chapter,
+  name,
   startYear,
   endYear,
-  note: display.note ?? null,
+  note,
+  own: [era, ...own],
+  holds,
+  rest,
 });
 
-export const TIMELINE_CHAPTERS: readonly TimelineChapterInfo[] = [
-  chapterInfo("商", -1250, -1046, {
-    name: "晚商",
-    shortName: "晚商",
-    note: "甲骨文与金文并见",
-  }),
-  chapterInfo("西周", -1046, -771, { note: "金文鼎盛" }),
-  chapterInfo("春秋", -770, -476),
-  chapterInfo("战国", -475, -221),
-  chapterInfo("秦", -221, -207),
-  chapterInfo("西汉", -206, 23, { name: "西汉 · 新莽" }),
-  chapterInfo("东汉", 25, 220),
-  chapterInfo("三国", 220, 280),
-  chapterInfo("两晋", 265, 420),
-  chapterInfo("南北朝", 420, 589),
-  chapterInfo("隋", 581, 618),
-  chapterInfo("唐", 618, 907),
-  chapterInfo("五代十国", 907, 979),
-  chapterInfo("宋辽金夏", 960, 1279),
-  chapterInfo("元", 1271, 1368),
-  chapterInfo("明", 1368, 1644),
-  chapterInfo("清", 1644, 1911),
-  chapterInfo("民国", 1912, 1949),
-  chapterInfo("当代", 1949, null),
-];
+/**
+ * The chapters that hold several dynasties, in display order, which is the
+ * Catalog's 时代 filter's; the years are the usual ones. Each list keeps the
+ * chapter's own name as a `rest`: it takes a row whose `polity` names no
+ * dynasty, and it shows only when there is such a row.
+ */
+const SPLIT_CHAPTERS: Partial<
+  Record<TimelineChapter, readonly TimelineEraInfo[]>
+> = {
+  西汉: [
+    eraInfo("西汉", "西汉", -206, 8, { own: ["汉"] }),
+    eraInfo("西汉", "新莽", 9, 23, { own: ["新"] }),
+  ],
+  三国: [
+    eraInfo("三国", "曹魏", 220, 265, { own: ["魏", "三国魏"] }),
+    eraInfo("三国", "蜀汉", 221, 263, { own: ["蜀", "三国蜀"] }),
+    eraInfo("三国", "孙吴", 222, 280, { own: ["吴", "东吴", "三国吴"] }),
+    eraInfo("三国", "三国", 220, 280, { rest: true }),
+  ],
+  两晋: [
+    eraInfo("两晋", "西晋", 265, 317),
+    eraInfo("两晋", "东晋", 317, 420),
+    eraInfo("两晋", "十六国", 304, 439, {
+      holds: [
+        "成汉",
+        "前赵",
+        "后赵",
+        "冉魏",
+        "前燕",
+        "前凉",
+        "前秦",
+        "后秦",
+        "后燕",
+        "西燕",
+        "西秦",
+        "后凉",
+        "南凉",
+        "北凉",
+        "南燕",
+        "西凉",
+        "胡夏",
+        "北燕",
+      ],
+    }),
+    eraInfo("两晋", "高句丽", -37, 668),
+    eraInfo("两晋", "两晋", 265, 420, { own: ["晋"], rest: true }),
+  ],
+  南北朝: [
+    eraInfo("南北朝", "北魏", 386, 534),
+    eraInfo("南北朝", "东魏", 534, 550),
+    eraInfo("南北朝", "西魏", 535, 556),
+    eraInfo("南北朝", "北齐", 550, 577),
+    eraInfo("南北朝", "北周", 557, 581),
+    eraInfo("南北朝", "南朝宋", 420, 479, { own: ["刘宋"] }),
+    eraInfo("南北朝", "南朝齐", 479, 502, { own: ["南齐"] }),
+    eraInfo("南北朝", "南朝梁", 502, 557, { own: ["梁", "南梁"] }),
+    eraInfo("南北朝", "南朝陈", 557, 589, { own: ["陈", "南陈"] }),
+    eraInfo("南北朝", "南北朝", 420, 589, { rest: true }),
+  ],
+  五代十国: [
+    eraInfo("五代十国", "五代", 907, 960, {
+      holds: ["后梁", "后唐", "后晋", "后汉", "后周"],
+    }),
+    eraInfo("五代十国", "十国", 902, 979, {
+      holds: [
+        "杨吴",
+        "吴",
+        "前蜀",
+        "吴越",
+        "闽",
+        "马楚",
+        "楚",
+        "南汉",
+        "荆南",
+        "后蜀",
+        "南唐",
+        "北汉",
+      ],
+    }),
+    eraInfo("五代十国", "五代十国", 907, 979, { rest: true }),
+  ],
+  宋辽金夏: [
+    eraInfo("宋辽金夏", "辽", 907, 1125),
+    eraInfo("宋辽金夏", "宋", 960, 1279, {
+      own: ["北宋", "南宋"],
+      holds: ["大理国"],
+    }),
+    eraInfo("宋辽金夏", "高丽", 918, 1392),
+    eraInfo("宋辽金夏", "宋辽金夏", 960, 1279, { rest: true }),
+    eraInfo("宋辽金夏", "西夏", 1038, 1227),
+    eraInfo("宋辽金夏", "金", 1115, 1234),
+  ],
+};
 
-const chapterInfoByName = new Map(
+/** The chapters that are one dynasty, where they need more than their name. */
+const WHOLE_CHAPTERS: Partial<
+  Record<TimelineChapter, Parameters<typeof eraInfo>[4]>
+> = {
+  商: { name: "晚商", note: "甲骨文与金文并见" },
+  西周: { note: "金文鼎盛" },
+  东汉: { own: ["汉"] },
+  元: { holds: ["蒙古", "大蒙古国"] },
+};
+
+/** Every heading the page can show, in display order. */
+export const TIMELINE_ERAS: readonly TimelineEraInfo[] =
+  TIMELINE_CHAPTERS.flatMap(
+    ({ chapter, startYear, endYear }) =>
+      SPLIT_CHAPTERS[chapter] ?? [
+        eraInfo(chapter, chapter, startYear, endYear, WHOLE_CHAPTERS[chapter]),
+      ],
+  );
+
+const eraInfoByName = new Map(TIMELINE_ERAS.map((info) => [info.era, info]));
+
+export const timelineEraInfo = (era: TimelineEra): TimelineEraInfo =>
+  eraInfoByName.get(era)!;
+
+const erasOfChapter = (chapter: TimelineChapter): readonly TimelineEraInfo[] =>
+  SPLIT_CHAPTERS[chapter] ?? [timelineEraInfo(chapter)];
+
+type YearSpan = Pick<TimelineChapterInfo, "startYear" | "endYear">;
+
+/** More than a shared border year: 秦 begins as 战国 ends, and 明 ends as 清 begins. */
+const spansOverlap = (a: YearSpan, b: YearSpan): boolean =>
+  a.startYear < (b.endYear ?? Number.POSITIVE_INFINITY) &&
+  b.startYear < (a.endYear ?? Number.POSITIVE_INFINITY);
+
+const chapterSpans = new Map(
   TIMELINE_CHAPTERS.map((info) => [info.chapter, info]),
 );
 
-export const timelineChapterInfo = (
-  chapter: TimelineChapter,
-): TimelineChapterInfo => chapterInfoByName.get(chapter)!;
+/**
+ * The heading an entry stands under: the dynasty its `polity` names. The
+ * entry's chapter comes first, since two periods can share a name (吴, 汉).
+ * A dynasty crosses a chapter's border, and the chapter follows a row's year
+ * (辽 in 942 is filed under 五代十国, 北凉 in 高昌 under 南北朝), so a dynasty
+ * of another chapter counts where its years overlap the entry's chapter. Any
+ * other entry stays under its chapter's own name: a 明 text recut under 清.
+ */
+export const timelineEraOf = ({
+  chapter,
+  polity,
+}: Pick<TimelineEntry, "chapter" | "polity">): TimelineEra => {
+  if (polity === null) return chapter;
+  const named = ({ own, holds }: TimelineEraInfo) =>
+    own.includes(polity) || holds.includes(polity);
+  const found =
+    erasOfChapter(chapter).find(named) ??
+    TIMELINE_ERAS.find(
+      (info) => named(info) && spansOverlap(info, chapterSpans.get(chapter)!),
+    );
+  return found?.era ?? chapter;
+};
+
+/**
+ * timeline-fast-load-v1: what the home page brings of the list, so that the
+ * feed opens on its first rows: the manifest, and the rows of the beginning
+ * (none when no heading is surely whole, every row when there is one part).
+ */
+export interface TimelineStart {
+  readonly manifest: TimelineManifest;
+  readonly entries: readonly TimelineEntry[];
+}
+
+/**
+ * The first headings, in display order, that take no row from beyond the
+ * manifest's first part. A heading takes the rows of its own chapter and, by
+ * `timelineEraOf`, of any chapter its years overlap, so all of those must end
+ * before the second part begins. The first heading that may still grow ends
+ * the beginning, held or not: nothing is ever added above a row shown early.
+ */
+export const closedTimelineEras = (
+  manifest: TimelineManifest,
+): ReadonlySet<TimelineEra> => {
+  const next = manifest.parts[1]?.fromYear;
+  const closed = new Set<TimelineEra>();
+  for (const info of TIMELINE_ERAS) {
+    const grows =
+      next !== undefined &&
+      TIMELINE_CHAPTERS.some(
+        (span) =>
+          (span.endYear ?? Number.POSITIVE_INFINITY) >= next &&
+          (span.chapter === info.chapter || spansOverlap(info, span)),
+      );
+    if (grows) break;
+    closed.add(info.era);
+  }
+  return closed;
+};
+
+/** The beginning of a list, from its manifest and its first part's rows. */
+export const timelineStartOf = (
+  manifest: TimelineManifest,
+  firstPart: readonly TimelineEntry[],
+): TimelineStart => {
+  const closed = closedTimelineEras(manifest);
+  return {
+    manifest,
+    entries: firstPart.filter((entry) => closed.has(timelineEraOf(entry))),
+  };
+};
+
+/**
+ * The regime a row names itself, or null when its heading or its date already
+ * says it: 前秦 under 十六国, 后周 under 五代, 大理国 under 宋, 吐蕃 under 唐.
+ */
+export const timelineEntryRegime = (entry: TimelineEntry): string | null => {
+  const { polity, dateLabel } = entry;
+  if (polity === null || dateLabel?.includes(polity)) return null;
+  return timelineEraInfo(timelineEraOf(entry)).own.includes(polity)
+    ? null
+    : polity;
+};
 
 export const TIMELINE_RAIL: readonly {
   readonly glyph: string;
-  readonly chapters: readonly TimelineChapter[];
+  readonly eras: readonly TimelineEra[];
 }[] = [
-  { glyph: "商", chapters: ["商"] },
-  { glyph: "周", chapters: ["西周"] },
-  { glyph: "春", chapters: ["春秋"] },
-  { glyph: "战", chapters: ["战国"] },
-  { glyph: "秦", chapters: ["秦"] },
-  { glyph: "汉", chapters: ["西汉", "东汉"] },
-  { glyph: "三", chapters: ["三国"] },
-  { glyph: "晋", chapters: ["两晋"] },
-  { glyph: "南", chapters: ["南北朝"] },
-  { glyph: "隋", chapters: ["隋"] },
-  { glyph: "唐", chapters: ["唐"] },
-  { glyph: "五", chapters: ["五代十国"] },
-  { glyph: "宋", chapters: ["宋辽金夏"] },
-  { glyph: "元", chapters: ["元"] },
-  { glyph: "明", chapters: ["明"] },
-  { glyph: "清", chapters: ["清"] },
-  { glyph: "民", chapters: ["民国"] },
-  { glyph: "今", chapters: ["当代"] },
+  { glyph: "商", eras: ["商"] },
+  { glyph: "周", eras: ["西周"] },
+  { glyph: "春", eras: ["春秋"] },
+  { glyph: "战", eras: ["战国"] },
+  { glyph: "秦", eras: ["秦"] },
+  { glyph: "汉", eras: ["西汉", "新莽", "东汉"] },
+  { glyph: "三", eras: ["曹魏", "蜀汉", "孙吴", "三国"] },
+  { glyph: "晋", eras: ["西晋", "东晋", "十六国", "高句丽", "两晋"] },
+  { glyph: "北", eras: ["北魏", "东魏", "西魏", "北齐", "北周"] },
+  { glyph: "南", eras: ["南朝宋", "南朝齐", "南朝梁", "南朝陈", "南北朝"] },
+  { glyph: "隋", eras: ["隋"] },
+  { glyph: "唐", eras: ["唐"] },
+  { glyph: "五", eras: ["五代", "十国", "五代十国"] },
+  { glyph: "辽", eras: ["辽"] },
+  { glyph: "宋", eras: ["宋", "高丽", "宋辽金夏"] },
+  { glyph: "夏", eras: ["西夏"] },
+  { glyph: "金", eras: ["金"] },
+  { glyph: "元", eras: ["元"] },
+  { glyph: "明", eras: ["明"] },
+  { glyph: "清", eras: ["清"] },
+  { glyph: "民", eras: ["民国"] },
+  { glyph: "今", eras: ["当代"] },
 ];
 
 /** The final 今 row and the right end of the 总尺. */
@@ -113,7 +384,7 @@ export type TimelineMark = "dot" | "bar" | "multi" | "ring" | "none";
 interface RowBase {
   /** React identity; stable while a group opens and closes. */
   readonly key: string;
-  readonly chapter: TimelineChapter;
+  readonly era: TimelineEra;
 }
 
 export type TimelineEntryRow = RowBase & {
@@ -149,32 +420,49 @@ export type TimelineRow =
   | TimelineEntryRow
   | TimelineGroupRow
   | (RowBase & { readonly kind: "gap"; readonly years: number })
-  /** The small 年代不详 heading over a chapter's off-axis rows. */
+  /** The small 年代不详 heading over an era's off-axis rows. */
   | (RowBase & { readonly kind: "undated" });
 
 export interface TimelineIndex {
-  readonly onAxis: ReadonlyMap<TimelineChapter, readonly TimelineEntry[]>;
+  readonly onAxis: ReadonlyMap<TimelineEra, readonly TimelineEntry[]>;
   /** Rows dated only by their dynasty or polity. */
-  readonly offAxis: ReadonlyMap<TimelineChapter, readonly TimelineEntry[]>;
-  readonly counts: ReadonlyMap<TimelineChapter, number>;
+  readonly offAxis: ReadonlyMap<TimelineEra, readonly TimelineEntry[]>;
+  readonly counts: ReadonlyMap<TimelineEra, number>;
 }
 
 export const buildTimelineIndex = (
   entries: readonly TimelineEntry[],
 ): TimelineIndex => {
-  const onAxis = new Map<TimelineChapter, TimelineEntry[]>();
-  const offAxis = new Map<TimelineChapter, TimelineEntry[]>();
-  const counts = new Map<TimelineChapter, number>();
+  const onAxis = new Map<TimelineEra, TimelineEntry[]>();
+  const offAxis = new Map<TimelineEra, TimelineEntry[]>();
+  const counts = new Map<TimelineEra, number>();
   // The API orders by (startYear, position, id); a stable sort keeps that.
   for (const entry of [...entries].sort((a, b) => a.startYear - b.startYear)) {
     const list = entry.onAxis ? onAxis : offAxis;
-    const bucket = list.get(entry.chapter);
+    const era = timelineEraOf(entry);
+    const bucket = list.get(era);
     if (bucket) bucket.push(entry);
-    else list.set(entry.chapter, [entry]);
-    counts.set(entry.chapter, (counts.get(entry.chapter) ?? 0) + 1);
+    else list.set(era, [entry]);
+    counts.set(era, (counts.get(era) ?? 0) + 1);
   }
   return { onAxis, offAxis, counts };
 };
+
+/**
+ * The headings a list shows, in display order: every era with rows, and a
+ * chapter without a single row once, under its own name. With `closed`, only
+ * the list's beginning is here, and nothing stands for the rest of it.
+ */
+export const listedTimelineEras = (
+  index: TimelineIndex,
+  closed?: ReadonlySet<TimelineEra>,
+): readonly TimelineEraInfo[] =>
+  TIMELINE_CHAPTERS.flatMap(({ chapter }) => {
+    const held = erasOfChapter(chapter).filter(({ era }) =>
+      index.counts.has(era),
+    );
+    return held.length === 0 ? [timelineEraInfo(chapter)] : held;
+  }).filter(({ era }) => closed?.has(era) ?? true);
 
 const entryMark = (entry: TimelineEntry): TimelineMark => {
   if (entry.disputed) return "ring";
@@ -250,7 +538,7 @@ const groupSummary = (entries: readonly TimelineEntry[]): string => {
 
 const pushYearCluster = (
   rows: TimelineRow[],
-  chapter: TimelineChapter,
+  era: TimelineEra,
   year: number,
   cluster: readonly TimelineFoldItem[],
   expanded: ReadonlySet<string>,
@@ -272,7 +560,7 @@ const pushYearCluster = (
       rows.push({
         kind: "entry",
         key: `entry:${entry.id}`,
-        chapter,
+        era,
         entry,
         year,
         yearLines,
@@ -289,7 +577,7 @@ const pushYearCluster = (
       kind: "group",
       key,
       sizeKey: isExpanded ? `${key}:open` : key,
-      chapter,
+      era,
       groupKey: item.groupKey,
       title: item.title,
       summary: groupSummary(item.entries),
@@ -311,17 +599,17 @@ const pushYearCluster = (
  */
 const pushUndated = (
   rows: TimelineRow[],
-  chapter: TimelineChapter,
+  era: TimelineEra,
   entries: readonly TimelineEntry[],
   expanded: ReadonlySet<string>,
 ) => {
-  rows.push({ kind: "undated", key: `undated:${chapter}`, chapter });
-  for (const item of foldTimelineGroups(entries, `undated:${chapter}`)) {
+  rows.push({ kind: "undated", key: `undated:${era}`, era });
+  for (const item of foldTimelineGroups(entries, `undated:${era}`)) {
     if (item.type === "entry") {
       rows.push({
         kind: "entry",
         key: `entry:${item.entry.id}`,
-        chapter,
+        era,
         entry: item.entry,
         year: null,
         yearLines: null,
@@ -335,7 +623,7 @@ const pushUndated = (
       kind: "group",
       key,
       sizeKey: isExpanded ? `${key}:open` : key,
-      chapter,
+      era,
       groupKey: item.groupKey,
       title: item.title,
       summary: groupSummary(item.entries),
@@ -351,22 +639,24 @@ const pushUndated = (
 
 /**
  * Every row in display order. `expanded` holds the opened group keys; a row's
- * position only ever depends on earlier rows.
+ * position only ever depends on earlier rows, so the rows of the beginning
+ * (`closed`) are the first rows of the whole list.
  */
 export const buildTimelineRows = (
   index: TimelineIndex,
   expanded: ReadonlySet<string> = new Set(),
+  closed?: ReadonlySet<TimelineEra>,
 ): readonly TimelineRow[] => {
   const rows: TimelineRow[] = [];
-  for (const { chapter } of TIMELINE_CHAPTERS) {
-    const axis = index.onAxis.get(chapter) ?? [];
-    const offAxis = index.offAxis.get(chapter) ?? [];
+  for (const { era } of listedTimelineEras(index, closed)) {
+    const axis = index.onAxis.get(era) ?? [];
+    const offAxis = index.offAxis.get(era) ?? [];
     if (axis.length === 0 && offAxis.length === 0)
-      rows.push({ kind: "empty", key: `empty:${chapter}`, chapter });
+      rows.push({ kind: "empty", key: `empty:${era}`, era });
     else {
-      rows.push({ kind: "head", key: `head:${chapter}`, chapter });
+      rows.push({ kind: "head", key: `head:${era}`, era });
       const clusters = new Map<number, TimelineFoldItem[]>();
-      for (const item of foldTimelineGroups(axis, `axis:${chapter}`)) {
+      for (const item of foldTimelineGroups(axis, `axis:${era}`)) {
         const year = itemYear(item);
         const cluster = clusters.get(year);
         if (cluster) cluster.push(item);
@@ -379,18 +669,17 @@ export const buildTimelineRows = (
           if (years >= GAP_MINIMUM_YEARS)
             rows.push({
               kind: "gap",
-              key: `gap:${chapter}:${year}`,
-              chapter,
+              key: `gap:${era}:${year}`,
+              era,
               years,
             });
         }
-        pushYearCluster(rows, chapter, year, cluster, expanded);
+        pushYearCluster(rows, era, year, cluster, expanded);
         previousYear = year;
       }
-      if (offAxis.length > 0) pushUndated(rows, chapter, offAxis, expanded);
+      if (offAxis.length > 0) pushUndated(rows, era, offAxis, expanded);
     }
-    if (chapter === "当代")
-      rows.push({ kind: "marker", key: "marker:now", chapter });
+    if (era === "当代") rows.push({ kind: "marker", key: "marker:now", era });
   }
   return rows;
 };
@@ -414,7 +703,8 @@ export const timelinePostCountText = (count: number): string | null =>
 /**
  * Phone meta carries the columns tablet and wide print on their own. A phone
  * row with posts ends on their count instead of 保管 (Figma C2), so the meta
- * stays one line; tablet and wide print the count after the name.
+ * stays one line; tablet and wide print the count after the name. A regime
+ * the heading does not name comes first.
  */
 export const timelineEntryMeta = (
   entry: TimelineEntry,
@@ -423,16 +713,17 @@ export const timelineEntryMeta = (
 ): string =>
   (layout === "phone"
     ? [
+        timelineEntryRegime(entry),
         entry.dateLabel,
         entry.province,
         timelinePostCountText(postCount) ?? entry.holder,
       ]
-    : [entry.dateLabel]
+    : [timelineEntryRegime(entry), entry.dateLabel]
   )
     .filter((part) => part !== null)
     .join(" · ");
 
-/** The 年代 row of a card: absent when a chapter-level entry has no label. */
+/** The 年代 row of a card: absent when a dynasty-level entry has no label. */
 export const timelineEntryDate = (entry: TimelineEntry): string | null => {
   // A dynasty-only entry states its polity, not a span it does not claim.
   const years =
@@ -446,9 +737,9 @@ export const timelineEntryDate = (entry: TimelineEntry): string | null => {
 };
 
 export interface TimelinePosition {
-  readonly chapter: TimelineChapter;
+  readonly era: TimelineEra;
   readonly name: string;
-  /** Null only for a chapter that has a head and no on-axis row. */
+  /** Null only for an era that has a head and no on-axis row. */
   readonly yearText: string | null;
   /** The position bar text. */
   readonly label: string;
@@ -456,25 +747,25 @@ export interface TimelinePosition {
   readonly year: number | null;
 }
 
-/** The heading over a chapter's off-axis rows, and what they read as. */
+/** The heading over an era's off-axis rows, and what they read as. */
 export const TIMELINE_UNDATED_TEXT = "年代不详";
 
 /** A 年代不详 row has no year to write: the URL keeps the last one. */
-const undatedPosition = (chapter: TimelineChapter): TimelinePosition => {
-  const { shortName } = timelineChapterInfo(chapter);
+const undatedPosition = (era: TimelineEra): TimelinePosition => {
+  const { name } = timelineEraInfo(era);
   return {
-    chapter,
-    name: shortName,
+    era,
+    name,
     yearText: TIMELINE_UNDATED_TEXT,
-    label: `${shortName} · ${TIMELINE_UNDATED_TEXT}`,
+    label: `${name} · ${TIMELINE_UNDATED_TEXT}`,
     year: null,
   };
 };
 
 const positionOf = (row: TimelineRow): TimelinePosition | null => {
-  const info = timelineChapterInfo(row.chapter);
+  const info = timelineEraInfo(row.era);
   const at = (name: string, year: number, urlYear: number | null) => ({
-    chapter: row.chapter,
+    era: row.era,
     name,
     yearText: formatYear(year),
     label: `${formatYear(year)} · ${name}`,
@@ -483,18 +774,18 @@ const positionOf = (row: TimelineRow): TimelinePosition | null => {
   switch (row.kind) {
     case "entry":
       return row.year === null
-        ? undatedPosition(row.chapter)
-        : at(row.entry.polity ?? info.shortName, row.year, row.year);
+        ? undatedPosition(row.era)
+        : at(row.entry.polity ?? info.name, row.year, row.year);
     case "group":
       return row.year === null
-        ? undatedPosition(row.chapter)
-        : at(row.entries[0]!.polity ?? info.shortName, row.year, row.year);
+        ? undatedPosition(row.era)
+        : at(row.entries[0]!.polity ?? info.name, row.year, row.year);
     case "empty":
       return at(info.name, info.startYear, null);
     case "marker":
       return at("今", TIMELINE_NOW_YEAR, null);
     case "undated":
-      return undatedPosition(row.chapter);
+      return undatedPosition(row.era);
     default:
       return null;
   }
@@ -510,17 +801,16 @@ export const timelinePositionAt = (
   const own = positionOf(row);
   if (own !== null) return own;
   // A head or a gap reads as the row it introduces; a head over 年代不详
-  // alone reads as its chapter.
+  // alone reads as its era.
   for (let at = index + 1; at < rows.length; at += 1) {
     const candidate = rows[at]!;
-    if (candidate.chapter !== row.chapter || candidate.kind === "undated")
-      break;
+    if (candidate.era !== row.era || candidate.kind === "undated") break;
     const position = positionOf(candidate);
     if (position !== null) return position;
   }
-  const info = timelineChapterInfo(row.chapter);
+  const info = timelineEraInfo(row.era);
   return {
-    chapter: row.chapter,
+    era: row.era,
     name: info.name,
     yearText: null,
     label: info.name,
@@ -530,44 +820,59 @@ export const timelinePositionAt = (
 
 export interface TimelineRailCell {
   readonly glyph: string;
+  /** The names of the eras the cell shows, for a screen reader. */
   readonly label: string;
-  readonly chapters: readonly TimelineChapter[];
+  /** The cell's eras that have a heading in `rows`, in display order. */
+  readonly eras: readonly TimelineEra[];
   readonly count: number;
   readonly firstRow: number;
   /** One past the last row of the cell. */
   readonly endRow: number;
+  /**
+   * timeline-fast-load-v1: the list's beginning does not say yet whether the
+   * cell has rows. Nearly every cell does, so it looks and answers as if.
+   */
+  readonly waits: boolean;
 }
 
+/** The rail's cells partition the rows; a cell without a heading has none. */
 export const buildRailCells = (
   index: TimelineIndex,
   rows: readonly TimelineRow[],
+  closed?: ReadonlySet<TimelineEra>,
 ): readonly TimelineRailCell[] => {
-  const first = new Map<TimelineChapter, number>();
-  const end = new Map<TimelineChapter, number>();
-  rows.forEach((row, at) => {
-    if (!first.has(row.chapter)) first.set(row.chapter, at);
-    end.set(row.chapter, at + 1);
+  const end = new Map<TimelineEra, number>();
+  rows.forEach((row, at) => end.set(row.era, at + 1));
+  let firstRow = 0;
+  return TIMELINE_RAIL.map((cell) => {
+    const eras = cell.eras.filter((era) => end.has(era));
+    const from = firstRow;
+    firstRow = eras.length === 0 ? from : end.get(eras.at(-1)!)!;
+    return {
+      glyph: cell.glyph,
+      eras,
+      label: (eras.length === 0 ? cell.eras.slice(0, 1) : eras)
+        .map((era) => timelineEraInfo(era).name)
+        .join("、"),
+      count: eras.reduce(
+        (total, era) => total + (index.counts.get(era) ?? 0),
+        0,
+      ),
+      firstRow: from,
+      endRow: firstRow,
+      waits: closed !== undefined && !cell.eras.every((era) => closed.has(era)),
+    };
   });
-  return TIMELINE_RAIL.map(({ glyph, chapters }) => ({
-    glyph,
-    chapters,
-    label: chapters
-      .map((chapter) => timelineChapterInfo(chapter).name)
-      .join("、"),
-    count: chapters.reduce(
-      (total, chapter) => total + (index.counts.get(chapter) ?? 0),
-      0,
-    ),
-    firstRow: first.get(chapters[0]!) ?? 0,
-    endRow: end.get(chapters.at(-1)!) ?? 0,
-  }));
 };
 
-export const railCellIndexOfChapter = (chapter: TimelineChapter): number =>
-  TIMELINE_RAIL.findIndex(({ chapters }) => chapters.includes(chapter));
+export const railCellIndexOfEra = (era: TimelineEra): number =>
+  TIMELINE_RAIL.findIndex(({ eras }) => eras.includes(era));
 
 /** The row a finger selects at `fraction` (0 to 1) down a rail cell. */
-export const railRowAt = (cell: TimelineRailCell, fraction: number): number => {
+export const railRowAt = (
+  cell: Pick<TimelineRailCell, "firstRow" | "endRow">,
+  fraction: number,
+): number => {
   const span = cell.endRow - cell.firstRow;
   if (span <= 0) return cell.firstRow;
   return Math.min(
@@ -586,10 +891,10 @@ const isYearRow = (row: TimelineRow): row is TimelineDatedRow =>
 
 /**
  * The year the 时代尺 and 纪年 markers stand at while `position` (the row at
- * `index`) is at the top: its own year, a chapter's start for a row that
- * writes none, and under 年代不详 the chapter's last on-axis year (its end
- * when it has none), so the marker does not jump back to the chapter's start
- * while the URL keeps the last year it wrote.
+ * `index`) is at the top: its own year, an era's start for a row that writes
+ * none, and under 年代不详 the era's last on-axis year (its end when it has
+ * none), so the marker does not jump back to the era's start while the URL
+ * keeps the last year it wrote.
  */
 export const timelineMarkerYear = (
   rows: readonly TimelineRow[],
@@ -598,19 +903,19 @@ export const timelineMarkerYear = (
 ): number | null => {
   if (position === null) return null;
   if (position.year !== null) return position.year;
-  const info = timelineChapterInfo(position.chapter);
+  const info = timelineEraInfo(position.era);
   if (position.yearText !== TIMELINE_UNDATED_TEXT) return info.startYear;
   for (let at = Math.min(index, rows.length - 1); at >= 0; at -= 1) {
     const row = rows[at]!;
-    if (row.chapter !== position.chapter) break;
+    if (row.era !== position.era) break;
     if (isYearRow(row)) return row.year;
   }
   return info.endYear ?? TIMELINE_NOW_YEAR;
 };
 
 /**
- * The row of `year`, or of the next year that has one. Chapters overlap (三国
- * and 两晋), so the nearest later year wins over the first in display order.
+ * The row of `year`, or of the next year that has one. Eras overlap (辽, 宋 and
+ * 金), so the nearest later year wins over the first in display order.
  */
 export const rowIndexForYear = (
   rows: readonly TimelineRow[],
@@ -631,34 +936,34 @@ export const rowIndexForYear = (
   return last >= 0 ? last : Math.max(0, rows.length - 1);
 };
 
-export const rowIndexForChapter = (
+export const rowIndexForEra = (
   rows: readonly TimelineRow[],
-  chapter: TimelineChapter,
+  era: TimelineEra,
 ): number => {
-  const at = rows.findIndex((row) => row.chapter === chapter);
+  const at = rows.findIndex((row) => row.era === era);
   return at < 0 ? 0 : at;
 };
 
-/** A reign choice lands on its own chapter even when another shares the year. */
-export const rowIndexInChapter = (
+/** A reign choice lands on its own era even when another shares the year. */
+export const rowIndexInEra = (
   rows: readonly TimelineRow[],
-  chapter: TimelineChapter,
+  era: TimelineEra,
   year: number,
 ): number => {
   const at = rows.findIndex(
-    (row) => row.chapter === chapter && isYearRow(row) && row.year >= year,
+    (row) => row.era === era && isYearRow(row) && row.year >= year,
   );
-  return at < 0 ? rowIndexForChapter(rows, chapter) : at;
+  return at < 0 ? rowIndexForEra(rows, era) : at;
 };
 
 export interface TimelineReignMatch {
-  readonly chapter: TimelineChapter;
+  readonly era: TimelineEra;
   readonly year: number;
   readonly polity: string | null;
   readonly dateLabel: string;
 }
 
-/** The first on-axis entry of each chapter whose dateLabel starts with `query`. */
+/** The first on-axis entry of each era whose dateLabel starts with `query`. */
 export const lookupReign = (
   index: TimelineIndex,
   query: string,
@@ -666,13 +971,13 @@ export const lookupReign = (
   const title = query.trim();
   if (title === "") return [];
   const matches: TimelineReignMatch[] = [];
-  for (const { chapter } of TIMELINE_CHAPTERS) {
+  for (const { era } of TIMELINE_ERAS) {
     const entry = index.onAxis
-      .get(chapter)
+      .get(era)
       ?.find(({ dateLabel }) => dateLabel?.startsWith(title));
     if (entry?.dateLabel)
       matches.push({
-        chapter,
+        era,
         year: entry.startYear,
         polity: entry.polity,
         dateLabel: entry.dateLabel,
@@ -726,17 +1031,25 @@ export interface TimelineChapterSegment {
   readonly to: number;
 }
 
-/** Chapters that hold entries, proportional to their years on the 总尺. */
+/**
+ * Chapters that hold entries, proportional to their years on the 总尺. The
+ * strip carries no names and keeps the periods, which hardly overlap; the
+ * eras inside one do.
+ */
 export const buildChapterSegments = (
   index: TimelineIndex,
-): readonly TimelineChapterSegment[] =>
-  TIMELINE_CHAPTERS.filter(
-    ({ chapter }) => (index.counts.get(chapter) ?? 0) > 0,
-  ).map(({ chapter, startYear, endYear }) => ({
-    chapter,
-    from: timelineYearFraction(startYear),
-    to: timelineYearFraction(endYear ?? TIMELINE_NOW_YEAR),
-  }));
+): readonly TimelineChapterSegment[] => {
+  const held = new Set(
+    [...index.counts.keys()].map((era) => timelineEraInfo(era).chapter),
+  );
+  return TIMELINE_CHAPTERS.filter(({ chapter }) => held.has(chapter)).map(
+    ({ chapter, startYear, endYear }) => ({
+      chapter,
+      from: timelineYearFraction(startYear),
+      to: timelineYearFraction(endYear ?? TIMELINE_NOW_YEAR),
+    }),
+  );
+};
 
 export type TimelineTextStyle = "title" | "groupTitle" | "meta" | "column";
 
@@ -760,6 +1073,41 @@ export const estimateTextWidth: TimelineTextMeasure = (text, style) => {
   for (const character of text)
     units += (character.codePointAt(0) ?? 0) < 0x2e80 ? 0.55 : 1;
   return units * TIMELINE_TEXT_SIZES[style];
+};
+
+/** Anything but Han characters, kana, full-width punctuation and forms. */
+const NOT_FULL_WIDTH =
+  /[^\p{Script=Han}\u3000-\u3029\u3041-\u3096\u30a1-\u30fe\uff01-\uff60]+/gu;
+
+/**
+ * timeline-fast-load-v1: a measure that asks `widthOf` for few texts. A text is
+ * as wide as its full-width characters, each like any one Han character, and
+ * the runs of others between them: a middle dot in its spaces, a quotation
+ * mark, a year. Both recur, so some twenty widths answer for thousands of
+ * texts. On the public list's texts that is the width of the whole text in
+ * Chromium, WebKit and Firefox, but for 〇 in WebKit's interface font (0.8 px).
+ * A drawn row corrects its own height in any case.
+ */
+export const measureByRuns = (
+  widthOf: TimelineTextMeasure,
+): TimelineTextMeasure => {
+  const widths = new Map<string, number>();
+  const widthOnce: TimelineTextMeasure = (text, style) => {
+    const key = `${style}\n${text}`;
+    const known = widths.get(key);
+    if (known !== undefined) return known;
+    const width = widthOf(text, style);
+    widths.set(key, width);
+    return width;
+  };
+  return (text, style) => {
+    const others = text.match(NOT_FULL_WIDTH) ?? [];
+    const fullWidth = [...text].length - [...others.join("")].length;
+    return others.reduce(
+      (sum, run) => sum + widthOnce(run, style),
+      fullWidth * widthOnce("永", style),
+    );
+  };
 };
 
 /*
@@ -942,7 +1290,7 @@ export const estimateRowHeight = (
     case "head":
       return 55;
     case "empty":
-      return timelineChapterInfo(row.chapter).note === null ? 46 : 64;
+      return timelineEraInfo(row.era).note === null ? 46 : 64;
     case "marker":
       return 46;
     case "gap":

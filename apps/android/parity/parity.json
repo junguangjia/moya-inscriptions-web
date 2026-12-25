@@ -109,40 +109,45 @@
     "kind": "api",
     "source": "GET /v1/community/article-authoring",
     "summary": "List Owned Article Drafts",
-    "status": "pending",
-    "increment": "A6"
+    "status": "native",
+    "increment": "A6",
+    "evidence": "PublicApiContractTest, ArticleAuthoringOperationsTest"
   },
   {
     "id": "createOwnedArticleDraft",
     "kind": "api",
     "source": "POST /v1/community/article-authoring",
     "summary": "Create Owned Article Draft",
-    "status": "pending",
-    "increment": "A6"
+    "status": "native",
+    "increment": "A6",
+    "evidence": "PublicApiContractTest, ArticleAuthoringOperationsTest"
   },
   {
     "id": "deleteOwnedArticleDraft",
     "kind": "api",
     "source": "DELETE /v1/community/article-authoring/{articleId}",
     "summary": "Delete Owned Article Draft",
-    "status": "pending",
-    "increment": "A6"
+    "status": "native",
+    "increment": "A6",
+    "evidence": "PublicApiContractTest, ArticleAuthoringOperationsTest"
   },
   {
     "id": "readOwnedArticleDraft",
     "kind": "api",
     "source": "GET /v1/community/article-authoring/{articleId}",
     "summary": "Read Owned Article Draft",
-    "status": "pending",
-    "increment": "A6"
+    "status": "native",
+    "increment": "A6",
+    "evidence": "PublicApiContractTest, ArticleAuthoringOperationsTest"
   },
   {
     "id": "saveOwnedArticleDraft",
     "kind": "api",
     "source": "PUT /v1/community/article-authoring/{articleId}",
     "summary": "Save Owned Article Draft",
-    "status": "pending",
-    "increment": "A6"
+    "status": "native",
+    "increment": "A6",
+    "evidence": "PublicApiContractTest, ArticleAuthoringOperationsTest"
   },
   {
     "id": "editOwnedArticleBlocks",
@@ -157,32 +162,36 @@
     "kind": "api",
     "source": "POST /v1/community/article-authoring/{articleId}/preview",
     "summary": "Preview Owned Article Candidate",
-    "status": "pending",
-    "increment": "A6"
+    "status": "native",
+    "increment": "A6",
+    "evidence": "PublicApiContractTest, ArticleAuthoringOperationsTest"
   },
   {
     "id": "publishOwnedArticleCandidate",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/{articleId}/publish",
     "summary": "Publish Owned Article Candidate",
-    "status": "pending",
-    "increment": "A6"
+    "status": "native",
+    "increment": "A6",
+    "evidence": "PublicApiContractTest, ArticleAuthoringOperationsTest"
   },
   {
     "id": "validateOwnedArticleCandidate",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/{articleId}/validate",
     "summary": "Validate Owned Article Candidate",
-    "status": "pending",
-    "increment": "A6"
+    "status": "native",
+    "increment": "A6",
+    "evidence": "PublicApiContractTest, ArticleAuthoringOperationsTest"
   },
   {
     "id": "withdrawOwnedArticle",
     "kind": "api",
     "source": "POST /v1/community/article-authoring/{articleId}/withdraw",
     "summary": "Withdraw Owned Article",
-    "status": "pending",
-    "increment": "A6"
+    "status": "native",
+    "increment": "A6",
+    "evidence": "PublicApiContractTest, ArticleAuthoringOperationsTest"
   },
   {
     "id": "approveOwnArticleAgentCandidate",
@@ -245,8 +254,9 @@
     "kind": "api",
     "source": "GET /v1/community/article-authoring/media",
     "summary": "List Own Ready Article Media",
-    "status": "pending",
-    "increment": "A6"
+    "status": "native",
+    "increment": "A6",
+    "evidence": "PublicApiContractTest, ArticleAuthoringOperationsTest"
   },
   {
     "id": "getAuthAccountSecurity",
@@ -669,11 +679,10 @@
     "id": "readInscriptionFilterOptions",
     "kind": "api",
     "source": "GET /v1/community/filter-options",
-    "summary": "Read Inscription Filter Options",
-    "status": "not-applicable",
+    "summary": "Read filter options for published inscriptions or calligraphy.",
+    "status": "native",
     "increment": "A1",
-    "decision": "D21",
-    "reason": "The Web keeps the inscription filter hidden, so no client requests its options."
+    "evidence": "catalog-filters-v1; PublicApiContractTest, PublicApiOperationsTest, CatalogFiltersTest, CatalogPanelsTest"
   },
   {
     "id": "changeOwnAvatar",
@@ -1280,6 +1289,24 @@
     "summary": "Read Timeline",
     "status": "pending",
     "increment": "A5"
+  },
+  {
+    "id": "readTimelineManifest",
+    "kind": "api",
+    "source": "GET /v1/community/timeline/manifest",
+    "summary": "Read Timeline Manifest",
+    "status": "pending",
+    "increment": "A5",
+    "reason": "Android conditionally revalidates the manifest and reuses verified local parts on 304."
+  },
+  {
+    "id": "readTimelinePart",
+    "kind": "api",
+    "source": "GET /v1/community/timeline/parts/{partId}",
+    "summary": "Read Timeline Part",
+    "status": "pending",
+    "increment": "A5",
+    "reason": "Android verifies each changed part and installs the complete timeline atomically."
   },
   {
     "id": "readTimelineEntryPosts",
@@ -2312,34 +2339,30 @@
     "id": "behavior-article-editor-embedding",
     "kind": "behavior",
     "source": "docs/community/special-article-editor-v1.md#behavior-matrix",
-    "summary": "Open the existing Web editor with its authoring behavior and phone toolbar.",
+    "summary": "Open the native article editor and keep delegated connections in the account-bound Web workspace.",
     "status": "embedded",
     "increment": "A6",
-    "reason": "The Development standalone route mounts the Web editor with an account-fenced, same-origin session handoff.",
+    "reason": "The same-origin WebView is used only for article connections. Users write and recover drafts in Compose.",
     "decision": "D7",
-    "evidence": "ArticleEditorOriginTest, article-embedded.test.tsx and Android Development device verification"
+    "evidence": "ArticleEditorOriginTest, NativeArticleEditorTest, ArticleCookieCoordinatorTest"
   },
   {
     "id": "behavior-article-draft-and-publish",
     "kind": "behavior",
     "source": "docs/community/special-article-editor-v1.md#behavior-matrix",
     "summary": "Preserve owned Article drafting, preview, validation, publishing and withdrawal.",
-    "status": "embedded",
+    "status": "native",
     "increment": "A6",
-    "reason": "S2 uses the existing Web draft, preview and publication flow. Android Back runs the editor's leave guard.",
-    "decision": "D7",
-    "evidence": "article-editor-back.test.tsx, article-publication-attempt.test.ts and Development device publish and withdrawal"
+    "evidence": "ArticleWritingModelTest, NativeArticleEditorTest, ArticleLocalStoreTest and ArticleAuthoringOperationsTest"
   },
   {
     "id": "behavior-article-image-editing",
     "kind": "behavior",
     "source": "docs/community/special-article-editor-v1.md#r10--precise-selection-popup-direct-crop-and-body-image-resizing",
     "summary": "Preserve Article body-image placement, resizing and crop interactions.",
-    "status": "embedded",
+    "status": "native",
     "increment": "A6",
-    "reason": "S2 uses the existing image editor and native file selection. Managed upload verification uses the isolated Development media worker.",
-    "decision": "D7",
-    "evidence": "article-image-resize.test.tsx, article-image-crop-dialog.test.tsx and isolated Android device upload and insertion"
+    "evidence": "ArticleManuscriptTest, ArticleRichDocumentTest and PublishingCropHandlesTest"
   },
   {
     "id": "behavior-article-agent-consent",

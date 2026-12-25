@@ -1,0 +1,129 @@
+{
+  "app": {
+    "products": [
+      {
+        "name": "default",
+        "signingConfig": "default",
+        "targetSdkVersion": "26.0.1",
+        "compatibleSdkVersion": "6.1.1(24)",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
+      }
+    ],
+    "buildModeSet": [
+      {
+        "name": "debug",
+      },
+      {
+        "name": "release"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "design_system",
+      "srcPath": "./common/design-system"
+    },
+    {
+      "name": "core_model",
+      "srcPath": "./common/core-model"
+    },
+    {
+      "name": "core_network",
+      "srcPath": "./common/core-network"
+    },
+    {
+      "name": "core_storage",
+      "srcPath": "./common/core-storage"
+    },
+    {
+      "name": "core_media",
+      "srcPath": "./common/core-media"
+    },
+    {
+      "name": "vertical_text",
+      "srcPath": "./engines/vertical-text"
+    },
+    {
+      "name": "photo_edit",
+      "srcPath": "./engines/photo-edit"
+    },
+    {
+      "name": "article_editor",
+      "srcPath": "./engines/article-editor"
+    },
+    {
+      "name": "feature_qa",
+      "srcPath": "./features/feature-qa"
+    },
+    {
+      "name": "feature_discover",
+      "srcPath": "./features/feature-discover"
+    },
+    {
+      "name": "feature_catalog",
+      "srcPath": "./features/feature-catalog"
+    },
+    {
+      "name": "feature_workpage",
+      "srcPath": "./features/feature-workpage"
+    },
+    {
+      "name": "feature_auth",
+      "srcPath": "./features/feature-auth"
+    },
+    {
+      "name": "feature_profile",
+      "srcPath": "./features/feature-profile"
+    },
+    {
+      "name": "feature_colophon",
+      "srcPath": "./features/feature-colophon"
+    },
+    {
+      "name": "feature_threads",
+      "srcPath": "./features/feature-threads"
+    },
+    {
+      "name": "feature_messages",
+      "srcPath": "./features/feature-messages"
+    },
+    {
+      "name": "feature_moderation",
+      "srcPath": "./features/feature-moderation"
+    },
+    {
+      "name": "feature_publish",
+      "srcPath": "./features/feature-publish"
+    },
+    {
+      "name": "feature_timeline",
+      "srcPath": "./features/feature-timeline"
+    },
+    {
+      "name": "feature_news",
+      "srcPath": "./features/feature-news"
+    },
+    {
+      "name": "feature_article_editor",
+      "srcPath": "./features/feature-article-editor"
+    }
+  ]
+}

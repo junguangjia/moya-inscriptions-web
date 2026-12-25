@@ -1,5 +1,6 @@
 package com.artvenn.reading
 
+import com.artvenn.model.CatalogFilters
 import com.artvenn.model.CatalogKind
 import com.artvenn.model.CatalogPage
 import com.artvenn.model.CatalogSummary
@@ -232,14 +233,15 @@ public class CatalogPaging(
     }
 }
 
-/** The scoped Discover read of 碑刻: kind `inscription`, the hidden filter left empty. */
+/** The default 碑刻 list and the filtered result lists share the discovery cursor. */
 public data class ScopedDiscoverQuery(
     public val sequence: String?,
     public val after: Long,
     public val pageSize: Int = ListPageSizes.INSCRIPTIONS,
-) {
-    public val kind: CatalogKind get() = CatalogKind.INSCRIPTION
-}
+    public val kind: CatalogKind = CatalogKind.INSCRIPTION,
+    public val filters: CatalogFilters? = null,
+    public val search: String = "",
+)
 
 /** `GET v1/community/discover`. Failures are thrown, as a [ReadingRequestException] when the Backend answered. */
 public fun interface ScopedDiscoverApi {
@@ -254,7 +256,7 @@ public data class InscriptionCursor(
 )
 
 /** A failed 碑刻 load; [restart] after a refusal (409) offers 重新加载内容（顺序将更新）, else 重试. */
-public data class ListFailure(public val kind: ReadingFailure) {
+public data class ListFailure(public val kind: ReadingFailure, public val queryTooLong: Boolean = false) {
     public val restart: Boolean get() = kind == ReadingFailure.CONFLICT
 }
 
@@ -329,7 +331,9 @@ public class InscriptionList(
                     mutableState.update { it.copy(loading = false, resetting = false) }
                     throw cancelled
                 } catch (error: Exception) {
-                    mutableState.update { it.copy(loading = false, failure = ListFailure(error.readingFailure())) }
+                    val status = (error as? ReadingRequestException)?.status
+                    val failure = ListFailure(error.readingFailure(), queryTooLong = status == 414 || status == 431)
+                    mutableState.update { it.copy(loading = false, failure = failure) }
                     return@launch
                 }
                 currentCoroutineContext().ensureActive()

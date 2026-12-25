@@ -1,5 +1,6 @@
 package com.artvenn.network
 
+import com.artvenn.model.CatalogFilters
 import com.artvenn.model.CatalogKind
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.DiscoverQueueRequest
@@ -45,6 +46,10 @@ class PublicApiOperationsTest {
                    "firstPublishedAt":null,"kind":"inscription","media":null}"""
             PublicApiOperation.DISCOVER_CONTENT ->
                 """{"items":[],"hasMore":false,"nextAfter":0,"sequence":"11111111-1111-4111-8111-111111111111"}"""
+            PublicApiOperation.READ_FILTER_OPTIONS -> {
+                val dim = """{"values":["晋"],"unknown":0,"unsupplied":1}"""
+                """{"dynasty":$dim,"script":$dim,"calligrapher":$dim,"textAuthor":$dim,"originalRegion":$dim}"""
+            }
             PublicApiOperation.GET_DISCOVER_INTEREST_OPTIONS -> """{"options":[]}"""
             PublicApiOperation.SERVE_DISCOVER_QUEUE ->
                 """{"items":[],"ordinals":[],"hasMore":false,"queue":"11111111-1111-4111-8111-111111111111",
@@ -63,7 +68,7 @@ class PublicApiOperationsTest {
                 ?: DirectMessageTestWire.response(operation) ?: threadOperationBody(operation)
                 ?: NotificationTestWire.response(operation) ?: accountActionBody(operation) ?: ownCommentOperationBody(operation)
                 ?: ReportingTestWire.response(operation) ?: ReportingCommandTestWire.response(operation)
-                ?: AppealTestWire.response(operation) ?: A5TestWire.response(operation)
+                ?: AppealTestWire.response(operation) ?: A5TestWire.response(operation) ?: ArticleTestWire.response(operation)
                     ?: PublishingTestWire.response(operation) ?: error("Non-JSON reads use their transport")
         }
         return operation to body
@@ -90,6 +95,7 @@ class PublicApiOperationsTest {
             ReportingCommandTestWire.invokeEveryJsonCommand(api)
             AppealTestWire.invokeEveryOperation(api)
             A5TestWire.invokeEveryOperation(api)
+            ArticleTestWire.invokeEveryOperation(api)
             PublishingTestWire.invokeEveryOperation(api)
             api.health()
             api.catalog(CatalogKind.CALLIGRAPHY, page = 1, pageSize = 24)
@@ -97,6 +103,7 @@ class PublicApiOperationsTest {
             api.catalogDetail("catalog-1")
             api.contentCard(ContentTargetType.CATALOG, "c")
             api.discover(CatalogKind.INSCRIPTION, pageSize = 12, sequence = null, after = 0)
+            api.filterOptions(CatalogKind.INSCRIPTION)
             api.interestOptions()
             api.serveDiscoverQueue(DiscoverQueueRequest(after = 0, pageSize = 12, passed = emptyList()))
             api.author(AUTHOR_ID)
@@ -119,6 +126,34 @@ class PublicApiOperationsTest {
             .mapNotNull { com.artvenn.model.MediaSources.resolve(it, "http://127.0.0.1:3001", true)?.operation }
             .toSet()
         assertEquals(imageReads, reached)
+    }
+
+    @Test
+    fun scopedDiscoverySendsOneJsonParameterAndKeepsTextLiteral() = runBlocking {
+        val engine = MockEngine { request ->
+            val (op, body) = route(request)
+            val params = request.url.parameters
+            assertEquals("calligraphy", params["kind"])
+            if (op == PublicApiOperation.DISCOVER_CONTENT) {
+                assertEquals("兰+亭 & 记", params["search"])
+                assertEquals("24", params["pageSize"])
+                assertEquals("24", params["after"])
+                assertEquals("sequence", params["sequence"])
+                val filters = params.getAll("filters")!!.single()
+                assertTrue(filters.contains(""""script":["行书","@unknown"]"""))
+                assertTrue(filters.contains(""""originalRegion":[]"""))
+            }
+            respond(body, HttpStatusCode.OK, json)
+        }
+        PublicApiClient("http://127.0.0.1:3001", HttpClient(engine) { configureForPublicApi() }).use { api ->
+            assertEquals(listOf("晋"), api.filterOptions(CatalogKind.CALLIGRAPHY).dynasty.values)
+            api.discover(CatalogKind.CALLIGRAPHY, 24, "sequence", 24,
+                filters = CatalogFilters(script = listOf("行书", "@unknown")), search = "兰+亭 & 记")
+            assertFailsWith<IllegalArgumentException> {
+                api.discover(CatalogKind.CALLIGRAPHY, 24, null, 0, filters = CatalogFilters(originalRegion = listOf("浙江")))
+            }
+            Unit
+        }
     }
 
     @Test

@@ -13,12 +13,15 @@ const plainYear = (year: number): string =>
 export const formatYear = (year: number): string =>
   year < FIRST_SECURE_YEAR ? `约${plainYear(year)}` : plainYear(year);
 
-/** `a–b`, an open `a–` when there is no end, one year when both are the same. */
+/**
+ * `a–b`, an open `a–` when there is no end, one year when both are the same.
+ * A range that crosses the era says so: 前206–公元8, never 前206–8.
+ */
 export const formatYearRange = (start: number, end: number | null): string => {
   if (end === null) return `${formatYear(start)}–`;
-  return start === end
-    ? formatYear(start)
-    : `${formatYear(start)}–${plainYear(end)}`;
+  if (start === end) return formatYear(start);
+  const until = start < 0 && end > 0 ? `公元${end}` : plainYear(end);
+  return `${formatYear(start)}–${until}`;
 };
 
 /** The narrow year gutter prints a range on two lines, 前219 over –前209. */
