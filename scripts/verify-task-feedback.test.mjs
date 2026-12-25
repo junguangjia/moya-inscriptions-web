@@ -1,7 +1,13 @@
 import process from "node:process";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  realpathSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
@@ -22,6 +28,7 @@ import {
   planFeedbackCommands,
   prepareFeedbackValidation,
   resolveFeedbackCheckpoint,
+  resolveFreshOutput,
   scriptTests,
   selectTaskValidationCommands,
   taskCommands,
@@ -633,5 +640,26 @@ it("refuses sensitive auth feedback and retains ordinary author presentation fee
   assert.equal(
     classifyFeedbackPath("apps/web/features/authors/author-profile.tsx"),
     "behavior",
+  );
+});
+
+it("accepts a sibling private --output outside the worktree and rejects paths inside it", (t) => {
+  const parent = realpathSync(
+    mkdtempSync(join(tmpdir(), "verify-task-output-")),
+  );
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const worktree = join(parent, "worktree");
+  const artifacts = join(parent, "artifacts");
+  mkdirSync(worktree, { recursive: true });
+  mkdirSync(artifacts, { recursive: true });
+  const outside = join(artifacts, "run-1");
+  assert.equal(resolveFreshOutput(outside, worktree), outside);
+  assert.throws(
+    () => resolveFreshOutput(join(worktree, "nested-run"), worktree),
+    /Validation output must be outside this worktree/,
+  );
+  assert.throws(
+    () => resolveFreshOutput(join(worktree, "..dot-prefix-inside"), worktree),
+    /Validation output must be outside this worktree/,
   );
 });

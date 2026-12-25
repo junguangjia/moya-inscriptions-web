@@ -58,6 +58,7 @@ The authority order is:
 - [`2026-12-01 Android native client`](docs/governance/amendments/2026-12-01-android-native-client.md)
 - [`2026-12-02 Catalog intake upload`](docs/governance/amendments/2026-12-02-catalog-intake-upload.md)
 - [`2026-12-24 Home timeline without ceilings`](docs/governance/amendments/2026-12-24-timeline-without-ceilings.md)
+- [`2026-12-25 HarmonyOS native client`](docs/governance/amendments/2026-12-25-harmony-native-client.md)
 
 No lower-level prompt, Plan, implementation decision, PR description, inferred
 best practice, or code comment may relax or override a higher authority.

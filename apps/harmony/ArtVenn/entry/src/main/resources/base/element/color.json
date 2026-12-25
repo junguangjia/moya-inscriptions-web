@@ -1,0 +1,116 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#F4F0E6"
+    },
+    {
+      "name": "paper_bg",
+      "value": "#F4F0E6"
+    },
+    {
+      "name": "mat_bg",
+      "value": "#EFEADF"
+    },
+    {
+      "name": "surface_card",
+      "value": "#FCFAF5"
+    },
+    {
+      "name": "surface_grouped",
+      "value": "#F8F5ED"
+    },
+    {
+      "name": "surface_slot",
+      "value": "#EAE4D8"
+    },
+    {
+      "name": "surface_selected",
+      "value": "#F5ECE2"
+    },
+    {
+      "name": "ink_primary",
+      "value": "#27241F"
+    },
+    {
+      "name": "ink_secondary",
+      "value": "#5F5A51"
+    },
+    {
+      "name": "ink_muted",
+      "value": "#716A5F"
+    },
+    {
+      "name": "ink_disabled",
+      "value": "#9B9488"
+    },
+    {
+      "name": "border_default",
+      "value": "#C9C0B2"
+    },
+    {
+      "name": "border_hairline",
+      "value": "#DED7CA"
+    },
+    {
+      "name": "border_strong",
+      "value": "#9F9586"
+    },
+    {
+      "name": "accent_seal",
+      "value": "#B34A32"
+    },
+    {
+      "name": "accent_seal_small_text",
+      "value": "#B34A32"
+    },
+    {
+      "name": "accent_surface",
+      "value": "#E8D5CC"
+    },
+    {
+      "name": "accent_on_seal",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "studio_wood_base",
+      "value": "#A98A6B"
+    },
+    {
+      "name": "studio_wood_light",
+      "value": "#B6997D"
+    },
+    {
+      "name": "studio_wood_grain",
+      "value": "#795B40"
+    },
+    {
+      "name": "studio_wood_ink",
+      "value": "#21150E"
+    },
+    {
+      "name": "semantic_success",
+      "value": "#426C55"
+    },
+    {
+      "name": "semantic_warning",
+      "value": "#8A641F"
+    },
+    {
+      "name": "semantic_error",
+      "value": "#9C4138"
+    },
+    {
+      "name": "semantic_info",
+      "value": "#456C79"
+    },
+    {
+      "name": "glass_fallback",
+      "value": "#FCFAF5"
+    },
+    {
+      "name": "overlay_scrim",
+      "value": "#751F1D19"
+    }
+  ]
+}

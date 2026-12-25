@@ -1,0 +1,9 @@
+{
+  "name": "@artvenn/design-system",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS design tokens, baked paper textures, icons, typography, HDS material policy, and tiered haptics.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {}
+}

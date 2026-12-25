@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "ArtVenn HarmonyOS multidevice adaptive bootstrap entry module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "ArtVenn HarmonyOS adaptive bootstrap diagnostic shell"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "由于艺"
+    }
+  ]
+}

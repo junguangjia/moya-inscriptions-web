@@ -1,0 +1,137 @@
+import { describe, it, expect } from '@ohos/hypium';
+import {
+  ArtVennFontRegistry,
+  ArtVennHaptics,
+  DEFAULT_EDITORIAL_FONT,
+  GENERATED_ARTVENN_ICONS,
+  GENERATED_BRAND_MARK,
+  HARMONY_DARK_PALETTE,
+  HARMONY_LIGHT_PALETTE,
+  HARMONY_RADII,
+  HARMONY_SEAL_RED_SLOTS,
+  HARMONY_SPACING,
+  HARMONY_TYPOGRAPHY,
+  HapticFeedbackSink,
+  HapticVibrationSpec,
+  INTERFACE_FONT_FAMILY,
+  resolveGlassSurface,
+  resolveHarmonyPalette,
+  resolveMaterialTier
+} from '../../Index';
+
+class CapturingHapticSink implements HapticFeedbackSink {
+  readonly specs: HapticVibrationSpec[] = [];
+
+  emit(spec: HapticVibrationSpec): void {
+    this.specs.push(spec);
+  }
+}
+
+export default function designSystemUnitTest() {
+  describe('HarmonyDesignSystemTest', () => {
+    it('exposes_canonical_light_and_dark_tokens_with_hd2_extensions', 0, () => {
+      expect(HARMONY_LIGHT_PALETTE.paper).assertEqual('#F4F0E6');
+      expect(HARMONY_LIGHT_PALETTE.mat).assertEqual('#EFEADF');
+      expect(HARMONY_LIGHT_PALETTE.seal).assertEqual('#B34A32');
+      expect(HARMONY_LIGHT_PALETTE.onSeal).assertEqual('#FFFFFF');
+
+      expect(HARMONY_DARK_PALETTE.paper).assertEqual('#24231F');
+      expect(HARMONY_DARK_PALETTE.mat).assertEqual('#1B1A17');
+      expect(HARMONY_DARK_PALETTE.seal).assertEqual('#CE6F54');
+      expect(HARMONY_DARK_PALETTE.sealSmallText).assertEqual('#DD866B');
+
+      expect(resolveHarmonyPalette(false).paper).assertEqual('#F4F0E6');
+      expect(resolveHarmonyPalette(true).paper).assertEqual('#24231F');
+      expect(HARMONY_SEAL_RED_SLOTS.length).assertEqual(9);
+      expect(HARMONY_RADII.artworkVp).assertEqual(0);
+      expect(HARMONY_SPACING.postGapVp).assertEqual(36);
+      expect(HARMONY_TYPOGRAPHY.hairlineBoldStrokeEm).assertEqual(0.003);
+    });
+
+    it('provides_generated_brand_mark_and_shared_icon_paths', 0, () => {
+      expect(GENERATED_BRAND_MARK.viewWidth > 0).assertTrue();
+      expect(GENERATED_BRAND_MARK.arcData.length > 0).assertTrue();
+      expect(GENERATED_ARTVENN_ICONS.home.length > 0).assertTrue();
+      expect(GENERATED_ARTVENN_ICONS.timeline.length > 1).assertTrue();
+      expect(GENERATED_ARTVENN_ICONS.postLike.length > 0).assertTrue();
+    });
+
+    it('supports_single_point_editorial_serif_seam_and_hairline_stroke', 0, () => {
+      ArtVennFontRegistry.resetToDefault();
+      expect(ArtVennFontRegistry.resolveFamily('interface')).assertEqual(INTERFACE_FONT_FAMILY);
+      expect(ArtVennFontRegistry.resolveFamily('editorial')).assertEqual('serif');
+      ArtVennFontRegistry.markRegistered(true);
+      expect(ArtVennFontRegistry.resolveFamily('editorial')).assertEqual(DEFAULT_EDITORIAL_FONT.familyName);
+      expect(ArtVennFontRegistry.computeHairlineStrokeFp(24)).assertEqual(0.072);
+
+      ArtVennFontRegistry.setEditorialFontOverride({
+        familyName: 'CustomLicensedSerif',
+        familySrc: 'rawfile/fonts/Custom.otf',
+        licenseVerifiedCommercial: true,
+        hairlineBoldStrokeEm: 0.003
+      });
+      ArtVennFontRegistry.markRegistered(true);
+      expect(ArtVennFontRegistry.resolveFamily('editorial')).assertEqual('CustomLicensedSerif');
+      ArtVennFontRegistry.resetToDefault();
+    });
+
+    it('degrades_hds_material_across_blur_fallback_and_high_contrast', 0, () => {
+      const blur = resolveGlassSurface('regular', {
+        isDark: false,
+        highContrastEnabled: false,
+        reducedTransparency: false,
+        lowRamDevice: false,
+        glassBlurAllowed: true
+      });
+      expect(blur.tier).assertEqual('BLUR');
+      expect(blur.blurRadiusVp).assertEqual(20);
+      expect(blur.surfaceOpacity < 1).assertTrue();
+
+      const fallback = resolveGlassSurface('regular', {
+        isDark: true,
+        highContrastEnabled: false,
+        reducedTransparency: true,
+        lowRamDevice: false,
+        glassBlurAllowed: true
+      });
+      expect(fallback.tier).assertEqual('FALLBACK');
+      expect(fallback.blurRadiusVp).assertEqual(0);
+      expect(fallback.surfaceOpacity).assertEqual(1.0);
+
+      const hc = resolveGlassSurface('prominent', {
+        isDark: false,
+        highContrastEnabled: true,
+        reducedTransparency: false,
+        lowRamDevice: false,
+        glassBlurAllowed: true
+      });
+      expect(hc.tier).assertEqual('HIGH_CONTRAST');
+      expect(hc.borderColor).assertEqual(HARMONY_LIGHT_PALETTE.borderStrong);
+      expect(resolveMaterialTier({
+        isDark: false,
+        highContrastEnabled: false,
+        reducedTransparency: false,
+        lowRamDevice: true,
+        glassBlurAllowed: true
+      })).assertEqual('FALLBACK');
+    });
+
+    it('dispatches_tiered_haptic_cues_and_honors_disable_toggle', 0, () => {
+      const sink = new CapturingHapticSink();
+      ArtVennHaptics.attachSink(sink);
+      ArtVennHaptics.setEnabled(true);
+
+      expect(ArtVennHaptics.trigger('selection_tick')).assertTrue();
+      expect(ArtVennHaptics.trigger('rigid_send_or_stamp')).assertTrue();
+      expect(sink.specs.length).assertEqual(2);
+      expect(sink.specs[0].intensity < sink.specs[1].intensity).assertTrue();
+
+      ArtVennHaptics.setEnabled(false);
+      expect(ArtVennHaptics.trigger('error')).assertFalse();
+      expect(sink.specs.length).assertEqual(2);
+
+      ArtVennHaptics.setEnabled(true);
+      ArtVennHaptics.resetSink();
+    });
+  });
+}

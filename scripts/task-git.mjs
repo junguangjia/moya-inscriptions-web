@@ -32,6 +32,12 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 // Each form with and without `.git`, so that a same-repository rewrite such as
 // a user-level https-to-ssh `insteadOf` still resolves to an expected URL.
 const EXPECTED_ORIGINS = new Set([
+  "https://github.com/junguangjia/moya-inscriptions-web.git",
+  "https://github.com/junguangjia/moya-inscriptions-web",
+  "git@github.com:junguangjia/moya-inscriptions-web.git",
+  "git@github.com:junguangjia/moya-inscriptions-web",
+  "ssh://git@github.com/junguangjia/moya-inscriptions-web.git",
+  "ssh://git@github.com/junguangjia/moya-inscriptions-web",
   "https://github.com/nontwo/moya-inscriptions-web.git",
   "https://github.com/nontwo/moya-inscriptions-web",
   "git@github.com:nontwo/moya-inscriptions-web.git",
@@ -52,7 +58,7 @@ const REMEDY = {
   TASK_BRANCH_REQUIRED:
     "Check out the task branch (<prefix>/<slug>, never main) before committing or pushing.",
   ORIGIN_MISMATCH:
-    "origin must resolve, after any URL rewrite, to exactly one nontwo/moya-inscriptions-web GitHub URL for fetch and push, without a push URL or mirror override.",
+    "origin must resolve, after any URL rewrite, to exactly one junguangjia/moya-inscriptions-web (or legacy nontwo/moya-inscriptions-web) GitHub URL for fetch and push, without a push URL or mirror override.",
   CREDENTIAL_HOOKS_UNVERIFIED:
     "Install or repair the core-credential hooks (pnpm confidentiality:install), then retry.",
   MESSAGE_INVALID: "Provide a non-empty commit message of at most 64 KiB.",

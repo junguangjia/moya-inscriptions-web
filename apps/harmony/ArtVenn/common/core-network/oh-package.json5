@@ -1,0 +1,11 @@
+{
+  "name": "@artvenn/core-network",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS single-pool RCP HTTP transport and Public API client.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/core-model": "file:../core-model"
+  }
+}

@@ -172,7 +172,8 @@ describe("one canonical skill body per skill, one adapter per tool", () => {
     // 131 adds the Android registration and routing lines.
     // 132 adds the 2026-12-02 Catalog intake upload registration.
     // 133 adds the 2026-12-24 Home timeline without ceilings registration.
-    assert.ok(agents.split("\n").length <= 133, "root instructions stay brief");
+    // 134 adds the 2026-12-25 HarmonyOS native client registration.
+    assert.ok(agents.split("\n").length <= 134, "root instructions stay brief");
   });
 });
 

@@ -1,0 +1,166 @@
+import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { display, window } from '@kit.ArkUI';
+import { ArtVennHaptics } from '@artvenn/design-system';
+import { mapSystemWidthBreakpoint } from '../adaptive/LayoutMetrics';
+import { HarmonyVibratorSink } from '../runtime/HarmonyHapticsSink';
+import { PreferencesKeyValueDriver } from '../runtime/PreferencesKeyValueDriver';
+import {
+  AppShellState,
+  configureAppShellStorageDriver,
+  connectAppShellState
+} from '../state/AppShellState';
+
+const DOMAIN = 0x0000;
+const TAG = 'ArtVennHarmony';
+
+function describeFoldStatus(status: display.FoldStatus): string {
+  switch (status) {
+    case display.FoldStatus.FOLD_STATUS_EXPANDED:
+      return 'expanded';
+    case display.FoldStatus.FOLD_STATUS_FOLDED:
+      return 'folded';
+    case display.FoldStatus.FOLD_STATUS_HALF_FOLDED:
+      return 'half-folded';
+    default:
+      return 'unknown';
+  }
+}
+
+export default class EntryAbility extends UIAbility {
+  private mainWindow: window.Window | undefined = undefined;
+  private windowSizeCallback: ((size: window.Size) => void) | undefined = undefined;
+  private foldStatusCallback: ((status: display.FoldStatus) => void) | undefined = undefined;
+  private shellState: AppShellState | undefined = undefined;
+
+  onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onCreate');
+    ArtVennHaptics.attachSink(new HarmonyVibratorSink());
+    const driver = PreferencesKeyValueDriver.openSync(this.context);
+    if (driver !== undefined) {
+      configureAppShellStorageDriver(driver);
+    } else {
+      hilog.warn(DOMAIN, TAG, '%{public}s', 'Preferences unavailable, falling back to memory store');
+    }
+    this.shellState = connectAppShellState();
+    this.syncSystemColorMode(this.context.config);
+    this.consumeIncomingWant(want);
+  }
+
+  onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    this.consumeIncomingWant(want);
+  }
+
+  onConfigurationUpdate(newConfig: Configuration): void {
+    this.syncSystemColorMode(newConfig);
+  }
+
+  onDestroy(): void {
+    hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onDestroy');
+    if (this.shellState !== undefined) {
+      this.shellState.close();
+    }
+    ArtVennHaptics.resetSink();
+  }
+
+  onWindowStageCreate(windowStage: window.WindowStage): void {
+    hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onWindowStageCreate');
+    this.shellState = connectAppShellState();
+
+    try {
+      this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
+    } catch (err) {
+      hilog.error(DOMAIN, TAG, 'Failed to set colorMode: %{public}s', JSON.stringify(err));
+    }
+
+    windowStage.loadContent('pages/Index', (err) => {
+      if (err.code) {
+        hilog.error(DOMAIN, TAG, 'Failed to load Index: %{public}s', JSON.stringify(err));
+        return;
+      }
+      this.attachWindowAndFoldObservers(windowStage);
+    });
+  }
+
+  onWindowStageDestroy(): void {
+    this.detachObservers();
+  }
+
+  private getShellState(): AppShellState {
+    if (this.shellState === undefined) {
+      this.shellState = connectAppShellState();
+    }
+    return this.shellState;
+  }
+
+  private syncSystemColorMode(config: Configuration): void {
+    const state = this.getShellState();
+    state.systemIsDark = config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+  }
+
+  private consumeIncomingWant(want: Want): void {
+    if (want.uri !== undefined && want.uri.length > 0) {
+      this.getShellState().handleDeepLink(want.uri);
+    }
+  }
+
+  private attachWindowAndFoldObservers(windowStage: window.WindowStage): void {
+    const state = this.getShellState();
+
+    try {
+      const win = windowStage.getMainWindowSync();
+      this.mainWindow = win;
+      const uiContext = win.getUIContext();
+      const rect = win.getWindowProperties().windowRect;
+
+      const initialBp = mapSystemWidthBreakpoint(uiContext.getWindowWidthBreakpoint());
+      state.updateWindowGeometry(uiContext.px2vp(rect.width), uiContext.px2vp(rect.height), initialBp);
+
+      this.windowSizeCallback = (size: window.Size) => {
+        const nextW = uiContext.px2vp(size.width);
+        const nextH = uiContext.px2vp(size.height);
+        const nextBp = mapSystemWidthBreakpoint(uiContext.getWindowWidthBreakpoint());
+        state.updateWindowGeometry(nextW, nextH, nextBp);
+      };
+      win.on('windowSizeChange', this.windowSizeCallback);
+    } catch (err) {
+      hilog.error(DOMAIN, TAG, 'Failed to attach window observer: %{public}s', JSON.stringify(err));
+    }
+
+    try {
+      if (display.isFoldable()) {
+        state.updateFoldPosture(describeFoldStatus(display.getFoldStatus()));
+        this.foldStatusCallback = (status: display.FoldStatus) => {
+          state.updateFoldPosture(describeFoldStatus(status));
+        };
+        display.on('foldStatusChange', this.foldStatusCallback);
+      } else {
+        state.updateFoldPosture('non-foldable');
+      }
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'Fold observer unavailable: %{public}s', JSON.stringify(err));
+      state.updateFoldPosture('unavailable');
+    }
+  }
+
+  private detachObservers(): void {
+    if (this.mainWindow && this.windowSizeCallback) {
+      try {
+        this.mainWindow.off('windowSizeChange', this.windowSizeCallback);
+      } catch {
+        // Ignore detach errors.
+      }
+    }
+    this.windowSizeCallback = undefined;
+    this.mainWindow = undefined;
+
+    if (this.foldStatusCallback) {
+      try {
+        display.off('foldStatusChange', this.foldStatusCallback);
+      } catch {
+        // Ignore detach errors.
+      }
+    }
+    this.foldStatusCallback = undefined;
+  }
+}

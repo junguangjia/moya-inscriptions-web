@@ -20,6 +20,7 @@ import {
   join,
   dirname,
   basename,
+  sep,
 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runWithinBudget, STARTUP_MARGIN_MS, GRACE_MS } from "./verify.mjs";
@@ -58,7 +59,10 @@ export function resolveFreshOutput(value, root = process.cwd()) {
     );
   const output = join(realpathSync(dirname(resolve(value))), basename(value));
   const rel = relative(realpathSync(root), output);
-  if (rel === "" || (!rel.startsWith("../") && !isAbsolute(rel)))
+  if (
+    rel === "" ||
+    (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+  )
     throw new Error("Validation output must be outside this worktree");
   if (existsSync(output))
     throw new Error("Output already exists; do not overwrite another run");

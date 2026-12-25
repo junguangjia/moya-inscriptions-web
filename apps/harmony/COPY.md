@@ -1,0 +1,49 @@
+# HarmonyOS copy ledger
+
+Every shared domain string in the HarmonyOS client preserves the repository's
+canonical zh-Hans product copy and terminology (`发现`, `近闻`, `碑帖`,
+`时间轴`, `我`, `题跋`, `释文`, `斋号`, `异说`, `隔 N 年`, `提出话题`,
+`动态流`, `标准画质`, `原图画质`). HarmonyOS-only system, device, photo-edit,
+and HDS interaction copy uses zh-Hans in the same restrained tone and is
+recorded below for Owner review at acceptance (HD2, HD12).
+
+## H0.5 foundation & bootstrap strings
+
+| String | Location | Reason |
+| --- | --- | --- |
+| 立即生效，保存在当前设备。 | Settings › 外观 | Replaces Web browser wording (`当前浏览器`). |
+| 收藏保存在此设备；登录后可合并到账户。清除应用数据可能移除本机收藏。 | 我 › 收藏 (guest) | Local device storage wording for HarmonyOS. |
+| 最多同时登录 3 个账户（含当前账户）。账户只保存在这台设备上，其他设备不受影响。 | Settings › 切换账号 | Hardware-encrypted local device account store (`AssetStoreKit` + HUKS). |
+| 由于艺 QA | Debug-only QA launcher | Development synthetic QA harness (excluded from release builds). |
+
+## HarmonyOS-specific aesthetic & editing strings (H1–H6)
+
+| String | Location | Reason |
+| --- | --- | --- |
+| 图 {n} / {total} | WorkPage centered jump menu (`bindMenu`) | 4-in-1 WorkPage media index selector (HD2). |
+| 原图 / 素宣 / 清墨 / 乌金拓 / 蝉翼拓 / 朱拓 | `engines/photo-edit` Paper & Rubbing looks | Six restrained calligraphic paper and rubbing tone presets (HD8). |
+| 透视矫正 / 垂直梯形 / 水平梯形 / 四角矫正 | `engines/photo-edit` Keystone panel | 4-point perspective correction for stele and calligraphy photography (HD8). |
+| 手机预览 / 电脑预览 / 参考线 | Profile Cover Editor | Dual-viewport cover framing preview and safe-area guides (HM09). |
+| 当前设备无法打开这张 HEIC 照片，请在相册中导出为 JPG 后再选择 | Avatar / Cover / Standard picker fallback | HarmonyOS device-worded decode message. |
+| 正在保存头像，回到应用后会继续。 / 头像保存等待网络恢复，回到应用后会自动继续。 | In-place avatar status indicator | Resumable background avatar save feedback (no toast spam). |
+| 主页背景已保存，重新打开主页后显示 | In-place cover status indicator | Shown if the refreshed profile cover does not render within 15 s. |
+| 提出话题 / 参与话题 | `近闻 › 话题` primary actions | User-proposed threads and quick participation (HM12). |
+| 发布后立即公开，不显示发起人，暂不能修改或撤回。 | Propose Thread footer | Canonical thread-proposal notice. |
+| 收藏不产生通知 | Inbox › 赞和收藏 header | Clarifies notification semantics per Community V1. |
+
+## H1 reading-loop & Stele-Wall strings
+
+| String | Location | Reason |
+| --- | --- | --- |
+| 择所好 / 略过 / 按此偏好更新发现 | Discover in-feed interest card | On-device interest picker shown after card 6 when `>=4` options exist (HM04). |
+| 已览尽此卷 / 再看一轮 | Discover queue end state | Restrained editorial end-of-queue affordance to start a new round (HM04). |
+| 碑林 / 双列 / 字格筛选 / 应用筛选 | Catalog Stele-Wall & Word-Cell filter sheet | Switches between uncropped Stele-Wall rows and 2-column grid; single-page word-cell filter sheet (HM05). |
+| 切横排 / 切竖排 | WorkPage transcription header | Toggles classical RTL vertical text engine and horizontal reading (HM06). |
+| 已收藏到本机 / 已取消本机收藏 | WorkPage inline notice (guest) | In-place guest favorite feedback with zero toast spam (HD2). |
+| 个性化发现推荐 / 清除偏好 | Settings › 发现推荐 | Device-local recommendation toggle and explicit preference reset (HM04). |
+| 尚未开放 / 这部分内容将在后续版本中提供。 | Interim `近闻` & `时间轴` surfaces (H1) | Honest placeholder copy before H3/H5 feeds land. |
+
+## Policy & rule documents (HD12)
+
+Policy, terms, community rules, and privacy pages remain hosted Web documents
+and open in the system browser on the configured Web origin.

@@ -1,0 +1,81 @@
+{
+  "app": {
+    "products": [
+      {
+        "name": "default",
+        "signingConfig": "default",
+        "targetSdkVersion": "26.0.1",
+        "compatibleSdkVersion": "6.1.1(24)",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
+      }
+    ],
+    "buildModeSet": [
+      {
+        "name": "debug",
+      },
+      {
+        "name": "release"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "design_system",
+      "srcPath": "./common/design-system"
+    },
+    {
+      "name": "core_model",
+      "srcPath": "./common/core-model"
+    },
+    {
+      "name": "core_network",
+      "srcPath": "./common/core-network"
+    },
+    {
+      "name": "core_storage",
+      "srcPath": "./common/core-storage"
+    },
+    {
+      "name": "core_media",
+      "srcPath": "./common/core-media"
+    },
+    {
+      "name": "vertical_text",
+      "srcPath": "./engines/vertical-text"
+    },
+    {
+      "name": "feature_qa",
+      "srcPath": "./features/feature-qa"
+    },
+    {
+      "name": "feature_discover",
+      "srcPath": "./features/feature-discover"
+    },
+    {
+      "name": "feature_catalog",
+      "srcPath": "./features/feature-catalog"
+    },
+    {
+      "name": "feature_workpage",
+      "srcPath": "./features/feature-workpage"
+    }
+  ]
+}
