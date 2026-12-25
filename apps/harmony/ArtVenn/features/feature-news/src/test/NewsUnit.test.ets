@@ -69,6 +69,12 @@ export default function newsUnitTest(): void {
       expect(Math.round(placement.imageHeightPercent)).assertEqual(400);
       expect(Math.round(placement.offsetXPercent)).assertEqual(-20);
       expect(Math.round(placement.offsetYPercent)).assertEqual(-20);
+
+      // Unclamped naturalAspect preserves exact 1:1 proportions on wide handscrolls (5.0) & tall steles (0.25)!
+      const scrollSquareCrop = computeArticleCropPlacement(4000 / 800, 0.1, 0, 0.2, 1.0);
+      expect(Math.round(scrollSquareCrop.aspectRatio * 100)).assertEqual(100);
+      const steleSquareCrop = computeArticleCropPlacement(1000 / 4000, 0, 0.25, 1.0, 0.25);
+      expect(Math.round(steleSquareCrop.aspectRatio * 100)).assertEqual(100);
     });
 
     it('loads published collections and ordered article + catalog members', 0, async () => {

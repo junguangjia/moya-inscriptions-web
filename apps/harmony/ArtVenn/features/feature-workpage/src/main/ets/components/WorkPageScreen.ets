@@ -311,7 +311,7 @@ export struct WorkPageScreen {
         .padding(32)
       } else {
         Swiper(this.swiperController) {
-          ForEach(this.store.mediaList().slice(), (media: CatalogMediaItem) => {
+          ForEach(this.store.mediaList().slice(), (media: CatalogMediaItem, mediaIdx: number) => {
             Stack({ alignContent: Alignment.Center }) {
               if (
                 this.playingLiveMediaId === media.id &&
@@ -332,8 +332,13 @@ export struct WorkPageScreen {
                     .height('100%')
                     .objectFit(ImageFit.Contain)
 
-                  // Bounded 1024 px Deep-Zoom tile overlay aligned 1:1 with ImageFit.Contain box (`behavior-catalog-deep-zoom`)
-                  if (this.store.deepZoomActive && this.store.visibleZoomTiles.length > 0 && media.zoom !== undefined) {
+                  // Bounded 1024 px Deep-Zoom tile overlay strictly on active slide aligned 1:1 with ImageFit.Contain box
+                  if (
+                    mediaIdx === this.store.currentMediaIndex &&
+                    this.store.deepZoomActive &&
+                    this.store.visibleZoomTiles.length > 0 &&
+                    media.zoom !== undefined
+                  ) {
                     Stack({ alignContent: Alignment.TopStart }) {
                       ForEach(this.store.visibleZoomTiles.slice(), (tile: DeepZoomTileRect) => {
                         Image(tile.resolvedUrl)
@@ -381,8 +386,12 @@ export struct WorkPageScreen {
                 .translate({ x: this.store.panOffsetX, y: this.store.panOffsetY })
               }
 
-              // Deep-zoom tile status badge when active
-              if (this.store.deepZoomActive && this.store.visibleZoomTiles.length > 0) {
+              // Deep-zoom tile status badge strictly on active slide
+              if (
+                mediaIdx === this.store.currentMediaIndex &&
+                this.store.deepZoomActive &&
+                this.store.visibleZoomTiles.length > 0
+              ) {
                 Text(`高清瓦片 · ${this.store.zoomScale.toFixed(1)}×`)
                   .fontSize(11)
                   .fontColor(this.palette.inkSecond)

@@ -365,6 +365,7 @@ export class AppShellState {
     this.syncAccountHeaderState();
     // HM07 / behavior-account-bounded-media-cache: clear account-scoped caches on switch or sign-out.
     this.cache.clearAllAccountScopedCaches();
+    this.closeEditorialOverlays();
     this.workPageOpen = false;
     this.ownProfileLoadedForAccount = '';
     this.viewingAuthorProfileId = '';

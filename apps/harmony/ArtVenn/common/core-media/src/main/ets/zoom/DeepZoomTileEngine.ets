@@ -287,13 +287,29 @@ export class DeepZoomTileCoordinator {
   }
 
   /**
-   * Returns up to `MAX_CONCURRENT_ZOOM_FETCHES` uncached tiles ready to mount/fetch
-   * plus all already-warm tiles from `requested`, bounded by `MAX_ACTIVE_ZOOM_TILES`.
+   * Prunes any in-flight `activeKeys` no longer present in `requested` (unmounted by UI),
+   * then admits already-warm/still-active tiles plus up to `MAX_CONCURRENT_ZOOM_FETCHES`
+   * cold tiles so panning or zooming out never leaks concurrency slots.
    */
   admitVisibleTiles(requested: ReadonlyArray<DeepZoomTileRect>): DeepZoomTileRect[] {
     if (this.isSessionBroken()) {
+      this.activeKeys.clear();
       return [];
     }
+    const requestedKeys = new Set<string>();
+    for (let i = 0; i < requested.length; i++) {
+      requestedKeys.add(requested[i].cacheKey);
+    }
+    const staleKeys: string[] = [];
+    this.activeKeys.forEach((key: string) => {
+      if (!requestedKeys.has(key)) {
+        staleKeys.push(key);
+      }
+    });
+    for (let i = 0; i < staleKeys.length; i++) {
+      this.activeKeys.delete(staleKeys[i]);
+    }
+
     const admitted: DeepZoomTileRect[] = [];
     let coldBudget = Math.max(0, MAX_CONCURRENT_ZOOM_FETCHES - this.activeKeys.size);
     for (let i = 0; i < requested.length; i++) {
@@ -321,8 +337,14 @@ export class DeepZoomTileCoordinator {
     }
   }
 
+  /**
+   * Records a tile failure ONLY when the tile is still in `activeKeys` (not already
+   * evicted, unmounted, or cancelled — matching `apps/web/features/detail/zoom-blocks.ts`).
+   */
   markTileFailed(tile: DeepZoomTileRect): boolean {
-    this.activeKeys.delete(tile.cacheKey);
+    if (!this.activeKeys.delete(tile.cacheKey)) {
+      return this.isSessionBroken();
+    }
     return this.recordFailure();
   }
 

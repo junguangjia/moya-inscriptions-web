@@ -270,10 +270,12 @@ export class WorkPageStateStore {
     const broken = this.zoomCoordinator.markTileFailed(tile);
     if (broken) {
       this.deepZoomBrokenForSession = true;
+      this.zoomCoordinator.cancelPending();
       this.deepZoomActive = false;
       this.visibleZoomTiles = [];
       if (this.zoomScale > WORKPAGE_MAX_ZOOM) {
         this.zoomScale = WORKPAGE_MAX_ZOOM;
+        this.updatePanOffset(this.panOffsetX, this.panOffsetY);
       }
     } else {
       this.refreshDeepZoomViewport();
@@ -287,12 +289,18 @@ export class WorkPageStateStore {
       this.zoomCoordinator.isSessionBroken() ||
       this.zoomScale < DEEP_ZOOM_ACTIVATION_SCALE
     ) {
+      if (this.deepZoomActive || this.visibleZoomTiles.length > 0 || this.zoomCoordinator.activeFetchCount() > 0) {
+        this.zoomCoordinator.cancelPending();
+      }
       this.deepZoomActive = false;
       this.visibleZoomTiles = [];
       return;
     }
     const media = this.currentMedia();
     if (media === undefined || media.zoom === undefined) {
+      if (this.deepZoomActive || this.visibleZoomTiles.length > 0 || this.zoomCoordinator.activeFetchCount() > 0) {
+        this.zoomCoordinator.cancelPending();
+      }
       this.deepZoomActive = false;
       this.visibleZoomTiles = [];
       return;

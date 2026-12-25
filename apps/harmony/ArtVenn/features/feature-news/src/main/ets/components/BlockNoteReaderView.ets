@@ -42,9 +42,9 @@ export interface ArticleCropPlacement {
 
 /**
  * Computes clipped-frame crop placement matching Web `previewPlacement`
- * (`apps/web/features/editorial-content/article-authoring/article-image.tsx`):
- * renders the full image scaled by `(1/cropWidth, 1/cropHeight)` and offset by
- * `(-cropX/cropWidth, -cropY/cropHeight)` inside a clipped box of cropped aspect ratio.
+ * (`apps/web/features/publishing/ui/media/media-geometry.ts:326`):
+ * uses the unclamped `naturalAspect = width / height` so tall steles (`0.25`)
+ * and wide handscrolls (`5.0`) never distort strokes under `ImageFit.Fill`.
  */
 export function computeArticleCropPlacement(
   naturalAspect: number,
@@ -53,18 +53,20 @@ export function computeArticleCropPlacement(
   cropWidth?: number,
   cropHeight?: number
 ): ArticleCropPlacement {
-  const safeAspect = naturalAspect > 0 ? Math.max(0.25, Math.min(4.0, naturalAspect)) : 1.5;
+  const rawAspect = Number.isFinite(naturalAspect) && naturalAspect > 0 ? naturalAspect : 1.5;
   if (
     cropX !== undefined &&
     cropY !== undefined &&
     cropWidth !== undefined &&
     cropHeight !== undefined &&
+    cropX >= 0 &&
+    cropY >= 0 &&
     cropWidth > 0 &&
     cropHeight > 0 &&
-    cropWidth <= 1 &&
-    cropHeight <= 1
+    cropX + cropWidth <= 1.0001 &&
+    cropY + cropHeight <= 1.0001
   ) {
-    const croppedAspect = Math.max(0.25, Math.min(4.0, (safeAspect * cropWidth) / cropHeight));
+    const croppedAspect = (rawAspect * cropWidth) / cropHeight;
     return {
       aspectRatio: croppedAspect,
       hasCrop: true,
@@ -75,7 +77,7 @@ export function computeArticleCropPlacement(
     };
   }
   return {
-    aspectRatio: safeAspect,
+    aspectRatio: Math.max(0.5, Math.min(2.4, rawAspect)),
     hasCrop: false,
     imageWidthPercent: 100,
     imageHeightPercent: 100,
@@ -265,11 +267,11 @@ export struct BlockNoteReaderView {
       return 16 / 10;
     }
     const entry = resolvedRefs[refId];
-    if (entry?.type === 'managed' && entry.workMedia !== undefined && entry.workMedia.height > 0) {
-      return Math.max(0.5, Math.min(2.4, entry.workMedia.width / entry.workMedia.height));
+    if (entry?.type === 'managed' && entry.workMedia !== undefined && entry.workMedia.width > 0 && entry.workMedia.height > 0) {
+      return entry.workMedia.width / entry.workMedia.height;
     }
-    if (entry?.type === 'catalog' && entry.catalogMedia !== undefined && entry.catalogMedia.height > 0) {
-      return Math.max(0.5, Math.min(2.4, entry.catalogMedia.width / entry.catalogMedia.height));
+    if (entry?.type === 'catalog' && entry.catalogMedia !== undefined && entry.catalogMedia.width > 0 && entry.catalogMedia.height > 0) {
+      return entry.catalogMedia.width / entry.catalogMedia.height;
     }
     return 16 / 10;
   }
@@ -329,6 +331,47 @@ export struct BlockNoteReaderView {
   }
 
   @Builder
+  CroppedManagedImageFrame(
+    src: string,
+    widthPercent: number,
+    placement: ArticleCropPlacement,
+    catId: string | undefined,
+    caption: string
+  ) {
+    Column() {
+      Stack({ alignContent: Alignment.TopStart }) {
+        if (placement.hasCrop) {
+          Image(src)
+            .width(`${placement.imageWidthPercent.toFixed(3)}%`)
+            .height(`${placement.imageHeightPercent.toFixed(3)}%`)
+            .position({
+              x: `${placement.offsetXPercent.toFixed(3)}%`,
+              y: `${placement.offsetYPercent.toFixed(3)}%`
+            })
+            .objectFit(ImageFit.Fill)
+        } else {
+          Image(src)
+            .width('100%')
+            .height('100%')
+            .objectFit(ImageFit.Contain)
+        }
+      }
+      .width(`${widthPercent}%`)
+      .aspectRatio(placement.aspectRatio)
+      .clip(true)
+      .backgroundColor(this.palette.mat)
+      .onClick(() => {
+        if (catId !== undefined) {
+          ArtVennHaptics.trigger('selection_tick');
+          this.onOpenCatalog(catId, caption);
+        }
+      })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder
   ManagedImageBlockView(block: ArticleBlock, doc: ArticleDocument) {
     Column({ space: 6 }) {
       if (this.isRefUnavailable(block.props.refId, this.article.resolvedReferences)) {
@@ -341,82 +384,19 @@ export struct BlockNoteReaderView {
           .backgroundColor(this.palette.grouped)
           .border({ width: 0.6, color: this.palette.borderRule })
       } else {
-        Column() {
-          Stack({ alignContent: Alignment.TopStart }) {
-            if (
-              computeArticleCropPlacement(
-                this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
-                block.props.cropX,
-                block.props.cropY,
-                block.props.cropWidth,
-                block.props.cropHeight
-              ).hasCrop
-            ) {
-              Image(this.resolveRefMediaSrc(block.props.refId, this.article.resolvedReferences))
-                .width(
-                  `${computeArticleCropPlacement(
-                    this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
-                    block.props.cropX,
-                    block.props.cropY,
-                    block.props.cropWidth,
-                    block.props.cropHeight
-                  ).imageWidthPercent.toFixed(3)}%`
-                )
-                .height(
-                  `${computeArticleCropPlacement(
-                    this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
-                    block.props.cropX,
-                    block.props.cropY,
-                    block.props.cropWidth,
-                    block.props.cropHeight
-                  ).imageHeightPercent.toFixed(3)}%`
-                )
-                .position({
-                  x: `${computeArticleCropPlacement(
-                    this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
-                    block.props.cropX,
-                    block.props.cropY,
-                    block.props.cropWidth,
-                    block.props.cropHeight
-                  ).offsetXPercent.toFixed(3)}%`,
-                  y: `${computeArticleCropPlacement(
-                    this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
-                    block.props.cropX,
-                    block.props.cropY,
-                    block.props.cropWidth,
-                    block.props.cropHeight
-                  ).offsetYPercent.toFixed(3)}%`
-                })
-                .objectFit(ImageFit.Fill)
-            } else {
-              Image(this.resolveRefMediaSrc(block.props.refId, this.article.resolvedReferences))
-                .width('100%')
-                .height('100%')
-                .objectFit(ImageFit.Contain)
-            }
-          }
-          .width(`${Math.round(Math.max(15, Math.min(100, (block.props.displayWidth ?? 1) * 100)))}%`)
-          .aspectRatio(
-            computeArticleCropPlacement(
-              this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
-              block.props.cropX,
-              block.props.cropY,
-              block.props.cropWidth,
-              block.props.cropHeight
-            ).aspectRatio
-          )
-          .clip(true)
-          .backgroundColor(this.palette.mat)
-          .onClick(() => {
-            const catId = this.refCatalogId(doc, block.props.refId);
-            if (catId !== undefined) {
-              ArtVennHaptics.trigger('selection_tick');
-              this.onOpenCatalog(catId, block.props.caption ?? '');
-            }
-          })
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Center)
+        this.CroppedManagedImageFrame(
+          this.resolveRefMediaSrc(block.props.refId, this.article.resolvedReferences),
+          Math.round(Math.max(15, Math.min(100, (block.props.displayWidth ?? 1) * 100))),
+          computeArticleCropPlacement(
+            this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
+            block.props.cropX,
+            block.props.cropY,
+            block.props.cropWidth,
+            block.props.cropHeight
+          ),
+          this.refCatalogId(doc, block.props.refId),
+          block.props.caption ?? ''
+        )
       }
 
       if (block.props.caption !== undefined && block.props.caption.length > 0) {

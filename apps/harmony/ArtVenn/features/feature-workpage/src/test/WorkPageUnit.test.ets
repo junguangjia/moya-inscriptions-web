@@ -173,7 +173,19 @@ export default function workPageUnitTest() {
       expect(store.deepZoomActive).assertTrue();
       expect(store.visibleZoomTiles.length > 0 && store.visibleZoomTiles.length <= 4).assertTrue();
 
-      // 3 tile failures switch deep-zoom off for the session cleanly
+      // Zooming out cancels active tile slots so re-zooming never deadlocks!
+      const staleTile = store.visibleZoomTiles[0];
+      store.updateZoomScale(1.0);
+      expect(store.deepZoomActive).assertFalse();
+      store.onDeepZoomTileFailed(staleTile);
+      store.onDeepZoomTileFailed(staleTile);
+      store.onDeepZoomTileFailed(staleTile);
+      expect(store.deepZoomBrokenForSession).assertFalse();
+
+      // Re-zooming admits fresh tiles cleanly, and 3 real active tile failures trip session breaker
+      store.updateZoomScale(2.4);
+      expect(store.deepZoomActive).assertTrue();
+      expect(store.visibleZoomTiles.length > 0).assertTrue();
       const firstTile = store.visibleZoomTiles[0];
       store.onDeepZoomTileFailed(firstTile);
       store.onDeepZoomTileFailed(firstTile);

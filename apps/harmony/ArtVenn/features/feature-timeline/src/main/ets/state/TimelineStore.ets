@@ -220,7 +220,7 @@ export class TimelineStore {
       this.applyEntries(fullRes.data.payload.entries.slice(), undefined);
       return;
     }
-    if (this.entries.length === 0) {
+    if (this.entries.length === 0 || this.activeClosedEras !== undefined) {
       this.errorMessage = fullRes.errorMessage ?? manifestRes.errorMessage ?? '时间轴暂时无法载入，请稍后重试。';
     }
   }

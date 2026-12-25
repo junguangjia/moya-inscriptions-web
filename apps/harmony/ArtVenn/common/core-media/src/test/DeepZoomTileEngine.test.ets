@@ -53,24 +53,29 @@ export default function deepZoomTileUnitTest(): void {
       const focused = selectVisibleZoomTiles(grid, zoomedViewport);
       expect(focused.length > 0 && focused.length <= MAX_ACTIVE_ZOOM_TILES).assertEqual(true);
 
-      // Coordinator bounds cold fetches to MAX_CONCURRENT_ZOOM_FETCHES and trips at 3 failures
+      // Coordinator bounds cold fetches to MAX_CONCURRENT_ZOOM_FETCHES, prunes stale activeKeys on pan,
+      // and ignores failures from evicted/unmounted tiles!
       const coord = new DeepZoomTileCoordinator();
-      const admitted = coord.admitVisibleTiles(focused);
-      expect(admitted.length <= MAX_CONCURRENT_ZOOM_FETCHES).assertEqual(true);
-      coord.cancelPending();
-      expect(coord.activeFetchCount()).assertEqual(0);
+      const firstBatch = coord.admitVisibleTiles(grid.tiles.slice(0, 6));
+      expect(firstBatch.length).assertEqual(MAX_CONCURRENT_ZOOM_FETCHES);
+      expect(coord.activeFetchCount()).assertEqual(MAX_CONCURRENT_ZOOM_FETCHES);
 
-      let fetchCount = 0;
-      const fetched = await coord.scheduleTiles(focused.slice(0, 3), async () => {
-        fetchCount += 1;
-        return true;
-      });
-      expect(fetched).assertEqual(3);
-      expect(fetchCount).assertEqual(3);
+      // Pan away to completely disjoint tiles: old activeKeys MUST be pruned so coldBudget recovers!
+      const pannedBatch = coord.admitVisibleTiles(grid.tiles.slice(10, 16));
+      expect(pannedBatch.length).assertEqual(MAX_CONCURRENT_ZOOM_FETCHES);
+      expect(coord.activeFetchCount()).assertEqual(MAX_CONCURRENT_ZOOM_FETCHES);
 
-      expect(coord.recordFailure()).assertEqual(false);
-      expect(coord.recordFailure()).assertEqual(false);
-      expect(coord.recordFailure()).assertEqual(true);
+      // Evicted tile failing later MUST NOT trip the 3-failure breaker
+      const evictedTile = firstBatch[0];
+      expect(coord.markTileFailed(evictedTile)).assertEqual(false);
+      expect(coord.markTileFailed(evictedTile)).assertEqual(false);
+      expect(coord.markTileFailed(evictedTile)).assertEqual(false);
+      expect(coord.isSessionBroken()).assertEqual(false);
+
+      // Genuine failures on active tiles trip breaker after 3 failures
+      expect(coord.markTileFailed(pannedBatch[0])).assertEqual(false);
+      expect(coord.markTileFailed(pannedBatch[1])).assertEqual(false);
+      expect(coord.markTileFailed(pannedBatch[2])).assertEqual(true);
       expect(coord.isSessionBroken()).assertEqual(true);
       expect(coord.admitVisibleTiles(focused).length).assertEqual(0);
     });
