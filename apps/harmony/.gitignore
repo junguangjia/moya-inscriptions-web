@@ -1,11 +1,14 @@
 # Local DevEco / SDK state and signing material. Never commit secrets.
 .hvigor/
+.sign/
+sign-config.json5
 oh_modules/
 local.properties
 material/
 *.p12
 *.p7b
 *.cer
+*.csr
 *.pem
 *.key
 .DS_Store

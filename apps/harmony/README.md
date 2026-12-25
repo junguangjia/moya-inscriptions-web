@@ -2,59 +2,105 @@
 
 This directory is the HarmonyOS native-client domain for 由于艺 / ArtVenn.
 
-The repository foundation is in place. The real DevEco project is not.
-
-Reserved future product location:
+The official HarmonyOS multidevice bootstrap project is generated at:
 
 ```text
 apps/harmony/ArtVenn/
 ```
 
-Generate that project on the partner machine in a later task. Do not invent
-DevEco files here, and do not add a nested Git repository.
+It is a single native ArkTS + ArkUI (State Management V2) + Stage-model
+application (`entry` HAP, non-production development `bundleName`:
+`com.artvenn.dev`) supporting Phone and Tablet from the same source, with
+Foldable form factors served through container-width adaptive layout and
+official HarmonyOS five-tier `WidthBreakpoint` (`xs` / `sm` / `md` / `lg` /
+`xl`). Do not add a nested Git repository.
 
 ## A. Product direction
 
 ArtVenn HarmonyOS is one native client:
 
 - ArkTS
-- ArkUI
+- ArkUI (State Management V2: `@ComponentV2`, `@ObservedV2`, `@Trace`, `@Local`,
+  `@Computed`, `AppStorageV2`)
 - Stage model
-- Phone + Tablet from the same app
-- Foldable through adaptive layout
+- Phone + Tablet from the same app (`deviceTypes: ["phone", "tablet"]`,
+  `orientation: "auto_rotation_restricted"`,
+  `supportWindowMode: ["fullscreen", "split", "floating"]`,
+  `metadata: avoid_cutout=true`)
+- Foldable through real-time container-width adaptive layout aligned with
+  HarmonyOS `WidthBreakpoint` (`xs`/`sm` `<600vp` compact single-column, `md`
+  `600–839vp` medium split-pane, `lg`/`xl` `>=840vp` wide split-pane)
 - later 2in1 / Wearable expansion
 
-Do not use Flutter, React Native, or a WebView shell as the primary
+Do not use Flutter, React Native, ArkUI-X, or a WebView shell as the primary
 implementation.
 
-Apple (`apps/apple/**`), HarmonyOS (`apps/harmony/**`), and Web (`apps/web/**`)
-are independent presentation clients. They may share Backend / Public API
-contracts. They do not share native UI implementation.
+Apple (`apps/apple/**`), Android (`apps/android/**`), HarmonyOS
+(`apps/harmony/**`), and Web (`apps/web/**`) are independent presentation
+clients. They may share Backend / Public API contracts. They do not share
+native UI implementation.
 
-## B. Future local toolchain
+## B. Verified local toolchain baseline
 
-Install and verify the current official stable:
+Verified on Windows 11 Pro x64 (`10.0.26300.0`, Intel x64):
 
-- DevEco Studio
-- HarmonyOS SDK
-- ArkTS / ArkUI toolchain
+- **DevEco Studio**: `26.0.1.450` Release (`DS-261.23567.138.36.2601450`)
+- **HarmonyOS SDK**: `HarmonyOS 26.0.1` Release (`API 26`, version `26.0.1.130`,
+  `targetSdkVersion: "26.0.1"`, `compatibleSdkVersion: "6.1.1(24)"`)
+- **ohpm**: `26.0.1.220`
+- **hvigorw**: `6.26.22` (`modelVersion: "26.0.1"`)
+- **hdc**: `3.2.0f`
+- **HarmonyOS Emulator**: `26.0.1.200` (`HarmonyOS 7.0.0(26.0.1)` / `7.0.0.130`
+  official Phone, Tablet, and Foldable images)
+- **JDK**: OpenJDK `21` LTS (required by `hvigorw` `MIN_JAVA_VERSION=21`)
 
-Do not freeze obsolete version numbers in this foundation. The real bootstrap
-task must record the exact installed versions.
+## C. Local build, test, run, and profiling commands
 
-Do not install that toolchain for this foundation task.
+Run all commands from `apps/harmony/ArtVenn/` inside an isolated task worktree
+with `DEVECO_SDK_HOME`, `OHPM_HOME`, `JAVA_HOME` (JDK 21+), and DevEco CLI
+tools (`ohpm`, `hvigorw`, `hdc`, `Emulator`) on `PATH`:
 
-## C. Future project generation
+```powershell
+# 1. Install OHPM dependencies
+ohpm install
 
-In the later **Harmony Multidevice Bootstrap V1** task, generate the supported
-DevEco project directly into:
+# 2. Build debug HAP (unsigned works on a clean checkout; signed HAP requires local DevEco signing)
+hvigorw assembleHap --mode module -p product=default -p buildMode=debug --no-daemon
 
-```text
-apps/harmony/ArtVenn/
+# 3. Run local Hypium ArkTS unit tests
+hvigorw test --mode module -p module=entry@default -p product=default --no-daemon
 ```
 
-Use the current official ArkTS / ArkUI / Stage template on the partner computer.
-Keep this repository. Do not create another clone or nested `.git`.
+### Local debug signing hygiene (never commit signing material)
+
+Running on official simulators or a real HarmonyOS device requires local debug
+signing:
+
+1. Sign in with a verified Huawei Developer account inside DevEco Studio.
+2. Open `File -> Project Structure -> Signing Configs` and enable
+   **Automatically generate signature**.
+3. DevEco Studio `26.0.1` writes local signing metadata to `.sign/sign-config.json5`
+   and certificates under `~/.ohos/config/`. Both `.sign/` and certificate files
+   (`*.p12`, `*.p7b`, `*.cer`, `*.csr`, `*.pem`, `*.key`) are gitignored.
+4. Never commit `signingConfigs`, `.sign/`, certificates, Huawei account info,
+   or raw device identifiers into Git, Issues, or PRs.
+
+### Simulator and device verification
+
+```powershell
+# Install and launch signed debug HAP on a connected simulator or USB-debugging device
+hdc install -r entry/build/default/outputs/default/entry-default-signed.hap
+hdc shell aa start -a EntryAbility -b com.artvenn.dev
+
+# Bounded local profiling snapshot (memory PSS, CPU usage, and cold-launch Ability logs)
+hdc shell pidof com.artvenn.dev
+hdc shell hidumper --mem <pid>
+hdc shell hidumper --cpuusage <pid>
+hdc shell hilog -x -T ArtVennBootstrap
+```
+
+For full interactive profiling, open `apps/harmony/ArtVenn/` in DevEco Studio
+and use **Profiler** (Launch / Frame / Allocation) or **AppAnalyzer**.
 
 ## D. Repository workflow
 
@@ -76,27 +122,16 @@ and the root [`AGENTS.md`](../../AGENTS.md). One mutable worktree has one writer
 DevEco Studio and the editor/agent must use the same task worktree.
 
 Scope follows the task and the actual changed paths. It does not follow the
-name of a person or tool. Cursor, Codex, Claude, or another authorized agent
-may later implement, review, debug, or take over Harmony work.
+name of a person or tool.
 
-## E. Platform isolation
+## E. Platform isolation and hosted CI status
 
 A Harmony-only change under `apps/harmony/**` must not invoke Apple full
 validation, Web complete validation, or CMS / browser / database integration.
 
-Shared contract or shared-path changes may legitimately select multiple
-platforms. If a Harmony task discovers that a shared API or contract must
-change:
-
-```text
-Harmony task
-  → record the dependency
-  → create or request a separate Shared task
-  → authorize the affected shared paths
-  → validate every actually affected client
-```
-
-Do not edit Apple, Web, Admin, or Backend as a convenience.
+Shared contract or shared-path changes require a separate Shared task and
+validation of every actually affected client. Do not edit Apple, Android, Web,
+Admin, or Backend as a convenience.
 
 Current hosted native status:
 
@@ -104,13 +139,13 @@ Current hosted native status:
 HARMONY_NATIVE_VALIDATION_NOT_YET_CONFIGURED
 ```
 
-There is no real Harmony project or toolchain in this foundation. Do not treat
-lightweight routing success as a native compile PASS, and do not add a green
-no-op "Harmony build" job.
+Local DevEco / `hvigorw` / simulator / real-device evidence must be reported as
+local verification, never as hosted CI, and no green no-op Harmony CI job may
+be added.
 
-## F. Network direction
+## F. Future network and media direction (next task: `harmony-native-catalog-read-v1`)
 
-Direction only; not implemented here:
+Not implemented in the bootstrap shell. Product tasks will follow:
 
 ```text
 ArkUI
@@ -121,43 +156,8 @@ ArkUI
   → existing ArtVenn Public API
 ```
 
-Never connect Harmony directly to TencentDB. Never embed COS or Tencent secrets.
-
-## G. Media direction
-
-A future native image layer should use HarmonyOS-native APIs and
-backend-provided media URLs. Do not construct provider-specific object URLs in
-UI code.
-
-## H. Partner handoff checklist
-
-After this foundation merges, the partner should:
-
-1. Become a repository collaborator with ordinary Write capability if the Owner
-   has already granted it. Do not request Admin, secret management, protection
-   bypass, force-push, or main rewrite.
-2. Clone `nontwo/moya-inscriptions-web` once. Do not create a second repository.
-3. Fetch current `origin/main` and read root `AGENTS.md`,
-   `docs/development/task-workflow.md`, and this directory's `AGENTS.md`.
-4. Install the current official stable DevEco Studio, HarmonyOS SDK, and
-   ArkTS / ArkUI toolchain on the partner machine. Record exact versions in the
-   bootstrap task.
-5. Create the next Task Issue: **Harmony Multidevice Bootstrap V1**.
-6. Create one isolated task worktree from freshly fetched `origin/main`.
-7. Generate the official ArkTS / ArkUI / Stage project into
-   `apps/harmony/ArtVenn/`.
-8. Keep signing material, Huawei account data, certificates, private keys, and
-   device identifiers out of Git.
-9. Run applicable validation, open a Draft PR, and follow independent review
-   plus the existing protected-main workflow.
-
-The partner may then autonomously perform ordinary Harmony-only development:
-create Harmony Issues, branches, and worktrees; write ArkTS / ArkUI; modify
-Harmony-specific project configuration; add Harmony tests; run local Harmony
-validation; push; open PRs; review Harmony changes; and merge eligible
-Harmony-only PRs after required checks and workflow rules pass.
-
-The partner does not receive automatic authority over Apple, Web, Admin,
-Backend behavior, shared contracts, migrations, authentication, media
-contracts, infra, Production, repository governance, security policy, or
-organization administration.
+- Never connect Harmony directly to TencentDB or embed COS / Tencent secrets.
+- Use HarmonyOS-native image APIs, asynchronous loading, lazy collection
+  rendering, cancellation, bounded prefetch, target-size decoding, and
+  backend-provided media URLs. Do not construct provider-specific object URLs
+  in UI code.

@@ -1,0 +1,44 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#F4F0E6"
+    },
+    {
+      "name": "paper_bg",
+      "value": "#F4F0E6"
+    },
+    {
+      "name": "surface_card",
+      "value": "#FBF8F1"
+    },
+    {
+      "name": "surface_selected",
+      "value": "#F5ECE2"
+    },
+    {
+      "name": "ink_primary",
+      "value": "#27241F"
+    },
+    {
+      "name": "ink_muted",
+      "value": "#6E675C"
+    },
+    {
+      "name": "border_hairline",
+      "value": "#DFD7C8"
+    },
+    {
+      "name": "accent_seal",
+      "value": "#B34A32"
+    },
+    {
+      "name": "accent_surface",
+      "value": "#F6E4DF"
+    },
+    {
+      "name": "accent_on_seal",
+      "value": "#FFFDF9"
+    }
+  ]
+}
