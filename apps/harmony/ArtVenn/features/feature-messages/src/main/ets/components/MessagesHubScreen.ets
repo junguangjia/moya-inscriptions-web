@@ -118,8 +118,8 @@ export struct MessagesHubScreen {
             } else {
               Blank()
             }
-            if (this.inboxStore.latestObservation.length > 0 && this.inboxStore.unread.total > 0) {
-              Text('全部标为已读')
+            if (this.inboxStore.latestObservation.length > 0 && this.inboxStore.unreadForActiveFilter() > 0) {
+              Text(this.inboxStore.activeFilter === 'all' ? '全部标为已读' : '当前分类标为已读')
                 .fontSize(12)
                 .fontColor(this.palette.seal)
                 .onClick(() => {

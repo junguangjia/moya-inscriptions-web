@@ -514,15 +514,30 @@ export struct ColophonScrollView {
               if (comment.replies.length > 0) {
                 Column({ space: 6 }) {
                   ForEach(comment.replies.slice(), (reply: DiscussionReply) => {
-                    Text(
-                      reply.replyTo !== undefined
-                        ? `${reply.author.displayName} 回复 ${reply.replyTo.displayName}：${reply.text}`
-                        : `${reply.author.displayName}：${reply.text}`
-                    )
-                      .fontSize(14)
-                      .lineHeight(20)
-                      .fontColor(this.palette.inkSecond)
-                      .width('100%')
+                    Row({ space: 8 }) {
+                      Text(
+                        reply.replyTo !== undefined
+                          ? `${reply.author.displayName} 回复 ${reply.replyTo.displayName}：${reply.text}`
+                          : `${reply.author.displayName}：${reply.text}`
+                      )
+                        .fontSize(14)
+                        .lineHeight(20)
+                        .fontColor(this.palette.inkSecond)
+                        .layoutWeight(1)
+
+                      Text('回复')
+                        .fontSize(12)
+                        .fontColor(this.palette.inkThird)
+                        .onClick(() => {
+                          if (!this.isSignedIn) {
+                            this.onRequestSignIn();
+                            return;
+                          }
+                          this.store.beginInscribe(comment.id, reply.id, reply.author.displayName);
+                        })
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Top)
                   }, (reply: DiscussionReply) => reply.id)
                 }
                 .width('100%')

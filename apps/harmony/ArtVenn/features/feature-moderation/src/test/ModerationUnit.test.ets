@@ -151,6 +151,13 @@ export default function moderationUnitTest() {
       mock.registerRoute({
         method: 'GET',
         urlPrefix: 'http://127.0.0.1:3001/v1/community/auth/account',
+        statusCode: 503,
+        bodyText: '{"error":{"code":"UNAVAILABLE","message":"busy"}}',
+        once: true
+      });
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/auth/account',
         statusCode: 200,
         bodyText: '{"userId":"user-del","email":{"bound":true,"usable":true,"masked":"d***@example.invalid"},"phone":{"bound":false,"usable":false,"masked":null}}'
       });
@@ -181,11 +188,27 @@ export default function moderationUnitTest() {
       });
       delStore.reset();
       expect(delStore.step).assertEqual(1);
+      expect(delStore.factorsChecked).assertFalse();
       expect(delStore.otherAccountsPreservedCount).assertEqual(1);
+
+      // Failed factor lookup MUST keep `factorsChecked === false` and populate `errorMessage`
+      expect(await delStore.loadUsableFactors()).assertFalse();
+      expect(delStore.factorsChecked).assertFalse();
+      expect(delStore.errorMessage.length > 0).assertTrue();
+
+      // Successful lookup populates factors, and `reset()` MUST clear them across account changes!
+      expect(await delStore.loadUsableFactors()).assertTrue();
+      expect(delStore.factorsChecked).assertTrue();
+      expect(delStore.emailUsable).assertTrue();
+      expect(delStore.phoneUsable).assertFalse();
+      delStore.reset();
+      expect(delStore.factorsChecked).assertFalse();
+      expect(delStore.emailUsable).assertTrue();
+      expect(delStore.phoneUsable).assertTrue();
 
       delStore.advanceFromNotice(); // Step 2
       delStore.advanceFromNotice(); // Step 3 -> checks usable factors!
-      await delStore.loadUsableFactors();
+      expect(await delStore.loadUsableFactors()).assertTrue();
       expect(delStore.emailUsable).assertTrue();
       expect(delStore.phoneUsable).assertFalse();
       expect(await delStore.sendReauthChallenge('email')).assertTrue(); // Step 4

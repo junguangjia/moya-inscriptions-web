@@ -55,6 +55,9 @@ export class AccountDeletionStore {
 
   reset(): void {
     this.step = 1;
+    this.emailUsable = true;
+    this.phoneUsable = true;
+    this.factorsChecked = false;
     this.challengeId = '';
     this.maskedTarget = '';
     this.verifyCodeInput = '';
@@ -69,13 +72,20 @@ export class AccountDeletionStore {
     this.otherAccountsPreservedCount = this.sessionStore.listAccounts().filter(s => s.accountId !== activeId).length;
   }
 
-  async loadUsableFactors(): Promise<void> {
+  async loadUsableFactors(): Promise<boolean> {
+    this.loading = true;
+    this.errorMessage = '';
     const res = await this.authClient.getAuthAccountSecurity();
-    this.factorsChecked = true;
-    if (res.ok && res.data !== undefined) {
-      this.emailUsable = res.data.email.usable;
-      this.phoneUsable = res.data.phone.usable;
+    this.loading = false;
+    if (!res.ok || res.data === undefined) {
+      this.factorsChecked = false;
+      this.errorMessage = res.errorMessage ?? '无法读取当前账号的可用安全验证方式，请重试。';
+      return false;
     }
+    this.emailUsable = res.data.email.usable;
+    this.phoneUsable = res.data.phone.usable;
+    this.factorsChecked = true;
+    return true;
   }
 
   advanceFromNotice(): void {

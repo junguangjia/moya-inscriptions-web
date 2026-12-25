@@ -199,7 +199,8 @@ export class AppShellState {
       this.interactionClient,
       this.sessionStore,
       (_deletedAccountId: string) => {
-        // Erase ONLY the deleted account's bound Discover queue & caches; preserve other accounts & guest favorites.
+        // Stop foreground SSE stream and erase ONLY the deleted account's bound Discover queue & caches.
+        this.inboxStore.stopForegroundStream();
         this.cache.clearAllAccountScopedCaches();
         this.discoverStore.clearItemsAndResetForAccountChange();
         this.syncAccountHeaderState();
@@ -258,6 +259,11 @@ export class AppShellState {
       this.inboxStore.syncWithForegroundStream();
       this.dmStore.refreshUnreadCount();
     }
+  }
+
+  /** Tears down long-lived SSE notification stream when ability enters background. */
+  onBackgroundSuspend(): void {
+    this.inboxStore.stopForegroundStream();
   }
 
   private async onAccountSignedIn(payload: AuthSessionPayload): Promise<void> {
@@ -319,6 +325,7 @@ export class AppShellState {
   }
 
   private onAccountTopologyChanged(reason: 'switch' | 'sign_out' | 'reauth'): void {
+    this.inboxStore.stopForegroundStream();
     this.syncAccountHeaderState();
     // HM07 / behavior-account-bounded-media-cache: clear account-scoped caches on switch or sign-out.
     this.cache.clearAllAccountScopedCaches();
@@ -713,6 +720,7 @@ export class AppShellState {
   }
 
   close(): void {
+    this.inboxStore.stopForegroundStream();
     this.api.close();
   }
 }

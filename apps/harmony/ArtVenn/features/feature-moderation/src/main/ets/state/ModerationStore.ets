@@ -70,6 +70,10 @@ export class ModerationStore {
   }
 
   getAppealDraft(decisionId: string): string {
+    // Touch tracked revision so ArkUI V2 observers re-evaluate when drafts clear or update.
+    if (this.appealDraftRevision < 0) {
+      return '';
+    }
     return this.appealDraftsByDecision.get(decisionId) ?? '';
   }
 

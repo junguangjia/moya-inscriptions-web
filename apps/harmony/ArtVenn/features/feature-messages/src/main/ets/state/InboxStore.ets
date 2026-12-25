@@ -31,16 +31,31 @@ export class InboxStore {
   @Trace loading: boolean = false;
   @Trace streamConnected: boolean = false;
   @Trace streamEventsReceived: number = 0;
+  @Trace lastScheduledBackoffMs: number = 0;
   @Trace errorMessage: string = '';
   @Trace statusMessage: string = '';
 
   private activeStreamCancel: HttpCancellationToken | undefined = undefined;
   private reconnectTimerId: number | undefined = undefined;
   private reconnectAttempt: number = 0;
+  private streamGeneration: number = 0;
   private readonly client: CommunityInteractionClient;
 
   constructor(client: CommunityInteractionClient) {
     this.client = client;
+  }
+
+  unreadForActiveFilter(): number {
+    if (this.activeFilter === 'comments') {
+      return this.unread.comments;
+    }
+    if (this.activeFilter === 'likes') {
+      return this.unread.likes;
+    }
+    if (this.activeFilter === 'mentions') {
+      return this.unread.mentions;
+    }
+    return this.unread.total;
   }
 
   async selectFilter(filter: NotificationFilter): Promise<void> {
@@ -133,38 +148,83 @@ export class InboxStore {
   /**
    * Immediately refreshes via REST on foreground resume, then connects to live
    * incremental SSE (`GET /v1/community/notifications/stream`) without blocking
-   * the initial inbox paint.
+   * the initial inbox paint. Guards against cancellation races across the
+   * initial REST await via a monotonic `streamGeneration` and preserves
+   * exponential backoff across reconnect cycles until a live event arrives.
    */
   async syncWithForegroundStream(enableAutoReconnect: boolean = true): Promise<boolean> {
     this.stopForegroundStream();
+    this.reconnectAttempt = 0;
+    this.lastScheduledBackoffMs = 0;
+    const gen = ++this.streamGeneration;
+    return this.runForegroundStreamCycle(gen, enableAutoReconnect);
+  }
+
+  /**
+   * Executes one refresh + SSE listen cycle under `gen`, preserving
+   * `reconnectAttempt` across retries so `SSE_BACKOFF_MS` advances monotonically
+   * (`2000 -> 4000 -> 8000 -> 15000 ms`) until a live SSE event resets it.
+   */
+  private async runForegroundStreamCycle(
+    gen: number,
+    enableAutoReconnect: boolean
+  ): Promise<boolean> {
     // 1. Immediate foreground refresh so inbox paints without waiting for SSE EOF.
     const initialOk = await this.loadNotifications(true);
-    // 2. Start live incremental SSE stream; each flushed event triggers refresh.
+    // Abort cleanly if stopped or superseded while initial REST refresh was in flight!
+    if (gen !== this.streamGeneration) {
+      return false;
+    }
+    // 2. Open live incremental SSE stream; each flushed event resets backoff & refreshes.
     const cancel = new HttpCancellationToken();
     this.activeStreamCancel = cancel;
-    this.reconnectAttempt = 0;
     this.streamConnected = true;
     const streamRes = await this.client.streamNotificationRefresh((event: NotificationStreamEvent) => {
+      if (gen !== this.streamGeneration || cancel.isCancelled()) {
+        return;
+      }
+      this.reconnectAttempt = 0;
+      this.lastScheduledBackoffMs = 0;
       this.streamEventsReceived += 1;
       if (event.eventName === 'refresh' || event.data.length > 0) {
         this.loadNotifications(true);
       }
     }, cancel);
-    this.streamConnected = false;
+    if (gen === this.streamGeneration) {
+      this.streamConnected = false;
+    }
 
-    if (!streamRes.cancelled && streamRes.statusCode !== 401 && enableAutoReconnect && this.activeStreamCancel === cancel) {
+    if (
+      gen === this.streamGeneration &&
+      !streamRes.cancelled &&
+      streamRes.statusCode !== 401 &&
+      enableAutoReconnect &&
+      this.activeStreamCancel === cancel
+    ) {
       const delayMs = SSE_BACKOFF_MS[Math.min(this.reconnectAttempt, SSE_BACKOFF_MS.length - 1)];
       this.reconnectAttempt += 1;
+      this.lastScheduledBackoffMs = delayMs;
       this.reconnectTimerId = setTimeout(() => {
-        if (this.activeStreamCancel === cancel && !cancel.isCancelled()) {
-          this.syncWithForegroundStream(true);
+        this.reconnectTimerId = undefined;
+        if (gen === this.streamGeneration && this.activeStreamCancel === cancel && !cancel.isCancelled()) {
+          this.runForegroundStreamCycle(gen, true);
         }
       }, delayMs);
     }
     return initialOk || streamRes.ok;
   }
 
+  /** Runs the next backoff cycle immediately for deterministic unit-test verification. */
+  async runReconnectAttemptForTest(enableAutoReconnect: boolean = true): Promise<boolean> {
+    if (this.reconnectTimerId !== undefined) {
+      clearTimeout(this.reconnectTimerId);
+      this.reconnectTimerId = undefined;
+    }
+    return this.runForegroundStreamCycle(this.streamGeneration, enableAutoReconnect);
+  }
+
   stopForegroundStream(): void {
+    this.streamGeneration += 1;
     if (this.reconnectTimerId !== undefined) {
       clearTimeout(this.reconnectTimerId);
       this.reconnectTimerId = undefined;

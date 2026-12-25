@@ -71,7 +71,18 @@ export struct AccountDeletionSheet {
             .fontColor(this.palette.inkSecond)
             .width('100%')
 
-          if (this.store.factorsChecked && !this.store.emailUsable && !this.store.phoneUsable) {
+          if (!this.store.factorsChecked) {
+            Button(this.store.loading ? '正在检查安全验证方式…' : '重新检查可用安全方式')
+              .type(ButtonType.Capsule)
+              .backgroundColor(this.palette.slot)
+              .fontColor(this.palette.ink)
+              .width('100%')
+              .height(44)
+              .enabled(!this.store.loading)
+              .onClick(async () => {
+                await this.store.loadUsableFactors();
+              })
+          } else if (!this.store.emailUsable && !this.store.phoneUsable) {
             Text('当前账号暂未绑定可用的邮箱或手机验证方式，请先在「账户与安全」绑定可用安全方式后再申请注销。')
               .fontSize(13)
               .lineHeight(20)

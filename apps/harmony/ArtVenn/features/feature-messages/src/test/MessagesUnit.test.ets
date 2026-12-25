@@ -52,7 +52,45 @@ export default function messagesUnitTest() {
       expect(inbox.unread.likes).assertEqual(3);
       expect(inbox.unread.mentions).assertEqual(2);
       expect(inbox.unread.total).assertEqual(5);
+      expect(inbox.unreadForActiveFilter()).assertEqual(0);
       inbox.stopForegroundStream();
+    });
+
+    it('advances_sse_exponential_backoff_and_cancels_in_flight_refresh_cleanly', 0, async () => {
+      const mock = new InMemoryMockTransport();
+      const sess = new SessionCredential('user-0123456789abcdef0123456789abcdef', 'sess-m-sse');
+      const client = new CommunityInteractionClient(DEFAULT_DEV_NETWORK_CONFIG, mock, () => sess);
+
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/notifications/stream',
+        statusCode: 503,
+        bodyText: '{"error":{"code":"UNAVAILABLE","message":"Stream limit reached"}}'
+      });
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/notifications',
+        statusCode: 200,
+        bodyText: '{"items":[],"nextCursor":null,"observation":"obs-2","unread":{"comments":0,"likes":0,"mentions":0,"total":0}}'
+      });
+
+      const inbox = new InboxStore(client);
+      // 1. Consecutive 503 stream failures advance exponential backoff: 2000 -> 4000 -> 8000 ms!
+      await inbox.syncWithForegroundStream(true);
+      expect(inbox.lastScheduledBackoffMs).assertEqual(2000);
+      await inbox.runReconnectAttemptForTest(true);
+      expect(inbox.lastScheduledBackoffMs).assertEqual(4000);
+      await inbox.runReconnectAttemptForTest(true);
+      expect(inbox.lastScheduledBackoffMs).assertEqual(8000);
+      inbox.stopForegroundStream();
+
+      // 2. Stopping while initial REST refresh is in flight MUST NOT open an SSE stream!
+      const streamReqsBefore = mock.recordedRequests.filter(r => r.url.includes('/notifications/stream')).length;
+      const inFlight = inbox.syncWithForegroundStream(false);
+      inbox.stopForegroundStream();
+      expect(await inFlight).assertFalse();
+      const streamReqsAfter = mock.recordedRequests.filter(r => r.url.includes('/notifications/stream')).length;
+      expect(streamReqsAfter).assertEqual(streamReqsBefore);
     });
 
     it('enforces_dm_request_gate_newest_first_ordering_quote_reply_mute_hide_and_idempotent_feedback', 0, async () => {

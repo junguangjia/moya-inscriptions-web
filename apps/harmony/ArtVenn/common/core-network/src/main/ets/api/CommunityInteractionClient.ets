@@ -107,7 +107,6 @@ interface InteractionHeaderOptions {
   readonly commentImagesProtocol?: boolean;
   readonly explicitSession?: SessionCredential;
   readonly explicitAppeal?: AppealCredential;
-  readonly appealOnlyMode?: boolean;
   readonly accept?: string;
   readonly rangeHeader?: string;
 }
@@ -232,13 +231,10 @@ export class CommunityInteractionClient {
     }
 
     // Strict compile-time credential isolation:
-    // If an explicit `AppealCredential` is provided OR `appealOnlyMode` is set,
-    // NEVER fall back to `this.sessionProvider()` (normal SessionCredential).
+    // If an explicit `AppealCredential` is provided, NEVER fall back to
+    // `this.sessionProvider()` (normal SessionCredential).
     if (opts.explicitAppeal !== undefined) {
       headers['Authorization'] = opts.explicitAppeal.authorizationHeaderValue();
-      return headers;
-    }
-    if (opts.appealOnlyMode === true) {
       return headers;
     }
 
@@ -795,6 +791,11 @@ export class CommunityInteractionClient {
       ? await this.transport.openEventStream(spec, processChunk, cancelToken)
       : await this.transport.send(spec, cancelToken);
 
+    if (res.cancelled) return failResult<NotificationStreamEvent[]>(0, 'CANCELLED', '流已关闭', false, true);
+    if (res.isNetworkError) return failResult<NotificationStreamEvent[]>(0, 'NETWORK_FAILURE', '实时通知流连接中断。', true, false);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      return failResult<NotificationStreamEvent[]>(res.statusCode, `HTTP_${res.statusCode}`, this.mapError(res.statusCode, `HTTP_${res.statusCode}`, undefined));
+    }
     if (this.transport.openEventStream === undefined && res.bodyText.length > 0) {
       processChunk(res.bodyText);
     }
@@ -806,12 +807,6 @@ export class CommunityInteractionClient {
           onEvent(tail[i]);
         }
       }
-    }
-
-    if (res.cancelled) return failResult<NotificationStreamEvent[]>(0, 'CANCELLED', '流已关闭', false, true);
-    if (res.isNetworkError) return failResult<NotificationStreamEvent[]>(0, 'NETWORK_FAILURE', '实时通知流连接中断。', true, false);
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      return failResult<NotificationStreamEvent[]>(res.statusCode, `HTTP_${res.statusCode}`, this.mapError(res.statusCode, `HTTP_${res.statusCode}`, undefined));
     }
     return okResult<NotificationStreamEvent[]>(res.statusCode, collected);
   }
